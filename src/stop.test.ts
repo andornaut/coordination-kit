@@ -26,8 +26,8 @@ function workspace(t: TestContext) {
   writeFileSync(
     join(root, "workspace-kit.json"),
     JSON.stringify({
-      schema: 3,
-      tmux: { namespace: "fixture" },
+      schema: 4,
+      namespace: "fixture",
       delivery: { managed: true },
     }),
   );

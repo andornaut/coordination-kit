@@ -173,7 +173,7 @@ test(
           ...workspace,
           readFile: () =>
             JSON.stringify({
-              schema: 3,
+              schema: 4,
               delivery: { managed: true, notify: ["sample"] },
             }),
           launchSessions: async (_ports, request) => {
@@ -225,7 +225,7 @@ test("start takes positional addresses and rejects removed forms", () => {
   for (const flag of ["--force-rebind", "--role"]) {
     assert.throws(() => parseCommand(["start", flag]), /Unknown option/);
   }
-  assert.doesNotMatch(helpText("start"), /--force-rebind|--role|--no-brief/);
+  assert.doesNotMatch(helpText("start"), /--force-rebind|--role/);
 });
 
 const claudeId = "12345678-1234-1234-1234-123456789abc";
@@ -368,7 +368,7 @@ test("start refuses a harness mismatch before touching sessions or runners", asy
   const touched: string[] = [];
   const ports = {
     ...workspacePorts(t, roleState),
-    readFile: () => JSON.stringify({ schema: 3 }),
+    readFile: () => JSON.stringify({ schema: 4 }),
     launchSessions: async () => {
       touched.push("sessions");
       return [];
@@ -391,7 +391,7 @@ test("held preparation launches another harness without runners or wakes", async
   const result = await main(
     {
       ...ports,
-      readFile: () => JSON.stringify({ schema: 3, delivery: { managed: true } }),
+      readFile: () => JSON.stringify({ schema: 4, delivery: { managed: true } }),
       dk: () => assert.fail("held preparation contacted a runner"),
       launchSessions: async (_ports, request) => {
         requests.push(request);
@@ -427,7 +427,7 @@ test("start reports the fresh conversation of an unregistered handoff target", a
   const result = await main(
     {
       ...ports,
-      readFile: () => JSON.stringify({ schema: 3 }),
+      readFile: () => JSON.stringify({ schema: 4 }),
       launchSessions: async (_ports, request) => {
         return [
           {
@@ -467,7 +467,7 @@ test("start launches only roles whose role check passes, one check per role", as
     {
       ...ports,
       ck,
-      readFile: () => JSON.stringify({ schema: 3 }),
+      readFile: () => JSON.stringify({ schema: 4 }),
       launchSessions: async (_ports, request) => {
         launched.push(request.addresses[0]);
         return [{ role: request.addresses[0], state: "live" }] as Session[];
@@ -514,7 +514,7 @@ test("an unscoped start skips unbound roles and a selected one is blocked", asyn
   const output: string[] = [];
   const ports = {
     ...workspacePorts(t, state),
-    readFile: () => JSON.stringify({ schema: 3 }),
+    readFile: () => JSON.stringify({ schema: 4 }),
     launchSessions: async (_ports: Ports, request: Request) => {
       launched.push(request.addresses[0]);
       if (request.addresses[0] === "unbound") {
@@ -534,19 +534,19 @@ test("an unscoped start skips unbound roles and a selected one is blocked", asyn
   assert.equal(JSON.parse(output[1]!).sessions[0].state, "blocked");
 });
 
-test("start rejects an old workspace-kit.json before reconciling sessions or runners", async (t) => {
+test("start rejects an invalid workspace-kit.json before reconciling sessions or runners", async (t) => {
   const workspace = workspacePorts(t, roleState);
   await assert.rejects(
     main(
       {
         ...workspace,
         dk: () => assert.fail("start contacted Delivery Kit with invalid metadata"),
-        readFile: () => JSON.stringify({ deliveryStartup: { reporting: "coordinator" } }),
+        readFile: () => JSON.stringify({ schema: 3 }),
         launchSessions: () => assert.fail("start used invalid metadata"),
       },
       ["--root", workspace.root],
     ),
-    /schema must be 3/,
+    /schema must be 4/,
   );
 });
 
@@ -585,7 +585,7 @@ test("start passes the role list revision on and a scoped start leaves the runne
   const result = await main(
     {
       ...ports,
-      readFile: () => JSON.stringify({ schema: 3, delivery: { managed: true } }),
+      readFile: () => JSON.stringify({ schema: 4, delivery: { managed: true } }),
       dk: () => assert.fail("a scoped start contacted the runner"),
       launchSessions: async ({ ck }, request, revision) => {
         assert.equal(ck, ports.ck);
@@ -616,7 +616,7 @@ test("start names each Codex thread it launches or keeps, and a failure only add
   const output: string[] = [];
   const ports = {
     ...workspacePorts(t, state),
-    readFile: () => JSON.stringify({ schema: 3 }),
+    readFile: () => JSON.stringify({ schema: 4 }),
     launchSessions: async (_ports: Ports, request: Request) => {
       const role = String(request.addresses[0]);
       const codex = role === "reporting/reviewer";
@@ -626,6 +626,7 @@ test("start names each Codex thread it launches or keeps, and a failure only add
           harness: codex ? "codex" : "claude",
           id: codex ? codexId : claudeId,
           name: codex ? "reporting-reviewer" : "reporting-operator",
+          title: codex ? "games: reporting-reviewer" : "games: reporting-operator",
           state: codex ? "live" : "missing",
           action: codex ? "preserved" : "launch-requested",
         },
@@ -642,7 +643,7 @@ test("start names each Codex thread it launches or keeps, and a failure only add
   };
   const args = ["--root", ports.root, "reporting"];
   assert.equal(await main(ports, args), 0);
-  assert.deepEqual(named, [[socket, codexId, "reporting-reviewer"]]);
+  assert.deepEqual(named, [[socket, codexId, "games: reporting-reviewer"]]);
   const report = JSON.parse(output[0]!);
   assert.deepEqual(
     report.sessions.map(({ nameStatus, role }: { nameStatus?: string; role: string }) => [

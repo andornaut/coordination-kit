@@ -13,8 +13,8 @@ const root = "/fixture";
 const socket = "/tmp/control.sock";
 // Resolved settings, as readWorkspaceSettings returns them for a root named "workspace".
 const workspaceDefaults: SessionSettings = {
-  tmux: { namespace: "workspace" },
-  claude: { remoteControl: true, remoteControlTitlePrefix: undefined },
+  namespace: "workspace",
+  claude: { remoteControl: true },
 };
 const roles = ["maintainer", "other/editor", "ops"];
 const apps: Record<string, string> = { maintainer: "first", "other/editor": "second" };
@@ -49,15 +49,16 @@ const roleList = normaliseRoleList({
 });
 
 test("uses exact app membership and names sessions after app short names", () => {
-  const settings = { ...workspaceDefaults, tmux: { namespace: "team" } };
+  const settings = { ...workspaceDefaults, namespace: "team" };
   const sessions = plan(roleList, { roles, settings }, [], []);
   assert.deepEqual(
-    sessions.map(({ appId, cwd, name, role, tmuxSession }) => ({
+    sessions.map(({ appId, cwd, name, role, title, tmuxSession }) => ({
       role,
       appId,
       cwd,
       tmuxSession,
       name,
+      title,
     })),
     [
       {
@@ -66,6 +67,7 @@ test("uses exact app membership and names sessions after app short names", () =>
         cwd: "/fixture/project-a",
         tmuxSession: "codex-team",
         name: "ada-maintainer",
+        title: "team: ada-maintainer",
       },
       {
         role: "ops",
@@ -73,6 +75,7 @@ test("uses exact app membership and names sessions after app short names", () =>
         cwd: "/fixture",
         tmuxSession: "codex-team",
         name: "ops",
+        title: "team: ops",
       },
       {
         role: "other/editor",
@@ -80,6 +83,7 @@ test("uses exact app membership and names sessions after app short names", () =>
         cwd: "/fixture/project-b",
         tmuxSession: "codex-team",
         name: "second-editor",
+        title: "team: second-editor",
       },
     ],
   );
@@ -179,115 +183,74 @@ test("requires an exact registered role while preserving the existing pane bindi
   assert.deepEqual(calls[0], ["set-option", "-p", "-t", "%8", "@session-role", "ops"]);
 });
 
-test("reads schema 3 settings with defaults for every key but the schema", () => {
+test("reads schema 4 settings with defaults for every key but the schema", () => {
   const settings = (metadata: unknown) =>
     readWorkspaceSettings("/workspace", () => JSON.stringify(metadata));
   const notify = ["games-workspace"];
-  assert.deepEqual(settings({ schema: 3, delivery: { managed: true, notify } }), {
-    tmux: { namespace: "workspace" },
-    claude: { remoteControl: true, remoteControlTitlePrefix: undefined },
+  assert.deepEqual(settings({ schema: 4, delivery: { managed: true, notify } }), {
+    namespace: "workspace",
+    claude: { remoteControl: true },
     deliveryManaged: true,
     deliveryNotify: notify,
   });
-  const defaults = settings({ schema: 3 });
+  const defaults = settings({ schema: 4 });
   assert.equal(defaults.deliveryManaged, false);
   assert.deepEqual(defaults.deliveryNotify, []);
-  assert.deepEqual(settings({ schema: 3, tmux: {}, claude: {}, delivery: {} }), defaults);
-  assert.deepEqual(
-    settings({
-      schema: 3,
-      tmux: { namespace: "games" },
-      claude: { remoteControl: false, remoteControlTitlePrefix: "games" },
-    }),
-    {
-      tmux: { namespace: "games" },
-      claude: { remoteControl: false, remoteControlTitlePrefix: "games" },
-      deliveryManaged: false,
-      deliveryNotify: [],
-    },
-  );
+  assert.deepEqual(settings({ schema: 4, claude: {}, delivery: {} }), defaults);
+  assert.deepEqual(settings({ schema: 4, namespace: "games", claude: { remoteControl: false } }), {
+    namespace: "games",
+    claude: { remoteControl: false },
+    deliveryManaged: false,
+    deliveryNotify: [],
+  });
 });
 
 test("rejects other schemas, unknown keys and invalid values", () => {
   const settings = (metadata: unknown) =>
     readWorkspaceSettings("/workspace", () => JSON.stringify(metadata));
-  for (const old of [{}, { schema: 1, delivery: { startup: "coordinator" } }, { schema: 4 }]) {
-    assert.throws(() => settings(old), /schema must be 3/);
+  for (const other of [{}, { schema: 3, tmux: { namespace: "games" } }, { schema: 5 }]) {
+    assert.throws(() => settings(other), /schema must be 4/);
   }
   assert.throws(
     () => readWorkspaceSettings("/workspace", () => "{"),
     /\/workspace\/workspace-kit\.json: invalid JSON: /,
   );
-  // A schema 2 file, or any sessions key, names each old key's place in schema 3.
-  for (const old of [
-    { schema: 2 },
-    { schema: 2, sessions: { namespace: "games", claudeRemoteControl: false } },
-    { schema: 3, sessions: {} },
-    { schema: 2, sessions: { windows: { maintainer: "ada-tech" } } },
-    { schema: 2, sessions: { remoteControl: false, claudeModel: "opus" } },
-  ]) {
-    assert.throws(
-      () => settings(old),
-      new RegExp(
-        "schema 2 and sessions are no longer supported; convert to schema 3: " +
-          'set "schema": 3, move sessions\\.namespace to tmux\\.namespace, ' +
-          "sessions\\.claudeRemoteControl \\(or the older sessions\\.remoteControl\\) to " +
-          "claude\\.remoteControl and sessions\\.claudeRemoteControlTitlePrefix to " +
-          "claude\\.remoteControlTitlePrefix, then delete sessions",
-      ),
-    );
+  for (const key of ["tmux", "roles"]) {
+    assert.throws(() => settings({ schema: 4, [key]: {} }), new RegExp(`unknown settings ${key}`));
   }
   assert.throws(
-    () => settings({ schema: 3, deliveryStartup: "coordinator" }),
-    /unknown settings deliveryStartup/,
-  );
-  assert.throws(() => settings({ schema: 3, roles: {} }), /unknown settings roles/);
-  assert.throws(
-    () => settings({ schema: 3, delivery: { startup: "coordinator" } }),
+    () => settings({ schema: 4, delivery: { startup: "coordinator" } }),
     /only managed/,
   );
-  assert.throws(() => settings({ schema: 3, delivery: null }), /delivery must contain/);
+  assert.throws(() => settings({ schema: 4, delivery: null }), /delivery must contain/);
   assert.throws(
-    () => settings({ schema: 3, delivery: { managed: "coordinator" } }),
+    () => settings({ schema: 4, delivery: { managed: "coordinator" } }),
     /delivery\.managed must be true or false/,
   );
   assert.throws(
-    () => settings({ schema: 3, delivery: { sshAgent: "checkout" } }),
-    /delivery\.sshAgent is no longer supported; delete it\. .* without SSH_AUTH_SOCK/,
-  );
-  assert.throws(
-    () => settings({ schema: 3, delivery: { notify: ["a", "a"] } }),
+    () => settings({ schema: 4, delivery: { notify: ["a", "a"] } }),
     /delivery\.notify must be a list of distinct addresses/,
   );
-  for (const tmux of [null, { windows: {} }]) {
-    assert.throws(() => settings({ schema: 3, tmux }), /tmux must contain only namespace/);
-  }
-  for (const claude of [null, { model: "opus" }, { claudeRemoteControl: false }]) {
-    assert.throws(
-      () => settings({ schema: 3, claude }),
-      /claude must contain only remoteControl and remoteControlTitlePrefix/,
-    );
+  for (const claude of [null, { model: "opus" }, { remoteControlTitlePrefix: "games" }]) {
+    assert.throws(() => settings({ schema: 4, claude }), /claude must contain only remoteControl$/);
   }
   assert.throws(
-    () => settings({ schema: 3, claude: { remoteControl: "yes" } }),
+    () => settings({ schema: 4, claude: { remoteControl: "yes" } }),
     /claude\.remoteControl must be true or false/,
-  );
-  assert.throws(
-    () => settings({ schema: 3, briefs: {} }),
-    /briefs is no longer supported; delete it\. .* <brief root>\/<app id>\.md, .* <brief root>\/<role>\.md/,
   );
 });
 
 test("settings apply the tmux name rule to the namespace", () => {
-  const settings = (root: string, tmux: unknown = {}) =>
-    readWorkspaceSettings(root, () => JSON.stringify({ schema: 3, tmux })).tmux;
-  assert.throws(
-    () => settings("/workspace", { namespace: "my.app" }),
-    /invalid tmux\.namespace: use letters, digits, hyphens or underscores/,
-  );
-  const inferred = settings("/srv/my.app");
-  assert.equal(inferred.namespace, "my-app");
-  assert.equal(settings("/srv/.app").namespace, "workspace");
+  const settings = (root: string, namespace?: unknown) =>
+    readWorkspaceSettings(root, () => JSON.stringify({ schema: 4, namespace })).namespace;
+  for (const namespace of ["my.app", "games: ada", 4]) {
+    assert.throws(
+      () => settings("/workspace", namespace),
+      /invalid namespace: use letters, digits, hyphens or underscores/,
+    );
+  }
+  assert.equal(settings("/srv/my.app"), "my-app");
+  assert.equal(settings("/srv/.app"), "workspace");
 });
 
 test("rejects duplicate launch targets", () => {
@@ -336,7 +299,8 @@ test("ignores role names in other namespaces but preserves exact or ambiguous fr
 test("uses normal harness permission modes and explicit Claude features", () => {
   const session = {
     role: "maintainer",
-    name: "maintainer-window",
+    name: "ada-maintainer",
+    title: "workspace: ada-maintainer",
     id: roleList.roles.maintainer!.conversations.codex,
     cwd: "/fixture/project-a",
   };
@@ -349,7 +313,7 @@ test("uses normal harness permission modes and explicit Claude features", () => 
     session.cwd,
     session.id,
   ]);
-  const defaults = ["claude", "--resume", session.id, "--name", session.name];
+  const defaults = ["claude", "--resume", session.id, "--name", session.title];
   assert.deepEqual(launchArgs({ ...session, harness: "claude" }, socket), defaults);
   assert.deepEqual(
     launchArgs(
@@ -365,7 +329,7 @@ test("uses normal harness permission modes and explicit Claude features", () => 
     [
       ...defaults,
       "--remote-control",
-      session.name,
+      session.title,
       "--mcp-config",
       "/fixture/channel.json",
       "--dangerously-load-development-channels",
@@ -374,58 +338,45 @@ test("uses normal harness permission modes and explicit Claude features", () => 
   );
 });
 
-test("a workspace prefix changes only the explicit Claude Remote Control title", () => {
+test("the title names Claude, its Remote Control and the Codex thread; windows keep the name", () => {
   const bindings = structuredClone(roleList);
   const id = "20000000-0000-4000-8000-000000000001";
   bindings.roles.maintainer!.harness = "claude";
   bindings.roles.maintainer!.conversations.claude = id;
+  // The namespace equals the ops role's session name, so its title is that name alone.
   const readSettings = (claude = {}) =>
-    readWorkspaceSettings(root, () =>
-      JSON.stringify({
-        schema: 3,
-        tmux: { namespace: "games" },
-        claude: { remoteControlTitlePrefix: "games-workspace", ...claude },
-      }),
-    );
+    readWorkspaceSettings(root, () => JSON.stringify({ schema: 4, namespace: "ops", claude }));
   const select = (settings: SessionSettings, panes: Pane[] = [], processes: ProcessInfo[] = []) =>
     plan(bindings, { roles: ["maintainer", "ops"], settings }, panes, processes);
   const settings = readSettings();
   const [claude, codex] = select(settings) as [Session, Session];
-  const localArgs = ["claude", "--resume", id, "--name", "ada-maintainer"];
-  assert.equal(claude.tmuxSession, "claude-games");
+  const localArgs = ["claude", "--resume", id, "--name", "ops: ada-maintainer"];
+  assert.equal(claude.tmuxSession, "claude-ops");
   assert.equal(claude.name, "ada-maintainer");
+  assert.equal(claude.title, "ops: ada-maintainer");
   assert.equal(claude.effectiveHarness, "claude");
   assert.deepEqual(launchArgs(claude, socket), [
     ...localArgs,
     "--remote-control",
-    "games-workspace: ada-maintainer",
+    "ops: ada-maintainer",
   ]);
-  const [plainClaude, plainCodex] = select(
-    readSettings({ remoteControlTitlePrefix: undefined }),
-  ) as [Session, Session];
-  assert.deepEqual(launchArgs(plainClaude, socket), [
-    ...localArgs,
-    "--remote-control",
-    "ada-maintainer",
-  ]);
-  assert.equal(claude.marker, plainClaude.marker);
   assert.equal(claude.remoteControl, true);
-  assert.equal(claude.remoteControlTitle, "games-workspace: ada-maintainer");
+  assert.equal(claude.remoteControlTitle, "ops: ada-maintainer");
   // Codex attaches to the control socket; Remote Control is not part of its session.
   assert.equal(codex.harness, "codex");
+  assert.equal(codex.tmuxSession, "codex-ops");
+  assert.equal(codex.name, "ops");
+  assert.equal(codex.title, "ops");
   assert.equal(Object.hasOwn(codex, "remoteControl"), false);
   assert.equal(Object.hasOwn(codex, "remoteControlTitle"), false);
-  assert.deepEqual(codex, plainCodex);
   const [localClaude, localCodex] = select(readSettings({ remoteControl: false })) as [
     Session,
     Session,
   ];
   assert.deepEqual(launchArgs(localClaude, socket), localArgs);
+  assert.equal(Object.hasOwn(localClaude, "remoteControlTitle"), false);
+  assert.equal(localClaude.marker, claude.marker);
   assert.deepEqual(localCodex, codex);
-  assert.throws(
-    () => readSettings({ remoteControlTitlePrefix: "--resume" }),
-    /invalid claude\.remoteControlTitlePrefix: start with a letter or digit/,
-  );
 
   const frontend = { harness: "claude", id, cwd: claude.cwd };
   const pane = {

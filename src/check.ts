@@ -32,7 +32,7 @@ export function sessionProblems(
   roles: string[],
 ): string[] {
   const problems: string[] = [];
-  const namespace = settings.tmux.namespace;
+  const { namespace } = settings;
   const targets = new Map<string, string>();
   for (const role of roles) {
     const entry = roleEntry(roleList, role);

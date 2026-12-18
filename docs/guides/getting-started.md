@@ -35,7 +35,7 @@ Run the setup from the workspace's primary Git checkout.
      [Session names](../design/architecture.md#session-names);
    - give each declared role its brief in the brief root that `briefRoot` names; see
      [Startup briefs](../design/architecture.md#startup-briefs).
-4. Create `workspace-kit.json` at the workspace root with `"schema": 3` and any
+4. Create `workspace-kit.json` at the workspace root with `"schema": 4` and any
    [settings](../reference/configuration.md) the workspace needs. Ignore the
    kits' state folders in Git with `/.*-kit/`.
 5. Choose who runs delivery:

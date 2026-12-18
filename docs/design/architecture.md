@@ -51,14 +51,20 @@ whose ID should not name its sessions:
 }
 ```
 
-The session name is:
+The session name names the role's tmux window in `claude-NAMESPACE` or
+`codex-NAMESPACE`, with the namespace from
+[`namespace`](../reference/configuration.md#namespace). The session title,
+`NAMESPACE: NAME`, or `NAME` alone when the name is the namespace, is:
 
-- the role's tmux window in `claude-NAMESPACE` or `codex-NAMESPACE`, with the
-  namespace from [`tmux.namespace`](../reference/configuration.md#tmux);
 - its Claude `--name`;
-- its Claude Remote Control title: `PREFIX: NAME` with
-  `claude.remoteControlTitlePrefix`, else the name;
+- its Claude Remote Control title;
 - its Codex thread name.
+
+With the namespace `games`, the role `ada-the-navigator/tech` runs in the
+window `ada-tech` of `claude-games` with the title `games: ada-tech`, and an
+app with the short name `games` runs in the window `games` with the title
+`games`. Workspace Kit identifies a live session by its conversation ID and
+pane markers, never by its title.
 
 `check` reports two selected roles whose names collide in one tmux session.
 `start` places a new window at its alphabetical place; see
@@ -67,7 +73,7 @@ The session name is:
 ### Codex thread names
 
 `start` gives the thread of each selected Codex role that it launches or keeps
-live the role's session name. It runs `codex app-server proxy --sock SOCKET`
+live the role's session title. It runs `codex app-server proxy --sock SOCKET`
 with the control socket that `role list` reports, upgrades the connection to a
 WebSocket, sends `initialize` and the `initialized` notification, reads the
 thread with `thread/read` and sends `thread/name/set` only when the thread has

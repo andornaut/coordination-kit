@@ -229,9 +229,6 @@ export function parseCommand(argv: string[]): Request {
       : arg.startsWith("-") && arg !== "-h"
         ? arg
         : null;
-    if (name === "no-brief" && names.includes("held")) {
-      throw usage("--no-brief is now --held");
-    }
     if (name !== null && !names.includes(name)) {
       throw usage(`Unknown option ${arg.split("=")[0]} for ${command}`);
     }

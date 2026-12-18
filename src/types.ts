@@ -57,20 +57,15 @@ export interface Layout {
   handoffsDir: string;
 }
 
-/** `tmux` in workspace-kit.json, resolved: the namespace is a valid tmux name. */
-export interface TmuxSettings {
-  namespace: string;
-}
-
 /** `claude` in workspace-kit.json, resolved. */
 export interface ClaudeSettings {
   remoteControl: boolean;
-  remoteControlTitlePrefix: string | undefined;
 }
 
-/** The resolved tmux and Claude settings that shape sessions; see readWorkspaceSettings. */
+/** The resolved settings that shape sessions; see readWorkspaceSettings. */
 export interface SessionSettings {
-  tmux: TmuxSettings;
+  /** The workspace namespace, a valid tmux name. */
+  namespace: string;
   claude: ClaudeSettings;
 }
 
@@ -130,10 +125,16 @@ export interface Session {
   id: string | null;
   cwd: string;
   tmuxSession?: string;
+  /** The tmux window name. */
   name?: string;
+  /**
+   * The name the harness shows: the Claude `--name` and Remote Control title, or the Codex thread
+   * name. See sessionTitle.
+   */
+  title?: string;
   /** Claude only: launch with `--remote-control`. Codex sessions omit it. */
   remoteControl?: boolean;
-  /** Claude only: the Remote Control title when a prefix is set. */
+  /** Claude only, with `remoteControl`: the Remote Control title, which is the title. */
   remoteControlTitle?: string;
   state?: SessionState;
   reason?: string;

@@ -218,7 +218,7 @@ export interface RoleResult {
 const RUNNING_ACTIONS = ["launch-requested", "preserved", "markers-repaired"];
 
 /**
- * Name a Codex session's thread after its session. A failure never blocks the launch: it is
+ * Name a Codex session's thread with its title. A failure never blocks the launch: it is
  * reported in the role's result and as a problem.
  */
 async function nameThread(
@@ -229,7 +229,7 @@ async function nameThread(
   if (
     session.harness !== "codex" ||
     !session.id ||
-    !session.name ||
+    !session.title ||
     !RUNNING_ACTIONS.includes(session.action ?? "")
   ) {
     return {};
@@ -238,7 +238,7 @@ async function nameThread(
     return { nameStatus: "failed", nameReason: "role list reports no Codex control socket" };
   }
   try {
-    return { nameStatus: await name(socket, session.id, session.name) };
+    return { nameStatus: await name(socket, session.id, session.title) };
   } catch (error) {
     return { nameStatus: "failed", nameReason: errorMessage(error) };
   }

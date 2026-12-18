@@ -71,10 +71,12 @@ and `--version` print text. Usage errors and failures print
 `verification` in the `status` and `brief` reports is a fixed note: the native
 project, pending questions, quota, HOLD and Remote Control connection need the
 caller's own native verification. In both reports, each `sessions` entry
-includes the role's working directory, `cwd`. While
+includes the role's working directory, `cwd`, its tmux window, `name`, and its
+[session title](../design/architecture.md#session-names), `title`: the Claude
+`--name` or the Codex thread name. While
 [`claude.remoteControl`](configuration.md#claude) is on, each Claude session
-carries `remoteControl: true`, and `remoteControlTitle` when a title prefix is
-set. Codex sessions carry neither.
+carries `remoteControl: true` and its Remote Control title,
+`remoteControlTitle`, which is its title. Codex sessions carry neither.
 
 ## check
 
@@ -83,7 +85,7 @@ workspace-kit check [ADDRESS...] [--root DIR]
 ```
 
 Checks configuration and inspects no process, pane or conversation. It
-validates `workspace-kit.json`, including its [tmux names](configuration.md#tmux),
+validates `workspace-kit.json`, including its [namespace](configuration.md#namespace),
 and checks that:
 
 - Coordination Kit, Delivery Kit and Workspace Kit are installed and readable
@@ -225,7 +227,7 @@ leaves the runner alone and keeps the wake pause.
 | Launch            | In the role's [working directory](../design/architecture.md#working-directories) and its tmux window named after its [session name](../design/architecture.md#session-names), with `claude --resume` or `codex resume`. Codex uses the control socket that `coordination-kit role list` reports. |
 | Window placement  | A session missing from an existing tmux session gets a new window at its alphabetical place by window name: before the first window, in index order, whose name sorts after it, or after the last window. Existing windows are never moved, renumbered or restarted.                             |
 | Claude prompt     | Watches each launched Claude pane for up to 60 seconds for Claude's development-channels warning ("Loading development channels"). When the warning names exactly the `coordination-kit` server and has the local-development option selected, sends Enter to confirm it.                        |
-| Codex thread name | Names the thread of each launched or kept Codex session after its [session name](../design/architecture.md#codex-thread-names). Each such role reports `nameStatus`: `set`, `unchanged`, or `failed` with `nameReason`.                                                                          |
+| Codex thread name | Names the thread of each launched or kept Codex session with its [session title](../design/architecture.md#codex-thread-names). Each such role reports `nameStatus`: `set`, `unchanged`, or `failed` with `nameReason`.                                                                          |
 | Brief             | Sends each launched session its [startup brief](../design/architecture.md#startup-briefs) after verifying the exact live binding.                                                                                                                                                                |
 
 The development-channels warning is the only prompt Workspace Kit answers. A

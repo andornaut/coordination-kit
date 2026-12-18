@@ -64,7 +64,6 @@ test("the CLI rejects retired commands and runner process inspection", () => {
     [["check", "--runner-pid", "42"], /Unknown option --runner-pid for check/],
     [["resume", "example"], /Unknown command: resume/],
     [["start", "--role", "example"], /Unknown option --role for start/],
-    [["start", "example", "--no-brief"], /--no-brief is now --held/],
   ] as [string[], RegExp][]) {
     const result = spawnSync(process.execPath, [cli, ...args], {
       encoding: "utf8",
@@ -112,7 +111,7 @@ test("the CLI refuses an unknown ADDRESS with exit 3", (t) => {
     roles: [roleEntry("operator", { app: "example", cwd: root })],
   };
   writeFileSync(entry, `console.log(${JSON.stringify(JSON.stringify(roleList))});\n`);
-  writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 3 }));
+  writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 4 }));
   for (const command of ["check", "status", "brief", "start", "stop"]) {
     const result = spawnSync(process.execPath, [cli, command, "nobody", "--root", root], {
       encoding: "utf8",
@@ -259,7 +258,7 @@ test("check validates configuration and kit installs without inspecting sessions
   const args = ["--root", root];
   assert.throws(() => check(ports, args), ConfigMissing);
 
-  write({ schema: 3, delivery: { managed: true } });
+  write({ schema: 4, delivery: { managed: true } });
   assert.equal(check(ports, args), 1);
   assert.deepEqual(report.problems, [
     `Workspace Delivery Kit missing (peer range ${report.kits.peerRanges.deliveryKit})`,
@@ -299,16 +298,12 @@ test("check validates configuration and kit installs without inspecting sessions
     problems: [],
   });
 
-  write({ schema: 3, delivery: { notify: ["nobody"] } });
+  write({ schema: 4, delivery: { notify: ["nobody"] } });
   assert.equal(check(ports, args), 1);
   assert.deepEqual(report.problems, ["Unknown address in delivery.notify: nobody"]);
 
-  write({ schema: 2, sessions: { windows: { operator: "operator" } } });
-  check(ports, args);
-  assert.match(String(report.problems[0]), /schema 2 and sessions are no longer supported/);
-
   // ops's short name is example/tech's session name; example/tech has no working directory.
-  write({ schema: 3 });
+  write({ schema: 4 });
   const missing = join(root, "tech");
   state.roles.push(
     roleEntry("example/tech", { app: "example", role: "tech", cwd: missing }),
@@ -325,14 +320,10 @@ test("check validates configuration and kit installs without inspecting sessions
 
   write({ deliveryStartup: "coordinator" });
   check(ports, args);
-  assert.match(String(report.problems[0]), /schema must be 3/);
+  assert.match(String(report.problems[0]), /schema must be 4/);
   assert.equal(report.delivery.managed, null);
 
-  write({ schema: 3, briefs: { roles: {} } });
-  check(ports, args);
-  assert.match(String(report.problems[0]), /briefs is no longer supported; delete it/);
-
-  write({ schema: 3, delivery: { managed: true } });
+  write({ schema: 4, delivery: { managed: true } });
   state.findings = [{ code: "broken-link" }];
   deliveryProblems = [
     "delivery-kit.json is invalid:\n  /loadLimit: must be a number above 0 and at most 30",
@@ -347,7 +338,7 @@ test("check validates configuration and kit installs without inspecting sessions
 
   // An unmanaged runner, such as in a sessions-only workspace with no delivery app, skips
   // Delivery Kit's check.
-  write({ schema: 3 });
+  write({ schema: 4 });
   dkCalls.length = 0;
   assert.equal(check(ports, args), 1);
   assert.deepEqual(dkCalls, []);
@@ -380,7 +371,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
   mkdirSync(varDir);
   writeFileSync(
     join(root, "workspace-kit.json"),
-    JSON.stringify({ schema: 3, delivery: { managed: true } }),
+    JSON.stringify({ schema: 4, delivery: { managed: true } }),
   );
   installMessagingFixture(layout, "20.4.0");
   let output: any;
@@ -596,7 +587,7 @@ test("start passes the registered role key to the nested session command", async
   const exit = await start(
     {
       ck: coordinationKit(roles),
-      readFile: () => JSON.stringify({ schema: 3 }),
+      readFile: () => JSON.stringify({ schema: 4 }),
       launchSessions: async (_ports: Ports, request: Request, revision?: number) => {
         assert.equal(revision, roles.revision);
         calls.push([request.command, ...request.addresses, request.root]);

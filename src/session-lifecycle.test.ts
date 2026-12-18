@@ -75,8 +75,8 @@ const pane: Pane = {
   frontends: [frontend],
 };
 const settings: SessionSettings = {
-  tmux: { namespace: "fixture" },
-  claude: { remoteControl: true, remoteControlTitlePrefix: undefined },
+  namespace: "fixture",
+  claude: { remoteControl: true },
 };
 const session = (): Session => ({
   role: "coordinator",
@@ -435,7 +435,7 @@ test("a missing session joins its existing tmux session", () => {
 
 // workspace-kit.json with the fixture session settings.
 function writeWorkspace(root: string) {
-  writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 3, ...settings }));
+  writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 4, ...settings }));
 }
 
 function startupFixture(t: TestContext, { linkDependencies = true } = {}) {
@@ -900,8 +900,8 @@ test("Claude brief send needs Remote Control only when claude.remoteControl is o
       wake: { status: "accepted" },
     })),
     readWorkspaceSettings: () => ({
-      tmux: { namespace: "fixture" },
-      claude: { remoteControl, remoteControlTitlePrefix: undefined },
+      namespace: "fixture",
+      claude: { remoteControl },
       deliveryManaged: false,
       deliveryNotify: [],
     }),
@@ -963,7 +963,7 @@ test("help comes from the command table without inspecting the workspace", async
   for (const command of ["status", "brief", "start", "stop"]) {
     assert.match(output, new RegExp(`\\n  ${command}\\b`));
   }
-  assert.doesNotMatch(output, /resume|--role|--no-brief|--dispatch|--send/);
+  assert.doesNotMatch(output, /resume|--role|--dispatch|--send/);
   await main(ports, ["brief", "-h", "--root", "/nonexistent-coordinator"]);
   assert.match(output, /Usage: workspace-kit brief ADDRESS\.\.\. \[options\]/);
   assert.match(output, /--send/);

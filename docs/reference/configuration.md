@@ -8,18 +8,15 @@ and brief roots are set in `coordination-kit.json`; see Coordination Kit's
 
 ## Example
 
-This example names the tmux sessions `claude-games` and `codex-games`,
-launches Claude with Remote Control titles such as `games: ada-tech`, and lets
-Workspace Kit start and stop the workspace's Delivery Kit runner.
+This example names the tmux sessions `claude-games` and `codex-games`, titles
+sessions such as `games: ada-tech`, launches Claude with Remote Control, and
+lets Workspace Kit start and stop the workspace's Delivery Kit runner.
 
 ```json
 {
-  "schema": 3,
-  "tmux": { "namespace": "games" },
-  "claude": {
-    "remoteControl": true,
-    "remoteControlTitlePrefix": "games"
-  },
+  "schema": 4,
+  "namespace": "games",
+  "claude": { "remoteControl": true },
   "delivery": {
     "managed": true,
     "notify": ["games-workspace"]
@@ -29,37 +26,34 @@ Workspace Kit start and stop the workspace's Delivery Kit runner.
 
 ## Keys
 
-`schema` must be 3. Every other key is optional. An unknown key at the top
-level, in `tmux`, in `claude` or in `delivery` is refused.
+`schema` must be 4. Every other key is optional. An unknown key at the top
+level, in `claude` or in `delivery` is refused.
 
-| Key                               | Default                   | Meaning                                                                         |
-| --------------------------------- | ------------------------- | ------------------------------------------------------------------------------- |
-| `schema`                          | None, required            | `3`.                                                                            |
-| `tmux.namespace`                  | The root's directory name | The tmux session suffix: `claude-NAMESPACE` and `codex-NAMESPACE`.              |
-| `claude.remoteControl`            | `true`                    | Launch Claude with `--remote-control`. Codex is unaffected.                     |
-| `claude.remoteControlTitlePrefix` | None                      | Prefix of the Remote Control title on the next launch.                          |
-| `delivery.managed`                | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner. |
-| `delivery.notify`                 | `[]`                      | Distinct extra app or role addresses for runner reports, one `--notify` each.   |
+| Key                    | Default                   | Meaning                                                                                       |
+| ---------------------- | ------------------------- | --------------------------------------------------------------------------------------------- |
+| `schema`               | None, required            | `4`.                                                                                          |
+| `namespace`            | The root's directory name | The tmux sessions `claude-NAMESPACE` and `codex-NAMESPACE`, and the prefix of session titles. |
+| `claude.remoteControl` | `true`                    | Launch Claude with `--remote-control`. Codex is unaffected.                                   |
+| `delivery.managed`     | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner.               |
+| `delivery.notify`      | `[]`                      | Distinct extra app or role addresses for runner reports, one `--notify` each.                 |
 
-### tmux
+### namespace
 
-`tmux.namespace` must be a valid tmux name: a letter or digit followed by
-letters, digits, hyphens or underscores. Any other character, including `.`,
-is a settings error, which `check` reports. Without `tmux.namespace`,
-Workspace Kit takes the root's directory name and replaces every other
-character with a hyphen, so `my.app` becomes `my-app`. It uses `workspace`
-when the result does not start with a letter or digit. Window names come from
+`namespace` must be a valid tmux name: a letter or digit followed by letters,
+digits, hyphens or underscores. Any other character, including `.`, is a
+settings error, which `check` reports. Without `namespace`, Workspace Kit
+takes the root's directory name and replaces every other character with a
+hyphen, so `my.app` becomes `my-app`. It uses `workspace` when the result does
+not start with a letter or digit. Window names come from
 `coordination-kit.json`; see
 [Session names](../design/architecture.md#session-names).
 
 ### claude
 
-`claude.remoteControl` adds `--remote-control NAME` to each Claude launch,
+`claude.remoteControl` adds `--remote-control TITLE` to each Claude launch,
 with the title described under
 [Session names](../design/architecture.md#session-names). A live Claude
 frontend must match it; see [Remote configuration](#remote-configuration).
-`claude.remoteControlTitlePrefix` starts with a letter or digit and contains
-only letters, digits, dots, hyphens and underscores.
 
 Workspace Kit does not configure:
 

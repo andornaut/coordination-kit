@@ -34,15 +34,23 @@ export function appForRole(entry: RoleEntry): string | null {
 }
 
 /**
- * The name of a role's session: its tmux window, its Claude `--name` and its Codex thread name.
- * A role of an app with named roles is `<short>-<role>`, and the role of a single-role app is
- * `<short>`, where `<short>` is the app's short name from `role list`.
+ * The name of a role's session, which names its tmux window. A role of an app with named roles is
+ * `<short>-<role>`, and the role of a single-role app is `<short>`, where `<short>` is the app's
+ * short name from `role list`.
  */
 export function sessionName(entry: RoleEntry): string {
   return tmuxName(
     entry.role === null ? entry.short : `${entry.short}-${entry.role}`,
     `session name for ${entry.address}`,
   );
+}
+
+/**
+ * The name a harness shows for a session: its Claude `--name` and Remote Control title, and its
+ * Codex thread name. It is `NAMESPACE: NAME`, or NAME alone when NAME is the namespace.
+ */
+export function sessionTitle(namespace: string, name: string): string {
+  return name === namespace ? name : `${namespace}: ${name}`;
 }
 
 export function marker(revision: number, role: string, harness: string, id: string): string {
@@ -68,16 +76,16 @@ export function launchArgs(session: LaunchTarget, socket: string | null): string
     throw new Error("Invalid harness");
   }
 
-  const name = session.name ?? session.role;
+  const title = session.title ?? session.role;
   const args = [
     "claude",
     session.create ? "--session-id" : "--resume",
     session.id ?? "",
     "--name",
-    name,
+    title,
   ];
   if (session.remoteControl) {
-    args.push("--remote-control", session.remoteControlTitle ?? name);
+    args.push("--remote-control", title);
   }
   if (session.channelConfig || session.channelServer) {
     if (!session.channelConfig || !session.channelServer) {
@@ -178,7 +186,7 @@ export function plan(
     throw new Error("Invalid harness");
   }
   const { settings } = options;
-  const namespace = settings.tmux.namespace;
+  const { namespace } = settings;
   const roles = resolveAddresses(roleList, options.roles);
   const targets = new Set<string>();
   return roles.map((role): Session => {
@@ -195,7 +203,7 @@ export function plan(
     const appId = appForRole(record);
     const tmuxSession = `${harness}-${namespace}`;
     const name = sessionName(record);
-    const titlePrefix = settings.claude.remoteControlTitlePrefix;
+    const title = sessionTitle(namespace, name);
     // Remote Control is a Claude launch option. Codex attaches to the control socket instead.
     const remoteControl = harness === "claude" && settings.claude.remoteControl;
     const target = `${tmuxSession}:${name}`;
@@ -212,9 +220,9 @@ export function plan(
       cwd,
       tmuxSession,
       name,
+      title,
       ...(freshId ? { registered: false as const } : {}),
-      ...(remoteControl ? { remoteControl: true } : {}),
-      ...(remoteControl && titlePrefix ? { remoteControlTitle: `${titlePrefix}: ${name}` } : {}),
+      ...(remoteControl ? { remoteControl: true, remoteControlTitle: title } : {}),
     };
     // Coordination Kit owns bindings: an unbound role has no session to inspect.
     if (!id) {
