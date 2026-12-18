@@ -344,7 +344,7 @@ records; Workspace Kit does not read prompts from panes.
 Each selected role that the store lists under `staleChannels`, because
 Coordination Kit refused its latest wake to a wake channel running code that
 is no longer installed, adds the problem
-`ROLE: wake channel predates the installed Coordination Kit; reconnect /mcp or restart the session`
+`ROLE: wake channel runs a Coordination Kit that is no longer installed; reconnect /mcp or restart the session`
 to `status` and `check`. The counts do not change.
 
 ## Compatibility

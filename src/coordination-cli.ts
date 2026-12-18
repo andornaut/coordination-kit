@@ -641,7 +641,7 @@ export function staleChannelProblems(store: CoordinationStore, roles: string[]):
     .filter((role) => stale.has(role))
     .map(
       (role) =>
-        `${role}: wake channel predates the installed Coordination Kit; ` +
+        `${role}: wake channel runs a Coordination Kit that is no longer installed; ` +
         "reconnect /mcp or restart the session",
     );
 }

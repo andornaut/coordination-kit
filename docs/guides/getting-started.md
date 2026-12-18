@@ -95,5 +95,5 @@ list its required changes.
    on the code it started with. Coordination Kit refuses that server's wakes
    and lists the role under `staleChannels` in its `status` once it has
    refused one. `workspace-kit status` and `check` report each such role as
-   `ROLE: wake channel predates the installed Coordination Kit; reconnect /mcp or restart the session`.
+   `ROLE: wake channel runs a Coordination Kit that is no longer installed; reconnect /mcp or restart the session`.
    Neither restarts anything.

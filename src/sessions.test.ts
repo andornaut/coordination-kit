@@ -363,7 +363,7 @@ test("check validates configuration and kit installs without inspecting sessions
   ];
   assert.equal(check(ports, args), 1);
   assert.deepEqual(report.problems, [
-    "operator: wake channel predates the installed Coordination Kit; " +
+    "operator: wake channel runs a Coordination Kit that is no longer installed; " +
       "reconnect /mcp or restart the session",
   ]);
   // A store that cannot be read is a problem.
@@ -493,7 +493,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
   };
   assert.equal(await sessions(ports, ["status", "--root", root]), 0);
   assert.deepEqual(output.problems, [
-    "operator: wake channel predates the installed Coordination Kit; " +
+    "operator: wake channel runs a Coordination Kit that is no longer installed; " +
       "reconnect /mcp or restart the session",
   ]);
   assert.deepEqual(output.coordination.roles, {
