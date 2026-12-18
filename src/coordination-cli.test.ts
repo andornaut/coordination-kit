@@ -292,7 +292,12 @@ test("coordination check returns its report on exit 0 or 1 and an error otherwis
     ok: false,
     apps: [],
   });
-  assert.deepEqual(coordinationCheck(reply(1, report(true)), "/"), { error: "exit 1" });
+  assert.deepEqual(coordinationCheck(reply(1, report(true)), "/"), {
+    error: "unexpected coordination-kit check output (exit 1)",
+  });
+  assert.deepEqual(coordinationCheck(reply(0, "not json"), "/"), {
+    error: "unexpected coordination-kit check output (exit 0)",
+  });
   assert.deepEqual(coordinationCheck(reply(3, "", '{"error":"config-missing"}'), "/"), {
     error: '{"error":"config-missing"}',
   });

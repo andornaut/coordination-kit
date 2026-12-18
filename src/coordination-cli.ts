@@ -411,7 +411,12 @@ export function coordinationCheck(ports: Ports, root: string): Record<string, un
       // Unparseable output is reported as an error below.
     }
   }
-  return { error: failure(result) };
+  return {
+    error:
+      result.stderr?.trim() ||
+      result.error?.message ||
+      `unexpected coordination-kit check output (exit ${result.status})`,
+  };
 }
 
 export interface RoleCheckBlock {
