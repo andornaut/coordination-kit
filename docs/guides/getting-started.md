@@ -17,14 +17,14 @@ Run the setup from the workspace's primary Git checkout.
    checkout and configure each app's path and roles there.
 2. Install the exact Coordination Kit, Delivery Kit and Workspace Kit
    releases at the workspace root. This example uses Coordination Kit 21.0.0,
-   Delivery Kit 18.4.0 and Workspace Kit 0.24.0. Use the existing pins when
+   Delivery Kit 18.4.0 and Workspace Kit 0.25.0. Use the existing pins when
    joining a configured workspace.
 
    ```sh
    npm install --save-dev --strict-peer-deps \
      https://github.com/andornaut/coordination-kit/releases/download/v21.0.0/coordination-kit-21.0.0.tgz \
      https://github.com/andornaut/delivery-kit/releases/download/v18.4.0/delivery-kit-18.4.0.tgz \
-     https://github.com/andornaut/workspace-kit/releases/download/v0.24.0/workspace-kit-0.24.0.tgz
+     https://github.com/andornaut/workspace-kit/releases/download/v0.25.0/workspace-kit-0.25.0.tgz
    ```
 
 3. Follow [Coordination Kit's app workspace setup](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md#set-up-an-app-workspace)
