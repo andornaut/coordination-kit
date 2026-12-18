@@ -83,6 +83,6 @@ marked as retired. It changes nothing. To mark a retired passage, put
 work item. The marker counts only when that item is `done` and has an `approved` field. Check live
 work, acceptance, retained evidence and inbound links before shortening a finished record.
 
-Summarize eligible scope, criteria and outcomes in place. Preserve front matter, decision lines,
+Summarize eligible scope and outcomes in place. Preserve front matter, decision lines,
 referenced headings and a link to the full original record at its Git revision. Apply the
 approved edits through the project's normal review path and run `check` again.

@@ -8,13 +8,13 @@ import { writeSync } from "node:fs";
 
 import { type LineWriter, serve } from "../../adapters/claude/channel.ts";
 import { writeChannelStatus } from "../../adapters/claude/channelStatus.ts";
+import { claudeProjectsDir, clearSuccessor } from "../../adapters/claude/lineage.ts";
 import { wakeFilePath, WakeWatcher } from "../../adapters/claude/wakeFile.ts";
 import type { Io } from "../../core/cli/io.ts";
 import { cliIdentity } from "../../core/cli/version.ts";
 import { type Layout, loadLayout, roleKeys } from "../../core/configuration/layout.ts";
 import { withWorkspaceWake } from "../../core/configuration/workspaceWake.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
-import { claudeProjectsDir, clearSuccessor } from "../../registry/claudeLineage.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { readRegistry } from "../../registry/store.ts";

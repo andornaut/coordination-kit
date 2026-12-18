@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { claudeProjectsDir, clearPredecessor, clearSuccessor } from "./claudeLineage.ts";
+import { claudeProjectsDir, clearPredecessor, clearSuccessor } from "./lineage.ts";
 
 const OLD = "00000000-0000-4000-8000-0000000000a1";
 const NEW = "00000000-0000-4000-8000-0000000000a2";

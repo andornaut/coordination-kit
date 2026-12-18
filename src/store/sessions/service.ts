@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { join, relative } from "node:path";
 
+import { claudeProjectsDir, clearPredecessor } from "../../adapters/claude/lineage.ts";
 import {
   AddressError,
   parseAddress,
@@ -12,7 +13,6 @@ import {
   resolveTargetList,
 } from "../../core/address.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
-import { claudeProjectsDir, clearPredecessor } from "../../registry/claudeLineage.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import type { Harness, Registry, RegistryDraft } from "../../registry/schema.ts";
 import { applyHarness, switchHarness } from "../../registry/selection.ts";

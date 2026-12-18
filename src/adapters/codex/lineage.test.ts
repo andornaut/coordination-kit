@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { codexSessionsDir, MAX_SPAWN_DEPTH, spawnAncestor, spawnParent } from "./codexLineage.ts";
+import { codexSessionsDir, MAX_SPAWN_DEPTH, spawnAncestor, spawnParent } from "./lineage.ts";
 
 // UUIDv7 IDs created 2024-06-10T02:35:18Z.
 const CHILD = "01900000-0000-7000-8000-0000000000a1";

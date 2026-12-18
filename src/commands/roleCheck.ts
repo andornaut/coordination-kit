@@ -5,6 +5,7 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 
+import { claudeProjectsDir, transcriptPath } from "../adapters/claude/lineage.ts";
 import { connectControl, type RpcClient } from "../adapters/codex/rpc.ts";
 import { resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import { resolveTargetList } from "../core/address.ts";
@@ -12,7 +13,6 @@ import { EXIT_INVALID, EXIT_OK, type Handler } from "../core/cli/io.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { isRecord } from "../core/encoding/pyjson.ts";
 import { systemGit } from "../core/git.ts";
-import { claudeProjectsDir, transcriptPath } from "../registry/claudeLineage.ts";
 import { resolveConversation, resolveHarness } from "../registry/resolve.ts";
 import type { Harness, Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";

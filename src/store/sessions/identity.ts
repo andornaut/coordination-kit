@@ -2,8 +2,8 @@
 // the session's native ID, or the operator when no session variable is set. A Claude subagent
 // shares its parent's session ID; a Codex child thread acts as the nearest spawn ancestor its
 // rollout proves bound on Codex.
+import { codexSessionsDir, spawnAncestor } from "../../adapters/codex/lineage.ts";
 import { OPERATOR, WATCHDOG } from "../../core/address.ts";
-import { codexSessionsDir, spawnAncestor } from "../../registry/codexLineage.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import type { Harness, Registry } from "../../registry/schema.ts";
 import { type Actor, ROLE, StoreError } from "../types.ts";

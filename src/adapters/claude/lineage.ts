@@ -6,7 +6,7 @@
 import { closeSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
-import { CONVERSATION_ID_PATTERN } from "../core/validate.ts";
+import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 
 /** The most transcript bytes read for the header. */
 const HEADER_LIMIT = 64 * 1024;

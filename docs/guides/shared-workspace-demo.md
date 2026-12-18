@@ -132,11 +132,8 @@ shipment: source
 
 ## Scope
 
-Tell readers where to get the Dashboard URL.
-
-## Criteria
-
-The README says to use the URL provided by the workspace operator.
+Tell readers where to get the Dashboard URL: the README says to use the URL provided by the
+workspace operator.
 
 ## Verification
 

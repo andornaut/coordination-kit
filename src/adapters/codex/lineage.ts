@@ -6,7 +6,7 @@
 import { closeSync, openSync, readdirSync, readSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
-import { CONVERSATION_ID_PATTERN } from "../core/validate.ts";
+import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 
 /** The most bytes read for the opening `session_meta` line. */
 const META_LIMIT = 1024 * 1024;

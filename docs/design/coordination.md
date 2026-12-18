@@ -145,3 +145,4 @@ Reference: [libraries](../reference/libraries.md), [work files](../reference/wor
 | ck-0201 | Verify store history once per open                                      | [ck-0201.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0201.md) |
 | ck-0203 | Report only open work in status                                         | [ck-0203.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0203.md) |
 | ck-0204 | Check store companion files with one hash each                          | [ck-0204.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0204.md) |
+| ck-0205 | Move harness lineage parsing to the adapters                            | [ck-0205.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0205.md) |

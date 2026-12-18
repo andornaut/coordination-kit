@@ -58,8 +58,8 @@ as `ck-0001`. The prefix need not match the app ID.
 
 ## Work-item structure
 
-Indexed work files have Scope, Criteria, Decisions, References, Verification and Outcome
-sections. Criteria describe the required behaviour. Decisions state what was decided and why, in
+Indexed work files have Scope, Decisions, References, Verification and Outcome sections, the
+sections `work file --write` writes. Scope describes the required behaviour. Decisions state what was decided and why, in
 the [decision-line format](#decision-lines). Front matter identifies and indexes the item. In
 References, link to the design page and any related or superseded records using paths relative
 to the work file. Keep their IDs in front matter for tools that read the index.
@@ -97,7 +97,7 @@ their original record.
 For example, a work item that validates input might record the following.
 
 ```markdown
-## Criteria
+## Scope
 
 Reject blank names and save valid names.
 
