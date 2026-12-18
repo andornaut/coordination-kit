@@ -20,8 +20,8 @@ const id = "12345678-1234-1234-1234-123456789abc";
 
 function workspace(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "workspace-kit-stop-"));
-  const varDir = join(root, "var");
-  mkdirSync(varDir);
+  const coordinationDir = join(root, ".coordination-kit");
+  mkdirSync(coordinationDir);
   t.onTestFinished(() => rmSync(root, { recursive: true }));
   writeFileSync(
     join(root, "workspace-kit.json"),
@@ -33,7 +33,7 @@ function workspace(t: TestContext) {
   );
   const state: FixtureState & { roles: FixtureRole[]; revision: number } = {
     revision: 4,
-    stateDir: varDir,
+    stateDir: coordinationDir,
     roles: [
       roleEntry("operator", {
         app: "example",

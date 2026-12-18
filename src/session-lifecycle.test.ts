@@ -252,13 +252,13 @@ test("status is complete only when it read every source for the selected roles",
 
 test("Claude channel refuses a symlink config without changing its target", (t) => {
   const { root } = startupFixture(t);
-  mkdirSync(join(root, "var/session-frontends"), { recursive: true });
+  mkdirSync(join(root, ".workspace-kit/session-frontends"), { recursive: true });
   const original = join(root, "original.json");
   writeFileSync(original, "private fixture");
-  symlinkSync(original, join(root, `var/session-frontends/${target}.mcp.json`));
+  symlinkSync(original, join(root, `.workspace-kit/session-frontends/${target}.mcp.json`));
   assert.throws(
     () =>
-      roleChannel({ root, stateDir: join(root, "var") }, true, {
+      roleChannel({ root, stateDir: join(root, ".workspace-kit") }, true, {
         ...session(),
         role: "reporting/reviewer",
         harness: "claude",
@@ -702,7 +702,7 @@ test("orientation reuses its ID and reports an ambiguous send with its cause", (
   const calls: any[] = [];
   const instructions = {
     hash: "instructions-hash",
-    path: "/repo/var/session-instructions/instructions.md",
+    path: "/repo/.workspace-kit/session-instructions/instructions.md",
   };
   const sending = sendingKit(ck, (args) => {
     calls.push(args);

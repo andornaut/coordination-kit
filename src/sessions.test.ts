@@ -33,8 +33,8 @@ import { ConfigMissing } from "./workspace-settings.ts";
 function workspace(test: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "workspace-kit-session-"));
   test.onTestFinished(() => rmSync(root, { recursive: true }));
-  const varDir = join(root, ".coordination-kit");
-  return { root, varDir, stateDir: join(root, ".workspace-kit") };
+  const coordinationDir = join(root, ".coordination-kit");
+  return { root, coordinationDir, stateDir: join(root, ".workspace-kit") };
 }
 
 test("--version prints the package version, and --json adds the CLI digest", () => {
@@ -477,8 +477,8 @@ test("check validates configuration and kit installs without inspecting sessions
 
 test("status reports the workspace's delivery runner and each app's last outcome", async (t) => {
   const layout = workspace(t);
-  const { root, varDir } = layout;
-  mkdirSync(varDir);
+  const { coordinationDir, root } = layout;
+  mkdirSync(coordinationDir);
   writeFileSync(
     join(root, "workspace-kit.json"),
     JSON.stringify({ schema: 4, delivery: { managed: true } }),
@@ -691,7 +691,7 @@ test("orientation IDs are the message IDs Coordination Kit gives operator keys",
 
 test("start passes the registered role key to the nested session command", async (t) => {
   const layout = workspace(t);
-  mkdirSync(layout.varDir);
+  mkdirSync(layout.coordinationDir);
   const roles = {
     revision: 4,
     roles: [
