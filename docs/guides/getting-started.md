@@ -96,9 +96,9 @@ ck init
 directory unless you pass `--project ID`. For an app with several roles, pass `--role ROLE` once
 per role. It creates `docs/work/` and the local registry, and adds a managed section to an
 untracked `AGENTS.md` that gives agent sessions the exact CLI command prefix. With several roles
-it also sets `"briefRoot": "docs/roles"` and writes a placeholder
-[brief](../reference/configuration.md#role-briefs) for each role there, such as
-`docs/roles/maintainer.md`; a single-role project needs no brief.
+it also writes placeholder [role instructions](../reference/configuration.md#instructions) for
+each role in the default instructions root, such as `docs/roles/maintainer.md`; a single-role
+project needs none.
 Review starts disabled. For a checkout named `ops`:
 
 ```json

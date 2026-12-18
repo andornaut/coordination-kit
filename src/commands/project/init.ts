@@ -2,7 +2,7 @@ import { appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync } from
 import { basename, dirname, join } from "node:path";
 
 import { EXIT_OK, type Handler } from "../../core/cli/io.ts";
-import { declaredRole, roleBriefPath } from "../../core/configuration/briefs.ts";
+import { declaredRole, roleInstructionsPath } from "../../core/configuration/instructions.ts";
 import {
   assertNoAlternateWorkspaceState,
   CONFIG_FILE_NAME,
@@ -36,9 +36,6 @@ export const INIT_OPTIONS = {
   project: { type: "string" },
   role: { multiple: true, type: "string" },
 } as const;
-
-/** The brief root `init` configures for a project with several roles. */
-const BRIEF_ROOT = "docs/roles";
 
 /** The primary checkout anchors the runtime state, including for registered linked worktrees. */
 export function projectRoot(git: GitRunner, root: string): string {
@@ -129,7 +126,7 @@ function proposedConfig(values: Values, defaultProject: string) {
   const project = text(values, "project") ?? defaultProject;
   try {
     // Several roles name the first as the default role `msg send --to APP` and `join APP` use,
-    // and keep their briefs in the brief root `docs/roles`.
+    // and keep their instructions in the default instructions root `docs/roles`.
     const roles = values.role as string[] | undefined;
     const app = {
       path: ".",
@@ -137,7 +134,6 @@ function proposedConfig(values: Values, defaultProject: string) {
     };
     const source = {
       apps: { [project]: app },
-      ...(roles === undefined ? {} : { briefRoot: BRIEF_ROOT }),
       schema: 2,
     };
     const config = projectSettings({ config: validateConfig(source) })!;
@@ -184,23 +180,27 @@ function checkInit(
   return config;
 }
 
-/** The placeholder brief `init` writes for a role without one; Coordination Kit never reads it. */
-function placeholderBrief(role: string): string {
+/**
+ * The placeholder role instructions `init` writes for a role without them; Coordination Kit never
+ * reads them.
+ */
+function placeholderInstructions(role: string): string {
   return [
     `# ${role}`,
     "",
-    "This role's brief: its responsibilities, boundaries and how it works with the other roles.",
+    "This role's instructions: its responsibilities, boundaries and how it works with the other " +
+      "roles.",
     "",
   ].join("\n");
 }
 
 /**
- * Each declared role's brief under the configured brief root, created when missing and otherwise
- * kept as it is. A single-role project needs no brief.
+ * Each declared role's instructions under the configured instructions root, created when missing
+ * and otherwise kept as they are. A single-role project needs no role instructions.
  */
-function briefPlan(repo: string, config: ProjectSettings) {
+function roleInstructionsPlan(repo: string, config: ProjectSettings) {
   return config.project.roles.filter(declaredRole).flatMap((role) => {
-    const path = roleBriefPath(repo, config, role);
+    const path = roleInstructionsPath(repo, config, role);
     return path === null ? [] : [{ action: regularFile(path) ? "preserve" : "create", path, role }];
   });
 }
@@ -279,7 +279,6 @@ function scaffoldPlan(
   return {
     existing,
     report: {
-      briefs: briefPlan(repo, config),
       createWorkDirectory: lstatSync(workDirectory, { throwIfNoEntry: false }) === undefined,
       instructions: {
         action: tracked
@@ -297,6 +296,7 @@ function scaffoldPlan(
         ...config.project.roles.map((role) => command(entry, repo, `join ${role}`)),
         command(entry, repo, "work list"),
       ],
+      roleInstructions: roleInstructionsPlan(repo, config),
       workDirectory,
     },
     tracked,
@@ -350,11 +350,11 @@ function applyScaffold(
   const { existing, report, tracked, updated } = scaffoldPlan(git, entry, repo, config);
   ensureProjectDirectory(dirname(report.workDirectory));
   ensureProjectDirectory(report.workDirectory);
-  for (const { action, path, role } of report.briefs) {
+  for (const { action, path, role } of report.roleInstructions) {
     if (action === "create") {
       mkdirSync(dirname(path), { mode: 0o755, recursive: true });
       ensureProjectDirectory(dirname(path));
-      writeDurable(path, placeholderBrief(role), { exclusive: true, mode: 0o644 });
+      writeDurable(path, placeholderInstructions(role), { exclusive: true, mode: 0o644 });
     }
   }
   if (tracked) {

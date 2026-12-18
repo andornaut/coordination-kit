@@ -10,7 +10,7 @@ import { withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
 import { canonicalJson } from "../store/eventCodec.ts";
 import { ensure, ReasonedStoreError, StoreError } from "../store/types.ts";
-import { type App, appAt, appCheckout, appNamed } from "../work/apps.ts";
+import { type App, appAt, appCheckout, appNamed, appRemote } from "../work/apps.ts";
 import type { WorkContext } from "../work/context.ts";
 import {
   appendEntries,
@@ -160,12 +160,7 @@ function syncJournal(run: Run) {
   const { app, context, cursor, store } = run;
   const { env, layout } = context;
   const repository = app.id;
-  const git = transport(
-    app.checkout ?? layout.root,
-    env,
-    layout.config.remote ?? "origin",
-    journalBranch(app),
-  );
+  const git = transport(app.checkout ?? layout.root, env, appRemote(app), journalBranch(app));
   const items = readLocal(run);
   const tip = git.fetch(cursor.tip);
   // Items recorded under a former app or role name read under the current one.

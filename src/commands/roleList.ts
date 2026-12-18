@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import { parseAddress, resolveTargetList, splitRoleKey } from "../core/address.ts";
 import { EXIT_OK, type Handler } from "../core/cli/io.ts";
-import { appBrief, roleBrief } from "../core/configuration/briefs.ts";
+import { appInstructions, roleInstructions } from "../core/configuration/instructions.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import {
   setWorkspaceWakePaused,
@@ -17,7 +17,7 @@ import { resolveHarness, UnknownRole } from "../registry/resolve.ts";
 import { roleWorkingDirectory } from "../registry/roleDirectory.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
-import { listApps, remoteName } from "../work/apps.ts";
+import { listApps } from "../work/apps.ts";
 import { fail, parseOptions, usage } from "./args.ts";
 
 export const ROLE_LIST_OPTIONS = {} as const;
@@ -35,10 +35,10 @@ export interface RoleListEntry {
   /** Where the role works: its app's directory in the app's primary checkout. */
   readonly cwd: string;
   /**
-   * The declared role's own brief file, or null when it is missing or the role is an app's
-   * implicit one. A session's brief is its app's brief followed by this one.
+   * The declared role's own instructions file, or null when it is missing or the role is an app's
+   * implicit one. A session's instructions are its app's followed by this file.
    */
-  readonly brief: string | null;
+  readonly instructions: string | null;
 }
 
 export interface RoleList {
@@ -46,8 +46,6 @@ export interface RoleList {
   readonly root: string;
   readonly stateDir: string;
   readonly codexControlSocket: string | null;
-  /** The remote that publishes each app's default branch. */
-  readonly remote: string;
   readonly apps: readonly {
     readonly app: string;
     /** The app checkout's default branch, derived as `status` and `work` derive it. */
@@ -55,8 +53,8 @@ export interface RoleList {
     readonly path: string | null;
     readonly short: string;
     readonly name: string;
-    /** The app brief file, which applies to every role of the app, or null when it is missing. */
-    readonly brief: string | null;
+    /** The app instructions file, which applies to every role of the app, or null when missing. */
+    readonly instructions: string | null;
   }[];
   readonly roles: readonly RoleListEntry[];
 }
@@ -93,7 +91,6 @@ export function roleList(
     return {
       address: key,
       app,
-      brief: roleBrief(root, layout.config, key),
       conversations: {
         claude: record.conversations.claude ?? null,
         codex: record.conversations.codex ?? null,
@@ -101,6 +98,7 @@ export function roleList(
       cwd: roleWorkingDirectory(root, layout.config, key),
       default: entry?.defaultRole === key,
       harness: resolveHarness(registry, key),
+      instructions: roleInstructions(root, layout.config, key),
       role,
       short: entry?.short ?? app,
     };
@@ -115,13 +113,12 @@ export function roleList(
       .map((app) => ({
         app,
         branch: branches.get(app)!,
-        brief: appBrief(root, layout.config, app),
+        instructions: appInstructions(root, layout.config, app),
         name: apps[app]!.name,
         path: resolve(root, apps[app]!.path),
         short: apps[app]!.short,
       })),
     codexControlSocket: codex ? resolveCodexControlSocket({ env }).path : null,
-    remote: remoteName(layout),
     revision: registry.revision,
     roles,
     root,

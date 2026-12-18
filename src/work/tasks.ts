@@ -42,6 +42,7 @@ import {
   type App,
   appCheckout,
   appNamed,
+  appRemote,
   type ItemRef,
   resolveItem,
   workFilePath,
@@ -66,15 +67,21 @@ interface Target {
   readonly app: App;
   readonly checkout: string;
   readonly branch: string;
-  readonly remote: string;
-  /** The remote-tracking ref of the default branch. */
-  readonly ref: string;
+  /** The checkout's only remote, or null without one; fetch, push and the forge need it. */
+  readonly remote: string | null;
+}
+
+/** The remote-tracking ref of the default branch; a checkout without a remote is `remote-missing`. */
+function trackingRef(target: Target): string {
+  return `refs/remotes/${appRemote(target.app)}/${target.branch}`;
 }
 
 function targetOf(app: App): Target {
   const checkout = appCheckout(app);
-  const { branch, remote } = app;
-  return { app, branch, checkout, ref: `refs/remotes/${remote}/${branch}`, remote };
+  const { branch } = app;
+  // Several remotes are refused here; without one, only the steps that need it refuse.
+  const remote = app.remotes.length === 0 ? null : appRemote(app);
+  return { app, branch, checkout, remote };
 }
 
 /** The app a store-proposed item belongs to: its recorded app, else the legacy binding. */
@@ -246,11 +253,11 @@ function policyForge(context: WorkContext, target: Target): RemoteForge | undefi
   if (landingMode(context.layout) !== "pr" && requiredChecks(context.layout).length === 0) {
     return undefined;
   }
-  return remoteForge(context.git, target.checkout, target.remote);
+  return remoteForge(context.git, target.checkout, appRemote(target.app));
 }
 
 function forge(context: WorkContext, target: Target) {
-  const found = remoteForge(context.git, target.checkout, target.remote);
+  const found = remoteForge(context.git, target.checkout, appRemote(target.app));
   const method = mergeMethod(context.layout);
   return createForge({
     ...found,
@@ -279,8 +286,8 @@ function refresh(context: WorkContext, target: Target, branch = target.branch) {
       "fetch",
       "--no-tags",
       "--",
-      target.remote,
-      `refs/heads/${branch}:refs/remotes/${target.remote}/${branch}`,
+      appRemote(target.app),
+      `refs/heads/${branch}:refs/remotes/${appRemote(target.app)}/${branch}`,
     ],
     "project-fetch-failed",
   );
@@ -346,11 +353,19 @@ export async function readTask(context: WorkContext, item: ItemRef): Promise<Pro
 function taskWorktree(context: WorkContext, target: Target, id: string): string {
   const path = join(target.checkout, ".worktrees", id);
   if (!existsSync(path)) {
-    let base = target.ref;
-    try {
-      context.git(target.checkout, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`]);
-    } catch {
-      base = `refs/heads/${target.branch}`;
+    let base = `refs/heads/${target.branch}`;
+    if (target.remote !== null) {
+      try {
+        context.git(target.checkout, [
+          "rev-parse",
+          "--verify",
+          "--quiet",
+          `${trackingRef(target)}^{commit}`,
+        ]);
+        base = trackingRef(target);
+      } catch {
+        // Without the remote-tracking ref, start from the local default branch.
+      }
     }
     git(
       context,
@@ -563,7 +578,7 @@ function reviewSettings(context: WorkContext, target: Target, record: ProjectTas
     ...(record.aiReview === undefined ? {} : { override: record.aiReview }),
     root: target.checkout,
     scope: record.scope,
-    target: target.ref,
+    target: trackingRef(target),
   };
 }
 
@@ -574,11 +589,11 @@ export async function taskAiReview(
 ) {
   const target = targetOf(item.app);
   const record = await readTask(context, item);
-  const base = input.base ?? projectBase(context.git, target.checkout, target.ref);
+  const base = input.base ?? projectBase(context.git, target.checkout, trackingRef(target));
   projectCandidate(context.git, target.checkout, {
     baseSha: base,
     headSha: input.head,
-    remoteRef: target.ref,
+    remoteRef: trackingRef(target),
   });
   return runAiReview({ ...reviewSettings(context, target, record), base, head: input.head });
 }
@@ -639,11 +654,11 @@ export function taskReady(
     const baseSha =
       requestedBase ??
       (refreshPolicy ? previous?.baseSha : undefined) ??
-      projectBase(context.git, target.checkout, target.ref);
+      projectBase(context.git, target.checkout, trackingRef(target));
     const proof = projectCandidate(context.git, target.checkout, {
       baseSha,
       headSha,
-      remoteRef: target.ref,
+      remoteRef: trackingRef(target),
     });
     checkTaskFile(item.app, record, candidateWorkFile(context, target, record.id, headSha));
     requireTaskReview(context, target, record, baseSha, headSha);
@@ -693,7 +708,7 @@ export function taskPr(context: WorkContext, item: ItemRef, number?: number) {
       const pushed = projectBase(
         context.git,
         target.checkout,
-        `refs/remotes/${target.remote}/${candidate.branch}`,
+        `refs/remotes/${appRemote(target.app)}/${candidate.branch}`,
       );
       ensure(pushed === candidate.headSha, "project-review-head-mismatch");
     }
@@ -727,10 +742,10 @@ function landing(target: Target, git: GitRunner, candidate: Candidate, review?: 
   return projectLanding(
     git,
     target.checkout,
-    { baseSha: candidate.baseSha, headSha: candidate.headSha, remoteRef: target.ref },
+    { baseSha: candidate.baseSha, headSha: candidate.headSha, remoteRef: trackingRef(target) },
     review?.mergeSha == null
       ? undefined
-      : { headSha: review.headSha, mergeSha: review.mergeSha, remoteRef: target.ref },
+      : { headSha: review.headSha, mergeSha: review.mergeSha, remoteRef: trackingRef(target) },
   );
 }
 
@@ -809,14 +824,14 @@ export function taskMerge(context: WorkContext, item: ItemRef) {
     projectCandidate(context.git, target.checkout, {
       baseSha: candidate.baseSha,
       headSha: candidate.headSha,
-      remoteRef: target.ref,
+      remoteRef: trackingRef(target),
     });
     requireTaskReview(context, target, record, candidate.baseSha, candidate.headSha);
     checkSharedCandidate(context, target, store, record.id);
     git(
       context,
       target,
-      ["push", "--", target.remote, `${candidate.headSha}:refs/heads/${target.branch}`],
+      ["push", "--", appRemote(target.app), `${candidate.headSha}:refs/heads/${target.branch}`],
       "project-push-unverified",
     );
     return { submitted: true, task: record };

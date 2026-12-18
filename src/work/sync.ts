@@ -6,7 +6,7 @@ import { readJsonIfExists } from "../core/files/durable.ts";
 import { GIT_OBJECT_ID } from "../core/ids.ts";
 import type { Store } from "../store/db.ts";
 import { canonicalJson, sha256 } from "../store/eventCodec.ts";
-import { ensure, ReasonedStoreError } from "../store/types.ts";
+import { ensure, ReasonedStoreError, StoreError } from "../store/types.ts";
 import { ITEM_ID } from "./apps.ts";
 import {
   compact,
@@ -316,7 +316,8 @@ export function checkSharedCandidate(
   target: {
     readonly app: { readonly id: string; readonly within: string };
     readonly checkout: string;
-    readonly remote: string;
+    /** The checkout's only remote, or null without one. */
+    readonly remote: string | null;
   },
   store: Store,
   id: string,
@@ -333,6 +334,9 @@ export function checkSharedCandidate(
   }
   if (!cursor?.tip) {
     return;
+  }
+  if (target.remote === null) {
+    throw new StoreError("remote-missing");
   }
   const git = transport(target.checkout, env, target.remote, journalBranch(target.app));
   const remote = git.read(git.fetch(cursor.tip)).get(id);

@@ -194,6 +194,7 @@ async function buildFixture(gameDirectory = GAME): Promise<Fixture> {
   sha.sg14 = commit(game, "Mark the late item done", {
     "docs/work/sg-0014.md": work("sg-0014", "Done after the cutoff", "done"),
   });
+  git(game, "remote", "add", "origin", join(game, "unused-remote"));
   git(game, "update-ref", "refs/remotes/origin/main", sha.sg7);
   git(game, "worktree", "add", "-q", "-b", "tech", ".worktrees/tech", "main");
 
@@ -212,6 +213,7 @@ async function buildFixture(gameDirectory = GAME): Promise<Fixture> {
   git(kit, "tag", "v1.0.0");
   sha.sk2 = commit(kit, "Add the logger (sk-0002)", { "src/r.ts": "r\n" });
   git(kit, "tag", "draft");
+  git(kit, "remote", "add", "origin", join(kit, "unused-remote"));
   git(kit, "update-ref", "refs/remotes/origin/main", sha.sk2);
 
   const layout = loadLayout(root);
@@ -648,8 +650,8 @@ describe("work inventory", () => {
   });
 });
 
-describe("work inventory with a configured default branch and remote", () => {
-  it("reads the configured branch and its remote-tracking ref, not main", () => {
+describe("work inventory with a default branch the only remote names", () => {
+  it("reads the remote's HEAD branch and its remote-tracking ref, not main", () => {
     const base = mkdtempSync(join(tmpdir(), "inventory-branch-"));
     bases.push(base);
     const root = join(base, "project");
@@ -659,16 +661,15 @@ describe("work inventory with a configured default branch and remote", () => {
       ".gitignore": "/.coordination-kit/\n",
       "coordination-kit.json": `${JSON.stringify({
         apps: { project: { path: "." } },
-        defaultBranch: "trunk",
-        remote: "upstream",
         schema: 2,
       })}\n`,
       "docs/work/sp-0001.md": work("sp-0001", "On the trunk", "approved"),
     });
     const local = commit(root, "Add the trunk change (sp-0001)", { "src/a.ts": "a\n" });
+    git(root, "remote", "add", "upstream", join(root, "unused-remote"));
     git(root, "update-ref", "refs/remotes/upstream/trunk", landed);
+    git(root, "symbolic-ref", "refs/remotes/upstream/HEAD", "refs/remotes/upstream/trunk");
     git(root, "branch", "main", landed);
-    git(root, "update-ref", "refs/remotes/origin/main", landed);
 
     const report = collectInventory({ git: systemGit({}), io: { env: {} } }, root);
     expect(report.apps).toMatchObject([
@@ -759,6 +760,7 @@ describe("closed item delivery", () => {
     const release = commit(kit, "Prepare release", { VERSION: "2.0.0\n" });
     git(kit, "tag", "v2.0.0");
     const local = commit(kit, "Keep one revision local", { "src/local.ts": "local\n" });
+    git(kit, "remote", "add", "origin", join(kit, "unused-remote"));
     git(kit, "update-ref", "refs/remotes/origin/main", release);
     record(fixture.root, KIT_OWNER, KIT, [
       ...workIds

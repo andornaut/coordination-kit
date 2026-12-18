@@ -57,9 +57,9 @@ A [handoff](../reference/store.md#handoffs) moves roles from Claude to Codex or 
 [`rename`](../reference/commands.md#rename) renames an app, `ck rename OLD NEW`, or one role of an
 app, `ck rename APP/OLD APP/NEW`. Run it as the operator or from a session of that app, with no
 open handoff for the renamed roles. Commit `coordination-kit.json` and the work files whose `owner`
-it rewrote, then update the scripts, briefs and other kits' configuration that name the former ID:
-it no longer addresses anything. Bound sessions keep their bindings under the new name, and their
-history reads under it.
+it rewrote, then update the scripts, instructions and other kits' configuration that name the
+former ID: it no longer addresses anything. Bound sessions keep their bindings under the new name,
+and their history reads under it.
 
 To rename the workspace coordinator, the app at `.`, rename its app. It keeps receiving
 [wake failure reports](../reference/configuration.md#wake-failure-reports):

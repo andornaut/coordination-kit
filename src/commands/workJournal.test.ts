@@ -75,10 +75,11 @@ async function fixture() {
 it("keeps offline work, syncs two clones, compacts and rejects conflicting claims", async () => {
   const { a, b, cleanup } = await fixture();
   try {
-    a.git("remote", "rename", "origin", "unavailable");
+    const url = a.git("remote", "get-url", "origin");
+    a.git("remote", "set-url", "origin", `${url}-unavailable`);
     await a.propose("sample-0001");
     expect((await a.invoke("work", "sync")).code).toBe(1);
-    a.git("remote", "rename", "unavailable", "origin");
+    a.git("remote", "set-url", "origin", url);
     await a.ok("work", "sync");
     await b.ok("work", "sync");
     expect((await b.ok("work", "show", "sample-0001")).task.state).toBe("proposed");

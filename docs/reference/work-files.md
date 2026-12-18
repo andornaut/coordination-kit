@@ -132,8 +132,8 @@ chooses.
 [`work sync`](../guides/standalone.md#share-work-through-git) shares an app's work metadata on a
 journal branch of its checkout's remote: `coordination-kit-work` for an app at the checkout root,
 or `coordination-kit-work-<app>` for an app in a subdirectory. Apps that share a checkout keep
-separate journals. `remote` in [configuration](configuration.md#the-configuration-file) defaults to
-`origin`; the [default branch](configuration.md#default-branch) is derived from the checkout.
+separate journals. The remote is the checkout's only Git remote; see
+[remote and default branch](configuration.md#remote-and-default-branch).
 
 ## Forge
 
@@ -152,7 +152,7 @@ finish supplies the done status in `status`.
 1. The merge is the item's last recorded `merged` commit, else the commit on the default branch
    that set `status: done`. Record it with `work commit APP:WORK_ID SHA --stage merged` when
    neither exists (`work-merge-unobserved`). It must be on the checkout's local default branch,
-   its [default branch](configuration.md#default-branch) (`work-merge-not-on-main`).
+   its [default branch](configuration.md#remote-and-default-branch) (`work-merge-not-on-main`).
 2. With `requiredChecks` configured, the forge must report them passed for that commit.
    Otherwise the item stays open, and `work verify` reports their state under `ci` and exits 1.
 3. `work verify` records the merge as `merged` and `verified` evidence when missing. An item
@@ -195,7 +195,8 @@ the `repository` field of the app's `package.json`. A URL of another location do
 | `supersedes-missing`                                                | Every `supersedes` target is an existing work item.                                                                                                                                                                        |
 | `home-path`, `session-uuid`, `host-name`                            | No work file, design file or the convention document contains a home-directory absolute path, a UUID or this machine's host name as a whole word.                                                                          |
 | `app-root-conflict`                                                 | An app other than the root has no `coordination-kit.json` of its own, in its directory or at the top of its checkout.                                                                                                      |
-| `brief-root-missing`, `brief-missing`, `brief-name-conflict`        | Each role an app declares in `roles` has a brief root and its own `<role>.md` in it, which is not an app's brief; see [role briefs](configuration.md#role-briefs).                                                         |
+| `instructions-missing`, `instructions-name-conflict`                | Each role an app declares in `roles` has its own `<role>.md` in its instructions root, which is not an app's instructions; see [instructions](configuration.md#instructions).                                              |
+| `remote-missing`, `remote-ambiguous`, `branch-unresolved`           | The app checkout has exactly one Git remote, and its HEAD ref names the default branch; see [remote and default branch](configuration.md#remote-and-default-branch).                                                       |
 | `work-dir-missing`                                                  | `docs/work/` exists.                                                                                                                                                                                                       |
 | `broken-link`, `broken-anchor`, `broken-work-ref`, `duplicate-rule` | Local links, anchors and work references in the documentation resolve, and each rule anchor is defined once. Links in finished work files are not checked.                                                                 |
 | `app-unavailable`, `docs-unavailable`                               | The app's checkout or its committed documentation could not be read.                                                                                                                                                       |

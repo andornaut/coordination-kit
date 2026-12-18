@@ -9,12 +9,12 @@ roles across one Git repository or the apps of a shared workspace.
 
 ## Stack
 
-| Layer | Project                                                               | Builds on                                     | Provides                                                   |
-| ----- | --------------------------------------------------------------------- | --------------------------------------------- | ---------------------------------------------------------- |
-| 4     | [Games Workspace](https://github.com/andornaut/games-workspace)       | Workspace Kit, Delivery Kit, Coordination Kit | The games workspace: roles, shared policies and operations |
-| 3     | [Workspace Kit](https://github.com/andornaut/workspace-kit)           | Delivery Kit, Coordination Kit                | Agent sessions in tmux, briefs and the runner lifecycle    |
-| 2     | [Delivery Kit](https://github.com/andornaut/delivery-kit)             | Coordination Kit                              | Scheduled, gated delivery of each app                      |
-| **1** | **[Coordination Kit](https://github.com/andornaut/coordination-kit)** | **None**                                      | **Roles, registry, messages, wakes and work records**      |
+| Layer | Project                                                               | Builds on                                     | Provides                                                      |
+| ----- | --------------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------- |
+| 4     | [Games Workspace](https://github.com/andornaut/games-workspace)       | Workspace Kit, Delivery Kit, Coordination Kit | The games workspace: roles, shared policies and operations    |
+| 3     | [Workspace Kit](https://github.com/andornaut/workspace-kit)           | Delivery Kit, Coordination Kit                | Agent sessions in tmux, instructions and the runner lifecycle |
+| 2     | [Delivery Kit](https://github.com/andornaut/delivery-kit)             | Coordination Kit                              | Scheduled, gated delivery of each app                         |
+| **1** | **[Coordination Kit](https://github.com/andornaut/coordination-kit)** | **None**                                      | **Roles, registry, messages, wakes and work records**         |
 
 ## Get started
 

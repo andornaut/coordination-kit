@@ -4,21 +4,24 @@
 // and are not checked. It lists marked rules to verify against code and the documentation that
 // could be shortened (finished items and superseded sections). An app other than the root with its
 // own coordination-kit.json is a finding: an app belongs to exactly one root. So is a role the app
-// declares in `roles` without a brief root, without its brief file, or whose brief file is also an
-// app's brief. So is a default branch that its remote's HEAD ref does not name although the remote
-// exists, or that cannot be read at all. Each deprecated key of the configuration is a note, which
-// does not fail the check.
+// declares in `roles` without its instructions file, or whose file is also an app's instructions.
+// So is a checkout without exactly one Git remote, and one whose remote has no HEAD ref. Each
+// deprecated key of the configuration is a note, which does not fail the check.
 // Prints one JSON object; exits 0 when no app has a finding, else 1 after printing it.
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { hostname } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 
 import { EXIT_INVALID, EXIT_OK, type Handler } from "../core/cli/io.ts";
-import { appBriefPath, declaredRole, roleBriefPath } from "../core/configuration/briefs.ts";
+import {
+  appInstructionsPath,
+  declaredRole,
+  roleInstructionsPath,
+} from "../core/configuration/instructions.ts";
 import { CONFIG_FILE_NAME, type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { type GitRunner, systemGit } from "../core/git.ts";
 import { journalRenames } from "../store/context.ts";
-import { type App, appNamed, hasRemote, listApps } from "../work/apps.ts";
+import { type App, appNamed, listApps } from "../work/apps.ts";
 import { checkWork } from "../workfiles/check.ts";
 import { auditDocs, type DocsAudit } from "../workfiles/docsAudit.ts";
 import { type DocsCompactionPlan, planDocsCompaction } from "../workfiles/docsCompact.ts";
@@ -84,63 +87,81 @@ function rootConflicts(layout: Layout, app: App): Finding[] {
 }
 
 /**
- * Each role the app declares in `roles` without its own brief: no brief root applies to the app,
- * the file is missing from it, or it is also the brief of an app. An app without declared roles
- * needs no brief.
+ * Each role the app declares in `roles` without its own instructions: the file is missing from the
+ * app's instructions root, or it is also the instructions of an app. An app without declared roles
+ * needs no role instructions.
  */
-function briefFindings(layout: Layout, app: App): Finding[] {
+function instructionsFindings(layout: Layout, app: App): Finding[] {
   const root = realpathSync(layout.root);
   const location = (path: string) => relative(app.path, path).split(sep).join("/");
-  const appBriefs = new Map(
-    Object.keys(layout.config.apps).map((id) => [appBriefPath(root, layout.config, id), id]),
+  const appFiles = new Map(
+    Object.keys(layout.config.apps).map((id) => [appInstructionsPath(root, layout.config, id), id]),
   );
   return app.roles.filter(declaredRole).flatMap((role): Finding[] => {
-    const brief = roleBriefPath(root, layout.config, role);
-    if (brief === null) {
-      return [
-        {
-          code: "brief-root-missing",
-          message: `role ${role} has no brief: set briefRoot on app ${app.id} or at the top level`,
-          path: location(realpathSync(layout.configFile)),
-        },
-      ];
-    }
-    const other = appBriefs.get(brief);
+    const file = roleInstructionsPath(root, layout.config, role)!;
+    const other = appFiles.get(file);
     if (other !== undefined) {
       return [
         {
-          code: "brief-name-conflict",
-          message: `role ${role} and app ${other} share the brief ${brief}: give one its own briefRoot`,
-          path: location(brief),
+          code: "instructions-name-conflict",
+          message:
+            `role ${role} and app ${other} share the instructions ${file}: ` +
+            "give one its own instructionsRoot",
+          path: location(file),
         },
       ];
     }
-    if (statSync(brief, { throwIfNoEntry: false })?.isFile() === true) {
+    if (statSync(file, { throwIfNoEntry: false })?.isFile() === true) {
       return [];
     }
     return [
       {
-        code: "brief-missing",
-        message: `role ${role} has no brief: create ${brief}`,
-        path: location(brief),
+        code: "instructions-missing",
+        message: `role ${role} has no instructions: create ${file}`,
+        path: location(file),
       },
     ];
   });
 }
 
-/** A default branch that neither the configuration, the remote's HEAD ref nor the checkout gives. */
-function branchFindings(git: GitRunner, app: App): Finding[] {
-  if (app.checkout === null || app.branchSource !== "fallback") {
+/**
+ * A checkout without exactly one Git remote, named without its URL, and a default branch that the
+ * remote's HEAD ref does not give.
+ */
+function remoteFindings(app: App): Finding[] {
+  if (app.checkout === null) {
+    return [];
+  }
+  if (app.remotes.length === 0) {
+    return [
+      {
+        code: "remote-missing",
+        message:
+          "the checkout has no Git remote: add the one remote that publishes the default branch",
+        path: ".",
+      },
+    ];
+  }
+  if (app.remote === null) {
+    return [
+      {
+        code: "remote-ambiguous",
+        message:
+          `the checkout has several Git remotes (${app.remotes.join(", ")}): ` +
+          "keep only the one that publishes the default branch",
+        path: ".",
+      },
+    ];
+  }
+  if (app.branchSource !== "fallback") {
     return [];
   }
   return [
     {
       code: "branch-unresolved",
-      message: hasRemote(git, app.checkout, app.remote)
-        ? `remote ${app.remote} has no HEAD ref, so the default branch reads as main: ` +
-          `run git remote set-head ${app.remote} --auto`
-        : "the primary checkout has no current branch, so the default branch reads as main: " +
-          "check out the default branch",
+      message:
+        `remote ${app.remote} has no HEAD ref, so the default branch reads as main: ` +
+        `run git remote set-head ${app.remote} --auto`,
       path: ".",
     },
   ];
@@ -149,8 +170,8 @@ function branchFindings(git: GitRunner, app: App): Finding[] {
 function checkApp(git: GitRunner, layout: Layout, app: App): AppCheck {
   const layoutFindings = [
     ...rootConflicts(layout, app),
-    ...briefFindings(layout, app),
-    ...branchFindings(git, app),
+    ...instructionsFindings(layout, app),
+    ...remoteFindings(app),
   ];
   const empty = {
     candidates: [],

@@ -194,45 +194,47 @@ describe("standalone init", () => {
     });
   });
 
-  it("scaffolds a placeholder brief per declared role, preserves an existing one and passes check", async () => {
+  it("scaffolds role instructions per declared role, preserves existing ones and passes check", async () => {
     const root = fixture();
-    const brief = (name: string) => join(root, "docs", "roles", `${name}.md`);
+    const file = (name: string) => join(root, "docs", "roles", `${name}.md`);
     mkdirSync(join(root, "docs", "roles"), { recursive: true });
-    writeFileSync(brief("reviewer"), "# Reviewer\n");
+    writeFileSync(file("reviewer"), "# Reviewer\n");
     const args = ["--project", "sample", "--role", "maintainer", "--role", "reviewer"];
     expect(await run(init, root, ...args)).toMatchObject({
       code: EXIT_OK,
       json: {
         scaffold: {
-          briefs: [
-            { action: "create", path: brief("maintainer"), role: "sample/maintainer" },
-            { action: "preserve", path: brief("reviewer"), role: "sample/reviewer" },
+          roleInstructions: [
+            { action: "create", path: file("maintainer"), role: "sample/maintainer" },
+            { action: "preserve", path: file("reviewer"), role: "sample/reviewer" },
           ],
         },
       },
     });
-    expect(readJson(join(root, "coordination-kit.json"))).toMatchObject({
-      briefRoot: "docs/roles",
-    });
-    expect(readFileSync(brief("maintainer"), "utf8")).toMatch(/^# sample\/maintainer\n/);
-    expect(readFileSync(brief("reviewer"), "utf8")).toBe("# Reviewer\n");
+    expect(readJson(join(root, "coordination-kit.json"))).not.toHaveProperty("instructionsRoot");
+    expect(readFileSync(file("maintainer"), "utf8")).toMatch(/^# sample\/maintainer\n/);
+    expect(readFileSync(file("reviewer"), "utf8")).toBe("# Reviewer\n");
     expect(await run(init, root)).toMatchObject({
-      json: { scaffold: { briefs: [{ action: "preserve" }, { action: "preserve" }] } },
+      json: { scaffold: { roleInstructions: [{ action: "preserve" }, { action: "preserve" }] } },
     });
     const author = ["-c", "user.name=Test", "-c", "user.email=test@example.test"];
     const checked = async (directory: string) => {
       git(directory, ["add", "-A"]);
       git(directory, [...author, "commit", "-qm", "Set up"]);
+      // The checkout's one remote names the default branch.
+      git(directory, ["remote", "add", "origin", join(directory, "unused-remote")]);
+      git(directory, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+      git(directory, ["remote", "set-head", "origin", "main"]);
       return run((io, _root, argv) => main(io, argv), directory, "--root", directory, "check");
     };
     expect(await checked(root)).toMatchObject({ code: EXIT_OK, json: { ok: true } });
 
-    // A single-role project needs no brief and no brief root.
+    // A single-role project needs no role instructions.
     const single = fixture();
     expect(await run(init, single, "--project", "solo")).toMatchObject({
-      json: { scaffold: { briefs: [] } },
+      json: { scaffold: { roleInstructions: [] } },
     });
-    expect(readJson(join(single, "coordination-kit.json"))).not.toHaveProperty("briefRoot");
+    expect(readJson(join(single, "coordination-kit.json"))).not.toHaveProperty("instructionsRoot");
     expect(existsSync(join(single, "docs", "roles"))).toBe(false);
     expect(await checked(single)).toMatchObject({ code: EXIT_OK, json: { ok: true } });
   });

@@ -14,7 +14,6 @@ schema 2.
 ```json
 {
   "schema": 2,
-  "briefRoot": "docs/roles",
   "apps": {
     "dashboard": {
       "name": "Dashboard",
@@ -28,38 +27,39 @@ schema 2.
 }
 ```
 
-| Key              | Required | Value                                                                          |
-| ---------------- | -------- | ------------------------------------------------------------------------------ |
-| `schema`         | Yes      | `2`.                                                                           |
-| `apps`           | Yes      | At least one app; see [apps and roles](#apps-and-roles).                       |
-| `briefRoot`      | No       | The directory holding role briefs; see [role briefs](#role-briefs).            |
-| `review`         | No       | Review stages for work items and the PR merge method; see [review](#review).   |
-| `defaultBranch`  | No       | Deprecated override of the [default branch](#default-branch).                  |
-| `remote`         | No       | The Git remote for the work journal, the forge and `status`, default `origin`. |
-| `requiredChecks` | No       | CI checks a landing needs; see [required checks](#required-checks).            |
+| Key                | Required | Value                                                                                                     |
+| ------------------ | -------- | --------------------------------------------------------------------------------------------------------- |
+| `schema`           | Yes      | `2`.                                                                                                      |
+| `apps`             | Yes      | At least one app; see [apps and roles](#apps-and-roles).                                                  |
+| `instructionsRoot` | No       | The directory holding app and role instructions, default `docs/roles`; see [instructions](#instructions). |
+| `review`           | No       | Review stages for work items and the PR merge method; see [review](#review).                              |
+| `requiredChecks`   | No       | CI checks a landing needs; see [required checks](#required-checks).                                       |
 
-Unknown keys are refused. Each problem is reported with its JSON pointer. The keys
-`project`, `kits`, `sharedRoles`, `compaction`, `timezone`, `wakeMinutes`, `appStateRoot`, and
-the `provider`, `repository` and `hostname` of `integration`, are refused with a message that
-says what to do instead. `renamed` is not accepted: [rename](commands.md#rename) records renames
-in the store, and Coordination Kit 20.5.0's `migrate` converts an existing entry. The deprecated `coordinator` is accepted with any value and ignored, and
-[check](commands.md#check) notes it. See [wake failure reports](#wake-failure-reports). The
-deprecated `integration` is mapped to the keys that replace it and noted the same way; see
-[required checks](#required-checks). The deprecated
-`defaultBranch` still overrides the [default branch](#default-branch) and is noted the same way.
+Unknown keys, such as `briefRoot`, are refused. Each problem is reported with its JSON pointer. The
+keys `project`, `kits`, `sharedRoles`, `compaction`, `timezone`, `wakeMinutes`, `appStateRoot`,
+`coordinator`, `defaultBranch` and `remote`, and the `provider`, `repository` and `hostname` of
+`integration`, are refused with a message that says what to do instead. `renamed` is not accepted:
+[rename](commands.md#rename) records renames in the store, and Coordination Kit 20.5.0's `migrate`
+converts an existing entry. The deprecated `integration` is mapped to the keys that replace it, and
+[check](commands.md#check) notes it; see [required checks](#required-checks).
 
-### Default branch
+### Remote and default branch
 
-Each app's default branch, the branch its work items land on, is derived from its checkout:
+Each app's checkout has exactly one Git remote. It publishes the default branch, names the
+[forge](#required-checks) project and carries the [work journal](work-files.md#journal-branch).
+The default branch, the branch work items land on, is the one `refs/remotes/<remote>/HEAD` names.
 
-1. The branch `refs/remotes/<remote>/HEAD` names, where `<remote>` is `remote`.
-2. Without that remote, the primary checkout's current branch.
-3. Otherwise `main`. [check](commands.md#check) reports the app with a `branch-unresolved` finding
-   and exits 1: run `git remote set-head <remote> --auto`, or check out the default branch in a
-   checkout without a remote.
+| Checkout                      | Default branch | [check](commands.md#check) finding                             |
+| ----------------------------- | -------------- | -------------------------------------------------------------- |
+| One remote with a HEAD ref    | Its target     | None                                                           |
+| One remote without a HEAD ref | `main`         | `branch-unresolved`: run `git remote set-head <remote> --auto` |
+| No remote                     | `main`         | `remote-missing`                                               |
+| Several remotes               | `main`         | `remote-ambiguous`, naming the remotes without their URLs      |
 
 A clone has the remote's HEAD ref; a checkout whose remote was added later needs `set-head`.
-`status`, `work`, AI review and [role list](commands.md#role-list) use the same branch. `defaultBranch` is deprecated.
+`status`, `work`, AI review and [role list](commands.md#role-list) use the same branch. Fetch,
+push, the forge and work sync refuse a checkout without a remote with `remote-missing`, and every
+`work` command that lands an item refuses several remotes with `remote-ambiguous`.
 
 ## Apps and roles
 
@@ -79,8 +79,8 @@ Its key in `apps` is the app ID.
 - `defaultRole`: one of `roles`, required with `roles`, so adding a role means choosing one. It is
   the role `msg send --to APP --default-role` and `join APP --default-role` use, and the owner
   [work propose](commands.md#work-propose) records without `--owner`. A single-role app takes no `defaultRole`: its one role is the default.
-- `briefRoot`: the directory holding this app's [role briefs](#role-briefs), relative to the root.
-  It overrides the top-level `briefRoot` for this app.
+- `instructionsRoot`: the directory holding this app's [instructions](#instructions), relative to
+  the root. It overrides the top-level `instructionsRoot` for this app.
 
 A single-role app has one role whose key is the app ID, such as `workspace`. An app with roles has
 one role key per role, `APP/ROLE`, such as `dashboard/builder`. These keys are the keys of the
@@ -105,7 +105,7 @@ ID `coordination-kit` keeps its default role, addressed as `coordination-kit`.
 ### Role directories
 
 Every role works in its app's directory, the app's `path` resolved against the root, in the app's
-primary checkout on its [default branch](#default-branch). Roles of one app share it. A role edits
+primary checkout on its [default branch](#remote-and-default-branch). Roles of one app share it. A role edits
 there only to integrate, fast-forward only, and for bookkeeping. Every other change is made in a
 worker worktree at `<app checkout>/.worktrees/<work-id>`, on a branch from the default branch,
 such as the one [work file --write](commands.md#work-file) creates for a proposed item. A role has
@@ -123,34 +123,35 @@ Codex conversation there. A session may run commands from a linked worktree with
 checkout as `--root`. To keep worker worktrees untracked, add `.worktrees/` to `.gitignore`; no kit
 writes it.
 
-### Role briefs
+### Instructions
 
-A brief is free Markdown describing a role's responsibilities, which other tools such as Workspace
-Kit hand to the role's sessions. Coordination Kit does not read its content or impose a schema.
+Instructions are free Markdown describing a role's responsibilities, which other tools such as
+Workspace Kit hand to the role's sessions. Coordination Kit does not read their content or impose
+a schema.
 
-A brief root is a directory, relative to the root, that holds brief files directly; Coordination
-Kit imposes no tree under it. An app's own `briefRoot` applies to that app; the top-level
-`briefRoot` is the fallback for every app without one. In its brief root:
+An instructions root is a directory, relative to the root, that holds the files directly;
+Coordination Kit imposes no tree under it. An app's own `instructionsRoot` applies to that app; the
+top-level `instructionsRoot` applies to every app without one, and without either the root is
+`docs/roles`. In the instructions root:
 
-- Each role an app declares in `roles` must have its own brief, `<role>.md`.
-- `<app id>.md` is the optional app brief. It applies to every role of the app: in addition to
-  each declared role's own brief, and as the only brief of the one role of an app without
-  `roles`. An app without `roles` needs no brief.
+- Each role an app declares in `roles` must have its own role instructions, `<role>.md`.
+- `<app id>.md` holds the optional app instructions. They apply to every role of the app: in
+  addition to each declared role's own instructions, and alone for the one role of an app without
+  `roles`. An app without `roles` needs no role instructions.
 
-A session's full brief is the app brief, if any, followed by the role's own brief, if any; tools
-such as Workspace Kit compose them in that order. A declared role's brief may not be the file of
-an app's brief, as when a role is named like an app ID in a shared brief root.
+A session's full instructions are the app instructions, if any, followed by the role's own, if
+any; tools such as Workspace Kit compose them in that order. A declared role's instructions may not
+be the file of an app's instructions, as when a role is named like an app ID in a shared root.
 
 ```json
 {
   "schema": 2,
-  "briefRoot": "docs/roles",
   "apps": {
     "ada-the-navigator": {
       "path": "../ada-the-navigator",
       "roles": ["art", "gameplay", "tech"],
       "defaultRole": "tech",
-      "briefRoot": "../ada-the-navigator/docs/roles"
+      "instructionsRoot": "../ada-the-navigator/docs/roles"
     },
     "archies-dog-walks": {
       "path": "../archies-dog-walks",
@@ -162,19 +163,18 @@ an app's brief, as when a role is named like an app ID in a shared brief root.
 }
 ```
 
-- `ada-the-navigator/tech` has the brief `../ada-the-navigator/docs/roles/tech.md`, from the app's
-  own `briefRoot`.
-- `archies-dog-walks/tech` has the brief `docs/roles/tech.md`, from the top-level `briefRoot`.
-- `coordination-kit` declares no roles and needs no brief.
+- `ada-the-navigator/tech` has the instructions `../ada-the-navigator/docs/roles/tech.md`, from
+  the app's own `instructionsRoot`.
+- `archies-dog-walks/tech` has the instructions `docs/roles/tech.md`, from the default root.
+- `coordination-kit` declares no roles and needs no role instructions.
 - `docs/roles/archies-dog-walks.md`, if present, applies to every role of `archies-dog-walks`.
 
-[role list](commands.md#role-list) reports each app's brief and each declared role's own brief,
-each an absolute path, or null when the file is missing or no brief root applies.
-[check](commands.md#check) reports each declared role without a brief root as
-`brief-root-missing`, each whose file is missing as `brief-missing`, and each whose file is an
-app's brief as `brief-name-conflict`, and exits 1.
-[init](commands.md#init) with several roles sets `"briefRoot": "docs/roles"` and writes a
-placeholder brief for each role.
+[role list](commands.md#role-list) reports each app's instructions and each declared role's own,
+each an absolute path, or null when the file is missing. [check](commands.md#check) reports each
+declared role whose file is missing, including when the root directory is, as
+`instructions-missing`, and each whose file is an app's instructions as
+`instructions-name-conflict`, and exits 1. [init](commands.md#init) with several roles writes
+placeholder instructions for each role in `docs/roles`.
 
 ### One root per app
 
@@ -247,8 +247,8 @@ The `integration` object is deprecated and still accepted: `integration.required
   "schema": 1,
   "packages": {
     "@andornaut/coordination-kit": {
-      "version": "20.5.0",
-      "archive": "coordination-kit-20.5.0.tgz",
+      "version": "21.0.0",
+      "archive": "coordination-kit-21.0.0.tgz",
       "sha256": "SHA256_OF_THE_ARCHIVE",
       "sourceCommit": "SOURCE_COMMIT_OF_THE_RELEASE"
     }

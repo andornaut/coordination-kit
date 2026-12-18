@@ -25,8 +25,10 @@ export interface App {
   readonly branch: string;
   /** Where `branch` came from. */
   readonly branchSource: BranchSource;
-  /** The remote that publishes the default branch, `origin` unless the configuration names another. */
-  readonly remote: string;
+  /** The checkout's Git remotes, in Git's order; empty when none or the checkout cannot be read. */
+  readonly remotes: readonly string[];
+  /** The checkout's only remote, which publishes the default branch; null with none or several. */
+  readonly remote: string | null;
   /** The app directory relative to its checkout: `""` at the checkout root, `/` separated. */
   readonly within: string;
   readonly roles: readonly string[];
@@ -43,54 +45,56 @@ export interface App {
   readonly gitFailed?: boolean;
 }
 
-/** The remote that publishes each app's default branch: the configured `remote`, else `origin`. */
-export function remoteName(layout: Pick<Layout, "config">): string {
-  return layout.config.remote ?? "origin";
+/**
+ * Where an app's default branch came from: the HEAD ref of the checkout's only remote, or `main`
+ * when the checkout has no remote or several, the remote has no HEAD ref, or nothing can be read.
+ */
+export type BranchSource = "remote" | "fallback";
+
+/** A checkout's remotes and default branch. */
+export interface CheckoutBranch {
+  readonly remotes: readonly string[];
+  readonly remote: string | null;
+  readonly branch: string;
+  readonly source: BranchSource;
+}
+
+/** The remotes of a checkout, in Git's order; none when they cannot be read. */
+export function checkoutRemotes(git: GitRunner, checkout: string): string[] {
+  const remotes = gitLine(git, checkout, ["remote"]);
+  return remotes === null || remotes === "" ? [] : remotes.split("\n");
 }
 
 /**
- * Where an app's default branch came from: the deprecated `defaultBranch`, the remote's HEAD ref,
- * the primary checkout's current branch without a remote, or `main` when the remote has no HEAD
- * ref or nothing can be read.
+ * The default branch of the primary checkout `checkout`: the branch
+ * `refs/remotes/<remote>/HEAD` points to, where `<remote>` is the checkout's only remote, else
+ * `main`. A ref that cannot be read counts as unset.
  */
-export type BranchSource = "configured" | "remote" | "current" | "fallback";
-
-/**
- * The default branch of the primary checkout `checkout`: the configured `defaultBranch`, else the
- * branch `refs/remotes/<remote>/HEAD` points to, else, when the checkout has no such remote, its
- * current branch, else `main`. A ref that cannot be read counts as unset.
- */
-export function defaultBranch(
-  git: GitRunner,
-  layout: Pick<Layout, "config">,
-  checkout: string | null,
-): { readonly branch: string; readonly source: BranchSource } {
-  // CLEANUP (added 2026-12-17): Coordination Kit 21 removes `defaultBranch`; drop this override.
-  const configured = layout.config.defaultBranch;
-  if (configured !== undefined) {
-    return { branch: configured, source: "configured" };
-  }
-  if (checkout !== null) {
-    const remote = remoteName(layout);
+export function defaultBranch(git: GitRunner, checkout: string | null): CheckoutBranch {
+  const remotes = checkout === null ? [] : checkoutRemotes(git, checkout);
+  const remote = remotes.length === 1 ? remotes[0]! : null;
+  if (checkout !== null && remote !== null) {
     const prefix = `refs/remotes/${remote}/`;
     const target = gitLine(git, checkout, ["symbolic-ref", "--quiet", `${prefix}HEAD`]);
     if (target?.startsWith(prefix) === true && target.length > prefix.length) {
-      return { branch: target.slice(prefix.length), source: "remote" };
-    }
-    if (!hasRemote(git, checkout, remote)) {
-      const current = gitLine(git, checkout, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
-      if (current !== null && current !== "") {
-        return { branch: current, source: "current" };
-      }
+      return { branch: target.slice(prefix.length), remote, remotes, source: "remote" };
     }
   }
-  return { branch: "main", source: "fallback" };
+  return { branch: "main", remote, remotes, source: "fallback" };
 }
 
-/** Whether the checkout configures the remote; one that cannot be read counts as configured. */
-export function hasRemote(git: GitRunner, checkout: string, remote: string): boolean {
-  const remotes = gitLine(git, checkout, ["remote"]);
-  return remotes === null || remotes.split("\n").includes(remote);
+/**
+ * The app checkout's only remote. A checkout without a remote is `remote-missing`; one with several
+ * is `remote-ambiguous`, naming them.
+ */
+export function appRemote(app: Pick<App, "remote" | "remotes">): string {
+  if (app.remote !== null) {
+    return app.remote;
+  }
+  if (app.remotes.length === 0) {
+    throw new StoreError("remote-missing");
+  }
+  throw new ReasonedStoreError("remote-ambiguous", app.remotes.join(", "));
 }
 
 function gitLine(git: GitRunner, checkout: string, args: readonly string[]): string | null {
@@ -164,14 +168,14 @@ export function listApps(
   layout: Layout,
   renames?: () => Renames | undefined,
 ): App[] {
-  const branches = new Map<string, ReturnType<typeof defaultBranch>>();
+  const branches = new Map<string, CheckoutBranch>();
   const branchOf = (checkout: string | null) => {
     if (checkout === null) {
-      return defaultBranch(git, layout, null);
+      return defaultBranch(git, null);
     }
     let found = branches.get(checkout);
     if (found === undefined) {
-      found = defaultBranch(git, layout, checkout);
+      found = defaultBranch(git, checkout);
       branches.set(checkout, found);
     }
     return found;
@@ -186,7 +190,6 @@ export function listApps(
         id,
         name: entry.name,
         path,
-        remote: remoteName(layout),
         roles: entry.roles,
         ...(renames === undefined ? {} : { renames }),
       };
@@ -209,7 +212,7 @@ export function listApps(
       if (reason === null && (checkout === null || inside === null)) {
         reason = "app-checkout-unavailable";
       }
-      const { branch, source } = branchOf(reason === null ? checkout : null);
+      const { branch, remote, remotes, source } = branchOf(reason === null ? checkout : null);
       return {
         ...base,
         branch,
@@ -217,6 +220,8 @@ export function listApps(
         checkout: reason === null ? checkout : null,
         ...(gitFailed ? { gitFailed } : {}),
         reason,
+        remote,
+        remotes,
         within: inside ?? "",
       };
     });

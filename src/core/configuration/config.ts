@@ -34,22 +34,22 @@ export interface AppEntry extends AppRoles {
   readonly short: string;
   /** The app's directory relative to the configuration root, inside some Git checkout. */
   readonly path: string;
-  /** The directory, relative to the root, holding the app's briefs; overrides the top-level one. */
-  readonly briefRoot?: string;
+  /**
+   * The directory, relative to the root, holding the app's instructions; overrides the top-level
+   * one.
+   */
+  readonly instructionsRoot?: string;
 }
 
 export interface WorkspaceConfig {
   readonly schema: 2;
   readonly apps: Readonly<Record<string, AppEntry>>;
-  /** The directory, relative to the root, holding briefs for each app without its own. */
-  readonly briefRoot?: string;
+  /** The directory, relative to the root, holding instructions for each app without its own. */
+  readonly instructionsRoot?: string;
   /** Deprecated keys the file still has, each still accepted; omitted when none. */
   readonly deprecated?: readonly DeprecatedKey[];
   /** Review stages; the PR stage carries GitHub's merge method. */
   readonly review?: readonly ReviewStage[];
-  /** Deprecated: overrides the default branch derived from each app's checkout. */
-  readonly defaultBranch?: string;
-  readonly remote?: string;
   /** CI check names that must pass on a candidate before merge and on the merge commit. */
   readonly requiredChecks?: readonly string[];
 }
@@ -61,35 +61,30 @@ export interface DeprecatedKey {
 }
 
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
-const GIT_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const CHECK_NAME = /^[^\p{C}]{1,128}$/u;
 
-/** Keys earlier schemas used, with the change that replaces each. */
+/** Top-level keys earlier schemas used, with the change that replaces each. */
 const REPLACED: Readonly<Record<string, string>> = {
   appStateRoot: "remove it; Delivery Kit keeps its own state in .delivery-kit/",
   compaction: "remove it; store prune shrinks the store",
+  coordinator: "remove it; the default role of the app at . receives wake failure reports",
+  defaultBranch:
+    "remove it; the default branch is the one refs/remotes/REMOTE/HEAD names " +
+    "(git remote set-head REMOTE --auto)",
   kits: "list each kit as an app with its path",
   project: "list the project as an app with path . (and its roles, if several)",
+  remote: "remove it; each app checkout uses its only Git remote",
+  renamed: "remove it; run migrate with Coordination Kit 20.5.0 first",
   sharedRoles: "list each shared role as a single-role app",
   timezone: "remove it; schedules use the system time zone",
   wakeMinutes: "remove it; scheduled reviews were removed",
 };
 
-/** Keys Coordination Kit 21 refuses, with the change that replaces each. */
-const NOT_ACCEPTED: Readonly<Record<string, string>> = {
-  renamed: "remove it; run migrate with Coordination Kit 20.5.0 first",
-};
-
 /**
- * Keys Coordination Kit 20 still accepts, with the change that replaces each: `coordinator` with
- * any value, ignored, and `integration` validated and mapped to the keys that replace it.
- * CLEANUP (added 2026-12-17): move each to REPLACED in Coordination Kit 21, once no configuration
- * has it.
+ * Keys Coordination Kit still accepts, with the change that replaces each: `integration`
+ * validated and mapped to the keys that replace it.
  */
 const DEPRECATED: Readonly<Record<string, string>> = {
-  coordinator:
-    "is ignored and removed in Coordination Kit 21: the role of the app at . receives wake " +
-    "failure reports; remove it",
   integration:
     "is removed in Coordination Kit 21: move requiredChecks to the top level and mergeMethod " +
     'to the {"type": "pr"} review stage',
@@ -99,23 +94,6 @@ const DEPRECATED: Readonly<Record<string, string>> = {
 const STRING_REVIEWER_MODEL =
   "runs with Codex from either harness and is removed in Coordination Kit 21: replace it with " +
   '{"codex": MODEL, "claude": MODEL}, or {"codex": MODEL} to run the reviewer only in Codex sessions';
-
-/**
- * CLEANUP (added 2026-12-17): Coordination Kit 21 refuses `defaultBranch`; each app's default
- * branch is derived from its checkout.
- */
-const DEFAULT_BRANCH =
-  "overrides the default branch derived from each app's checkout and is removed in Coordination " +
-  "Kit 21: run git remote set-head REMOTE --auto in each checkout, then remove it";
-
-function safeSegment(segment: string, pattern: RegExp): boolean {
-  return (
-    pattern.test(segment) &&
-    !segment.includes("..") &&
-    !segment.endsWith(".") &&
-    !segment.endsWith(".lock")
-  );
-}
 
 function checkSlug(issues: Issues, at: string, what: string, value: unknown): value is string {
   if (typeof value !== "string") {
@@ -201,7 +179,7 @@ function checkApp(issues: Issues, id: string, value: unknown): AppEntry | undefi
   const before = issues.list.length;
   checkSlug(issues, at, "app ID", id);
   const shape = {
-    optional: ["briefRoot", "name", "short", "roles", "defaultRole"],
+    optional: ["instructionsRoot", "name", "short", "roles", "defaultRole"],
     required: ["path"],
   };
   if (!checkObject(issues, at, shape, value)) {
@@ -214,8 +192,8 @@ function checkApp(issues: Issues, id: string, value: unknown): AppEntry | undefi
     checkSlug(issues, `${at}/short`, "short name", value.short);
   }
   checkRelativePath(issues, `${at}/path`, value.path);
-  if (value.briefRoot !== undefined) {
-    checkRelativePath(issues, `${at}/briefRoot`, value.briefRoot);
+  if (value.instructionsRoot !== undefined) {
+    checkRelativePath(issues, `${at}/instructionsRoot`, value.instructionsRoot);
   }
   let roles: string[] = [id];
   let defaultRole = id;
@@ -253,7 +231,9 @@ function checkApp(issues: Issues, id: string, value: unknown): AppEntry | undefi
     return undefined;
   }
   return {
-    ...(value.briefRoot === undefined ? {} : { briefRoot: value.briefRoot as string }),
+    ...(value.instructionsRoot === undefined
+      ? {}
+      : { instructionsRoot: value.instructionsRoot as string }),
     defaultRole,
     name: (value.name as string | undefined) ?? id,
     path: value.path as string,
@@ -288,24 +268,16 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
   if (isObject(value)) {
     for (const [key, change] of Object.entries(REPLACED)) {
       if (Object.hasOwn(value, key)) {
-        issues.add(`/${key}`, `was removed in Coordination Kit 20: ${change}`);
-      }
-    }
-    for (const [key, change] of Object.entries(NOT_ACCEPTED)) {
-      if (Object.hasOwn(value, key)) {
         issues.add(`/${key}`, `is not accepted: ${change}`);
       }
     }
   }
   const shape = {
     optional: [
-      "briefRoot",
-      "defaultBranch",
-      "remote",
+      "instructionsRoot",
       "requiredChecks",
       "review",
       ...Object.keys(REPLACED),
-      ...Object.keys(NOT_ACCEPTED),
       ...Object.keys(DEPRECATED),
     ],
     required: ["schema", "apps"],
@@ -328,25 +300,10 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
       }
     }
     checkShorts(issues, apps);
-    if (config.briefRoot !== undefined) {
-      checkRelativePath(issues, "/briefRoot", config.briefRoot);
+    if (config.instructionsRoot !== undefined) {
+      checkRelativePath(issues, "/instructionsRoot", config.instructionsRoot);
     }
     checkReviewStages(issues, config.review);
-    if (
-      config.defaultBranch !== undefined &&
-      checkString(issues, "/defaultBranch", null, config.defaultBranch) &&
-      (config.defaultBranch === "coordination-kit-work" ||
-        !config.defaultBranch.split("/").every((part) => safeSegment(part, GIT_SEGMENT)))
-    ) {
-      issues.add("/defaultBranch", "must be a safe branch name");
-    }
-    if (
-      config.remote !== undefined &&
-      checkString(issues, "/remote", null, config.remote) &&
-      !safeSegment(config.remote, GIT_SEGMENT)
-    ) {
-      issues.add("/remote", "must be a safe remote name");
-    }
     if (config.requiredChecks !== undefined) {
       checkRequiredChecks(issues, "/requiredChecks", config.requiredChecks);
     }
@@ -362,9 +319,6 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
     ...Object.entries(DEPRECATED)
       .filter(([key]) => Object.hasOwn(config, key))
       .map(([key, message]) => ({ message, pointer: `/${key}` })),
-    ...(config.defaultBranch === undefined
-      ? []
-      : [{ message: DEFAULT_BRANCH, pointer: "/defaultBranch" }]),
     ...stringReviewerModels(config.review as ReviewStage[] | undefined).map((pointer) => ({
       message: STRING_REVIEWER_MODEL,
       pointer,
@@ -372,12 +326,10 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
   ];
   return {
     apps,
-    ...(config.briefRoot === undefined ? {} : { briefRoot: config.briefRoot as string }),
     ...(deprecated.length === 0 ? {} : { deprecated }),
-    ...(config.defaultBranch === undefined
+    ...(config.instructionsRoot === undefined
       ? {}
-      : { defaultBranch: config.defaultBranch as string }),
-    ...(config.remote === undefined ? {} : { remote: config.remote as string }),
+      : { instructionsRoot: config.instructionsRoot as string }),
     ...(requiredChecks === undefined ? {} : { requiredChecks }),
     ...(config.review === undefined ? {} : { review: reviewStages(config)! }),
     schema: 2,

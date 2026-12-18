@@ -27,11 +27,10 @@ function uuid(n: number): string {
 function configure(
   root: string,
   change: (apps: Record<string, Record<string, unknown>>) => void = () => undefined,
-  extra: Record<string, unknown> = {},
 ): Layout {
   const config = coordinatorConfig() as { apps: Record<string, Record<string, unknown>> };
   change(config.apps);
-  writeFixtureJson(join(root, "coordination-kit.json"), { ...config, ...extra });
+  writeFixtureJson(join(root, "coordination-kit.json"), config);
   return loadLayout(root);
 }
 
@@ -183,12 +182,7 @@ describe("wake recovery", () => {
       await send(TECH_ROLE);
     }
     expect(reports()).toEqual([]);
-    // The deprecated coordinator is ignored, with or without a root app.
-    const ignored = { coordinator: "game-coordinator" };
-    expect(workspaceCoordinator(configure(root, withoutRootApp, ignored))).toBeNull();
-    expect(workspaceCoordinator(configure(root, () => undefined, { coordinator: TECH_ROLE }))).toBe(
-      "game-coordinator",
-    );
+    expect(workspaceCoordinator(configure(root, withoutRootApp))).toBeNull();
     // A multi-role app at the root reports to its defaultRole.
     const multiRole = configure(root, (apps) => {
       withoutRootApp(apps);

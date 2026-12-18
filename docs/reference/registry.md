@@ -78,7 +78,6 @@ facts as one JSON object. It needs no session and runs while roles are held.
   "root": "/srv/workspace",
   "stateDir": "/srv/workspace/.coordination-kit",
   "codexControlSocket": null,
-  "remote": "origin",
   "apps": [
     {
       "app": "dashboard",
@@ -86,7 +85,7 @@ facts as one JSON object. It needs no session and runs while roles are held.
       "branch": "main",
       "short": "dash",
       "name": "Dashboard",
-      "brief": null
+      "instructions": null
     },
     {
       "app": "workspace",
@@ -94,7 +93,7 @@ facts as one JSON object. It needs no session and runs while roles are held.
       "branch": "main",
       "short": "workspace",
       "name": "workspace",
-      "brief": "/srv/workspace/docs/roles/workspace.md"
+      "instructions": "/srv/workspace/docs/roles/workspace.md"
     }
   ],
   "roles": [
@@ -107,7 +106,7 @@ facts as one JSON object. It needs no session and runs while roles are held.
       "harness": "claude",
       "conversations": { "claude": "00000000-0000-4000-8000-000000000001", "codex": null },
       "cwd": "/srv/dashboard",
-      "brief": "/srv/workspace/docs/roles/tech.md"
+      "instructions": "/srv/workspace/docs/roles/tech.md"
     },
     {
       "address": "workspace",
@@ -118,7 +117,7 @@ facts as one JSON object. It needs no session and runs while roles are held.
       "harness": "claude",
       "conversations": { "claude": "00000000-0000-4000-8000-000000000002", "codex": null },
       "cwd": "/srv/workspace",
-      "brief": null
+      "instructions": null
     }
   ]
 }
@@ -127,21 +126,20 @@ facts as one JSON object. It needs no session and runs while roles are held.
 - `revision` is the registry revision; `root` and `stateDir` are absolute real paths. `stateDir`
   is Coordination Kit's own state folder. Other kits derive theirs from `root`, as
   `<root>/.<kit>/`; see [kit state](configuration.md#kit-state).
-- `remote` is the configured remote, `origin` unless set.
 - `apps` lists every configured app with its absolute `path`, its checkout's
-  [default branch](configuration.md#default-branch) `branch`, its
-  [short name](configuration.md#apps-and-roles) `short`, its display `name`, and `brief`, the
-  absolute path of its app [brief](configuration.md#role-briefs), or null when the file is missing
-  or no brief root applies.
+  [default branch](configuration.md#remote-and-default-branch) `branch`, its
+  [short name](configuration.md#apps-and-roles) `short`, its display `name`, and `instructions`,
+  the absolute path of its [app instructions](configuration.md#instructions), or null when the
+  file is missing.
 - Each role has its `address` (the role key: `APP/ROLE`, or `APP` for a single-role app), `app`,
   its app's `short`, `role` (null for a single-role app), `default` (true for the app's default role, and for the
   role of a single-role app), effective `harness`, both `conversations`
   (including a handoff target), and `cwd`, the absolute path of its app's directory in the app's
   primary checkout, where the role works ([role directories](configuration.md#role-directories)).
-  It is reported whether or not it exists. `brief` is the absolute path of the declared role's own
-  [brief](configuration.md#role-briefs), or null when the file is missing, no brief root applies
-  or the role is the one role of an app without `roles`. A session's brief is its app's `brief`
-  followed by this one.
+  It is reported whether or not it exists. `instructions` is the absolute path of the declared
+  role's own [instructions](configuration.md#instructions), or null when the file is missing or the
+  role is the one role of an app without `roles`. A session's instructions are its app's
+  `instructions` followed by these.
 - `codexControlSocket` is the [Codex control socket](#codex-control-socket) path when any role is
   on Codex or has a Codex conversation, else null.
 

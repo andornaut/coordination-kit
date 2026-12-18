@@ -35,7 +35,8 @@ The workspace has one app with two roles. `defaultRole` names the builder as the
 `msg send --to dashboard --default-role` and `join dashboard --default-role` use; elsewhere
 `dashboard` means both roles. The workspace has no app at `.`, so no role receives
 [wake failure reports](../reference/configuration.md#wake-failure-reports). Each declared role
-needs a [brief](../reference/configuration.md#role-briefs) in the brief root, `docs/roles/`.
+needs its own [instructions](../reference/configuration.md#instructions) in the default
+instructions root, `docs/roles/`.
 
 ```sh
 cd "$workspace"
@@ -45,7 +46,6 @@ printf '/node_modules/\n/.*-kit/\n' > .gitignore
 cat > coordination-kit.json <<'JSON'
 {
   "schema": 2,
-  "briefRoot": "docs/roles",
   "apps": {
     "dashboard": {
       "name": "Dashboard",

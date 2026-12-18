@@ -127,12 +127,19 @@ function reviewerIo(fixture: ReturnType<typeof liveFixture>, cwd: string, scope:
 
 /**
  * A linked worktree of `repo` on the new branch `candidate`. The primary checkout stays on its
- * default branch, from which an app without a remote derives that branch.
+ * default branch.
  */
 function candidateWorktree(fixture: ReturnType<typeof liveFixture>, repo: string): string {
   const path = join(fixture.base, `${basename(repo)}-candidate`);
   git(repo, "worktree", "add", "-q", "-b", "candidate", path);
   return path;
+}
+
+/** Give `repo` one remote whose HEAD ref names `branch` as the default branch. */
+function nameDefaultBranch(repo: string, branch: string): void {
+  git(repo, "remote", "add", "origin", join(repo, "unused-remote"));
+  git(repo, "update-ref", `refs/remotes/origin/${branch}`, "HEAD");
+  git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", `refs/remotes/origin/${branch}`);
 }
 
 function kitFixture() {
@@ -610,13 +617,10 @@ describe("work verbs on work-file items", () => {
     expect(done.record).toMatchObject({ startedAt: null, state: "finished" });
   });
 
-  it("reads and verifies work files on the configured default branch", async () => {
+  it("reads and verifies work files on the default branch the remote's HEAD names", async () => {
     const fixture = kitFixture();
-    const config = JSON.parse(readFileSync(join(fixture.root, "coordination-kit.json"), "utf8"));
-    commit(fixture.root, "Name the default branch", {
-      "coordination-kit.json": `${JSON.stringify({ ...config, defaultBranch: "trunk" })}\n`,
-    });
     git(fixture.kit, "branch", "-m", "main", "trunk");
+    nameDefaultBranch(fixture.kit, "trunk");
     const kit = live(fixture);
     const item = itemOf(kit, KIT, "sk-0001");
     expect(item.app.branch).toBe("trunk");
@@ -629,13 +633,10 @@ describe("work verbs on work-file items", () => {
     expect(done.record).toMatchObject({ state: "finished" });
   });
 
-  it("reviews work files on the configured default branch", async () => {
+  it("reviews work files on the default branch the remote's HEAD names", async () => {
     const fixture = kitFixture();
-    const config = JSON.parse(readFileSync(join(fixture.root, "coordination-kit.json"), "utf8"));
-    commit(fixture.root, "Name the default branch", {
-      "coordination-kit.json": `${JSON.stringify({ ...config, defaultBranch: "trunk" })}\n`,
-    });
     git(fixture.kit, "branch", "-m", "main", "trunk");
+    nameDefaultBranch(fixture.kit, "trunk");
     commit(fixture.kit, "Enable review on trunk", REVIEW_POLICY);
     git(fixture.kit, "checkout", "-q", "-b", "candidate");
     const sha = commit(fixture.kit, "Candidate", { "change.txt": "candidate diff" });
@@ -783,6 +784,7 @@ describe("work verbs on work-file items", () => {
         ),
       },
     });
+    git(fixture.root, "remote", "add", "origin", join(fixture.root, "unused-remote"));
     const context = live(fixture, IDS.coordinator);
     const item = (id: string) => itemOf(context, ROLES.coordinator, id);
     expect((await workVerify(context, item("gc-0001"), PASSED)).duplicate).toBe(false);

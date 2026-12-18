@@ -35,29 +35,17 @@ describe("validateConfig", () => {
       short: "delivery-kit",
     });
     expect(config).not.toHaveProperty("deprecated");
-    expect(config).not.toHaveProperty("briefRoot");
-    expect(validateConfig({ ...GAMES, briefRoot: "docs/roles" }).briefRoot).toBe("docs/roles");
-    const own = { ...GAMES.apps.dogs, briefRoot: "../dogs/docs/roles" };
+    expect(config).not.toHaveProperty("instructionsRoot");
+    expect(validateConfig({ ...GAMES, instructionsRoot: "docs/roles" }).instructionsRoot).toBe(
+      "docs/roles",
+    );
+    const own = { ...GAMES.apps.dogs, instructionsRoot: "../dogs/docs/roles" };
     expect(
       validateConfig({ ...GAMES, apps: { ...GAMES.apps, dogs: own } }).apps.dogs,
     ).toMatchObject({
-      briefRoot: "../dogs/docs/roles",
+      instructionsRoot: "../dogs/docs/roles",
     });
   });
-
-  it.each(["games-workspace", "nobody", 7])(
-    "accepts and ignores the deprecated coordinator %j",
-    (coordinator) => {
-      const config = validateConfig({ ...GAMES, coordinator });
-      expect(config).not.toHaveProperty("coordinator");
-      expect(config.deprecated).toEqual([
-        {
-          message: expect.stringContaining("removed in Coordination Kit 21") as string,
-          pointer: "/coordinator",
-        },
-      ]);
-    },
-  );
 
   it("accepts default as an ordinary role name", () => {
     const config = validateConfig({
@@ -79,17 +67,6 @@ describe("validateConfig", () => {
     });
     expect(config).not.toHaveProperty("integration");
     expect(config).not.toHaveProperty("deprecated");
-  });
-
-  it("accepts a safe default branch and remote and notes the deprecated default branch", () => {
-    const config = validateConfig({ ...GAMES, defaultBranch: "release/trunk", remote: "upstream" });
-    expect(config).toMatchObject({ defaultBranch: "release/trunk", remote: "upstream" });
-    expect(config.deprecated).toEqual([
-      {
-        message: expect.stringContaining("removed in Coordination Kit 21") as string,
-        pointer: "/defaultBranch",
-      },
-    ]);
   });
 
   it("maps the deprecated integration object onto the keys that replace it", () => {
@@ -163,8 +140,14 @@ describe("validateConfig", () => {
       },
       "/review/0/runByDefault: is required",
     ],
-    [{ ...GAMES, defaultBranch: "release/../trunk" }, "/defaultBranch: must be a safe branch name"],
-    [{ ...GAMES, remote: "-fetch" }, "/remote: must be a safe remote name"],
+    [{ ...GAMES, defaultBranch: "trunk" }, "/defaultBranch: is not accepted: remove it"],
+    [{ ...GAMES, remote: "upstream" }, "/remote: is not accepted: remove it"],
+    [{ ...GAMES, coordinator: "games-workspace" }, "/coordinator: is not accepted: remove it"],
+    [{ ...GAMES, briefRoot: "docs/roles" }, "/briefRoot: unknown key"],
+    [
+      { ...GAMES, apps: { ...GAMES.apps, dogs: { ...GAMES.apps.dogs, briefRoot: "docs" } } },
+      "/apps/dogs/briefRoot: unknown key",
+    ],
     [
       {
         ...GAMES,
@@ -204,27 +187,27 @@ describe("validateConfig", () => {
       },
       "coordination-kit/operator is reserved",
     ],
-    [{ ...GAMES, sharedRoles: [] }, "/sharedRoles: was removed in Coordination Kit 20"],
+    [{ ...GAMES, sharedRoles: [] }, "/sharedRoles: is not accepted"],
     [
       { ...GAMES, timezone: "America/Toronto" },
-      "/timezone: was removed in Coordination Kit 20: remove it; schedules use the system time zone",
+      "/timezone: is not accepted: remove it; schedules use the system time zone",
     ],
-    [{ ...GAMES, appStateRoot: "var" }, "/appStateRoot: was removed in Coordination Kit 20"],
+    [{ ...GAMES, appStateRoot: "var" }, "/appStateRoot: is not accepted"],
     [{ ...GAMES, appStateRoot: "var" }, "Delivery Kit keeps its own state in .delivery-kit/"],
-    [
-      { project: { id: "x", roles: ["m"] }, schema: 1 },
-      "/project: was removed in Coordination Kit 20",
-    ],
+    [{ project: { id: "x", roles: ["m"] }, schema: 1 }, "/project: is not accepted"],
     [{ apps: {}, schema: 2 }, "must configure at least one app"],
-    [{ ...GAMES, briefRoot: "/srv/briefs" }, "/briefRoot: must be a relative path"],
-    [{ ...GAMES, briefRoot: 7 }, "/briefRoot: must be a non-empty string"],
+    [{ ...GAMES, instructionsRoot: "/srv/briefs" }, "/instructionsRoot: must be a relative path"],
+    [{ ...GAMES, instructionsRoot: 7 }, "/instructionsRoot: must be a non-empty string"],
     [
-      { ...GAMES, apps: { ...GAMES.apps, dogs: { ...GAMES.apps.dogs, briefRoot: "/srv/dogs" } } },
-      "/apps/dogs/briefRoot: must be a relative path",
+      {
+        ...GAMES,
+        apps: { ...GAMES.apps, dogs: { ...GAMES.apps.dogs, instructionsRoot: "/srv/dogs" } },
+      },
+      "/apps/dogs/instructionsRoot: must be a relative path",
     ],
     [
-      { ...GAMES, apps: { ...GAMES.apps, dogs: { ...GAMES.apps.dogs, briefRoot: "" } } },
-      "/apps/dogs/briefRoot: must be a non-empty string",
+      { ...GAMES, apps: { ...GAMES.apps, dogs: { ...GAMES.apps.dogs, instructionsRoot: "" } } },
+      "/apps/dogs/instructionsRoot: must be a non-empty string",
     ],
     [
       { ...GAMES, renamed: { cats: "dogs" } },

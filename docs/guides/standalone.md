@@ -14,11 +14,12 @@ the primary checkout as its root, including from an item's worktree. The linked 
 the primary checkout's runtime state.
 
 Commit `coordination-kit.json` and `.gitignore`. With several roles, also commit the role
-briefs `init` wrote in `docs/roles/` and replace each placeholder with the role's responsibilities
-([role briefs](../reference/configuration.md#role-briefs)); `check` reports a declared role without
-its brief. A single-role project needs no brief. The landing example uses an existing Git
-remote with its default branch published, normally `origin/main`. A local-only checkout can
-start an item and write its work file. The candidate and landing workflow needs the remote.
+instructions `init` wrote in `docs/roles/` and replace each placeholder with the role's
+responsibilities ([instructions](../reference/configuration.md#instructions)); `check` reports a
+declared role without them. A single-role project needs none. The landing example uses the
+checkout's one Git remote with its default branch published, normally `origin/main`. A local-only
+checkout can start an item and write its work file. The candidate and landing workflow needs the
+remote.
 
 Every role's session runs in the primary checkout on the default branch
 ([role directories](../reference/configuration.md#role-directories)). A role edits there only to
@@ -126,8 +127,8 @@ the same, run `work ready` again with the same head and `--refresh-policy`.
 
 The forge and project come from the remote's URL: GitHub on `github.com` through the locally
 authenticated `gh` CLI, otherwise GitLab, including a self-managed host, through `glab`.
-`remote` defaults to `origin`, and the
-[default branch](../reference/configuration.md#default-branch) is the one the remote's HEAD ref
+The remote is the checkout's only Git remote, and the
+[default branch](../reference/configuration.md#remote-and-default-branch) is the one its HEAD ref
 names. [`requiredChecks`](../reference/configuration.md#required-checks) names the checks that must
 pass, and the PR stage's optional `mergeMethod` is GitHub's merge method: `merge`, `squash` or
 `rebase`. This example requires AI review followed by a squashed pull request. For PR review alone, use
@@ -155,7 +156,6 @@ pass, and the PR stage's optional `mergeMethod` is GitHub's merge method: `merge
     },
     { "type": "pr", "mergeMethod": "squash" }
   ],
-  "remote": "origin",
   "requiredChecks": ["test"]
 }
 ```
@@ -247,8 +247,8 @@ The first sync validates existing local items and creates an ignored cursor. Kee
 commands between synchronizations. Work files stay on source branches. In a shared workspace,
 pass the app: `ck work sync dashboard`.
 
-`work sync` fetches and fast-forwards the app's journal branch on its remote, `origin` unless
-`remote` is configured: `coordination-kit-work` for an app at its checkout root, or
+`work sync` fetches and fast-forwards the app's journal branch on the checkout's only remote:
+`coordination-kit-work` for an app at its checkout root, or
 `coordination-kit-work-APP` for an app in a subdirectory, so apps sharing a checkout keep separate
 journals. The first sync creates an independent branch. Every reader of the repository can read
 the shared items, so trust its writers with work decisions and restrict branch writes

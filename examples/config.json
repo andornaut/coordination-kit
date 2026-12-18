@@ -1,6 +1,5 @@
 {
   "schema": 2,
-  "briefRoot": "docs/roles",
   "apps": {
     "archies-dog-walks": {
       "name": "Archie",

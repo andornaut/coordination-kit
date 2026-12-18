@@ -132,10 +132,10 @@ it writes a managed `coordination-kit: standalone` section there and, when Git d
 ignore the file, appends `/AGENTS.md` to `.git/info/exclude`. `scaffold.instructions` reports
 `{action, content, path}`, where `action` is `create`, `update`, `preserve` or
 `preserve-tracked`, and `scaffold.localExclude` is the exclude file it appended to, or `null`.
-With several roles it also sets `"briefRoot": "docs/roles"` and writes a placeholder
-[brief](configuration.md#role-briefs) `docs/roles/<role>.md` for each role that has none; a
-single-role project gets no brief and no `briefRoot`. `scaffold.briefs` lists each brief as
-`{role, path, action}`, where `action` is `create` or `preserve`; an existing brief is never
+With several roles it also writes placeholder [role instructions](configuration.md#instructions)
+`docs/roles/<role>.md`, in the default instructions root, for each role that has none; a
+single-role project gets none. `scaffold.roleInstructions` lists each file as
+`{role, path, action}`, where `action` is `create` or `preserve`; an existing file is never
 changed. The managed section gives the exact command prefix, `node <entry> --root <root>` with the
 running CLI entry and the absolute root, because a shell function such as `ck` does not persist
 between an agent's commands.
@@ -214,13 +214,15 @@ deprecated configuration key, and each AI reviewer with a string-form `model`, a
 `{code: "config-deprecated", path, pointer, message}`; a note
 does not fail the check. An app other than the root that has its own `coordination-kit.json` is an
 `app-root-conflict` finding; see [one root per app](configuration.md#one-root-per-app). Each role
-the app declares in `roles` needs its own [brief](configuration.md#role-briefs): without a brief
-root it is a `brief-root-missing` finding whose `path` is `coordination-kit.json`; when its file is
-missing, a `brief-missing` finding; when its file is also an app's brief, a `brief-name-conflict`
-finding. The `path` of the last two is the brief file, and each message names the role. An app
-without declared roles needs no brief, and an app brief is never a finding. An app whose
-[default branch](configuration.md#default-branch) falls back to `main` is a `branch-unresolved`
-finding whose message says how to set it. Each `path` is relative to the app. See
+the app declares in `roles` needs its own [instructions](configuration.md#instructions): when its
+file or the root directory is missing, an `instructions-missing` finding; when its file is also an
+app's instructions, an `instructions-name-conflict` finding. Their `path` is the file, and each
+message names the role. An app without declared roles needs no role instructions, and app
+instructions are never a finding. An app checkout without a Git remote is a `remote-missing`
+finding, one with several is `remote-ambiguous`, naming the remotes but never their URLs, and one
+whose remote has no HEAD ref is `branch-unresolved`; see
+[remote and default branch](configuration.md#remote-and-default-branch). Each message says how to
+fix it. Each `path` is relative to the app. See
 [work files](work-files.md) and [project documentation](../guides/project-documentation.md).
 
 ### rename
@@ -317,21 +319,21 @@ address exits 2. `stateDir` is Coordination Kit's own state
 folder; other kits derive theirs from `root`. See [role list](registry.md#role-list).
 
 ```text
-{revision, root, stateDir, codexControlSocket, remote,
- apps:  [{app, path, branch, short, name, brief}],
- roles: [{address, app, short, role, default, harness, conversations: {claude, codex}, cwd, brief}]}
+{revision, root, stateDir, codexControlSocket,
+ apps:  [{app, path, branch, short, name, instructions}],
+ roles: [{address, app, short, role, default, harness, conversations: {claude, codex}, cwd, instructions}]}
 ```
 
 `short` and `name` are the app's configured [short and display names](configuration.md#apps-and-roles),
 each defaulting to its ID; a role reports its app's `short`. `role` is null for a single-role app. `cwd` is where the
 role works, its app's directory in the app's primary checkout
-([role directories](configuration.md#role-directories)), reported whether or not it exists. An app's `brief` is its app
-[brief](configuration.md#role-briefs), which applies to every role of the app; a role's `brief` is
-the declared role's own brief, null for the one role of an app without `roles`. Each is null when
-the file is missing. A session's brief is the app brief followed by the role's own. `codexControlSocket` is the control
-socket path when any role uses Codex, else null. An app's `branch` is its checkout's
-[default branch](configuration.md#default-branch), and `remote` the configured remote that
-publishes it. All paths are absolute.
+([role directories](configuration.md#role-directories)), reported whether or not it exists. An app's
+`instructions` are its [app instructions](configuration.md#instructions), which apply to every role
+of the app; a role's `instructions` are the declared role's own, null for the one role of an app
+without `roles`. Each is null when the file is missing. A session's instructions are the app's
+followed by the role's own. `codexControlSocket` is the control socket path when any role uses
+Codex, else null. An app's `branch` is its checkout's
+[default branch](configuration.md#remote-and-default-branch). All paths are absolute.
 
 ### role check
 
@@ -670,8 +672,8 @@ requests, apps, store, complete}`, with `since` normalized to UTC and each list 
 `apps` lists every configured app as `{app, name, path, checkout, roles, status, reason, main,
 originMain}`. Several apps may share a checkout. `requests` lists
 `{id, app, owner, state, summary, work, closedAt, ...}`. Each checkout is read through its local
-[default branch](configuration.md#default-branch) and, when present, that branch on the
-configured remote, with no fetch; this section writes `main` for the default branch. The command
+[default branch](configuration.md#remote-and-default-branch) and, when present, that branch on the
+checkout's only remote, with no fetch; this section writes `main` for the default branch. The command
 writes nothing, exits 1 with `status-incomplete` when the store or an app is unavailable, or,
 after the output, refuses with the store's own code when a retry cannot clear it, as
 [status](#status) does.
@@ -861,7 +863,7 @@ stage after the [required checks](configuration.md#required-checks) pass on the 
 coordination-kit work verify WORK [--evidence REF]
 ```
 
-Closes an item after observing its merge on the app's [default branch](configuration.md#default-branch)
+Closes an item after observing its merge on the app's [default branch](configuration.md#remote-and-default-branch)
 and, when the configuration lists [required checks](configuration.md#required-checks), their success
 for that commit. While they have not passed, the item stays open: the report's `ci` gives the
 commit and their state (`pending`, `failed` or `unknown`) and the command exits 1. The merge and
@@ -906,8 +908,8 @@ Reduces an app's settled work to terminal receipts for synchronization, offline.
 coordination-kit work sync [APP]
 ```
 
-Exchanges an app's work journal through its checkout's configured
-[remote](configuration.md#the-configuration-file) on the journal branch:
+Exchanges an app's work journal through its checkout's only
+[remote](configuration.md#remote-and-default-branch) on the journal branch:
 `coordination-kit-work` for an app at the checkout root, else `coordination-kit-work-<app>`. Exit 1
 with a nonempty `conflicts` array and nothing on stderr means those IDs were isolated and the other
 items synced. A `work-journal-conflict` refusal names in `reason` an item whose receipt has no

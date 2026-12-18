@@ -526,7 +526,7 @@ replay.
 ## Work records
 
 Owner, scope and decisions stay in the work file, `<app path>/docs/work/<id>.md` on its
-checkout's [default branch](configuration.md#default-branch). The store holds each
+checkout's [default branch](configuration.md#remote-and-default-branch). The store holds each
 item's live progress, keyed by app ID and work ID. Commands take `APP:WORK_ID`, or a bare ID in
 the app holding the working directory or the only app (`work-app-required` otherwise). See
 [work files](work-files.md).

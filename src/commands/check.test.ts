@@ -73,6 +73,10 @@ function fixture(files: Record<string, string> = {}): string {
   git("init", "-q", "-b", "main");
   git("add", "-A");
   git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "Fixture");
+  // The checkout's one remote names the default branch.
+  git("remote", "add", "origin", join(root, "unused-remote"));
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  git("remote", "set-head", "origin", "main");
   return root;
 }
 
@@ -145,32 +149,10 @@ it("notes each reviewer's string model without failing", async () => {
   ]);
 });
 
-it("notes the deprecated defaultBranch override without failing", async () => {
-  const root = fixture({
-    "coordination-kit.json": `${JSON.stringify({
-      apps: { alpha: { path: "." }, beta: { path: "apps/beta" } },
-      defaultBranch: "main",
-      schema: 2,
-    })}\n`,
-  });
-  const result = await check(root);
-  expect(result).toMatchObject({ code: EXIT_OK, json: { ok: true } });
-  expect(result.json.notes).toEqual([
-    {
-      code: "config-deprecated",
-      message: expect.stringMatching(
-        /^defaultBranch overrides .*removed in Coordination Kit 21: run git remote set-head/,
-      ) as string,
-      path: "coordination-kit.json",
-      pointer: "/defaultBranch",
-    },
-  ]);
-});
-
 it("reports a remote without a HEAD ref until set-head names the default branch", async () => {
   const root = fixture();
   const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
-  git("remote", "add", "origin", join(root, "unused-remote"));
+  git("remote", "set-head", "origin", "--delete");
   const unresolved = await check(root);
   expect(unresolved).toMatchObject({ code: EXIT_INVALID, json: { ok: false } });
   const finding = {
@@ -182,27 +164,38 @@ it("reports a remote without a HEAD ref until set-head names the default branch"
     [finding],
     [finding],
   ]);
-  git("update-ref", "refs/remotes/origin/main", "HEAD");
   git("remote", "set-head", "origin", "main");
   expect(await check(root)).toMatchObject({ code: EXIT_OK, json: { ok: true } });
 });
 
-it("reports a detached primary checkout without a remote", async () => {
+it("reports a checkout without a remote, or with several named without their URLs", async () => {
   const root = fixture();
-  execFileSync("git", ["checkout", "-q", "--detach"], { cwd: root, stdio: "ignore" });
-  const result = await check(root, "alpha");
-  expect(result).toMatchObject({ code: EXIT_INVALID });
-  expect(result.json.apps[0].findings).toEqual([
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
+  git("remote", "add", "upstream", "https://example.test/secret-path.git");
+  const several = await check(root, "alpha");
+  expect(several).toMatchObject({ code: EXIT_INVALID });
+  expect(several.json.apps[0].findings).toEqual([
     {
-      code: "branch-unresolved",
-      message: expect.stringContaining("check out the default branch") as string,
+      code: "remote-ambiguous",
+      message: expect.stringContaining("several Git remotes (origin, upstream)") as string,
+      path: ".",
+    },
+  ]);
+  expect(JSON.stringify(several.json)).not.toContain("secret-path");
+  git("remote", "remove", "origin");
+  git("remote", "remove", "upstream");
+  const none = await check(root, "alpha");
+  expect(none.json.apps[0].findings).toEqual([
+    {
+      code: "remote-missing",
+      message: expect.stringContaining("no Git remote") as string,
       path: ".",
     },
   ]);
 });
 
-it("reports each declared role without a brief root or its brief file", async () => {
-  const config = (briefRoots: { top?: string; beta?: string } = {}) =>
+it("reports each declared role without its instructions file in its instructions root", async () => {
+  const config = (roots: { top?: string; beta?: string } = {}) =>
     `${JSON.stringify({
       apps: {
         alpha: { path: "." },
@@ -210,71 +203,81 @@ it("reports each declared role without a brief root or its brief file", async ()
           defaultRole: "art",
           path: "apps/beta",
           roles: ["art", "tech"],
-          ...(briefRoots.beta === undefined ? {} : { briefRoot: briefRoots.beta }),
+          ...(roots.beta === undefined ? {} : { instructionsRoot: roots.beta }),
         },
       },
-      ...(briefRoots.top === undefined ? {} : { briefRoot: briefRoots.top }),
+      ...(roots.top === undefined ? {} : { instructionsRoot: roots.top }),
       schema: 2,
     })}\n`;
   const root = fixture({ "coordination-kit.json": config() });
-  const briefs = (json: { apps: { findings: { code: string; path: string }[] }[] }) =>
-    json.apps.map(({ findings }) => findings.filter(({ code }) => code.startsWith("brief-")));
+  const instructions = (json: { apps: { findings: { code: string; path: string }[] }[] }) =>
+    json.apps.map(({ findings }) =>
+      findings.filter(({ code }) => code.startsWith("instructions-")),
+    );
 
-  // Neither root is set: each declared role is a finding; the single-role app needs no brief.
+  // Without either key the root is docs/roles: each declared role without its file is a finding,
+  // even when the directory is missing; the single-role app needs none.
   const unset = await check(root);
   expect(unset).toMatchObject({ code: EXIT_INVALID, err: "" });
-  expect(briefs(unset.json)).toEqual([
+  expect(instructions(unset.json)).toEqual([
     [],
     ["art", "tech"].map((role) => ({
-      code: "brief-root-missing",
-      message: `role beta/${role} has no brief: set briefRoot on app beta or at the top level`,
-      path: "../../coordination-kit.json",
+      code: "instructions-missing",
+      message: `role beta/${role} has no instructions: create ${join(root, `docs/roles/${role}.md`)}`,
+      path: `../../docs/roles/${role}.md`,
     })),
   ]);
   expect((await check(root, "alpha")).code).toBe(EXIT_OK);
-
-  // The top-level root is the fallback; the file must exist in it.
-  writeFileSync(join(root, "coordination-kit.json"), config({ top: "docs/roles" }));
   mkdirSync(join(root, "docs/roles"), { recursive: true });
   writeFileSync(join(root, "docs/roles/art.md"), "# art\n");
+  expect(instructions((await check(root)).json)[1]!.map(({ path }) => path)).toEqual([
+    "../../docs/roles/tech.md",
+  ]);
+
+  // A configured top-level root replaces the default; the file must exist in it.
+  writeFileSync(join(root, "coordination-kit.json"), config({ top: "shared/roles" }));
+  mkdirSync(join(root, "shared/roles"), { recursive: true });
+  writeFileSync(join(root, "shared/roles/art.md"), "# art\n");
   const missing = await check(root);
   expect(missing.code).toBe(EXIT_INVALID);
-  expect(briefs(missing.json)).toEqual([
+  expect(instructions(missing.json)).toEqual([
     [],
     [
       {
-        code: "brief-missing",
-        message: `role beta/tech has no brief: create ${join(root, "docs/roles/tech.md")}`,
-        path: "../../docs/roles/tech.md",
+        code: "instructions-missing",
+        message: `role beta/tech has no instructions: create ${join(root, "shared/roles/tech.md")}`,
+        path: "../../shared/roles/tech.md",
       },
     ],
   ]);
-  writeFileSync(join(root, "docs/roles/tech.md"), "# tech\n");
+  writeFileSync(join(root, "shared/roles/tech.md"), "# tech\n");
   expect(await check(root)).toMatchObject({ code: EXIT_OK, json: { ok: true } });
 
   // The app's own root overrides the top-level one.
   writeFileSync(
     join(root, "coordination-kit.json"),
-    config({ beta: "apps/beta/briefs", top: "docs/roles" }),
+    config({ beta: "apps/beta/instructions", top: "shared/roles" }),
   );
   const own = await check(root);
   expect(own.code).toBe(EXIT_INVALID);
-  expect(briefs(own.json)[1]!.map(({ path }) => path)).toEqual(["briefs/art.md", "briefs/tech.md"]);
-  mkdirSync(join(root, "apps/beta/briefs"), { recursive: true });
+  expect(instructions(own.json)[1]!.map(({ path }) => path)).toEqual([
+    "instructions/art.md",
+    "instructions/tech.md",
+  ]);
+  mkdirSync(join(root, "apps/beta/instructions"), { recursive: true });
   for (const role of ["art", "tech"]) {
-    writeFileSync(join(root, `apps/beta/briefs/${role}.md`), `# ${role}\n`);
+    writeFileSync(join(root, `apps/beta/instructions/${role}.md`), `# ${role}\n`);
   }
   expect(await check(root)).toMatchObject({ code: EXIT_OK, json: { ok: true } });
 });
 
-it("reports a declared role whose brief is also an app's brief", async () => {
+it("reports a declared role whose instructions are also an app's", async () => {
   const root = fixture({
     "coordination-kit.json": `${JSON.stringify({
       apps: {
         alpha: { path: "." },
         beta: { defaultRole: "alpha", path: "apps/beta", roles: ["alpha", "tech"] },
       },
-      briefRoot: "docs/roles",
       schema: 2,
     })}\n`,
     "docs/roles/alpha.md": "# alpha\n",
@@ -285,12 +288,12 @@ it("reports a declared role whose brief is also an app's brief", async () => {
   expect(checked.code).toBe(EXIT_INVALID);
   expect(checked.json.apps[0].findings).toEqual([
     {
-      code: "brief-name-conflict",
-      message: `role beta/alpha and app alpha share the brief ${shared}: give one its own briefRoot`,
+      code: "instructions-name-conflict",
+      message: `role beta/alpha and app alpha share the instructions ${shared}: give one its own instructionsRoot`,
       path: "../../docs/roles/alpha.md",
     },
   ]);
-  // An app brief is optional and never a finding.
+  // App instructions are optional and never a finding.
   expect((await check(root, "alpha")).code).toBe(EXIT_OK);
 });
 

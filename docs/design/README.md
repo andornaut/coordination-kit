@@ -9,7 +9,7 @@ sets the trust and upgrade rules every area follows; it is in the source reposit
 
 | Area                              | Covers                                                                                 | Topic docs                                                                            |
 | --------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| [coordination](coordination.md)   | Session identity, role briefs, `check`, `work list` and `status`                       | [libraries](../reference/libraries.md), [work files](../reference/work-files.md)      |
+| [coordination](coordination.md)   | Session identity, role instructions, `check`, `work list` and `status`                 | [libraries](../reference/libraries.md), [work files](../reference/work-files.md)      |
 | [messages](messages.md)           | Store messages: send, pull, close, wakes and the wake channel                          | [messages](../reference/messages.md), [commands](../reference/commands.md)            |
 | [registry](registry.md)           | The role registry, join, handoffs, send-time resolution and role checks                | [registry](../reference/registry.md)                                                  |
 | [work-protocol](work-protocol.md) | Work items and their supporting records                                                | [work files](../reference/work-files.md), [store](../reference/store.md#work-records) |

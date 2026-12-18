@@ -132,10 +132,10 @@ export interface History {
   readonly originMain: string | null;
 }
 
-/** The default branch and the remote that publishes it. */
+/** The default branch and the remote that publishes it, or null when no single remote does. */
 export interface BranchRefs {
   readonly branch: string;
-  readonly remote: string;
+  readonly remote: string | null;
 }
 
 /** A glob matching exactly `ref`: a bracket keeps it from implying a trailing /*. */
@@ -167,11 +167,12 @@ function parseChanges(text: string): Change[] {
 /**
  * Every commit reachable from the local default branch or its remote-tracking ref, with its changes
  * against the first parent, rename detection and release-tag decorations: one `git log`. The
- * remote-tracking ref is matched by a glob so that a repository without it still reads.
+ * remote-tracking ref is matched by a glob so that a repository without it still reads; without a
+ * remote there is none.
  */
 export function readHistory(git: GitRunner, refs: BranchRefs, repository: string): History {
   const local = `refs/heads/${refs.branch}`;
-  const tracking = `refs/remotes/${refs.remote}/${refs.branch}`;
+  const tracking = refs.remote === null ? null : `refs/remotes/${refs.remote}/${refs.branch}`;
   const output = git(repository, [
     "log",
     "--topo-order",
@@ -179,14 +180,14 @@ export function readHistory(git: GitRunner, refs: BranchRefs, repository: string
     "--decorate=full",
     "--decorate-refs=refs/tags/",
     `--decorate-refs=${local}`,
-    `--decorate-refs=${tracking}`,
+    ...(tracking === null ? [] : [`--decorate-refs=${tracking}`]),
     "--diff-merges=first-parent",
     "--name-status",
     "-M",
     `--format=${RECORD}%H${FIELD}%P${FIELD}%cI${FIELD}%D${FIELD}%B${FIELD}`,
     local,
     // An absent ref matches nothing.
-    `--glob=${exactGlob(tracking)}`,
+    ...(tracking === null ? [] : [`--glob=${exactGlob(tracking)}`]),
     "--",
   ]);
   let main: string | null = null;
@@ -203,7 +204,7 @@ export function readHistory(git: GitRunner, refs: BranchRefs, repository: string
       const ref = raw.replace(/^HEAD -> /, "").trim();
       if (ref === local) {
         main = sha;
-      } else if (ref === tracking) {
+      } else if (tracking !== null && ref === tracking) {
         originMain = sha;
       } else if (ref.startsWith("tag: refs/tags/")) {
         const tag = ref.slice("tag: refs/tags/".length);
