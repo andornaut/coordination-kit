@@ -273,7 +273,7 @@ names or ships with a migration.
 ## Compatibility
 
 Package peers are Coordination Kit `>=22.0.0 <23.0.0` and Delivery Kit
-`>=19.0.0 <20.0.0`. Workspace Kit finds each kit's CLI through the `bin` entry
+`>=20.0.0 <21.0.0`. Workspace Kit finds each kit's CLI through the `bin` entry
 of the package installed at the workspace root. It runs Coordination Kit only
 inside the peer range, so commands and startup instructions fail with a
 missing or out-of-range install. `check` reports a kit that is missing at the workspace

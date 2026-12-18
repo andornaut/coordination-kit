@@ -43,11 +43,11 @@
   },
   "peerDependencies": {
     "@andornaut/coordination-kit": ">=22.0.0 <23.0.0",
-    "@andornaut/delivery-kit": ">=19.0.0 <20.0.0"
+    "@andornaut/delivery-kit": ">=20.0.0 <21.0.0"
   },
   "devDependencies": {
     "@andornaut/coordination-kit": "https://github.com/andornaut/coordination-kit/releases/download/v22.0.0/coordination-kit-22.0.0.tgz",
-    "@andornaut/delivery-kit": "https://github.com/andornaut/delivery-kit/releases/download/v19.0.0/delivery-kit-19.0.0.tgz",
+    "@andornaut/delivery-kit": "https://github.com/andornaut/delivery-kit/releases/download/v20.0.0/delivery-kit-20.0.0.tgz",
     "@eslint/js": "^10.0.1",
     "@types/node": "^24.19.2",
     "eslint": "^10.15.0",
