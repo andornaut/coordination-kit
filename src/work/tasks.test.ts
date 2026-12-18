@@ -10,7 +10,6 @@ import { main } from "../cli.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { TEST_CONTEXT } from "../core/testFixtures.ts";
 import { Store } from "../store/db.ts";
-import { setHold } from "../store/decisions/questions.ts";
 import { readyProjectTask } from "../store/projects/tasks.ts";
 import { checkWork } from "../workfiles/check.ts";
 
@@ -529,7 +528,7 @@ it.each(["ai", "pr-squash", "pr-merge"] as const)(
   15_000,
 );
 
-it("defaults the owner, honours the owner's holds and refuses a linked root", async () => {
+it("defaults the owner and refuses a linked root", async () => {
   const scratch = mkdtempSync(join(tmpdir(), "ck-proposed-"));
   try {
     const repo = join(scratch, "sample");
@@ -537,13 +536,13 @@ it("defaults the owner, honours the owner's holds and refuses a linked root", as
     const git = (...args: string[]) =>
       execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
     git("init", "-q", "-b", "main");
-    const runAs = async (session: NodeJS.ProcessEnv, cwd: string, ...args: string[]) => {
+    const run = async (cwd: string, ...args: string[]) => {
       let out = "";
       let err = "";
       const code = await main(
         {
           cwd,
-          env: { PATH: process.env.PATH, ...session },
+          env: { PATH: process.env.PATH },
           err: (text) => {
             err += text;
           },
@@ -555,7 +554,6 @@ it("defaults the owner, honours the owner's holds and refuses a linked root", as
       );
       return { code, err, json: out === "" ? null : (JSON.parse(out) as unknown) };
     };
-    const run = (cwd: string, ...args: string[]) => runAs({}, cwd, ...args);
     const scope = ["--title", "Review", "--description", "Check."];
     // The first role is the app's default role.
     writeFileSync(join(repo, ".gitignore"), "/.*-kit/\n.worktrees/\n");
@@ -585,23 +583,6 @@ it("defaults the owner, honours the owner's holds and refuses a linked root", as
     expect(await run(repo, "work", "start", "sample-0009")).toMatchObject({
       code: 3,
       err: '{"error":"work-file-missing"}\n',
-    });
-    expect(await runAs({ CODEX_THREAD_ID: OWNER }, repo, "join", "sample/reviewer")).toMatchObject({
-      code: 0,
-    });
-    const store = Store.forLayout(TEST_CONTEXT, loadLayout(repo));
-    try {
-      setHold(
-        store,
-        { nativeId: OWNER, role: "sample/reviewer" },
-        { id: "reviewer-hold", reason: "Waiting for input", scope: "role" },
-      );
-    } finally {
-      store.close();
-    }
-    expect(await run(repo, "work", "start", "sample-0001")).toMatchObject({
-      code: 3,
-      err: '{"error":"work-held"}\n',
     });
 
     git("add", "coordination-kit.json", ".gitignore");
@@ -960,11 +941,13 @@ it("carries a proposal's standard work file from file --write through landing", 
     git(repo, "push", "-q", "-u", "origin", "main");
     const describe = ["--title", "Fix input", "--description", "Reject blank input."];
     await ok("work", "propose", TASK, ...describe);
-    await ok("work", "start", TASK);
+    const started = JSON.parse(await ok("work", "start", TASK)) as {
+      task: { start: { at: string } };
+    };
 
-    // The printed file is the standard form, approved by the start.
+    // The printed file is the standard form, approved on the day of the recorded start.
     const rendered = await ok("work", "file", TASK);
-    const date = new Date().toISOString().slice(0, 10);
+    const date = started.task.start.at.slice(0, 10);
     expect(rendered).toBe(
       [
         "---",

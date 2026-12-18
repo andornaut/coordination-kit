@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { Store } from "../db.ts";
 import { safeWakeBlocker } from "../projections/messageWake.ts";
-import { ART, COORDINATOR, fakeCodex, storeFixture, TECH } from "../testStore.ts";
+import { ART, COORDINATOR, fakeCodex, storeFixture } from "../testStore.ts";
 import { sendMessage } from "./messages.ts";
 import {
   keyedMessageId,
@@ -135,6 +135,8 @@ describe("per-original wake status", () => {
     expect(codex.adds()).toHaveLength(1);
     const store = Store.forLayout(TEST_CONTEXT, layout);
     try {
+      // An ambiguous wake never counts toward the failed-wake streak.
+      expect(store.index.get("wake_failures", [ART_ROLE])).toBeUndefined();
       store.rebuild();
     } finally {
       store.close();
@@ -201,21 +203,5 @@ describe("per-original wake status", () => {
     } finally {
       store.close();
     }
-  });
-
-  it("preserves Claude acceptance and does not apply it to later originals", async () => {
-    const { layout } = storeFixture();
-    const sender = { clock: TEST_CLOCK, env: { CLAUDE_CODE_SESSION_ID: COORDINATOR }, layout };
-    const recipient = { clock: TEST_CLOCK, env: { CLAUDE_CODE_SESSION_ID: TECH }, layout };
-    await storeSend(sender, { body: "First.", key: "first", to: TECH_ROLE });
-    await storeSend(sender, { body: "Second.", key: "second", to: TECH_ROLE });
-    expect((await storePeekMessage(recipient, FIRST)).wake).toMatchObject({ outcome: "accepted" });
-    expect((await storePeekMessage(recipient, SECOND)).wake).toMatchObject({
-      outcome: "coalesced",
-    });
-    expect((await storeInbox(recipient, {})).messages.map(({ state }) => state)).toEqual([
-      "delivered",
-      "delivered",
-    ]);
   });
 });

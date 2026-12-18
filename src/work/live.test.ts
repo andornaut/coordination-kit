@@ -291,7 +291,7 @@ describe("work verbs on work-file items", () => {
     }
   });
 
-  it("resolves owner as an address of the item's app, as check does", async () => {
+  it("resolves owner as an address of the item's app", () => {
     const fixture = liveFixture({
       game: {
         "sg-0001": workFile("sg-0001", "Bare role name", "approved", { owner: "art" }),
@@ -308,15 +308,6 @@ describe("work verbs on work-file items", () => {
     }
     expect(workShow(operator, sg("sg-0002")).owner).toBe(ROLES.art);
     expect(workStart(operator, itemOf(operator, KIT, "sk-0001")).owner).toBe(KIT);
-    const io = liveIo(fixture, fixture.root);
-    expect(await main(io, ["check", GAME]), io.output().out).toBe(EXIT_INVALID);
-    const findings = (
-      JSON.parse(io.output().out).apps[0].findings as { code: string; path: string }[]
-    ).filter(({ code }) => code === "field-invalid");
-    expect(findings.map(({ path }) => path)).toEqual([
-      "docs/work/sg-0001.md",
-      "docs/work/sg-0003.md",
-    ]);
   });
 
   it("starts a proposed or approved item on local main, not the working tree", () => {

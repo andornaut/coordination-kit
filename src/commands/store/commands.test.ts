@@ -702,6 +702,7 @@ describe("store message commands", () => {
       ["msg", "status", ID],
       ["msg", "retain", ID, "--reason", "Waiting", "--next-review"],
       ["msg", "history", "--include-body"],
+      ["msg", "history", "--native-id", TECH],
       ["msg", "history", "--role", TECH_ROLE],
       ["msg", "history", "Bad Role"],
       ["msg", "inbox", "--include-body"],

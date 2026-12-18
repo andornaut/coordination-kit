@@ -81,6 +81,17 @@ describe("validateConfig", () => {
     expect(config).not.toHaveProperty("deprecated");
   });
 
+  it("accepts a safe default branch and remote and notes the deprecated default branch", () => {
+    const config = validateConfig({ ...GAMES, defaultBranch: "release/trunk", remote: "upstream" });
+    expect(config).toMatchObject({ defaultBranch: "release/trunk", remote: "upstream" });
+    expect(config.deprecated).toEqual([
+      {
+        message: expect.stringContaining("removed in Coordination Kit 21") as string,
+        pointer: "/defaultBranch",
+      },
+    ]);
+  });
+
   it("maps the deprecated integration object onto the keys that replace it", () => {
     const config = validateConfig({
       ...GAMES,
@@ -94,7 +105,9 @@ describe("validateConfig", () => {
     expect(config).not.toHaveProperty("integration");
     expect(config.deprecated).toEqual([
       {
-        message: expect.stringContaining("removed in Coordination Kit 21") as string,
+        message: expect.stringContaining(
+          "removed in Coordination Kit 21: move requiredChecks to the top level",
+        ) as string,
         pointer: "/integration",
       },
     ]);
@@ -122,6 +135,36 @@ describe("validateConfig", () => {
       { ...GAMES, review: [{ mergeMethod: "fast-forward", type: "pr" }] },
       "/review/0/mergeMethod: must be one of merge, squash, rebase",
     ],
+    [
+      { ...GAMES, integration: { mergeMethod: "fast-forward" } },
+      "/integration/mergeMethod: must be one of merge, squash, rebase",
+    ],
+    // The remote URL names the forge and project.
+    [
+      { ...GAMES, integration: { provider: "github", repository: "group/repo" } },
+      "/integration/repository: was removed in Coordination Kit 20: the remote URL names the forge",
+    ],
+    [
+      { ...GAMES, integration: { hostname: "gitlab.example.invalid" } },
+      "/integration/hostname: was removed in Coordination Kit 20",
+    ],
+    [{ ...GAMES, review: "chat" }, "/review: must be an array"],
+    [
+      {
+        ...GAMES,
+        review: [
+          {
+            blockOnFail: true,
+            maxRounds: 1,
+            reviewers: [{ model: "fixture", name: "correctness", skill: "review.md" }],
+            type: "ai",
+          },
+        ],
+      },
+      "/review/0/runByDefault: is required",
+    ],
+    [{ ...GAMES, defaultBranch: "release/../trunk" }, "/defaultBranch: must be a safe branch name"],
+    [{ ...GAMES, remote: "-fetch" }, "/remote: must be a safe remote name"],
     [
       {
         ...GAMES,

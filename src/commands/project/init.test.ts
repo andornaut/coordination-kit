@@ -20,7 +20,7 @@ import {
   EXIT_USAGE,
   type Handler,
 } from "../../core/cli/io.ts";
-import { loadLayout, validateConfig } from "../../core/configuration/layout.ts";
+import { loadLayout } from "../../core/configuration/layout.ts";
 import { stateDirectory } from "../../core/configuration/stateDirectory.ts";
 import { readJson } from "../../core/files/durable.ts";
 import { systemGit } from "../../core/git.ts";
@@ -425,47 +425,6 @@ describe("standalone init", () => {
       err: '{"error":"state-dir-tracked"}\n',
     });
   });
-
-  it("validates optional forge, branch and remote settings", () => {
-    const minimum = {
-      apps: { project: { path: "." } },
-      review: [{ type: "pr" }],
-      schema: 2,
-    };
-    expect(
-      validateConfig({
-        ...minimum,
-        defaultBranch: "release/trunk",
-        remote: "upstream",
-        requiredChecks: ["CI / unit"],
-        review: [{ mergeMethod: "squash", type: "pr" }],
-      }),
-    ).toMatchObject({ defaultBranch: "release/trunk", remote: "upstream" });
-    for (const patch of [
-      { review: "chat" },
-      {
-        review: [
-          {
-            reviewers: [{ model: "fixture", name: "correctness", skill: "review.md" }],
-            blockOnFail: true,
-            maxRounds: 1,
-            type: "ai",
-          },
-        ],
-      },
-      { defaultBranch: "release/../trunk" },
-      { remote: "-fetch" },
-      // The remote URL names the forge and project.
-      { integration: { provider: "github", repository: "group/repo" } },
-      { integration: { hostname: "gitlab.example.invalid" } },
-      { integration: { mergeMethod: "fast-forward" } },
-      { review: [{ mergeMethod: "fast-forward", type: "pr" }] },
-    ]) {
-      expect(() => validateConfig({ ...minimum, ...patch })).toThrow(
-        "coordination-kit.json is invalid",
-      );
-    }
-  });
 });
 
 describe("standalone join", () => {
@@ -508,19 +467,6 @@ describe("standalone join", () => {
       expect(await join_()).toMatchObject({ code: EXIT_OK, json: { bound: false } });
     },
   );
-
-  it("syncs skills into the primary checkout even when joined from a linked worktree", async () => {
-    const root = fixture();
-    const identity = ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid"];
-    git(root, [...identity, "commit", "--allow-empty", "-qm", "Initial"]);
-    await run(init, root, "--project", "sample");
-    const worktree = join(root, ".worktrees", "sample-0001");
-    git(root, ["worktree", "add", "-q", "--detach", worktree, "HEAD"]);
-    const joined = await joiner(root, { CODEX_THREAD_ID: MAINTAINER }, worktree)("sample");
-    expect(joined).toMatchObject({ code: EXIT_OK, json: { skillSync: { status: "synced" } } });
-    expect(existsSync(join(root, ".agents", "skills", ".coordination-kit.json"))).toBe(true);
-    expect(existsSync(join(worktree, ".agents", "skills"))).toBe(false);
-  });
 
   it("binds and reports an untouched unmanaged skill conflict", async () => {
     const root = fixture();
@@ -619,25 +565,19 @@ describe("standalone join", () => {
     });
   });
 
-  it("joins from a linked worktree with the primary checkout as the root", async () => {
+  it("joins from a linked worktree with the primary checkout as the root and syncs skills there", async () => {
     const root = fixture();
-    git(root, [
-      "-c",
-      "user.name=Fixture",
-      "-c",
-      "user.email=fixture@example.invalid",
-      "commit",
-      "--allow-empty",
-      "-qm",
-      "Initial",
-    ]);
+    const identity = ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid"];
+    git(root, [...identity, "commit", "--allow-empty", "-qm", "Initial"]);
     expect(await run(init, root, "--project", "sample")).toMatchObject({ code: EXIT_OK });
-    const linked = join(root, "linked");
-    git(root, ["worktree", "add", "--detach", linked, "HEAD"]);
+    const linked = join(root, ".worktrees", "sample-0001");
+    git(root, ["worktree", "add", "-q", "--detach", linked, "HEAD"]);
     expect(await joiner(root, { CODEX_THREAD_ID: MAINTAINER }, linked)("sample")).toMatchObject({
       code: EXIT_OK,
-      json: { role: "sample", session: { cwd: linked } },
+      json: { role: "sample", session: { cwd: linked }, skillSync: { status: "synced" } },
     });
+    expect(existsSync(join(root, ".agents", "skills", ".coordination-kit.json"))).toBe(true);
+    expect(existsSync(join(linked, ".agents", "skills"))).toBe(false);
     expect(readRegistry(loadLayout(root)).roles.sample).not.toHaveProperty("worktree");
     expect(await run(init, linked, "--project", "sample")).toMatchObject({ code: EXIT_REFUSED });
   });

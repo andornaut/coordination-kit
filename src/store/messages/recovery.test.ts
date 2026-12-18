@@ -4,13 +4,12 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { wakeFilePath } from "../../adapters/claude/wakeFile.ts";
-import { NativeTimeout } from "../../adapters/codex/rpc.ts";
 import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
 import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import { coordinatorConfig, TEST_CONTEXT, writeFixtureJson } from "../../core/testFixtures.ts";
 import { Store } from "../db.ts";
 import { openQuestion, releaseHold, setHold } from "../decisions/questions.ts";
-import { ART, COORDINATOR, fakeCodex, GAME, storeFixture, TECH } from "../testStore.ts";
+import { COORDINATOR, GAME, storeFixture, TECH } from "../testStore.ts";
 import type { WakeGuard } from "../types.ts";
 import { messageRows, messageStatus, readInbox, sendMessage } from "./messages.ts";
 import { wakeFailureReportId, workspaceCoordinator } from "./recovery.ts";
@@ -19,7 +18,6 @@ import { type WakePorts, wakeRecipient, wakeState } from "./wake.ts";
 const SENDER = { nativeId: COORDINATOR, role: "game-coordinator" };
 const TECH_ACTOR = { nativeId: TECH, role: "archies-dog-walks/tech" };
 const TECH_ROLE = TECH_ACTOR.role;
-const ART_ROLE = "archies-dog-walks/art";
 
 function uuid(n: number): string {
   return `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
@@ -82,17 +80,6 @@ describe("wake recovery", () => {
     expect(await send(TECH_ROLE)).toMatchObject({ status: "failed" });
     store.rebuild();
     expect(wakeState(store, TECH_ROLE)).toEqual({ outstanding: null, pending: true });
-  });
-
-  it("keeps an ambiguous Codex wake outstanding, so later sends coalesce", async () => {
-    const codex = fakeCodex(ART, () => {
-      throw new NativeTimeout("unknown outcome");
-    });
-    const { send, store } = setup({ ports: { connect: () => Promise.resolve(codex.client) } });
-    const first = await send(ART_ROLE);
-    expect(first).toMatchObject({ status: "ambiguous" });
-    expect(await send(ART_ROLE)).toEqual({ status: "coalesced", wake: first.wake });
-    expect(store.index.get("wake_failures", [ART_ROLE])).toBeUndefined();
   });
 
   it("reports a role once after three failed or unexpectedly guarded wakes, and a pull resets the streak", async () => {

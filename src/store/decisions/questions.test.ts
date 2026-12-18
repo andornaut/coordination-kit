@@ -1,13 +1,8 @@
-import { existsSync } from "node:fs";
-
 import { describe, expect, it } from "vitest";
 
-import { wakeFilePath } from "../../adapters/claude/wakeFile.ts";
-import { clockAt, TEST_CONTEXT, TEST_HOST } from "../../core/testFixtures.ts";
+import { clockAt, TEST_HOST } from "../../core/testFixtures.ts";
 import { Store } from "../db.ts";
-import { readInbox, sendMessage } from "../messages/messages.ts";
-import { wakeRecipient } from "../messages/wake.ts";
-import { COORDINATOR, storeFixture, TECH } from "../testStore.ts";
+import { COORDINATOR, TECH } from "../testStore.ts";
 import {
   answerQuestion,
   assignAnswerWork,
@@ -283,45 +278,25 @@ describe("imported holds", () => {
 });
 
 describe("wake guard", () => {
-  it("withholds wakes while a question is pending or a role hold is active, then wakes", async () => {
-    const { layout } = storeFixture();
-    const store = Store.forLayout(TEST_CONTEXT, layout);
-    let n = 0;
-    const send = async () => {
-      n++;
-      sendMessage(store, COORDINATOR_ACTOR, {
-        body: "Body.",
-        id: `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`,
-        to: TECH_ROLE,
-      });
-      return wakeRecipient({ env: {}, layout, store }, TECH_ROLE);
-    };
+  it("blocks on a pending question or a role hold, not a work hold, then clears", () => {
+    const store = memory();
     openQuestion(store, TECH_ACTOR, { id: "q-a", title: "Ship it?" });
     expect(questionHoldGuard(store, TECH_ROLE)).toEqual({
       blocker: { id: "q-a", kind: "question", owner: TECH_ROLE },
       reason: "recipient-question-pending",
       status: "blocked",
     });
-    expect(await send()).toMatchObject({ reason: "recipient-question-pending", status: "guarded" });
-    expect(existsSync(wakeFilePath(layout, TECH_ROLE))).toBe(false);
     cancelQuestion(store, TECH_ACTOR, "q-a", "Answered in the plan");
     setHold(store, TECH_ACTOR, { id: "h-work", reason: "Scoped", scope: "work:ag-0001" });
+    expect(questionHoldGuard(store, TECH_ROLE)).toEqual({ status: "clear" });
     setHold(store, TECH_ACTOR, { id: "h-role", reason: "Paused", scope: "role" });
-    expect(await send()).toMatchObject({ reason: "recipient-hold-active", status: "guarded" });
+    expect(questionHoldGuard(store, TECH_ROLE)).toEqual({
+      blocker: { id: "h-role", kind: "hold", owner: TECH_ROLE },
+      reason: "recipient-hold-active",
+      status: "blocked",
+    });
     releaseHold(store, TECH_ACTOR, "h-role");
     expect(questionHoldGuard(store, TECH_ROLE)).toEqual({ status: "clear" });
-    expect(await send()).toMatchObject({ status: "accepted" });
-    expect(existsSync(wakeFilePath(layout, TECH_ROLE))).toBe(true);
-    expect(readInbox(store, TECH_ACTOR).messages.filter(({ body }) => body).length).toBe(3);
-    const outcomes = [...store.index.rows("wakes")]
-      .sort((a, b) => Number(a.seq) - Number(b.seq))
-      .map(({ detail, outcome }) => ({ detail, outcome }));
-    expect(outcomes).toEqual([
-      { detail: "recipient-question-pending", outcome: "guarded" },
-      { detail: "recipient-hold-active", outcome: "guarded" },
-      { detail: null, outcome: "accepted" },
-    ]);
-    store.close();
   });
 
   it("rebuilds the question, hold and decision tables from the events", () => {

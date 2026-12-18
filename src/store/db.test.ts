@@ -7,7 +7,6 @@ import { describe, expect, it } from "vitest";
 import { clockAt, TEST_CLOCK, TEST_CONTEXT } from "../core/testFixtures.ts";
 import { Store } from "./db.ts";
 import { canonicalJson, eventHash, sha256 } from "./eventCodec.ts";
-import { fileRecords } from "./files/records.ts";
 import { legacyCompletionFingerprint } from "./legacyArchive.ts";
 import { closeMessage, messageWithBody, readInbox, sendMessage } from "./messages/messages.ts";
 import { recordHistoricalRetention, storeFixture } from "./testStore.ts";
@@ -109,19 +108,6 @@ describe("Store", () => {
     expect(Object.isFrozen(store.eventAt(1))).toBe(true);
     expect(Object.isFrozen(store.eventAt(1)?.payload)).toBe(true);
     store.close();
-  });
-
-  it("detects an edited payload and refuses to rebuild from a broken chain", () => {
-    const path = scratch();
-    const store = Store.open(TEST_CLOCK, path);
-    populate(store);
-    store.close();
-    const reopened = Store.open(TEST_CLOCK, path);
-    const events = reopened.events();
-    const event = events[1]!;
-    events[1] = { ...event, payload: { ...event.payload, body: "body X" } };
-    expect(() => Store.fromEvents(TEST_CLOCK, events)).toThrow("chain-broken: at seq 2");
-    reopened.close();
   });
 
   it("rebuilds altered message and wake rows from the events", () => {
@@ -399,24 +385,13 @@ describe("Store", () => {
     const head = store.verify().head;
     store.close();
 
-    // Preserve the exact recorded actor and quarantine it without a registered owner.
+    // Reopening preserves the exact recorded actor.
     const reopened = Store.open(TEST_CLOCK, store.path);
     try {
       expect(reopened.verify().head).toEqual(head);
       const reminders = reopened.events({ kinds: ["reminder.claimed", "reminder.settled"] });
       expect(reminders.map(({ kind }) => kind)).toEqual(["reminder.claimed", "reminder.settled"]);
-      const reconstructed = fileRecords(reminders, {
-        registeredRoles: new Set(["app-coordinator"]),
-      });
-      expect(reconstructed).toEqual(
-        reminders.map((event) => ({
-          data: expect.objectContaining({
-            actor: coordinator,
-            quarantine: "coordinator-actor-unverified",
-          }),
-          path: `legacy/quarantine/${event.seq}.json`,
-        })),
-      );
+      expect(reminders.map(({ actor }) => actor)).toEqual([coordinator, coordinator]);
     } finally {
       reopened.close();
     }

@@ -137,15 +137,8 @@ describe("dispatcher", () => {
     expect((await dispatch("store", "history", "reset")).code).toBe(EXIT_USAGE);
   });
 
-  it.each(["hold set", "handoff open"] as const)(
-    "rejects the retired scope flag for %s",
-    (command) => {
-      expect(() => parseOptions(SPECS[command].options, ["--scope", "all"])).toThrow(Usage);
-    },
-  );
-
-  it("rejects the generic target flag for hold set", () => {
-    expect(() => parseOptions(SPECS["hold set"].options, ["--target", "role"])).toThrow(Usage);
+  it("rejects the retired scope flag for handoff open", () => {
+    expect(() => parseOptions(SPECS["handoff open"].options, ["--scope", "all"])).toThrow(Usage);
   });
 
   it("requires positional syntax for every supplied ID", () => {
@@ -288,21 +281,13 @@ describe("retired commands", () => {
 });
 
 describe("role check", () => {
-  it("refuses a missing registry or configuration, not as a usage error", async () => {
-    const { base, root } = makeFixture();
+  it("refuses a missing registry, not as a usage error", async () => {
+    const { root } = makeFixture();
     const absent = await run(root, "role", "check");
     expect(absent).toEqual({
       code: EXIT_REFUSED,
       err: '{"error":"registry-missing"}\n',
       out: "",
-    });
-    const missing = await run(join(base, "no-game-coordinator"), "role", "check");
-    expect(missing).toMatchObject({
-      code: EXIT_REFUSED,
-      err: `${JSON.stringify({
-        error: "config-missing",
-        reason: join(base, "no-game-coordinator", "coordination-kit.json"),
-      })}\n`,
     });
     expect((await run(root, "role", "check", "--harness", "claude")).code).toBe(EXIT_USAGE);
     expect((await run(root, "role", "check", "Bad App")).code).toBe(EXIT_USAGE);

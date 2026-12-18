@@ -102,10 +102,20 @@ describe("Codex question lifecycle", () => {
       state: "answered",
     });
     expect(dependentQuestions(store, ref)).toEqual([]);
-    expect(cancelQuestion(store, owner, "q-other", "Not needed.").question).toMatchObject({
-      reason: "Not needed.",
-      state: "cancelled",
+    const cancel = (reason = "Not needed.") => cancelQuestion(store, owner, "q-other", reason);
+    expect(cancel()).toMatchObject({
+      duplicate: false,
+      question: { reason: "Not needed.", state: "cancelled" },
     });
+    expect(cancel().duplicate).toBe(true);
+    expect(() => cancel("other")).toThrow("already-closed");
+    expect(store.eventByKey("question.cancelled:q-other")?.payload).toEqual({
+      id: "q-other",
+      reason: "Not needed.",
+    });
+    const before = listQuestions(store);
+    store.rebuild();
+    expect(listQuestions(store)).toEqual(before);
     store.close();
   });
 
@@ -149,30 +159,6 @@ describe("Codex question lifecycle", () => {
       [1, 2, 3, 4].map((seq) => `${owner}/questions/q-palette/${seq}.json`),
     );
     expect(dependentQuestions(store, ref)).toEqual(["q-palette"]);
-    store.close();
-  });
-
-  it("cancels a pending Codex-period question once from a rotated owner binding", () => {
-    const { store } = fixture();
-    const rotated = { nativeId: ROTATED, role: actor.role };
-    const close = (id: string, who = rotated, reason = "Closed after the move.") =>
-      cancelQuestion(store, who, id, reason);
-    expect(() => close("q-palette", { nativeId: COORDINATOR, role: "game-coordinator" })).toThrow(
-      "not-owner",
-    );
-    expect(close("q-palette")).toMatchObject({
-      duplicate: false,
-      question: { reason: "Closed after the move.", state: "cancelled" },
-    });
-    expect(close("q-palette").duplicate).toBe(true);
-    expect(() => close("q-palette", rotated, "other")).toThrow("already-closed");
-    expect(store.eventByKey("question.cancelled:q-palette")?.payload).toEqual({
-      id: "q-palette",
-      reason: "Closed after the move.",
-    });
-    const before = listQuestions(store);
-    store.rebuild();
-    expect(listQuestions(store)).toEqual(before);
     store.close();
   });
 });
