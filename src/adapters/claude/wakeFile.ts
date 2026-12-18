@@ -22,11 +22,11 @@ interface Wake {
 const KEYS = ["count", "role", "schema", "seq"];
 
 /** The wake file of `role`: under the state directory. */
-export function wakeFilePath(layout: Layout, role: string, root?: string): string {
+export function wakeFilePath(layout: Layout, role: string): string {
   if (!ROLE_KEY_PATTERN.test(role)) {
     throw new Error("wake needs a role name");
   }
-  return join(root ?? stateDirectory(layout), "wake", "roles", `${role}.json`);
+  return join(stateDirectory(layout), "wake", "roles", `${role}.json`);
 }
 
 function positive(value: unknown): value is number {
@@ -66,13 +66,11 @@ export function readWakeFile(path: string): Wake | "absent" | "invalid" {
 export function writeWakeFile(
   layout: Layout,
   wake: { readonly role: string; readonly count: number },
-  root?: string,
-  beforePublish?: () => void,
 ): number {
   if (!ROLE_KEY_PATTERN.test(wake.role) || !positive(wake.count)) {
     throw new Error("wake needs a role name and a positive message count");
   }
-  const path = wakeFilePath(layout, wake.role, root);
+  const path = wakeFilePath(layout, wake.role);
   mkdirSync(dirname(path), { mode: 0o700, recursive: true });
   return withLock(`${path.slice(0, -".json".length)}.lock`, () => {
     const current = readWakeFile(path);
@@ -80,12 +78,6 @@ export function writeWakeFile(
       throw new Error(`wake file is unreadable: ${path}`);
     }
     const seq = (current === "absent" ? 0 : current.seq) + 1;
-    if (beforePublish) {
-      if (!Number.isSafeInteger(seq) || (current !== "absent" && current.role !== wake.role)) {
-        throw new Error("invalid-channel-wake");
-      }
-      beforePublish();
-    }
     writeJsonDurable(
       path,
       Object.fromEntries([

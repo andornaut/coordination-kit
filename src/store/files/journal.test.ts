@@ -381,7 +381,11 @@ it("bounds lock contention and permits a writer once the lock holder exits", asy
   try {
     const [data] = await once(child.stdout, "data");
     expect(String(data)).toBe("locked\n");
-    expect(() => openFileJournal(root).withWriter(() => {})).toThrow("journal-busy");
+    expect(() =>
+      openFileJournal(root, undefined, undefined, undefined, {
+        lockTimeoutSeconds: 0.2,
+      }).withWriter(() => {}),
+    ).toThrow("journal-busy");
   } finally {
     child.kill();
     await closed;
@@ -390,4 +394,4 @@ it("bounds lock contention and permits a writer once the lock holder exits", asy
   const first = event("first");
   journal.withWriter((writer) => writer.commit([first]));
   expect(journal.events()).toEqual([first]);
-}, 12_000);
+});

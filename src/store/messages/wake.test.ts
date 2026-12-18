@@ -1,6 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -12,6 +11,7 @@ import {
   setWorkspaceWakePaused,
   workspaceWakePaused,
 } from "../../core/configuration/workspaceWake.ts";
+import { holdLock, lockIsFree } from "../../core/files/lock.ts";
 import { TEST_CLOCK, TEST_CONTEXT, TEST_NOW } from "../../core/testFixtures.ts";
 import { updateRegistry } from "../../registry/store.ts";
 import { collectStatus } from "../../status/collect.ts";
@@ -306,10 +306,13 @@ describe("Codex wakes", () => {
     try {
       await entered.promise;
       const pausing = setWorkspaceWakePaused(layout, true);
-      const first = await Promise.race([pausing.then(() => "paused"), delay(100, "waiting")]);
+      // The in-flight add holds a shared lease, and the exclusive pause has not taken the lock.
+      const lock = join(layout.varDir, "workspace-wakes.lock");
+      expect(lockIsFree(lock)).toBe(false);
+      holdLock(lock, { nonBlocking: true, shared: true }).release();
+      expect(workspaceWakePaused(layout)).toBe(false);
       release.resolve();
       await pausing;
-      expect(first).toBe("waiting");
       expect(await sending).toMatchObject({ status: "accepted" });
       expect(workspaceWakePaused(layout)).toBe(true);
       expect(codex.adds()).toHaveLength(1);

@@ -65,6 +65,7 @@ interface Paths {
   readonly prepare: string;
   readonly stage: string;
   readonly baseline: JournalBaseline;
+  readonly lockTimeoutSeconds: number;
 }
 
 export interface JournalBaseline {
@@ -78,7 +79,7 @@ export const BATCH_FILE = /^\d{16}\.json$/;
 const CHECKPOINT_FENCE = "checkpoint-fence.json";
 const RESERVATION = "compaction-reservation.json";
 const EMPTY_BASELINE: JournalBaseline = { head: { hash: GENESIS, seq: 0 }, keys: new Set() };
-const WRITE_TIMEOUT_SECONDS = 5;
+const LOCK_TIMEOUT_SECONDS = 5;
 /** Frozen events parsed from batch bytes whose hashes and in-batch chain this module verified. */
 const VERIFIED = new WeakSet<StoredEvent>();
 
@@ -118,7 +119,11 @@ function keyBytes(first: number, event: StoredEvent): string {
   return json({ batch: first, hash: event.hash, seq: event.seq });
 }
 
-function paths(root: string, baseline: JournalBaseline): Paths {
+function paths(
+  root: string,
+  baseline: JournalBaseline,
+  lockTimeoutSeconds = LOCK_TIMEOUT_SECONDS,
+): Paths {
   const journal = join(root, "journal");
   return {
     baseline,
@@ -126,6 +131,7 @@ function paths(root: string, baseline: JournalBaseline): Paths {
     journal,
     keys: join(journal, "keys"),
     lock: join(journal, "writer.lock"),
+    lockTimeoutSeconds,
     prepare: join(journal, ".prepare.json"),
     root,
     stage: join(journal, ".record.tmp"),
@@ -548,7 +554,7 @@ function locked<T>(paths: Paths, shared: boolean, run: () => T, existing = false
     lock = holdLock(paths.lock, {
       readOnly: shared || existing,
       shared,
-      timeoutSeconds: WRITE_TIMEOUT_SECONDS,
+      timeoutSeconds: paths.lockTimeoutSeconds,
     });
   } catch (error) {
     if (error instanceof LockBusy) {
@@ -904,12 +910,18 @@ export function fenceFileJournal<T>(
   });
 }
 
+export interface FileJournalOptions {
+  /** Fail with journal-busy after waiting this many seconds for the journal lock. Defaults to 5. */
+  readonly lockTimeoutSeconds?: number;
+}
+
 /** Open an append-only journal. Only a committed manifest makes its companion paths authoritative. */
 export function openFileJournal(
   root: string,
   baseline: JournalBaseline = EMPTY_BASELINE,
   mode?: "inspect",
   checkBinding?: () => void,
+  options: FileJournalOptions = {},
 ): FileJournal {
   const { hash, seq } = baseline.head;
   ensure(
@@ -919,7 +931,11 @@ export function openFileJournal(
       (seq === 0) === (hash === GENESIS),
     "journal-baseline-invalid",
   );
-  const journal = paths(resolve(root), { head: { hash, seq }, keys: new Set(baseline.keys) });
+  const journal = paths(
+    resolve(root),
+    { head: { hash, seq }, keys: new Set(baseline.keys) },
+    options.lockTimeoutSeconds,
+  );
   // Never recreate a missing managed writer lock. During first bootstrap the checkout
   // already exists, so directory creation must not recurse into a missing parent.
   function writerIdentity() {

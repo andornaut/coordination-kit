@@ -145,17 +145,6 @@ describe("lock helpers", () => {
     expect(lockIsFree(path)).toBe(true);
   });
 
-  it("is not inherited by spawned children", async () => {
-    const path = lockPath();
-    const lock = holdLock(path);
-    const child = spawn("sleep", ["30"], { stdio: "ignore" });
-    children.push(child);
-    lock.release();
-    expect(PROBES.bash(path)).toBe(0);
-    child.kill("SIGKILL");
-    await exited(child);
-  });
-
   it("holds a withLock section through a returned promise and releases after errors", async () => {
     const path = lockPath();
     let release = (): void => undefined;

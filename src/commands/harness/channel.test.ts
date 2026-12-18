@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { setImmediate } from "node:timers/promises";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -21,6 +20,33 @@ function io(conversation: string | null = RECIPIENT): Io & { errors: string[] } 
   const errors: string[] = [];
   const env = conversation === null ? {} : { CLAUDE_CODE_SESSION_ID: conversation };
   return { cwd: "/", env, err: (text) => void errors.push(text), errors, out: () => undefined };
+}
+
+/**
+ * A channel's input and its notification lines. `poll` sends `notifications/initialized` and a
+ * ping in one chunk and returns once the ping reply arrives. The server handles a chunk
+ * synchronously, so the drain that the notification starts has finished by then.
+ */
+function feed(lines: string[] = []) {
+  const input = new PassThrough();
+  const replies = new Set<unknown>();
+  let pings = 0;
+  const write = (line: string) => {
+    const message = JSON.parse(line) as { id?: unknown };
+    if (Object.hasOwn(message, "id")) {
+      replies.add(message.id);
+    } else {
+      lines.push(line);
+    }
+  };
+  const poll = async () => {
+    const id = (pings += 1);
+    input.write(
+      `{"method":"notifications/initialized"}\n${JSON.stringify({ id, jsonrpc: "2.0", method: "ping" })}\n`,
+    );
+    await vi.waitFor(() => expect(replies.has(id)).toBe(true));
+  };
+  return { input, lines, poll, write };
 }
 
 describe("wake channel options", () => {
@@ -80,29 +106,25 @@ describe("wake channel options", () => {
     const seq = writeWakeFile(layout, { count: 1, role });
     const lines: string[] = [];
     const start = () => {
-      const input = new PassThrough();
-      const done = channel(io(), layout.root, ["--poll-seconds", "3600"], {
-        input,
-        write: (line) => void lines.push(line),
-      });
-      const poll = () => input.write('{"method":"notifications/initialized"}\n');
-      poll();
+      const { input, poll, write } = feed(lines);
+      const done = channel(io(), layout.root, ["--poll-seconds", "3600"], { input, write });
       return { done, input, poll };
     };
     const first = start();
+    await first.poll();
     first.input.end();
     expect(await first.done).toBe(EXIT_OK);
     expect(lines).toEqual([]);
 
     const restarted = start();
     try {
-      restarted.poll();
-      await setImmediate();
+      await restarted.poll();
+      await restarted.poll();
       expect(lines).toEqual([]);
       await setWorkspaceWakePaused(layout, false);
-      restarted.poll();
-      await vi.waitFor(() => expect(lines).toHaveLength(1));
-      restarted.poll();
+      await restarted.poll();
+      expect(lines).toHaveLength(1);
+      await restarted.poll();
     } finally {
       restarted.input.end();
       expect(await restarted.done).toBe(EXIT_OK);
@@ -114,20 +136,13 @@ describe("wake channel options", () => {
 
   it("emits one wake notification per seq increase and nothing else", async () => {
     const fixture = claudeFixture();
-    const input = new PassThrough();
-    const lines: string[] = [];
-    const done = channel(io(), fixture.layout.root, ["--poll-seconds", "3600"], {
-      input,
-      write: (line) => void lines.push(line),
-    });
+    const { input, lines, poll: drain, write } = feed();
+    const done = channel(io(), fixture.layout.root, ["--poll-seconds", "3600"], { input, write });
     const poll = async (count: number) => {
-      input.write('{"method":"notifications/initialized"}\n');
-      await vi.waitFor(() => expect(lines).toHaveLength(count));
+      await drain();
+      expect(lines).toHaveLength(count);
       // A second drain proves nothing more is emitted for the same seq.
-      input.write('{"method":"notifications/initialized"}\n');
-      await new Promise((resolve) => {
-        setTimeout(resolve, 50);
-      });
+      await drain();
       expect(lines).toHaveLength(count);
     };
     const wake = { count: 2, role: "game-coordinator" };
@@ -231,20 +246,13 @@ describe("wake channel launched with a rotated conversation", () => {
     updateRegistry(TEST_CLOCK, fixture.layout, 1, (draft) => {
       draft.roles[ROLE]!.conversations.claude = bound;
     });
-    const input = new PassThrough();
-    const lines: string[] = [];
+    const { input, lines, poll, write } = feed();
     const done = channel(io(OLD), fixture.layout.root, ["--poll-seconds", "3600"], {
       input,
       now,
       projectsDir,
-      write: (line) => void lines.push(line),
+      write,
     });
-    const poll = async () => {
-      input.write('{"method":"notifications/initialized"}\n');
-      await new Promise((resolve) => {
-        setTimeout(resolve, 20);
-      });
-    };
     const stop = async () => {
       input.end();
       expect(await done).toBe(EXIT_OK);
@@ -280,10 +288,8 @@ describe("wake channel launched with a rotated conversation", () => {
         role: ROLE,
       });
       writeWakeFile(served.layout, { count: 2, role: ROLE });
-      await vi.waitFor(async () => {
-        await served.poll();
-        expect(served.lines).toHaveLength(1);
-      });
+      await served.poll();
+      expect(served.lines).toHaveLength(1);
     } finally {
       await served.stop();
     }
