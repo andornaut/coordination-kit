@@ -98,19 +98,19 @@ test("role list output is keyed by address and supplies the layout", () => {
   assert.equal(list.roles["ada/tech"]?.roleBrief, "/ada/docs/roles/tech.md");
 });
 
-// Real Coordination Kit 20.3.3 output from a throwaway root at /workspace with briefRoot
+// Real Coordination Kit 20.4.0 output from a throwaway root at /workspace with briefRoot
 // "docs/roles" holding the app briefs ada.md and workspace.md and the role briefs art.md and
 // tech.md. ada and workspace share the root's checkout; kit is its own checkout. kit and workspace
 // declare no roles. ada/tech opened a pending question and set a hold on ada/art, the operator set
-// an app hold on kit and sent ada/tech a message. The store failures come from an unreadable store
-// and a corrupt journal batch. Its role list still reports each role's worktree, which Workspace
-// Kit ignores.
+// an app hold on kit and sent ada/tech and workspace a message. workspace's wake channel recorded
+// the installed CLI, which then changed, so its wake was refused as stale. The store failures come
+// from an unreadable store and a corrupt journal batch.
 const captured = JSON.parse(
-  readFileSync(new URL("testing/coordination-kit-20.3.3.json", import.meta.url), "utf8"),
+  readFileSync(new URL("testing/coordination-kit-20.4.0.json", import.meta.url), "utf8"),
 ) as Record<string, { status: number; stdout: string; stderr: string }>;
 const capturedJson = (name: string): unknown => JSON.parse(captured[name]!.stdout);
 
-test("real Coordination Kit 20.3.3 role list output is accepted with briefs", () => {
+test("real Coordination Kit 20.4.0 role list output is accepted with briefs", () => {
   const list = normaliseRoleList(capturedJson("role-list"));
   assert.deepEqual(
     Object.values(list.apps).map(({ app, brief }) => [app, brief]),
@@ -121,17 +121,17 @@ test("real Coordination Kit 20.3.3 role list output is accepted with briefs", ()
     ],
   );
   assert.deepEqual(
-    Object.values(list.roles).map(({ address, roleBrief }) => [address, roleBrief]),
+    Object.values(list.roles).map(({ address, cwd, roleBrief }) => [address, cwd, roleBrief]),
     [
-      ["ada/art", "/workspace/docs/roles/art.md"],
-      ["ada/tech", "/workspace/docs/roles/tech.md"],
-      ["kit", null],
-      ["workspace", null],
+      ["ada/art", "/workspace/ada", "/workspace/docs/roles/art.md"],
+      ["ada/tech", "/workspace/ada", "/workspace/docs/roles/tech.md"],
+      ["kit", "/workspace/kit", null],
+      ["workspace", "/workspace", null],
     ],
   );
 });
 
-test("real Coordination Kit 20.3.3 store-only status output is counted per role", () => {
+test("real Coordination Kit 20.4.0 status output is counted per role", () => {
   const list = normaliseRoleList(capturedJson("role-list"));
   const store = normaliseCoordinationStatus(capturedJson("status"));
   assert.deepEqual(store, {
@@ -141,7 +141,10 @@ test("real Coordination Kit 20.3.3 store-only status output is counted per role"
       { id: "h-ada-tech-1", role: "ada/tech", scope: "role:ada/art" },
       { id: "h-coordination-kit-operator-1", role: "coordination-kit/operator", scope: "app:kit" },
     ],
-    unread: [{ id: "c15fc005-a53f-419e-84b7-82c33d772550", to: "ada/tech" }],
+    unread: [
+      { id: "c1686c42-3eb0-44f6-a4de-a0edbab0ab5e", to: "ada/tech" },
+      { id: "b4c1424b-9e6e-4613-b8de-349045968326", to: "workspace" },
+    ],
   });
   assert.deepEqual(countCoordination(list, Object.keys(list.roles), store), {
     status: "available",
@@ -149,7 +152,7 @@ test("real Coordination Kit 20.3.3 store-only status output is counted per role"
       "ada/art": { pendingQuestions: 0, activeHolds: 1, unread: 0 },
       "ada/tech": { pendingQuestions: 1, activeHolds: 0, unread: 1 },
       kit: { pendingQuestions: 0, activeHolds: 1, unread: 0 },
-      workspace: { pendingQuestions: 0, activeHolds: 0, unread: 0 },
+      workspace: { pendingQuestions: 0, activeHolds: 0, unread: 1 },
     },
   });
   // A hold with scope "role" holds its owner.
@@ -164,11 +167,11 @@ test("an unavailable or unexpected Coordination Kit status leaves the counts unk
   const status = (store: unknown, fields: Record<string, unknown> = {}) =>
     JSON.stringify({
       schema: 3,
-      storeOnly: true,
       store,
       pendingQuestions: [],
       activeHolds: [],
       unread: [],
+      staleChannels: [],
       ...fields,
     });
   const calls: string[][] = [];
@@ -206,10 +209,6 @@ test("an unavailable or unexpected Coordination Kit status leaves the counts unk
     [{ status: 0, stdout: "{" }, "printed invalid JSON"],
     [
       { status: 0, stdout: status({ status: "available" }, { schema: 2 }) },
-      "Unexpected coordination-kit status output: schema",
-    ],
-    [
-      { status: 0, stdout: status({ status: "available" }, { storeOnly: undefined }) },
       "Unexpected coordination-kit status output: schema",
     ],
     [

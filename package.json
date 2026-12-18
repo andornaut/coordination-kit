@@ -36,12 +36,12 @@
     "package:check": "node scripts/package-check.ts"
   },
   "peerDependencies": {
-    "@andornaut/coordination-kit": ">=20.3.3 <21.0.0",
+    "@andornaut/coordination-kit": ">=20.4.0 <21.0.0",
     "@andornaut/delivery-kit": ">=18.0.1 <19.0.0"
   },
   "devDependencies": {
-    "@andornaut/coordination-kit": "https://github.com/andornaut/coordination-kit/releases/download/v20.3.3/coordination-kit-20.3.3.tgz",
-    "@andornaut/delivery-kit": "https://github.com/andornaut/delivery-kit/releases/download/v18.0.1/delivery-kit-18.0.1.tgz",
+    "@andornaut/coordination-kit": "https://github.com/andornaut/coordination-kit/releases/download/v20.4.0/coordination-kit-20.4.0.tgz",
+    "@andornaut/delivery-kit": "https://github.com/andornaut/delivery-kit/releases/download/v18.1.0/delivery-kit-18.1.0.tgz",
     "@eslint/js": "^10.0.1",
     "@types/node": "^24.19.2",
     "eslint": "^10.15.0",

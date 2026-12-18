@@ -461,10 +461,10 @@ export interface CoordinationStore {
 const STORE_STATES: readonly unknown[] = ["available", "absent", "unavailable"];
 
 /**
- * Normalise `status --format json --store-only` output (Coordination Kit 20.3.3, schema 3), which
- * holds only the store sections:
+ * Normalise `status --format json` output (Coordination Kit 20.4.0, schema 3), which holds only
+ * the store sections:
  *
- *   {"schema": 3, "storeOnly": true, "root", "filters",
+ *   {"schema": 3, "root", "filters",
  *    "store": {"status": "available"|"absent"|"unavailable", "reason"?},
  *    "pendingQuestions": [{"id", "role", "state": "pending", ...}],
  *    "activeHolds": [{"id", "role": ADDRESS|null, "scope", ...}],
@@ -477,7 +477,7 @@ const STORE_STATES: readonly unknown[] = ["available", "absent", "unavailable"];
 export function normaliseCoordinationStatus(raw: unknown): CoordinationStore {
   const invalid = (detail: string) =>
     new Error(`Unexpected coordination-kit status output: ${detail}`);
-  if (!isObject(raw) || raw.schema !== 3 || raw.storeOnly !== true) {
+  if (!isObject(raw) || raw.schema !== 3) {
     throw invalid("schema");
   }
   const { store } = raw;

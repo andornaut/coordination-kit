@@ -127,11 +127,11 @@ export function coordinationKit(state: FixtureState): FixturePort {
         schema: 3,
         root: state.root ?? root,
         store: { status: "available" },
-        filters: { address: null, audit: false, since: null, states: [] },
-        storeOnly: true,
+        filters: { address: null },
         pendingQuestions: [],
         activeHolds: [],
         unread: [],
+        staleChannels: [],
         ...state.coordination,
       };
     } else if (command === "question list") {

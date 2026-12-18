@@ -193,7 +193,7 @@ section. `check` fails with Coordination Kit's `brief-root-missing`,
 `brief-missing` or `brief-name-conflict` finding for a declared role without
 its brief. An app without declared roles needs no brief. A reported file that
 cannot be read fails the brief. See Coordination Kit's
-[role briefs](https://github.com/andornaut/coordination-kit/blob/v20.3.3/docs/reference/configuration.md#role-briefs).
+[role briefs](https://github.com/andornaut/coordination-kit/blob/v20.4.0/docs/reference/configuration.md#role-briefs).
 
 The text of a brief identifies it: a changed fact produces a new brief and a
 new orientation message.
@@ -342,7 +342,7 @@ records; Workspace Kit does not read prompts from panes.
 
 ## Compatibility
 
-Package peers are Coordination Kit `>=20.3.3 <21.0.0` and Delivery Kit
+Package peers are Coordination Kit `>=20.4.0 <21.0.0` and Delivery Kit
 `>=18.0.1 <19.0.0`. Workspace Kit finds each kit's CLI through the `bin` entry
 of the package installed at the workspace root. It runs Coordination Kit only
 inside the peer range, so commands and briefs fail with a missing or
