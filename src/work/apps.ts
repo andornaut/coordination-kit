@@ -7,7 +7,8 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { currentName, type Layout } from "../core/configuration/layout.ts";
 import { type GitRunner, outsideRepository, repositoryRoot } from "../core/git.ts";
 import type { WorkFileTarget } from "../store/decisions/decisionLine.ts";
-import { ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
+import { ReasonedStoreError, StoreError } from "../store/types.ts";
+import { errorText, failureReason } from "./failure.ts";
 
 /** The IDs an item may carry, including tasks proposed before Coordination Kit 20. */
 export const ITEM_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -41,8 +42,7 @@ export interface App {
 
 /** A Git failure reading an app's checkout: the transient `app-git-failed`. */
 export function appGitFailed(error: unknown): ReasonedStoreError {
-  const text = error instanceof Error ? error.message : String(error);
-  return new ReasonedStoreError("app-git-failed", reasonLine(text));
+  return new ReasonedStoreError("app-git-failed", failureReason(errorText(error)));
 }
 
 /**
@@ -75,6 +75,14 @@ export function workDirectory(app: Pick<App, "within">): string {
 /** The work file of an item, relative to its checkout. */
 export function workFilePath(app: Pick<App, "within">, id: string): string {
   return `${workDirectory(app)}/${id}.md`;
+}
+
+/**
+ * The local ref of the app's default branch. Work-file reads, AI review, ready and verify all read
+ * an app's work files, review policy and merges from this ref.
+ */
+export function defaultBranchRef(app: Pick<App, "branch">): string {
+  return `refs/heads/${app.branch}`;
 }
 
 /** The app at `path` inside the checkout `checkout`, both real paths. */

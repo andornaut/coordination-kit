@@ -18,7 +18,7 @@ import {
 } from "../status/collect.ts";
 import { withStore } from "../store/context.ts";
 import type { ProjectTask } from "../store/projects/tasks.ts";
-import { ensure, ReasonedStoreError, StoreError } from "../store/types.ts";
+import { ensure, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
 import { WORK_STAGES, type WorkStage } from "../store/work-records/work.ts";
 import { aiReviewSucceeded, runAiReview } from "../work/aiReview.ts";
 import { type App, type ItemRef, listApps, resolveItem } from "../work/apps.ts";
@@ -340,12 +340,7 @@ export const workAiReview = verb(
   {
     file: (context, values, item) => {
       none(values);
-      return runAiReview({
-        ...workReviewSettings(context, item),
-        env: context.env,
-        git: context.git,
-        id: item.id,
-      });
+      return runAiReview(workReviewSettings(context, item));
     },
     proposed: (context, values, item) => {
       const base = text(values, "base");
@@ -357,13 +352,24 @@ export const workAiReview = verb(
   },
   1,
   (result) => {
-    const { status } = result as { status: string };
+    const { reports, status } = result as {
+      status: string;
+      reports?: readonly { name: string; error?: string; reason?: string }[];
+    };
     if (aiReviewSucceeded({ status })) {
       return undefined;
     }
     // A provider failure is transient; findings and needs-decision are problems the result reports.
     if (status === "provider-failure") {
-      return new StoreError("ai-review-provider-failure");
+      const failed = reports?.find((report) => report.error !== undefined);
+      return failed === undefined
+        ? new StoreError("ai-review-provider-failure")
+        : new ReasonedStoreError(
+            "ai-review-provider-failure",
+            reasonLine(
+              [failed.name, failed.error, failed.reason].filter((part) => part).join(": "),
+            ),
+          );
     }
     return "problems";
   },

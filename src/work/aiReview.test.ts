@@ -59,7 +59,14 @@ function setup(
   };
   advance("first");
   return {
-    input: { env: process.env, git: localGit(process.env), id: "ck-0001", root },
+    input: {
+      env: process.env,
+      git: localGit(process.env),
+      id: "ck-0001",
+      root,
+      target: "refs/heads/main",
+      workFile: "docs/work/ck-0001.md",
+    },
     advance,
     config,
   };
@@ -228,12 +235,104 @@ describe("AI work review", () => {
 
   it("turns off only for absent primary policy and rejects duplicate names", () => {
     const { input } = setup(undefined, ["same", "same"]);
-    expect(() => runAiReview(input)).toThrow("ai-review-invalid-policy");
+    expect(() => runAiReview(input)).toThrow(
+      /ai-review-invalid-policy: coordination-kit\.json on refs\/heads\/main: \/review/u,
+    );
     git(input.root, "checkout", "main");
     git(input.root, "rm", "coordination-kit.json");
     git(input.root, "commit", "-m", "Disable review");
     expect(runAiReview(input)).toEqual({ status: "off" });
     expect(() => requireAiReview(input)).not.toThrow();
+  });
+});
+
+describe("review policy and scope", () => {
+  it("reads the policy and the work file on the given default branch and work file path", () => {
+    const { input } = setup(undefined, ["first"]);
+    git(input.root, "checkout", "main");
+    mkdirSync(join(input.root, "app"));
+    git(input.root, "mv", "docs", "app/docs");
+    git(input.root, "commit", "-m", "Move the app");
+    git(input.root, "branch", "-m", "main", "trunk");
+    git(input.root, "checkout", "candidate");
+    git(input.root, "rebase", "-q", "trunk");
+    const review = vi.fn((_model: string, prompt: string) => {
+      expect(prompt).toContain("Approved main scope");
+      return { findings: [] };
+    });
+    // The old fixed ref reads no policy, so the review would be off.
+    expect(runAiReview(input, review)).toEqual({ status: "off" });
+    const trunk = { ...input, target: "refs/heads/trunk", workFile: "app/docs/work/ck-0001.md" };
+    expect(() => requireAiReview(trunk)).toThrow("ai-review-required");
+    expect(runAiReview(trunk, review)).toMatchObject({ status: "passed" });
+    expect(() => requireAiReview(trunk)).not.toThrow();
+    expect(() => runAiReview({ ...trunk, workFile: "docs/work/ck-0001.md" })).toThrow(
+      "ai-review-scope-unavailable: docs/work/ck-0001.md on refs/heads/trunk is missing",
+    );
+  });
+
+  it("names the cause of an unusable policy", () => {
+    const { config, input } = setup(undefined, ["first"], "skills/review/SKILL.md");
+    const onMain = (change: () => void) => {
+      git(input.root, "checkout", "main");
+      change();
+      git(input.root, "add", "-A");
+      git(input.root, "commit", "-m", "Policy");
+      git(input.root, "checkout", "candidate");
+    };
+    expect(() => runAiReview(input)).toThrow(
+      "ai-review-invalid-policy: reviewer first skill skills/review/SKILL.md is missing on refs/heads/main",
+    );
+    onMain(() => {
+      mkdirSync(join(input.root, "skills/review"), { recursive: true });
+      writeFileSync(join(input.root, "skills/review/SKILL.md"), " \n");
+    });
+    expect(() => runAiReview(input)).toThrow(
+      "ai-review-invalid-policy: reviewer first skill skills/review/SKILL.md is empty",
+    );
+    onMain(() => writeFileSync(config, "{"));
+    expect(() => runAiReview(input)).toThrow(
+      "ai-review-invalid-policy: coordination-kit.json on refs/heads/main is not valid JSON",
+    );
+    onMain(() => writeFileSync(config, "[]"));
+    expect(() => runAiReview(input)).toThrow(
+      "ai-review-invalid-policy: coordination-kit.json on refs/heads/main is not a JSON object",
+    );
+    const global = setup(undefined, ["first"], "global:absent-review");
+    expect(() => runAiReview({ ...global.input, env: { HOME: global.input.root } })).toThrow(
+      "ai-review-invalid-policy: global skill absent-review is not installed at " +
+        "~/.claude/skills/absent-review/SKILL.md",
+    );
+  });
+
+  it("reports a failed reviewer's stderr without URL credentials", () => {
+    const { input } = setup(undefined, ["first"]);
+    writeFileSync(
+      join(input.root, "codex"),
+      [
+        `#!${process.execPath}`,
+        'process.stderr.write("banner\\nfatal: https://user:secret-value@example.invalid/repo failed\\n");',
+        "process.exit(1);",
+      ].join("\n"),
+      { mode: 0o700 },
+    );
+    const result = runAiReview({ ...input, env: { PATH: input.root } });
+    expect(result).toMatchObject({
+      reports: [
+        {
+          error: "codex-failed",
+          name: "first",
+          reason: "banner fatal: https://example.invalid/repo failed",
+        },
+      ],
+      status: "provider-failure",
+    });
+    expect(JSON.stringify(result)).not.toContain("secret-value");
+    expect(runAiReview(input, () => ({}))).toMatchObject({
+      reports: [
+        { error: "invalid-report", name: "first", reason: "the report has no valid findings" },
+      ],
+    });
   });
 });
 

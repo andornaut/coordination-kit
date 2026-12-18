@@ -653,8 +653,12 @@ Prints the handoff, else the latest one, with per-role ready times and its holds
 ## Work
 
 A work item is either proposed in the store with [work propose](#work-propose), or described by
-its work file on the app's `main` (see [work files](work-files.md)). A proposal without a recorded
-candidate whose work file with front matter reaches `main` becomes a work-file item. A verb that applies to one
+its work file on the app's default branch (see [work files](work-files.md)). A proposal without a
+recorded candidate whose work file with front matter reaches that branch becomes a work-file item.
+An absent work file is `work-file-missing`; one that is not a regular file, lacks valid front
+matter or names another ID, or that Git cannot read, is `work-file-invalid`, whose `reason` names
+the cause. A Git step of a proposed-item verb that fails adds Git's error to its refusal as
+`reason`, with any credentials in a URL removed. A verb that applies to one
 kind refuses the other with `work-verb-unsupported`, and a proposed-item verb refuses a replaced
 proposal with `work-file-authoritative`. Writes accept the item's owner or the operator
 (`not-owner`). Each write prints one JSON object with `duplicate` and a work-file item's store
@@ -766,10 +770,16 @@ coordination-kit work ai-review WORK --head SHA [--base SHA]
 ```
 
 Runs the configured [AI review](../guides/ai-review.md) of the checkout `HEAD` for a work-file
-item, or of a proposed item's candidate. Exits 0 when the review passes, is advisory, or is turned
+item, or of a proposed item's candidate. A work-file item's review reads the policy and the item's
+work file on the app's default branch. Exits 0 when the review passes, is advisory, or is turned
 off by the configuration or the item (`{"status":"off"}`). With `findings` or `needs-decision` it
 prints the result and exits 1 with nothing on stderr; a provider failure is the transient
-`ai-review-provider-failure`. The result's `reviewers` lists each reviewer that ran, with its
+`ai-review-provider-failure`, whose `reason` is `REVIEWER: ERROR: CAUSE` for the first failed
+report. Each failed report carries that cause as `reason`, such as the end of the reviewer's
+stderr with any credentials in a URL removed. A policy that cannot be used is
+`ai-review-invalid-policy`, whose `reason` names the cause, such as invalid JSON, a configuration
+problem, or a reviewer skill that is missing, empty, too large or not a regular file. A missing or
+empty scope is `ai-review-scope-unavailable` with its cause. The result's `reviewers` lists each reviewer that ran, with its
 `harness` and `model`. A reviewer whose `model` is an object runs only on the harnesses it names; a
 reviewer with the deprecated string form runs with Codex from either harness. When no reviewer
 runs, it refuses with `ai-review-no-reviewer` (exit 3). See

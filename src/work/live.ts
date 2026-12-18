@@ -52,6 +52,7 @@ import {
   appCheckout,
   appGitFailed,
   appNamed,
+  defaultBranchRef,
   type ItemRef,
   listApps,
   resolveItem,
@@ -59,6 +60,7 @@ import {
   workFilePath,
 } from "./apps.ts";
 import type { WorkContext } from "./context.ts";
+import { errorText, failureReason } from "./failure.ts";
 
 interface MainWorkFile {
   readonly path: string;
@@ -68,26 +70,56 @@ interface MainWorkFile {
   readonly title: string | null;
 }
 
-/** `<app path>/docs/work/<id>.md` as committed on the checkout's default branch, or null. */
+/**
+ * `<app path>/docs/work/<id>.md` as committed on the checkout's default branch, or null when the
+ * checkout cannot be read, the branch has no commit or it has no such path. A path that is not a
+ * regular file, a file without valid front matter or naming another ID, and a Git failure reading
+ * it are `work-file-invalid`, whose reason names the cause.
+ */
 export function readMainWorkFile(git: GitRunner, app: App, id: string): MainWorkFile | null {
   const path = workFilePath(app, id);
   if (app.checkout === null) {
     return null;
   }
+  const ref = defaultBranchRef(app);
+  const invalid = (reason: string) =>
+    new ReasonedStoreError("work-file-invalid", failureReason(`${path} on ${ref}: ${reason}`));
   let text: string;
   try {
-    text = git(app.checkout, ["show", `refs/heads/${app.branch}:${path}`]);
-  } catch {
-    return null;
+    // An unborn or absent default branch holds no work files.
+    const tip = git(app.checkout, ["for-each-ref", "--format=%(refname) %(objectname)", ref])
+      .split("\n")
+      .find((line) => line.startsWith(`${ref} `))
+      ?.slice(ref.length + 1);
+    if (tip === undefined) {
+      return null;
+    }
+    const entry = git(app.checkout, ["ls-tree", "--full-tree", tip, "--", path]);
+    if (entry === "") {
+      return null;
+    }
+    const object = /^100(?:644|755) blob ([0-9a-f]+)\t/u.exec(entry)?.[1];
+    if (object === undefined) {
+      throw invalid("not a regular file");
+    }
+    text = git(app.checkout, ["cat-file", "blob", object]);
+  } catch (error) {
+    if (error instanceof StoreError) {
+      throw error;
+    }
+    throw invalid(errorText(error));
   }
   const parsed = parseFrontMatter(text);
-  if (parsed === null || parsed.problems.length > 0) {
-    return null;
+  if (parsed === null) {
+    throw invalid("no front matter");
+  }
+  if (parsed.problems.length > 0) {
+    throw invalid(parsed.problems.join("; "));
   }
   const { fields } = parsed;
   const value = (key: string) => (typeof fields[key] === "string" ? fields[key] : null);
   if (value("id") !== id) {
-    return null;
+    throw invalid(`id is ${value("id") ?? "missing"}, not ${id}`);
   }
   return { fields, path, status: value("status"), text, title: value("title") };
 }
@@ -131,7 +163,7 @@ export function openWorkTransferTarget(
  * file always matches, so a failing grep is a checkout error.
  */
 function mainSuccessors(git: GitRunner, app: App, id: string): string[] {
-  const branch = `refs/heads/${app.branch}`;
+  const branch = defaultBranchRef(app);
   const prefix = `${branch}:`;
   const directory = `${workDirectory(app)}/`;
   let listing: string;
@@ -417,14 +449,26 @@ export function reviewCheckout(context: WorkContext, app: App): string {
   return top;
 }
 
-export function workReviewSettings(context: WorkContext, item: ItemRef) {
-  const at = target(context, item);
+/**
+ * The AI review of a work-file item: the policy and the item's work file on the app's default
+ * branch, and the candidate in the caller's checkout.
+ */
+function reviewInput(context: WorkContext, at: Target, root: string) {
   const override = aiReviewOverride(at.file.fields["ai-review"]);
   return {
     effectiveHarness: () => resolveHarness(at.registry, at.owner),
     ...(override === undefined ? {} : { override }),
-    root: reviewCheckout(context, item.app),
+    env: context.env,
+    git: context.git,
+    id: at.ref.id,
+    root,
+    target: defaultBranchRef(at.app),
+    workFile: at.file.path,
   };
+}
+
+export function workReviewSettings(context: WorkContext, item: ItemRef) {
+  return reviewInput(context, target(context, item), reviewCheckout(context, item.app));
 }
 
 export function workReady(context: WorkContext, item: ItemRef): WorkOutput {
@@ -433,15 +477,9 @@ export function workReady(context: WorkContext, item: ItemRef): WorkOutput {
   const root = reviewCheckout(context, item.app);
   return withWorkWrite(context, at, (store, at) => {
     requireAnsweredDependencies(store, at);
-    const override = aiReviewOverride(at.file.fields["ai-review"]);
     requireAiReview({
-      effectiveHarness: () => resolveHarness(at.registry, at.owner),
-      ...(override === undefined ? {} : { override }),
-      env: context.env,
-      git: context.git,
-      id: at.ref.id,
+      ...reviewInput(context, at, root),
       reviewCommand: `coordination-kit work ai-review ${at.app.id}:${at.ref.id}`,
-      root,
     });
     const written = readyWork(store, actor, { ref: at.ref });
     const parent = written.record.parent;
@@ -454,10 +492,18 @@ export function workReady(context: WorkContext, item: ItemRef): WorkOutput {
     } catch {
       app = undefined;
     }
-    const file =
-      app === undefined || app.reason !== null
-        ? null
-        : readMainWorkFile(context.git, app, parent.id);
+    // The parent's notice is best effort: an unreadable parent file sends none.
+    let file: MainWorkFile | null = null;
+    try {
+      file =
+        app === undefined || app.reason !== null
+          ? null
+          : readMainWorkFile(context.git, app, parent.id);
+    } catch (error) {
+      if (!(error instanceof StoreError)) {
+        throw error;
+      }
+    }
     const owner =
       app !== undefined &&
       file !== null &&
@@ -493,7 +539,7 @@ function mergeCommit(context: WorkContext, store: Store, at: Target): string {
             "--format=%H",
             "-G",
             "^status: *done",
-            `refs/heads/${at.app.branch}`,
+            defaultBranchRef(at.app),
             "--",
             at.file.path,
           ])
@@ -509,7 +555,7 @@ function mergeCommit(context: WorkContext, store: Store, at: Target): string {
     );
   }
   try {
-    context.git(checkout, ["merge-base", "--is-ancestor", sha, `refs/heads/${at.app.branch}`]);
+    context.git(checkout, ["merge-base", "--is-ancestor", sha, defaultBranchRef(at.app)]);
   } catch {
     throw new StoreError("work-merge-not-on-main");
   }

@@ -534,7 +534,8 @@ The owner is the front-matter `owner`, one role of the app (`APP/ROLE`, or `APP`
 app); else the app's only role; else the role named by the item's `design` area (`APP/<area>`)
 (`owner-unresolved` when none applies). The owner or the
 operator writes (`not-owner` otherwise). The work file is read from the checkout's local default
-branch (`work-file-missing` when absent).
+branch (`work-file-missing` when absent, `work-file-invalid` when it is not a regular file, lacks
+valid front matter or names another ID, or Git cannot read it, with the cause as its `reason`).
 
 | Verb                                                      | Event            | Rule                                                                                                                    |
 | --------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------- |

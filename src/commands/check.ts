@@ -148,7 +148,7 @@ function checkApp(git: ReturnType<typeof systemGit>, layout: Layout, app: App): 
   let plan: DocsCompactionPlan | null = null;
   try {
     audit = auditDocs(git, app.checkout, undefined, app.within);
-    plan = planDocsCompaction(git, app.checkout, undefined, app.within);
+    plan = planDocsCompaction(git, app.checkout, undefined, app.within, app.branch);
   } catch (error) {
     findings.push({ code: "docs-unavailable", message: errorMessage(error), path: "docs" });
   }

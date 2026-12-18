@@ -52,32 +52,33 @@ work-file item, since a proposal's start is not a work record.
 
 ## Work items
 
-| ID      | Title                                                      | Link                                                                                       |
-| ------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| ck-0002 | Add a self-enrollment command                              | [ck-0002.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0002.md) |
-| ck-0003 | Add protocol-mode message and work shortcuts               | [ck-0003.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0003.md) |
-| ck-0007 | Add path and commit fields to work plan artifacts          | [ck-0007.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0007.md) |
-| ck-0008 | Remove ledger writer contention                            | [ck-0008.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0008.md) |
-| ck-0013 | Stop restated intake from appearing as new references      | [ck-0013.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0013.md) |
-| ck-0014 | Report closed historical work as done                      | [ck-0014.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0014.md) |
-| ck-0015 | Report the cause of failed protocol commands               | [ck-0015.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0015.md) |
-| ck-0046 | Finish work items that were superseded or cancelled        | [ck-0046.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0046.md) |
-| ck-0055 | Report unavailable scopes and correct command help         | [ck-0055.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0055.md) |
-| ck-0056 | Apply approved repository review follow-ups                | [ck-0056.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0056.md) |
-| ck-0063 | Support standalone project tasks and merge review          | [ck-0063.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0063.md) |
-| ck-0064 | Correct standalone merge proof and workspace selection     | [ck-0064.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0064.md) |
-| ck-0065 | Recover standalone tasks after review policy changes       | [ck-0065.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0065.md) |
-| ck-0066 | Close standalone tasks and replace cancelled dependencies  | [ck-0066.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0066.md) |
-| ck-0067 | Audit current documentation and plan reviewable compaction | [ck-0067.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0067.md) |
-| ck-0087 | Let a verified worker start its parent's approved work     | [ck-0087.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0087.md) |
-| ck-0127 | Close work when it ships                                   | [ck-0127.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0127.md) |
-| ck-0166 | Record reviewed historical shipment                        | [ck-0166.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0166.md) |
-| ck-0167 | Check shipment evidence before closing work                | [ck-0167.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0167.md) |
-| ck-0169 | Simplify status collection and shipment checks             | [ck-0169.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0169.md) |
-| ck-0170 | Isolate shipment evidence matching from status assembly    | [ck-0170.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0170.md) |
-| ck-0182 | Add bounded AI review to work items                        | [ck-0182.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0182.md) |
-| ck-0183 | Support external installs for standalone work              | [ck-0183.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0183.md) |
-| ck-0190 | Use one work file format for proposals                     | [ck-0190.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0190.md) |
-| ck-0193 | Group merge settings with what uses them                   | [ck-0193.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0193.md) |
-| ck-0196 | Run each AI reviewer only on the harnesses its model names | [ck-0196.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0196.md) |
-| ck-0197 | Refuse the string form of a reviewer model                 | [ck-0197.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0197.md) |
+| ID      | Title                                                                     | Link                                                                                       |
+| ------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| ck-0002 | Add a self-enrollment command                                             | [ck-0002.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0002.md) |
+| ck-0003 | Add protocol-mode message and work shortcuts                              | [ck-0003.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0003.md) |
+| ck-0007 | Add path and commit fields to work plan artifacts                         | [ck-0007.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0007.md) |
+| ck-0008 | Remove ledger writer contention                                           | [ck-0008.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0008.md) |
+| ck-0013 | Stop restated intake from appearing as new references                     | [ck-0013.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0013.md) |
+| ck-0014 | Report closed historical work as done                                     | [ck-0014.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0014.md) |
+| ck-0015 | Report the cause of failed protocol commands                              | [ck-0015.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0015.md) |
+| ck-0046 | Finish work items that were superseded or cancelled                       | [ck-0046.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0046.md) |
+| ck-0055 | Report unavailable scopes and correct command help                        | [ck-0055.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0055.md) |
+| ck-0056 | Apply approved repository review follow-ups                               | [ck-0056.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0056.md) |
+| ck-0063 | Support standalone project tasks and merge review                         | [ck-0063.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0063.md) |
+| ck-0064 | Correct standalone merge proof and workspace selection                    | [ck-0064.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0064.md) |
+| ck-0065 | Recover standalone tasks after review policy changes                      | [ck-0065.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0065.md) |
+| ck-0066 | Close standalone tasks and replace cancelled dependencies                 | [ck-0066.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0066.md) |
+| ck-0067 | Audit current documentation and plan reviewable compaction                | [ck-0067.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0067.md) |
+| ck-0087 | Let a verified worker start its parent's approved work                    | [ck-0087.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0087.md) |
+| ck-0127 | Close work when it ships                                                  | [ck-0127.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0127.md) |
+| ck-0166 | Record reviewed historical shipment                                       | [ck-0166.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0166.md) |
+| ck-0167 | Check shipment evidence before closing work                               | [ck-0167.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0167.md) |
+| ck-0169 | Simplify status collection and shipment checks                            | [ck-0169.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0169.md) |
+| ck-0170 | Isolate shipment evidence matching from status assembly                   | [ck-0170.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0170.md) |
+| ck-0182 | Add bounded AI review to work items                                       | [ck-0182.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0182.md) |
+| ck-0183 | Support external installs for standalone work                             | [ck-0183.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0183.md) |
+| ck-0190 | Use one work file format for proposals                                    | [ck-0190.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0190.md) |
+| ck-0193 | Group merge settings with what uses them                                  | [ck-0193.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0193.md) |
+| ck-0196 | Run each AI reviewer only on the harnesses its model names                | [ck-0196.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0196.md) |
+| ck-0197 | Refuse the string form of a reviewer model                                | [ck-0197.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0197.md) |
+| ck-0199 | Review work files on the app's default branch and report work-file errors | [ck-0199.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0199.md) |

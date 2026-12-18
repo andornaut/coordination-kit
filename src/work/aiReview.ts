@@ -21,7 +21,8 @@ import { GIT_OBJECT_ID } from "../core/ids.ts";
 import { isObject, Issues } from "../core/validate.ts";
 import { type Harness, HARNESSES } from "../registry/schema.ts";
 import { NATIVE_ID_VARIABLES } from "../store/sessions/identity.ts";
-import { ensure, ReasonedStoreError, StoreError } from "../store/types.ts";
+import { ensure, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
+import { errorText, failureReason } from "./failure.ts";
 
 const label = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/u;
 
@@ -43,9 +44,13 @@ interface ReviewInput {
   id: string;
   head?: string;
   base?: string;
-  target?: string;
+  /** The ref holding the review policy and the item's scope: the app's default branch. */
+  target: string;
   env: NodeJS.ProcessEnv;
+  /** The item's scope; without it, the work file at `workFile` on `target`. */
   scope?: string;
+  /** The item's work file, relative to the repository root. */
+  workFile?: string;
   effectiveHarness?: () => Harness;
 }
 
@@ -58,7 +63,8 @@ interface Finding {
 }
 
 type Report =
-  { name: string; findings: Finding[] } | { name: string; error: string; hint?: string };
+  | { name: string; findings: Finding[] }
+  | { name: string; error: string; reason?: string; hint?: string };
 type Status = "passed" | "findings" | "needs-decision" | "advisory" | "provider-failure";
 
 /** A reviewer that ran, with the harness and model it ran on. */
@@ -84,14 +90,48 @@ function digest(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
+const MAX_SKILL = 64_000;
+
+/** The refusal of a review policy that cannot be used, naming the cause. */
+function invalidPolicy(reason: string): ReasonedStoreError {
+  return new ReasonedStoreError("ai-review-invalid-policy", reasonLine(reason));
+}
+
+function policyRequire(condition: unknown, reason: string): asserts condition {
+  if (!condition) {
+    throw invalidPolicy(reason);
+  }
+}
+
 function globalSkill(env: NodeJS.ProcessEnv, name: string): string {
   const home = env.HOME ?? homedir();
-  ensure(label.test(name) && isAbsolute(home), "ai-review-invalid-policy");
+  const shown = `global skill ${name}`;
+  policyRequire(label.test(name), `${shown} is not a valid skill name`);
+  policyRequire(isAbsolute(home), "HOME is not an absolute path");
   const path = join(realpathSync(home), ".claude", "skills", name, "SKILL.md");
-  ensure(realpathSync(path) === path, "ai-review-invalid-policy");
+  let real: string;
+  try {
+    real = realpathSync(path);
+  } catch {
+    throw invalidPolicy(`${shown} is not installed at ~/.claude/skills/${name}/SKILL.md`);
+  }
+  policyRequire(real === path, `${shown} is a symbolic link`);
   const info = lstatSync(path);
-  ensure(info.isFile() && info.size <= 64_000, "ai-review-invalid-policy");
+  policyRequire(info.isFile(), `${shown} is not a regular file`);
+  policyRequire(info.size <= MAX_SKILL, `${shown} exceeds ${MAX_SKILL} bytes`);
   return readFileSync(path, "utf8");
+}
+
+/**
+ * The text of `path` in commit `tip`: undefined when absent, null when it is not a regular file.
+ */
+function blobAt(input: ReviewInput, tip: string, path: string): string | undefined | null {
+  const entry = input.git(input.root, ["ls-tree", "--full-tree", tip, "--", path]);
+  if (entry === "") {
+    return undefined;
+  }
+  const object = /^100(?:644|755) blob ([0-9a-f]+)\t/u.exec(entry)?.[1];
+  return object === undefined ? null : input.git(input.root, ["cat-file", "blob", object]);
 }
 
 function exactInput(input: ReviewInput): ReviewInput {
@@ -122,8 +162,7 @@ function policy(input: ReviewInput, gating: boolean) {
     return null;
   };
   const retiredPolicy = "coordination-kit-review.json";
-  const { git, root } = input;
-  const ref = input.target ?? "refs/heads/main";
+  const { git, root, target: ref } = input;
   const listed = git(root, ["for-each-ref", "--format=%(refname) %(objectname)", ref]);
   const tip = listed
     .split("\n")
@@ -132,17 +171,14 @@ function policy(input: ReviewInput, gating: boolean) {
   if (tip === undefined) {
     return missing();
   }
+  const at = `${CONFIG_FILE_NAME} on ${ref}`;
   function file(path: string): string | undefined {
-    const entry = git(root, ["ls-tree", tip!, "--", path]);
-    if (entry === "") {
-      return undefined;
-    }
-    const object = /^100(?:644|755) blob ([0-9a-f]+)\t/u.exec(entry)?.[1];
-    ensure(object !== undefined, "ai-review-invalid-policy");
-    return git(root, ["cat-file", "blob", object]);
+    const text = blobAt(input, tip!, path);
+    policyRequire(text !== null, `${path} on ${ref} is not a regular file`);
+    return text;
   }
   ensure(
-    git(root, ["ls-tree", tip, "--", retiredPolicy]) === "",
+    git(root, ["ls-tree", "--full-tree", tip, "--", retiredPolicy]) === "",
     "ai-review-policy-migration-required",
   );
   if (input.override === "off") {
@@ -153,11 +189,18 @@ function policy(input: ReviewInput, gating: boolean) {
     return missing();
   }
   try {
-    const config = JSON.parse(raw) as unknown;
-    ensure(isObject(config), "ai-review-invalid-policy");
+    let config: unknown;
+    try {
+      config = JSON.parse(raw);
+    } catch {
+      throw invalidPolicy(`${at} is not valid JSON`);
+    }
+    policyRequire(isObject(config), `${at} is not a JSON object`);
     const issues = new Issues();
     checkReviewStages(issues, config.review);
-    issues.throwIfAny(CONFIG_FILE_NAME);
+    if (issues.list.length > 0) {
+      throw invalidPolicy(`${at}: ${issues.list.join("; ")}`);
+    }
     const stage = (config.review as readonly ReviewStage[] | undefined)?.find(
       ({ type }) => type === "ai",
     );
@@ -187,22 +230,22 @@ function policy(input: ReviewInput, gating: boolean) {
     }
     const reviewers = running.map(({ harness, model, name, skill }) => {
       const useGlobalSkill = skill.startsWith("global:");
-      ensure(
+      const shown = `reviewer ${name} skill ${skill}`;
+      policyRequire(
         useGlobalSkill ||
           skill
             .split("/")
             .every(
               (part) => /^[a-zA-Z0-9_.-]{1,128}$/u.test(part) && part !== "." && part !== "..",
             ),
-        "ai-review-invalid-policy",
+        `${shown} is not a relative path inside the repository`,
       );
       const content = useGlobalSkill
         ? globalSkill(input.env, skill.slice("global:".length))
         : file(skill);
-      ensure(
-        content !== undefined && content.trim() !== "" && content.length <= 64_000,
-        "ai-review-invalid-policy",
-      );
+      policyRequire(content !== undefined, `${shown} is missing on ${ref}`);
+      policyRequire(content.trim() !== "", `${shown} is empty`);
+      policyRequire(content.length <= MAX_SKILL, `${shown} exceeds ${MAX_SKILL} characters`);
       // A string model's reviewer has no harness in the digest, as before, so its results hold.
       return harness === undefined
         ? { content, model, name, skill }
@@ -219,7 +262,7 @@ function policy(input: ReviewInput, gating: boolean) {
     if (error instanceof StoreError) {
       throw error;
     }
-    throw new StoreError("ai-review-invalid-policy");
+    throw invalidPolicy(failureReason(errorText(error)));
   }
 }
 
@@ -234,10 +277,13 @@ function candidate(input: ReviewInput, tip: string) {
   ensure(GIT_OBJECT_ID.test(base) && base !== sha, "ai-review-empty-candidate");
   const common = git(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim();
   ensure(/^[a-zA-Z0-9][a-zA-Z0-9-]*$/u.test(id), "ai-review-invalid-work-id");
-  const path = `docs/work/${id}.md`;
-  const scope = input.scope ?? git(root, ["show", `${tip}:${path}`]);
-  ensure(scope !== undefined, "ai-review-scope-unavailable");
-  ensure(scope.trim() !== "" && scope.length <= 64_000, "ai-review-scope-unavailable");
+  const scope = input.scope ?? workScope(input, tip);
+  if (scope.trim() === "" || scope.length > 64_000) {
+    throw new ReasonedStoreError(
+      "ai-review-scope-unavailable",
+      scope.trim() === "" ? "the scope is empty" : "the scope exceeds 64000 characters",
+    );
+  }
   return {
     base,
     directory: join(common, "coordination-kit", "ai-work-review", digest(id)),
@@ -245,6 +291,22 @@ function candidate(input: ReviewInput, tip: string) {
     scopeDigest: digest(scope),
     sha,
   };
+}
+
+/** The item's work file on the policy's ref, the scope of a work-file item's review. */
+function workScope(input: ReviewInput, tip: string): string {
+  const path = input.workFile;
+  if (path === undefined) {
+    throw new ReasonedStoreError("ai-review-scope-unavailable", "no scope or work file given");
+  }
+  const text = blobAt(input, tip, path);
+  if (typeof text !== "string") {
+    throw new ReasonedStoreError(
+      "ai-review-scope-unavailable",
+      `${path} on ${input.target} is ${text === undefined ? "missing" : "not a regular file"}`,
+    );
+  }
+  return text;
 }
 
 function readResults(directory: string): Result[] {
@@ -305,6 +367,17 @@ const schema = {
   required: ["findings"],
   type: "object",
 };
+
+/** A reviewer process failure: `message` is its error code, `reason` its bounded stderr. */
+class ProviderError extends Error {
+  readonly reason: string;
+
+  constructor(code: string, reason: string) {
+    super(code);
+    this.name = "ProviderError";
+    this.reason = reason;
+  }
+}
 
 type ReviewProvider = (model: string, prompt: string, env?: NodeJS.ProcessEnv) => unknown;
 
@@ -388,9 +461,15 @@ function runProvider(
     });
     if (run.error || run.status !== 0) {
       const code = (run.error as NodeJS.ErrnoException | undefined)?.code;
-      const reason =
-        code === "ENOENT" ? "unavailable" : code === "ETIMEDOUT" ? "timeout" : "failed";
-      throw new Error(`${harness}-${reason}`);
+      const kind = code === "ENOENT" ? "unavailable" : code === "ETIMEDOUT" ? "timeout" : "failed";
+      const stderr = typeof run.stderr === "string" ? run.stderr : "";
+      const detail =
+        stderr.trim() === ""
+          ? run.error === undefined
+            ? `${harness} exited with status ${run.status ?? run.signal}`
+            : run.error.message
+          : stderr;
+      throw new ProviderError(`${harness}-${kind}`, failureReason(detail, true));
     }
     if (harness === "codex") {
       return JSON.parse(readFileSync(join(cwd, "report.json"), "utf8")) as unknown;
@@ -402,7 +481,10 @@ function runProvider(
       structured_output?: unknown;
     };
     if (result.type !== "result" || result.subtype !== "success" || result.is_error !== false) {
-      throw new Error("claude-failed");
+      throw new ProviderError(
+        "claude-failed",
+        `claude reported ${result.subtype ?? result.type ?? "no result"}`,
+      );
     }
     return result.structured_output;
   } finally {
@@ -500,7 +582,7 @@ export function runAiReview(raw: ReviewInput, provider?: ReviewProvider) {
               findings.length > 100 ||
               !findings.every(validFinding)
             ) {
-              return { error: "invalid-report", name };
+              return { error: "invalid-report", name, reason: "the report has no valid findings" };
             }
             const unique = new Map<string, Finding>();
             for (const finding of findings) {
@@ -510,8 +592,10 @@ export function runAiReview(raw: ReviewInput, provider?: ReviewProvider) {
             }
             return { findings: [...unique.values()], name };
           } catch (error) {
-            const message = (error as Error).message;
+            const message = errorText(error);
             const missingHarness = /^(codex|claude)-unavailable$/u.exec(message)?.[1];
+            const reason =
+              error instanceof ProviderError ? error.reason : failureReason(message, true);
             return {
               error: /^(codex|claude)-(unavailable|timeout|failed)$/u.test(message)
                 ? message
@@ -520,6 +604,7 @@ export function runAiReview(raw: ReviewInput, provider?: ReviewProvider) {
                 ? {}
                 : { hint: `Install ${missingHarness} and put it on PATH.` }),
               name,
+              ...(reason === "" ? {} : { reason }),
             };
           }
         },

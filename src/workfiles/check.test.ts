@@ -250,6 +250,30 @@ describe("checkWork", () => {
     ]);
   });
 
+  it("resolves index links on the app's default branch", () => {
+    const root = copy();
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ repository: "github:example/fixture-kit" }),
+    );
+    const link = (branch: string) =>
+      edit(root, "docs/design/runner.md", (text) =>
+        text.replace(
+          /\((?:\.\.\/work|https:\/\/[^)]*\/docs\/work)\/dk-0016\.md\)/u,
+          `(https://github.com/example/fixture-kit/blob/${branch}/docs/work/dk-0016.md)`,
+        ),
+      );
+    const app = { branch: "trunk", defaultRole: "dk", id: "dk", roles: ["dk"] };
+    const unresolved = () =>
+      checkWork(NO_HOST, root, app)
+        .findings.filter(({ code }) => code === "index-link-unresolved")
+        .map(({ path }) => path);
+    link("trunk");
+    expect(unresolved()).toEqual([]);
+    link("main");
+    expect(unresolved()).toEqual(["docs/design/runner.md"]);
+  });
+
   it("refuses a blob URL in a repository whose package.json names no GitHub repository", () => {
     const root = copy();
     edit(root, "docs/design/runner.md", (text) =>
@@ -357,7 +381,12 @@ describe("checkWork", () => {
 
   it("takes owner as an address of the app, with underscores in slugs", () => {
     const root = copy();
-    const app = { defaultRole: "dk/tech", id: "dk", roles: ["dk/play_test", "dk/tech"] };
+    const app = {
+      branch: "main",
+      defaultRole: "dk/tech",
+      id: "dk",
+      roles: ["dk/play_test", "dk/tech"],
+    };
     const owners = (...values: string[]) => {
       values.forEach((owner, index) =>
         edit(root, `docs/work/dk-000${index + 2}.md`, (text) =>

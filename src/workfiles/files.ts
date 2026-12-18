@@ -167,10 +167,11 @@ const LINK = /^\[[^\]]*\]\(([^)\s]+)\)$/;
 const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 
 /**
- * The blob URL prefix of the repository's default branch, `https://github.com/OWNER/REPO/blob/main/`,
- * from the `repository` field of its package.json; null without one or for a non-GitHub repository.
+ * The blob URL prefix of the repository's default branch `branch`,
+ * `https://github.com/OWNER/REPO/blob/BRANCH/`, from the `repository` field of its package.json;
+ * null without one or for a non-GitHub repository.
  */
-export function githubBlobPrefix(content: string): string | null {
+export function githubBlobPrefix(content: string, branch: string): string | null {
   try {
     const value = (JSON.parse(content) as { repository?: unknown }).repository;
     const url = typeof value === "object" && value !== null && "url" in value ? value.url : value;
@@ -180,15 +181,15 @@ export function githubBlobPrefix(content: string): string | null {
     const match =
       /^(?:git\+)?https:\/\/github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(url) ??
       /^(?:github:)?([\w.-]+\/[\w.-]+)$/.exec(url);
-    return match?.[1] === undefined ? null : `https://github.com/${match[1]}/blob/main/`;
+    return match?.[1] === undefined ? null : `https://github.com/${match[1]}/blob/${branch}/`;
   } catch {
     return null;
   }
 }
 
-function repositoryBlobBase(root: string): string | null {
+function repositoryBlobBase(root: string, branch: string): string | null {
   try {
-    return githubBlobPrefix(readFileSync(join(root, "package.json"), "utf8"));
+    return githubBlobPrefix(readFileSync(join(root, "package.json"), "utf8"), branch);
   } catch {
     return null;
   }
@@ -257,9 +258,15 @@ function readAreaFiles(root: string, directory: string, base: string | null): Ar
   });
 }
 
-/** Keep the design documents separate from optional tables under docs/work/index. */
-export function readAreaIndexes(root: string): { designs: AreaFile[]; indexes: AreaFile[] } {
-  const base = repositoryBlobBase(root);
+/**
+ * Keep the design documents separate from optional tables under docs/work/index. Links to the
+ * repository's blob URLs on `branch`, its default branch, resolve to files in `root`.
+ */
+export function readAreaIndexes(
+  root: string,
+  branch: string,
+): { designs: AreaFile[]; indexes: AreaFile[] } {
+  const base = repositoryBlobBase(root, branch);
   return {
     designs: readAreaFiles(root, DESIGN_DIR, base),
     indexes: readAreaFiles(root, WORK_INDEX_DIR, base),

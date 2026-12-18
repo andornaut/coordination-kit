@@ -38,8 +38,16 @@ import { ensure, ReasonedStoreError, StoreError } from "../store/types.ts";
 import { legacyProposalApp } from "../store/upgrade.ts";
 import { readWorkRecord } from "../store/work-records/work.ts";
 import { aiReviewOverride, requireAiReview, runAiReview } from "./aiReview.ts";
-import { type App, appCheckout, appNamed, type ItemRef, resolveItem } from "./apps.ts";
+import {
+  type App,
+  appCheckout,
+  appNamed,
+  type ItemRef,
+  resolveItem,
+  workFilePath,
+} from "./apps.ts";
 import type { WorkContext } from "./context.ts";
+import { errorText, failureReason } from "./failure.ts";
 import { type RemoteForge, remoteForge } from "./forgeRemote.ts";
 import {
   type FencedItem,
@@ -258,8 +266,8 @@ function git(context: WorkContext, target: Target, args: readonly string[], fail
         ? systemGit(context.env, undefined, 30_000)
         : context.git;
     return run(target.checkout, args).trim();
-  } catch {
-    throw new StoreError(failure);
+  } catch (error) {
+    throw new ReasonedStoreError(failure, failureReason(errorText(error)));
   }
 }
 
@@ -589,8 +597,7 @@ function requireTaskReview(
 }
 
 function candidateWorkFile(context: WorkContext, target: Target, id: string, head: string) {
-  const path =
-    target.app.within === "" ? `docs/work/${id}.md` : `${target.app.within}/docs/work/${id}.md`;
+  const path = workFilePath(target.app, id);
   return git(context, target, ["show", `${head}:${path}`], "project-work-file-required");
 }
 

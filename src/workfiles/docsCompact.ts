@@ -356,19 +356,23 @@ function retired(
   return result;
 }
 
-/** Plan from committed Markdown only. Every proposal still requires separate human authority. */
+/**
+ * Plan from committed Markdown only. Every proposal still requires separate human authority.
+ * `branch` is the repository's default branch, which its blob URLs name.
+ */
 export function planDocsCompaction(
   git: GitRunner,
   root: string,
   area?: string,
   within = "",
+  branch = "main",
 ): DocsCompactionPlan {
   const select = selection(area);
   const { entries, head } = snapshot(git, root, within);
   const packageFile = entries.get("package.json");
   const blobPrefix =
     packageFile !== undefined && isFile(packageFile)
-      ? githubBlobPrefix(readBlob(git, root, packageFile))
+      ? githubBlobPrefix(readBlob(git, root, packageFile), branch)
       : null;
   const docs = new Map<string, Document>();
   const works = new Map<string, Work>();

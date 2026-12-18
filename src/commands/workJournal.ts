@@ -143,7 +143,16 @@ function command(action: "compact" | "sync") {
               if (item.entries.some((entry) => entry.kind.startsWith("project-task."))) {
                 return true;
               }
-              const file = readMainWorkFile(context.git, app, item.id);
+              let file;
+              try {
+                file = readMainWorkFile(context.git, app, item.id);
+              } catch (error) {
+                // An unreadable work file matches no journal item: it reconciles as a conflict.
+                if (error instanceof StoreError && error.code === "work-file-invalid") {
+                  return false;
+                }
+                throw error;
+              }
               if (!file) {
                 return false;
               }

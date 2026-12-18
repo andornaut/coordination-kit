@@ -83,20 +83,20 @@ changing the commit.
    the remote URL and controls approvals and merge. Follow the forge merge or
    use `work merge WORK` when authorized. Without a PR stage, an authorized
    `work merge WORK` pushes the exact candidate by fast-forward.
-4. Run `work verify WORK` after merge. It observes the merge on main and the
+4. Run `work verify WORK` after merge. It observes the merge on the default branch and the
    required checks, then records the item `landed`. Follow applicable delivery.
 
 ## Work-file items
 
-Read the app's review configuration and the approved work file on local `main`. Apply the
-file's `ai-review` override when present. The owner runs `work start WORK`, records stage
-commits with `work commit WORK SHA`, and records a blocker with `work block WORK --reason TEXT`
-until `work unblock WORK`. From the app's checkout, run `work ai-review WORK` on the candidate
+Read the app's review configuration and the approved work file on its local default branch.
+Apply the file's `ai-review` override when present. The owner runs `work start WORK`, records
+stage commits with `work commit WORK SHA`, and records a blocker with
+`work block WORK --reason TEXT` until `work unblock WORK`. From the app's checkout, run `work ai-review WORK` on the candidate
 before `work ready WORK` when required.
 
-After integration, mark the work file done, superseded or cancelled on `main`. Close a done or
-superseded item with `work verify WORK`, which observes its merge on main and required checks,
-and a cancelled one with `work cancel WORK`. Record delivery with
+After integration, mark the work file done, superseded or cancelled on the default branch. Close
+a done or superseded item with `work verify WORK`, which observes its merge on the default branch
+and required checks, and a cancelled one with `work cancel WORK`. Record delivery with
 `work commit WORK SHA --stage deployed` (or `published` for a release). Use the project's
 review and delivery paths with their assigned owners. Track the exact integrated commit through
 its required CI and applicable delivery, and follow up with the responsible owner when a gate

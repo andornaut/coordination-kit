@@ -357,20 +357,23 @@ function order(left: Finding, right: Finding): number {
 }
 
 /**
- * Check `root`'s area index tables and direct work files against the convention. With `app`, each
- * `owner` must also name one of its roles.
+ * Check the work files, area index tables, design files and convention document under `root`. With
+ * `app`, each `owner` must also name one of its roles, and index links to the repository's blob
+ * URLs name its default branch. `hostname`, this machine's host name, is private text like a
+ * home-directory path or a UUID.
  */
-/**
- * Check the work files, design files and convention document under `root`. `hostname`, this
- * machine's host name, is private text like a home-directory path or a UUID.
- */
-export function checkWork(hostname: string, root: string, app?: OwnerApp): WorkCheck {
+export function checkWork(
+  hostname: string,
+  root: string,
+  app?: OwnerApp & { readonly branch: string },
+): WorkCheck {
   const findings: Finding[] = [];
   if (!existsSync(join(root, WORK_DIR))) {
     findings.push({ code: "work-dir-missing", message: "does not exist", path: WORK_DIR });
   }
   const files = readWorkFiles(root);
-  const { designs, indexes } = readAreaIndexes(root);
+  // Without an app, a bare checkout's links name `main`.
+  const { designs, indexes } = readAreaIndexes(root, app?.branch ?? "main");
   for (const file of files) {
     findings.push(...workFileFindings(hostname, file, app));
   }

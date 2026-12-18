@@ -19,7 +19,7 @@ feature's review when it is still open.
 Work items inherit the project default. Set `--ai-review required` or
 `--ai-review off` on `work propose` for a proposed item. For an item described by
 its work file, set `ai-review: required` or `ai-review: off` in the work file on
-main. A required review uses the project's reviewer configuration. These
+the app's default branch. A required review uses the project's reviewer configuration. These
 overrides affect AI review only. Follow the project's separate delivery and PR
 rules.
 
@@ -90,7 +90,8 @@ lists it in `notes` as `config-deprecated`. Coordination Kit 21 will refuse it: 
 run it in both.
 
 Review of a proposed item reads the configured remote-tracking branch. Review
-of a work-file item reads the app checkout's local `main`.
+of a work-file item reads the configuration, its skills and the item's work file
+(`<app path>/docs/work/<id>.md`) on the app checkout's local default branch.
 
 Use the same `global:coordination-work-review` reference throughout related
 projects that share a review standard. Install the packaged reviewer skill at
@@ -149,8 +150,9 @@ Read the structured review result before continuing. `work ai-review` exits 0 fo
   requirements still apply.
 - `findings` means the implementer should fix the blocking findings, commit
   the fixes and run review again. Keep advisory feedback outside the gate.
-- `provider-failure` means the reviewer did not return a valid report. Correct
-  the provider issue and retry the same candidate. Valid reports from the
+- `provider-failure` means the reviewer did not return a valid report. The
+  failed report's `reason` gives the cause, such as the end of the reviewer's
+  stderr. Correct the provider issue and retry the same candidate. Valid reports from the
   other reviewers are reused.
 - `needs-decision` means the round limit was reached with unresolved findings.
   Decide whether to revise the scope, change the review policy, or stop the work.

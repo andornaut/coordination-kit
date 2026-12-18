@@ -30,7 +30,7 @@ import {
 import { readInbox } from "../store/messages/messages.ts";
 import { OPERATOR_ACTOR } from "../store/sessions/identity.ts";
 import { fakeCodex } from "../store/testStore.ts";
-import { StoreError } from "../store/types.ts";
+import { ReasonedStoreError, StoreError } from "../store/types.ts";
 import { listApps } from "./apps.ts";
 import {
   wakeWorkNotice,
@@ -78,6 +78,46 @@ async function refusal(action: () => Promise<unknown>): Promise<string | null> {
   } catch (error) {
     return error instanceof StoreError ? error.code : String(error);
   }
+}
+
+/** A review stage with one Codex reviewer whose criteria are `SKILL.md`. */
+const REVIEW_POLICY = {
+  "SKILL.md": "Trusted criteria",
+  "coordination-kit.json": JSON.stringify({
+    review: [
+      {
+        type: "ai",
+        blockOnFail: true,
+        runByDefault: true,
+        reviewers: [{ model: "test-model", name: "reviewer", skill: "SKILL.md" }],
+        maxRounds: 1,
+      },
+    ],
+  }),
+};
+
+/**
+ * An Io in `cwd` whose `codex` passes the review when its prompt holds the trusted criteria and
+ * `scope`, the item's work file text.
+ */
+function reviewerIo(fixture: ReturnType<typeof liveFixture>, cwd: string, scope: string) {
+  const bin = join(fixture.base, "bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(
+    join(bin, "codex"),
+    [
+      "#!/usr/bin/env node",
+      'import("node:fs").then((fs) => {',
+      "const args = process.argv.slice(2);",
+      'const prompt = fs.readFileSync(0, "utf8");',
+      `for (const text of ["Trusted criteria", ${JSON.stringify(scope)}]) if (!prompt.includes(text)) process.exit(1);`,
+      'fs.writeFileSync(args[args.indexOf("--output-last-message") + 1], JSON.stringify({ findings: [] }));',
+      "});",
+    ].join("\n"),
+    { mode: 0o700 },
+  );
+  const io = liveIo(fixture, cwd);
+  return { ...io, env: { ...io.env, PATH: `${bin}:${io.env.PATH}` } };
 }
 
 function kitFixture() {
@@ -411,7 +451,9 @@ describe("work verbs on work-file items", () => {
     const failed = liveIo(fixture, fixture.kit);
     const env = { ...failed.env, CODEX_THREAD_ID: IDS.kit, PATH: `${bin}:${failed.env.PATH}` };
     expect(await main({ ...failed, env }, ["work", "ai-review", "sk-0001"])).toBe(EXIT_INVALID);
-    expect(failed.output().err).toBe("coordination-kit: ai-review-provider-failure\n");
+    expect(failed.output().err).toBe(
+      "coordination-kit: ai-review-provider-failure: reviewer: codex-failed: codex exited with status 1\n",
+    );
   });
 
   it("requires an exact AI review of the caller's checkout before ready", async () => {
@@ -579,6 +621,74 @@ describe("work verbs on work-file items", () => {
     // A done file closes from the commit on the default branch that set it done.
     const done = await workVerify(kit, itemOf(kit, KIT, "sk-0003"), PASSED);
     expect(done.record).toMatchObject({ state: "finished" });
+  });
+
+  it("reviews work files on the configured default branch", async () => {
+    const fixture = kitFixture();
+    const config = JSON.parse(readFileSync(join(fixture.root, "coordination-kit.json"), "utf8"));
+    commit(fixture.root, "Name the default branch", {
+      "coordination-kit.json": `${JSON.stringify({ ...config, defaultBranch: "trunk" })}\n`,
+    });
+    git(fixture.kit, "branch", "-m", "main", "trunk");
+    commit(fixture.kit, "Enable review on trunk", REVIEW_POLICY);
+    git(fixture.kit, "checkout", "-q", "-b", "candidate");
+    const sha = commit(fixture.kit, "Candidate", { "change.txt": "candidate diff" });
+    const kit = live(fixture, undefined, fixture.kit);
+    const item = itemOf(kit, KIT, "sk-0001");
+    workStart(kit, item);
+    expect(code(() => workReady(kit, item))).toBe("ai-review-required");
+    const io = reviewerIo(fixture, fixture.kit, "Approved item");
+    expect(await main(io, ["work", "ai-review", item.id]), io.output().err).toBe(EXIT_OK);
+    expect(JSON.parse(io.output().out)).toMatchObject({ sha, status: "passed" });
+    expect(workReady(kit, item).record.state).toBe("ready");
+  });
+
+  it("refuses a work file that is not valid, naming the cause", () => {
+    const fixture = kitFixture();
+    const kit = live(fixture);
+    const item = itemOf(kit, KIT, "sk-0001");
+    const reason = (action: () => unknown) => {
+      try {
+        action();
+        return null;
+      } catch (error) {
+        return error instanceof ReasonedStoreError
+          ? `${error.code}: ${error.reason}`
+          : code(action);
+      }
+    };
+    const path = "docs/work/sk-0001.md";
+    const approved = readFileSync(join(fixture.kit, path), "utf8");
+    commit(fixture.kit, "No front matter", { [path]: "Just prose\n" });
+    expect(reason(() => workStart(kit, item))).toBe(
+      `work-file-invalid: ${path} on refs/heads/main: no front matter`,
+    );
+    commit(fixture.kit, "Bad front matter", { [path]: "---\nid: sk-0001\nnot a field\n---\n" });
+    expect(reason(() => workStart(kit, item))).toBe(
+      `work-file-invalid: ${path} on refs/heads/main: line 3: expected "key: value"`,
+    );
+    commit(fixture.kit, "Another ID", { [path]: approved.replace("id: sk-0001", "id: sk-0009") });
+    expect(reason(() => workStart(kit, item))).toBe(
+      `work-file-invalid: ${path} on refs/heads/main: id is sk-0009, not sk-0001`,
+    );
+    commit(fixture.kit, "A directory", { [path]: null, [`${path}/inner.md`]: approved });
+    expect(reason(() => workStart(kit, item))).toBe(
+      `work-file-invalid: ${path} on refs/heads/main: not a regular file`,
+    );
+    rmSync(join(fixture.kit, path), { recursive: true });
+    commit(fixture.kit, "Restore", { [path]: approved });
+    expect(workStart(kit, item).record.state).toBe("started");
+    expect(code(() => workStart(kit, itemOf(kit, KIT, "sk-0099")))).toBe("work-file-missing");
+    // A Git failure reading the file is not a missing file.
+    const failing: GitRunner = (cwd, args) => {
+      if (args[0] === "cat-file") {
+        throw new Error("git-failed: fatal: unable to read https://user:token@example.invalid");
+      }
+      return kit.git(cwd, args);
+    };
+    expect(reason(() => workShow({ ...kit, git: failing }, item))).toBe(
+      `work-file-invalid: ${path} on refs/heads/main: git-failed: fatal: unable to read https://example.invalid`,
+    );
   });
 
   it("refuses a recorded merge that is not on main", async () => {
@@ -961,6 +1071,29 @@ describe("apps sharing one checkout", () => {
       expect.objectContaining({ app: "alpha", id: "al-0001", status: "done" }),
       expect.objectContaining({ app: "beta", id: "be-0001", status: "in-progress" }),
     ]);
+  });
+
+  it("reviews an app's work file in its subdirectory", async () => {
+    const fixture = monorepo();
+    const config = JSON.parse(readFileSync(join(fixture.root, "coordination-kit.json"), "utf8"));
+    commit(fixture.root, "Enable review", {
+      ...REVIEW_POLICY,
+      "coordination-kit.json": `${JSON.stringify({
+        ...config,
+        review: JSON.parse(REVIEW_POLICY["coordination-kit.json"]).review,
+      })}\n`,
+    });
+    git(fixture.root, "checkout", "-q", "-b", "candidate");
+    const sha = commit(fixture.root, "Candidate", { "apps/alpha/change.txt": "candidate diff" });
+    const cwd = join(fixture.root, "apps/alpha");
+    const alpha = live(fixture, undefined, cwd);
+    const item = itemOf(alpha, "alpha", "al-0001");
+    workStart(alpha, item);
+    expect(code(() => workReady(alpha, item))).toBe("ai-review-required");
+    const io = reviewerIo(fixture, cwd, "Alpha item");
+    expect(await main(io, ["work", "ai-review", "al-0001"]), io.output().err).toBe(EXIT_OK);
+    expect(JSON.parse(io.output().out)).toMatchObject({ sha, status: "passed" });
+    expect(workReady(alpha, item).record.state).toBe("ready");
   });
 
   it("writes a question's decision line into its app's work file, not the checkout root's", async () => {

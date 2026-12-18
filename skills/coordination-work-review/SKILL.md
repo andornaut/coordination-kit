@@ -8,9 +8,9 @@ description: Review an exact candidate commit against its work item or maintain 
 ## Maintain reviewer models
 
 When asked to maintain reviewer models, find the stage with `"type": "ai"`
-in the top-level `review` array of `coordination-kit.json`. Use the standalone
-project's configured base branch or the owning shared repository's local
-`main`. If the AI stage is absent, report that there are no reviewer pins to
+in the top-level `review` array of `coordination-kit.json`. Read it on the app's
+default branch: the standalone project's base branch or the owning shared
+repository's local default branch. If the AI stage is absent, report that there are no reviewer pins to
 maintain.
 
 Query the harness's available model inventory. Check each configured model
