@@ -272,14 +272,14 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.equal(report.kits.installed.deliveryKit, null);
   assert.equal(report.kits.installed.workspaceKit, "0.5.1");
 
-  for (const version of ["17.0.0", "19.0.0"]) {
+  for (const version of ["18.0.0", "19.0.0"]) {
     installPackage(root, "@andornaut/delivery-kit", version);
     check(ports, args);
     assert.deepEqual(report.problems, [
-      `Workspace Delivery Kit ${version} is outside the peer range >=18.0.0 <19.0.0`,
+      `Workspace Delivery Kit ${version} is outside the peer range >=18.0.1 <19.0.0`,
     ]);
   }
-  installPackage(root, "@andornaut/delivery-kit", "18.0.0");
+  installPackage(root, "@andornaut/delivery-kit", "18.0.1");
   dkCalls.length = 0;
   assert.equal(check(ports, args), 0);
   assert.deepEqual(dkCalls, [["check", "--root", root]]);

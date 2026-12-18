@@ -10,13 +10,13 @@ harnesses. Run the setup from the workspace's primary Git checkout.
    checkout and configure each app's path and roles there.
 2. Install the exact Coordination Kit, Delivery Kit and Workspace Kit
    releases at the workspace root. Workspace Kit requires Delivery Kit. This
-   example uses Coordination Kit 20.3.3, Delivery Kit 18.0.0 and Workspace Kit
+   example uses Coordination Kit 20.3.3, Delivery Kit 18.0.1 and Workspace Kit
    0.19.0. Use the existing pins when joining a configured workspace.
 
    ```sh
    npm install --save-dev --strict-peer-deps \
      https://github.com/andornaut/coordination-kit/releases/download/v20.3.3/coordination-kit-20.3.3.tgz \
-     https://github.com/andornaut/delivery-kit/releases/download/v18.0.0/delivery-kit-18.0.0.tgz \
+     https://github.com/andornaut/delivery-kit/releases/download/v18.0.1/delivery-kit-18.0.1.tgz \
      https://github.com/andornaut/workspace-kit/releases/download/v0.19.0/workspace-kit-0.19.0.tgz
    ```
 
@@ -33,11 +33,11 @@ harnesses. Run the setup from the workspace's primary Git checkout.
    [Workspace Kit settings](../reference/workspace-configuration.md#workspace-kit-settings).
    Ignore the kits' state folders in Git with `/.*-kit/`.
 4. For delegated runners, follow
-   [Delivery Kit's coordinated setup](https://github.com/andornaut/delivery-kit/blob/v18.0.0/docs/guides/single-app.md#an-existing-coordination-kit-workspace).
+   [Delivery Kit's coordinated setup](https://github.com/andornaut/delivery-kit/blob/v18.0.1/docs/guides/single-app.md#an-existing-coordination-kit-workspace).
    Then
    [configure whether Workspace Kit starts the runner](../reference/workspace-configuration.md#delegated-runner-startup).
    For sessions only, omit `delivery` or leave `delivery.managed` `false`. For independent delivery, use
-   [Delivery Kit's standalone setup](https://github.com/andornaut/delivery-kit/blob/v18.0.0/docs/guides/single-app.md#a-lone-repository).
+   [Delivery Kit's standalone setup](https://github.com/andornaut/delivery-kit/blob/v18.0.1/docs/guides/single-app.md#a-lone-repository).
 
 ## Check, start, and stop
 
@@ -77,7 +77,7 @@ list its required changes.
    the installed Delivery Kit's `stop --root ROOT`. Verify that the resident
    exited, both locks are free, and admitted gates, CI watches and reporting
    have drained. See Delivery Kit's
-   [supervision reference](https://github.com/andornaut/delivery-kit/blob/v18.0.0/docs/reference/runner.md#supervision).
+   [supervision reference](https://github.com/andornaut/delivery-kit/blob/v18.0.1/docs/reference/runner.md#supervision).
 3. For selected state, use the matching offline reader and preserve
    verification and export access.
 4. Install the exact qualified package set at the workspace root, as in

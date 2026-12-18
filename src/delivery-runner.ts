@@ -27,8 +27,8 @@ const rootFlag = "--root";
 
 /**
  * Delivery Kit 18 command lines for the workspace's one runner. Every Delivery
- * Kit call takes its arguments from here. A start without notify addresses
- * reuses those of the last runner; Delivery Kit cannot start with none.
+ * Kit call takes its arguments from here. `start` passes the complete notify
+ * set; without addresses the runner has no other recipients.
  */
 export const dkCommand = {
   check: (root: string) => ["check", rootFlag, root],
