@@ -48,6 +48,8 @@ export interface FixtureState {
   /** Each listed app's brief by app ID; an app without an entry has none. */
   appBriefs?: Record<string, string | null>;
   questions?: unknown[];
+  /** Each handoff `handoff show ID` prints, by ID; another ID is refused as handoff-missing. */
+  handoffs?: Record<string, FixtureHandoff>;
   paused?: boolean;
   /** Findings `check` reports; it exits 1 when there are any. */
   findings?: unknown[];
@@ -63,6 +65,37 @@ export interface FixtureState {
     staleChannels?: unknown[];
   };
   [field: string]: unknown;
+}
+
+export interface FixtureHandoff {
+  state: string;
+  to: string;
+  roles: string[];
+}
+
+/** `handoff show ID` output as Coordination Kit 20.5.0 prints it, with fixed times. */
+export function handoffShow(id: string, { roles, state, to }: FixtureHandoff): unknown {
+  const from = to === "claude" ? "codex" : "claude";
+  const at = "2026-12-18T05:32:30.091Z";
+  return {
+    handoff: {
+      from,
+      id,
+      openedAt: at,
+      roles: roles.map((role) => ({
+        from,
+        hold: `handoff-${id}-${role.replaceAll("/", "-")}`,
+        readyAt: null,
+        role,
+      })),
+      scope: roles,
+      state,
+      to,
+      updatedAt: at,
+    },
+    holds: [],
+    schema: 1,
+  };
 }
 
 export type FixturePort = CkPort & {
@@ -135,6 +168,13 @@ export function coordinationKit(state: FixtureState): FixturePort {
         staleChannels: [],
         ...state.coordination,
       };
+    } else if (command === "handoff show") {
+      const id = args[2] ?? "";
+      const handoff = state.handoffs?.[id];
+      if (!handoff) {
+        return { status: 3, stdout: "", stderr: '{"error":"handoff-missing"}\n' };
+      }
+      reply = handoffShow(id, handoff);
     } else if (command === "question list") {
       reply = { schema: 1, questions: state.questions ?? [] };
     } else if (command === "wake status") {

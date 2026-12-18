@@ -26,10 +26,11 @@ import {
   failingRoles,
   readCoordinationStore,
   readRoleList,
-  resolveAddresses,
+  resolveRequest,
   roleCheck,
   roleCheckBlock,
   roleEntry,
+  selectedRoles,
   staleChannelProblems,
   wakeControl,
   workspaceLayout,
@@ -45,6 +46,7 @@ import type {
   Pane,
   Ports,
   Request,
+  ResolvedRequest,
   RoleCheckResult,
   Session,
   Sleep,
@@ -288,7 +290,8 @@ export async function main(
 
 /** Run a parsed `status` or `brief` and return its exit code. */
 export async function runSessionCommand(ports: Ports, request: Request): Promise<number> {
-  const sessions = await runSessions(ports, request);
+  const root = workspaceRoot(ports.env ?? process.env, request);
+  const sessions = await runSessions(ports, resolveRequest(ports, root, request));
   const unsent = sessions.some((session) =>
     ["not-sent", "unavailable"].includes(session.orientation?.state ?? ""),
   );
@@ -296,7 +299,7 @@ export async function runSessionCommand(ports: Ports, request: Request): Promise
 }
 
 /** Run `status` or `brief` for a parsed request, print its report and return its sessions. */
-export async function runSessions(ports: Ports, request: Request): Promise<Session[]> {
+export async function runSessions(ports: Ports, request: ResolvedRequest): Promise<Session[]> {
   if (request.command !== "status" && request.command !== "brief") {
     throw new Error(`Run workspace-kit ${request.command} through its own entry point`);
   }
@@ -311,7 +314,7 @@ export async function runSessions(ports: Ports, request: Request): Promise<Sessi
  */
 export async function launchSessions(
   ports: Ports,
-  request: Request,
+  request: ResolvedRequest,
   expectedRevision?: number,
 ): Promise<Session[]> {
   return (await sessionReport(ports, request, "launch", expectedRevision)).sessions;
@@ -331,12 +334,12 @@ function unreadablePanes(sessions: Session[], failure: string): Session[] {
 
 async function sessionReport(
   ports: Ports,
-  request: Request,
+  request: ResolvedRequest,
   command: SessionMode,
   expectedRevision?: number,
 ): Promise<{ report: Record<string, unknown>; sessions: Session[] }> {
-  const { addresses } = request;
-  if (!addresses.length && command !== "status") {
+  const { addresses, handoff } = request;
+  if (!addresses.length && !handoff && command !== "status") {
     throw new Error("Select at least one ADDRESS");
   }
   const root = workspaceRoot(ports.env ?? process.env, request);
@@ -344,16 +347,16 @@ async function sessionReport(
   const roleList = readRoleList(ports, root);
   const layout = workspaceLayout(roleList);
   const socketPath = roleList.codexControlSocket;
-  const roles = addresses.length
-    ? resolveAddresses(roleList, addresses)
-    : Object.keys(roleList.roles).sort();
-  // A held handoff target with no Claude conversation on the target harness gets a
+  const roles = selectedRoles(roleList, request);
+  // A handoff target is held: its brief keeps the handoff hold and nothing is sent to it.
+  const held = handoff !== null;
+  // A handoff target with no Claude conversation on the target harness gets a
   // fresh ID; Coordination Kit registers it when that session runs join.
-  const create = command === "launch" && request.newConversation && request.held;
+  const create = command === "launch" && request.newConversation && held;
   const fresh: Record<string, string> = {};
   for (const role of create ? roles : []) {
     const entry = roleEntry(roleList, role);
-    const harness = request.harness ?? entry.harness;
+    const harness = handoff?.to ?? entry.harness;
     if (harness === "claude" && entry.conversations.claude === null) {
       fresh[role] = randomUUID();
     }
@@ -364,9 +367,7 @@ async function sessionReport(
     fresh,
     // Coordination Kit's role check reports unbound roles; status lists them.
     includeUnbound: command === "status",
-    harness: request.harness,
-    // status only observes, so it may plan another harness than the registered one.
-    held: request.held || command === "status",
+    harness: handoff?.to,
     settings,
   };
   if (expectedRevision !== undefined && roleList.revision !== expectedRevision) {
@@ -406,7 +407,7 @@ async function sessionReport(
   if (command === "brief") {
     sessions = sessions.map((session) => ({
       ...session,
-      brief: session.id ? startupBrief(layout, roleList, session, options.held, true) : null,
+      brief: session.id ? startupBrief(layout, roleList, session, held, true) : null,
     }));
   }
   const problems = sessions
@@ -452,7 +453,7 @@ async function sessionReport(
       }
       const fresh = observeSession(session.role);
       const eligible =
-        !options.held &&
+        !held &&
         problems.length === 0 &&
         fresh?.state === "live" &&
         remoteMatches(settings, fresh) &&
@@ -467,7 +468,7 @@ async function sessionReport(
             : {
                 id: orientationId(session, brief),
                 state: "not-sent",
-                reason: options.held
+                reason: held
                   ? "HOLD preparation is artifact-only"
                   : "Fresh exact live effective owner, matching remote configuration " +
                     "and unchanged registry required",
@@ -487,18 +488,18 @@ async function sessionReport(
         if (!fresh) {
           throw new Error("Registry changed; re-plan");
         }
-        const brief = startupBrief(layout, roleList, fresh, options.held, true);
+        const brief = startupBrief(layout, roleList, fresh, held, true);
         if (fresh.state !== "live") {
           fresh = roleChannel(layout, true, fresh);
         }
         const result = launchSession(
           request.newConversation ? { ...fresh, create: true } : fresh,
           socketPath,
-          request.handoffMarker,
+          handoff?.id,
           tmux,
         );
         const observe = () => observeSession(session.role);
-        const started = result.action === "launch-requested" && !options.held;
+        const started = result.action === "launch-requested" && !held;
         const observed = started
           ? // eslint-disable-next-line no-await-in-loop
             await observeStartup(result, observe, ports.startupWait)
@@ -516,7 +517,7 @@ async function sessionReport(
             : {
                 id: orientationId(fresh, brief),
                 state: "not-sent",
-                reason: options.held
+                reason: held
                   ? "HOLD preparation is artifact-only"
                   : started
                     ? "Fresh frontend or unchanged binding could not be verified"

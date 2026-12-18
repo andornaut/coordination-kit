@@ -27,7 +27,7 @@ import {
 import { main as sessions, roleChannel } from "./sessions.ts";
 import { main as start } from "./start.ts";
 import { coordinationKit, type FixtureState, roleEntry } from "./testing/coordination-kit.ts";
-import type { Harness, Layout, Ports, Request, Session } from "./types.ts";
+import type { Harness, Layout, Ports, ResolvedRequest, Session } from "./types.ts";
 import { ConfigMissing } from "./workspace-settings.ts";
 
 function workspace(test: TestContext) {
@@ -79,7 +79,8 @@ test("usage errors print the message and a help hint on stderr and exit 2", () =
     [["start", "--role", "example"], "Unknown option --role for start", "start"],
     [["--format", "text", "status"], "Unsupported --format text: only json is supported", "status"],
     [["check", "--format=yaml"], "Unsupported --format yaml: only json is supported", "check"],
-    [["start"], "start needs ADDRESS... or --all", "start"],
+    [["start"], "start needs ADDRESS..., --all or --handoff ID", "start"],
+    [["stop"], "stop needs ADDRESS... or --all", "stop"],
     [["stop", "example", "--all"], "ADDRESS and --all cannot be combined", "stop"],
     [["status", "--all"], "Unknown option --all for status", "status"],
     [["help", "plan"], "Unknown command: plan"],
@@ -635,7 +636,7 @@ test("start passes the registered role key to the nested session command", async
     {
       ck: coordinationKit(roles),
       readFile: () => JSON.stringify({ schema: 4 }),
-      launchSessions: async (_ports: Ports, request: Request, revision?: number) => {
+      launchSessions: async (_ports: Ports, request: ResolvedRequest, revision?: number) => {
         assert.equal(revision, roles.revision);
         calls.push([request.command, ...request.addresses, request.root]);
         return [{ role: request.addresses[0], state: "live" }] as Session[];

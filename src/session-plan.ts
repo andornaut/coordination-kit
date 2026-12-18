@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { isHarness, resolveAddresses, roleEntry } from "./coordination-cli.ts";
+import { resolveAddresses, roleEntry } from "./coordination-cli.ts";
 import { coordinationCommand } from "./installed-kits.ts";
 import type {
   Harness,
@@ -163,10 +163,10 @@ export function identity(socket: string | null, argv: string[]): FrontendIdentit
 
 export interface PlanOptions {
   roles?: string[];
-  harness?: string | undefined;
-  held?: boolean;
+  /** The target harness of a --handoff; each role's registered harness without one. */
+  harness?: Harness | undefined;
   includeUnbound?: boolean;
-  /** --held --new: create conversations, with a fresh ID per unregistered role. */
+  /** --handoff --new: create conversations, with a fresh ID per unregistered role. */
   create?: boolean;
   fresh?: Record<string, string>;
   settings: SessionSettings;
@@ -182,9 +182,6 @@ export function plan(
   if (!options.roles?.length) {
     throw new Error("Select at least one ADDRESS");
   }
-  if (options.harness && !isHarness(options.harness)) {
-    throw new Error("Invalid harness");
-  }
   const { settings } = options;
   const { namespace } = settings;
   const roles = resolveAddresses(roleList, options.roles);
@@ -192,10 +189,7 @@ export function plan(
   return roles.map((role): Session => {
     const record = roleEntry(roleList, role);
     const effective = record.harness;
-    const harness = (options.harness ?? effective) as Harness;
-    if (harness !== effective && !options.held) {
-      throw new Error(`${role}: --held required for a different target harness`);
-    }
+    const harness = options.harness ?? effective;
     const registered = record.conversations[harness];
     const freshId = registered ? undefined : options.fresh?.[role];
     const id = registered ?? freshId;

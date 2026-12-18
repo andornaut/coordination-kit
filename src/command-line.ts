@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-import { errorMessage, isHarness } from "./coordination-cli.ts";
+import { errorMessage } from "./coordination-cli.ts";
 import type { Request } from "./types.ts";
 
 // One table defines every command, its options and its help text.
@@ -26,7 +26,10 @@ export const EXIT_USAGE = 2;
 export const EXIT_REFUSED = 3;
 
 /** The workspace root: --root, then COORDINATION_KIT_ROOT, then the current directory. */
-export function workspaceRoot(env: Record<string, string | undefined>, request: Request): string {
+export function workspaceRoot(
+  env: Record<string, string | undefined>,
+  request: Pick<Request, "root">,
+): string {
   return realpathSync(request.root ?? (env.COORDINATION_KIT_ROOT || process.cwd()));
 }
 
@@ -47,18 +50,12 @@ interface CommandSpec {
 }
 
 export const options: Record<string, OptionSpec> = {
-  harness: {
+  handoff: {
     type: "string",
-    value: "claude|codex",
+    value: "ID",
     description:
-      "Require this harness. For start and brief, another harness than the registered one " +
-      "needs --held.",
-  },
-  held: {
-    type: "boolean",
-    description:
-      "Prepare a held handoff target: send no startup brief and start no runners. " +
-      "The written brief preserves the handoff hold.",
+      "Select the target sessions of this preparing or sent Coordination Kit handoff, on its " +
+      "target harness. Without ADDRESS, select all of its roles.",
   },
   send: {
     type: "boolean",
@@ -68,16 +65,11 @@ export const options: Record<string, OptionSpec> = {
     type: "boolean",
     description:
       "Create each Claude conversation with its registered ID instead of resuming it. " +
-      "With --held, a role with no Claude conversation gets a fresh ID.",
+      "With --handoff, a role with no Claude conversation gets a fresh ID.",
   },
   all: {
     type: "boolean",
     description: "Select every registered role instead of ADDRESS.",
-  },
-  "handoff-marker": {
-    type: "string",
-    value: "TEXT",
-    description: "Record the original handoff marker on each launched pane.",
   },
   root: {
     type: "string",
@@ -110,35 +102,37 @@ export const commands: Record<string, CommandSpec> = {
   },
   status: {
     addresses: "optional",
-    options: ["harness"],
+    options: ["handoff"],
     title: "Report sessions, role checks, wakes and the delivery runner.",
     description:
       "Read-only and runtime only. Report each selected session's tmux pane and " +
       "conversation, coordination-kit role check, the workspace wake pause, each role's " +
       "pending questions, active holds and unread messages, and delivery-kit status for " +
       "the runner. Print one JSON report and exit 0. Without ADDRESS, report every role. " +
-      "--harness needs ADDRESS and reports the sessions as they would launch on that " +
-      "harness, as handoff preparation inspects them.",
+      "--handoff reports the handoff's target sessions as start --handoff would launch them.",
   },
   brief: {
     addresses: "required",
-    options: ["send", "harness", "held"],
+    options: ["send", "handoff"],
     title: "Write the startup brief of each selected role.",
     description:
       "Write each brief under the state directory and print the JSON report. " +
       "--send also sends it to a verified live session, and exits 1 when it reports " +
-      "a brief as not-sent or unavailable. Any problem in the report stops every send.",
+      "a brief as not-sent or unavailable. Any problem in the report stops every send. " +
+      "--handoff writes the held brief of each handoff target instead and sends none.",
   },
   start: {
     addresses: "all",
-    options: ["all", "harness", "held", "new", "handoff-marker"],
+    options: ["all", "handoff", "new"],
     title: "Launch sessions and start the managed delivery runner.",
     description:
       "Keep live sessions, launch missing or exited sessions in their app checkouts, " +
       "send each launched session its brief and name each Codex thread after its " +
       "session. --all selects every role, starts the workspace's Delivery Kit " +
       "runner if this workspace manages it and is missing, and resumes workspace wakes " +
-      "after verifying them all. With ADDRESS, leave the runner and wakes alone.",
+      "after verifying them all. With ADDRESS, leave the runner and wakes alone. " +
+      "--handoff prepares held handoff targets: it skips the role check, sends no brief, " +
+      "marks each launched pane with the handoff ID and leaves the runner and wakes alone.",
   },
   stop: {
     addresses: "all",
@@ -354,32 +348,34 @@ function parseRequest(command: string, args: string[]): Request {
     addresses: [...new Set(positionals)],
     all: values.all === true,
     root: text(values.root),
-    harness: text(values.harness),
-    held: values.held === true,
+    handoff: text(values.handoff),
     send: values.send === true,
     newConversation: values.new === true,
-    handoffMarker: text(values["handoff-marker"]),
   };
   if (request.help) {
     return request;
   }
-  if (addresses === "all" && positionals.length && request.all) {
+  if (values.handoff === "") {
+    throw usage("--handoff needs an ID");
+  }
+  const handoff = request.handoff !== undefined;
+  if (request.all && positionals.length) {
     throw usage("ADDRESS and --all cannot be combined");
   }
-  if (addresses === "all" && !positionals.length && !request.all) {
-    throw usage(`${command} needs ADDRESS... or --all`);
+  if (request.all && handoff) {
+    throw usage("--all and --handoff cannot be combined");
   }
-  if (addresses === "required" && !positionals.length) {
-    throw usage(`${command} needs at least one ADDRESS`);
+  if (addresses === "all" && !positionals.length && !request.all && !handoff) {
+    const handoffOption = spec(command).options.includes("handoff")
+      ? ", --all or --handoff ID"
+      : "";
+    throw usage(`${command} needs ADDRESS...${handoffOption || " or --all"}`);
   }
-  if (command === "status" && request.harness && !positionals.length) {
-    throw usage("--harness needs at least one ADDRESS");
+  if (addresses === "required" && !positionals.length && !handoff) {
+    throw usage(`${command} needs ADDRESS... or --handoff ID`);
   }
-  if (request.harness && !isHarness(request.harness)) {
-    throw usage("--harness must be claude or codex");
-  }
-  if (request.send && request.held) {
-    throw usage("--send and --held cannot be combined");
+  if (request.send && handoff) {
+    throw usage("--send and --handoff cannot be combined");
   }
   return request;
 }

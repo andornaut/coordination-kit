@@ -39,23 +39,45 @@ panes and checkpoints. See Coordination Kit's
 
 ### Options
 
-| Option                  | Commands                   | Meaning                                                                                                                                           |
-| ----------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--root DIR`            | All                        | The workspace root; see [Root](#root).                                                                                                            |
-| `--format json`         | All                        | The output format. JSON is the only format, so it changes nothing. Any other value is a usage error.                                              |
-| `-h`, `--help`          | All                        | Show the command's help, or the top-level help without a command.                                                                                 |
-| `--all`                 | `start`, `stop`            | Select every registered role instead of `ADDRESS`.                                                                                                |
-| `--harness HARNESS`     | `status`, `brief`, `start` | Require `claude` or `codex`. `status --harness` needs `ADDRESS`. For `brief` and `start`, a harness other than the registered one needs `--held`. |
-| `--held`                | `brief`, `start`           | Prepare a held handoff target; see [start](#start).                                                                                               |
-| `--send`                | `brief`                    | Send each brief after verifying the exact live session. Not with `--held`.                                                                        |
-| `--new`                 | `start`                    | Create each Claude conversation with its registered ID instead of resuming it. With `--held`, a role with no Claude conversation gets a fresh ID. |
-| `--handoff-marker TEXT` | `start`                    | Record the original handoff marker on each launched pane.                                                                                         |
+| Option          | Commands                   | Meaning                                                                                                                                              |
+| --------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--root DIR`    | All                        | The workspace root; see [Root](#root).                                                                                                               |
+| `--format json` | All                        | The output format. JSON is the only format, so it changes nothing. Any other value is a usage error.                                                 |
+| `-h`, `--help`  | All                        | Show the command's help, or the top-level help without a command.                                                                                    |
+| `--all`         | `start`, `stop`            | Select every registered role instead of `ADDRESS`.                                                                                                   |
+| `--handoff ID`  | `status`, `brief`, `start` | Select the target sessions of a Coordination Kit handoff; see [Handoff targets](#handoff-targets).                                                   |
+| `--send`        | `brief`                    | Send each brief after verifying the exact live session. Not with `--handoff`.                                                                        |
+| `--new`         | `start`                    | Create each Claude conversation with its registered ID instead of resuming it. With `--handoff`, a role with no Claude conversation gets a fresh ID. |
 
 `--root`, `--format`, `--help` and `--version` are global: they may come
 before or after the command, anywhere before `--`.
 `workspace-kit --root DIR status` and `workspace-kit status --root DIR` are
 the same. Each other option belongs to the commands listed above.
 `--version` takes only `--json`.
+
+### Handoff targets
+
+`--handoff ID` selects the target sessions of the Coordination Kit handoff
+`ID`, which Workspace Kit reads with `coordination-kit handoff show ID`. The
+sessions are on the handoff's target harness. Without `ADDRESS`, the command
+selects every role of the handoff. Each `ADDRESS` must name only roles of the
+handoff.
+
+A handoff target is held: `start --handoff` skips the role check, sends no
+brief, leaves the runner and wakes alone and records the handoff ID on each
+launched pane as `@session-handoff-marker`. The brief that `start --handoff`
+and `brief --handoff` write tells the session to keep the handoff hold.
+`status --handoff` reports the sessions as `start --handoff` would launch
+them.
+
+Only a `preparing` or `sent` handoff has targets to prepare. The command
+refuses with exit 3:
+
+| Refusal                                                                                   | When                                           |
+| ----------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `{"error": "handoff-closed", "handoff": ID, "state": STATE, "reason": TEXT}`              | The handoff is `completed` or `cancelled`.     |
+| `{"error": "address-not-in-handoff", "address": ADDRESS, "handoff": ID}`                  | An `ADDRESS` names a role outside the handoff. |
+| `{"error": CODE, "handoff": ID}`, with Coordination Kit's code, such as `handoff-missing` | Coordination Kit refuses `handoff show ID`.    |
 
 ### Output and exit status
 
@@ -72,12 +94,12 @@ The hint names the command when one is known, else it is
 `Hint: run workspace-kit --help`. A failure prints `workspace-kit: MESSAGE`
 on stderr, and a refusal prints one JSON line on stderr.
 
-| Exit | Meaning                                                                                                                                                                                                                            |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | Success. `status` always exits 0 after printing its report, even with `complete: false`, and `brief` does unless `--send` reports a brief as `not-sent` or `unavailable`.                                                          |
-| 1    | `check` lists problems, `start` or `stop` blocks an entry, `start` lists problems, `brief --send` reports a brief as `not-sent` or `unavailable`, or a command failed.                                                             |
-| 2    | Usage error.                                                                                                                                                                                                                       |
-| 3    | Refusal: `workspace-kit.json` is missing (`{"error": "config-missing", "path": PATH}` on stderr) or an `ADDRESS` is unknown (`{"error": "unknown-address", "address": ADDRESS}`), the shape Coordination Kit and Delivery Kit use. |
+| Exit | Meaning                                                                                                                                                                                                                                                                                                    |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Success. `status` always exits 0 after printing its report, even with `complete: false`, and `brief` does unless `--send` reports a brief as `not-sent` or `unavailable`.                                                                                                                                  |
+| 1    | `check` lists problems, `start` or `stop` blocks an entry, `start` lists problems, `brief --send` reports a brief as `not-sent` or `unavailable`, or a command failed.                                                                                                                                     |
+| 2    | Usage error.                                                                                                                                                                                                                                                                                               |
+| 3    | Refusal: `workspace-kit.json` is missing (`{"error": "config-missing", "path": PATH}` on stderr), an `ADDRESS` is unknown (`{"error": "unknown-address", "address": ADDRESS}`) or a `--handoff` cannot be prepared ([Handoff targets](#handoff-targets)), the shape Coordination Kit and Delivery Kit use. |
 
 | Command  | Report                                                                                                                                                                     |
 | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -135,7 +157,7 @@ is reported as `{error}`.
 ## status
 
 ```text
-workspace-kit status [ADDRESS...] [--harness HARNESS] [--root DIR]
+workspace-kit status [ADDRESS...] [--handoff ID] [--root DIR]
 ```
 
 Reports runtime only and changes nothing: each selected session's tmux pane,
@@ -144,9 +166,9 @@ pause, each role's [coordination counts](#coordination-counts), and
 `delivery-kit status --root ROOT` for the runner with each delivery app's last
 `outcome`.
 
-`status ADDRESS... --harness claude|codex` reports the selected sessions as
-they would launch on that harness, which handoff preparation uses to inspect
-the target. A role without a conversation on its harness is reported as
+`status --handoff ID` reports the handoff's
+[target sessions](#handoff-targets) as they would launch on its target
+harness. A role without a conversation on its harness is reported as
 `unbound`. `start --all` skips it and `stop` leaves it alone.
 
 `delivery.runner` has `status`, `runnerLockHeld`, `loopLockHeld`, `idle`,
@@ -226,12 +248,13 @@ change the counts.
 ## brief
 
 ```text
-workspace-kit brief ADDRESS... [--send | --held] [--harness HARNESS] [--root DIR]
+workspace-kit brief ADDRESS... [--send] [--root DIR]
+workspace-kit brief [ADDRESS...] --handoff ID [--root DIR]
 ```
 
 Writes the [startup brief](../design/architecture.md#startup-briefs) of each
-selected role and reports it. `--held` writes the brief of a held handoff
-target, as `start --held` does.
+selected role and reports it. `--handoff` writes the brief of each
+[handoff target](#handoff-targets), as `start --handoff` does.
 
 `--send` sends each brief to a verified live session whose frontend matches
 its [remote configuration](configuration.md#remote-configuration). It is all
@@ -249,12 +272,13 @@ command exits 1, since its outcome is unverified.
 ## start
 
 ```text
-workspace-kit start ADDRESS... [--harness HARNESS] [--held] [--new] [--handoff-marker TEXT] [--root DIR]
-workspace-kit start --all [--harness HARNESS] [--held] [--new] [--handoff-marker TEXT] [--root DIR]
+workspace-kit start ADDRESS... [--new] [--root DIR]
+workspace-kit start --all [--new] [--root DIR]
+workspace-kit start [ADDRESS...] --handoff ID [--new] [--root DIR]
 ```
 
-Keeps live sessions and launches missing or exited ones. It needs `ADDRESS`
-or `--all`, not both. `--all` selects every registered role, starts the workspace's Delivery Kit runner when
+Keeps live sessions and launches missing or exited ones. It needs `ADDRESS`,
+`--all` or `--handoff`, and `--all` combines with neither. `--all` selects every registered role, starts the workspace's Delivery Kit runner when
 the workspace [manages it](../design/architecture.md#runner-lifecycle) and it
 is missing, and resumes wakes after verifying every session. With `ADDRESS` it
 leaves the runner alone and keeps the wake pause.
@@ -276,16 +300,12 @@ no warning appears within 60 seconds, or when the warning is still shown at
 the timeout. A Codex thread name failure never blocks the launch: `start` adds
 `ROLE: Codex thread name not set: REASON` to its `problems` and exits 1.
 
-`--harness claude|codex` requires the registered harness. `--held` prepares a
-held handoff target: it skips the role check, sends no brief, leaves the
-runner alone, leaves wakes paused and writes a brief that preserves the
-handoff hold. With `--held`, `--harness` may name the other harness. `--new`
-creates a Claude conversation with its registered ID, and with `--held` gives
-a role with no Claude conversation a fresh one, launched with `--session-id`
-and reported as `conversation` with `registered: false`.
-`--handoff-marker TEXT` records the original handoff marker on the pane.
-Without both `--held` and `--new`, a role with no conversation on the target
-harness is reported as blocked. For a Codex target with no registered
+`--handoff ID` prepares the held [handoff targets](#handoff-targets) on the
+handoff's target harness. `--new` creates a Claude conversation with its
+registered ID, and with `--handoff` gives a role with no Claude conversation a
+fresh one, launched with `--session-id` and reported as `conversation` with
+`registered: false`. Without both `--handoff` and `--new`, a role with no
+conversation on the target harness is reported as blocked. For a Codex target with no registered
 conversation, the blocked report names the command to run; see
 [Prepare a handoff target](../guides/operations.md#prepare-a-handoff-target).
 

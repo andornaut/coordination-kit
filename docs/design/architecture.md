@@ -140,7 +140,7 @@ Kit writes the launch configuration under `.workspace-kit/`.
 `stop --all` pauses automatic wakes with
 `coordination-kit wake pause`, which wake publishers and Claude channels of
 the same workspace observe. A verified `start --all` resumes them. Selected-role
-starts, `--held` starts and failed starts keep the pause.
+starts, `--handoff` starts and failed starts keep the pause.
 
 ### Stale wake channels
 
@@ -169,13 +169,13 @@ the runner's pushes use the repository's SSH configuration, such as a key or an
 `IdentityAgent` in the SSH config. A missing install fails each call, and
 `check` reports it as a problem.
 
-| Command                                         | Delivery Kit call                                        |
-| ----------------------------------------------- | -------------------------------------------------------- |
-| `check` unless `delivery.managed` is `false`    | `check --root ROOT`                                      |
-| `status`                                        | `status --root ROOT`                                     |
-| `start --all`                                   | `status --root ROOT`, then `start --root ROOT` if needed |
-| `stop --all`                                    | `stop --root ROOT`                                       |
-| `start ADDRESS`, `start --held`, `stop ADDRESS` | None                                                     |
+| Command                                            | Delivery Kit call                                        |
+| -------------------------------------------------- | -------------------------------------------------------- |
+| `check` unless `delivery.managed` is `false`       | `check --root ROOT`                                      |
+| `status`                                           | `status --root ROOT`                                     |
+| `start --all`                                      | `status --root ROOT`, then `start --root ROOT` if needed |
+| `stop --all`                                       | `stop --root ROOT`                                       |
+| `start ADDRESS`, `start --handoff`, `stop ADDRESS` | None                                                     |
 
 `ROOT` is the workspace root. `start` and `stop` manage the runner only when
 `delivery.managed` is `true`.

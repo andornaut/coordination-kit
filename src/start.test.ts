@@ -6,23 +6,16 @@ import { join } from "node:path";
 import { test, type TestContext } from "vitest";
 
 import { helpText, parseCommand } from "./command-line.ts";
-import { normaliseRoleList } from "./coordination-cli.ts";
+import { normaliseRoleList, selectedRoles } from "./coordination-cli.ts";
 import { assertNotifyAddresses, workspaceDk } from "./delivery-runner.ts";
-import {
-  assertHarness,
-  classifyPane,
-  confirmChannelPrompts,
-  main,
-  reconcileRunner,
-  selectRoles,
-} from "./start.ts";
+import { classifyPane, confirmChannelPrompts, main, reconcileRunner } from "./start.ts";
 import {
   coordinationKit,
   failingRoleCheck,
   type FixtureState,
   roleEntry,
 } from "./testing/coordination-kit.ts";
-import type { Env, Ports, Request, Session, Tmux } from "./types.ts";
+import type { Env, Handoff, Ports, ResolvedRequest, Session, Tmux } from "./types.ts";
 
 const root = "/workspace";
 const notify = ["games-workspace"];
@@ -183,7 +176,7 @@ test(
             }
             assert.equal(request.command, "start");
             assert.equal(request.root, workspace.root);
-            assert.equal(request.held, false);
+            assert.equal(request.handoff, null);
             return [
               {
                 role,
@@ -221,7 +214,7 @@ test(
 );
 
 test("start takes positional addresses and rejects removed forms", () => {
-  assert.deepEqual(parseCommand(["start", "a", "b", "a", "--held"]).addresses, ["a", "b"]);
+  assert.deepEqual(parseCommand(["start", "a", "b", "a", "--new"]).addresses, ["a", "b"]);
   for (const flag of ["--force-rebind", "--role"]) {
     assert.throws(() => parseCommand(["start", flag]), /Unknown option/);
   }
@@ -274,36 +267,27 @@ const dialog = (option = "❯ 1. I am using this for local development") =>
   ].join("\n");
 
 test("addresses select roles, an app selects all of its roles, unknown ones fail", () => {
-  assert.deepEqual(selectRoles(roleList, []), [
-    "coordinator",
+  const select = (addresses: string[], handoff: Handoff | null = null) =>
+    selectedRoles(roleList, { addresses, handoff });
+  assert.deepEqual(select([]), ["coordinator", "reporting/operator", "reporting/reviewer"]);
+  assert.deepEqual(select(["reporting/operator", "reporting/operator"]), ["reporting/operator"]);
+  assert.deepEqual(select(["coordinator"]), ["coordinator"]);
+  assert.deepEqual(select(["reporting", "reporting/operator"]), [
     "reporting/operator",
     "reporting/reviewer",
   ]);
-  assert.deepEqual(selectRoles(roleList, ["reporting/operator", "reporting/operator"]), [
-    "reporting/operator",
-  ]);
-  assert.deepEqual(selectRoles(roleList, ["coordinator"]), ["coordinator"]);
-  assert.deepEqual(selectRoles(roleList, ["reporting", "reporting/operator"]), [
-    "reporting/operator",
-    "reporting/reviewer",
-  ]);
-  assert.throws(() => selectRoles(roleList, ["nope"]), /Unknown ADDRESS nope/);
-});
-
-test("a harness assertion reports only roles bound to a different harness", () => {
-  assert.doesNotThrow(() =>
-    assertHarness(roleList, undefined, ["reporting/reviewer", "reporting/operator"]),
-  );
-  assert.doesNotThrow(() =>
-    assertHarness(roleList, "claude", ["coordinator", "reporting/operator"]),
-  );
-  assert.throws(
-    () => assertHarness(roleList, "claude", ["reporting/reviewer", "reporting/operator"]),
-    (error: Error) =>
-      /reporting\/reviewer \(codex\)/.test(error.message) &&
-      !/reporting\/operator/.test(error.message) &&
-      /complete a handoff/i.test(error.message),
-  );
+  assert.throws(() => select(["nope"]), /Unknown ADDRESS nope/);
+  // A handoff selects its roles, and ADDRESS must stay inside them.
+  const handoff: Handoff = {
+    id: "h-1",
+    state: "preparing",
+    to: "codex",
+    roles: ["reporting/operator", "reporting/reviewer"],
+  };
+  assert.deepEqual(select([], handoff), ["reporting/operator", "reporting/reviewer"]);
+  assert.deepEqual(select(["reporting/operator"], handoff), ["reporting/operator"]);
+  assert.deepEqual(select(["reporting"], handoff), ["reporting/operator", "reporting/reviewer"]);
+  assert.throws(() => select(["coordinator"], handoff), /coordinator is not in handoff h-1/);
 });
 
 const channel = "fixture-monitor";
@@ -364,30 +348,14 @@ test("channel confirmation sends one Enter and never answers other prompts", asy
   assert.match(String(byRole.c?.blocked), /not observed/);
 });
 
-test("start refuses a harness mismatch before touching sessions or runners", async (t) => {
-  const touched: string[] = [];
-  const ports = {
-    ...workspacePorts(t, roleState),
-    readFile: () => JSON.stringify({ schema: 4 }),
-    launchSessions: async () => {
-      touched.push("sessions");
-      return [];
+test("handoff preparation launches the target harness without runners or wakes", async (t) => {
+  const requests: ResolvedRequest[] = [];
+  const ports = workspacePorts(t, {
+    ...roleState,
+    handoffs: {
+      "h-1": { state: "preparing", to: "claude", roles: ["reporting/reviewer"] },
     },
-    dk: () => {
-      touched.push("dk");
-      return { status: 1 };
-    },
-  };
-  await assert.rejects(
-    main(ports, ["--all", "--root", ports.root, "--harness", "claude"]),
-    /complete a handoff/i,
-  );
-  assert.deepEqual(touched, []);
-});
-
-test("held preparation launches another harness without runners or wakes", async (t) => {
-  const requests: Request[] = [];
-  const ports = workspacePorts(t, roleState);
+  });
   const result = await main(
     {
       ...ports,
@@ -399,13 +367,21 @@ test("held preparation launches another harness without runners or wakes", async
       },
       output: () => {},
     },
-    ["--all", "--root", ports.root, "--harness", "claude", "--held", "--new"],
+    ["--root", ports.root, "--handoff", "h-1", "--new"],
   );
   assert.equal(result, 0);
   assert.equal(requests.length > 0, true);
+  assert.deepEqual(
+    requests.map((request) => request.addresses),
+    [["reporting/reviewer"]],
+  );
   for (const request of requests) {
-    assert.equal(request.harness, "claude");
-    assert.equal(request.held, true);
+    assert.deepEqual(request.handoff, {
+      id: "h-1",
+      state: "preparing",
+      to: "claude",
+      roles: ["reporting/reviewer"],
+    });
     assert.equal(request.newConversation, true);
   }
   assert.equal(
@@ -415,12 +391,15 @@ test("held preparation launches another harness without runners or wakes", async
   assert.equal(
     ports.ck.calls.some(({ args }) => args.join(" ").startsWith("role check")),
     false,
-    "held preparation skips the role check",
+    "handoff preparation skips the role check",
   );
 });
 
 test("start reports the fresh conversation of an unregistered handoff target", async (t) => {
-  const ports = workspacePorts(t, roleState);
+  const ports = workspacePorts(t, {
+    ...roleState,
+    handoffs: { "h-1": { state: "sent", to: "claude", roles: ["coordinator"] } },
+  });
   const conversation = "0f0e0d0c-0b0a-4908-8706-050403020100";
   // No pane, so start does not wait for a channel prompt.
   const output: string[] = [];
@@ -443,7 +422,7 @@ test("start reports the fresh conversation of an unregistered handoff target", a
       },
       output: (text) => output.push(text),
     },
-    ["--root", ports.root, "--harness", "claude", "--held", "--new", "coordinator"],
+    ["--root", ports.root, "--handoff", "h-1", "--new", "coordinator"],
   );
   assert.equal(result, 0);
   assert.deepEqual(JSON.parse(output[0]!).sessions, [
@@ -515,7 +494,7 @@ test("an unscoped start skips unbound roles and a selected one is blocked", asyn
   const ports = {
     ...workspacePorts(t, state),
     readFile: () => JSON.stringify({ schema: 4 }),
-    launchSessions: async (_ports: Ports, request: Request) => {
+    launchSessions: async (_ports: Ports, request: ResolvedRequest) => {
       launched.push(request.addresses[0]);
       if (request.addresses[0] === "unbound") {
         throw new Error("unbound: no registered codex conversation");
@@ -617,7 +596,7 @@ test("start names each Codex thread it launches or keeps, and a failure only add
   const ports = {
     ...workspacePorts(t, state),
     readFile: () => JSON.stringify({ schema: 4 }),
-    launchSessions: async (_ports: Ports, request: Request) => {
+    launchSessions: async (_ports: Ports, request: ResolvedRequest) => {
       const role = String(request.addresses[0]);
       const codex = role === "reporting/reviewer";
       return [

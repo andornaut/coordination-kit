@@ -9,18 +9,21 @@ import {
   countCoordination,
   failingRoles,
   normaliseCoordinationStatus,
+  normaliseHandoff,
   normaliseQuestionList,
   normaliseRoleList,
   pendingQuestionRoles,
   readCoordinationStore,
+  readHandoff,
   readRoleList,
   roleCheck,
   staleChannelProblems,
   wakeControl,
   workspaceLayout,
 } from "./coordination-cli.ts";
+import type { Refusal } from "./refusal.ts";
 import { coordinationKit, roleEntry } from "./testing/coordination-kit.ts";
-import type { Env } from "./types.ts";
+import type { Env, ProcessResult } from "./types.ts";
 
 const id = "12345678-1234-1234-1234-123456789abc";
 const output = (fields = {}) => ({
@@ -458,4 +461,56 @@ test("coordination check returns its report on exit 0 or 1 and an error otherwis
   assert.deepEqual(coordinationCheck(reply(3, "", '{"error":"config-missing"}'), "/"), {
     error: '{"error":"config-missing"}',
   });
+});
+
+// Real Coordination Kit 20.5.0 `handoff show ID` output from a throwaway root at /workspace whose
+// app ada has the roles art and tech on Codex and whose app kit has one role. h-1 moves ada to
+// Claude: preparing, then sent once both roles were ready. h-2 moved kit to Claude and completed,
+// and h-3 moving kit back to Codex was cancelled. h-9 does not exist.
+const handoffs = JSON.parse(
+  readFileSync(new URL("testing/coordination-kit-20.5.0.json", import.meta.url), "utf8"),
+) as Record<string, ProcessResult>;
+
+test("handoff show yields an open handoff's target harness and roles, and refuses others", () => {
+  const ids: Record<string, string> = {
+    "handoff-show-completed": "h-2",
+    "handoff-show-cancelled": "h-3",
+    "handoff-show-missing": "h-9",
+  };
+  const show = (name: string) =>
+    readHandoff({ ck: () => handoffs[name]! }, "/workspace", ids[name] ?? "h-1");
+  for (const state of ["preparing", "sent"]) {
+    assert.deepEqual(show(`handoff-show-${state}`), {
+      id: "h-1",
+      state,
+      to: "claude",
+      roles: ["ada/art", "ada/tech"],
+    });
+  }
+  for (const [name, handoff, state] of [
+    ["handoff-show-completed", "h-2", "completed"],
+    ["handoff-show-cancelled", "h-3", "cancelled"],
+  ]) {
+    assert.throws(
+      () => show(name!),
+      (error: Refusal) =>
+        error.code === "handoff-closed" &&
+        error.detail.handoff === handoff &&
+        error.detail.state === state,
+    );
+  }
+  assert.throws(
+    () => show("handoff-show-missing"),
+    (error: Refusal) => error.code === "handoff-missing" && error.detail.handoff === "h-9",
+  );
+  // Another handoff's record, or unexpected output, is not read as the requested one.
+  assert.throws(
+    () => normaliseHandoff(JSON.parse(handoffs["handoff-show-sent"]!.stdout!), "h-2"),
+    /Unexpected coordination-kit handoff show output/,
+  );
+  assert.throws(
+    () =>
+      readHandoff({ ck: () => ({ status: 2, stderr: "coordination-kit: usage\n" }) }, "/", "h-1"),
+    /coordination-kit handoff show failed: coordination-kit: usage/,
+  );
 });

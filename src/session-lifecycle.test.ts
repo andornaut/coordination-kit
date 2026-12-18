@@ -6,8 +6,10 @@ import { fileURLToPath } from "node:url";
 
 import { test, type TestContext } from "vitest";
 
-import { parseCommand } from "./command-line.ts";
+import { parseCommand, workspaceRoot } from "./command-line.ts";
+import { resolveRequest } from "./coordination-cli.ts";
 import { cliCommand, installedMessaging } from "./installed-kits.ts";
+import type { Refusal } from "./refusal.ts";
 import { operatorMessageId, queueOrientation } from "./session-brief.ts";
 import { inspectPanes, processes } from "./session-observation.ts";
 import {
@@ -30,7 +32,9 @@ import type { CkPort, Pane, Ports, ProcessInfo, Session, SessionSettings } from 
 
 // The launch that start runs for each selected role, with its sessions sent to ports.output.
 const launch = async (ports: Ports, args: string[]) => {
-  const sessions = await launchSessions(ports, parseCommand(["start", ...args]));
+  const request = parseCommand(["start", ...args]);
+  const root = workspaceRoot(ports.env ?? process.env, request);
+  const sessions = await launchSessions(ports, resolveRequest(ports, root, request));
   ports.output?.(JSON.stringify({ sessions }));
 };
 
@@ -315,6 +319,7 @@ test("--new is limited to launching Claude sessions", async (t) => {
     /only Claude/,
   );
   state.roles[0]!.harness = "claude";
+  state.handoffs = { "h-1": { state: "preparing", to: "claude", roles: ["coordinator"] } };
   const kit = join(root, "node_modules/@andornaut/coordination-kit");
   mkdirSync(join(kit, "dist"), { recursive: true });
   writeFileSync(
@@ -338,17 +343,21 @@ test("--new is limited to launching Claude sessions", async (t) => {
       },
       output: () => {},
     },
-    ["--new", "--held", "--root", root, "coordinator"],
+    ["--new", "--handoff", "h-1", "--root", root, "coordinator"],
   );
   assert.equal(launches.length, 1);
   assert.match(launches[0], new RegExp(`'--session-id' '${target}'`));
   assert.doesNotMatch(launches[0], /'--resume'/);
 });
 
-test("--held --new launches a fresh Claude handoff target that joins first", async (t) => {
+test("--handoff --new launches a fresh Claude handoff target that joins first", async (t) => {
   const { ck, root, state } = startupFixture(t);
   // The coordinator is registered on Codex only; Claude is the handoff target.
   state.roles[0]!.conversations = { codex: id, claude: null };
+  state.handoffs = {
+    "h-1": { state: "preparing", to: "claude", roles: ["coordinator"] },
+    "h-2": { state: "sent", to: "codex", roles: ["coordinator"] },
+  };
   const launches: string[] = [];
   let report: any;
   const ports: Ports = {
@@ -363,7 +372,7 @@ test("--held --new launches a fresh Claude handoff target that joins first", asy
     },
     output: (text) => (report = JSON.parse(text)),
   };
-  const held = ["--harness", "claude", "--held", "--root", root, "coordinator"];
+  const held = ["--handoff", "h-1", "--root", root, "coordinator"];
   await assert.rejects(
     launch({ ...ports, tmux: () => assert.fail("unchanged refusal touched tmux") }, held),
     /coordinator: no registered claude conversation/,
@@ -385,10 +394,10 @@ test("--held --new launches a fresh Claude handoff target that joins first", asy
   assert.ok(brief.includes(`\nCLI: ${ckCommand}\n`));
   assert.equal(session.orientation.state, "not-sent");
 
-  // A Codex target cannot be created, and --new needs --held.
+  // A Codex target cannot be created, and --new needs --handoff.
   state.roles[0]!.conversations = { codex: null, claude: target };
   await assert.rejects(
-    launch(ports, ["--new", "--held", "--harness", "codex", "--root", root, "coordinator"]),
+    launch(ports, ["--new", "--handoff", "h-2", "--root", root, "coordinator"]),
     (error: Error) =>
       error.message.endsWith(
         "cannot create a Codex thread. Launch Codex in the role's tmux window " +
@@ -416,7 +425,7 @@ test("a launch refuses a role whose working directory is missing", async (t) => 
         tmux: () => assert.fail("a missing working directory touched tmux"),
         output: () => {},
       },
-      ["--held", "--root", root, "reporting/reviewer"],
+      ["--root", root, "reporting/reviewer"],
     ),
     new RegExp(`reporting/reviewer: working directory missing: ${cwd}`),
   );
@@ -518,7 +527,7 @@ function startupFixture(t: TestContext, { linkDependencies = true } = {}) {
 }
 
 test("status accepts only exact runtime ownership and preserves live panes", async (t) => {
-  const { ck, root } = startupFixture(t);
+  const { ck, root, state } = startupFixture(t);
   const owner = { ...frontend, cwd: root };
   const exact = { ...pane, frontends: [owner] };
   const unmarked = { ...exact, role: "", harness: "", id: "" };
@@ -571,27 +580,50 @@ test("status accepts only exact runtime ownership and preserves live panes", asy
       assert.equal(observed.remoteRequested, false);
     }
   }
-  // Handoff preparation inspects the sessions as they would launch on the other harness.
+  // Handoff preparation inspects the handoff's sessions as they would launch on its target
+  // harness. Without ADDRESS, status selects the handoff's roles.
+  state.handoffs = { "h-1": { state: "preparing", to: "claude", roles: ["coordinator"] } };
   let report: any;
-  assert.equal(
-    await main(
-      {
-        ck,
-        processes: () => [],
-        panes: () => [],
-        output: (text) => (report = JSON.parse(text)),
-      },
-      ["status", ...selection, "--harness", "claude"],
-    ),
-    0,
-  );
-  assert.equal(report.sessions[0].harness, "claude");
-  assert.equal(report.sessions[0].id, target);
-  assert.equal(report.sessions[0].tmuxSession, "claude-fixture");
-  assert.equal(report.sessions[0].state, "missing");
+  const inspect: Ports = {
+    ck,
+    processes: () => [],
+    panes: () => [],
+    output: (text) => (report = JSON.parse(text)),
+  };
+  for (const args of [
+    ["status", ...selection, "--handoff", "h-1"],
+    ["status", "--root", root, "--handoff", "h-1"],
+  ]) {
+    // eslint-disable-next-line no-await-in-loop
+    assert.equal(await main(inspect, args), 0);
+    assert.deepEqual(
+      report.sessions.map((entry: Session) => entry.role),
+      ["coordinator"],
+    );
+    assert.equal(report.sessions[0].harness, "claude");
+    assert.equal(report.sessions[0].id, target);
+    assert.equal(report.sessions[0].tmuxSession, "claude-fixture");
+    assert.equal(report.sessions[0].state, "missing");
+  }
+  // An ADDRESS outside the handoff, a missing handoff and a closed one are refused.
   await assert.rejects(
-    main({}, ["status", "--root", root, "--harness", "claude"]),
-    /--harness needs at least one ADDRESS/,
+    main(inspect, ["status", "--root", root, "--handoff", "h-1", "reporting"]),
+    (error: Refusal) =>
+      error.code === "address-not-in-handoff" &&
+      error.detail.address === "reporting" &&
+      error.detail.handoff === "h-1",
+  );
+  await assert.rejects(
+    main(inspect, ["status", "--root", root, "--handoff", "h-9"]),
+    (error: Refusal) => error.code === "handoff-missing" && error.detail.handoff === "h-9",
+  );
+  state.handoffs["h-1"]!.state = "completed";
+  await assert.rejects(
+    main(inspect, ["status", "--root", root, "--handoff", "h-1"]),
+    (error: Refusal) =>
+      error.code === "handoff-closed" &&
+      error.detail.state === "completed" &&
+      /preparing or sent/.test(error.detail.reason ?? ""),
   );
 });
 
@@ -619,7 +651,10 @@ test("read-only status defaults to every role and reports an unbound role", asyn
   assert.equal(Object.hasOwn(art, "brief"), false);
   assert.match(art.reason, /no registered claude conversation/);
   await assert.rejects(main(ports, ["resume", "--root", root]), /Unknown command: resume/);
-  await assert.rejects(main(ports, ["brief", "--root", root]), /needs at least one ADDRESS/);
+  await assert.rejects(
+    main(ports, ["brief", "--root", root]),
+    /brief needs ADDRESS\.\.\. or --handoff ID/,
+  );
 });
 
 test("orientation reuses its ID and reports an ambiguous send with its cause", (t) => {
@@ -676,6 +711,9 @@ test("brief CLI writes orientation only and never launches or messages", async (
   writeFileSync(join(root, "docs/roles/reviewer.md"), document);
   state.appBriefs = { reporting: join(root, "docs/roles/reporting.md") };
   state.roles[1]!.brief = join(root, "docs/roles/reviewer.md");
+  state.handoffs = {
+    "h-1": { state: "preparing", to: "claude", roles: ["coordinator", "reporting/reviewer"] },
+  };
   let output: any;
   await main(
     {
@@ -687,7 +725,7 @@ test("brief CLI writes orientation only and never launches or messages", async (
         output = JSON.parse(text);
       },
     },
-    ["brief", "--root", root, "coordinator", "reporting/reviewer", "--held"],
+    ["brief", "--root", root, "--handoff", "h-1"],
   );
   assert.deepEqual(
     output.sessions.map(({ state }: Session) => state),
@@ -698,7 +736,7 @@ test("brief CLI writes orientation only and never launches or messages", async (
   assert.equal(Object.hasOwn(output.sessions[1], "worktree"), false);
   const read = (session: Session) => readFileSync(session.brief!.path, "utf8");
   const [coordinator, reviewer] = output.sessions.map(read);
-  assert.match(coordinator, /^Role coordinator on codex,/m);
+  assert.match(coordinator, /^Role coordinator on claude,/m);
   const command = cliCommand(installedMessaging(root).cli!, root);
   const dir = dirname(root);
   const expected = [
@@ -730,6 +768,7 @@ for (const mode of [
 ]) {
   test(`resume startup boundary: ${mode}`, async (t) => {
     const { ck, root, state } = startupFixture(t);
+    state.handoffs = { "h-1": { state: "preparing", to: "codex", roles: ["coordinator"] } };
     let launched = false;
     let output: any;
     let waits = 0;
@@ -775,7 +814,7 @@ for (const mode of [
         output = JSON.parse(text);
       },
     };
-    const args = ["--root", root, "coordinator", ...(mode === "held" ? ["--held"] : [])];
+    const args = ["--root", root, "coordinator", ...(mode === "held" ? ["--handoff", "h-1"] : [])];
     await launch(ports, args);
     const sent = calls.filter((args) => args.includes("msg"));
     const shouldSend = mode === "normal" || mode === "delayed";
@@ -988,19 +1027,33 @@ test("Claude brief send needs Remote Control only when claude.remoteControl is o
 test("send flag cannot add messaging to other commands", async () => {
   await assert.rejects(main({}, ["check", "--send"]), /Unknown option --send for check/);
   await assert.rejects(
-    main({}, ["brief", "coordinator", "--send", "--held"]),
+    main({}, ["brief", "coordinator", "--send", "--handoff", "h-1"]),
     /cannot be combined/,
   );
 });
 
-test("a handoff marker is accepted only for start", async () => {
-  for (const command of ["check", "status", "brief"]) {
+test("--handoff is accepted only by status, brief and start, and needs an ID", async () => {
+  for (const command of ["check", "stop"]) {
     // eslint-disable-next-line no-await-in-loop
     await assert.rejects(
-      main({}, [command, "--handoff-marker", "fixture"]),
-      new RegExp(`Unknown option --handoff-marker for ${command}`),
+      main({}, [command, "--handoff", "h-1"]),
+      new RegExp(`Unknown option --handoff for ${command}`),
     );
   }
+  for (const argv of [
+    ["start", "--held", "coordinator"],
+    ["start", "--harness", "claude", "coordinator"],
+    ["start", "--handoff-marker", "h-1", "coordinator"],
+    ["status", "--harness", "claude", "coordinator"],
+  ]) {
+    // eslint-disable-next-line no-await-in-loop
+    await assert.rejects(main({}, argv), /Unknown option/);
+  }
+  await assert.rejects(main({}, ["brief", "--handoff="]), /--handoff needs an ID/);
+  await assert.rejects(
+    main({}, ["start", "--all", "--handoff", "h-1"]),
+    /--all and --handoff cannot be combined/,
+  );
 });
 
 test("removed forms are usage errors without aliases", async () => {
@@ -1027,10 +1080,10 @@ test("help comes from the command table without inspecting the workspace", async
   await main(ports, ["brief", "-h", "--root", "/nonexistent-coordinator"]);
   assert.match(output, /Usage: workspace-kit brief ADDRESS\.\.\. \[options\]/);
   assert.match(output, /--send/);
-  assert.match(output, /--held/);
-  assert.doesNotMatch(output, /--new|--handoff-marker/);
+  assert.match(output, /--handoff ID/);
+  assert.doesNotMatch(output, /--new|--all|--held|--harness/);
   await main(ports, ["check", "--help"]);
   assert.match(output, /Usage: workspace-kit check \[ADDRESS\.\.\.\] \[options\]/);
-  assert.doesNotMatch(output, /--send|--new|--handoff-marker|--harness|--held/);
+  assert.doesNotMatch(output, /--send|--new|--handoff|--all/);
   assert.match(output, /--root DIR/);
 });

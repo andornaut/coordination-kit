@@ -163,13 +163,26 @@ export interface Request {
   /** start and stop: every registered role, instead of ADDRESS. */
   all: boolean;
   root: string | undefined;
-  harness: string | undefined;
-  /** Prepare a held handoff target: send no brief and leave the runner and wakes alone. */
-  held: boolean;
+  /** The ID of the Coordination Kit handoff whose target sessions the command prepares. */
+  handoff: string | undefined;
   send: boolean;
   newConversation: boolean;
-  handoffMarker: string | undefined;
 }
+
+/** An open Coordination Kit handoff: its ID, state, target harness and roles. */
+export interface Handoff {
+  id: string;
+  state: "preparing" | "sent";
+  to: Harness;
+  roles: string[];
+}
+
+/**
+ * A request with its handoff read from Coordination Kit. With a handoff, the sessions are its
+ * held targets: on its target harness, marked with its ID, with no brief sent and no runner or
+ * wake change.
+ */
+export type ResolvedRequest = Omit<Request, "handoff" | "help"> & { handoff: Handoff | null };
 
 /** The fields Workspace Kit reads from `coordination-kit role check`. */
 export interface RoleCheckReport {
@@ -228,7 +241,7 @@ export interface Ports {
   /** Launch the sessions `start` selected; see launchSessions. */
   launchSessions?: (
     ports: Ports,
-    request: Request,
+    request: ResolvedRequest,
     expectedRevision?: number,
   ) => Promise<Session[]>;
 }

@@ -5,12 +5,12 @@ defines each command's options, report and exit status.
 
 ## Inspect the workspace
 
-| Question                                                                                    | Run                                                    |
-| ------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| Are the configuration and kit installs valid?                                               | `workspace-kit check --root .`                         |
-| Which sessions are live, and what do their role checks, wakes and runner show?              | `workspace-kit status --root .`                        |
-| How would a session launch on the other harness?                                            | `workspace-kit status ADDRESS --harness claude\|codex` |
-| Runner locks, idle state, package provenance and the last push's CI and deployment outcomes | Delivery Kit's `status --root ROOT`                    |
+| Question                                                                                    | Run                                 |
+| ------------------------------------------------------------------------------------------- | ----------------------------------- |
+| Are the configuration and kit installs valid?                                               | `workspace-kit check --root .`      |
+| Which sessions are live, and what do their role checks, wakes and runner show?              | `workspace-kit status --root .`     |
+| How would a handoff's target sessions launch?                                               | `workspace-kit status --handoff ID` |
+| Runner locks, idle state, package provenance and the last push's CI and deployment outcomes | Delivery Kit's `status --root ROOT` |
 
 `status` changes nothing. The native project, pending questions, quota, HOLD
 and Remote Control connection need your own native verification.
@@ -47,7 +47,8 @@ ADDRESS` runs inside the target session; see Coordination Kit's
 Prepare a Claude target in this order:
 
 1. `coordination-kit handoff open TARGET ADDRESS`, then `coordination-kit handoff ready`.
-2. `workspace-kit start ADDRESS --harness claude --held --new`. A role with no
+2. `workspace-kit start --handoff ID --new`, after inspecting the targets with
+   `workspace-kit status --handoff ID`. A role with no
    Claude conversation gets a fresh one, launched with `--session-id`. The start
    report shows it as `conversation` with `registered: false`, and the held brief
    tells the session to first run the installed Coordination Kit CLI as

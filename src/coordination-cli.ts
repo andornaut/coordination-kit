@@ -2,15 +2,18 @@ import { spawnSync } from "node:child_process";
 import { isAbsolute, resolve } from "node:path";
 
 import { type InstalledCli, installedMessaging } from "./installed-kits.ts";
-import { UnknownAddress } from "./refusal.ts";
+import { AddressNotInHandoff, HandoffClosed, Refusal, UnknownAddress } from "./refusal.ts";
 import type {
   AppEntry,
   CkPort,
   Env,
+  Handoff,
   Harness,
   Layout,
   Ports,
   ProcessResult,
+  Request,
+  ResolvedRequest,
   RoleCheckReport,
   RoleCheckResult,
   RoleEntry,
@@ -270,6 +273,114 @@ export function resolveAddresses(roleList: RoleList, addresses: string[]): strin
     }
   }
   return [...roles].sort();
+}
+
+/**
+ * Normalise `handoff show ID` output (Coordination Kit 20.5.0):
+ *
+ *   {"schema": 1, "handoff": {"id", "state", "from", "to", "scope": [ADDRESS...],
+ *    "roles": [{"role": ADDRESS, "from", "hold", "readyAt"}], "openedAt", "updatedAt"},
+ *    "holds": [...]}
+ *
+ * `state` is preparing, sent, completed or cancelled. Returns the handoff's ID, state, target
+ * harness and role addresses; a completed or cancelled handoff is refused as handoff-closed.
+ */
+export function normaliseHandoff(raw: unknown, id: string): Handoff {
+  const handoff = isObject(raw) && raw.schema === 1 ? raw.handoff : undefined;
+  if (
+    !isObject(handoff) ||
+    handoff.id !== id ||
+    !text(handoff.state) ||
+    !isHarness(handoff.to) ||
+    !Array.isArray(handoff.roles) ||
+    !(handoff.roles as unknown[]).every((entry) => isObject(entry) && text(entry.role))
+  ) {
+    throw new Error("Unexpected coordination-kit handoff show output");
+  }
+  if (handoff.state !== "preparing" && handoff.state !== "sent") {
+    throw new HandoffClosed(id, handoff.state);
+  }
+  return {
+    id,
+    state: handoff.state,
+    to: handoff.to,
+    roles: (handoff.roles as { role: string }[]).map(({ role }) => role),
+  };
+}
+
+/**
+ * Read the handoff ID with `handoff show ID`. Coordination Kit's refusal, such as
+ * handoff-missing, is Workspace Kit's refusal with the handoff ID.
+ */
+export function readHandoff(ports: Ports, root: string, id: string): Handoff {
+  const result = runCk(ports, root, ["handoff", "show", id]);
+  if (result.status === 3 && !result.error) {
+    let refusal: unknown;
+    try {
+      refusal = JSON.parse(result.stderr ?? "");
+    } catch {
+      refusal = null;
+    }
+    if (isObject(refusal) && text(refusal.error)) {
+      throw new Refusal(refusal.error, `coordination-kit refused handoff ${id}`, { handoff: id });
+    }
+  }
+  if (result.error || result.status !== 0) {
+    throw new Error(`coordination-kit handoff show failed: ${processFailure(result)}`);
+  }
+  let output: unknown;
+  try {
+    output = JSON.parse(result.stdout ?? "");
+  } catch {
+    throw new Error("coordination-kit handoff show printed invalid JSON");
+  }
+  return normaliseHandoff(output, id);
+}
+
+/**
+ * The roles a command with --handoff selects: the handoff's roles, or ADDRESS, each of whose
+ * roles must be in the handoff.
+ */
+export function handoffRoles(roleList: RoleList, handoff: Handoff, addresses: string[]): string[] {
+  if (!addresses.length) {
+    return resolveAddresses(roleList, handoff.roles);
+  }
+  for (const address of addresses) {
+    const outside = resolveAddresses(roleList, [address]).some(
+      (role) => !handoff.roles.includes(role),
+    );
+    if (outside) {
+      throw new AddressNotInHandoff(address, handoff.id);
+    }
+  }
+  return resolveAddresses(roleList, addresses);
+}
+
+/** REQUEST with its --handoff read from Coordination Kit, or no handoff. */
+export function resolveRequest(ports: Ports, root: string, request: Request): ResolvedRequest {
+  const { addresses, all, command, newConversation, send } = request;
+  return {
+    command,
+    addresses,
+    all,
+    root: request.root,
+    send,
+    newConversation,
+    handoff: request.handoff === undefined ? null : readHandoff(ports, root, request.handoff),
+  };
+}
+
+/** The roles a request selects: its handoff's, its ADDRESS, or every registered role. */
+export function selectedRoles(
+  roleList: RoleList,
+  request: Pick<ResolvedRequest, "addresses" | "handoff">,
+): string[] {
+  if (request.handoff) {
+    return handoffRoles(roleList, request.handoff, request.addresses);
+  }
+  return request.addresses.length
+    ? resolveAddresses(roleList, request.addresses)
+    : Object.keys(roleList.roles).sort();
 }
 
 export interface Question {

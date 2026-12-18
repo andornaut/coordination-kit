@@ -7,9 +7,10 @@ import { EXIT_OK, helpText, parseCommand, workspaceRoot } from "./command-line.t
 import {
   errorMessage,
   readRoleList,
-  resolveAddresses,
+  resolveRequest,
   roleCheckBlock,
   roleEntry,
+  selectedRoles,
   workspaceLayout,
 } from "./coordination-cli.ts";
 import {
@@ -34,6 +35,7 @@ import type {
   NameStatus,
   Ports,
   Request,
+  ResolvedRequest,
   RoleList,
   Session,
   Sleep,
@@ -45,36 +47,6 @@ import { withWorkspaceLifecycle, workspaceWakeControl } from "./workspace-lifecy
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 const OPTION = "1. I am using this for local development";
-
-export function selectRoles(roleList: RoleList, requested: string[]): string[] {
-  if (!requested.length) {
-    return Object.keys(roleList.roles).sort();
-  }
-  return resolveAddresses(roleList, requested);
-}
-
-// Preparing another harness than the registered one is held preparation only.
-export function assertHarness(
-  roleList: RoleList,
-  harness: string | undefined,
-  roles: string[],
-  held = false,
-): void {
-  if (!harness || held) {
-    return;
-  }
-  const effective = (role: string) => roleEntry(roleList, role).harness;
-  const others = roles.filter((role) => effective(role) !== harness);
-  if (others.length) {
-    throw new Error(
-      `Registry harness differs from --harness ${harness} for ${others
-        .map((role) => `${role} (${effective(role)})`)
-        .join(
-          ", ",
-        )}. Use the registered harness, prepare the other one with --held, or complete a handoff.`,
-    );
-  }
-}
 
 export function runnerRunning(status: RunnerStatus): boolean {
   return status.runner_lock_held || status.loop_lock_held;
@@ -244,14 +216,9 @@ async function nameThread(
   }
 }
 
-interface LaunchOptions {
-  harness: string | undefined;
-  held: boolean;
-  newConversation: boolean;
-  handoffMarker: string | undefined;
-}
+type LaunchOptions = Pick<ResolvedRequest, "handoff" | "newConversation">;
 
-// Launch one role's session in its working directory with every start port. Without --held,
+// Launch one role's session in its working directory with every start port. Without a handoff,
 // Coordination Kit's role check must pass first.
 export async function launchRole(
   ports: Ports & { launchSessions: NonNullable<Ports["launchSessions"]> },
@@ -260,7 +227,7 @@ export async function launchRole(
   role: string,
 ): Promise<RoleResult> {
   const { revision, root } = roleList;
-  if (!options.held) {
+  if (!options.handoff) {
     const block = roleCheckBlock(ports, root, role);
     if (block) {
       return { role, state: "blocked", ...block };
@@ -275,12 +242,9 @@ export async function launchRole(
         addresses: [role],
         all: false,
         root,
-        harness: options.harness,
-        held: options.held,
+        handoff: options.handoff,
         send: false,
         newConversation: options.newConversation,
-        handoffMarker: options.handoffMarker,
-        help: false,
       },
       revision,
     );
@@ -410,10 +374,11 @@ export async function runStart(overrides: Ports, options: Request): Promise<numb
   const root = workspaceRoot(ports.env, options);
   const workspaceSettings = readWorkspaceSettings(root, ports.readFile);
   const roleList = readRoleList(ports, root);
+  const request = resolveRequest(ports, root, options);
   const layout = workspaceLayout(roleList);
   const wake = workspaceWakeControl(root, ports);
   return withWorkspaceLifecycle(layout, () =>
-    startWorkspace(ports, root, layout, options, wake, roleList, workspaceSettings),
+    startWorkspace(ports, root, layout, request, wake, roleList, workspaceSettings),
   );
 }
 
@@ -421,24 +386,23 @@ async function startWorkspace(
   ports: StartPorts,
   root: string,
   layout: Layout,
-  options: Request,
+  options: ResolvedRequest,
   wake: WakeControl,
   roleList: RoleList,
   settings: WorkspaceSettings,
 ): Promise<number> {
   const { deliveryManaged, deliveryNotify } = settings;
-  const roles = selectRoles(roleList, options.addresses);
-  assertHarness(roleList, options.harness, roles, options.held);
+  const roles = selectedRoles(roleList, options);
   assertNotifyAddresses(roleList, deliveryNotify);
   const wakesWerePaused = wake.paused?.() === true;
-  // Only an unscoped start manages the runner. Held preparation starts sessions only.
-  const manageRunner = deliveryManaged && !options.addresses.length && !options.held;
+  // Only start --all manages the runner and resumes wakes; --all excludes --handoff.
+  const manageRunner = deliveryManaged && options.all;
   const roleResults: RoleResult[] = [];
   for (const role of roles) {
     const entry = roleEntry(roleList, role);
-    const harness = (options.harness ?? entry.harness) as keyof typeof entry.conversations;
-    // An unscoped start skips roles that Coordination Kit has not bound.
-    if (!options.addresses.length && entry.conversations[harness] === null) {
+    const harness = options.handoff?.to ?? entry.harness;
+    // start --all skips roles that Coordination Kit has not bound.
+    if (options.all && entry.conversations[harness] === null) {
       roleResults.push({ role, harness, state: "unbound", action: "none" });
     } else {
       // eslint-disable-next-line no-await-in-loop
@@ -466,7 +430,7 @@ async function startWorkspace(
   };
   const blocked = report.some((r) => r.state === "blocked") || runner?.action === "blocked";
   const failed = blocked || problems.length > 0;
-  if (wakesWerePaused && !options.addresses.length && !options.held && !blocked) {
+  if (wakesWerePaused && options.all && !blocked) {
     try {
       await resumeLock(resolve(layout.stateDir, "session-resume.lock"), async () => {
         const current = readRoleList(ports, root);

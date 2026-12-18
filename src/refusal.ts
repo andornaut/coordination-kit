@@ -13,6 +13,27 @@ export class Refusal extends Error {
   }
 }
 
+/** A handoff that is not open: Coordination Kit reports it completed or cancelled. */
+export class HandoffClosed extends Refusal {
+  constructor(id: string, state: string) {
+    super("handoff-closed", `Handoff ${id} is ${state}`, {
+      handoff: id,
+      state,
+      reason: "only a preparing or sent handoff has target sessions to prepare",
+    });
+  }
+}
+
+/** An ADDRESS outside the handoff that --handoff names. */
+export class AddressNotInHandoff extends Refusal {
+  constructor(address: string, handoff: string) {
+    super("address-not-in-handoff", `${address} is not in handoff ${handoff}`, {
+      address,
+      handoff,
+    });
+  }
+}
+
 /** An ADDRESS that names no registered app or role. */
 export class UnknownAddress extends Refusal {
   constructor(address: string) {
