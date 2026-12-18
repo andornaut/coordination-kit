@@ -6,8 +6,18 @@ import type { Request } from "./types.ts";
 
 // One table defines every command, its options and its help text.
 
-/** A command line Workspace Kit cannot accept. The CLI exits 2 for it. */
-export class UsageError extends Error {}
+/**
+ * A command line Workspace Kit cannot accept. The CLI exits 2 and points to the help of
+ * `command`, or to the top-level help when no command is known.
+ */
+export class UsageError extends Error {
+  readonly command: string | undefined;
+
+  constructor(message: string, command?: string) {
+    super(message);
+    this.command = command;
+  }
+}
 
 /** Exit codes: problems reported or a failure is 1, usage 2, a refusal 3. */
 export const EXIT_OK = 0;
@@ -70,8 +80,16 @@ export const options: Record<string, OptionSpec> = {
     value: "DIR",
     description: "Workspace root. Defaults to COORDINATION_KIT_ROOT, then the current directory.",
   },
+  format: {
+    type: "string",
+    value: "json",
+    description: "Output format. json, the default, is the only format.",
+  },
   help: { type: "boolean", short: "h", description: "Show this help." },
 };
+
+/** The options every command line accepts, before or after the command. */
+const GLOBAL_OPTIONS = ["root", "format", "help"];
 
 export const commands: Record<string, CommandSpec> = {
   check: {
@@ -133,6 +151,12 @@ export const commands: Record<string, CommandSpec> = {
 const ADDRESS =
   "A registered app (all its roles) or APP/ROLE address, as coordination-kit role list prints them.";
 
+/** What a command line asks for: help, the version or a command. */
+export type Invocation =
+  | { kind: "help"; command: string | undefined }
+  | { kind: "version"; json: boolean }
+  | { kind: "command"; request: Request };
+
 function spec(command: string): CommandSpec {
   const found = Object.hasOwn(commands, command) ? commands[command] : undefined;
   if (found === undefined) {
@@ -142,6 +166,9 @@ function spec(command: string): CommandSpec {
 }
 
 function synopsis(command: string): string {
+  if (command === "help") {
+    return "help [COMMAND]";
+  }
   return {
     optional: `${command} [ADDRESS...]`,
     required: `${command} ADDRESS...`,
@@ -163,26 +190,45 @@ function wrap(text: string, indent: number, first = ""): string {
   return lines.map((value) => value.trimEnd()).join("\n");
 }
 
+function flagLine(label: string, description: string): string {
+  return wrap(description, 28, `  ${label.padEnd(25)}`);
+}
+
 function optionLine(name: string): string {
   const option = options[name] as OptionSpec;
   const flag = option.short ? `-${option.short}, --${name}` : `--${name}`;
-  const label = option.value ? `${flag} ${option.value}` : flag;
-  return wrap(option.description, 28, `  ${label.padEnd(25)}`);
+  return flagLine(option.value ? `${flag} ${option.value}` : flag, option.description);
 }
 
+const HELP_TITLE = "Show the help of COMMAND, or this help.";
+
+/** The top-level help, or the help of COMMAND, which may be `help`. */
 export function helpText(command?: string): string {
   if (command === undefined) {
     return [
-      "Usage: workspace-kit COMMAND [ADDRESS...] [options] [--root DIR]",
+      "Usage: workspace-kit COMMAND [ADDRESS...] [options]",
       "",
       "Commands:",
-      ...Object.keys(commands).map((name) => `  ${synopsis(name).padEnd(20)} ${spec(name).title}`),
+      ...[...Object.keys(commands), "help"].map(
+        (name) =>
+          `  ${synopsis(name).padEnd(20)} ${name === "help" ? HELP_TITLE : spec(name).title}`,
+      ),
+      "",
+      "Options, accepted before or after COMMAND:",
+      ...GLOBAL_OPTIONS.map(optionLine),
+      flagLine("--version [--json]", "Print the version, or JSON with the CLI digest."),
+      "",
+      "Run workspace-kit help COMMAND or workspace-kit COMMAND --help for its options.",
+    ].join("\n");
+  }
+  if (command === "help") {
+    return [
+      "Usage: workspace-kit help [COMMAND]",
+      "",
+      wrap("Show the help of COMMAND, as COMMAND --help does, or the top-level help.", 0),
       "",
       "Options:",
-      `  ${"-h, --help".padEnd(20)} Show this help.`,
-      `  ${"--version [--json]".padEnd(20)} Print the version, or JSON with the CLI digest.`,
-      "",
-      "Run workspace-kit COMMAND --help for its options.",
+      ...GLOBAL_OPTIONS.map(optionLine),
     ].join("\n");
   }
   const { description, options: names } = spec(command);
@@ -195,31 +241,57 @@ export function helpText(command?: string): string {
     wrap(ADDRESS, 11, "  ADDRESS "),
     "",
     "Options:",
-    ...[...names, "root", "help"].map(optionLine),
+    ...[...names, ...GLOBAL_OPTIONS].map(optionLine),
   ].join("\n");
 }
 
-/** Parse the options after `--version`: only `--json`. */
-export function parseVersion(args: string[]): { json: boolean } {
+/** Parse the arguments besides `--version`: only `--json`. */
+function parseVersion(args: string[]): { json: boolean } {
   const [first, ...rest] = args;
   const unknown = first === "--json" ? rest[0] : first;
   if (unknown !== undefined) {
-    throw new UsageError(`Unknown option ${unknown} for --version. Run workspace-kit --help.`);
+    throw new UsageError(`Unknown option ${unknown} for --version`);
   }
   return { json: first === "--json" };
 }
 
-/** Parse `COMMAND [ADDRESS...] [options]`. Unknown commands and options are usage errors. */
-export function parseCommand(argv: string[]): Request {
-  const [given, ...args] = argv;
-  const command = given ?? "";
-  if (!Object.hasOwn(commands, command)) {
-    throw new UsageError(`Unknown command: ${given ?? "(none)"}. Run workspace-kit --help.`);
+/**
+ * Find the command word and `--version` before `--`, skipping the value of each option that
+ * takes one. `at` is the command's index, or -1.
+ */
+function scan(argv: string[]): { at: number; version: number } {
+  let at = -1;
+  let version = -1;
+  for (let index = 0; index < argv.length; index++) {
+    const arg = argv[index] as string;
+    if (arg === "--") {
+      break;
+    }
+    if (arg === "--version") {
+      version = version === -1 ? index : version;
+    } else if (arg.startsWith("--") && !arg.includes("=")) {
+      if (options[arg.slice(2)]?.type === "string") {
+        index++;
+      }
+    } else if (!arg.startsWith("-") && at === -1) {
+      at = index;
+    }
   }
-  const { addresses } = spec(command);
-  const names = [...spec(command).options, "root", "help"];
-  const usage = (problem: string) =>
-    new UsageError(`${problem}. Run workspace-kit ${command} --help.`);
+  return { at, version };
+}
+
+type ParsedValues = Record<string, string | boolean | (string | boolean)[] | undefined>;
+
+/**
+ * Parse ARGS against the options NAMES. An unknown option and a --format other than json are
+ * usage errors that point to the help of COMMAND.
+ */
+function parseOptions(
+  command: string | undefined,
+  names: string[],
+  args: string[],
+): { positionals: string[]; values: ParsedValues } {
+  const usage = (problem: string) => new UsageError(problem, command);
   for (const arg of args) {
     if (arg === "--") {
       break;
@@ -230,7 +302,8 @@ export function parseCommand(argv: string[]): Request {
         ? arg
         : null;
     if (name !== null && !names.includes(name)) {
-      throw usage(`Unknown option ${arg.split("=")[0]} for ${command}`);
+      const option = arg.split("=")[0];
+      throw usage(command ? `Unknown option ${option} for ${command}` : `Unknown option ${option}`);
     }
   }
   let parsed;
@@ -248,9 +321,28 @@ export function parseCommand(argv: string[]): Request {
   } catch (error) {
     throw usage(errorMessage(error).split(". ")[0] ?? "");
   }
-  const { positionals, values } = parsed;
-  const text = (value: string | boolean | (string | boolean)[] | undefined) =>
-    typeof value === "string" ? value : undefined;
+  const { format } = parsed.values;
+  if (format !== undefined && format !== "json") {
+    throw usage(`Unsupported --format ${String(format)}: only json is supported`);
+  }
+  return parsed;
+}
+
+const text = (value: string | boolean | (string | boolean)[] | undefined) =>
+  typeof value === "string" ? value : undefined;
+
+/** Parse the arguments of COMMAND, which may come before or after it. */
+function parseRequest(command: string, args: string[]): Request {
+  if (!Object.hasOwn(commands, command)) {
+    throw new UsageError(`Unknown command: ${command}`);
+  }
+  const { addresses } = spec(command);
+  const usage = (problem: string) => new UsageError(problem, command);
+  const { positionals, values } = parseOptions(
+    command,
+    [...spec(command).options, ...GLOBAL_OPTIONS],
+    args,
+  );
   const request: Request = {
     command,
     help: values.help === true,
@@ -278,4 +370,53 @@ export function parseCommand(argv: string[]): Request {
     throw usage("--send and --held cannot be combined");
   }
   return request;
+}
+
+/**
+ * Parse a whole command line: `[options] COMMAND [ADDRESS...] [options]`, `help [COMMAND]`,
+ * `--version [--json]` or `--help`. The options --root, --format and --help may come before or
+ * after COMMAND. No arguments ask for the top-level help.
+ */
+export function parseCommandLine(argv: string[]): Invocation {
+  if (!argv.length) {
+    return { kind: "help", command: undefined };
+  }
+  const { at, version } = scan(argv);
+  if (version !== -1) {
+    return { kind: "version", ...parseVersion(argv.toSpliced(version, 1)) };
+  }
+  const command = at === -1 ? undefined : (argv[at] as string);
+  const args = at === -1 ? argv : argv.toSpliced(at, 1);
+  if (command === undefined || command === "help") {
+    const { positionals, values } = parseOptions(command, GLOBAL_OPTIONS, args);
+    if (command === undefined) {
+      // Arguments after -- are never a command.
+      if (values.help !== true || positionals.length) {
+        throw new UsageError("Missing COMMAND");
+      }
+      return { kind: "help", command: undefined };
+    }
+    if (values.help === true) {
+      return { kind: "help", command: "help" };
+    }
+    if (positionals.length > 1) {
+      throw new UsageError("help takes at most one COMMAND", "help");
+    }
+    const [topic] = positionals;
+    if (topic !== undefined && topic !== "help" && !Object.hasOwn(commands, topic)) {
+      throw new UsageError(`Unknown command: ${topic}`);
+    }
+    return { kind: "help", command: topic };
+  }
+  const request = parseRequest(command, args);
+  return request.help ? { kind: "help", command } : { kind: "command", request };
+}
+
+/** Parse a command line that names a command. Unknown commands and options are usage errors. */
+export function parseCommand(argv: string[]): Request {
+  const { at } = scan(argv);
+  if (at === -1) {
+    throw new UsageError("Missing COMMAND");
+  }
+  return parseRequest(argv[at] as string, argv.toSpliced(at, 1));
 }

@@ -4,29 +4,27 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import workspacePackage from "../package.json" with { type: "json" };
-import { main as check } from "./check.ts";
+import { runCheck } from "./check.ts";
 import {
   EXIT_OK,
   EXIT_PROBLEMS,
   EXIT_REFUSED,
   EXIT_USAGE,
   helpText,
-  parseCommand,
-  parseVersion,
+  parseCommandLine,
   UsageError,
 } from "./command-line.ts";
 import { errorMessage } from "./coordination-cli.ts";
 import { Refusal } from "./refusal.ts";
-import { main as sessions } from "./sessions.ts";
-import { main as start } from "./start.ts";
-import { main as stop } from "./stop.ts";
+import { runSessionCommand } from "./sessions.ts";
+import { runStart } from "./start.ts";
+import { runStop } from "./stop.ts";
 
 /**
- * Print the version, or with --json `{schema: 1, version, distSha256}`, where distSha256 is the
+ * Print the version, or with json `{schema: 1, version, distSha256}`, where distSha256 is the
  * SHA-256 of the executing CLI file, like `coordination-kit --version --json`.
  */
-function printVersion(args: string[], entry: string): number {
-  const { json } = parseVersion(args);
+function printVersion(json: boolean, entry: string): number {
   if (!json) {
     console.log(workspacePackage.version);
     return EXIT_OK;
@@ -43,30 +41,38 @@ function printVersion(args: string[], entry: string): number {
  */
 export async function main(args: string[], entry: string): Promise<number> {
   try {
-    if (!args.length || args[0] === "--help" || args[0] === "-h") {
-      console.log(helpText());
+    const invocation = parseCommandLine(args);
+    if (invocation.kind === "help") {
+      console.log(helpText(invocation.command));
       return EXIT_OK;
     }
-    if (args[0] === "--version") {
-      return printVersion(args.slice(1), entry);
+    if (invocation.kind === "version") {
+      return printVersion(invocation.json, entry);
     }
-    const { command } = parseCommand(args);
-    if (command === "check") {
-      return check({}, args.slice(1));
+    const { request } = invocation;
+    if (request.command === "check") {
+      return runCheck({}, request);
     }
-    if (command === "start") {
-      return await start({}, args.slice(1));
+    if (request.command === "start") {
+      return await runStart({}, request);
     }
-    if (command === "stop") {
-      return await stop({}, args.slice(1));
+    if (request.command === "stop") {
+      return await runStop({}, request);
     }
-    return await sessions({}, args);
+    return await runSessionCommand({}, request);
   } catch (error) {
     if (error instanceof Refusal) {
       console.error(JSON.stringify({ error: error.code, ...error.detail }));
       return EXIT_REFUSED;
     }
-    console.error(`workspace-kit: ${errorMessage(error)}`);
-    return error instanceof UsageError ? EXIT_USAGE : EXIT_PROBLEMS;
+    for (const line of errorMessage(error).split("\n").filter(Boolean)) {
+      console.error(`workspace-kit: ${line}`);
+    }
+    if (error instanceof UsageError) {
+      const topic = error.command === undefined ? "" : `${error.command} `;
+      console.error(`Hint: run workspace-kit ${topic}--help`);
+      return EXIT_USAGE;
+    }
+    return EXIT_PROBLEMS;
   }
 }

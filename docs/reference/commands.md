@@ -3,7 +3,8 @@
 ## Usage
 
 ```text
-workspace-kit COMMAND [ADDRESS...] [options] [--root DIR]
+workspace-kit COMMAND [ADDRESS...] [options]
+workspace-kit help [COMMAND]
 workspace-kit COMMAND --help
 workspace-kit --help
 workspace-kit --version [--json]
@@ -16,6 +17,7 @@ workspace-kit --version [--json]
 | [`brief ADDRESS...`](#brief)     | Writes, and with `--send` sends, startup briefs     | Not allowed.                                                                                                                   |
 | [`start [ADDRESS...]`](#start)   | Launches sessions                                   | Selects every registered role and the workspace-managed runner, and resumes wakes after a verified start.                      |
 | [`stop [ADDRESS...]`](#stop)     | Exits sessions                                      | Pauses wakes, stops the managed runner and exits every session. With `ADDRESS`, exits only those sessions.                     |
+| [`help [COMMAND]`](#help)        | Prints help                                         | Prints the top-level help.                                                                                                     |
 
 `workspace-kit --help` lists the commands and `workspace-kit COMMAND --help`
 lists each command's options. An unknown command or option is a usage error.
@@ -40,18 +42,34 @@ panes and checkpoints. See Coordination Kit's
 | Option                  | Commands                   | Meaning                                                                                                                                           |
 | ----------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--root DIR`            | All                        | The workspace root; see [Root](#root).                                                                                                            |
+| `--format json`         | All                        | The output format. JSON is the only format, so it changes nothing. Any other value is a usage error.                                              |
+| `-h`, `--help`          | All                        | Show the command's help, or the top-level help without a command.                                                                                 |
 | `--harness HARNESS`     | `status`, `brief`, `start` | Require `claude` or `codex`. `status --harness` needs `ADDRESS`. For `brief` and `start`, a harness other than the registered one needs `--held`. |
 | `--held`                | `brief`, `start`           | Prepare a held handoff target; see [start](#start).                                                                                               |
 | `--send`                | `brief`                    | Send each brief after verifying the exact live session. Not with `--held`.                                                                        |
 | `--new`                 | `start`                    | Create each Claude conversation with its registered ID instead of resuming it. With `--held`, a role with no Claude conversation gets a fresh ID. |
 | `--handoff-marker TEXT` | `start`                    | Record the original handoff marker on each launched pane.                                                                                         |
-| `-h`, `--help`          | All                        | Show the command's help.                                                                                                                          |
+
+`--root`, `--format`, `--help` and `--version` are global: they may come
+before or after the command, anywhere before `--`.
+`workspace-kit --root DIR status` and `workspace-kit status --root DIR` are
+the same. Each other option belongs to the commands listed above.
+`--version` takes only `--json`.
 
 ### Output and exit status
 
-Every command prints one JSON report with `schema: 1` on stdout. Only `--help`
-and `--version` print text. Usage errors and failures print
-`workspace-kit: MESSAGE` on stderr.
+Every command prints one JSON report with `schema: 1` on stdout. Only `help`,
+`--help` and `--version` print text. A usage error prints two lines on stderr,
+the message and a hint, and never the full usage:
+
+```text
+workspace-kit: Unknown option --role for start
+Hint: run workspace-kit start --help
+```
+
+The hint names the command when one is known, else it is
+`Hint: run workspace-kit --help`. A failure prints `workspace-kit: MESSAGE`
+on stderr, and a refusal prints one JSON line on stderr.
 
 | Exit | Meaning                                                                                                                                                                                                                            |
 | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -274,6 +292,16 @@ pending prompts stay open: frontends of roles with a question in
 `coordination-kit question list --state pending`, and panes that show a
 prompt. `runner` is `stopped`, `already-stopped` or `blocked`, and a blocked
 `stop` names the Delivery Kit failure in its `reason`.
+
+## help
+
+```text
+workspace-kit help [COMMAND]
+```
+
+Prints the help of `COMMAND`, the same text as `workspace-kit COMMAND --help`,
+or without `COMMAND` the top-level help, and exits 0. An unknown `COMMAND` is a
+usage error.
 
 ## version
 

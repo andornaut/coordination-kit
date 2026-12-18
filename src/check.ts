@@ -19,7 +19,7 @@ import { assertNotifyAddresses, deliveryCheck } from "./delivery-runner.ts";
 import { kitProblems, kitVersions } from "./installed-kits.ts";
 import { Refusal } from "./refusal.ts";
 import { sessionName } from "./session-plan.ts";
-import type { Ports, RoleList, SessionSettings, WorkspaceSettings } from "./types.ts";
+import type { Ports, Request, RoleList, SessionSettings, WorkspaceSettings } from "./types.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 /**
@@ -55,11 +55,16 @@ export function sessionProblems(
 
 export function main(ports: Ports = {}, argv: string[] = process.argv.slice(2)): number {
   const request = parseCommand(["check", ...argv]);
-  const output = ports.output ?? console.log;
   if (request.help) {
-    output(helpText("check"));
+    (ports.output ?? console.log)(helpText("check"));
     return EXIT_OK;
   }
+  return runCheck(ports, request);
+}
+
+/** Run a parsed `check`: print its report and return 1 when it lists problems. */
+export function runCheck(ports: Ports, request: Request): number {
+  const output = ports.output ?? console.log;
   const root = workspaceRoot(ports.env ?? process.env, request);
   const problems: string[] = [];
   // A refusal, such as a missing workspace-kit.json, stops the check; any other failure is a problem.

@@ -12,7 +12,14 @@ import {
 import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { EXIT_OK, EXIT_PROBLEMS, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
+import {
+  EXIT_OK,
+  EXIT_PROBLEMS,
+  helpText,
+  parseCommandLine,
+  UsageError,
+  workspaceRoot,
+} from "./command-line.ts";
 import {
   countCoordination,
   errorMessage,
@@ -267,16 +274,19 @@ export async function main(
   ports: Ports = {},
   argv: string[] = process.argv.slice(2),
 ): Promise<number> {
-  const output = ports.output ?? console.log;
-  if (!argv.length || ["--help", "-h"].includes(argv[0] ?? "")) {
-    output(helpText());
+  const invocation = parseCommandLine(argv);
+  if (invocation.kind === "help") {
+    (ports.output ?? console.log)(helpText(invocation.command));
     return EXIT_OK;
   }
-  const request = parseCommand(argv);
-  if (request.help) {
-    output(helpText(request.command));
-    return EXIT_OK;
+  if (invocation.kind === "version") {
+    throw new UsageError("--version is handled by the CLI");
   }
+  return runSessionCommand(ports, invocation.request);
+}
+
+/** Run a parsed `status` or `brief` and return its exit code. */
+export async function runSessionCommand(ports: Ports, request: Request): Promise<number> {
   const sessions = await runSessions(ports, request);
   const unsent = sessions.some((session) =>
     ["not-sent", "unavailable"].includes(session.orientation?.state ?? ""),

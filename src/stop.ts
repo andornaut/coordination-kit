@@ -12,7 +12,7 @@ import { stopCommandTimeout, stopManagedRunner, workspaceDk } from "./delivery-r
 import { observeRegisteredSessions, runTmux } from "./session-observation.ts";
 import { CHANNEL_SERVER, resumeLock } from "./sessions.ts";
 import { classifyPane, formatReport } from "./start.ts";
-import type { Ports, Session, Tmux } from "./types.ts";
+import type { Ports, Request, Session, Tmux } from "./types.ts";
 import { withWorkspaceLifecycle, workspaceWakeControl } from "./workspace-lifecycle.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
@@ -111,11 +111,16 @@ export async function main(
   argv: string[] = process.argv.slice(2),
 ): Promise<number> {
   const request = parseCommand(["stop", ...argv]);
-  const output = ports.output ?? console.log;
   if (request.help) {
-    output(helpText("stop"));
+    (ports.output ?? console.log)(helpText("stop"));
     return EXIT_OK;
   }
+  return runStop(ports, request);
+}
+
+/** Run a parsed `stop` and return its exit code. */
+export async function runStop(ports: Ports, request: Request): Promise<number> {
+  const output = ports.output ?? console.log;
   const root = workspaceRoot(ports.env ?? process.env, request);
   const settings = readWorkspaceSettings(root, ports.readFile);
   const { deliveryManaged } = settings;

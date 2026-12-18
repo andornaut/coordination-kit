@@ -395,12 +395,17 @@ export async function main(
   overrides: Ports = {},
   argv: string[] = process.argv.slice(2),
 ): Promise<number> {
-  const ports: StartPorts = { ...defaultPorts(), ...overrides } as StartPorts;
   const options = parseCommand(["start", ...argv]);
   if (options.help) {
-    ports.output(helpText("start"));
+    (overrides.output ?? console.log)(helpText("start"));
     return EXIT_OK;
   }
+  return runStart(overrides, options);
+}
+
+/** Run a parsed `start` and return its exit code. */
+export async function runStart(overrides: Ports, options: Request): Promise<number> {
+  const ports: StartPorts = { ...defaultPorts(), ...overrides } as StartPorts;
   const root = workspaceRoot(ports.env, options);
   const workspaceSettings = readWorkspaceSettings(root, ports.readFile);
   const roleList = readRoleList(ports, root);
