@@ -212,11 +212,11 @@ ck work show dashboard:dash-0001
 ck status dashboard --format markdown
 ```
 
-`work verify` checks that the merge is on the default branch, records it as `verified` and, because the item
-declares `shipment: source`, confirms that the remote default branch contains it before recording the item
-done. `work show` reports the finished store record. In the status report, the Dashboard
-**Done** section contains a line like this, with the actual abbreviated landing SHA in place of
-`SHA`:
+`work verify` checks that the merge is on the default branch, records it as `verified` and,
+because the item declares `shipment: source`, confirms that the remote default branch contains it
+before recording the item done. `work show` reports the finished store record. In the status
+report, the Dashboard **Done** section contains a line like this, with the actual abbreviated
+landing SHA in place of `SHA`:
 
 ```text
 - dash-0001: Document how to open Dashboard (done; landed SHA; source published and verified)

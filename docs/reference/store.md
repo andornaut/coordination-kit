@@ -565,12 +565,13 @@ repeated transition writes nothing.
 `work verify WORK` closes an item once:
 
 - `done` or open: it finds the merge commit, the last recorded `merged` evidence or else the commit
-  that set `status: done` (`work-merge-unobserved` without either), which must be on the default branch
-  (`work-merge-not-on-main`). Configured `requiredChecks` must pass for that commit;
+  that set `status: done` (`work-merge-unobserved` without either), which must be on the default
+  branch (`work-merge-not-on-main`). Configured `requiredChecks` must pass for that commit;
   until they do, it reports their state under `ci` and exits 1. It records `merged` and `verified`
   evidence for the commit. An item with a `shipment` field also needs its shipment evidence
   (`work-shipment-unverified`).
-- `superseded`: a work file on the default branch must name it in `supersedes` (`successor-missing`).
+- `superseded`: a work file on the default branch must name it in `supersedes`
+  (`successor-missing`).
 
 The `work.finished` payload is `{repository, id, owner}` for `done`, where `repository` holds the
 app ID; it adds `status` for `cancelled`, and `status` and `successors` for `superseded`. A
@@ -581,9 +582,9 @@ covering holds. `work history` prints the item's events in order.
 Proposed items (`work propose`) use the `project-task.*` events with the same owner and operator
 rule. Starting a proposed item approves it. A proposal's work file has the standard form and
 records nothing in the store. A proposal with a recorded candidate keeps its `project-task.*`
-events through landing, even once its work file is on the default branch. Once the work file of any other
-proposal is on the default branch, the item records `work.*` events like any work-file item and its
-`project-task.*` events stay as written; a dependent proposal reads the work record
+events through landing, even once its work file is on the default branch. Once the work file of any
+other proposal is on the default branch, the item records `work.*` events like any work-file item
+and its `project-task.*` events stay as written; a dependent proposal reads the work record
 ([one kind per item](../design/work-protocol.md#one-kind-per-item)).
 
 ## Decision graph

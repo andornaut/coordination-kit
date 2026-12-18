@@ -299,8 +299,9 @@ activeHolds}`: `apps`, `items`, `unmatchedRequests`, `recentActivity` and `recen
 
 - **Landing:** the latest `merged` stage evidence when it resolves in the history of the default
   branch or its remote branch, else the first commit on the default branch that sets the work file
-  to `done`, else the oldest non-bookkeeping commit whose message names the ID or whose subject is the title. Bookkeeping
-  commits change only the app's `docs/work/` and `docs/design/` or add the item.
+  to `done`, else the oldest non-bookkeeping commit whose message names the ID or whose subject is
+  the title. Bookkeeping commits change only the app's `docs/work/` and `docs/design/` or add the
+  item.
 - **Deployment:** `deployed` or `published` stage evidence recorded with
   [work commit](#work-commit), or, for `shipment: release`, the first release tag
   (`vMAJOR.MINOR.PATCH`) containing the landing. Store evidence is preferred to Git, and
@@ -504,10 +505,11 @@ coordination-kit msg transfer ID --to work:[APP:]WORK_ID|question:ID|message:ID 
 ```
 
 Closes a collected message and records where it continues, in one write: a started work item that
-is open on the default branch, whose owner becomes the new owner, a pending question or an open successor
-message that links this one. A target that is not live is `message-transfer-target-not-live`. When
-the new owner is not the recipient, `--acceptance` names the owner's later message to the recipient
-accepting the transfer (`message-transfer-acceptance-required` otherwise).
+is open on the default branch, whose owner becomes the new owner, a pending question or an open
+successor message that links this one. A target that is not live is
+`message-transfer-target-not-live`. When the new owner is not the recipient, `--acceptance` names
+the owner's later message to the recipient accepting the transfer
+(`message-transfer-acceptance-required` otherwise).
 
 ### msg history
 

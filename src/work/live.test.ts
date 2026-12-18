@@ -7,7 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -118,6 +118,16 @@ function reviewerIo(fixture: ReturnType<typeof liveFixture>, cwd: string, scope:
   );
   const io = liveIo(fixture, cwd);
   return { ...io, env: { ...io.env, PATH: `${bin}:${io.env.PATH}` } };
+}
+
+/**
+ * A linked worktree of `repo` on the new branch `candidate`. The primary checkout stays on its
+ * default branch, from which an app without a remote derives that branch.
+ */
+function candidateWorktree(fixture: ReturnType<typeof liveFixture>, repo: string): string {
+  const path = join(fixture.base, `${basename(repo)}-candidate`);
+  git(repo, "worktree", "add", "-q", "-b", "candidate", path);
+  return path;
 }
 
 function kitFixture() {
@@ -410,8 +420,8 @@ describe("work verbs on work-file items", () => {
         ],
       }),
     });
-    git(fixture.kit, "checkout", "-b", "candidate");
-    commit(fixture.kit, "Candidate", { "change.txt": "candidate diff" });
+    const candidate = candidateWorktree(fixture, fixture.kit);
+    commit(candidate, "Candidate", { "change.txt": "candidate diff" });
     const finding = {
       description: "Wrong",
       evidence: "change.txt",
@@ -435,9 +445,9 @@ describe("work verbs on work-file items", () => {
       ].join("\n"),
       { mode: 0o700 },
     );
-    const kit = live(fixture, undefined, fixture.kit);
+    const kit = live(fixture, undefined, candidate);
     workStart(kit, itemOf(kit, KIT, "sk-0001"));
-    const io = liveIo(fixture, fixture.kit);
+    const io = liveIo(fixture, candidate);
     const withProvider = {
       ...io,
       env: { ...io.env, CODEX_THREAD_ID: IDS.kit, PATH: `${bin}:${io.env.PATH}` },
@@ -446,9 +456,9 @@ describe("work verbs on work-file items", () => {
     expect(io.output().err).toBe("");
     expect(JSON.parse(io.output().out)).toMatchObject({ status: "findings" });
     // A provider failure stays transient: exit 1 with its code on stderr.
-    commit(fixture.kit, "Fix", { "change.txt": "fixed diff" });
+    commit(candidate, "Fix", { "change.txt": "fixed diff" });
     writeFileSync(join(bin, "codex"), "#!/usr/bin/env node\nprocess.exit(1);\n", { mode: 0o700 });
-    const failed = liveIo(fixture, fixture.kit);
+    const failed = liveIo(fixture, candidate);
     const env = { ...failed.env, CODEX_THREAD_ID: IDS.kit, PATH: `${bin}:${failed.env.PATH}` };
     expect(await main({ ...failed, env }, ["work", "ai-review", "sk-0001"])).toBe(EXIT_INVALID);
     expect(failed.output().err).toBe(
@@ -458,9 +468,6 @@ describe("work verbs on work-file items", () => {
 
   it("requires an exact AI review of the caller's checkout before ready", async () => {
     const fixture = kitFixture();
-    const cwd = join(fixture.kit, "docs");
-    const kit = live(fixture, undefined, cwd);
-    const item = itemOf(kit, KIT, "sk-0001");
     commit(fixture.kit, "Enable review on main", {
       "SKILL.md": "Trusted criteria",
       "coordination-kit.json": JSON.stringify({
@@ -475,8 +482,11 @@ describe("work verbs on work-file items", () => {
         ],
       }),
     });
-    git(fixture.kit, "checkout", "-b", "candidate");
-    const sha = commit(fixture.kit, "Candidate", { "change.txt": "candidate diff" });
+    const candidate = candidateWorktree(fixture, fixture.kit);
+    const cwd = join(candidate, "docs");
+    const kit = live(fixture, undefined, cwd);
+    const item = itemOf(kit, KIT, "sk-0001");
+    const sha = commit(candidate, "Candidate", { "change.txt": "candidate diff" });
     const bin = join(fixture.root, "bin");
     mkdirSync(bin);
     writeFileSync(
@@ -506,7 +516,7 @@ describe("work verbs on work-file items", () => {
     expect(exit, JSON.stringify(io.output())).toBe(EXIT_OK);
     expect(JSON.parse(io.output().out)).toMatchObject({ sha, status: "passed" });
     expect(workReady(kit, item).record.state).toBe("ready");
-    commit(fixture.kit, "Different candidate", { "change.txt": "new change" });
+    commit(candidate, "Different candidate", { "change.txt": "new change" });
     expect(code(() => workReady(kit, item))).toBe("ai-review-required");
   });
 
@@ -1093,9 +1103,9 @@ describe("apps sharing one checkout", () => {
         review: JSON.parse(REVIEW_POLICY["coordination-kit.json"]).review,
       })}\n`,
     });
-    git(fixture.root, "checkout", "-q", "-b", "candidate");
-    const sha = commit(fixture.root, "Candidate", { "apps/alpha/change.txt": "candidate diff" });
-    const cwd = join(fixture.root, "apps/alpha");
+    const candidate = candidateWorktree(fixture, fixture.root);
+    const sha = commit(candidate, "Candidate", { "apps/alpha/change.txt": "candidate diff" });
+    const cwd = join(candidate, "apps/alpha");
     const alpha = live(fixture, undefined, cwd);
     const item = itemOf(alpha, "alpha", "al-0001");
     workStart(alpha, item);
