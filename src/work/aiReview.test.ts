@@ -18,7 +18,7 @@ const blocker = {
 };
 
 function setup(
-  blockOnFail = true,
+  advisory = false,
   reviewers = ["first", "second"],
   skill = "SKILL.md",
   model?: unknown,
@@ -36,7 +36,7 @@ function setup(
       review: [
         {
           type: "ai",
-          blockOnFail,
+          blockOnFail: !advisory,
           runByDefault: true,
           maxRounds: 2,
           reviewers: reviewers.map((name) => ({
@@ -174,7 +174,7 @@ describe("AI work review", () => {
   });
 
   it.each([true, false])("bounds rounds with blockOnFail=%s", (blockOnFail) => {
-    const { advance, input } = setup(blockOnFail);
+    const { advance, input } = setup(!blockOnFail);
     const review = vi.fn(() => ({ findings: [blocker] }));
     expect(runAiReview(input, review)).toMatchObject({
       round: 1,
@@ -201,7 +201,7 @@ describe("AI work review", () => {
   });
 
   it("retries only the failed reviewer and never accepts a provider failure", () => {
-    const { input } = setup(false);
+    const { input } = setup(true);
     const review = vi.fn((model: string) => (model === "first" ? { findings: [] } : {}));
     expect(runAiReview(input, review)).toMatchObject({
       round: 1,

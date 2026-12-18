@@ -212,7 +212,7 @@ async function rebind(
 ): Promise<{ readonly from: string; readonly next: Registry }> {
   held(roles.roles[role]);
   const open = await withStore(context, (store) => openHandoffsFor(store, role).length, {
-    createMissing: false,
+    existingOnly: true,
   });
   if (open > 0) {
     refuse();
@@ -373,7 +373,7 @@ async function joinHandoffTarget(
   const handoff = await withStore(
     context,
     (store) => openHandoffsFor(store, role).find((item) => item.to === session.harness),
-    { createMissing: false },
+    { existingOnly: true },
   );
   if (handoff === undefined) {
     roleElsewhere("role-bound");
@@ -650,6 +650,6 @@ export async function storeHandoffShow(
         schema: 1 as const,
       };
     },
-    { createMissing: false },
+    { existingOnly: true },
   );
 }

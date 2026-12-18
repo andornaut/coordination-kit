@@ -149,3 +149,4 @@ Reference: [work files](../reference/work-files.md),
 | ck-0230 | Follow a restarted work journal                                                 | [ck-0230.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0230.md) |
 | ck-0231 | Make work sync opt-in                                                           | [ck-0231.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0231.md) |
 | ck-0233 | Boolean settings default to false                                               | [ck-0233.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0233.md) |
+| ck-0234 | Boolean defaults are false in code                                              | [ck-0234.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0234.md) |

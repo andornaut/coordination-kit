@@ -19,7 +19,7 @@ import { commit, GAME, git, IDS, KIT, liveFixture, liveIo, workFile } from "../w
 const OPERATOR_ACTOR = { nativeId: null, role: OPERATOR };
 
 /** Two clones of a single-app project sharing one bare origin; `workSync` enables work sync. */
-async function fixture(workSync = true) {
+async function fixture(workSync: boolean) {
   const scratch = mkdtempSync(join(tmpdir(), "ck-journal-"));
   const git = (cwd: string, ...args: string[]) =>
     execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -112,7 +112,7 @@ it("refuses an app that does not enable work sync before any Git work", async ()
   }
 });
 it("keeps offline work, syncs two clones and holds a conflict until it is resolved", async () => {
-  const { a, b, cleanup } = await fixture();
+  const { a, b, cleanup } = await fixture(true);
   try {
     const url = a.git("remote", "get-url", "origin");
     a.git("remote", "set-url", "origin", `${url}-unavailable`);

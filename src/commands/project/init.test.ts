@@ -36,9 +36,10 @@ const git = systemGit({});
 /** The rule a user adds so Git ignores every kit's state folder; `init` never writes it. */
 const IGNORE = "/.*-kit/\n";
 
-function fixture(initGit = true): string {
+/** A project directory, a Git repository unless `plain`. */
+function fixture(plain = false): string {
   const root = mkdtempSync(join(tmpdir(), "standalone-project-"));
-  if (initGit) {
+  if (!plain) {
     git(root, ["init", "-q", "-b", "main"]);
     writeFileSync(join(root, ".gitignore"), IGNORE);
   }
@@ -144,7 +145,7 @@ describe("standalone init", () => {
   });
 
   it("infers the app ID and points the next steps at role join and work", async () => {
-    const root = join(fixture(false), "sample-project");
+    const root = join(fixture(true), "sample-project");
     mkdirSync(root);
     git(root, ["init", "-q", "-b", "main"]);
     writeFileSync(join(root, ".gitignore"), IGNORE);
@@ -229,7 +230,7 @@ describe("standalone init", () => {
   });
 
   it("validates the inferred name and reuses an existing explicit app ID", async () => {
-    const root = join(fixture(false), "Invalid Project");
+    const root = join(fixture(true), "Invalid Project");
     mkdirSync(root);
     git(root, ["init", "-q", "-b", "main"]);
     writeFileSync(join(root, ".gitignore"), IGNORE);
@@ -372,7 +373,7 @@ describe("standalone init", () => {
     }
     expect(existsSync(join(root, ".coordination-kit"))).toBe(false);
     // Outside a Git checkout, Git itself fails.
-    expect(await run(init, fixture(false), "--app", "sample")).toMatchObject({
+    expect(await run(init, fixture(true), "--app", "sample")).toMatchObject({
       code: EXIT_INVALID,
       err: expect.stringContaining("coordination-kit: git-failed: "),
     });

@@ -246,10 +246,10 @@ function withWorkWrite<T>(
   return withStore(context, (store) => store.transaction(() => write(store, target)));
 }
 
-function withStore<T>(context: WorkContext, body: (store: Store) => T, createMissing = true): T {
-  const store = createMissing
-    ? Store.forLayout(context, context.layout)
-    : (Store.readLayout(context, context.layout) ?? Store.open(READ_ONLY_CLOCK, MEMORY));
+function withStore<T>(context: WorkContext, body: (store: Store) => T, existingOnly = false): T {
+  const store = existingOnly
+    ? (Store.readLayout(context, context.layout) ?? Store.open(READ_ONLY_CLOCK, MEMORY))
+    : Store.forLayout(context, context.layout);
   try {
     return body(store);
   } finally {
@@ -678,7 +678,7 @@ function showRecord(context: WorkContext, item: ItemRef, missing: StoreError): S
         workFile: null,
       };
     },
-    false,
+    true,
   );
 }
 
@@ -709,7 +709,7 @@ export function workShow(context: WorkContext, item: ItemRef): ShowOutput {
         workFile: { path: at.file.path, status: at.file.status, title: at.file.title },
       };
     },
-    false,
+    true,
   );
 }
 
@@ -729,6 +729,6 @@ export function workHistoryOf(
       const events = workHistory(store, at.ref);
       return { app: at.app.id, events, id: at.ref.id, schema: 1 as const };
     },
-    false,
+    true,
   );
 }

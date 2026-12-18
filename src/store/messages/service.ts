@@ -173,7 +173,7 @@ export async function storePeek(
       const { messages } = peekInbox(store, role, selection);
       return { count: messages.length, messages, role, schema: 1 as const };
     },
-    { createMissing: false },
+    { existingOnly: true },
   );
 }
 
@@ -203,7 +203,7 @@ export async function storePeekMessage(
         wake: messageWake(store, id, message.to, message.state),
       };
     },
-    { createMissing: false },
+    { existingOnly: true },
   );
 }
 
@@ -268,6 +268,6 @@ export async function storeHistory(
   return withStore(
     context,
     (store) => ({ events: messageHistory(store, selection), schema: 1 as const }),
-    { createMissing: false },
+    { existingOnly: true },
   );
 }

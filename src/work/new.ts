@@ -80,7 +80,7 @@ export async function workNew(context: WorkContext, item: ItemRef, input: NewWor
         throw new ReasonedStoreError("work-exists", "the store records work with this ID");
       }
     },
-    { createMissing: false },
+    { existingOnly: true },
   );
   const content = workFile(
     item.app,

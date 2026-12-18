@@ -13,9 +13,16 @@ owns a work item. The acting role comes from the session binding, and a plain
 shell is the operator. Each thing has one way of doing it: no compatibility
 aliases or second paths. A flag or configuration key deprecated in a minor
 release stays accepted, listed by `check` where it is configuration, until the
-next major release removes it. Every Boolean setting, a configuration key or a
-flag, defaults to `false`, so omitting it means false; when `true` is the right
-default, the setting takes the inverse name and meaning, such as `skipX`.
+next major release removes it.
+
+Every Boolean that can be omitted defaults to `false`, so omitting it means
+false: optional parameters, option keys, optional fields, configuration, CLI
+options and environment variables. Where `true` is the wanted default, the
+Boolean takes a positive name for the other state, such as `flat` for `lit:
+true` or `manual` for `auto: true`, or becomes an enum; names never start with
+`no`, `disable`, `skip` or `without`. Required Booleans, computed state and
+external schemas are exempt. Stored records and store events keep their names
+unless a migration ships with the change.
 
 Validate metadata at the command boundary and before committing state. Required
 fields must be present, valid and unambiguous. Missing required metadata is a

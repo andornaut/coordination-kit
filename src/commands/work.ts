@@ -338,7 +338,7 @@ export const workShow = work(
   async (context, _values, [id]) => {
     const item = resolveItem(context.git, context.apps, context.cwd, id!);
     const proposal = await withStore(context, (store) => storedProposal(context, store, item), {
-      createMissing: false,
+      existingOnly: true,
     });
     if (proposal !== null && !replacedProposal(context, item, proposal)) {
       return { app: item.app.id, id: item.id, kind: "proposed", proposal, schema: 1 };
@@ -409,7 +409,7 @@ async function listed(context: WorkContext): Promise<{
           }
         }
       },
-      { createMissing: false },
+      { existingOnly: true },
     );
   } catch (error) {
     failure ??= error;

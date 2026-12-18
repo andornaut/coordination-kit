@@ -71,7 +71,7 @@ export function activeProposal(context: WorkContext, item: ItemRef): Promise<Pro
       const proposal = storedProposal(context, store, item);
       return proposal === null || replacedProposal(context, item, proposal) ? null : proposal;
     },
-    { createMissing: false },
+    { existingOnly: true },
   );
 }
 

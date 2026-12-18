@@ -327,7 +327,7 @@ export async function storePendingQuestionOwner(
     context,
     (store) =>
       listQuestions(store, { states: ["pending"] }).find((row) => row.id === id)?.role ?? null,
-    { createMissing: false },
+    { existingOnly: true },
   );
 }
 
@@ -370,7 +370,7 @@ export async function storeQuestionList(
       }),
       schema: 1 as const,
     }),
-    { createMissing: false },
+    { existingOnly: true },
   );
 }
 
@@ -455,6 +455,6 @@ export async function storeHoldList(
       }),
       schema: 1 as const,
     }),
-    { createMissing: false },
+    { existingOnly: true },
   );
 }

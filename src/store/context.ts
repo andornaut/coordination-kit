@@ -17,10 +17,10 @@ export interface StoreServiceContext extends StoreContext {
 export async function withStore<T>(
   context: StoreServiceContext,
   body: (store: Store) => T | Promise<T>,
-  options: { readonly createMissing?: boolean } = {},
+  options: { readonly existingOnly?: boolean } = {},
 ): Promise<T> {
   const store =
-    options.createMissing === false
+    options.existingOnly === true
       ? (Store.readLayout(context, context.layout) ?? Store.open(READ_ONLY_CLOCK, MEMORY))
       : Store.forLayout(context, context.layout);
   try {
