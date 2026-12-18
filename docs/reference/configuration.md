@@ -3,7 +3,7 @@
 `workspace-kit.json` at the workspace root holds all Workspace Kit
 configuration. Every command reads it, and a missing file exits 3; see
 [exit status](commands.md#output-and-exit-status). Apps, roles, short names
-and the instructions directory, `briefRoot`, are set in
+and the instructions directory, `instructionsRoot`, are set in
 `coordination-kit.json`; see Coordination Kit's
 [configuration](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/configuration.md).
 

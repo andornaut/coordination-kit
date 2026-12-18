@@ -23,7 +23,6 @@ import {
 import {
   countCoordination,
   errorMessage,
-  failingRoles,
   readCoordinationStore,
   readRoleList,
   resolveRequest,
@@ -32,12 +31,11 @@ import {
   roleEntry,
   selectedRoles,
   staleChannelProblems,
-  wakeControl,
   workspaceLayout,
 } from "./coordination-cli.ts";
 import { deliveryDiagnostics } from "./delivery-runner.ts";
 import { installedMessaging } from "./installed-kits.ts";
-import { problem } from "./problems.ts";
+import { type Problem, problem } from "./problems.ts";
 import { orientationId, queueOrientation, startupInstructions } from "./session-instructions.ts";
 import { inspectPanes, missingTmuxServer, processes, runTmux } from "./session-observation.ts";
 import { launchArgs, plan, quote, remoteMatches, verification } from "./session-plan.ts";
@@ -121,7 +119,7 @@ export const CHANNEL_SERVER = "coordination-kit";
 
 /**
  * The launch configuration of a Claude frontend's wake channel, which runs
- * `coordination-kit wake channel`. The channel takes its role from the Claude
+ * `coordination-kit wake serve`. The channel takes its role from the Claude
  * session that starts it. Codex sessions have none.
  */
 export function roleChannel<S extends Pick<Session, "harness" | "id">>(
@@ -144,7 +142,7 @@ export function roleChannel<S extends Pick<Session, "harness" | "id">>(
       mcpServers: {
         [server]: {
           command: process.execPath,
-          args: [messaging.cli, "--root", root, "wake", "channel"],
+          args: [messaging.cli, "--root", root, "wake", "serve"],
         },
       },
     },
@@ -355,7 +353,7 @@ async function sessionReport(
   // to it.
   const held = handoff !== null;
   // Each Claude handoff target gets a fresh conversation ID, registered or not; Coordination Kit
-  // registers it when that session runs join.
+  // registers it when that session runs role join.
   const create = command === "launch" && request.newConversation && held;
   const fresh: Record<string, string> = {};
   for (const role of create ? roles : []) {
@@ -413,7 +411,8 @@ async function sessionReport(
       instructions: session.id ? startupInstructions(layout, roleList, session, held, true) : null,
     }));
   }
-  const problems = sessions
+  const warnings: Problem[] = [];
+  const problems: Problem[] = sessions
     .filter((s) => s.state === "blocked")
     .map((s) =>
       problem(
@@ -566,26 +565,28 @@ async function sessionReport(
     let identity: RoleCheckResult | null = null;
     try {
       identity = roleCheck(ports, root, options.roles);
-      if (!identity.passed) {
-        problems.push(
-          problem(
-            "role-check-failed",
-            `coordination-kit role check reported failing roles: ${failingRoles(identity.report).join(", ")}`,
-          ),
-        );
-      }
+      problems.push(...identity.report.problems);
+      warnings.push(...identity.report.warnings);
     } catch (error) {
       complete = false;
       problems.push(problem("role-check-unavailable", errorMessage(error)));
     }
-    let paused: boolean | null = null;
-    try {
-      paused = ports.wakePaused ? ports.wakePaused() : wakeControl(ports, root).paused();
-    } catch (error) {
-      complete = false;
-      problems.push(problem("wakes-unavailable", errorMessage(error)));
-    }
+    // One `coordination-kit status` gives the store and the wake pause.
     const store = readCoordinationStore(ports, root);
+    let paused = store.paused;
+    let pauseFailure = `coordination-kit status did not report the wake pause: ${String(store.reason)}`;
+    if (ports.wakePaused) {
+      try {
+        paused = ports.wakePaused();
+      } catch (error) {
+        paused = null;
+        pauseFailure = errorMessage(error);
+      }
+    }
+    if (paused === null) {
+      complete = false;
+      problems.push(problem("wakes-unavailable", pauseFailure));
+    }
     const coordination = countCoordination(roleList, options.roles, store);
     if (coordination.status === "unavailable") {
       complete = false;
@@ -623,7 +624,7 @@ async function sessionReport(
     ...status,
     sessions,
     problems,
-    warnings: [],
+    warnings,
   };
   return { report, sessions };
 }

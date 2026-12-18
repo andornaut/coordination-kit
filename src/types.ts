@@ -1,5 +1,7 @@
 // Shapes shared across Workspace Kit modules.
 
+import type { Problem } from "./problems.ts";
+
 export type Harness = "claude" | "codex";
 export type Env = Record<string, string | undefined>;
 export type Json = Record<string, unknown>;
@@ -191,7 +193,10 @@ export type ResolvedRequest = Omit<Request, "handoff" | "help"> & { handoff: Han
 export interface RoleCheckReport {
   ok: boolean;
   revision: number;
-  roles: { address: string; ok: boolean; problem: string | null; [field: string]: unknown }[];
+  roles: { address: string; [field: string]: unknown }[];
+  /** At most one problem per failing role, with its address as `subject`. */
+  problems: Problem[];
+  warnings: Problem[];
   [field: string]: unknown;
 }
 

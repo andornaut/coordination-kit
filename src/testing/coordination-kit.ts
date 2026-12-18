@@ -1,12 +1,12 @@
-// A Coordination Kit 20.4.0 CLI port that serves its JSON output from a mutable state.
+// A Coordination Kit 21 CLI port that serves its JSON output from a mutable state.
 import { join } from "node:path";
 
 import type { CkPort, ProcessResult } from "../types.ts";
 
 /**
  * A role list entry. Tests may set any field, including invalid values. `short` defaults to the
- * app ID, as in Coordination Kit, and `brief`, Coordination Kit 20.x's field for the role
- * instructions file, to null, a role without role instructions.
+ * app ID, as in Coordination Kit, and `instructions`, the role instructions file, to null, a role
+ * without role instructions.
  */
 export interface FixtureRole {
   address: string;
@@ -15,7 +15,7 @@ export interface FixtureRole {
   role: string | null;
   harness: string;
   cwd: string;
-  brief: string | null;
+  instructions: string | null;
   conversations: Record<string, string | null>;
   [field: string]: unknown;
 }
@@ -32,7 +32,7 @@ export function roleEntry(
     role: null,
     harness: "codex",
     cwd: "/workspace",
-    brief: null,
+    instructions: null,
     ...fields,
     short: String(fields.short ?? fields.app ?? address),
     conversations: { claude: null, codex: null, ...fields.conversations },
@@ -52,8 +52,10 @@ export interface FixtureState {
   /** Each handoff `handoff show ID` prints, by ID; another ID is refused as handoff-missing. */
   handoffs?: Record<string, FixtureHandoff>;
   paused?: boolean;
-  /** Findings `check` reports; it exits 1 when there are any. */
-  findings?: unknown[];
+  /** Problems `check` reports; it exits 1 when there are any. */
+  problems?: unknown[];
+  /** Warnings `check` reports. */
+  warnings?: unknown[];
   /**
    * The store sections `status` prints; defaults to an available store with nothing
    * recorded.
@@ -74,11 +76,12 @@ export interface FixtureHandoff {
   roles: string[];
 }
 
-/** `handoff show ID` output as Coordination Kit 20.5.0 prints it, with fixed times. */
+/** `handoff show ID` output as Coordination Kit 21 prints it, with fixed times. */
 export function handoffShow(id: string, { roles, state, to }: FixtureHandoff): unknown {
   const from = to === "claude" ? "codex" : "claude";
   const at = "2026-12-18T05:32:30.091Z";
   return {
+    schema: 1,
     handoff: {
       from,
       id,
@@ -95,7 +98,6 @@ export function handoffShow(id: string, { roles, state, to }: FixtureHandoff): u
       updatedAt: at,
     },
     holds: [],
-    schema: 1,
   };
 }
 
@@ -106,10 +108,10 @@ export type FixturePort = CkPort & {
 
 /**
  * state: {revision, roles: [entries], codexControlSocket?, stateDir?, root?, appInstructions?,
- * questions?: [], paused?: boolean, findings?: [], coordination?}. Like Coordination Kit, the port
- * reports the --root it was given, a state directory beneath it, the remote `origin`, and every
- * app of the listed roles with its ID as its name, its first role's cwd as its path, the branch
- * `main`, its short name, and as `brief` its instructions file from appInstructions, else null.
+ * questions?: [], paused?: boolean, problems?: [], warnings?: [], coordination?}. Like
+ * Coordination Kit, the port reports the --root it was given, a state directory beneath it, and
+ * every app of the listed roles with its ID as its name, its first role's cwd as its path, the
+ * branch `main`, its short name, and its instructions file from appInstructions, else null.
  * Tests mutate state between calls to simulate concurrent writes.
  */
 export function coordinationKit(state: FixtureState): FixturePort {
@@ -121,53 +123,59 @@ export function coordinationKit(state: FixtureState): FixturePort {
     let reply;
     if (command === "role list") {
       reply = {
+        schema: 1,
         revision: state.revision,
         root: state.root ?? root,
         stateDir: state.stateDir ?? join(root, ".coordination-kit"),
         codexControlSocket: state.codexControlSocket ?? null,
-        remote: "origin",
         apps:
           state.apps ??
           [...new Set(listed.map((entry) => entry.app))].map((app) => {
             const first = listed.find((entry) => entry.app === app)!;
-            const brief = state.appInstructions?.[app] ?? null;
-            return { app, name: app, path: first.cwd, branch: "main", short: first.short, brief };
+            const instructions = state.appInstructions?.[app] ?? null;
+            return {
+              app,
+              name: app,
+              path: first.cwd,
+              branch: "main",
+              short: first.short,
+              instructions,
+            };
           }),
         roles: state.roles,
       };
     } else if (command === "role check") {
       const addresses = args.slice(2);
-      const roles = listed
-        .filter((entry) => !addresses.length || addresses.includes(entry.address))
-        .map((entry) => checkedRole(entry, null));
-      const ok = roles.every((role) => role.ok);
-      return {
-        status: ok ? 0 : 1,
-        stdout: JSON.stringify({ ok, revision: state.revision, roles }),
-        stderr: "",
-      };
+      const entries = listed.filter(
+        (entry) => !addresses.length || addresses.includes(entry.address),
+      );
+      return roleCheckReply(state.revision ?? 0, entries, {});
     } else if (command === "check") {
-      const findings = state.findings ?? [];
+      const problems = state.problems ?? [];
       return {
-        status: findings.length ? 1 : 0,
+        status: problems.length ? 1 : 0,
         stdout: JSON.stringify({
-          apps: [{ app: "fixture", findings }],
-          ok: !findings.length,
           schema: 1,
+          apps: [],
+          ok: !problems.length,
+          problems,
+          warnings: state.warnings ?? [],
         }),
         stderr: "",
       };
     } else if (args[0] === "status") {
+      const coordination = { store: { status: "available" }, ...state.coordination };
       reply = {
         schema: 3,
         root: state.root ?? root,
-        store: { status: "available" },
         filters: { address: null },
         pendingQuestions: [],
         activeHolds: [],
         unread: [],
         staleChannels: [],
-        ...state.coordination,
+        ...coordination,
+        complete: (coordination.store as { status?: unknown }).status !== "unavailable",
+        wakes: { paused: Boolean(state.paused) },
       };
     } else if (command === "handoff show") {
       const id = args[2] ?? "";
@@ -178,11 +186,9 @@ export function coordinationKit(state: FixtureState): FixturePort {
       reply = handoffShow(id, handoff);
     } else if (command === "question list") {
       reply = { schema: 1, questions: state.questions ?? [] };
-    } else if (command === "wake status") {
-      reply = { paused: Boolean(state.paused) };
     } else if (command === "wake pause" || command === "wake resume") {
       state.paused = command === "wake pause";
-      reply = { paused: state.paused };
+      reply = { schema: 1, paused: state.paused };
     } else {
       return { status: 2, stdout: "", stderr: `unknown command ${command}` };
     }
@@ -191,19 +197,47 @@ export function coordinationKit(state: FixtureState): FixturePort {
   return Object.assign(port, { calls, state });
 }
 
-/** One `role check` entry; `problem` overrides the binding check. */
-export function checkedRole(entry: FixtureRole, problem: string | null) {
-  const conversation = entry.conversations[entry.harness] ?? null;
-  const failure = problem ?? (conversation === null ? "unbound" : null);
+const ROLE_CHECK_MESSAGES: Record<string, string> = {
+  "codex-socket-unavailable": "the Codex control socket does not answer",
+  "conversation-missing": "its harness has no such conversation",
+  "role-unbound": "the role has no conversation on its harness",
+};
+
+/**
+ * The `role check` reply for ENTRIES: each role's facts, and a problem for an unbound role or for
+ * a role whose code `failures` gives, with Coordination Kit's message.
+ */
+export function roleCheckReply(
+  revision: number,
+  entries: FixtureRole[],
+  failures: Record<string, string>,
+): ProcessResult {
+  const roles = [];
+  const problems = [];
+  for (const entry of entries) {
+    const conversation = entry.conversations[entry.harness] ?? null;
+    const code = failures[entry.address] ?? (conversation === null ? "role-unbound" : null);
+    roles.push({
+      address: entry.address,
+      harness: entry.harness,
+      conversation,
+      bound: conversation !== null,
+      exists: conversation === null || code === "codex-socket-unavailable" ? null : code === null,
+      socket: entry.harness === "codex" ? code !== "codex-socket-unavailable" : null,
+    });
+    if (code !== null) {
+      problems.push({
+        code,
+        message: `${entry.address}: ${ROLE_CHECK_MESSAGES[code] ?? code}`,
+        subject: entry.address,
+      });
+    }
+  }
+  const ok = !problems.length;
   return {
-    address: entry.address,
-    harness: entry.harness,
-    conversation,
-    bound: conversation !== null,
-    exists: conversation === null || failure === "socket-unavailable" ? null : failure === null,
-    socket: entry.harness === "codex" ? failure !== "socket-unavailable" : null,
-    ok: failure === null,
-    problem: failure,
+    status: ok ? 0 : 1,
+    stdout: JSON.stringify({ schema: 1, ok, problems, revision, roles, warnings: [] }),
+    stderr: "",
   };
 }
 
@@ -219,15 +253,15 @@ export function failingRoleCheck(ck: CkPort, addresses: string[]): CkPort & { ch
     if (!failing.length) {
       return ck(root, args, env);
     }
-    const roles = args
-      .slice(2)
-      .map((address) =>
-        checkedRole(
+    return roleCheckReply(
+      1,
+      args
+        .slice(2)
+        .map((address) =>
           roleEntry(address, { harness: "codex", conversations: { codex: address } }),
-          failing.includes(address) ? "socket-unavailable" : null,
         ),
-      );
-    return { status: 1, stdout: JSON.stringify({ ok: false, revision: 1, roles }), stderr: "" };
+      Object.fromEntries(failing.map((address) => [address, "codex-socket-unavailable"])),
+    );
   };
   return Object.assign(port, { checks });
 }

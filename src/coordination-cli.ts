@@ -102,8 +102,7 @@ export function ckJson(ports: Ports, root: string, args: string[]): unknown {
  * the file is missing or none applies. Throws on any other value, including a missing field.
  */
 export function instructionsPath(entry: Record<string, unknown>): string | null {
-  // Coordination Kit 20.x reports the instructions file in the field `brief`.
-  const value = entry.brief;
+  const value = entry.instructions;
   if (value === null || absolute(value)) {
     return value;
   }
@@ -111,30 +110,28 @@ export function instructionsPath(entry: Record<string, unknown>): string | null 
 }
 
 /**
- * Normalise `role list` output (Coordination Kit 20.4.0):
+ * Normalise `role list` output (Coordination Kit 21):
  *
- *   {"revision": N, "root": ABS, "stateDir": ABS, "codexControlSocket": ABS|null, "remote",
- *    "apps": [{"app", "name", "path": ABS|null, "branch", "short", "brief": ABS|null}],
+ *   {"schema": 1, "revision": N, "root": ABS, "stateDir": ABS, "codexControlSocket": ABS|null,
+ *    "apps": [{"app", "name", "path": ABS, "branch", "short", "instructions": ABS|null}],
  *    "roles": [{"address", "app", "short", "role", "default", "harness",
- *      "conversations": {"claude", "codex"}, "cwd": ABS, "brief": ABS|null}]}
+ *      "conversations": {"claude", "codex"}, "cwd": ABS, "instructions": ABS|null}]}
  *
  * `short` is the app's short name, a slug that is unique among the apps; a role reports its
  * app's. A role's `cwd` is its app's directory in the app's primary checkout, the app's `path`,
- * where its session runs; it is derived and may not exist. An app's `brief` is its app
- * instructions, for every role of the app, and a role's `brief` is the declared role's own role
- * instructions, null for the role of an app without declared roles; see instructionsPath.
- * Workspace Kit ignores `name`, `path`, `branch`, `default` and `remote`. Returns the fields with
+ * where its session runs; it is derived and may not exist. An app's `instructions` are its app
+ * instructions, for every role of the app, and a role's `instructions` are the declared role's own
+ * role instructions, null for the role of an app without declared roles; see instructionsPath.
+ * Workspace Kit ignores `name`, `path`, `branch` and `default`. Returns the fields with
  * `apps` keyed by app and `roles` keyed by address.
  */
 export function normaliseRoleList(raw: unknown): RoleList {
   const invalid = (detail: string) =>
     new Error(`Unexpected coordination-kit role list output: ${detail}`);
-  if (
-    !isObject(raw) ||
-    typeof raw.revision !== "number" ||
-    !Number.isSafeInteger(raw.revision) ||
-    raw.revision < 0
-  ) {
+  if (!isObject(raw) || raw.schema !== 1) {
+    throw invalid("schema");
+  }
+  if (typeof raw.revision !== "number" || !Number.isSafeInteger(raw.revision) || raw.revision < 0) {
     throw invalid("revision");
   }
   const { codexControlSocket, revision, root, stateDir } = raw;
@@ -276,7 +273,7 @@ export function resolveAddresses(roleList: RoleList, addresses: string[]): strin
 }
 
 /**
- * Normalise `handoff show ID` output (Coordination Kit 20.5.0):
+ * Normalise `handoff show ID` output (Coordination Kit 21):
  *
  *   {"schema": 1, "handoff": {"id", "state", "from", "to", "scope": [ADDRESS...],
  *    "roles": [{"role": ADDRESS, "from", "hold", "readyAt"}], "openedAt", "updatedAt"},
@@ -315,9 +312,10 @@ export function normaliseHandoff(raw: unknown, id: string): Handoff {
 export function readHandoff(ports: Ports, root: string, id: string): Handoff {
   const result = runCk(ports, root, ["handoff", "show", id]);
   if (result.status === 3 && !result.error) {
+    // The refusal is the last line on stderr.
     let refusal: unknown;
     try {
-      refusal = JSON.parse(result.stderr ?? "");
+      refusal = JSON.parse((result.stderr ?? "").trim().split("\n").at(-1) ?? "");
     } catch {
       refusal = null;
     }
@@ -390,7 +388,7 @@ export interface Question {
 }
 
 /**
- * Normalise `question list` output. Coordination Kit 20 prints
+ * Normalise `question list` output. Coordination Kit 21 prints
  * `{"schema": 1, "questions": [{"id", "role", "state", ...}]}`.
  */
 export function normaliseQuestionList(raw: unknown): Question[] {
@@ -418,25 +416,25 @@ export function pendingQuestionRoles(ports: Ports, root: string): Set<string> {
 }
 
 /**
- * Normalise workspace wake output. `wake status`, `wake pause` and `wake resume`
- * each print `{"paused": BOOLEAN}`. `wake pause` waits for in-flight wakes.
+ * Normalise `wake pause` and `wake resume` output, `{"schema": 1, "paused": BOOLEAN}`.
+ * `wake pause` waits for in-flight wakes.
  */
 export function normaliseWakeState(raw: unknown): boolean {
-  if (!isObject(raw) || typeof raw.paused !== "boolean") {
+  if (!isObject(raw) || raw.schema !== 1 || typeof raw.paused !== "boolean") {
     throw new Error("Unexpected coordination-kit wake output");
   }
   return raw.paused;
 }
 
-/** Wake control through the CLI. */
 export interface CkWakeControl {
   paused: () => boolean;
   set: (paused: boolean) => void;
 }
 
+/** Wake control through the CLI: `status` reports the wake pause as `wakes.paused`. */
 export function wakeControl(ports: Ports, root: string): CkWakeControl {
   return {
-    paused: () => normaliseWakeState(ckJson(ports, root, ["wake", "status"])),
+    paused: () => normaliseCoordinationStatus(ckJson(ports, root, ["status"])).paused,
     set: (paused) => {
       const args = ["wake", paused ? "pause" : "resume"];
       if (normaliseWakeState(ckJson(ports, root, args)) !== paused) {
@@ -447,30 +445,77 @@ export function wakeControl(ports: Ports, root: string): CkWakeControl {
 }
 
 /**
- * Normalise `role check` output (Coordination Kit 20):
+ * Normalise the `problems` or `warnings` of a Coordination Kit validation result: a list of
+ * `{code, message, subject?, path?, line?}`. Returns each entry with only those fields.
+ */
+function normaliseCkProblems(raw: unknown): Problem[] | null {
+  if (!Array.isArray(raw)) {
+    return null;
+  }
+  const problems: Problem[] = [];
+  for (const entry of raw as unknown[]) {
+    if (
+      !isObject(entry) ||
+      !text(entry.code) ||
+      !text(entry.message) ||
+      !(entry.subject === undefined || text(entry.subject)) ||
+      !(entry.path === undefined || text(entry.path)) ||
+      !(entry.line === undefined || (Number.isSafeInteger(entry.line) && Number(entry.line) > 0))
+    ) {
+      return null;
+    }
+    const { code, line, message, path, subject } = entry;
+    problems.push({
+      code,
+      message,
+      ...(subject === undefined ? {} : { subject }),
+      ...(path === undefined ? {} : { path }),
+      ...(line === undefined ? {} : { line: line as number }),
+    });
+  }
+  return problems;
+}
+
+/**
+ * Normalise a Coordination Kit validation result, `{"schema": 1, "ok": BOOLEAN, "problems",
+ * "warnings", ...}`, which exits 0 when ok and 1 otherwise. Returns it with its problems and
+ * warnings normalised, or null when `ok` disagrees with the exit status or with its problems.
+ */
+function normaliseValidation(
+  raw: unknown,
+  passed: boolean,
+): (Record<string, unknown> & { ok: boolean; problems: Problem[]; warnings: Problem[] }) | null {
+  if (!isObject(raw) || raw.schema !== 1 || raw.ok !== passed) {
+    return null;
+  }
+  const problems = normaliseCkProblems(raw.problems);
+  const warnings = normaliseCkProblems(raw.warnings);
+  if (problems === null || warnings === null || passed !== !problems.length) {
+    return null;
+  }
+  return { ...raw, ok: passed, problems, warnings };
+}
+
+/**
+ * Normalise `role check` output (Coordination Kit 21):
  *
- *   {"ok": BOOLEAN, "revision": N, "roles": [{"address", "harness", "conversation",
- *    "bound", "exists", "socket", "ok", "problem": TEXT|null}]}
+ *   {"schema": 1, "ok": BOOLEAN, "revision": N,
+ *    "roles": [{"address", "harness", "conversation", "bound", "exists", "socket"}],
+ *    "problems": [{"code", "message", "subject": ADDRESS}], "warnings": []}
  *
- * `ok` must agree with the exit status. Returns the report unchanged.
+ * `ok` must agree with the exit status and the problems. Returns the report.
  */
 function normaliseRoleCheck(raw: unknown, passed: boolean): RoleCheckReport {
+  const report = normaliseValidation(raw, passed);
   if (
-    !isObject(raw) ||
-    raw.ok !== passed ||
-    typeof raw.revision !== "number" ||
-    !Array.isArray(raw.roles) ||
-    !(raw.roles as unknown[]).every(
-      (role) =>
-        isObject(role) &&
-        text(role.address) &&
-        typeof role.ok === "boolean" &&
-        (role.problem === null || text(role.problem)),
-    )
+    report === null ||
+    typeof report.revision !== "number" ||
+    !Array.isArray(report.roles) ||
+    !(report.roles as unknown[]).every((role) => isObject(role) && text(role.address))
   ) {
     throw new Error("Unexpected coordination-kit role check output");
   }
-  return raw as unknown as RoleCheckReport;
+  return report as RoleCheckReport;
 }
 
 /**
@@ -494,20 +539,18 @@ export function roleCheck(ports: Ports, root: string, addresses: string[]): Role
   return { passed, report: normaliseRoleCheck(output, passed) };
 }
 
-/** Each failing role of a role check report as `ADDRESS (PROBLEM)`. */
-export function failingRoles(report: RoleCheckReport): string[] {
-  return report.roles
-    .filter((role) => !role.ok)
-    .map((role) => `${role.address} (${role.problem ?? "failed"})`);
-}
+/** A `coordination-kit check` report, or {error} when the call failed or printed anything else. */
+export type CoordinationCheck =
+  | (Record<string, unknown> & { ok: boolean; problems: Problem[]; warnings: Problem[] })
+  | { error: string };
 
 /**
  * Run `coordination-kit check`, which validates each app's work files and
- * documentation. It prints `{schema, ok, apps}` and exits 0 when ok, else 1 after
- * the report. Returns the report, or {error} when the call fails or prints
- * anything else.
+ * documentation. It prints `{schema, ok, apps, problems, warnings}` and exits 0 when
+ * ok, else 1 after the report. Returns the report, or {error} when the call fails or
+ * prints anything else.
  */
-export function coordinationCheck(ports: Ports, root: string): Record<string, unknown> {
+export function coordinationCheck(ports: Ports, root: string): CoordinationCheck {
   let result: ProcessResult;
   try {
     result = runCk(ports, root, ["check"]);
@@ -516,13 +559,9 @@ export function coordinationCheck(ports: Ports, root: string): Record<string, un
   }
   if (!result.error && (result.status === 0 || result.status === 1)) {
     try {
-      const output: unknown = JSON.parse(result.stdout ?? "");
-      if (
-        isObject(output) &&
-        typeof output.ok === "boolean" &&
-        output.ok === (result.status === 0)
-      ) {
-        return output;
+      const report = normaliseValidation(JSON.parse(result.stdout ?? ""), result.status === 0);
+      if (report) {
+        return report;
       }
     } catch {
       // Unparseable output is reported as an error below.
@@ -557,7 +596,7 @@ export function roleCheckBlock(ports: Ports, root: string, role: string): RoleCh
   }
 }
 
-/** The store sections of `status` that Workspace Kit reads. */
+/** The store sections and wake pause of `status` that Workspace Kit reads. */
 export interface CoordinationStore {
   /** Coordination Kit's store status: `absent` means nothing is recorded. */
   status: "available" | "absent" | "unavailable";
@@ -566,26 +605,30 @@ export interface CoordinationStore {
   activeHolds: { id: string; role: string | null; scope: string }[];
   unread: { id: string; to: string }[];
   staleChannels: { role: string; wake: string; at: string }[];
+  /** Whether workspace wakes are paused; null when `status` printed no report. */
+  paused: boolean | null;
 }
 
 const STORE_STATES: readonly unknown[] = ["available", "absent", "unavailable"];
 
 /**
- * Normalise `status --format json` output (Coordination Kit 20.4.0, schema 3):
+ * Normalise `status --format json` output (Coordination Kit 21, schema 3):
  *
  *   {"schema": 3, "root": ABS, "filters": {"address": ADDRESS|null},
  *    "store": {"status": "available"|"absent"|"unavailable", "reason"?},
  *    "pendingQuestions": [{"id", "role", "state": "pending", ...}],
  *    "activeHolds": [{"id", "role": ADDRESS|null, "scope", ...}],
  *    "unread": [{"id", "from", "to", "wake"}],
- *    "staleChannels": [{"role", "wake", "at"}]}
+ *    "staleChannels": [{"role", "wake", "at"}],
+ *    "complete": BOOLEAN, "wakes": {"paused": BOOLEAN}}
  *
  * A question's `role` is the role that opened it. A hold's `role` is its owner, and its `scope` is
  * `role` (the owner itself), `role:ADDRESS`, `app:APP` or a work scope. An unread original's `to`
  * is its recipient. A stale channel's `role` is a role whose latest wake Coordination Kit refused
- * because the role's Claude wake channel runs code that is no longer installed.
+ * because the role's Claude wake channel runs code that is no longer installed. `complete` is false
+ * when the store is unavailable, and `wakes.paused` is the workspace wake pause.
  */
-export function normaliseCoordinationStatus(raw: unknown): CoordinationStore {
+export function normaliseCoordinationStatus(raw: unknown): CoordinationStore & { paused: boolean } {
   const invalid = (detail: string) =>
     new Error(`Unexpected coordination-kit status output: ${detail}`);
   if (!isObject(raw) || raw.schema !== 3) {
@@ -631,6 +674,12 @@ export function normaliseCoordinationStatus(raw: unknown): CoordinationStore {
     "staleChannels",
     (channel) => text(channel.role) && text(channel.wake) && text(channel.at),
   ).map(({ at, role, wake }) => ({ role: role as string, wake: wake as string, at: at as string }));
+  if (typeof raw.complete !== "boolean") {
+    throw invalid("complete");
+  }
+  if (!isObject(raw.wakes) || typeof raw.wakes.paused !== "boolean") {
+    throw invalid("wakes");
+  }
   return {
     status: store.status as CoordinationStore["status"],
     ...(store.reason === undefined ? {} : { reason: store.reason }),
@@ -638,6 +687,7 @@ export function normaliseCoordinationStatus(raw: unknown): CoordinationStore {
     activeHolds,
     unread,
     staleChannels,
+    paused: raw.wakes.paused,
   };
 }
 
@@ -700,20 +750,21 @@ export function countCoordination(
 }
 
 /**
- * Read the workspace's store with one `status --format json`, which reads only the store and runs
- * no Git command. Coordination Kit prints its report and exits 1 when the store is unavailable, or
- * 3 when a retry cannot help, so a report on exit 0, 1 or 3 is read. A failed call, unexpected
- * output or an unavailable store is `unavailable` with its reason, such as the store's refusal
- * code, and no entries.
+ * Read the workspace's store and wake pause with one `status --format json`, which reads only the
+ * store and the configuration and runs no Git command. Coordination Kit exits 0 whenever it prints
+ * its report, partial or not. A failed call, unexpected output or an unavailable store is
+ * `unavailable` with its reason, such as the store's refusal code, and no entries; only a printed
+ * report gives the wake pause.
  */
 export function readCoordinationStore(ports: Ports, root: string): CoordinationStore {
-  const unknown = (reason: string): CoordinationStore => ({
+  const unknown = (reason: string, paused: boolean | null = null): CoordinationStore => ({
     status: "unavailable",
     reason,
     pendingQuestions: [],
     activeHolds: [],
     unread: [],
     staleChannels: [],
+    paused,
   });
   let result: ProcessResult;
   try {
@@ -721,14 +772,14 @@ export function readCoordinationStore(ports: Ports, root: string): CoordinationS
   } catch (error) {
     return unknown(errorMessage(error));
   }
-  if (result.error || ![0, 1, 3].includes(result.status ?? -1)) {
+  if (result.error || result.status !== 0) {
     return unknown(processFailure(result));
   }
   let output: unknown;
   try {
     output = JSON.parse(result.stdout ?? "");
   } catch {
-    return unknown(result.status === 0 ? "printed invalid JSON" : processFailure(result));
+    return unknown("printed invalid JSON");
   }
   let store: CoordinationStore;
   try {
@@ -737,7 +788,7 @@ export function readCoordinationStore(ports: Ports, root: string): CoordinationS
     return unknown(errorMessage(error));
   }
   return store.status === "unavailable"
-    ? unknown(`store unavailable: ${store.reason ?? "no reason given"}`)
+    ? unknown(`store unavailable: ${store.reason ?? "no reason given"}`, store.paused)
     : store;
 }
 

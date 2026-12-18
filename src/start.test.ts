@@ -243,10 +243,17 @@ const roleState = {
   ],
 };
 const roleList = normaliseRoleList({
+  schema: 1,
   ...roleState,
   apps: [
-    { app: "coordinator", path: "/", branch: "main", short: "coordinator", brief: null },
-    { app: "reporting", path: "/reporting", branch: "main", short: "reporting", brief: null },
+    { app: "coordinator", path: "/", branch: "main", short: "coordinator", instructions: null },
+    {
+      app: "reporting",
+      path: "/reporting",
+      branch: "main",
+      short: "reporting",
+      instructions: null,
+    },
   ],
   root: "/",
   stateDir: "/.coordination-kit",
@@ -279,7 +286,7 @@ test("addresses select roles, an app selects all of its roles, unknown ones fail
   assert.throws(() => select(["nope"]), /Unknown ADDRESS nope/);
   // A handoff selects its roles, and ADDRESS must stay inside them.
   const handoff: Handoff = {
-    id: "h-1",
+    id: "ho-1",
     state: "preparing",
     to: "codex",
     roles: ["reporting/operator", "reporting/reviewer"],
@@ -287,7 +294,7 @@ test("addresses select roles, an app selects all of its roles, unknown ones fail
   assert.deepEqual(select([], handoff), ["reporting/operator", "reporting/reviewer"]);
   assert.deepEqual(select(["reporting/operator"], handoff), ["reporting/operator"]);
   assert.deepEqual(select(["reporting"], handoff), ["reporting/operator", "reporting/reviewer"]);
-  assert.throws(() => select(["coordinator"], handoff), /coordinator is not in handoff h-1/);
+  assert.throws(() => select(["coordinator"], handoff), /coordinator is not in handoff ho-1/);
 });
 
 const channel = "fixture-monitor";
@@ -353,7 +360,7 @@ test("handoff preparation launches the target harness without runners or wakes",
   const ports = workspacePorts(t, {
     ...roleState,
     handoffs: {
-      "h-1": { state: "preparing", to: "claude", roles: ["reporting/reviewer"] },
+      "ho-1": { state: "preparing", to: "claude", roles: ["reporting/reviewer"] },
     },
   });
   const result = await main(
@@ -367,7 +374,7 @@ test("handoff preparation launches the target harness without runners or wakes",
       },
       output: () => {},
     },
-    ["--root", ports.root, "--handoff", "h-1", "--new"],
+    ["--root", ports.root, "--handoff", "ho-1", "--new"],
   );
   assert.equal(result, 0);
   assert.equal(requests.length > 0, true);
@@ -377,7 +384,7 @@ test("handoff preparation launches the target harness without runners or wakes",
   );
   for (const request of requests) {
     assert.deepEqual(request.handoff, {
-      id: "h-1",
+      id: "ho-1",
       state: "preparing",
       to: "claude",
       roles: ["reporting/reviewer"],
@@ -398,7 +405,7 @@ test("handoff preparation launches the target harness without runners or wakes",
 test("start reports the fresh conversation of an unregistered handoff target", async (t) => {
   const ports = workspacePorts(t, {
     ...roleState,
-    handoffs: { "h-1": { state: "sent", to: "claude", roles: ["coordinator"] } },
+    handoffs: { "ho-1": { state: "sent", to: "claude", roles: ["coordinator"] } },
   });
   const conversation = "0f0e0d0c-0b0a-4908-8706-050403020100";
   // No pane, so start does not wait for a channel prompt.
@@ -422,7 +429,7 @@ test("start reports the fresh conversation of an unregistered handoff target", a
       },
       output: (text) => output.push(text),
     },
-    ["--root", ports.root, "--handoff", "h-1", "--new", "coordinator"],
+    ["--root", ports.root, "--handoff", "ho-1", "--new", "coordinator"],
   );
   assert.equal(result, 0);
   assert.deepEqual(JSON.parse(output[0]!).sessions, [
@@ -465,7 +472,15 @@ test("start launches only roles whose role check passes, one check per role", as
       state: "blocked",
       reason: "coordination-kit role check failed",
       roleCheck: {
+        schema: 1,
         ok: false,
+        problems: [
+          {
+            code: "codex-socket-unavailable",
+            message: "reporting/operator: the Codex control socket does not answer",
+            subject: "reporting/operator",
+          },
+        ],
         revision: 1,
         roles: [
           {
@@ -475,10 +490,9 @@ test("start launches only roles whose role check passes, one check per role", as
             bound: true,
             exists: null,
             socket: false,
-            ok: false,
-            problem: "socket-unavailable",
           },
         ],
+        warnings: [],
       },
     },
   ]);
@@ -581,7 +595,7 @@ test("start passes the role list revision on and a scoped start leaves the runne
     ports.ck.calls.map(({ args, root }) => [root, ...args]),
     [
       [ports.root, "role", "list"],
-      [ports.root, "wake", "status"],
+      [ports.root, "status"],
       [ports.root, "role", "check", "coordinator"],
     ],
   );

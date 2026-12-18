@@ -1,7 +1,8 @@
 // The problems and warnings every report lists. A problem has a stable code, its message and, when
-// it concerns one, the role address or app as its subject.
+// it concerns one, the role address or app as its subject. Coordination Kit's check and role check
+// problems and warnings keep their own codes and add the file path and line they give.
 
-/** The stable problem codes. docs/reference/commands.md describes each. */
+/** Workspace Kit's own stable problem codes. docs/reference/commands.md describes each. */
 export type ProblemCode =
   // check
   | "settings-invalid"
@@ -12,7 +13,6 @@ export type ProblemCode =
   | "session-name-collision"
   | "notify-address-unknown"
   | "coordination-check-failed"
-  | "coordination-check-problems"
   | "delivery-check-failed"
   | "delivery-check-problems"
   // check, status, instructions
@@ -22,7 +22,6 @@ export type ProblemCode =
   | "wake-channel-invalid"
   | "tmux-unavailable"
   // status
-  | "role-check-failed"
   | "role-check-unavailable"
   | "wakes-unavailable"
   | "coordination-unavailable"
@@ -37,10 +36,15 @@ export type ProblemCode =
   | "wakes-not-resumed";
 
 export interface Problem {
-  code: ProblemCode;
+  /** A ProblemCode, or Coordination Kit's code for a problem its check or role check reports. */
+  code: string;
   message: string;
   /** The role address or app the problem concerns. */
   subject?: string;
+  /** Coordination Kit's file path, relative to the subject app's directory, else to the root. */
+  path?: string;
+  /** Coordination Kit's 1-based line in `path`. */
+  line?: number;
 }
 
 export function problem(code: ProblemCode, message: string, subject?: string): Problem {

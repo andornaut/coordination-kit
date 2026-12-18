@@ -224,7 +224,7 @@ export function plan(
         options.create && harness === "codex"
           ? "no registered codex conversation, and Workspace Kit cannot create a Codex thread. " +
             "Launch Codex in the role's tmux window and run " +
-            `${coordinationCommand(roleList.root)} join ${role} there`
+            `${coordinationCommand(roleList.root)} role join ${role} there`
           : `no registered ${harness} conversation`;
       if (!options.includeUnbound) {
         throw new Error(`${role}: ${reason}`);

@@ -39,7 +39,7 @@ whose ID should not name its sessions:
 ```json
 {
   "schema": 2,
-  "briefRoot": "docs/roles",
+  "instructionsRoot": "docs/roles",
   "apps": {
     "ada-the-navigator": {
       "path": "../ada-the-navigator",
@@ -109,7 +109,7 @@ only live facts:
   `status ROLE`;
 - its working directory;
 - for a held handoff target, the instruction to preserve the hold, and for a
-  fresh target with no registered conversation, the `join` to run first.
+  fresh target with no registered conversation, the `role join` to run first.
 
 The startup instructions list no other roles; a session reads them from
 `coordination-kit role list`.
@@ -118,15 +118,17 @@ After these facts come the app instructions verbatim under the heading
 `## App instructions: PATH`, then the role instructions verbatim under
 `## Role instructions: PATH`, with `PATH` relative to the workspace root when
 it lies below it. Each section appears only when `role list` reports its file,
-in the field `brief` of the app or role entry. Coordination Kit resolves both
-from the app's `briefRoot` directory: `<app id>.md` for the optional app
-instructions and `<role>.md` for each declared role; see its
-[role instructions](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/configuration.md#role-briefs).
+in the field `instructions` of the app or role entry. Coordination Kit resolves
+both from the app's instructions root, `instructionsRoot`, by default
+`docs/roles`: `<app id>.md` for the optional app instructions and `<role>.md`
+for each declared role; see its
+[instructions](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/configuration.md#instructions).
 
 - A missing file is reported as `null`, and the startup instructions omit that
   section.
-- `check` fails with Coordination Kit's `brief-root-missing`, `brief-missing`
-  or `brief-name-conflict` finding for a declared role without its role
+- `check` fails with Coordination Kit's `instructions-missing` problem for a
+  declared role without its role instructions, and with
+  `instructions-name-conflict` when a role's file is also an app's
   instructions. An app without declared roles needs none.
 - A reported file that cannot be read fails the startup instructions.
 
@@ -137,7 +139,7 @@ new startup instructions and a new orientation message.
 
 Each Claude frontend receives wakes through an MCP server named
 `coordination-kit`, which runs Coordination Kit's
-[`wake channel`](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#wake-channel).
+[`wake serve`](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#wake-serve).
 The channel takes its role from the Claude session that starts it. Workspace
 Kit writes the launch configuration under `.workspace-kit/`.
 
@@ -205,17 +207,17 @@ Workspace Kit runs the workspace's installed Coordination Kit CLI with
 Coordination Kit treats it as the reserved `operator` identity. Workspace Kit
 imports no Coordination Kit modules and reads none of its files.
 
-| Command                                    | Workspace Kit uses                                                                                                                                                                                      |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `role list`                                | Revision, workspace root, state directory, Codex control socket, each app's short name and app instructions, and each role's app, short name, role, harness, conversations, `cwd` and role instructions |
-| `check`                                    | Part of `check`: each app's work files and documentation                                                                                                                                                |
-| `role check [ADDRESS...]`                  | The identity part of `status`, and the guard before each launch by `start` and each `instructions --send`: the role is bound, its conversation exists on its harness and the Codex socket answers       |
-| `question list --state pending`            | Roles whose frontends `stop` must leave open                                                                                                                                                            |
-| `wake status`, `wake pause`, `wake resume` | The wake pause in `status`, and around `stop --all` and `start --all`                                                                                                                                   |
-| `status --format json`                     | Each selected role's pending questions, active holds, unread messages and stale wake channel in `status`                                                                                                |
-| `handoff show ID`                          | For `--handoff ID`, the handoff's state, target harness and roles                                                                                                                                       |
-| `msg send --key KEY`                       | Startup instructions for launched sessions and `instructions --send`, keyed so a retry returns the stored original                                                                                      |
-| `wake channel`                             | The MCP channel server in each Claude frontend's launch configuration                                                                                                                                   |
+| Command                         | Workspace Kit uses                                                                                                                                                                                                               |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `role list`                     | Revision, workspace root, state directory, Codex control socket, each app's short name and app instructions, and each role's app, short name, role, harness, conversations, `cwd` and role instructions                          |
+| `check`                         | Part of `check`: each app's work files and documentation, whose problems and warnings `check` lists                                                                                                                              |
+| `role check [ADDRESS...]`       | The identity part of `status`, whose problems `status` lists, and the guard before each launch by `start` and each `instructions --send`: the role is bound, its conversation exists on its harness and the Codex socket answers |
+| `question list --state pending` | Roles whose frontends `stop` must leave open                                                                                                                                                                                     |
+| `wake pause`, `wake resume`     | Around `stop --all` and `start --all`                                                                                                                                                                                            |
+| `status --format json`          | The wake pause in `status` and `start --all`, and each selected role's pending questions, active holds, unread messages and stale wake channel in `status`                                                                       |
+| `handoff show ID`               | For `--handoff ID`, the handoff's state, target harness and roles                                                                                                                                                                |
+| `msg send --key KEY`            | Startup instructions for launched sessions and `instructions --send`, keyed so a retry returns the stored original                                                                                                               |
+| `wake serve`                    | The MCP channel server in each Claude frontend's launch configuration                                                                                                                                                            |
 
 `start`, `stop`, `status` and `instructions` read `role list` again before each
 change and refuse when its revision has changed.
@@ -236,7 +238,7 @@ Ignore the state folders in Git. Configuration stays tracked:
 
 ## Compatibility
 
-Package peers are Coordination Kit `>=20.4.0 <21.0.0` and Delivery Kit
+Package peers are Coordination Kit `>=21.0.0 <22.0.0` and Delivery Kit
 `>=18.0.1 <19.0.0`. Workspace Kit finds each kit's CLI through the `bin` entry
 of the package installed at the workspace root. It runs Coordination Kit only
 inside the peer range, so commands and startup instructions fail with a

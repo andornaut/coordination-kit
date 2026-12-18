@@ -21,6 +21,7 @@ const apps: Record<string, string> = { maintainer: "first", "other/editor": "sec
 const paths: Record<string, string> = { first: "/fixture/project-a", second: "/fixture/project-b" };
 const shorts: Record<string, string> = { first: "ada", second: "second" };
 const roleList = normaliseRoleList({
+  schema: 1,
   revision: 3,
   root,
   stateDir: "/fixture/.coordination-kit",
@@ -31,9 +32,9 @@ const roleList = normaliseRoleList({
       path,
       branch: "main",
       short: shorts[app],
-      brief: null,
+      instructions: null,
     })),
-    { app: "ops", path: root, branch: "main", short: "ops", brief: null },
+    { app: "ops", path: root, branch: "main", short: "ops", instructions: null },
   ],
   roles: roles.map((role, index) =>
     roleEntry(role, {
@@ -116,7 +117,7 @@ test("a single-role app's session is its short name and a named role's is short-
       path: "/games/delivery-kit",
       branch: "main",
       short: "delivery-kit",
-      brief: null,
+      instructions: null,
     },
     {
       app: "games-workspace",
@@ -124,7 +125,7 @@ test("a single-role app's session is its short name and a named role's is short-
       path: "/games",
       branch: "main",
       short: "games-workspace",
-      brief: null,
+      instructions: null,
     },
     {
       app: "archies-dog-walks",
@@ -132,7 +133,7 @@ test("a single-role app's session is its short name and a named role's is short-
       path: "/archies-dog-walks",
       branch: "main",
       short: "archie",
-      brief: null,
+      instructions: null,
     },
   ]);
   assert.deepEqual(Object.values(games.roles).map(sessionName), [

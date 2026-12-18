@@ -73,7 +73,7 @@ as `start --handoff` would launch them.
 whether or not the role has a registered Claude conversation. It launches the
 session with `claude --session-id NEW` and reports the role with
 `conversation` and `registered: false`. Its startup instructions tell the
-session to first run `join ADDRESS`, which registers the new conversation.
+session to first run `role join ADDRESS`, which registers the new conversation.
 Workspace Kit cannot create a Codex thread: `--new` reports a Codex target
 with no registered conversation as blocked with the command to run, and any
 other Codex target as blocked with `--new creates only Claude conversations`.
@@ -130,9 +130,10 @@ carries `remoteControl: true` and its Remote Control title,
 
 ### Problems
 
-`problems` and `warnings` are lists of `{code, message, subject}` objects.
-`code` is stable, `message` is for people, and `subject` is the role address or
-app the entry concerns, absent when it concerns none:
+`problems` and `warnings` are lists of `{code, message, subject, path, line}`
+objects. `code` is stable, `message` is for people, and `subject` is the role
+address or app the entry concerns, absent when it concerns none. `path` and
+`line` appear only on entries from Coordination Kit that give them:
 
 ```json
 {
@@ -142,7 +143,11 @@ app the entry concerns, absent when it concerns none:
 }
 ```
 
-No command reports a warning yet, so `warnings` is always empty.
+`check` and `status` list the problems and warnings of
+[`coordination-kit check`](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#check)
+and [`coordination-kit role check`](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#role-check)
+as Coordination Kit reports them, with Coordination Kit's codes. The table
+lists Workspace Kit's own codes.
 
 | Code                            | Commands                                  | Meaning                                                                                    |
 | ------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -154,7 +159,6 @@ No command reports a warning yet, so `warnings` is always empty.
 | `session-name-collision`        | `check`                                   | Two selected roles use one tmux window. The subject is the second role.                    |
 | `notify-address-unknown`        | `check`                                   | A `delivery.notify` entry is neither a role address nor an app.                            |
 | `coordination-check-failed`     | `check`                                   | `coordination-kit check` did not run.                                                      |
-| `coordination-check-problems`   | `check`                                   | `coordination-kit check` reported problems.                                                |
 | `delivery-check-failed`         | `check`                                   | `delivery-kit check` did not run.                                                          |
 | `delivery-check-problems`       | `check`                                   | `delivery-kit check` reported problems.                                                    |
 | `working-directory-missing`     | `check`, `status`, `instructions`         | A selected role's working directory is missing.                                            |
@@ -162,7 +166,6 @@ No command reports a warning yet, so `warnings` is always empty.
 | `wake-channel-invalid`          | `status`, `instructions`                  | A role's wake channel cannot be built for its conversation.                                |
 | `tmux-unavailable`              | `status`, `instructions`                  | tmux inspection failed, so each selected session is blocked.                               |
 | `session-blocked`               | `status`, `instructions`, `start`, `stop` | A session is blocked. The message gives the reason.                                        |
-| `role-check-failed`             | `status`                                  | `coordination-kit role check` reported failing roles.                                      |
 | `role-check-unavailable`        | `status`                                  | `coordination-kit role check` did not run.                                                 |
 | `wakes-unavailable`             | `status`                                  | The wake pause could not be read.                                                          |
 | `coordination-unavailable`      | `status`                                  | The Coordination Kit store could not be read.                                              |
@@ -190,8 +193,9 @@ and checks that:
 - each selected role's working directory exists;
 - each `delivery.notify` entry is a registered address.
 
-It then runs `coordination-kit check` and, unless `delivery.managed` is
-`false`, `delivery-kit check --root ROOT`. `check` reads no runtime state: no
+It then runs `coordination-kit check` and lists its problems and warnings,
+and, unless `delivery.managed` is `false`, runs
+`delivery-kit check --root ROOT`. `check` reads no runtime state: no
 process, pane, conversation or Coordination Kit store. `status` reports
 runtime state, including stale wake channels.
 
@@ -214,8 +218,8 @@ workspace-kit status [ADDRESS...] [--handoff ID] [--root DIR]
 ```
 
 Reports runtime only and changes nothing: each selected session's tmux pane,
-frontend and conversation, `coordination-kit role check`, the workspace wake
-pause, each role's [coordination counts](#coordination-counts), and
+frontend and conversation, `coordination-kit role check` with its problems, the
+workspace wake pause, each role's [coordination counts](#coordination-counts), and
 `delivery-kit status --root ROOT` for the runner with each delivery app's last
 `outcome`.
 
@@ -237,11 +241,11 @@ roles, and `true` otherwise:
 - `coordination-kit role check` fails or prints unexpected output, so
   `roleCheck` is `null`. A role check that runs and reports failing roles is
   a complete read;
-- `coordination-kit wake status` fails or prints unexpected output, so
-  `wakes.paused` is `null`;
-- `coordination-kit status` fails, prints unexpected output or reports an
-  unavailable store, so `coordination.status` is `unavailable`. An `absent`
-  store is a complete read;
+- `coordination-kit status` fails or prints unexpected output, so
+  `wakes.paused` is `null` and `coordination.status` is `unavailable`;
+- `coordination-kit status` reports an unavailable store, so
+  `coordination.status` is `unavailable`. An `absent` store is a complete
+  read;
 - `delivery-kit status` fails or does not describe the runner, so
   `delivery.runner.status` is `unavailable`;
 - tmux pane inspection fails, other than finding no tmux server, while a
@@ -264,9 +268,10 @@ These add a problem:
 ### Coordination counts
 
 `status` runs `coordination-kit status --format json` once for the
-workspace. It reads only Coordination Kit's store and runs no Git command. The
-report's `coordination` field has `status`, Coordination Kit's store status,
-and `roles`, three counts for each selected role:
+workspace. It reads only Coordination Kit's store and configuration and runs no
+Git command, and also gives the wake pause, `wakes.paused`. The report's
+`coordination` field has `status`, Coordination Kit's store status, and
+`roles`, three counts for each selected role:
 
 | Count              | Coordination Kit entries                                                                                                                                        |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |

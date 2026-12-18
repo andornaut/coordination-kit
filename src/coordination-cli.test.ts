@@ -7,7 +7,6 @@ import {
   ckJson,
   coordinationCheck,
   countCoordination,
-  failingRoles,
   normaliseCoordinationStatus,
   normaliseHandoff,
   normaliseQuestionList,
@@ -27,11 +26,11 @@ import type { Env, ProcessResult } from "./types.ts";
 
 const id = "12345678-1234-1234-1234-123456789abc";
 const output = (fields = {}) => ({
+  schema: 1,
   revision: 7,
   root: "/games",
   stateDir: "/games/.coordination-kit",
   codexControlSocket: "/run/codex.sock",
-  remote: "origin",
   apps: [
     {
       app: "ada",
@@ -39,7 +38,7 @@ const output = (fields = {}) => ({
       path: "/ada",
       branch: "trunk",
       short: "ada",
-      brief: "/ada/docs/roles/ada.md",
+      instructions: "/ada/docs/roles/ada.md",
     },
     {
       app: "games-workspace",
@@ -47,7 +46,7 @@ const output = (fields = {}) => ({
       path: "/games",
       branch: "main",
       short: "games-workspace",
-      brief: null,
+      instructions: null,
     },
   ],
   roles: [
@@ -60,7 +59,7 @@ const output = (fields = {}) => ({
       role: "tech",
       conversations: { codex: id },
       cwd: "/ada",
-      brief: "/ada/docs/roles/tech.md",
+      instructions: "/ada/docs/roles/tech.md",
     }),
   ],
   ...fields,
@@ -91,19 +90,23 @@ test("role list output is keyed by address and supplies the layout", () => {
   assert.equal(list.roles["ada/tech"]?.roleInstructions, "/ada/docs/roles/tech.md");
 });
 
-// Real Coordination Kit 20.4.0 output from a throwaway root at /workspace with briefRoot
-// "docs/roles" holding the app instructions ada.md and workspace.md and the role instructions
-// art.md and tech.md. ada and workspace share the root's checkout; kit is its own checkout. kit
-// and workspace declare no roles. ada/tech opened a pending question and set a hold on ada/art,
-// the operator set an app hold on kit and sent ada/tech and workspace a message. workspace's wake
-// channel recorded the installed CLI, which then changed, so its wake was refused as stale. The
-// store failures come from an unreadable store and a corrupt journal batch.
+// Real Coordination Kit 21.0.0 output from a throwaway root at /workspace whose default
+// instructions root docs/roles holds the app instructions ada.md and workspace.md and the role
+// instructions art.md and tech.md. ada and workspace share the root's checkout; kit is its own
+// checkout on trunk. kit and workspace declare no roles. ada/art, ada/tech and workspace joined on
+// Claude and kit on Codex, with no transcript or Codex socket, so role check fails each. ada/tech
+// opened a pending question and set a hold on ada/art, the operator set an app hold on kit and
+// sent ada/tech and workspace a message. workspace's wake server ran from a copy of the CLI, which
+// then changed, so its wake was refused as stale. check-problems ran with art.md removed. The
+// store failures come from an unreadable journal and a corrupt journal batch. Handoff ho-1 moves
+// ada to Codex: preparing, then sent once both roles were ready. ho-2 moved kit to Claude and
+// completed, and ho-3 moving kit back to Codex was cancelled. ho-9 does not exist.
 const captured = JSON.parse(
-  readFileSync(new URL("testing/coordination-kit-20.4.0.json", import.meta.url), "utf8"),
-) as Record<string, { status: number; stdout: string; stderr: string }>;
+  readFileSync(new URL("testing/coordination-kit-21.0.0.json", import.meta.url), "utf8"),
+) as Record<string, ProcessResult & { stdout: string }>;
 const capturedJson = (name: string): unknown => JSON.parse(captured[name]!.stdout);
 
-test("real Coordination Kit 20.4.0 role list output is accepted with instructions", () => {
+test("real Coordination Kit 21.0.0 role list output is accepted with instructions", () => {
   const list = normaliseRoleList(capturedJson("role-list"));
   assert.deepEqual(
     Object.values(list.apps).map(({ app, instructions }) => [app, instructions]),
@@ -128,7 +131,7 @@ test("real Coordination Kit 20.4.0 role list output is accepted with instruction
   );
 });
 
-test("real Coordination Kit 20.4.0 status output gives role counts and stale channels", () => {
+test("real Coordination Kit 21.0.0 status output gives role counts, stale channels and the wake pause", () => {
   const list = normaliseRoleList(capturedJson("role-list"));
   const store = normaliseCoordinationStatus(capturedJson("status"));
   assert.deepEqual(store, {
@@ -139,17 +142,19 @@ test("real Coordination Kit 20.4.0 status output gives role counts and stale cha
       { id: "h-coordination-kit-operator-1", role: "coordination-kit/operator", scope: "app:kit" },
     ],
     unread: [
-      { id: "c1686c42-3eb0-44f6-a4de-a0edbab0ab5e", to: "ada/tech" },
-      { id: "b4c1424b-9e6e-4613-b8de-349045968326", to: "workspace" },
+      { id: "f947c771-bf03-40e8-bc52-b79660864302", to: "ada/tech" },
+      { id: "faa6cbd0-fddd-4a57-ad39-48842ddaf8d8", to: "workspace" },
     ],
     staleChannels: [
       {
         role: "workspace",
-        wake: "9c345d1b-476a-4d5b-a7aa-c9b6a692b58c",
-        at: "2026-12-18T03:06:37.097Z",
+        wake: "fe142588-7888-4eb9-b932-4b7fdf3dfb06",
+        at: "2026-12-18T07:11:41.239Z",
       },
     ],
+    paused: false,
   });
+  assert.equal(normaliseCoordinationStatus(capturedJson("status-paused")).paused, true);
   assert.deepEqual(countCoordination(list, Object.keys(list.roles), store), {
     status: "available",
     roles: {
@@ -189,10 +194,12 @@ test("an unavailable or unexpected Coordination Kit status leaves the store unkn
       activeHolds: [],
       unread: [],
       staleChannels: [],
+      complete: true,
+      wakes: { paused: false },
       ...fields,
     });
   const calls: string[][] = [];
-  const read = (reply: { status: number; stdout?: string; stderr?: string }) =>
+  const read = (reply: ProcessResult) =>
     countCoordination(
       roleList,
       roles,
@@ -213,7 +220,7 @@ test("an unavailable or unexpected Coordination Kit status leaves the store unkn
   });
   assert.deepEqual(calls[0], ["status", "--format", "json"]);
   for (const [reply, reason] of [
-    // The store reports its failure, also when a retry cannot help (exit 3).
+    // The store reports its failure in a printed report; any other exit prints none.
     [captured["status-store-unreadable"]!, "store unavailable: store-unreadable"],
     [captured["status-journal-corrupt"]!, "store unavailable: journal-corrupt"],
     [
@@ -274,15 +281,28 @@ test("an unavailable or unexpected Coordination Kit status leaves the store unkn
       },
       "Unexpected coordination-kit status output: staleChannels",
     ],
+    [
+      { status: 0, stdout: status({ status: "available" }, { complete: undefined }) },
+      "Unexpected coordination-kit status output: complete",
+    ],
+    [
+      { status: 0, stdout: status({ status: "available" }, { wakes: {} }) },
+      "Unexpected coordination-kit status output: wakes",
+    ],
   ] as const) {
     assert.deepEqual(read(reply), { status: "unavailable", reason, roles: unknown }, reason);
   }
+  // A printed report gives the wake pause even when the store is unavailable; no report gives none.
+  const store = (reply: ProcessResult) => readCoordinationStore({ ck: () => reply }, "/workspace");
+  assert.equal(store(captured["status-journal-corrupt"]!).paused, false);
+  assert.equal(store({ status: 1, stderr: "coordination-kit: journal-busy\n" }).paused, null);
 });
 
 test("role list output that breaks the contract is refused", () => {
   const [kit] = output().roles;
   const roles = (...entries: unknown[]) => output({ roles: entries });
   for (const [raw, detail] of [
+    [output({ schema: 2 }), /schema/],
     [output({ revision: -1 }), /revision/],
     [output({ root: "games" }), /root/],
     [output({ stateDir: undefined }), /stateDir/],
@@ -296,15 +316,23 @@ test("role list output that breaks the contract is refused", () => {
     ],
     [
       output({
-        apps: [{ app: "ada", path: "/ada", branch: "main", short: "ada", brief: "docs/ada.md" }],
+        apps: [
+          { app: "ada", path: "/ada", branch: "main", short: "ada", instructions: "docs/ada.md" },
+        ],
       }),
       /app ada: invalid instructions path/,
     ],
     [
       output({
         apps: [
-          { app: "ada", path: "/ada", branch: "main", short: "games", brief: null },
-          { app: "games-workspace", path: "/games", branch: "main", short: "games", brief: null },
+          { app: "ada", path: "/ada", branch: "main", short: "games", instructions: null },
+          {
+            app: "games-workspace",
+            path: "/games",
+            branch: "main",
+            short: "games",
+            instructions: null,
+          },
         ],
       }),
       /app games-workspace/,
@@ -318,10 +346,15 @@ test("role list output that breaks the contract is refused", () => {
     [roles({ ...kit, cwd: "." }), /games-workspace/],
     [roles({ ...kit, cwd: undefined }), /games-workspace/],
     [
-      roles({ ...kit, brief: "docs/roles/games-workspace.md" }),
+      roles({ ...kit, instructions: "docs/roles/games-workspace.md" }),
       /games-workspace: invalid instructions path/,
     ],
-    [roles({ ...kit, brief: undefined }), /games-workspace: invalid instructions path/],
+    [roles({ ...kit, instructions: undefined }), /games-workspace: invalid instructions path/],
+    // Coordination Kit 20's field name is not read.
+    [
+      roles({ ...kit, instructions: undefined, brief: "/games/docs/roles/games-workspace.md" }),
+      /games-workspace: invalid instructions path/,
+    ],
   ] as [unknown, RegExp][]) {
     assert.throws(
       () => normaliseRoleList(raw),
@@ -382,7 +415,7 @@ test("pending question roles come from the question list", () => {
   }
 });
 
-test("wake control requires Coordination Kit to confirm each transition", () => {
+test("wake control reads the pause from status and requires each transition confirmed", () => {
   const ck = coordinationKit({ paused: false });
   const wake = wakeControl({ ck }, "/");
   assert.equal(wake.paused(), false);
@@ -391,116 +424,160 @@ test("wake control requires Coordination Kit to confirm each transition", () => 
   wake.set(false);
   assert.deepEqual(
     ck.calls.map(({ args }) => args.join(" ")),
-    ["wake status", "wake pause", "wake status", "wake resume"],
+    ["status", "wake pause", "status", "wake resume"],
   );
-  const stuck = wakeControl({ ck: () => ({ status: 0, stdout: '{"paused":true}' }) }, "/");
+  // Real output of each call.
+  const real = wakeControl(
+    { ck: (_root, args) => captured[args[0] === "status" ? "status-paused" : args.join("-")]! },
+    "/workspace",
+  );
+  assert.equal(real.paused(), true);
+  real.set(true);
+  real.set(false);
+  const stuck = wakeControl(
+    { ck: () => ({ status: 0, stdout: '{"schema":1,"paused":true}' }) },
+    "/",
+  );
   assert.throws(() => stuck.set(false), /was not confirmed/);
+  const unversioned = wakeControl({ ck: () => ({ status: 0, stdout: '{"paused":false}' }) }, "/");
+  assert.throws(() => unversioned.set(false), /Unexpected coordination-kit wake output/);
 });
 
-test("role check passes or fails by exit status and refuses other exits", () => {
-  const reply = (status: number, stdout: string, stderr = "") => ({
+test("role check passes or fails by exit status and carries Coordination Kit's problems", () => {
+  const reply = (result: ProcessResult) => ({
     ck: (_root: string, args: string[]) => {
       assert.deepEqual(args, ["role", "check", "ada/tech"]);
-      return { status, stdout, stderr };
+      return result;
     },
   });
-  const checked = (ok: boolean, problem: string | null) =>
-    JSON.stringify({
-      ok,
-      revision: 3,
-      roles: [
-        {
-          address: "ada/tech",
-          harness: "claude",
-          conversation: id,
-          bound: true,
-          exists: ok,
-          socket: null,
-          ok,
-          problem,
-        },
-      ],
-    });
-  const passed = roleCheck(reply(0, checked(true, null)), "/", ["ada/tech"]);
-  assert.equal(passed.passed, true);
-  assert.deepEqual(failingRoles(passed.report), []);
-  const failed = roleCheck(reply(1, checked(false, "conversation-missing")), "/", ["ada/tech"]);
+  const failed = roleCheck(reply(captured["role-check"]!), "/", ["ada/tech"]);
   assert.equal(failed.passed, false);
-  assert.deepEqual(failingRoles(failed.report), ["ada/tech (conversation-missing)"]);
+  assert.deepEqual(failed.report.problems, [
+    {
+      code: "conversation-missing",
+      message: "ada/art: its harness has no such conversation",
+      subject: "ada/art",
+    },
+    {
+      code: "conversation-missing",
+      message: "ada/tech: its harness has no such conversation",
+      subject: "ada/tech",
+    },
+    {
+      code: "codex-socket-unavailable",
+      message: "kit: the Codex control socket does not answer",
+      subject: "kit",
+    },
+    {
+      code: "conversation-missing",
+      message: "workspace: its harness has no such conversation",
+      subject: "workspace",
+    },
+  ]);
+  assert.deepEqual(failed.report.warnings, []);
+  const checked = (ok: boolean, problems: unknown[], fields = {}) =>
+    JSON.stringify({
+      schema: 1,
+      ok,
+      problems,
+      revision: 3,
+      roles: [{ address: "ada/tech", harness: "claude", conversation: id, bound: true }],
+      warnings: [],
+      ...fields,
+    });
+  const missing = { code: "conversation-missing", message: "m", subject: "ada/tech" };
+  const passed = roleCheck(reply({ status: 0, stdout: checked(true, []) }), "/", ["ada/tech"]);
+  assert.equal(passed.passed, true);
+  assert.deepEqual(passed.report.problems, []);
+  for (const result of [
+    { status: 1, stdout: checked(true, []) },
+    { status: 1, stdout: checked(false, []) },
+    { status: 0, stdout: checked(true, [missing]) },
+    { status: 1, stdout: checked(false, [{ code: "conversation-missing" }]) },
+    { status: 1, stdout: checked(false, [{ ...missing, line: 0 }]) },
+    { status: 0, stdout: checked(true, [], { warnings: undefined }) },
+    { status: 0, stdout: checked(true, [], { schema: 2 }) },
+    { status: 0, stdout: '{"roles":[]}' },
+  ]) {
+    assert.throws(
+      () => roleCheck(reply(result), "/", ["ada/tech"]),
+      /Unexpected coordination-kit role check output/,
+      result.stdout,
+    );
+  }
   assert.throws(
-    () => roleCheck(reply(1, checked(true, null)), "/", ["ada/tech"]),
-    /Unexpected coordination-kit role check output/,
-  );
-  assert.throws(
-    () => roleCheck(reply(0, '{"roles":[]}'), "/", ["ada/tech"]),
-    /Unexpected coordination-kit role check output/,
-  );
-  assert.throws(
-    () => roleCheck(reply(2, "", "usage\n"), "/", ["ada/tech"]),
+    () => roleCheck(reply({ status: 2, stdout: "", stderr: "usage\n" }), "/", ["ada/tech"]),
     /coordination-kit role check failed: usage$/,
   );
   assert.throws(
-    () => roleCheck(reply(1, "not json"), "/", ["ada/tech"]),
+    () => roleCheck(reply({ status: 1, stdout: "not json" }), "/", ["ada/tech"]),
     /role check printed invalid JSON/,
   );
 });
 
 test("coordination check returns its report on exit 0 or 1 and an error otherwise", () => {
-  const reply = (status: number, stdout: string, stderr = "") => ({
+  const reply = (result: ProcessResult) => ({
     ck: (_root: string, args: string[]) => {
       assert.deepEqual(args, ["check"]);
-      return { status, stdout, stderr };
+      return result;
     },
   });
-  const report = (ok: boolean) => JSON.stringify({ schema: 1, ok, apps: [] });
-  assert.deepEqual(coordinationCheck(reply(0, report(true)), "/"), {
-    schema: 1,
-    ok: true,
-    apps: [],
-  });
-  assert.deepEqual(coordinationCheck(reply(1, report(false)), "/"), {
-    schema: 1,
-    ok: false,
-    apps: [],
-  });
-  assert.deepEqual(coordinationCheck(reply(1, report(true)), "/"), {
+  assert.deepEqual(coordinationCheck(reply(captured.check!), "/"), capturedJson("check"));
+  const failed = coordinationCheck(reply(captured["check-problems"]!), "/");
+  assert.deepEqual("error" in failed ? failed : failed.problems, [
+    {
+      code: "instructions-missing",
+      message: "role ada/art has no instructions: create /workspace/docs/roles/art.md",
+      subject: "ada",
+      path: "../docs/roles/art.md",
+    },
+  ]);
+  const report = (ok: boolean, fields = {}) =>
+    JSON.stringify({ schema: 1, ok, apps: [], problems: [], warnings: [], ...fields });
+  const deprecated = { code: "config-deprecated", message: "m", path: "coordination-kit.json" };
+  const warned = coordinationCheck(
+    reply({ status: 0, stdout: report(true, { warnings: [deprecated] }) }),
+    "/",
+  );
+  assert.deepEqual("error" in warned ? warned : warned.warnings, [deprecated]);
+  assert.deepEqual(coordinationCheck(reply({ status: 1, stdout: report(true) }), "/"), {
     error: "unexpected coordination-kit check output (exit 1)",
   });
-  assert.deepEqual(coordinationCheck(reply(0, "not json"), "/"), {
+  assert.deepEqual(coordinationCheck(reply({ status: 1, stdout: report(false) }), "/"), {
+    error: "unexpected coordination-kit check output (exit 1)",
+  });
+  assert.deepEqual(
+    coordinationCheck(reply({ status: 0, stdout: report(true, { warnings: [{}] }) }), "/"),
+    { error: "unexpected coordination-kit check output (exit 0)" },
+  );
+  assert.deepEqual(coordinationCheck(reply({ status: 0, stdout: "not json" }), "/"), {
     error: "unexpected coordination-kit check output (exit 0)",
   });
-  assert.deepEqual(coordinationCheck(reply(3, "", '{"error":"config-missing"}'), "/"), {
-    error: '{"error":"config-missing"}',
-  });
+  assert.deepEqual(
+    coordinationCheck(reply({ status: 3, stdout: "", stderr: '{"error":"config-missing"}' }), "/"),
+    { error: '{"error":"config-missing"}' },
+  );
 });
-
-// Real Coordination Kit 20.5.0 `handoff show ID` output from a throwaway root at /workspace whose
-// app ada has the roles art and tech on Codex and whose app kit has one role. h-1 moves ada to
-// Claude: preparing, then sent once both roles were ready. h-2 moved kit to Claude and completed,
-// and h-3 moving kit back to Codex was cancelled. h-9 does not exist.
-const handoffs = JSON.parse(
-  readFileSync(new URL("testing/coordination-kit-20.5.0.json", import.meta.url), "utf8"),
-) as Record<string, ProcessResult>;
 
 test("handoff show yields an open handoff's target harness and roles, and refuses others", () => {
   const ids: Record<string, string> = {
-    "handoff-show-completed": "h-2",
-    "handoff-show-cancelled": "h-3",
-    "handoff-show-missing": "h-9",
+    "handoff-show-completed": "ho-2",
+    "handoff-show-cancelled": "ho-3",
+    "handoff-show-missing": "ho-9",
   };
   const show = (name: string) =>
-    readHandoff({ ck: () => handoffs[name]! }, "/workspace", ids[name] ?? "h-1");
+    readHandoff({ ck: () => captured[name]! }, "/workspace", ids[name] ?? "ho-1");
   for (const state of ["preparing", "sent"]) {
     assert.deepEqual(show(`handoff-show-${state}`), {
-      id: "h-1",
+      id: "ho-1",
       state,
-      to: "claude",
+      to: "codex",
       roles: ["ada/art", "ada/tech"],
     });
   }
   for (const [name, handoff, state] of [
-    ["handoff-show-completed", "h-2", "completed"],
-    ["handoff-show-cancelled", "h-3", "cancelled"],
+    ["handoff-show-completed", "ho-2", "completed"],
+    ["handoff-show-cancelled", "ho-3", "cancelled"],
   ]) {
     assert.throws(
       () => show(name!),
@@ -512,16 +589,31 @@ test("handoff show yields an open handoff's target harness and roles, and refuse
   }
   assert.throws(
     () => show("handoff-show-missing"),
-    (error: Refusal) => error.code === "handoff-missing" && error.detail.handoff === "h-9",
+    (error: Refusal) => error.code === "handoff-missing" && error.detail.handoff === "ho-9",
+  );
+  // The refusal is the last line on stderr.
+  assert.throws(
+    () =>
+      readHandoff(
+        {
+          ck: () => ({
+            status: 3,
+            stderr: 'coordination-kit: note\n{"error":"handoff-missing"}\n',
+          }),
+        },
+        "/",
+        "ho-9",
+      ),
+    (error: Refusal) => error.code === "handoff-missing",
   );
   // Another handoff's record, or unexpected output, is not read as the requested one.
   assert.throws(
-    () => normaliseHandoff(JSON.parse(handoffs["handoff-show-sent"]!.stdout!), "h-2"),
+    () => normaliseHandoff(capturedJson("handoff-show-sent"), "ho-2"),
     /Unexpected coordination-kit handoff show output/,
   );
   assert.throws(
     () =>
-      readHandoff({ ck: () => ({ status: 2, stderr: "coordination-kit: usage\n" }) }, "/", "h-1"),
+      readHandoff({ ck: () => ({ status: 2, stderr: "coordination-kit: usage\n" }) }, "/", "ho-1"),
     /coordination-kit handoff show failed: coordination-kit: usage/,
   );
 });

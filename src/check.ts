@@ -1,8 +1,8 @@
 // `check [ADDRESS...]`: read-only configuration check. It validates workspace-kit.json, the kits
 // installed at the workspace root, the selected roles' session names and working directories, and
-// the notify addresses, then runs `coordination-kit check` and, unless delivery.managed is false,
-// `delivery-kit check --root ROOT`. It reads no runtime state: no process, pane, conversation or
-// Coordination Kit store.
+// the notify addresses, then runs `coordination-kit check`, whose problems and warnings it lists,
+// and, unless delivery.managed is false, `delivery-kit check --root ROOT`. It reads no runtime
+// state: no process, pane, conversation or Coordination Kit store.
 import { existsSync } from "node:fs";
 
 import { EXIT_OK, EXIT_PROBLEMS, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
@@ -104,17 +104,14 @@ export function runCheck(ports: Ports, request: Request): number {
   const kits = kitVersions(root);
   problems.push(...kitProblems(kits));
   const coordination = coordinationCheck(ports, root);
-  if (coordination.error) {
+  const warnings: Problem[] = [];
+  if ("error" in coordination) {
     problems.push(
-      problem(
-        "coordination-check-failed",
-        `coordination-kit check failed: ${String(coordination.error)}`,
-      ),
+      problem("coordination-check-failed", `coordination-kit check failed: ${coordination.error}`),
     );
-  } else if (!coordination.ok) {
-    problems.push(
-      problem("coordination-check-problems", "coordination-kit check reported problems"),
-    );
+  } else {
+    problems.push(...coordination.problems);
+    warnings.push(...coordination.warnings);
   }
   // A workspace that does not manage its runner may have no delivery app, which Delivery Kit
   // reports as a problem. Unreadable settings still run the check.
@@ -136,7 +133,7 @@ export function runCheck(ports: Ports, request: Request): number {
         coordination: { check: coordination },
         delivery: { managed: settings?.deliveryManaged ?? null, check: delivery },
         problems,
-        warnings: [],
+        warnings,
       },
       null,
       2,

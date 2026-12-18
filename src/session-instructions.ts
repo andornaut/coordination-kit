@@ -38,7 +38,7 @@ function instructionsSection(root: string, kind: "App" | "Role", path: string | 
 /**
  * Write or locate a role's startup instructions. They carry only live facts: the role, harness,
  * conversation, registry revision, Coordination Kit command, the sources of its state, working
- * directory and the hold or join instruction. The app instructions and then the role
+ * directory and the hold or role join instruction. The app instructions and then the role
  * instructions follow verbatim, each when Coordination Kit reports it.
  */
 export function startupInstructions(
@@ -60,7 +60,9 @@ export function startupInstructions(
     "Startup orientation. Follow the registered scope; keep pending questions, WIP and holds.",
     // A fresh handoff target joins its role before anything else.
     ...(session.registered === false
-      ? [`Not registered yet: first run ${command} join ${session.role} and keep the handoff hold.`]
+      ? [
+          `Not registered yet: first run ${command} role join ${session.role} and keep the handoff hold.`,
+        ]
       : []),
     `Role ${session.role} on ${session.harness}, conversation ${session.id}, ` +
       `registry revision ${roleList.revision}.`,
@@ -183,7 +185,7 @@ export function queueOrientation(
       state: "unavailable",
       handling: "unverified",
       reason: `The store send outcome is unverified: ${errorMessage(error)}`,
-      nextAction: `Check coordination-kit msg peek ${id} with the canonical coordinator root before any retry`,
+      nextAction: `Check coordination-kit msg show ${id} with the canonical coordinator root before any retry`,
     };
   }
 }

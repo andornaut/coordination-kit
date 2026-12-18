@@ -154,12 +154,12 @@ test("the CLI refuses an unknown ADDRESS with exit 3", (t) => {
   const root = realpathSync(layout.root);
   const entry = installMessagingFixture(layout);
   const roleList = {
+    schema: 1,
     revision: 1,
     root,
     stateDir: layout.stateDir,
     codexControlSocket: null,
-    remote: "origin",
-    apps: [{ app: "example", path: root, branch: "main", short: "example", brief: null }],
+    apps: [{ app: "example", path: root, branch: "main", short: "example", instructions: null }],
     roles: [roleEntry("operator", { app: "example", cwd: root })],
   };
   writeFileSync(entry, `console.log(${JSON.stringify(JSON.stringify(roleList))});\n`);
@@ -184,7 +184,7 @@ test("only Claude sessions get a wake channel, which needs the installed CLI", (
   assert.throws(() => roleChannel(layout, true, session), /Workspace Coordination Kit CLI/);
 });
 
-function installMessagingFixture(layout: Pick<Layout, "root">, version = "20.4.0") {
+function installMessagingFixture(layout: Pick<Layout, "root">, version = "21.0.0") {
   const dependency = join(layout.root, "node_modules/@andornaut/coordination-kit");
   const cli = join(dependency, "lib/entry.mjs");
   mkdirSync(join(dependency, "lib"), { recursive: true });
@@ -202,7 +202,7 @@ function installMessagingFixture(layout: Pick<Layout, "root">, version = "20.4.0
 
 test("messaging discovers stable Coordination Kit CLIs in the declared peer range", (t) => {
   const layout = workspace(t);
-  for (const version of ["20.4.0", "20.4.2"]) {
+  for (const version of ["21.0.0", "21.4.2"]) {
     const cli = installMessagingFixture(layout, version);
     assert.deepEqual(installedMessaging(layout.root), {
       status: "available",
@@ -210,18 +210,18 @@ test("messaging discovers stable Coordination Kit CLIs in the declared peer rang
       version,
     });
   }
-  for (const version of ["19.0.0", "20.3.3", "20.4.0-rc.1", "21.0.0", "020.4.0", "20"]) {
+  for (const version of ["20.5.0", "21.0.0-rc.1", "22.0.0", "021.0.0", "21"]) {
     installMessagingFixture(layout, version);
     const messaging = installedMessaging(layout.root);
     assert.equal(messaging.status, "missing");
-    assert.match(String(messaging.reason), /stable peer range >=20\.4\.0 <21\.0\.0/);
+    assert.match(String(messaging.reason), /stable peer range >=21\.0\.0 <22\.0\.0/);
   }
   // The lookup applies the whole peer range, not only its major versions.
-  const floor = { ...coordinationCli, range: ">=20.2.0 <21.0.0" };
+  const floor = { ...coordinationCli, range: ">=21.2.0 <22.0.0" };
   for (const [version, status] of [
-    ["20.1.9", "missing"],
-    ["20.2.0", "available"],
-    ["20.4.0", "available"],
+    ["21.1.9", "missing"],
+    ["21.2.0", "available"],
+    ["21.4.0", "available"],
   ]) {
     installMessagingFixture(layout, version);
     assert.equal(installedCli(layout.root, floor).status, status, version);
@@ -283,7 +283,7 @@ test("check validates configuration and kit installs without inspecting sessions
   const { root } = layout;
   const write = (value: unknown) =>
     writeFileSync(join(root, "workspace-kit.json"), JSON.stringify(value));
-  installMessagingFixture(layout, "20.4.0");
+  installMessagingFixture(layout, "21.0.0");
   installPackage(root, "@andornaut/workspace-kit", "0.5.1");
   let report: any;
   const dkCalls: string[][] = [];
@@ -291,7 +291,8 @@ test("check validates configuration and kit installs without inspecting sessions
   const state = {
     revision: 1,
     roles: [roleEntry("operator", { app: "example", cwd: root })],
-    findings: [] as unknown[],
+    problems: [] as unknown[],
+    warnings: [] as unknown[],
     coordination: {} as { store?: unknown; staleChannels?: unknown[] },
   };
   const ck = coordinationKit(state);
@@ -328,7 +329,7 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.equal(report.schema, 2);
   assert.deepEqual(report.warnings, []);
   assert.equal(report.ok, false);
-  assert.equal(report.kits.installed.coordinationKit, "20.4.0");
+  assert.equal(report.kits.installed.coordinationKit, "21.0.0");
   assert.equal(report.kits.installed.deliveryKit, null);
   assert.equal(report.kits.installed.workspaceKit, "0.5.1");
 
@@ -351,7 +352,7 @@ test("check validates configuration and kit installs without inspecting sessions
     ok: true,
     revision: 1,
     kits: report.kits,
-    coordination: { check: { apps: [{ app: "fixture", findings: [] }], ok: true, schema: 1 } },
+    coordination: { check: { schema: 1, apps: [], ok: true, problems: [], warnings: [] } },
     delivery: {
       managed: true,
       check: {
@@ -407,7 +408,21 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.equal(report.delivery.managed, null);
 
   write({ schema: 4, delivery: { managed: true } });
-  state.findings = [{ code: "broken-link" }];
+  // Coordination Kit's problems and warnings keep their own codes, path and line.
+  const brokenLink = {
+    code: "broken-link",
+    message: "links to missing.md",
+    path: "docs/README.md",
+    line: 3,
+    subject: "example",
+  };
+  const deprecated = {
+    code: "config-deprecated",
+    message: "fixture is deprecated",
+    path: "coordination-kit.json",
+  };
+  state.problems = [brokenLink];
+  state.warnings = [deprecated];
   deliveryProblems = [
     "delivery-kit.json is invalid:\n  /loadLimit: must be a number above 0 and at most 30",
   ];
@@ -415,9 +430,16 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.equal(report.coordination.check.ok, false);
   assert.equal(report.delivery.check.ok, false);
   assert.deepEqual(report.problems, [
-    { code: "coordination-check-problems", message: "coordination-kit check reported problems" },
+    {
+      code: "broken-link",
+      message: "links to missing.md",
+      subject: "example",
+      path: "docs/README.md",
+      line: 3,
+    },
     { code: "delivery-check-problems", message: "delivery-kit check reported problems" },
   ]);
+  assert.deepEqual(report.warnings, [deprecated]);
 
   // An unmanaged runner, such as in a sessions-only workspace with no delivery app, skips
   // Delivery Kit's check.
@@ -426,13 +448,15 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.equal(check(ports, args), 1);
   assert.deepEqual(dkCalls, []);
   assert.deepEqual(report.delivery, { managed: false, check: null });
-  assert.deepEqual(report.problems, [
-    { code: "coordination-check-problems", message: "coordination-kit check reported problems" },
-  ]);
+  assert.deepEqual(
+    report.problems.map(({ code }: { code: string }) => code),
+    ["broken-link"],
+  );
 
   // check reads no Coordination Kit store, so a stale wake channel or an unreadable store is not
   // its problem.
-  state.findings = [];
+  state.problems = [];
+  state.warnings = [];
   state.coordination = {
     store: { status: "unavailable", reason: "store-unreadable" },
     staleChannels: [{ role: "operator", wake: "w1", at: "2026-12-18T03:06:37.097Z" }],
@@ -453,7 +477,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
     join(root, "workspace-kit.json"),
     JSON.stringify({ schema: 4, delivery: { managed: true } }),
   );
-  installMessagingFixture(layout, "20.4.0");
+  installMessagingFixture(layout, "21.0.0");
   let output: any;
   let includeLegacyIdentity = false;
   let runnerFields = true;
@@ -602,7 +626,7 @@ test("the wake channel runs the exact installed CLI for the workspace root", (t)
     mcpServers: {
       [server]: {
         command: process.execPath,
-        args: [cli, "--root", layout.root, "wake", "channel"],
+        args: [cli, "--root", layout.root, "wake", "serve"],
       },
     },
   });
@@ -652,7 +676,7 @@ test("orientation reports sender verification independently of its wake outcome"
 });
 
 test("orientation IDs are the message IDs Coordination Kit gives operator keys", () => {
-  // Observed from Coordination Kit 20.0.0 msg send --key at a plain shell.
+  // Observed from Coordination Kit 21.0.0 msg send --key at a plain shell.
   assert.equal(
     operatorMessageId("5e0c2b44-0000-5000-8000-000000000000"),
     "3f78f250-8bde-598f-8bc0-b759c20a2e88",
