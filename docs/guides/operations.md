@@ -39,6 +39,23 @@ npx --no-install workspace-kit instructions --send ADDRESS --root .
 The Coordination Kit send receipt supplies `senderVerification`, message
 state and wake outcome.
 
+### Recover a role
+
+Coordination Kit's `coordination-session` skill owns the identity steps:
+which conversation is bound, and replacing one that is gone with
+`join --replace`. Launch and verify the session with these commands:
+
+1. `workspace-kit status ADDRESS` reports the session's `state`, tmux pane,
+   frontend, conversation and role check. A `live` session needs nothing.
+2. `workspace-kit start ADDRESS` launches a `missing` or `exited` session
+   with its registered conversation, on its registered harness, in its tmux
+   window and working directory, and sends its startup instructions.
+3. `workspace-kit status ADDRESS` again: the session is `live` with the
+   registered conversation, and the report adds no
+   `remote-configuration-mismatch` or `wake-channel-stale` problem.
+4. The session rebuilds its state from `git worktree list`, `work list` and
+   `status ADDRESS`, as its startup instructions say.
+
 ## Prepare a handoff target
 
 Coordination Kit registers a handoff target only when `coordination-kit join
@@ -57,8 +74,17 @@ Prepare a Claude target in this order:
    the Coordination Kit installed at the workspace root
    (`node_modules/@andornaut/coordination-kit/dist/cli.js`), and keep the
    handoff hold.
-3. `coordination-kit handoff send ID`. The target session runs `join ADDRESS`.
-4. `coordination-kit handoff complete ID`.
+3. Verify the targets with `workspace-kit status --handoff ID`: each target
+   is `live` on the target harness in its window, and the report adds no
+   `remote-configuration-mismatch` problem.
+4. `coordination-kit handoff send ID`. The target session runs `join ADDRESS`.
+5. `coordination-kit handoff complete ID`, then `workspace-kit status ADDRESS`
+   reports the roles live on the target harness.
+
+To roll back before `handoff complete`, run `coordination-kit handoff cancel
+ID` and exit each started target frontend in its pane. Workspace Kit selects
+sessions on each role's registered harness, so it does not stop the targets of
+a cancelled handoff.
 
 Workspace Kit cannot create a Codex thread. For a Codex target with no
 registered conversation, `start --handoff ID --new` reports the role as
