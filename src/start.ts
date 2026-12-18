@@ -23,6 +23,7 @@ import {
   startRunner,
   workspaceDk,
 } from "./delivery-runner.ts";
+import { BUNDLED_SKILLS, type SkillSync, startSkillSync } from "./managed-skills.ts";
 import { type Problem, problem } from "./problems.ts";
 import { observeRegisteredSessions, runTmux } from "./session-observation.ts";
 import { remoteMatches } from "./session-plan.ts";
@@ -304,17 +305,30 @@ export function reconcileRunner(ports: RunnerPorts, root: string, notify: string
 }
 
 /**
- * The JSON report of start and stop: {schema, sessions, runner, wakes, problems, warnings}. The
- * runner is null when the command left the workspace's Delivery Kit runner alone, and wakes is
- * null when stop left the wake pause alone.
+ * The JSON report of start and stop: {schema, sessions, runner, wakes, problems, warnings}, and
+ * for start the managed skill sync as skillSync. The runner is null when the command left the
+ * workspace's Delivery Kit runner alone, and wakes is null when stop left the wake pause alone.
  */
 export function formatReport(
   sessions: unknown[],
   runner: RunnerResult | null,
   wakes: Json | null,
   problems: Problem[],
+  skillSync?: SkillSync | null,
 ): string {
-  return JSON.stringify({ schema: 2, sessions, runner, wakes, problems, warnings: [] }, null, 2);
+  return JSON.stringify(
+    {
+      schema: 2,
+      sessions,
+      runner,
+      wakes,
+      ...(skillSync === undefined ? {} : { skillSync }),
+      problems,
+      warnings: [],
+    },
+    null,
+    2,
+  );
 }
 
 /** A problem for each blocked session and a blocked runner, as start and stop report them. */
@@ -415,6 +429,13 @@ async function startWorkspace(
   const roles = selectedRoles(roleList, options);
   assertNotifyAddresses(roleList, deliveryNotify);
   const wakesWerePaused = wake.paused?.() === true;
+  // A refused skill layout launches nothing.
+  const synced = startSkillSync(BUNDLED_SKILLS, roleList.root);
+  if (synced.problem) {
+    const wakes = { paused: wakesWerePaused, resumed: false };
+    ports.output(formatReport([], null, wakes, [synced.problem], null));
+    return 1;
+  }
   // Only start --all manages the runner and resumes wakes; --all excludes --handoff.
   const manageRunner = deliveryManaged && options.all;
   const roleResults: RoleResult[] = [];
@@ -445,7 +466,7 @@ async function startWorkspace(
   const report = mergePrompts(roleResults, prompts);
   const problems = [...blockedProblems(report, runner), ...threadNameProblems(report)];
   const finish = (wakes: Json, code: number) => {
-    ports.output(formatReport(report, runner, wakes, problems));
+    ports.output(formatReport(report, runner, wakes, problems, synced.skillSync));
     return code;
   };
   const blocked = report.some((r) => r.state === "blocked") || runner?.action === "blocked";

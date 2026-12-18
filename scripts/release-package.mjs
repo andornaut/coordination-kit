@@ -9,6 +9,7 @@ import {
   mkdirSync,
   readFileSync,
   renameSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -29,10 +30,14 @@ if (!/^[0-9a-f]{40}\n$/.test(commit)) {
 
 mkdirSync(staging);
 cpSync("dist", join(staging, "dist"), { recursive: true });
-// Every other packaged file, as package.json lists it.
+// Every other packaged file or folder, as package.json lists it.
 for (const file of manifest.files.filter((path) => path !== "dist")) {
   mkdirSync(dirname(join(staging, file)), { recursive: true });
-  copyFileSync(file, join(staging, file));
+  if (statSync(file).isDirectory()) {
+    cpSync(file, join(staging, file), { recursive: true });
+  } else {
+    copyFileSync(file, join(staging, file));
+  }
 }
 delete manifest.devDependencies;
 delete manifest.overrides;

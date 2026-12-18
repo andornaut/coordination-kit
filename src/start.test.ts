@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -599,6 +599,55 @@ test("start passes the role list revision on and a scoped start leaves the runne
       [ports.root, "role", "check", "coordinator"],
     ],
   );
+});
+
+test("start syncs the managed skills first and a refused layout launches nothing", async (t) => {
+  const ports = workspacePorts(t, roleState);
+  const output: string[] = [];
+  let launches = 0;
+  const run = () =>
+    main(
+      {
+        ...ports,
+        readFile: () => JSON.stringify({ schema: 4 }),
+        launchSessions: async (_ports, request) => {
+          launches += 1;
+          return [{ role: request.addresses[0], state: "live" }] as Session[];
+        },
+        output: (text) => output.push(text),
+      },
+      ["--root", ports.root, "coordinator"],
+    );
+  const report = (index: number) => JSON.parse(output[index]!) as Record<string, unknown>;
+  assert.equal(await run(), 0);
+  assert.deepEqual(report(0).skillSync, {
+    linked: true,
+    removed: [],
+    updated: ["workspace-handoff"],
+  });
+  assert.ok(existsSync(join(ports.root, ".claude/skills/workspace-handoff/SKILL.md")));
+  assert.equal(await run(), 0);
+  assert.deepEqual(report(1).skillSync, { linked: false, removed: [], updated: [] });
+
+  rmSync(join(ports.root, ".claude/skills"));
+  mkdirSync(join(ports.root, ".claude/skills"));
+  assert.equal(await run(), 1);
+  assert.equal(launches, 2);
+  assert.deepEqual(report(2), {
+    schema: 2,
+    sessions: [],
+    runner: null,
+    wakes: { paused: false, resumed: false },
+    skillSync: null,
+    problems: [
+      {
+        code: "skills-layout-invalid",
+        message:
+          ".claude/skills is a folder: replace .claude/skills with a link to ../.agents/skills",
+      },
+    ],
+    warnings: [],
+  });
 });
 
 test("start names each Codex thread it launches or keeps, and a failure only adds a problem", async (t) => {

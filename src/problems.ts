@@ -32,6 +32,8 @@ export type ProblemCode =
   // start, stop
   | "runner-blocked"
   // start
+  | "skills-layout-invalid"
+  | "skills-install-failed"
   | "codex-thread-name-failed"
   | "wakes-not-resumed";
 
