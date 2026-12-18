@@ -243,6 +243,7 @@ const ciStates: readonly unknown[] = [
   "pending",
   "running",
   "success",
+  "superseded",
   "timeout",
   "unauthenticated",
 ];
@@ -252,6 +253,7 @@ const deploymentStates: readonly unknown[] = [
   "pending",
   "skipped",
   "success",
+  "superseded",
 ];
 
 function deliveryOutcome(delivery: unknown) {

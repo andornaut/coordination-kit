@@ -78,6 +78,19 @@ test("status reads the Delivery Kit 18 runner with idle and notify and no draine
   assert.equal("drained" in rootRunner(JSON.parse(captured["dk-status-running"]!.stdout)), false);
 });
 
+test("status reports a superseded CI watch and deployment", () => {
+  const status = JSON.parse(captured["dk-status-running"]!.stdout);
+  const pushSha = "a".repeat(40);
+  status.apps[0].delivery = { push_sha: pushSha, ci: "superseded", deployment: "superseded" };
+  const result = { status: 0, stdout: JSON.stringify(status), stderr: "" };
+  assert.deepEqual(deliveryDiagnostics({ dk: () => result, env }, root).apps, [
+    {
+      app: "qual",
+      outcome: { pushSha, ci: "superseded", deployment: "superseded", lastDeployedSha: null },
+    },
+  ]);
+});
+
 test("start starts a stopped runner, keeps a running one and reports the exit 3 refusal", () => {
   const ports = {
     ...replay("dk-status-stopped", "dk-start", "dk-status-running"),
