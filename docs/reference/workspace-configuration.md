@@ -251,12 +251,16 @@ the runner's pushes use the repository's SSH configuration, such as a key or an
 `ROOT` is the workspace root. `start` and `stop` only
 manage the runner when `delivery.managed` is `true`. `start` adds one
 `--notify ADDRESS` for each entry of `delivery.notify` (default `[]`). Each
-entry must be an app or role address in `role list`. Without entries the
-runner messages each app's default role. `start` keeps a verified running
-runner and reports a single `runner` entry (`kept`, `started` or `blocked`),
-or `null` when it left the runner alone. When Delivery Kit refuses `start`
-(exit 3) because a runner already holds the root's locks, `start` reports
-`blocked` with that reason. `stop` reports `stopped`, `already-stopped` or
+entry must be an app or role address in `role list`. The runner always
+messages each app's default role. Without entries `start` passes no
+`--notify`, and Delivery Kit reuses the addresses the last runner recorded;
+it cannot start a runner with none. `status` reports the running runner's
+addresses. `start` keeps a verified running runner and reports a single
+`runner` entry (`kept`, `started` or `blocked`), or `null` when it left the
+runner alone. When Delivery Kit refuses `start` (exit 3) because a runner
+already holds the root's locks, `start` reports `blocked` with that reason.
+Delivery Kit starts nothing while its root check reports a problem, and
+`start` reports `blocked` with the problems Delivery Kit prints. `stop` reports `stopped`, `already-stopped` or
 `blocked`, keeps Delivery Kit's default 900-second wait for every app to be
 idle and waits up to 1080 seconds for the command.
 
@@ -354,7 +358,7 @@ records; Workspace Kit does not read prompts from panes.
 ## Compatibility
 
 Package peers are Coordination Kit `>=20.3.2 <21.0.0` and Delivery Kit
-`>=17.0.0 <18.0.0`. Workspace Kit finds each kit's CLI through the `bin` entry
+`>=18.0.0 <19.0.0`. Workspace Kit finds each kit's CLI through the `bin` entry
 of the package installed at the workspace root. It runs Coordination Kit only
 inside the peer range, so commands and briefs fail with a missing or
 out-of-range install. `check` reports a kit that is missing at the workspace

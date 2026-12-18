@@ -12,10 +12,10 @@ import {
 import { reconcileRunner } from "./start.ts";
 import type { DkPort } from "./types.ts";
 
-// Real Delivery Kit 17.0.0 output for one throwaway root at /workspace, captured from
+// Real Delivery Kit 18.0.0 output for one throwaway root at /workspace, captured from
 // check, status, start and stop.
 const captured = JSON.parse(
-  readFileSync(new URL("testing/delivery-kit-17.json", import.meta.url), "utf8"),
+  readFileSync(new URL("testing/delivery-kit-18.json", import.meta.url), "utf8"),
 ) as Record<string, { status: number; stdout: string; stderr: string }>;
 const root = "/workspace";
 const env = { PATH: "/bin" };
@@ -33,10 +33,16 @@ function replay(...names: string[]): { calls: string[][]; dk: DkPort } {
   };
 }
 
-test("check accepts the Delivery Kit 17 report and reports a runtime error (exit 1)", () => {
+test("check accepts the Delivery Kit 18 reports and reports a runtime error (exit 1)", () => {
   assert.equal(deliveryCheck({ ...replay("dk-check"), env }, root).ok, true);
+  assert.deepEqual(deliveryCheck({ ...replay("dk-check-no-apps"), env }, root), {
+    schema: 1,
+    apps: [],
+    ok: false,
+    problems: ["/workspace lists no delivery apps: no listed app checkout holds delivery-kit.json"],
+  });
   assert.deepEqual(deliveryCheck({ ...replay("dk-check-runtime-error"), env }, root), {
-    error: captured["dk-check-runtime-error"]!.stderr,
+    error: captured["dk-check-runtime-error"]!.stderr.trim(),
   });
   for (const result of [
     captured["dk-unknown"]!,
@@ -47,7 +53,7 @@ test("check accepts the Delivery Kit 17 report and reports a runtime error (exit
   }
 });
 
-test("status reads the Delivery Kit 17 runner with idle and notify and no drained", () => {
+test("status reads the Delivery Kit 18 runner with idle and notify and no drained", () => {
   assert.deepEqual(deliveryDiagnostics({ ...replay("dk-status-running"), env }, root), {
     runner: {
       status: "running",
@@ -56,7 +62,7 @@ test("status reads the Delivery Kit 17 runner with idle and notify and no draine
       idle: true,
       notify: ["ws"],
       identityStatus: "current",
-      deliveryKitVersion: "17.0.0",
+      deliveryKitVersion: "18.0.0",
     },
     apps: [{ app: "qual" }],
   });
@@ -77,14 +83,14 @@ test("start starts a stopped runner, keeps a running one and reports the exit 3 
     ...replay("dk-status-stopped", "dk-start", "dk-status-running"),
     env,
   };
-  assert.deepEqual(reconcileRunner(ports, root, ["ws"]), { pid: 150, action: "started" });
+  assert.deepEqual(reconcileRunner(ports, root, ["ws"]), { pid: 178, action: "started" });
   assert.deepEqual(ports.calls, [
     ["status", "--root", root],
     ["start", "--root", root, "--notify", "ws"],
     ["status", "--root", root],
   ]);
   assert.deepEqual(reconcileRunner({ ...replay("dk-status-running"), env }, root, ["ws"]), {
-    pid: 150,
+    pid: 178,
     action: "kept",
   });
   // A runner that starts between status and start makes Delivery Kit refuse.
@@ -97,27 +103,21 @@ test("start starts a stopped runner, keeps a running one and reports the exit 3 
         "(delivery-kit: start: the root runner is already running; nothing started)",
     },
   );
-  const failing = replay("dk-status-stopped");
-  const failed = reconcileRunner(
+  // Delivery Kit exits 1 and starts nothing while its root check reports a problem.
+  assert.deepEqual(
+    reconcileRunner({ ...replay("dk-status-stopped", "dk-start-check-problem"), env }, root, [
+      "ws",
+    ]),
     {
-      dk: (args, dkEnv) =>
-        args[0] === "start"
-          ? { status: 1, stdout: "", stderr: "delivery-kit: start: deploy receipt invalid" }
-          : failing.dk(args, dkEnv),
-      env,
+      action: "blocked",
+      reason: `delivery-kit start failed: ${captured["dk-start-check-problem"]!.stderr.trim()}`,
     },
-    root,
-    ["ws"],
   );
-  assert.deepEqual(failed, {
-    action: "blocked",
-    reason: "delivery-kit start failed: delivery-kit: start: deploy receipt invalid",
-  });
 });
 
-test("stop accepts the Delivery Kit 17 signal and none receipts", () => {
+test("stop accepts the Delivery Kit 18 signal and none receipts", () => {
   assert.deepEqual(stopManagedRunner({ ...replay("dk-stop-signal"), env }, root), {
-    pid: 150,
+    pid: 178,
     action: "stopped",
   });
   assert.deepEqual(stopManagedRunner({ ...replay("dk-stop-none"), env }, root), {

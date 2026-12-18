@@ -269,14 +269,14 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.equal(report.kits.installed.deliveryKit, null);
   assert.equal(report.kits.installed.workspaceKit, "0.5.1");
 
-  for (const version of ["16.0.0", "18.0.0"]) {
+  for (const version of ["17.0.0", "19.0.0"]) {
     installPackage(root, "@andornaut/delivery-kit", version);
     check(ports, args);
     assert.deepEqual(report.problems, [
-      `Workspace Delivery Kit ${version} is outside the peer range >=17.0.0 <18.0.0`,
+      `Workspace Delivery Kit ${version} is outside the peer range >=18.0.0 <19.0.0`,
     ]);
   }
-  installPackage(root, "@andornaut/delivery-kit", "17.0.0");
+  installPackage(root, "@andornaut/delivery-kit", "18.0.0");
   dkCalls.length = 0;
   assert.equal(check(ports, args), 0);
   assert.deepEqual(dkCalls, [["check", "--root", root]]);
@@ -334,7 +334,7 @@ test("check validates configuration and kit installs without inspecting sessions
   write({ schema: 3 });
   state.findings = [{ code: "broken-link" }];
   deliveryProblems = [
-    "delivery-kit.json is invalid:\n  /schedule: replaced by top-level cron in Delivery Kit 17",
+    "delivery-kit.json is invalid:\n  /loadLimit: must be a number above 0 and at most 30",
   ];
   assert.equal(check(ports, args), 1);
   assert.equal(report.coordination.check.ok, false);
@@ -397,7 +397,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
                 notify,
                 provenance: {
                   resident_status: "attested",
-                  resident: { version: "17.0.0" },
+                  resident: { version: "18.0.0" },
                 },
               }
             : {},
@@ -427,7 +427,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
     idle: true,
     notify: ["games-workspace", "example/tech"],
     identityStatus: "current",
-    deliveryKitVersion: "17.0.0",
+    deliveryKitVersion: "18.0.0",
   };
   assert.deepEqual(output.delivery, {
     managed: true,
