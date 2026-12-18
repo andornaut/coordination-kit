@@ -33,6 +33,9 @@ export function readWorkspaceSettings(
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       throw new ConfigMissing(file);
     }
+    if (error instanceof SyntaxError) {
+      throw new Error(`${file}: invalid JSON: ${error.message}`, { cause: error });
+    }
     throw error;
   }
   return parseSettings(root, file, metadata);
