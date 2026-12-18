@@ -19,7 +19,6 @@ export type DkPort = (args: string[], env?: Env) => ProcessResult;
 
 export interface AppEntry {
   app: string;
-  path: string | null;
   /** The app's short name, which names its sessions. */
   short: string;
   /** The absolute path of the app brief, `null` when the file is missing or no brief root applies. */
@@ -34,7 +33,7 @@ export interface RoleEntry {
   role: string | null;
   harness: Harness;
   conversations: Record<Harness, string | null>;
-  /** The role's working directory, in its app's primary checkout. */
+  /** The role's working directory: its app's directory in the app's primary checkout. */
   cwd: string;
   /**
    * The absolute path of the declared role's own brief, `null` when the file is missing or the

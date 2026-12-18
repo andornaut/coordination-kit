@@ -49,7 +49,7 @@ npx --no-install workspace-kit check --root .
 ```
 
 Start the registered sessions and, when delegated, the missing runner. Each
-session runs in its app's primary checkout; see
+session runs in its app's directory in the app's primary checkout; see
 [Working directories](../reference/workspace-configuration.md#working-directories).
 
 ```sh

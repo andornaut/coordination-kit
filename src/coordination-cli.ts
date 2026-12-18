@@ -114,12 +114,12 @@ export function briefPath(entry: Record<string, unknown>): string | null {
  *      "conversations": {"claude", "codex"}, "cwd": ABS, "brief": ABS|null}]}
  *
  * `short` is the app's short name, a slug that is unique among the apps; a role reports its
- * app's. A role's `cwd` is its working directory in the app's primary checkout, where its
- * session runs; it is derived and may not exist. An app's `brief` is its app brief, for every
- * role of the app, and a role's `brief` is the declared role's own brief, null for the role of an
- * app without declared roles; see briefPath. Workspace Kit ignores `name`, `branch`, `default`
- * and `remote`. Delivery apps resolve their checkout through `apps`. Returns the fields with
- * `apps` keyed by app and `roles` keyed by address.
+ * app's. A role's `cwd` is its app's directory in the app's primary checkout, the app's `path`,
+ * where its session runs; it is derived and may not exist. An app's `brief` is its app brief, for
+ * every role of the app, and a role's `brief` is the declared role's own brief, null for the role
+ * of an app without declared roles; see briefPath. Workspace Kit ignores `name`, `path`,
+ * `branch`, `default` and `remote`. Returns the fields with `apps` keyed by app and `roles`
+ * keyed by address.
  */
 export function normaliseRoleList(raw: unknown): RoleList {
   const invalid = (detail: string) =>
@@ -152,7 +152,6 @@ export function normaliseRoleList(raw: unknown): RoleList {
       !isObject(entry) ||
       !text(entry.app) ||
       Object.hasOwn(apps, entry.app) ||
-      !(entry.path === null || absolute(entry.path)) ||
       !slug(entry.short) ||
       shortNames.has(entry.short)
     ) {
@@ -167,7 +166,6 @@ export function normaliseRoleList(raw: unknown): RoleList {
     shortNames.add(entry.short);
     apps[entry.app] = {
       app: entry.app,
-      path: entry.path,
       short: entry.short,
       brief,
     };

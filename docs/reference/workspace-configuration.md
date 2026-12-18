@@ -201,9 +201,10 @@ new orientation message.
 ## Working directories
 
 Every role session, in a single-role or multi-role app, runs in its app's
-primary checkout, in the `cwd` that `role list` reports. Roles of one app share
-that checkout. Changes happen in worker worktrees, which the roles create for
-their workers; Workspace Kit creates no worktree or branch.
+directory in the app's primary checkout: the app's `path`, which `role list`
+reports as each role's `cwd`. Roles of one app share that directory. Changes
+happen in worker worktrees, which the roles create for their workers;
+Workspace Kit creates no worktree or branch.
 
 `start` reports a role whose working directory is missing as blocked without
 launching it. `check`, `status` and `brief` report it as a problem.
@@ -288,7 +289,7 @@ imports no Coordination Kit modules and reads none of its files.
 
 | Command                                    | Workspace Kit uses                                                                                                                                                                         |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `role list`                                | Revision, workspace root, state directory, Codex control socket, each app's path, short name and brief, and each role's app, short name, role, harness, conversations, `cwd` and brief     |
+| `role list`                                | Revision, workspace root, state directory, Codex control socket, each app's short name and brief, and each role's app, short name, role, harness, conversations, `cwd` and brief           |
 | `check`                                    | Part of `check`: each app's work files and documentation                                                                                                                                   |
 | `role check [ADDRESS...]`                  | The identity part of `status`, and the guard before each launch by `start` and each `brief --send`: the role is bound, its conversation exists on its harness and the Codex socket answers |
 | `question list --state pending`            | Roles whose frontends `stop` must leave open                                                                                                                                               |

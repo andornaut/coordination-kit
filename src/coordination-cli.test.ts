@@ -80,18 +80,8 @@ test("role list output is keyed by address and supplies the layout", () => {
     handoffsDir: "/games/.coordination-kit/handoffs",
   });
   assert.deepEqual(list.apps, {
-    ada: {
-      app: "ada",
-      path: "/ada",
-      short: "ada",
-      brief: "/ada/docs/roles/ada.md",
-    },
-    "games-workspace": {
-      app: "games-workspace",
-      path: "/games",
-      short: "games-workspace",
-      brief: null,
-    },
+    ada: { app: "ada", short: "ada", brief: "/ada/docs/roles/ada.md" },
+    "games-workspace": { app: "games-workspace", short: "games-workspace", brief: null },
   });
   assert.equal(list.roles["ada/tech"]?.cwd, "/ada");
   assert.equal(list.roles["ada/tech"]?.short, "ada");
@@ -287,7 +277,6 @@ test("role list output that breaks the contract is refused", () => {
     [output({ stateDir: undefined }), /stateDir/],
     [output({ codexControlSocket: undefined }), /codexControlSocket/],
     [output({ roles: {} }), /roles/],
-    [output({ apps: [{ app: "ada", path: "ada", branch: "main", short: "ada" }] }), /app ada/],
     [output({ apps: [{ app: "ada", path: "/ada", branch: "main" }] }), /app ada/],
     [output({ apps: [{ app: "ada", path: "/ada", branch: "main", short: "Ada" }] }), /app ada/],
     [
