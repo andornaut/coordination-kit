@@ -60,7 +60,7 @@ describe("work inventory", () => {
   it("joins each work file on the default branch with its store record", async () => {
     const fixture = liveFixture({
       game: {
-        "sg-0001": workFile("sg-0001", "Owned by its design area", "approved"),
+        "sg-0001": workFile("sg-0001", "Assigned to Tech", "approved", { owner: ROLES.tech }),
         "sg-0002": workFile("sg-0002", "Assigned to Art", "approved", { owner: ROLES.art }),
       },
       kit: {

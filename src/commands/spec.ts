@@ -312,8 +312,7 @@ export const SPECS = {
     forms: [["[APP]"]],
     group: "check",
     options: CHECK_OPTIONS,
-    summary:
-      "validate work files, design indexes and documentation links; list rules and shortening candidates",
+    summary: "validate work files and documentation links; list rules and shortening candidates",
   },
   "work list": {
     forms: [["[TEXT]"], ["state?"], ["state", "since?", "audit?"]],
@@ -337,13 +336,13 @@ export const SPECS = {
     summary: "print a work-file item's store events in order",
   },
   "work new": {
-    forms: [["WORK", "title", "scope", "owner?", "design?", "ai-review?", "approved?"]],
+    forms: [["WORK", "title", "scope", "owner?", "ai-review?", "approved?"]],
     group: "work",
     options: WORK_NEW_OPTIONS,
     summary:
-      "write the work file of WORK, as [APP:]PREFIX-NNNN, and its work index row, proposed or " +
-      "approved, without committing them; the item exists once both are on the default branch",
-    values: { "ai-review": "required|off", approved: "REF", design: "AREA", scope: "TEXT" },
+      "write the work file of WORK, as [APP:]PREFIX-NNNN, proposed or approved, without " +
+      "committing it; the item exists once the file is on the default branch",
+    values: { "ai-review": "required|off", approved: "REF", scope: "TEXT" },
   },
   "work start": {
     forms: [["WORK", "parent?", "dispatch?"]],

@@ -1,4 +1,4 @@
-// `check` validates one app's area index tables and docs/work front matter.
+// `check` validates one app's docs/work front matter.
 // Findings name the file, line and rule without echoing matched private text.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -8,14 +8,11 @@ import { WORK_ID } from "../core/ids.ts";
 import { type PrivateText, privateText } from "../core/privateText.ts";
 import { parseDecisions } from "./decisions.ts";
 import {
-  type AreaFile,
   CONVENTION_FILE,
-  DESIGN_DIR,
   field,
   fieldIds,
   type FrontMatterValue,
   OPTIONAL_FIELDS,
-  readAreaIndexes,
   readWorkFiles,
   REQUIRED_FIELDS,
   STATUSES,
@@ -26,7 +23,6 @@ import { ownerAddress, type OwnerApp } from "./owner.ts";
 
 export type FindingCode =
   | "decision-invalid"
-  | "design-unknown"
   | "field-invalid"
   | "field-missing"
   | "field-unknown"
@@ -37,14 +33,9 @@ export type FindingCode =
   | "id-duplicate"
   | "id-invalid"
   | "id-mismatch"
-  | "index-area-mismatch"
-  | "index-duplicate"
-  | "index-id-mismatch"
-  | "index-link-unresolved"
   | "session-uuid"
   | "status-invalid"
   | "supersedes-missing"
-  | "unindexed"
   | "work-dir-missing";
 
 export interface Finding {
@@ -57,7 +48,6 @@ export interface Finding {
 interface WorkCheck {
   readonly ok: boolean;
   readonly workItems: number;
-  readonly designAreas: number;
   readonly findings: readonly Finding[];
 }
 
@@ -183,7 +173,7 @@ function privacyFindings(hostname: string, path: string, text: string): Finding[
 
 /**
  * The findings `check` reports for one work file on its own: front matter, fields, decision lines
- * and private text. Index, design-area and cross-file rules need the whole checkout.
+ * and private text. Cross-file rules need the whole checkout.
  */
 export function workFileFindings(hostname: string, file: WorkFile, app?: OwnerApp): Finding[] {
   return [...frontMatterFindings(file, app), ...privacyFindings(hostname, file.path, file.text)];
@@ -222,121 +212,6 @@ function idFindings(files: readonly WorkFile[]): Finding[] {
         });
       }
     }
-    const design = field(file, "design");
-    if (design !== undefined && design !== "" && !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(design)) {
-      findings.push({
-        code: "field-invalid",
-        message: "design must name an area",
-        path: file.path,
-      });
-    }
-  }
-  return findings;
-}
-
-function indexFindings(
-  hostname: string,
-  root: string,
-  designs: readonly AreaFile[],
-  indexes: readonly AreaFile[],
-  files: readonly WorkFile[],
-): Finding[] {
-  const displayed = (value: string) =>
-    privateText(hostname, value).length > 0 ? "[private text]" : value;
-  const findings: Finding[] = [];
-  const areas = new Set(designs.map((design) => design.area));
-  const separateIndexes = new Set(indexes);
-  const byPath = new Map(files.map((file) => [file.path, file]));
-  const indexed = new Map<string, { path: string; line: number; area: string }[]>();
-  for (const index of indexes) {
-    if (!areas.has(index.area)) {
-      findings.push({
-        code: "design-unknown",
-        message: `index area has no ${DESIGN_DIR}/${index.area}.md`,
-        path: index.path,
-      });
-    }
-  }
-  for (const index of [...designs, ...indexes]) {
-    for (const row of index.rows) {
-      const at = { line: row.line, path: row.path };
-      const target = displayed(row.target);
-      if (row.resolved === null) {
-        findings.push({
-          ...at,
-          code: "index-link-unresolved",
-          message: `link ${target} is outside this repository`,
-        });
-        continue;
-      }
-      if (!existsSync(join(root, row.resolved))) {
-        findings.push({
-          ...at,
-          code: "index-link-unresolved",
-          message: `link ${target} does not resolve`,
-        });
-        continue;
-      }
-      const file = byPath.get(row.resolved);
-      if (file === undefined) {
-        if (separateIndexes.has(index)) {
-          findings.push({
-            ...at,
-            code: "index-link-unresolved",
-            message: `link ${target} does not name a work item`,
-          });
-        }
-        continue;
-      }
-      indexed.set(file.path, [...(indexed.get(file.path) ?? []), { ...at, area: index.area }]);
-      const id = field(file, "id");
-      if (id !== undefined && row.id !== id) {
-        findings.push({
-          ...at,
-          code: "index-id-mismatch",
-          message: `row ID ${displayed(row.id)} differs from the linked item's id ${displayed(id)}`,
-        });
-      }
-    }
-  }
-  for (const file of files) {
-    const rows = indexed.get(file.path) ?? [];
-    const design = field(file, "design");
-    if (design !== undefined && design !== "" && !areas.has(design)) {
-      findings.push({
-        code: "design-unknown",
-        message: `design ${design} has no ${DESIGN_DIR}/${design}.md`,
-        path: file.path,
-      });
-    }
-    if (rows.length === 0) {
-      findings.push({
-        code: "unindexed",
-        message: "is not listed in any design index table",
-        path: file.path,
-      });
-      continue;
-    }
-    if (rows.length > 1) {
-      for (const row of rows) {
-        findings.push({
-          code: "index-duplicate",
-          line: row.line,
-          message: `${file.path} is indexed more than once`,
-          path: row.path,
-        });
-      }
-    }
-    for (const row of rows) {
-      if (design !== undefined && design !== "" && areas.has(design) && row.area !== design) {
-        findings.push({
-          code: "index-area-mismatch",
-          line: row.line,
-          message: `${file.path} has design ${design} but is indexed in ${row.area}`,
-          path: row.path,
-        });
-      }
-    }
   }
   return findings;
 }
@@ -356,23 +231,16 @@ function order(left: Finding, right: Finding): number {
 }
 
 /**
- * Check the work files, area index tables, design files and convention document under `root`. With
- * `app`, each `owner` must also name one of its roles, and index links to the repository's blob
- * URLs name its default branch. `hostname`, this machine's host name, is private text like a
+ * Check the work files and convention document under `root`. With `app`, each `owner` must also
+ * name one of its roles. `hostname`, this machine's host name, is private text like a
  * home-directory path or a UUID.
  */
-export function checkWork(
-  hostname: string,
-  root: string,
-  app?: OwnerApp & { readonly branch: string },
-): WorkCheck {
+export function checkWork(hostname: string, root: string, app?: OwnerApp): WorkCheck {
   const findings: Finding[] = [];
   if (!existsSync(join(root, WORK_DIR))) {
     findings.push({ code: "work-dir-missing", message: "does not exist", path: WORK_DIR });
   }
   const files = readWorkFiles(root);
-  // Without an app, a bare checkout's links name `main`.
-  const { designs, indexes } = readAreaIndexes(root, app?.branch ?? "main");
   for (const file of files) {
     findings.push(...workFileFindings(hostname, file, app));
   }
@@ -381,13 +249,9 @@ export function checkWork(
     const text = readFileSync(join(root, convention), "utf8");
     findings.push(...privacyFindings(hostname, convention, text));
   }
-  for (const area of [...designs, ...indexes]) {
-    findings.push(...privacyFindings(hostname, area.path, area.text));
-  }
-  findings.push(...idFindings(files), ...indexFindings(hostname, root, designs, indexes, files));
+  findings.push(...idFindings(files));
   findings.sort(order);
   return {
-    designAreas: designs.length,
     findings,
     ok: findings.length === 0,
     workItems: files.length,

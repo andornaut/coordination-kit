@@ -21,7 +21,17 @@ import { MEMORY, Store } from "../store/db.ts";
 import { RENAME_KIND, renameEventKey } from "../store/renames.ts";
 import { blockWork, readyWork, startWork, unblockWork } from "../store/work-records/work.ts";
 import { localItems, validate } from "../work/journal.ts";
-import { commit, GAME, git, IDS, KIT, liveFixture, liveIo, workFile } from "../work/testLive.ts";
+import {
+  commit,
+  GAME,
+  git,
+  IDS,
+  KIT,
+  liveFixture,
+  liveIo,
+  ROLES,
+  workFile,
+} from "../work/testLive.ts";
 
 const OPERATOR_ACTOR = { nativeId: null, role: OPERATOR };
 
@@ -473,13 +483,13 @@ describe("work sync against the work file on main", () => {
 
   it("refuses an item whose owner differs from the work file's owner on main", async () => {
     const id = "sg-0001";
-    const tech = workFile(id, "Game item", "approved");
+    const tech = workFile(id, "Game item", "approved", { owner: ROLES.tech });
     const { a, b, cleanup, work } = pair("game", { [id]: tech });
     try {
       expect((await work(a, "start", id)).code).toBe(0);
       expect((await work(a, "sync")).code).toBe(0);
       commit(b.game, "Reassign to art", {
-        [`docs/work/${id}.md`]: workFile(id, "Game item", "approved", { design: "art" }),
+        [`docs/work/${id}.md`]: workFile(id, "Game item", "approved", { owner: ROLES.art }),
       });
       expect(await work(b, "sync")).toMatchObject({ code: 1, json: { conflicts: [id] } });
       commit(b.game, "Reassign to tech", { [`docs/work/${id}.md`]: tech });

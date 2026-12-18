@@ -474,8 +474,7 @@ the app holding the working directory or the only app (`work-app-required` other
 [work files](work-files.md).
 
 The owner is the front-matter `owner`, one role of the app (`APP/ROLE`, or `APP` for a single-role
-app); else the app's only role; else the role named by the item's `design` area (`APP/<area>`)
-(`owner-unresolved` when none applies). The owner or the
+app); else the app's only role (`owner-unresolved` in an app with several roles). The owner or the
 operator writes (`not-owner` otherwise). The work file is read from the checkout's local default
 branch (`work-file-missing` when absent, `work-file-invalid` when it is not a regular file, lacks
 valid front matter or names another ID, or Git cannot read it, with the cause as its `reason`).

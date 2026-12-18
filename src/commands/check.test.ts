@@ -22,7 +22,6 @@ function work(id: string, status: string): string {
     `id: ${id}`,
     `title: Item ${id}`,
     `status: ${status}`,
-    "design: core",
     "---",
     "",
     "## Scope",
@@ -32,34 +31,21 @@ function work(id: string, status: string): string {
   ].join("\n");
 }
 
-function design(ids: readonly string[]): string {
-  return [
-    "# Core",
-    "",
-    "See [the guide](../guide.md).",
-    "",
-    "## Work items",
-    "",
-    "| ID | Title | Link |",
-    "| --- | --- | --- |",
-    ...ids.map((id) => `| ${id} | Item ${id} | [${id}.md](../work/${id}.md) |`),
-    "",
-  ].join("\n");
-}
+const DESIGN = "# Core\n\nSee [the guide](../guide.md).\n";
 
 /** Two apps sharing one checkout: alpha at the root and beta in a subdirectory. */
 function fixture(files: Record<string, string> = {}): string {
   const root = mkdtempSync(join(tmpdir(), "ck-check-"));
   scratches.push(root);
   const all: Record<string, string> = {
-    "apps/beta/docs/design/core.md": design(["be-0001"]),
+    "apps/beta/docs/design/core.md": DESIGN,
     "apps/beta/docs/guide.md": "# Guide\n",
     "apps/beta/docs/work/be-0001.md": work("be-0001", "approved"),
     "coordination-kit.json": `${JSON.stringify({
       apps: { alpha: { path: "." }, beta: { path: "apps/beta" } },
       schema: 2,
     })}\n`,
-    "docs/design/core.md": design(["al-0001", "al-0002"]),
+    "docs/design/core.md": DESIGN,
     "docs/guide.md": "# Guide\n",
     "docs/work/al-0001.md": work("al-0001", "approved"),
     "docs/work/al-0002.md": `${work("al-0002", "done")}See [gone](../gone.md).\n`,

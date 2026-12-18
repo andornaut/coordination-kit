@@ -1,12 +1,4 @@
-import {
-  appendFileSync,
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { appendFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,7 +11,7 @@ import { commit, IDS, itemOf, KIT, live, liveFixture, workFile } from "../work/t
 import { checkWork, type FindingCode } from "./check.ts";
 import { parseFrontMatter } from "./files.ts";
 
-/** A copy of delivery-kit 4.7.0's docs/design and docs/work. */
+/** delivery-kit 4.7.0's docs/work. */
 const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "delivery-kit");
 /** No host name: the host-name rule matches nothing. */
 const NO_HOST = "";
@@ -33,15 +25,6 @@ function copy(): string {
 function edit(root: string, path: string, change: (text: string) => string): void {
   const file = join(root, path);
   writeFileSync(file, change(readFileSync(file, "utf8")));
-}
-
-function index(root: string, area: string, rows: readonly string[]): void {
-  const directory = join(root, "docs", "work", "index");
-  mkdirSync(directory, { recursive: true });
-  writeFileSync(
-    join(directory, `${area}.md`),
-    ["# Work index", "", "| ID | Title | Link |", "| --- | --- | --- |", ...rows, ""].join("\n"),
-  );
 }
 
 function codes(root: string): FindingCode[] {
@@ -90,201 +73,15 @@ describe("checkWork", () => {
     }
   });
 
-  it("accepts delivery-kit's own design indexes and work files", () => {
+  it("accepts delivery-kit's own work files", () => {
     expect(checkWork(NO_HOST, FIXTURE)).toEqual({
-      designAreas: 7,
       findings: [],
       ok: true,
       workItems: 18,
     });
   });
 
-  it("resolves optional area indexes from their own directory without changing either count", () => {
-    const root = copy();
-    edit(root, "docs/design/runner.md", (text) => text.replace(/^\| dk-0016 .*\n/m, ""));
-    index(root, "runner", ["| dk-0016 | Moved | [Task](../dk-0016.md#scope) |"]);
-
-    expect(checkWork(NO_HOST, root)).toEqual({
-      designAreas: 7,
-      findings: [],
-      ok: true,
-      workItems: 18,
-    });
-  });
-
-  it("counts the same direct work file across both layouts and checks its design area", () => {
-    const root = copy();
-    index(root, "review", ["| dk-0016 | Moved | [Task](../dk-0016.md) |"]);
-
-    const findings = checkWork(NO_HOST, root).findings;
-    expect(
-      findings.filter(({ code }) => code === "index-duplicate").map(({ path }) => path),
-    ).toEqual(["docs/design/runner.md", "docs/work/index/review.md"]);
-    expect(findings).toContainEqual(
-      expect.objectContaining({
-        code: "index-area-mismatch",
-        path: "docs/work/index/review.md",
-      }),
-    );
-  });
-
-  it("requires a design document for an optional index and suppresses private row values", () => {
-    const root = copy();
-    const privatePath = ["", "home", "fixture-person", "project"].join("/");
-    const session = "00000000-0000-4000-8000-000000000001";
-    index(root, "unknown", [
-      `| dk-9990 | Missing | [Task](${privatePath}/dk-9990.md) |`,
-      `| ${session} | Mismatched ID | [Task](../dk-0016.md) |`,
-      "| dk-9991 | Nested | [Task](unknown.md) |",
-    ]);
-
-    const result = checkWork(NO_HOST, root);
-    const findings = result.findings.filter(({ path }) => path === "docs/work/index/unknown.md");
-    expect(findings).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ code: "design-unknown" }),
-        expect.objectContaining({ code: "home-path" }),
-        expect.objectContaining({ code: "session-uuid" }),
-        expect.objectContaining({
-          code: "index-link-unresolved",
-          message: "link [private text] is outside this repository",
-        }),
-        expect.objectContaining({
-          code: "index-link-unresolved",
-          message: "link unknown.md does not name a work item",
-        }),
-        expect.objectContaining({
-          code: "index-id-mismatch",
-          message: "row ID [private text] differs from the linked item's id dk-0016",
-        }),
-      ]),
-    );
-    expect(JSON.stringify(result)).not.toContain(privatePath);
-    expect(JSON.stringify(result)).not.toContain(session);
-  });
-
-  it("requires every work file to be indexed exactly once, in its own area", () => {
-    const root = copy();
-    edit(root, "docs/design/review.md", (text) =>
-      text
-        .replace(/^\| dk-0005 .*\n/m, "")
-        .concat("| dk-0003 | Moved | [dk-0003.md](../work/dk-0003.md) |\n"),
-    );
-    const findings = checkWork(NO_HOST, root).findings;
-    expect(findings).toContainEqual(
-      expect.objectContaining({ code: "unindexed", path: "docs/work/dk-0005.md" }),
-    );
-    expect(findings.filter((finding) => finding.code === "index-duplicate")).toHaveLength(2);
-    expect(findings).toContainEqual(
-      expect.objectContaining({ code: "index-area-mismatch", path: "docs/design/review.md" }),
-    );
-  });
-
-  it("requires every indexed link to resolve and its row ID to match", () => {
-    const root = copy();
-    edit(root, "docs/design/runner.md", (text) =>
-      text
-        .replace("(../work/dk-0016.md)", "(../work/dk-9999.md)")
-        .replace("| dk-0017 |", "| dk-0071 |"),
-    );
-    const findings = checkWork(NO_HOST, root).findings;
-    expect(findings).toContainEqual(
-      expect.objectContaining({
-        code: "index-link-unresolved",
-        message: "link ../work/dk-9999.md does not resolve",
-        path: "docs/design/runner.md",
-      }),
-    );
-    expect(findings).toContainEqual(
-      expect.objectContaining({ code: "index-id-mismatch", path: "docs/design/runner.md" }),
-    );
-    expect(findings).toContainEqual(
-      expect.objectContaining({ code: "unindexed", path: "docs/work/dk-0016.md" }),
-    );
-  });
-
-  it("accepts index links as this repository's blob URLs and refuses other locations", () => {
-    const root = copy();
-    const base = "https://github.com/example/fixture-kit/blob/main";
-    writeFileSync(
-      join(root, "package.json"),
-      JSON.stringify({
-        repository: { type: "git", url: "git+https://github.com/example/fixture-kit.git" },
-      }),
-    );
-    edit(root, "docs/design/runner.md", (text) =>
-      text
-        .replace("(../work/dk-0016.md)", `(${base}/docs/work/dk-0016.md)`)
-        .replace("(../work/dk-0017.md)", `(${base}/docs/work/dk-9999.md)`),
-    );
-    edit(root, "docs/design/review.md", (text) =>
-      text.replace(
-        "(../work/dk-0005.md)",
-        "(https://github.com/example/other-kit/blob/main/docs/work/dk-0005.md)",
-      ),
-    );
-    const findings = checkWork(NO_HOST, root).findings;
-    expect(findings.map(({ code, message, path }) => ({ code, message, path }))).toEqual([
-      {
-        code: "index-link-unresolved",
-        message:
-          "link https://github.com/example/other-kit/blob/main/docs/work/dk-0005.md is outside this repository",
-        path: "docs/design/review.md",
-      },
-      {
-        code: "index-link-unresolved",
-        message: `link ${base}/docs/work/dk-9999.md does not resolve`,
-        path: "docs/design/runner.md",
-      },
-      {
-        code: "unindexed",
-        message: "is not listed in any design index table",
-        path: "docs/work/dk-0005.md",
-      },
-      {
-        code: "unindexed",
-        message: "is not listed in any design index table",
-        path: "docs/work/dk-0017.md",
-      },
-    ]);
-  });
-
-  it("resolves index links on the app's default branch", () => {
-    const root = copy();
-    writeFileSync(
-      join(root, "package.json"),
-      JSON.stringify({ repository: "github:example/fixture-kit" }),
-    );
-    const link = (branch: string) =>
-      edit(root, "docs/design/runner.md", (text) =>
-        text.replace(
-          /\((?:\.\.\/work|https:\/\/[^)]*\/docs\/work)\/dk-0016\.md\)/u,
-          `(https://github.com/example/fixture-kit/blob/${branch}/docs/work/dk-0016.md)`,
-        ),
-      );
-    const app = { branch: "trunk", defaultRole: "dk", id: "dk", roles: ["dk"] };
-    const unresolved = () =>
-      checkWork(NO_HOST, root, app)
-        .findings.filter(({ code }) => code === "index-link-unresolved")
-        .map(({ path }) => path);
-    link("trunk");
-    expect(unresolved()).toEqual([]);
-    link("main");
-    expect(unresolved()).toEqual(["docs/design/runner.md"]);
-  });
-
-  it("refuses a blob URL in a repository whose package.json names no GitHub repository", () => {
-    const root = copy();
-    edit(root, "docs/design/runner.md", (text) =>
-      text.replace(
-        "(../work/dk-0016.md)",
-        "(https://github.com/example/fixture-kit/blob/main/docs/work/dk-0016.md)",
-      ),
-    );
-    expect(codes(root)).toEqual(["index-link-unresolved", "unindexed"]);
-  });
-
-  it("requires the front-matter fields, a valid status, a known design and the file's ID", () => {
+  it("requires the front-matter fields, a valid status and the file's ID", () => {
     const root = copy();
     edit(root, "docs/work/dk-0001.md", (text) =>
       text.replace(
@@ -293,25 +90,31 @@ describe("checkWork", () => {
       ),
     );
     edit(root, "docs/work/dk-0002.md", (text) => text.replace("status: done", "status: shipped"));
-    edit(root, "docs/work/dk-0003.md", (text) => text.replace(/^design: .*$/m, "design: nowhere"));
+    edit(root, "docs/work/dk-0003.md", (text) => text.replace(/^---\n/, "---\ndesign: runner\n"));
     edit(root, "docs/work/dk-0004.md", (text) => text.replace("id: dk-0004", "id: dk-4"));
     edit(root, "docs/work/dk-0006.md", (text) => text.replace(/^---\n/, ""));
     expect(codes(root)).toEqual([
-      "index-id-mismatch",
       "field-missing",
       "field-unknown",
       "status-invalid",
-      "design-unknown",
+      "field-unknown",
       "id-invalid",
       "id-mismatch",
       "front-matter-missing",
     ]);
   });
 
-  it("reports the retired shipment field as unknown", () => {
+  it("reports the retired shipment and design fields as unknown", () => {
     const root = copy();
-    edit(root, "docs/work/dk-0001.md", (text) => text.replace(/^---\n/, "---\nshipment: source\n"));
+    edit(root, "docs/work/dk-0001.md", (text) =>
+      text.replace(/^---\n/, "---\nshipment: source\ndesign: review\n"),
+    );
     expect(checkWork(NO_HOST, root).findings).toEqual([
+      {
+        code: "field-unknown",
+        message: "design is not a work-file field",
+        path: "docs/work/dk-0001.md",
+      },
       {
         code: "field-unknown",
         message: "shipment is not a work-file field",
@@ -323,7 +126,7 @@ describe("checkWork", () => {
   it("accepts an owner and decision lines, and reports malformed ones by line", () => {
     const root = copy();
     edit(root, "docs/work/dk-0002.md", (text) =>
-      text.replace(/^design: (.*)$/m, "design: $1\nowner: delivery-kit"),
+      text.replace(/^status: (.*)$/m, "status: $1\nowner: delivery-kit"),
     );
     const decisions = [
       "",
@@ -339,7 +142,7 @@ describe("checkWork", () => {
     expect(checkWork(NO_HOST, root)).toMatchObject({ findings: [], ok: true });
     edit(root, "docs/work/dk-0004.md", (text) =>
       text
-        .replace(/^design: (.*)$/m, "design: $1\nowner: Two Roles")
+        .replace(/^status: (.*)$/m, "status: $1\nowner: Two Roles")
         .concat(
           [
             "",
@@ -371,7 +174,6 @@ describe("checkWork", () => {
   it("takes owner as an address of the app, with underscores in slugs", () => {
     const root = copy();
     const app = {
-      branch: "main",
       defaultRole: "dk/tech",
       id: "dk",
       roles: ["dk/play_test", "dk/tech"],
@@ -379,7 +181,7 @@ describe("checkWork", () => {
     const owners = (...values: string[]) => {
       values.forEach((owner, index) =>
         edit(root, `docs/work/dk-000${index + 2}.md`, (text) =>
-          text.replace(/^(?:owner: .*\n)?design: (.*)$/m, `owner: ${owner}\ndesign: $1`),
+          text.replace(/^status: (.*)\n(?:owner: .*\n)?/m, `status: $1\nowner: ${owner}\n`),
         ),
       );
       return checkWork(NO_HOST, root, app).findings.filter(
@@ -390,7 +192,9 @@ describe("checkWork", () => {
     edit(root, "docs/work/dk-0003.md", (text) =>
       text.concat("\n## Decisions\n\n- D1 (dk/play_test, 2026-11-18): Keep it.\n"),
     );
-    expect(checkWork(NO_HOST, root, app).findings).toEqual([]);
+    expect(
+      checkWork(NO_HOST, root, app).findings.filter(({ path }) => path === "docs/work/dk-0003.md"),
+    ).toEqual([]);
     expect(owners("tech", "dk/art", "other/tech", "dk")).toEqual([
       {
         code: "field-invalid",
@@ -439,7 +243,7 @@ describe("checkWork", () => {
   it("checks every supersedes target and refuses an empty list", () => {
     const root = copy();
     edit(root, "docs/work/dk-0009.md", (text) =>
-      text.replace(/^design: (.*)$/m, "design: $1\nsupersedes: [dk-0001, dk-0404]"),
+      text.replace(/^status: (.*)$/m, "status: $1\nsupersedes: [dk-0001, dk-0404]"),
     );
     expect(checkWork(NO_HOST, root).findings).toEqual([
       {
@@ -466,7 +270,7 @@ describe("checkWork", () => {
     const root = copy();
     edit(root, "docs/work/dk-0008.md", (text) => text.replace("id: dk-0008", "id: dk-0007"));
     edit(root, "docs/work/dk-0009.md", (text) =>
-      text.replace(/^design: (.*)$/m, "design: $1\nsupersedes: dk-0404"),
+      text.replace(/^status: (.*)$/m, "status: $1\nsupersedes: dk-0404"),
     );
     const findings = checkWork(NO_HOST, root).findings;
     expect(
@@ -483,18 +287,15 @@ describe("checkWork", () => {
     const root = copy();
     const path = ["", "home", "someone", "src"].join("/");
     appendFileSync(join(root, "docs/work/dk-0010.md"), `\nSee ${path}.\n`);
-    appendFileSync(
-      join(root, "docs/design/registry.md"),
-      "\n0f8fad5b-d9cb-469f-a165-70867728950e\n",
-    );
+    appendFileSync(join(root, "docs/work/dk-0011.md"), "\n0f8fad5b-d9cb-469f-a165-70867728950e\n");
     appendFileSync(join(root, "docs/work/README.md"), `\n${["", "Users", "x"].join("/")}/notes\n`);
     const findings = checkWork(NO_HOST, root).findings.filter((finding) =>
       ["home-path", "session-uuid"].includes(finding.code),
     );
     expect(findings.map(({ code, path: at }) => [at, code])).toEqual([
-      ["docs/design/registry.md", "session-uuid"],
       ["docs/work/README.md", "home-path"],
       ["docs/work/dk-0010.md", "home-path"],
+      ["docs/work/dk-0011.md", "session-uuid"],
     ]);
     expect(JSON.stringify(findings)).not.toContain("someone");
   });
@@ -510,17 +311,14 @@ describe("checkWork", () => {
     expect(checkWork(NO_HOST, root).findings.map(({ code }) => code)).not.toContain("host-name");
   });
 
-  it("reports a repository without docs/work, and every index link it leaves dangling", () => {
+  it("reports a repository without docs/work", () => {
     const root = copy();
     rmSync(join(root, "docs", "work"), { recursive: true });
-    const found = codes(root);
-    expect(found.filter((code) => code === "work-dir-missing")).toHaveLength(1);
-    expect(found.filter((code) => code === "index-link-unresolved")).toHaveLength(18);
-    expect(found).toHaveLength(19);
+    expect(codes(root)).toEqual(["work-dir-missing"]);
   });
 });
 
-describe("nested index compatibility", () => {
+describe("files below docs/work", () => {
   it("keeps the work ID set identical for live commands and work list", () => {
     const fixture = liveFixture({
       kit: { "sk-0001": workFile("sk-0001", "Direct item", "approved") },

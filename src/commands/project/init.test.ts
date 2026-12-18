@@ -128,7 +128,7 @@ describe("standalone init", () => {
       expect(instructions).toContain(`\`work ${verb}`);
     }
     expect(instructions).not.toMatch(/task |session start|project register|work commit/);
-    expect(instructions).toContain("which writes its work file and index row, and\ncommit both");
+    expect(instructions).toContain("which writes its work file, and commit it\nto the default");
     const several = fixture();
     await run(init, several, "--app", "sample", "--role", "maintainer", "--role", "reviewer");
     expect(readFileSync(join(several, "AGENTS.md"), "utf8")).toContain(

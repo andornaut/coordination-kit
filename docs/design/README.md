@@ -1,8 +1,7 @@
 # Design
 
 Start with the [architecture](architecture.md): the model, its concepts and the kits around it.
-Each area below records the current requirements and rationale of one topic and keeps its work
-table. Work records and conventions are in
+Each area below records the current requirements and rationale of one topic. Work records and conventions are in
 [docs/work/](https://github.com/andornaut/coordination-kit/blob/main/docs/work/README.md). The
 [simplification policy](https://github.com/andornaut/coordination-kit/blob/main/docs/design/simplification.md)
 sets the trust and upgrade rules every area follows; it is in the source repository only.

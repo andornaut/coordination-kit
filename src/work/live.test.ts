@@ -138,8 +138,8 @@ function kitFixture(change?: (roles: Record<string, Record<string, unknown>>) =>
   return liveFixture(
     {
       game: {
-        "sg-0001": workFile("sg-0001", "Tech item", "approved"),
-        "sg-0002": workFile("sg-0002", "Art item", "approved", { design: "art" }),
+        "sg-0001": workFile("sg-0001", "Tech item", "approved", { owner: ROLES.tech }),
+        "sg-0002": workFile("sg-0002", "Art item", "approved", { owner: ROLES.art }),
         "sg-0003": workFile("sg-0003", "Owned item", "approved", { owner: ROLES.art }),
       },
       kit: {
@@ -156,7 +156,7 @@ describe("work verbs on work-file items", () => {
   it("wakes a Codex role through its own recorded conversation", async () => {
     const fixture = liveFixture(
       {
-        game: { "sg-0001": workFile("sg-0001", "Parent", "approved") },
+        game: { "sg-0001": workFile("sg-0001", "Parent", "approved", { owner: ROLES.tech }) },
         kit: { "sk-0001": workFile("sk-0001", "Child", "approved") },
       },
       (roles) => {
@@ -182,7 +182,7 @@ describe("work verbs on work-file items", () => {
   it("wakes only the role that can act on new work", async () => {
     const fixture = liveFixture(
       {
-        game: { "sg-0001": workFile("sg-0001", "Parent", "approved") },
+        game: { "sg-0001": workFile("sg-0001", "Parent", "approved", { owner: ROLES.tech }) },
         kit: { "sk-0001": workFile("sk-0001", "Child", "approved") },
       },
       (roles) => {
@@ -274,7 +274,7 @@ describe("work verbs on work-file items", () => {
       record: { owner: KIT, repository: KIT, state: "started" },
     });
     expect(workStart(live(fixture, IDS.kit), sk).duplicate).toBe(true);
-    // In a game, the design area names the owner unless the front matter says otherwise.
+    // In a game with several roles, the work file names its owner.
     const sg = (id: string) => itemOf(operator, GAME, id);
     expect(code(() => workStart(live(fixture, IDS.art), sg("sg-0001")))).toBe("not-owner");
     expect(workStart(live(fixture, IDS.tech), sg("sg-0001")).owner).toBe(ROLES.tech);
@@ -314,12 +314,13 @@ describe("work verbs on work-file items", () => {
         "sg-0001": workFile("sg-0001", "Bare role name", "approved", { owner: "art" }),
         "sg-0002": workFile("sg-0002", "Full address", "approved", { owner: ROLES.art }),
         "sg-0003": workFile("sg-0003", "No default", "approved", { owner: GAME }),
+        "sg-0004": workFile("sg-0004", "No owner", "approved"),
       },
       kit: { "sk-0001": workFile("sk-0001", "App address", "approved", { owner: KIT }) },
     });
     const operator = live(fixture);
     const sg = (id: string) => itemOf(operator, GAME, id);
-    for (const id of ["sg-0001", "sg-0003"]) {
+    for (const id of ["sg-0001", "sg-0003", "sg-0004"]) {
       expect(code(() => workShow(operator, sg(id)))).toBe("owner-unresolved");
       expect(code(() => workStart(operator, sg(id)))).toBe("owner-unresolved");
     }

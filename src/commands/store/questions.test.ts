@@ -27,7 +27,7 @@ id: ag-0001
 title: "Pick the palette"
 status: approved
 approved: user, 2026-11-18
-design: art
+owner: archies-dog-walks/art
 ---
 
 ## Scope

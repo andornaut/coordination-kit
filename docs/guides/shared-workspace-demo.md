@@ -105,27 +105,18 @@ next demo.
 
 ### Planner: add the approved scope
 
-After the user approves the change, add the tracked work file and its design index on the app's
-`main`. The sample approval below stands for that decision. Take turns editing the shared app
+After the user approves the change, add the tracked work file on the app's `main`. The sample approval below stands for that decision. Take turns editing the shared app
 checkout in this demo.
 
 ```sh
 cd "$app"
-mkdir -p docs/design docs/work
-cat > docs/design/help.md <<'MD'
-# Dashboard help
-
-| ID | Title | Link |
-| --------- | ----- | ---- |
-| dash-0001 | Document how to open Dashboard | [dash-0001](../work/dash-0001.md) |
-MD
+mkdir -p docs/work
 cat > docs/work/dash-0001.md <<'MD'
 ---
 id: dash-0001
 title: Document how to open Dashboard
 status: approved
 approved: user, demo approval
-design: help
 owner: dashboard/builder
 ---
 
@@ -138,7 +129,7 @@ workspace operator.
 
 Check that the exact README line is present in the integrated commit.
 MD
-git add docs/design/help.md docs/work/dash-0001.md
+git add docs/work/dash-0001.md
 git commit -m 'Approve Dashboard README work'
 ck check dashboard
 ck msg send --to dashboard/builder --link work:dashboard:dash-0001 \

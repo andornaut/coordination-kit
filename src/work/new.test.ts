@@ -61,7 +61,6 @@ it("writes a new item's work file for its owner and refuses a linked root", asyn
       json: {
         app: "sample",
         id: "sample-0001",
-        index: join(repo, "docs", "design", "reviewer.md"),
         path,
         schema: 1,
         status: "proposed",
@@ -69,13 +68,16 @@ it("writes a new item's work file for its owner and refuses a linked root", asyn
       },
     });
     expect(readFileSync(path, "utf8")).toContain(
-      "status: proposed\ndesign: reviewer\nowner: sample/reviewer\n---\n\n## Scope\n\nCheck.\n",
+      "status: proposed\nowner: sample/reviewer\n---\n\n## Scope\n\nCheck.\n",
     );
+    // No design page or index: the work file is the only file written.
+    expect(readFileSync(path, "utf8")).toContain("## References\n\nNone yet.\n");
+    expect(existsSync(join(repo, "docs", "design"))).toBe(false);
     expect(await run(repo, "work", "new", "sample-0001", ...scope)).toMatchObject({
       code: 3,
       err: '{"error":"work-file-exists","reason":"the worktree has a work file for the item"}\n',
     });
-    const approval = ["--approved", "user, 2026-12-18", "--design", "review"];
+    const approval = ["--approved", "user, 2026-12-18"];
     expect(
       await run(
         repo,
@@ -89,7 +91,7 @@ it("writes a new item's work file for its owner and refuses a linked root", asyn
       ),
     ).toMatchObject({ code: 0, json: { status: "approved" } });
     expect(readFileSync(join(repo, "docs", "work", "sample-0002.md"), "utf8")).toContain(
-      "status: approved\napproved: user, 2026-12-18\ndesign: review\nowner: sample/maintainer\n",
+      "status: approved\napproved: user, 2026-12-18\nowner: sample/maintainer\n",
     );
     expect(checkWork("test-host", repo)).toMatchObject({ findings: [], ok: true });
     // The item exists once its work file is on the default branch.

@@ -1,5 +1,5 @@
 // `check [APP]`: read-only validation of every configured app, or of one. For each app it checks
-// work-file front matter and design index tables in the working tree, and local links in its
+// work-file front matter in the working tree, and local links in its
 // documentation (`docs/` and top-level Markdown) at HEAD; links in finished work files are records
 // and are not checked. An app other than the root with its own coordination-kit.json is a
 // finding: an app belongs to exactly one root. So is a role the app declares in `roles` without
@@ -42,7 +42,6 @@ interface AppCheck {
   readonly revision: string | null;
   readonly dirty: boolean | null;
   readonly workItems: number;
-  readonly designAreas: number;
 }
 
 /** The app's documentation: `docs/` and its top-level Markdown files. */
@@ -163,7 +162,7 @@ function checkApp(
     ...instructionsFindings(layout, app),
     ...remoteFindings(app),
   ];
-  const empty = { designAreas: 0, dirty: null, revision: null, workItems: 0 };
+  const empty = { dirty: null, revision: null, workItems: 0 };
   if (app.reason !== null || app.checkout === null) {
     const findings = [
       { code: "app-unavailable", message: app.reason ?? "no checkout", path: "." },
@@ -191,7 +190,6 @@ function checkApp(
     findings,
     report: {
       app: app.id,
-      designAreas: work.designAreas,
       dirty: audit?.dirty ?? null,
       path: app.path,
       revision: audit?.head ?? null,

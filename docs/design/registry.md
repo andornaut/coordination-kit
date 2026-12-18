@@ -19,12 +19,3 @@ directory is derived from the app's `path`, which needs no command to change and
 the layout. See [role directories](../reference/configuration.md#role-directories).
 
 Reference: [registry](../reference/registry.md).
-
-## Work items
-
-| ID      | Title                                                                     | Link                                                                                       |
-| ------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| ck-0043 | Rebind a Claude role after /clear in session start                        | [ck-0043.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0043.md) |
-| ck-0207 | Run every role in its app's primary checkout                              | [ck-0207.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0207.md) |
-| ck-0211 | Rewrite renamed records and migrate configuration for Coordination Kit 21 | [ck-0211.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0211.md) |
-| ck-0216 | Remove the renamed key and migrate                                        | [ck-0216.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0216.md) |

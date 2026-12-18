@@ -21,7 +21,6 @@ docs/
   work/
     README.md                conventions and routes to work records
     <id>.md                   one request, its decisions and outcome
-    index/<area>.md           optional topic work table
 ```
 
 When one checkout holds several apps, each app keeps this layout under its configured `path`.
@@ -29,9 +28,9 @@ When one checkout holds several apps, each app keeps this layout under its confi
 - Put current requirements and rationale under `docs/design/` or in one clearly linked
   authoritative document. Choose topic names that suit the project. Games can keep a
   full rulebook under `docs/design/gameplay/`. A small topic can be one file.
-- Keep historical work items at their existing `docs/work/<id>.md` paths. Move long tables to
-  `docs/work/index/<area>.md` and link to the table from the design area. Existing inline
-  tables remain valid.
+- Keep historical work items at their existing `docs/work/<id>.md` paths. `work list` lists the
+  items from their files, so no index table is needed. Coordination Kit ignores a hand-written
+  one.
 - Give each rule or procedure one authoritative page. Link to it from navigation, setup
   guides, local agent instructions and skills, with a short cue about when to use it.
 - For a changed or reverted requirement, update its authoritative text and link the new

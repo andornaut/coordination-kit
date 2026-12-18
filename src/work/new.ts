@@ -1,6 +1,6 @@
-// `work new`: write a new item's work file and its work index row. The item exists once its file
-// is on the app's default branch, where its status is the approval: `proposed` until someone
-// approves it, or `approved` with the approval reference.
+// `work new`: write a new item's work file. The item exists once its file is on the app's default
+// branch, where its status is the approval: `proposed` until someone approves it, or `approved`
+// with the approval reference.
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 
@@ -14,14 +14,13 @@ import { aiReviewOverride } from "./aiReview.ts";
 import { appCheckout, type ItemRef } from "./apps.ts";
 import type { WorkContext } from "./context.ts";
 import { readMainWorkFile } from "./live.ts";
-import { addIndexRow, designArea, ensureDirectory, workFile } from "./workFile.ts";
+import { ensureDirectory, workFile } from "./workFile.ts";
 
 export interface NewWork {
   readonly title: string;
   readonly scope: string;
   /** The owning role key. */
   readonly owner: string;
-  readonly design?: string;
   readonly aiReview?: string;
   /** The approval reference, such as `user, 2026-12-18`; without it the file is `proposed`. */
   readonly approved?: string;
@@ -44,9 +43,9 @@ function worktreeFor(context: WorkContext, checkout: string): string {
 }
 
 /**
- * `work new`: write `docs/work/<id>.md` under the app's path and add its row to the design area's
- * work index, without committing either. An ID with a work file on the default branch or in the
- * worktree is `work-file-exists`; one the store records as work is `work-exists`.
+ * `work new`: write `docs/work/<id>.md` under the app's path without committing it. An ID with a
+ * work file on the default branch or in the worktree is `work-file-exists`; one the store records
+ * as work is `work-exists`.
  */
 export async function workNew(context: WorkContext, item: ItemRef, input: NewWork) {
   ensure(WORK_ID.test(item.id), "invalid-work-id");
@@ -56,7 +55,6 @@ export async function workNew(context: WorkContext, item: ItemRef, input: NewWor
     workText(input.approved, "invalid-approval");
   }
   const aiReview = aiReviewOverride(input.aiReview);
-  const design = designArea(input.owner, input.design);
   if (readMainWorkFile(context.git, item.app, item.id) !== null) {
     throw new ReasonedStoreError(
       "work-file-exists",
@@ -72,19 +70,15 @@ export async function workNew(context: WorkContext, item: ItemRef, input: NewWor
     },
     { existingOnly: true },
   );
-  const content = workFile(
-    item.app,
-    {
-      ...(aiReview === undefined ? {} : { aiReview }),
-      ...(input.approved === undefined ? {} : { approved: input.approved }),
-      id: item.id,
-      owner: input.owner,
-      scope: input.scope,
-      status: input.approved === undefined ? "proposed" : "approved",
-      title: input.title,
-    },
-    design,
-  );
+  const content = workFile(item.app, {
+    ...(aiReview === undefined ? {} : { aiReview }),
+    ...(input.approved === undefined ? {} : { approved: input.approved }),
+    id: item.id,
+    owner: input.owner,
+    scope: input.scope,
+    status: input.approved === undefined ? "proposed" : "approved",
+    title: input.title,
+  });
   const appDir = join(worktreeFor(context, appCheckout(item.app)), item.app.within);
   let directory = appDir;
   for (const part of ["docs", "work"]) {
@@ -100,11 +94,9 @@ export async function workNew(context: WorkContext, item: ItemRef, input: NewWor
     }
     throw error;
   }
-  const index = join(appDir, addIndexRow(appDir, design, { id: item.id, title: input.title }));
   return {
     app: item.app.id,
     id: item.id,
-    index,
     path,
     schema: 1,
     status: input.approved === undefined ? "proposed" : "approved",

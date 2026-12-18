@@ -36,7 +36,7 @@ export function ownerAddress(app: OwnerApp, value: string): string | null {
 
 /**
  * Resolve the work-file owner to a role of its app: an explicit `owner` address (null unless it
- * names one role), the app's only role, then the role named by `design`; else null.
+ * names one role), else the app's only role; else null.
  */
 export function workOwner(
   app: OwnerApp,
@@ -47,12 +47,7 @@ export function workOwner(
     const owner = fields.owner;
     return typeof owner === "string" ? ownerAddress(app, owner) : null;
   }
-  if (app.roles.length === 1) {
-    return app.roles[0]!;
-  }
-  const design = typeof fields.design === "string" ? fields.design : "";
-  const byDesign = `${app.id}/${design}`;
-  return app.roles.includes(byDesign) ? byDesign : null;
+  return app.roles.length === 1 ? app.roles[0]! : null;
 }
 
 /** A work file whose `owner` a rename changes, with its new text. */

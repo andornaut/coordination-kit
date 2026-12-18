@@ -1,14 +1,12 @@
-// Work files and area index tables as written by the work-file convention.
+// Work files as written by the work-file convention.
 // Reads only; nothing here writes the repository.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, join } from "node:path";
 
 import { WORK_ID_SOURCE } from "../core/ids.ts";
 
 export const WORK_PATH = new RegExp(`^docs/work/(${WORK_ID_SOURCE})\\.md$`);
 export const WORK_DIR = join("docs", "work");
-export const DESIGN_DIR = join("docs", "design");
-const WORK_INDEX_DIR = join(WORK_DIR, "index");
 /** The convention document in docs/work/, which is not a work item. */
 export const CONVENTION_FILE = "README.md";
 
@@ -20,7 +18,7 @@ export const STATUSES = [
   "cancelled",
   "superseded",
 ] as const;
-export const REQUIRED_FIELDS = ["id", "title", "status", "design"] as const;
+export const REQUIRED_FIELDS = ["id", "title", "status"] as const;
 /** `approved` is accepted on existing files and never required. */
 export const OPTIONAL_FIELDS = ["approved", "related", "supersedes", "owner", "ai-review"] as const;
 
@@ -40,30 +38,6 @@ export interface WorkFile {
   readonly text: string;
   /** Null when the file does not open with a front matter block. */
   readonly frontMatter: FrontMatter | null;
-}
-
-interface IndexRow {
-  /** Repository-relative file holding the row. */
-  readonly path: string;
-  /** 1-based line number. */
-  readonly line: number;
-  readonly id: string;
-  readonly title: string;
-  /** The link target as written. */
-  readonly target: string;
-  /**
-   * Repository-relative path the target resolves to, or null when it is a URL outside this
-   * repository's blob URLs or a path outside the repository.
-   */
-  readonly resolved: string | null;
-}
-
-export interface AreaFile {
-  readonly path: string;
-  /** The file name without .md: the design area name. */
-  readonly area: string;
-  readonly text: string;
-  readonly rows: readonly IndexRow[];
 }
 
 function unquote(value: string): string {
@@ -139,128 +113,6 @@ export function readWorkFiles(root: string): WorkFile[] {
     });
 }
 
-export function tableCells(line: string): string[] {
-  const trimmed = line.trim();
-  if (!trimmed.startsWith("|") || !trimmed.endsWith("|")) {
-    return [];
-  }
-  return trimmed
-    .slice(1, -1)
-    .split("|")
-    .map((cell) => cell.trim());
-}
-
-const LINK = /^\[[^\]]*\]\(([^)\s]+)\)$/;
-const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
-
-/**
- * The blob URL prefix of the repository's default branch `branch`,
- * `https://github.com/OWNER/REPO/blob/BRANCH/`, from the `repository` field of its package.json;
- * null without one or for a non-GitHub repository.
- */
-export function githubBlobPrefix(content: string, branch: string): string | null {
-  try {
-    const value = (JSON.parse(content) as { repository?: unknown }).repository;
-    const url = typeof value === "object" && value !== null && "url" in value ? value.url : value;
-    if (typeof url !== "string") {
-      return null;
-    }
-    const match =
-      /^(?:git\+)?https:\/\/github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(url) ??
-      /^(?:github:)?([\w.-]+\/[\w.-]+)$/.exec(url);
-    return match?.[1] === undefined ? null : `https://github.com/${match[1]}/blob/${branch}/`;
-  } catch {
-    return null;
-  }
-}
-
-function repositoryBlobBase(root: string, branch: string): string | null {
-  try {
-    return githubBlobPrefix(readFileSync(join(root, "package.json"), "utf8"), branch);
-  } catch {
-    return null;
-  }
-}
-
-/** The repository-relative path a link target names, or null when it is outside the repository. */
-function resolveTarget(
-  root: string,
-  base: string | null,
-  path: string,
-  target: string,
-): string | null {
-  const [location = ""] = target.split("#");
-  let resolved: string;
-  if (SCHEME.test(location)) {
-    if (base === null || !location.startsWith(base)) {
-      return null;
-    }
-    resolved = relative(root, resolve(root, location.slice(base.length)));
-  } else {
-    resolved = relative(root, resolve(root, dirname(path), location));
-  }
-  return resolved === ".." || resolved.startsWith("../") || isAbsolute(resolved) ? null : resolved;
-}
-
-/**
- * The rows of every table whose header is exactly `ID | Title | Link`, the work item index of a
- * design area. Other tables, such as the area table in docs/design/README.md, are not indexes.
- */
-function indexRows(root: string, base: string | null, path: string, text: string): IndexRow[] {
-  const rows: IndexRow[] = [];
-  const lines = text.split("\n");
-  let inIndex = false;
-  lines.forEach((line, index) => {
-    const row = tableCells(line);
-    if (row.length === 0) {
-      inIndex = false;
-      return;
-    }
-    if (row.length === 3 && row[0] === "ID" && row[1] === "Title" && row[2] === "Link") {
-      inIndex = true;
-      return;
-    }
-    if (!inIndex || row.every((cell) => /^:?-+:?$/.test(cell))) {
-      return;
-    }
-    const [id = "", title = "", link = ""] = row;
-    const target = LINK.exec(link)?.[1] ?? link;
-    rows.push({
-      id,
-      line: index + 1,
-      path,
-      resolved: resolveTarget(root, base, path, target),
-      target,
-      title,
-    });
-  });
-  return rows;
-}
-
-function readAreaFiles(root: string, directory: string, base: string | null): AreaFile[] {
-  return markdownFiles(join(root, directory)).map((name) => {
-    const path = join(directory, name);
-    const text = readFileSync(join(root, path), "utf8");
-    return { area: basename(name, ".md"), path, rows: indexRows(root, base, path, text), text };
-  });
-}
-
-/**
- * Keep the design documents separate from optional tables under docs/work/index. Links to the
- * repository's blob URLs on `branch`, its default branch, resolve to files in `root`.
- */
-export function readAreaIndexes(
-  root: string,
-  branch: string,
-): { designs: AreaFile[]; indexes: AreaFile[] } {
-  const base = repositoryBlobBase(root, branch);
-  return {
-    designs: readAreaFiles(root, DESIGN_DIR, base),
-    indexes: readAreaFiles(root, WORK_INDEX_DIR, base),
-  };
-}
-
-/** One field as a string, or undefined when it is absent or a list. */
 /** The IDs a list-or-scalar field names: one ID or a list, with empty entries dropped. */
 export function fieldIds(value: FrontMatterValue | undefined): string[] {
   if (value === undefined) {
@@ -272,6 +124,7 @@ export function fieldIds(value: FrontMatterValue | undefined): string[] {
 /** Statuses of an open item: `work start` on either begins it, and `work verify` closes it as done. */
 export const OPEN_STATUSES = ["proposed", "approved"] as const;
 
+/** One field as a string, or undefined when it is absent or a list. */
 export function field(file: WorkFile, key: string): string | undefined {
   const value = file.frontMatter?.fields[key];
   return typeof value === "string" ? value : undefined;

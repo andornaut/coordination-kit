@@ -53,14 +53,12 @@ ck work new ops-0001 --title "Validate service settings" \
 ```
 
 `work new` writes the standard [work file](../reference/work-files.md#new-items)
-`docs/work/ops-0001.md` and its row in the design area's work index (`docs/design/ops.md` in a
-new project), and returns both paths as JSON. Without `--approved` the file says
-`status: proposed`. Pass `--design AREA` to file the item under another design area. Commit both
-files to the default branch; the item exists from then on. Once the user agrees to the work,
+`docs/work/ops-0001.md` and returns its path as JSON. Without `--approved` the file says
+`status: proposed`. Commit the file to the default branch; the item exists from then on. Once the user agrees to the work,
 start it and create its worktree.
 
 ```sh
-git add docs/work/ops-0001.md docs/design/ops.md
+git add docs/work/ops-0001.md
 git commit -m "Add ops-0001"
 ck work start ops-0001
 git worktree add -b ops-0001 .worktrees/ops-0001

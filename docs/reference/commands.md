@@ -175,12 +175,12 @@ coordination-kit check [APP]
 ```
 
 Read-only validation of every configured app, or one. For each app it checks work-file front
-matter and design index tables in the working tree, and local links in the app's `docs/` and
+matter in the working tree, and local links in the app's `docs/` and
 top-level Markdown at `HEAD` (finished work files are records and are not checked). Prints
 
 ```text
 {schema, ok,
- apps:     [{app, path, revision, dirty, workItems, designAreas}],
+ apps:     [{app, path, revision, dirty, workItems}],
  problems: [{code, message, path, line?, subject}],
  warnings: [{code, message, path}]}
 ```
@@ -753,23 +753,22 @@ Prints a work-file item's store events in order.
 ### work new
 
 ```text
-coordination-kit work new WORK --title TEXT --scope TEXT [--owner ADDRESS] [--design AREA] [--ai-review required|off] [--approved REF]
+coordination-kit work new WORK --title TEXT --scope TEXT [--owner ADDRESS] [--ai-review required|off] [--approved REF]
 ```
 
 Writes the work file of `WORK`, as `[APP:]PREFIX-NNNN`, at `docs/work/<id>.md` under the app's
 path, in the caller's Git worktree when it belongs to the app's checkout, else in the checkout,
-and adds its row to the design area's work index, as [work files](work-files.md#new-items)
-describes. It writes both files and commits neither: commit them and land the commit, and the
-item exists once both are on the default branch. The file is
+as [work files](work-files.md#new-items) describes. It writes no other file and commits nothing:
+commit the file and land the commit, and the item exists once the file is on the default branch.
+The file is
 `status: proposed`, or with `--approved REF` `status: approved` and `approved: REF`, such as
 `--approved "user, 2026-12-18"`. `--owner` takes one role of the item's app, `APP/ROLE`, or `APP`
 for a single-role app; another value is `app-owner-unconfigured`. Without `--owner` the owner
 is the app's default role: its configured `defaultRole`, or the only role of a single-role app.
-`--design` names the design area, by default the one named like the owner's role
-(`invalid-design-area` for a name `check` would refuse). `--ai-review` overrides the configured
+`--ai-review` overrides the configured
 [AI review](configuration.md#review) for this item. An ID with a work file on the default branch
 or in the worktree is `work-file-exists`, and one the store records as work is `work-exists`.
-Prints `{schema, app, id, path, index, status}`, where `index` is the file holding the row.
+Prints `{schema, app, id, path, status, sync}`.
 
 ### work start
 

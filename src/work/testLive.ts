@@ -72,7 +72,6 @@ export function commit(
 }
 
 interface WorkFileOptions {
-  readonly design?: string;
   readonly owner?: string;
   readonly supersedes?: string | readonly string[];
   readonly related?: readonly string[];
@@ -96,7 +95,6 @@ export function workFile(
     `title: ${title}`,
     `status: ${status}`,
     `approved: ${options.approved ?? "user, 2026-11-01"}`,
-    `design: ${options.design ?? "tech"}`,
     ...(options.owner === undefined ? [] : [`owner: ${options.owner}`]),
     ...(options.related === undefined ? [] : [`related: [${options.related.join(", ")}]`]),
     ...(options.supersedes === undefined ? [] : [`supersedes: ${listField(options.supersedes)}`]),

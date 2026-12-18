@@ -52,7 +52,6 @@ import {
 export const WORK_NEW_OPTIONS = {
   "ai-review": { type: "string" },
   approved: { type: "string" },
-  design: { type: "string" },
   owner: { type: "string" },
   scope: { type: "string" },
   title: { type: "string" },
@@ -199,11 +198,9 @@ export const workNew = work(
     const item = resolveItem(context.git, context.apps, context.cwd, id!);
     const aiReview = text(values, "ai-review");
     const approved = text(values, "approved");
-    const design = text(values, "design");
     const created = await createWork(context, item, {
       ...(aiReview === undefined ? {} : { aiReview }),
       ...(approved === undefined ? {} : { approved }),
-      ...(design === undefined ? {} : { design }),
       owner: ownerOf(item.app, text(values, "owner")),
       scope: required(values, "scope"),
       title: required(values, "title"),

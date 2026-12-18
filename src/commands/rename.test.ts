@@ -134,7 +134,7 @@ describe("role rename", () => {
     const work = join(base, GAME, "docs", "work");
     mkdirSync(work, { recursive: true });
     const owned = (owner: string) =>
-      `---\nid: adw-0001\ntitle: Walk\nstatus: approved\ndesign: tech\nowner: ${owner}\n---\n\n` +
+      `---\nid: adw-0001\ntitle: Walk\nstatus: approved\nowner: ${owner}\n---\n\n` +
       `owner: ${owner} stays in the body.\n`;
     writeFileSync(join(work, "adw-0001.md"), owned(OLD_TECH));
     writeFileSync(join(work, "adw-0002.md"), owned(`${GAME}/art`));
