@@ -121,9 +121,10 @@ on stderr, and a refusal prints one JSON line on stderr.
 `verification` in the `status` and `instructions` reports is a fixed note:
 the native project, pending questions, quota, HOLD and Remote Control
 connection need the caller's own native verification. In both reports, each `sessions` entry
-includes the role's working directory, `cwd`, its tmux window, `name`, and its
+includes the role's working directory, `cwd`, its tmux window, `name`, its
 [session title](../design/architecture.md#session-names), `title`: the Claude
-`--name` or the Codex thread name. While
+`--name` or the Codex thread name, and its harness's
+[launch mode](configuration.md#launch-modes), `mode`. While
 [`claude.remoteControl`](configuration.md#claude) is on, each Claude session
 carries `remoteControl: true` and its Remote Control title,
 `remoteControlTitle`, which is its title. Codex sessions carry neither.
@@ -166,6 +167,7 @@ Workspace Kit's own codes.
 | `delivery-check-failed`         | `check`                                   | `delivery-kit check` did not run.                                                          |
 | `working-directory-missing`     | `check`, `status`, `instructions`         | A selected role's working directory is missing.                                            |
 | `remote-configuration-mismatch` | `status`, `instructions`                  | A live frontend lacks its [remote configuration](configuration.md#remote-configuration).   |
+| `mode-mismatch`                 | `status`, `instructions`                  | A live frontend does not run in its [launch mode](configuration.md#launch-mode-match).     |
 | `wake-channel-invalid`          | `status`, `instructions`                  | A role's wake channel cannot be built for its conversation.                                |
 | `tmux-unavailable`              | `status`, `instructions`                  | tmux inspection failed, so each selected session is blocked.                               |
 | `session-blocked`               | `status`, `instructions`, `start`, `stop` | A session is blocked. The message gives the reason.                                        |
@@ -265,6 +267,9 @@ These add a problem:
 - a live frontend without its
   [remote configuration](configuration.md#remote-configuration):
   `ROLE: live frontend lacks matching remote configuration; preserved`;
+- a live frontend outside its
+  [launch mode](configuration.md#launch-mode-match):
+  `ROLE: live frontend does not run in the configured MODE mode; preserved`;
 - a [stale wake channel](../design/architecture.md#stale-wake-channels):
   `ROLE: wake channel runs a Coordination Kit that is no longer installed; reconnect /mcp or restart the session`;
 - an unavailable Coordination Kit store or Delivery Kit status call.
@@ -321,11 +326,12 @@ does.
 
 `--send` sends the startup instructions to each verified live session whose
 frontend matches its
-[remote configuration](configuration.md#remote-configuration). It is all or
-nothing across the selected roles. When the report lists any problem, such as
-a blocked session, a missing working directory, or a live frontend without its
-remote configuration, it sends nothing: every selected role reports its
-orientation as `not-sent`, and the command exits 1. Fix the problem, or select
+[remote configuration](configuration.md#remote-configuration) and
+[launch mode](configuration.md#launch-mode-match). It is all or nothing
+across the selected roles. When the report lists any problem, such as a
+blocked session, a missing working directory, or a live frontend without its
+remote configuration or launch mode, it sends nothing: every selected role
+reports its orientation as `not-sent`, and the command exits 1. Fix the problem, or select
 only the ready roles, and run it again.
 
 Before each send, `instructions --send` runs
@@ -348,15 +354,15 @@ the workspace [manages it](../design/architecture.md#runner-lifecycle) and it
 is missing, and resumes wakes after verifying every session. With `ADDRESS` it
 leaves the runner alone and keeps the wake pause.
 
-| Step              | Behaviour                                                                                                                                                                                                                                                                                        |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Live session      | Kept. One whose frontend lacks its [remote configuration](configuration.md#remote-configuration) is reported as blocked, and `start --all` keeps the wake pause.                                                                                                                                 |
-| Guard             | Runs `coordination-kit role check ADDRESS` before each launch. A role that fails it, or whose working directory is missing, is reported as blocked without launching it.                                                                                                                         |
-| Launch            | In the role's [working directory](../design/architecture.md#working-directories) and its tmux window named after its [session name](../design/architecture.md#session-names), with `claude --resume` or `codex resume`. Codex uses the control socket that `coordination-kit role list` reports. |
-| Window placement  | A session missing from an existing tmux session gets a new window at its alphabetical place by window name: before the first window, in index order, whose name sorts after it, or after the last window. Existing windows are never moved, renumbered or restarted.                             |
-| Claude prompt     | Watches each launched Claude pane for up to 60 seconds for Claude's development-channels warning ("Loading development channels"). When the warning names exactly the `coordination-kit` server and has the local-development option selected, sends Enter to confirm it.                        |
-| Codex thread name | Names the thread of each launched or kept Codex session with its [session title](../design/architecture.md#codex-thread-names). Each such role reports `nameStatus`: `set`, `unchanged`, or `failed` with `nameReason`.                                                                          |
-| Instructions      | Sends each launched session its [startup instructions](../design/architecture.md#startup-instructions) after verifying the exact live binding.                                                                                                                                                   |
+| Step              | Behaviour                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Live session      | Kept. One whose frontend lacks its [remote configuration](configuration.md#remote-configuration) or [launch mode](configuration.md#launch-mode-match) is reported as blocked, and `start --all` keeps the wake pause.                                                                                                                                               |
+| Guard             | Runs `coordination-kit role check ADDRESS` before each launch. A role that fails it, or whose working directory is missing, is reported as blocked without launching it.                                                                                                                                                                                            |
+| Launch            | In the role's [working directory](../design/architecture.md#working-directories) and its tmux window named after its [session name](../design/architecture.md#session-names), with `claude --resume` or `codex resume` and the option of its [launch mode](configuration.md#launch-modes). Codex uses the control socket that `coordination-kit role list` reports. |
+| Window placement  | A session missing from an existing tmux session gets a new window at its alphabetical place by window name: before the first window, in index order, whose name sorts after it, or after the last window. Existing windows are never moved, renumbered or restarted.                                                                                                |
+| Claude prompt     | Watches each launched Claude pane for up to 60 seconds for Claude's development-channels warning ("Loading development channels"). When the warning names exactly the `coordination-kit` server and has the local-development option selected, sends Enter to confirm it.                                                                                           |
+| Codex thread name | Names the thread of each launched or kept Codex session with its [session title](../design/architecture.md#codex-thread-names). Each such role reports `nameStatus`: `set`, `unchanged`, or `failed` with `nameReason`.                                                                                                                                             |
+| Instructions      | Sends each launched session its [startup instructions](../design/architecture.md#startup-instructions) after verifying the exact live binding.                                                                                                                                                                                                                      |
 
 The development-channels warning is the only prompt Workspace Kit answers. A
 launched Claude role is reported as blocked when the pane shows a

@@ -3,7 +3,15 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { normaliseRoleList, readRoleList } from "./coordination-cli.ts";
-import { appForRole, launchArgs, marker, plan, sessionName } from "./session-plan.ts";
+import {
+  appForRole,
+  identity,
+  launchArgs,
+  marker,
+  modeMatches,
+  plan,
+  sessionName,
+} from "./session-plan.ts";
 import { launchSession, markPane } from "./sessions.ts";
 import { coordinationKit, roleEntry } from "./testing/coordination-kit.ts";
 import type { Pane, ProcessInfo, Session, SessionSettings } from "./types.ts";
@@ -14,7 +22,8 @@ const socket = "/tmp/control.sock";
 // Resolved settings, as readWorkspaceSettings returns them for a root named "workspace".
 const workspaceDefaults: SessionSettings = {
   namespace: "workspace",
-  claude: { remoteControl: true },
+  claude: { mode: "auto", remoteControl: true },
+  codex: { mode: "auto" },
 };
 const roles = ["maintainer", "other/editor", "ops"];
 const apps: Record<string, string> = { maintainer: "first", "other/editor": "second" };
@@ -189,21 +198,29 @@ test("reads schema 4 settings with defaults for every key but the schema", () =>
     readWorkspaceSettings("/workspace", () => JSON.stringify(metadata));
   const notify = ["games-workspace"];
   assert.deepEqual(settings({ schema: 4, delivery: { managed: true, notify } }), {
-    namespace: "workspace",
-    claude: { remoteControl: true },
+    ...workspaceDefaults,
     deliveryManaged: true,
     deliveryNotify: notify,
   });
   const defaults = settings({ schema: 4 });
   assert.equal(defaults.deliveryManaged, false);
   assert.deepEqual(defaults.deliveryNotify, []);
-  assert.deepEqual(settings({ schema: 4, claude: {}, delivery: {} }), defaults);
-  assert.deepEqual(settings({ schema: 4, namespace: "games", claude: { remoteControl: false } }), {
-    namespace: "games",
-    claude: { remoteControl: false },
-    deliveryManaged: false,
-    deliveryNotify: [],
-  });
+  assert.deepEqual(settings({ schema: 4, claude: {}, codex: {}, delivery: {} }), defaults);
+  assert.deepEqual(
+    settings({
+      schema: 4,
+      namespace: "games",
+      claude: { mode: "bypass", remoteControl: false },
+      codex: { mode: "bypass" },
+    }),
+    {
+      namespace: "games",
+      claude: { mode: "bypass", remoteControl: false },
+      codex: { mode: "bypass" },
+      deliveryManaged: false,
+      deliveryNotify: [],
+    },
+  );
 });
 
 test("rejects other schemas, unknown keys and invalid values", () => {
@@ -233,12 +250,26 @@ test("rejects other schemas, unknown keys and invalid values", () => {
     /delivery\.notify must be a list of distinct addresses/,
   );
   for (const claude of [null, { model: "opus" }, { remoteControlTitlePrefix: "games" }]) {
-    assert.throws(() => settings({ schema: 4, claude }), /claude must contain only remoteControl$/);
+    assert.throws(
+      () => settings({ schema: 4, claude }),
+      /claude must contain only mode and remoteControl$/,
+    );
   }
   assert.throws(
     () => settings({ schema: 4, claude: { remoteControl: "yes" } }),
     /claude\.remoteControl must be true or false/,
   );
+  for (const codex of [null, { remoteControl: true }]) {
+    assert.throws(() => settings({ schema: 4, codex }), /codex must contain only mode$/);
+  }
+  for (const harness of ["claude", "codex"]) {
+    for (const mode of ["full-auto", null]) {
+      assert.throws(
+        () => settings({ schema: 4, [harness]: { mode } }),
+        new RegExp(`${harness}\\.mode must be bypass or auto`),
+      );
+    }
+  }
 });
 
 test("settings apply the tmux name rule to the namespace", () => {
@@ -297,25 +328,40 @@ test("ignores role names in other namespaces but preserves exact or ambiguous fr
   assert.equal(plan(roleList, options, [{ ...pane, role: "ops" }], [owner])[0]?.state, "blocked");
 });
 
-test("uses normal harness permission modes and explicit Claude features", () => {
+test("launches each harness in its mode, with explicit Claude features", () => {
   const session = {
     role: "maintainer",
     name: "ada-maintainer",
     title: "workspace: ada-maintainer",
     id: roleList.roles.maintainer!.conversations.codex,
     cwd: "/fixture/project-a",
+    mode: "auto" as const,
   };
-  assert.deepEqual(launchArgs({ ...session, harness: "codex" }, socket), [
+  const codex = (mode: string[]) => [
     "codex",
     "resume",
+    ...mode,
     "--remote",
     `unix://${socket}`,
     "-C",
     session.cwd,
     session.id,
-  ]);
-  const defaults = ["claude", "--resume", session.id, "--name", session.title];
+  ];
+  assert.deepEqual(
+    launchArgs({ ...session, harness: "codex" }, socket),
+    codex(["--approve-for-me"]),
+  );
+  assert.deepEqual(
+    launchArgs({ ...session, harness: "codex", mode: "bypass" }, socket),
+    codex(["--dangerously-bypass-approvals-and-sandbox"]),
+  );
+  const claude = ["claude", "--resume", session.id, "--name", session.title];
+  const defaults = [...claude, "--permission-mode", "auto"];
   assert.deepEqual(launchArgs({ ...session, harness: "claude" }, socket), defaults);
+  assert.deepEqual(launchArgs({ ...session, harness: "claude", mode: "bypass" }, socket), [
+    ...claude,
+    "--dangerously-skip-permissions",
+  ]);
   assert.deepEqual(
     launchArgs(
       {
@@ -339,6 +385,31 @@ test("uses normal harness permission modes and explicit Claude features", () => 
   );
 });
 
+test("identity reads the launch mode from the frontend command line", () => {
+  const id = "20000000-0000-4000-8000-000000000001";
+  const mode = (argv: string[]) => identity(socket, argv)?.mode;
+  const claude = ["claude", "--resume", id];
+  assert.equal(mode([...claude, "--dangerously-skip-permissions"]), "bypass");
+  assert.equal(mode([...claude, "--permission-mode", "bypassPermissions"]), "bypass");
+  assert.equal(mode([...claude, "--permission-mode=auto"]), "auto");
+  assert.equal(mode([...claude, "--permission-mode", "plan"]), null);
+  assert.equal(mode(claude), null);
+  const codex = ["codex", "-c", "model=x", "resume", "--remote", `unix://${socket}`, id];
+  assert.equal(mode([...codex, "--dangerously-bypass-approvals-and-sandbox"]), "bypass");
+  // The launch puts the mode option right after `resume`.
+  const launched = identity(socket, ["codex", "resume", "--approve-for-me", ...codex.slice(4)]);
+  assert.deepEqual(launched, { harness: "codex", id, remoteRequested: true, mode: "auto" });
+  assert.equal(mode(codex), null);
+  assert.equal(
+    mode([...codex, "--approve-for-me", "--dangerously-bypass-approvals-and-sandbox"]),
+    null,
+  );
+  const settings = { ...workspaceDefaults, codex: { mode: "bypass" as const } };
+  assert.equal(modeMatches(settings, { harness: "claude", requestedMode: "auto" }), true);
+  assert.equal(modeMatches(settings, { harness: "codex", requestedMode: "auto" }), false);
+  assert.equal(modeMatches(settings, { harness: "codex", requestedMode: null }), false);
+});
+
 test("the title names Claude, its Remote Control and the Codex thread; windows keep the name", () => {
   const bindings = structuredClone(roleList);
   const id = "20000000-0000-4000-8000-000000000001";
@@ -351,7 +422,15 @@ test("the title names Claude, its Remote Control and the Codex thread; windows k
     plan(bindings, { roles: ["maintainer", "ops"], settings }, panes, processes);
   const settings = readSettings();
   const [claude, codex] = select(settings) as [Session, Session];
-  const localArgs = ["claude", "--resume", id, "--name", "ops: ada-maintainer"];
+  const localArgs = [
+    "claude",
+    "--resume",
+    id,
+    "--name",
+    "ops: ada-maintainer",
+    "--permission-mode",
+    "auto",
+  ];
   assert.equal(claude.tmuxSession, "claude-ops");
   assert.equal(claude.name, "ada-maintainer");
   assert.equal(claude.title, "ops: ada-maintainer");

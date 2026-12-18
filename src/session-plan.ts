@@ -4,6 +4,7 @@ import { resolveAddresses, roleEntry } from "./coordination-cli.ts";
 import { coordinationCommand } from "./installed-kits.ts";
 import type {
   Harness,
+  LaunchMode,
   Pane,
   ProcessInfo,
   RoleEntry,
@@ -66,11 +67,28 @@ export function quote(value: unknown): string {
 
 // Both harnesses start in the role's working directory without --add-dir: an added directory in
 // another repository raises a Claude directory-trust prompt, and Codex resume rejects the flag.
-export type LaunchTarget = Pick<Session, "cwd" | "harness" | "id" | "role"> & Partial<Session>;
+export type LaunchTarget = Pick<Session, "cwd" | "harness" | "id" | "mode" | "role"> &
+  Partial<Session>;
+
+/** The command-line option that requests each launch mode, per harness. */
+const MODE_ARGS: Record<Harness, Record<LaunchMode, string[]>> = {
+  claude: { bypass: ["--dangerously-skip-permissions"], auto: ["--permission-mode", "auto"] },
+  codex: { bypass: ["--dangerously-bypass-approvals-and-sandbox"], auto: ["--approve-for-me"] },
+};
 
 export function launchArgs(session: LaunchTarget, socket: string | null): string[] {
   if (session.harness === "codex") {
-    return ["codex", "resume", "--remote", `unix://${socket}`, "-C", session.cwd, session.id ?? ""];
+    // identity expects `resume` right after the global options, so the mode option follows it.
+    return [
+      "codex",
+      "resume",
+      ...MODE_ARGS.codex[session.mode],
+      "--remote",
+      `unix://${socket}`,
+      "-C",
+      session.cwd,
+      session.id ?? "",
+    ];
   }
   if (session.harness !== "claude") {
     throw new Error("Invalid harness");
@@ -83,6 +101,7 @@ export function launchArgs(session: LaunchTarget, socket: string | null): string
     session.id ?? "",
     "--name",
     title,
+    ...MODE_ARGS.claude[session.mode],
   ];
   if (session.remoteControl) {
     args.push("--remote-control", title);
@@ -116,10 +135,35 @@ export function remoteMatches(
   );
 }
 
+/** Whether a live frontend runs in the launch mode its harness is configured with. */
+export function modeMatches(
+  settings: SessionSettings,
+  session: Pick<Session, "harness" | "requestedMode">,
+): boolean {
+  return session.requestedMode === settings[session.harness].mode;
+}
+
 export interface FrontendIdentity {
   harness: Harness;
   id: string | undefined;
   remoteRequested: boolean;
+  mode: LaunchMode | null;
+}
+
+/** The value of OPTION in ARGV, given as `OPTION VALUE` or `OPTION=VALUE`. */
+function optionValue(argv: string[], option: string): string | undefined {
+  const index = argv.indexOf(option);
+  return index >= 0
+    ? argv[index + 1]
+    : argv.find((value) => value.startsWith(`${option}=`))?.slice(option.length + 1);
+}
+
+/** The launch mode that the bypass and auto options request: null for neither or both. */
+function requestedMode(bypass: boolean, auto: boolean): LaunchMode | null {
+  if (bypass === auto) {
+    return null;
+  }
+  return bypass ? "bypass" : "auto";
 }
 
 // Only exact resume arguments establish frontend identity; names and markers are hints.
@@ -128,11 +172,17 @@ export function identity(socket: string | null, argv: string[]): FrontendIdentit
   if (binary === "claude") {
     const index =
       argv.indexOf("--resume") >= 0 ? argv.indexOf("--resume") : argv.indexOf("--session-id");
+    const permissionMode = optionValue(argv, "--permission-mode");
     return index >= 0
       ? {
           harness: "claude",
           id: argv[index + 1],
           remoteRequested: argv.includes("--remote-control"),
+          mode: requestedMode(
+            argv.includes("--dangerously-skip-permissions") ||
+              permissionMode === "bypassPermissions",
+            permissionMode === "auto",
+          ),
         }
       : null;
   }
@@ -147,14 +197,15 @@ export function identity(socket: string | null, argv: string[]): FrontendIdentit
     const ids = argv
       .slice(command + 1)
       .filter((value) => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value));
-    const index = argv.indexOf("--remote");
-    const endpoint =
-      index >= 0 ? argv[index + 1] : argv.find((value) => value.startsWith("--remote="))?.slice(9);
     return ids.length === 1
       ? {
           harness: "codex",
           id: ids[0],
-          remoteRequested: endpoint === `unix://${socket}`,
+          remoteRequested: optionValue(argv, "--remote") === `unix://${socket}`,
+          mode: requestedMode(
+            argv.includes("--dangerously-bypass-approvals-and-sandbox"),
+            argv.includes("--approve-for-me"),
+          ),
         }
       : null;
   }
@@ -200,6 +251,7 @@ export function plan(
     const title = sessionTitle(namespace, name);
     // Remote Control is a Claude launch option. Codex attaches to the control socket instead.
     const remoteControl = harness === "claude" && settings.claude.remoteControl;
+    const { mode } = settings[harness];
     const target = `${tmuxSession}:${name}`;
     if (targets.has(target)) {
       throw new Error(`Duplicate launch target ${target}`);
@@ -217,6 +269,7 @@ export function plan(
       title,
       ...(freshId ? { registered: false as const } : {}),
       ...(remoteControl ? { remoteControl: true, remoteControlTitle: title } : {}),
+      mode,
     };
     // Coordination Kit owns bindings: an unbound role has no session to inspect.
     if (!id) {
@@ -314,6 +367,7 @@ export function plan(
       ...(state === "live" && first
         ? {
             remoteRequested: first.frontends[0]?.remoteRequested === true,
+            requestedMode: first.frontends[0]?.mode ?? null,
             missingMarkers: first.role !== role || !first.harness || !first.id,
           }
         : {}),

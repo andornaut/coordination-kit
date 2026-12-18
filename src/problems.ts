@@ -19,6 +19,7 @@ export type ProblemCode =
   | "working-directory-missing"
   // status, instructions
   | "remote-configuration-mismatch"
+  | "mode-mismatch"
   | "wake-channel-invalid"
   | "tmux-unavailable"
   // status

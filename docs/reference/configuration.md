@@ -10,14 +10,16 @@ and the instructions directory, `instructionsRoot`, are set in
 ## Example
 
 This example names the tmux sessions `claude-games` and `codex-games`, titles
-sessions such as `games: ada-tech`, launches Claude with Remote Control, and
-lets Workspace Kit start and stop the workspace's Delivery Kit runner.
+sessions such as `games: ada-tech`, launches Claude and Codex in `auto` mode
+and Claude with Remote Control, and lets Workspace Kit start and stop the
+workspace's Delivery Kit runner.
 
 ```json
 {
   "schema": 4,
   "namespace": "games",
-  "claude": { "remoteControl": true },
+  "claude": { "mode": "auto", "remoteControl": true },
+  "codex": { "mode": "auto" },
   "delivery": {
     "managed": true,
     "notify": ["games-workspace"]
@@ -28,13 +30,15 @@ lets Workspace Kit start and stop the workspace's Delivery Kit runner.
 ## Keys
 
 `schema` must be 4. Every other key is optional. An unknown key at the top
-level, in `claude` or in `delivery` is refused.
+level, in `claude`, in `codex` or in `delivery` is refused.
 
 | Key                    | Default                   | Meaning                                                                                       |
 | ---------------------- | ------------------------- | --------------------------------------------------------------------------------------------- |
 | `schema`               | None, required            | `4`.                                                                                          |
 | `namespace`            | The root's directory name | The tmux sessions `claude-NAMESPACE` and `codex-NAMESPACE`, and the prefix of session titles. |
+| `claude.mode`          | `auto`                    | The Claude [launch mode](#launch-modes): `bypass` or `auto`.                                  |
 | `claude.remoteControl` | `true`                    | Launch Claude with `--remote-control`. Codex is unaffected.                                   |
+| `codex.mode`           | `auto`                    | The Codex [launch mode](#launch-modes): `bypass` or `auto`.                                   |
 | `delivery.managed`     | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner.               |
 | `delivery.notify`      | `[]`                      | Distinct extra app or role addresses for runner reports, one `--notify` each.                 |
 
@@ -62,6 +66,22 @@ Workspace Kit does not configure:
   every Codex role. Manage it on the daemon, for example with
   `codex app-server daemon enable-remote-control`.
 - The Claude model. Set it in Claude's own settings or with `/model`.
+
+### Launch modes
+
+`claude.mode` and `codex.mode` set the option each launch adds. Any other
+value is a settings error.
+
+| Mode     | Claude                           | Codex                                        |
+| -------- | -------------------------------- | -------------------------------------------- |
+| `bypass` | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` |
+| `auto`   | `--permission-mode auto`         | `--approve-for-me`                           |
+
+`bypass` disables the harness's permission prompts, and for Codex also its
+sandbox, so the session runs every command without confirmation. `auto`
+routes permission requests through the harness's automatic review, and Codex
+keeps its workspace-write sandbox. A live frontend must match its mode; see
+[Launch mode match](#launch-mode-match).
 
 ### delivery
 
@@ -95,3 +115,26 @@ run `workspace-kit start ADDRESS`. The match covers the command line only; the
 Remote Control connection itself needs the caller's own verification. A Claude
 session launched while `claude.remoteControl` is `false` receives its startup
 instructions without Remote Control.
+
+## Launch mode match
+
+Workspace Kit reads a live frontend's mode from its command line:
+
+| Harness | `bypass`                                                                  | `auto`                   |
+| ------- | ------------------------------------------------------------------------- | ------------------------ |
+| Claude  | `--dangerously-skip-permissions` or `--permission-mode bypassPermissions` | `--permission-mode auto` |
+| Codex   | `--dangerously-bypass-approvals-and-sandbox`                              | `--approve-for-me`       |
+
+A frontend matches when it runs in the configured mode of its harness. One
+with options for neither mode, or for both, has no known mode and matches
+neither. Workspace Kit keeps a live frontend that does not match and never
+restarts it:
+
+- `status` and `instructions` add the problem `mode-mismatch`:
+  `ROLE: live frontend does not run in the configured MODE mode; preserved`.
+- `start` reports the role as blocked with that reason, and `start --all`
+  keeps the wake pause.
+- `instructions --send` reports the orientation as `not-sent`.
+
+To apply the setting, exit the session with `workspace-kit stop ADDRESS`, then
+run `workspace-kit start ADDRESS`.

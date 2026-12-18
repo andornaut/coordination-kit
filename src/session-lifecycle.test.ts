@@ -28,7 +28,15 @@ import {
   roleEntry,
   sendingKit,
 } from "./testing/coordination-kit.ts";
-import type { CkPort, Pane, Ports, ProcessInfo, Session, SessionSettings } from "./types.ts";
+import type {
+  CkPort,
+  LaunchMode,
+  Pane,
+  Ports,
+  ProcessInfo,
+  Session,
+  SessionSettings,
+} from "./types.ts";
 
 // The launch that start runs for each selected role, with its sessions sent to ports.output.
 const launch = async (ports: Ports, args: string[]) => {
@@ -66,6 +74,7 @@ const frontend: ProcessInfo = {
   harness: "codex",
   id,
   remoteRequested: true,
+  mode: "auto",
   cwd: "/repo",
 };
 const pane: Pane = {
@@ -80,11 +89,13 @@ const pane: Pane = {
 };
 const settings: SessionSettings = {
   namespace: "fixture",
-  claude: { remoteControl: true },
+  claude: { mode: "auto", remoteControl: true },
+  codex: { mode: "auto" },
 };
 const session = (): Session => ({
   role: "coordinator",
   harness: "codex",
+  mode: "auto",
   state: "missing",
   id,
   cwd: "/repo",
@@ -497,7 +508,7 @@ test("process snapshot follows exact argv identity and CWD only", (t) => {
   writeFileSync(join(dir, "42/stat"), "42 (codex) S 41 0");
   writeFileSync(
     join(dir, "42/cmdline"),
-    ["codex", "resume", "--remote", "unix:///socket", id, ""].join("\0"),
+    ["codex", "resume", "--approve-for-me", "--remote", "unix:///socket", id, ""].join("\0"),
   );
   symlinkSync("/repo", join(dir, "42/cwd"));
   assert.deepEqual(processes(dir, "/socket"), [frontend]);
@@ -1037,7 +1048,8 @@ test("Claude instructions send needs Remote Control only when claude.remoteContr
     })),
     readWorkspaceSettings: () => ({
       namespace: "fixture",
-      claude: { remoteControl },
+      claude: { mode: "auto", remoteControl },
+      codex: { mode: "auto" },
       deliveryManaged: false,
       deliveryNotify: [],
     }),
@@ -1063,6 +1075,37 @@ test("Claude instructions send needs Remote Control only when claude.remoteContr
       subject: "coordinator",
     },
   ]);
+});
+
+test("status reports a live frontend outside the configured mode and preserves it", async (t) => {
+  const { ck, root } = startupFixture(t);
+  let report: any;
+  const status = async (mode: LaunchMode | null) => {
+    const owner = { ...frontend, cwd: root, mode };
+    await main(
+      {
+        ck,
+        processes: () => [owner],
+        panes: () => [{ ...pane, frontends: [owner] }],
+        tmux: () => assert.fail("status must leave tmux untouched"),
+        output: (text) => (report = JSON.parse(text)),
+      },
+      ["status", "--root", root, "coordinator"],
+    );
+    assert.equal(report.sessions[0].state, "live");
+    return report.problems.filter(({ code }: { code: string }) => code === "mode-mismatch");
+  };
+  assert.deepEqual(await status("auto"), []);
+  for (const mode of ["bypass", null] as const) {
+    // eslint-disable-next-line no-await-in-loop
+    assert.deepEqual(await status(mode), [
+      {
+        code: "mode-mismatch",
+        message: "coordinator: live frontend does not run in the configured auto mode; preserved",
+        subject: "coordinator",
+      },
+    ]);
+  }
 });
 
 test("send flag cannot add messaging to other commands", async () => {

@@ -24,9 +24,9 @@ recovers only the selected sessions and leaves wakes and the runner alone.
 
 `start` reports a role as blocked when its role check fails or its working
 directory is missing (it is not launched), when its live frontend lacks its
-[remote configuration](../reference/configuration.md#remote-configuration), or
-when its launched Claude pane shows a prompt that Workspace Kit does not
-answer. Fix the reported reason and run `start` again; see
+[remote configuration](../reference/configuration.md#remote-configuration) or
+[launch mode](../reference/configuration.md#launch-mode-match), or when its
+launched Claude pane shows a prompt that Workspace Kit does not answer. Fix the reported reason and run `start` again; see
 [start](../reference/commands.md#start).
 
 If a launched frontend becomes visible after the startup check, verify the
@@ -52,7 +52,8 @@ which conversation is bound, and replacing one that is gone with
    window and working directory, and sends its startup instructions.
 3. `workspace-kit status ADDRESS` again: the session is `live` with the
    registered conversation, and the report adds no
-   `remote-configuration-mismatch` or `wake-channel-stale` problem.
+   `remote-configuration-mismatch`, `mode-mismatch` or `wake-channel-stale`
+   problem.
 4. The session rebuilds its state from `git worktree list`, `work list` and
    `status ADDRESS`, as its startup instructions say.
 
@@ -80,7 +81,7 @@ Prepare a Claude target in this order:
    handoff hold.
 3. Verify the targets with `workspace-kit status --handoff ID`: each target
    is `live` on the target harness in its window, and the report adds no
-   `remote-configuration-mismatch` problem.
+   `remote-configuration-mismatch` or `mode-mismatch` problem.
 4. `coordination-kit handoff send ID`. The target session runs `role join ADDRESS`.
 5. `coordination-kit handoff complete ID`, then `workspace-kit status ADDRESS`
    reports the roles live on the target harness.

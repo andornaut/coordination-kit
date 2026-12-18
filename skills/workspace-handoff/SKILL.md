@@ -54,7 +54,7 @@ Cancel waits until the source can act again.
    fresh conversation per Claude target; start Codex targets as the handoff target steps say.
    Start the workspace coordinator's target, the root app's role, last.
 3. Verify with `wk status --handoff ID`: each target is `live` on the target harness, with no
-   `remote-configuration-mismatch` problem (Remote Control).
+   `remote-configuration-mismatch` (Remote Control) or `mode-mismatch` (launch mode) problem.
 4. Run `ck handoff send ID`. Each target runs `ck role join ADDRESS` and stays held.
 
 ## Complete

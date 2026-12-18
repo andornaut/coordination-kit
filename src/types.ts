@@ -61,9 +61,21 @@ export interface Layout {
   stateDir: string;
 }
 
+/**
+ * How a harness launches: `bypass` skips its permission prompts (and the Codex sandbox), `auto`
+ * routes them through the harness's automatic review.
+ */
+export type LaunchMode = "bypass" | "auto";
+
 /** `claude` in workspace-kit.json, resolved. */
 export interface ClaudeSettings {
+  mode: LaunchMode;
   remoteControl: boolean;
+}
+
+/** `codex` in workspace-kit.json, resolved. */
+export interface CodexSettings {
+  mode: LaunchMode;
 }
 
 /** The resolved settings that shape sessions; see readWorkspaceSettings. */
@@ -71,6 +83,7 @@ export interface SessionSettings {
   /** The workspace namespace, a valid tmux name. */
   namespace: string;
   claude: ClaudeSettings;
+  codex: CodexSettings;
 }
 
 /** workspace-kit.json with every default applied. */
@@ -87,6 +100,8 @@ export interface ProcessInfo {
   harness?: string;
   id?: string | null | undefined;
   remoteRequested?: boolean;
+  /** The launch mode the command line requests, null when it requests no known mode. */
+  mode?: LaunchMode | null;
   unreadable?: string;
   cwd?: string;
 }
@@ -141,9 +156,13 @@ export interface Session {
   remoteControl?: boolean;
   /** Claude only, with `remoteControl`: the Remote Control title, which is the title. */
   remoteControlTitle?: string;
+  /** The configured launch mode of the session's harness. */
+  mode: LaunchMode;
   state?: SessionState;
   reason?: string;
   remoteRequested?: boolean;
+  /** Live only: the launch mode the frontend's command line requests, null for none known. */
+  requestedMode?: LaunchMode | null;
   missingMarkers?: boolean;
   pane?: string;
   shell?: boolean;

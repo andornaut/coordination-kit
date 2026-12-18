@@ -4,7 +4,7 @@ import { basename, resolve } from "node:path";
 import { isObject } from "./coordination-cli.ts";
 import { Refusal } from "./refusal.ts";
 import { TMUX_NAME, TMUX_NAME_RULE } from "./session-plan.ts";
-import type { WorkspaceSettings } from "./types.ts";
+import type { LaunchMode, WorkspaceSettings } from "./types.ts";
 
 type ReadFile = (path: string, encoding: "utf8") => string;
 
@@ -16,8 +16,8 @@ export class ConfigMissing extends Refusal {
 }
 
 /**
- * Read workspace-kit.json at the workspace root: `{schema: 4, namespace, claude, delivery}`. Every
- * key is optional except the schema.
+ * Read workspace-kit.json at the workspace root: `{schema: 4, namespace, claude, codex,
+ * delivery}`. Every key is optional except the schema.
  */
 export function readWorkspaceSettings(
   root: string,
@@ -43,6 +43,15 @@ function unknownKeys(value: Record<string, unknown>, known: string[]): string[] 
   return Object.keys(value).filter((key) => !known.includes(key));
 }
 
+const LAUNCH_MODES: readonly unknown[] = ["bypass", "auto"] satisfies LaunchMode[];
+
+function launchMode(file: string, harness: string, mode: unknown = "auto"): LaunchMode {
+  if (!LAUNCH_MODES.includes(mode)) {
+    throw new Error(`${file}: ${harness}.mode must be bypass or auto`);
+  }
+  return mode as LaunchMode;
+}
+
 function parseSettings(root: string, file: string, metadata: unknown): WorkspaceSettings {
   if (!isObject(metadata)) {
     throw new Error(`${file}: expected an object`);
@@ -50,11 +59,11 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   if (metadata.schema !== 4) {
     throw new Error(`${file}: schema must be 4`);
   }
-  const extra = unknownKeys(metadata, ["schema", "namespace", "claude", "delivery"]);
+  const extra = unknownKeys(metadata, ["schema", "namespace", "claude", "codex", "delivery"]);
   if (extra.length) {
     throw new Error(`${file}: unknown settings ${extra.join(", ")}`);
   }
-  const { claude = {}, delivery = {} } = metadata;
+  const { claude = {}, codex = {}, delivery = {} } = metadata;
   if (!isObject(delivery) || unknownKeys(delivery, ["managed", "notify"]).length) {
     throw new Error(`${file}: delivery must contain only managed and notify`);
   }
@@ -77,16 +86,20 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   if (!tmuxName(namespace)) {
     throw new Error(`${file}: invalid namespace: ${TMUX_NAME_RULE}`);
   }
-  if (!isObject(claude) || unknownKeys(claude, ["remoteControl"]).length) {
-    throw new Error(`${file}: claude must contain only remoteControl`);
+  if (!isObject(claude) || unknownKeys(claude, ["mode", "remoteControl"]).length) {
+    throw new Error(`${file}: claude must contain only mode and remoteControl`);
   }
   const { remoteControl = true } = claude;
   if (typeof remoteControl !== "boolean") {
     throw new Error(`${file}: claude.remoteControl must be true or false`);
   }
+  if (!isObject(codex) || unknownKeys(codex, ["mode"]).length) {
+    throw new Error(`${file}: codex must contain only mode`);
+  }
   return {
     namespace,
-    claude: { remoteControl },
+    claude: { mode: launchMode(file, "claude", claude.mode), remoteControl },
+    codex: { mode: launchMode(file, "codex", codex.mode) },
     deliveryManaged: managed,
     deliveryNotify: notify as string[],
   };

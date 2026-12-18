@@ -97,7 +97,8 @@ them to the new session after verifying the exact live binding.
 `instructions` writes them, and `instructions --send` sends them to a verified
 live session; see [instructions](../reference/commands.md#instructions). Both
 send only to a frontend that matches its
-[remote configuration](../reference/configuration.md#remote-configuration).
+[remote configuration](../reference/configuration.md#remote-configuration) and
+[launch mode](../reference/configuration.md#launch-mode-match).
 
 Workspace Kit writes the startup instructions to
 `.workspace-kit/session-instructions/<conversation>-<hash>.md`. They carry

@@ -88,6 +88,7 @@ function workspace(t: TestContext) {
     id,
     harness: "codex",
     remoteRequested: true,
+    mode: "auto",
   };
   const pane: Pane = {
     pane: "%1",

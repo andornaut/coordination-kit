@@ -38,7 +38,14 @@ import { installedMessaging } from "./installed-kits.ts";
 import { type Problem, problem } from "./problems.ts";
 import { orientationId, queueOrientation, startupInstructions } from "./session-instructions.ts";
 import { inspectPanes, missingTmuxServer, processes, runTmux } from "./session-observation.ts";
-import { launchArgs, plan, quote, remoteMatches, verification } from "./session-plan.ts";
+import {
+  launchArgs,
+  modeMatches,
+  plan,
+  quote,
+  remoteMatches,
+  verification,
+} from "./session-plan.ts";
 import type {
   Layout,
   Pane,
@@ -433,6 +440,16 @@ async function sessionReport(
         ),
       );
     }
+    if (session.state === "live" && !modeMatches(settings, session)) {
+      problems.push(
+        problem(
+          "mode-mismatch",
+          `${session.role}: live frontend does not run in the configured ` +
+            `${session.mode} mode; preserved`,
+          session.role,
+        ),
+      );
+    }
   }
   for (const session of sessions) {
     if (!existsSync(session.cwd)) {
@@ -475,6 +492,7 @@ async function sessionReport(
         problems.length === 0 &&
         fresh?.state === "live" &&
         remoteMatches(settings, fresh) &&
+        modeMatches(settings, fresh) &&
         fresh.harness === fresh.effectiveHarness &&
         fresh.id === session.id;
       sessions[index] = {
@@ -489,7 +507,7 @@ async function sessionReport(
                 reason: held
                   ? "HOLD preparation is artifact-only"
                   : "Fresh exact live effective owner, matching remote configuration " +
-                    "and unchanged registry required",
+                    "and launch mode, and unchanged registry required",
               },
       };
     }
@@ -530,6 +548,7 @@ async function sessionReport(
           observed.harness === fresh.harness &&
           observed.harness === observed.effectiveHarness &&
           remoteMatches(settings, observed) &&
+          modeMatches(settings, observed) &&
           exactRoleList()
             ? queueOrientation(ports, root, observed, instructions)
             : {
