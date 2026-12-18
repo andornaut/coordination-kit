@@ -57,15 +57,9 @@ import {
 } from "../../registry/store.ts";
 import type { Store } from "../db.ts";
 import { questionHoldGuard } from "../decisions/questions.ts";
-import {
-  blockerPayload,
-  safeWakeBlocker,
-  safeWakeReason,
-  storedWakeBlocker,
-} from "../projections/messageWake.ts";
+import { blockerPayload, safeWakeBlocker, safeWakeReason } from "../projections/messageWake.ts";
 import {
   type Actor,
-  ensure,
   ROLE,
   type StoredEvent,
   StoreError,
@@ -87,7 +81,6 @@ import { isCurrentWorkAction } from "./workActions.ts";
 export type StoreWakeGuard = (store: Store, role: string, harness?: Harness | null) => WakeGuard;
 
 /** A guard that passes every recipient, for callers that check questions and holds themselves. */
-export const NO_STORE_GUARD: StoreWakeGuard = () => ({ status: "clear" });
 
 export interface WakePorts {
   /** The Codex control connection; defaults to the resolved control socket. */
@@ -248,27 +241,9 @@ function checkStoreGuard(context: WakeContext, role: string, harness: Harness): 
 
 const SYSTEM: Actor = { nativeId: null, role: null };
 
-/** Keep expired work notices and older automatic review snapshots readable in the inbox. */
+/** Unread originals, less generated work notices whose work moved on. */
 function actionableUnread(store: Store, role: string | null) {
-  const unread = messageRows(store, role, ["sent"]).filter((row) =>
-    isCurrentWorkAction(store, row),
-  );
-  const systemIds = new Set(
-    unread.filter(({ from_role }) => from_role === "delivery-kit").map(({ id }) => id),
-  );
-  if (systemIds.size === 0) {
-    return unread;
-  }
-  const passive = new Set(
-    store.index
-      .rows("review_briefs")
-      .filter(
-        ({ message_id, seq }) =>
-          systemIds.has(message_id) && store.eventAt(Number(seq))?.payload.eventDriven !== true,
-      )
-      .map(({ message_id }) => message_id),
-  );
-  return unread.filter(({ id }) => !passive.has(id));
+  return messageRows(store, role, ["sent"]).filter((row) => isCurrentWorkAction(store, row));
 }
 
 function undeliveredIds(store: Store, role: string): string[] {
@@ -307,7 +282,7 @@ const claudeWake: WakeAdapter = (context, role, target, wake) => {
   const guard = checkStoreGuard(context, role, target.harness);
   if (guard.status !== "clear") {
     return Promise.resolve({
-      blocker: safeWakeBlocker(guard.blocker, role, guard.blocker?.owner),
+      blocker: safeWakeBlocker(guard.blocker, role),
       detail: safeWakeReason(guard.reason, "store-guard"),
       outcome: "guarded",
     });
@@ -342,17 +317,6 @@ function wakeConnection(context: WakeContext): Promise<RpcClient> {
   );
 }
 
-// Historical neutral claims must keep their original bytes even when the default changes.
-function neutralWakeText(role: string): string {
-  return `Coordination Kit notice for ${role}: run coordination-kit inbox`;
-}
-/** Addressed formats keep a renamed role's historical notice text, one per action format. */
-const ADDRESSED_WAKE: Readonly<Record<string, WakeTextFormat>> = {
-  "action-address-v1": "action-v1",
-  "action-address-v2": "action-v2",
-};
-const LEGACY_QUEUED_WAKE = /^\d+ new messages for ([^ :]+): run coordination-kit inbox$/;
-
 /** A claim pins the text used to bind native queue entries and definitive receipts. */
 export function claimedCodexWakeText(event: StoredEvent | undefined): string {
   if (
@@ -363,45 +327,18 @@ export function claimedCodexWakeText(event: StoredEvent | undefined): string {
   ) {
     throw new StoreError("wake-claim-unavailable");
   }
-  const { count, harness, role, textFormat, wake } = event.payload;
+  const { harness, role, textFormat, wake } = event.payload;
   if (
     harness !== "codex" ||
     !isCanonicalUuid(wake) ||
     event.key !== `wake.claimed:${wake}` ||
     typeof role !== "string" ||
-    !ROLE.test(role)
+    !ROLE.test(role) ||
+    !(WAKE_TEXT_FORMATS as readonly unknown[]).includes(textFormat)
   ) {
     throw new StoreError("wake-claim-unavailable");
   }
-  const { noticeRole } = event.payload;
-  const addressed =
-    typeof textFormat === "string" && Object.hasOwn(ADDRESSED_WAKE, textFormat)
-      ? ADDRESSED_WAKE[textFormat]
-      : undefined;
-  if (
-    addressed !== undefined &&
-    typeof noticeRole === "string" &&
-    ROLE.test(noticeRole) &&
-    noticeRole !== role
-  ) {
-    return wakeText(noticeRole, addressed);
-  }
-  ensure(noticeRole === undefined, "wake-claim-unavailable");
-  if ((WAKE_TEXT_FORMATS as readonly unknown[]).includes(textFormat)) {
-    return wakeText(role, textFormat as WakeTextFormat);
-  }
-  if (textFormat === "neutral") {
-    return neutralWakeText(role);
-  }
-  if (
-    textFormat === undefined &&
-    typeof count === "number" &&
-    Number.isSafeInteger(count) &&
-    count > 0
-  ) {
-    return `${count} new messages for ${role}: run coordination-kit inbox`;
-  }
-  throw new StoreError("wake-claim-unavailable");
+  return wakeText(role, textFormat as WakeTextFormat);
 }
 
 function queuedWake(entry: QueueEntry, role: string): boolean {
@@ -410,9 +347,7 @@ function queuedWake(entry: QueueEntry, role: string): boolean {
       isRecord(item) &&
       item.type === "text" &&
       typeof item.text === "string" &&
-      (WAKE_TEXT_FORMATS.some((format) => item.text === wakeText(role, format)) ||
-        item.text === neutralWakeText(role) ||
-        LEGACY_QUEUED_WAKE.exec(item.text)?.[1] === role),
+      WAKE_TEXT_FORMATS.some((format) => item.text === wakeText(role, format)),
   );
 }
 
@@ -784,7 +719,7 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
         key: `wake.guarded:${wake}`,
         kind: "wake.guarded",
         payload: {
-          blocker: blockerPayload(storedWakeBlocker(store.index, guard.blocker, role)),
+          blocker: blockerPayload(safeWakeBlocker(guard.blocker, role)),
           count,
           harness: target.harness,
           messages,
@@ -842,7 +777,7 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
       key: `wake.completed:${wake}`,
       kind: "wake.completed",
       payload: {
-        blocker: blockerPayload(storedWakeBlocker(store.index, delivery.blocker, role)),
+        blocker: blockerPayload(safeWakeBlocker(delivery.blocker, role)),
         ...(delivery.codexReceipt === undefined ? {} : { codexReceipt: delivery.codexReceipt }),
         detail: delivery.detail,
         outcome: delivery.outcome,

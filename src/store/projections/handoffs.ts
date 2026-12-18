@@ -41,7 +41,6 @@ const opened = (index: ProjectionIndex, event: StoredEvent): void => {
   });
   for (const item of roles) {
     index.put("handoff_roles", [id, item.role], {
-      active_at: null,
       from_harness: item.from,
       handoff: id,
       ready_at: null,
@@ -51,7 +50,7 @@ const opened = (index: ProjectionIndex, event: StoredEvent): void => {
 };
 
 const roleMark =
-  (column: "ready_at" | "active_at") =>
+  (column: "ready_at") =>
   (index: ProjectionIndex, event: StoredEvent): void => {
     const p = event.payload;
     const id = text(p, "id");
@@ -78,7 +77,6 @@ const stateSet = (index: ProjectionIndex, event: StoredEvent): void => {
 /** The latest session per role and the handoff records with their per-role times. */
 export const HANDOFFS_PROJECTION: Projection = {
   apply: {
-    "handoff.active": roleMark("active_at"),
     "handoff.opened": opened,
     "handoff.ready": roleMark("ready_at"),
     "handoff.state": stateSet,

@@ -112,11 +112,9 @@ These codes are transient and exit 1 rather than 3:
 | Code                                            | Cause                                                                     |
 | ----------------------------------------------- | ------------------------------------------------------------------------- |
 | `journal-busy`                                  | The store is locked by another writer.                                    |
-| `compaction-reserved`                           | A `store prune` holds the store until it selects its checkpoint.          |
 | `registry-unavailable`, `registry-conflict`     | The registry cannot be read, or changed during the command.               |
 | `app-git-failed`                                | Git could not read an app's checkout; `reason` names the failure.         |
 | `config-conflict`                               | `coordination-kit.json` changed during [role rename](#role-rename).       |
-| `codex-receipt-lock-busy`                       | Another process holds the operation's lock.                               |
 | `forge-cli-unavailable`, `forge-request-failed` | The forge CLI is missing or its request failed.                           |
 | `work-git-failed`, `work-push-unconfirmed`      | A Git step of `work sync` failed or its push was not confirmed.           |
 | `status-incomplete`                             | A source of `work list` was unavailable; the report on stdout is partial. |
@@ -127,8 +125,8 @@ Every other refusal code exits 3. Besides each command's own codes, any command 
 `config-invalid` (it does not parse or validate), `registry-missing`, `registry-invalid`, `registry-role-unconfigured`, `app-unavailable`
 (an app's directory is missing or outside its checkout), `address-unknown`, `app-unknown`,
 `role-unregistered`, `app-primary-root-required`, `workspace-state-conflict` (an unfinished
-layout migration left state in `var/`) or `external-state-root` (the state directory holds a pointer
-to an external state root; see [kit state](configuration.md#kit-state)). The `reason` of `config-invalid`
+layout migration left state in `var/`) or `store-migration-required` (the store needs its
+[one-time rewrite](../guides/operations.md#rewrite-the-store-for-coordination-kit-21)). The `reason` of `config-invalid`
 and `registry-invalid` lists each problem, such as `/apps/sample/path: is required`, separated by
 semicolons.
 
@@ -892,33 +890,19 @@ Verifies the event hash chain and recreates every projection from the events.
 ### store prune
 
 ```text
-coordination-kit store prune [--account-path ABSOLUTE_PATH ...] [--retire-projections] [--target-bytes BYTES]
+coordination-kit store prune
 ```
 
-The one command that shrinks the store. It plans and applies a forward-only prune of closed
-history in one pass, without a copy, and removes the Codex wake receipts a stored completion makes
-redundant. See [prune closed message history](../guides/operations.md#prune-closed-message-history)
-for the procedure.
+The one command that shrinks the store. Under the writer lock it writes the events that still carry
+live state into a fresh journal, swaps it in with a rename and deletes the old one, and removes the
+Codex wake receipts a stored completion makes redundant. See
+[prune the store](../guides/operations.md#prune-the-store) for what stays.
 
-- The prune reserves the live head before it plans, so no write lands between the plan and the
-  fence. Until the fence, writers refuse with the transient `compaction-reserved` and a retry
-  succeeds once the prune has selected its checkpoint.
-- The storage check counts allocated blocks across the state directory, a legacy `var/` directory
-  at the root and the journal. `--account-path` adds another bookkeeping location. Staging must
-  fit below the 10 GB ceiling and on the journal's filesystem (`history-prune-storage-limit`).
-- `--target-bytes` reports progress toward a one-time target for the same roots (for 1 GB,
-  `1000000000`). It is informational.
-- `--retire-projections` adds recognized role and coordinator projection files that match the
-  verified replacement checkpoint. Files named by journal evidence and unknown or altered files
-  stay in place.
-- The output is `{schema: 1, kind, result, budget, target, wakeReceipts}`. `result` has the plan
-  (`baseHead`, the selection, counts and the active-state proof), `removed` and `alreadyAbsent`.
-  `budget` is the peak storage check, and is absent when the run finished an interrupted prune that
-  had already staged. `target` appears with `--target-bytes`.
+- The output is `{schema: 1, events: {before, after}, head, wakeReceipts}`. `head` is the new
+  journal's last `{seq, hash}`.
 - `wakeReceipts: {receipts, locks, kept}` counts the Codex wake receipts and locks under
   `wake/codex/` that the prune removed, and the wakes whose files stay (no stored completion, an
   `ambiguous` outcome or bytes that do not match the journal proof).
 
-An interrupted prune leaves an intent that the next `store prune` finishes. Once the old journal is
-fenced, the next run must use the same options (`history-prune-custody-changed` otherwise). An
-intent that never fenced is dropped, with its reservation, and the run plans again.
+A store open in another process reads the new journal on its next read. An interrupted prune leaves
+the old or the new journal whole, and the next command finishes or discards the swap.

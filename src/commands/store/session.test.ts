@@ -142,7 +142,7 @@ describe("role join", () => {
     );
   });
 
-  it("counts canonical and historical policy app holds", async () => {
+  it("counts active app holds", async () => {
     const { append, tech } = setup();
     const actor = { nativeId: COORDINATOR, role: "game-coordinator" };
     const scope = `app:${GAME}`;
@@ -152,34 +152,20 @@ describe("role join", () => {
         kind: "hold.set",
         payload: { id: "historical", reason: "Earlier hold.", role: actor.role, scope },
       },
-      {
-        key: "hold.policy-set:policy-historical",
-        kind: "hold.policy-set",
-        payload: {
-          approval: "original",
-          id: "policy-historical",
-          issuer: actor.role,
-          reason: "Earlier policy.",
-          scope,
-        },
-      },
     ]);
-    expect((await tech("role", "join")).json).toMatchObject({ counts: { holds: 2 } });
+    expect((await tech("role", "join")).json).toMatchObject({ counts: { holds: 1 } });
     append(actor, [
       { key: "hold.released:historical", kind: "hold.released", payload: { id: "historical" } },
     ]);
-    expect((await tech("role", "join")).json).toMatchObject({ counts: { holds: 1 } });
+    expect((await tech("role", "join")).json).toMatchObject({ counts: { holds: 0 } });
   });
 
-  it("refuses a pre-20 pointer to an external state root before writing", async () => {
-    const { base, kit, layout } = setup();
-    writeFileSync(
-      join(layout.varDir, "work-protocol.json"),
-      JSON.stringify({ schema: 2, stateRoot: join(base, "state") }),
-    );
+  it("refuses a store an earlier release wrote before writing", async () => {
+    const { kit, layout } = setup();
+    writeFileSync(join(layout.varDir, "coordination-authority.json"), "{}\n");
     const joined = await kit("role", "join");
     expect(joined.code).toBe(EXIT_REFUSED);
-    expect(JSON.parse(joined.err)).toMatchObject({ error: "external-state-root" });
+    expect(JSON.parse(joined.err)).toMatchObject({ error: "store-migration-required" });
     expect(existsSync(storePath(layout))).toBe(false);
   });
 
@@ -295,52 +281,36 @@ describe("role join", () => {
     expect(joined.json).toMatchObject({ role: `${KIT}/coordinator` });
   });
 
-  it("replays historical operator handoff events recorded with a null role", async () => {
+  it("numbers a new handoff past stored `h-<n>` IDs", async () => {
     const { layout, operator } = setup();
-    // Before Coordination Kit 20 a plain shell recorded the operator with a null role.
-    const shell = { nativeId: null, role: null };
+    const actor = { nativeId: null, role: "coordination-kit/operator" };
     const store = Store.forLayout(TEST_CONTEXT, layout);
-    let seqs: number[];
     try {
-      seqs = [
-        store.append({
-          actor: shell,
-          key: "handoff.opened:h-9",
-          kind: "handoff.opened",
-          payload: {
-            from: "claude",
-            id: "h-9",
-            roles: [{ from: "claude", role: TECH_ROLE }],
-            to: "codex",
-          },
-        }),
-        store.append({
-          actor: shell,
-          key: "handoff.state:h-9:cancelled",
-          kind: "handoff.state",
-          payload: { from: "preparing", id: "h-9", state: "cancelled" },
-        }),
-      ].map(({ event }) => event.seq);
+      store.append({
+        actor,
+        key: "handoff.opened:h-9",
+        kind: "handoff.opened",
+        payload: {
+          from: "claude",
+          id: "h-9",
+          roles: [{ from: "claude", role: TECH_ROLE }],
+          to: "codex",
+        },
+      });
+      store.append({
+        actor,
+        key: "handoff.state:h-9:cancelled",
+        kind: "handoff.state",
+        payload: { from: "preparing", id: "h-9", state: "cancelled" },
+      });
     } finally {
       store.close();
     }
-    const records = join(storePath(layout), "coordinator", "handoffs", "h-9");
-    for (const seq of seqs) {
-      expect(existsSync(join(records, `${seq}.json`)), String(seq)).toBe(true);
-      expect(existsSync(join(storePath(layout), "legacy", "quarantine", `${seq}.json`))).toBe(
-        false,
-      );
-    }
-    const rebuilt = await operator("store", "rebuild");
-    expect(rebuilt.code, rebuilt.err).toBe(EXIT_OK);
     expect((await operator("handoff", "show", "h-9")).json).toMatchObject({
       handoff: { id: "h-9", state: "cancelled" },
     });
-    // A new handoff is numbered past the earlier `h-<n>` IDs.
     expect((await operator("handoff", "open", "--harness", "codex", TECH_ROLE)).json).toMatchObject(
-      {
-        handoff: { id: "ho-10" },
-      },
+      { handoff: { id: "ho-10" } },
     );
   });
 
@@ -883,12 +853,6 @@ describe("handoff ready ADDRESS", () => {
       const events = store
         .events()
         .filter((event) => event.kind === "handoff.ready" || event.kind === "hold.set");
-      // The recovered records land with their handoff and owner, none in quarantine.
-      for (const { seq } of events) {
-        expect(existsSync(join(storePath(layout), "legacy", "quarantine", `${seq}.json`))).toBe(
-          false,
-        );
-      }
       expect(events.map((event) => [event.kind, event.actor.role, event.payload.role])).toEqual([
         ["handoff.ready", "game-coordinator", KIT],
         ["hold.set", "game-coordinator", KIT],

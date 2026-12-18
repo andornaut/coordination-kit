@@ -6,7 +6,7 @@ import { codexSessionsDir, spawnAncestor } from "../../adapters/codex/lineage.ts
 import { OPERATOR, WATCHDOG } from "../../core/address.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import type { Harness, Registry } from "../../registry/schema.ts";
-import { type Actor, ROLE, StoreError } from "../types.ts";
+import { type Actor, StoreError } from "../types.ts";
 
 /** The environment variable each harness sets to the running conversation's native ID. */
 export const NATIVE_ID_VARIABLES: Readonly<Record<Harness, string>> = {
@@ -129,16 +129,4 @@ export function identifySession(registry: Registry, env: NodeJS.ProcessEnv): Ses
 /** True for the operator: a caller without a session. */
 export function isOperator(actor: Actor): boolean {
   return actor.role === OPERATOR && actor.nativeId === null && actor.worker === undefined;
-}
-
-/**
- * Check recorded attribution without binding historical actors to the live registry: the
- * operator (recorded as the operator role, or with a null role before Coordination Kit 20), or a
- * role with its native ID.
- */
-export function isRecordedOperator(actor: Actor): boolean {
-  if (actor.role === null || actor.role === OPERATOR) {
-    return actor.nativeId === null && actor.worker === undefined;
-  }
-  return ROLE.test(actor.role) && actor.nativeId !== null;
 }

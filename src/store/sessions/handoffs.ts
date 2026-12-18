@@ -3,9 +3,7 @@
 // `preparing`, each role is marked ready from its source harness, by its own source session or by
 // another caller recovering it (which sets a role-scope hold so wakes are withheld while it sits
 // idle), `send` moves it to `sent` once every role is ready,
-// and `complete` or `cancel` closes it, releasing the handoff holds. Journals written before
-// Coordination Kit 20 also hold a `prepared` state between `preparing` and `sent`, and per-role
-// `handoff.active` events; both still replay.
+// and `complete` or `cancel` closes it, releasing the handoff holds.
 import type { Harness } from "../../registry/schema.ts";
 import type { Store } from "../db.ts";
 import { type HoldView, listHolds } from "../decisions/questions.ts";
@@ -13,22 +11,14 @@ import type { ProjectionRow } from "../projectionIndex.ts";
 import { handoffHoldId } from "../projections/handoffs.ts";
 import { type Actor, ensure, type StoredEvent } from "../types.ts";
 
-export type HandoffState = "preparing" | "prepared" | "sent" | "completed" | "cancelled";
-/** Every recorded state. `prepared` appears only in journals written before Coordination Kit 20. */
-export const HANDOFF_STATES: readonly HandoffState[] = [
-  "preparing",
-  "prepared",
-  "sent",
-  "completed",
-  "cancelled",
-];
-export const OPEN_HANDOFF_STATES: readonly HandoffState[] = ["preparing", "prepared", "sent"];
+export type HandoffState = "preparing" | "sent" | "completed" | "cancelled";
+const OPEN_HANDOFF_STATES: readonly HandoffState[] = ["preparing", "sent"];
 
 /** Each closing or advancing state, from the states it requires. */
 export const HANDOFF_TRANSITIONS = {
   cancelled: OPEN_HANDOFF_STATES,
   completed: ["sent"],
-  sent: ["preparing", "prepared"],
+  sent: ["preparing"],
 } as const satisfies Readonly<Record<string, readonly HandoffState[]>>;
 
 export type HandoffMove = keyof typeof HANDOFF_TRANSITIONS;

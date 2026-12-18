@@ -144,14 +144,7 @@ describe("msg send", () => {
         },
       });
     }
-    // Its originals sit under its own key, not in quarantine, and history selects them.
-    const records = join(storePath(layout), "roles", encodeURIComponent("nobody/runner"));
-    expect(
-      existsSync(
-        join(records, "messages", "originals", `${keyedMessageId("nobody/runner", "d")}.json`),
-      ),
-    ).toBe(true);
-    expect(existsSync(join(storePath(layout), "legacy", "quarantine"))).toBe(false);
+    // History selects its originals by its own key.
     expect(await shell("msg", "history", "nobody/runner")).toMatchObject({
       json: { events: [{ actor: { role: "nobody/runner" }, kind: "msg.sent" }] },
     });

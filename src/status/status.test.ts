@@ -182,12 +182,12 @@ describe("status", () => {
 
   it("prints a partial report with exit 0 and complete false when the store is unavailable", async () => {
     const pointed = buildFixture();
-    writeFileSync(join(pointed, ".coordination-kit", "work-protocol.json"), "{}\n");
+    writeFileSync(join(pointed, ".coordination-kit", "coordination-authority.json"), "{}\n");
     const result = await cli(pointed);
     expect(result).toMatchObject({ code: EXIT_OK, err: "" });
     expect(JSON.parse(result.out)).toMatchObject({
       complete: false,
-      store: { reason: "external-state-root", status: "unavailable" },
+      store: { reason: "store-migration-required", status: "unavailable" },
     });
     // The reason keeps a store refusal's own code; only an unexpected failure is store-unreadable.
     expect(storeUnavailableReason(new StoreError("journal-corrupt"))).toBe("journal-corrupt");

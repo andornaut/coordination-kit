@@ -86,16 +86,7 @@ export interface StoredEvent {
   readonly hash: string;
 }
 
-/** Historical `msg.retained` events and retained imports replay as `delivered`. */
 export type MessageState = "sent" | "delivered" | "handled" | "superseded";
-export const MESSAGE_STATES: readonly MessageState[] = [
-  "sent",
-  "delivered",
-  "handled",
-  "superseded",
-];
-/** The sender label of historical sends from an unbound caller, which replay as declared. */
-export const UNBOUND_MESSAGE_SENDER = "[unbound]";
 
 export interface MessageLink {
   readonly kind: string;
@@ -109,31 +100,12 @@ export interface MessageTransfer {
   readonly acceptance: string | null;
 }
 
-/** Legacy provenance of an imported message. */
-export interface LegacyOrigin {
-  readonly state: string;
-  readonly payloadHash: string;
-  readonly source: string;
-}
-
-export interface MessageDecision {
-  readonly id: string;
-  readonly status: "pending" | "approved" | "declined";
-  /** An attestation by the recipient that it displayed the prompt. */
-  readonly display: "unknown" | "attested";
-  readonly promptRef?: string;
-  readonly userReply?: string;
-  readonly scope?: string;
-}
-
 /** A message as every read prints it. Bodies appear where the read includes them. */
 export interface MessageView {
   readonly id: string;
   readonly from: string;
   readonly to: string;
   readonly state: MessageState;
-  /** Imported from an uncertain legacy delivery; the recipient alone can say whether it acted. */
-  readonly unconfirmed: boolean;
   readonly createdAt: string;
   readonly deliveredAt: string | null;
   readonly closedAt: string | null;
@@ -143,20 +115,12 @@ export interface MessageView {
    * sent it; `declared` when the sender was named with `--from` or recorded without a binding.
    */
   readonly senderVerification: "verified" | "declared";
-  /** Recipient decision metadata for an exact original. */
-  readonly decision?: MessageDecision;
   readonly links: readonly MessageLink[];
-  readonly worker: string | null;
   readonly work: string | null;
   readonly supersededBy: string | null;
   readonly evidence: readonly string[];
   readonly transfer?: MessageTransfer;
-  readonly legacy: LegacyOrigin | null;
   readonly body?: string;
-  /** A requested body was expired under an independently qualified checkpoint. */
-  readonly bodyExpired?: true;
-  /** Archive provenance is independent of the historical message disposition. */
-  readonly bodyArchived?: "import-only" | "recipient-closed";
 }
 
 export type WakeOutcome = "accepted" | "guarded" | "failed" | "ambiguous";
@@ -172,12 +136,6 @@ export interface WorkItem {
   readonly id: string;
 }
 
-export interface NativeQuestionIdentity {
-  readonly turn: string;
-  readonly item: string;
-  readonly index: number;
-}
-
 /** The Codex thread of a Codex session's question. Its work dependencies are the question's own. */
 export interface CodexQuestionInput {
   readonly thread: string;
@@ -185,10 +143,9 @@ export interface CodexQuestionInput {
 
 /** Safe links to an exact blocker, or the wake event carrying unresolved evidence. */
 export interface WakeBlocker {
-  readonly kind: "question" | "hold" | "policy-hold" | "registry" | "wake" | "native-question";
+  readonly kind: "question" | "hold" | "registry" | "wake";
   readonly id: string;
   readonly owner: string | null;
-  readonly native?: { readonly turnId: string; readonly itemId: string };
 }
 
 export interface WakeGuard {

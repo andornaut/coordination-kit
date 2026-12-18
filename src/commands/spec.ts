@@ -7,7 +7,6 @@ import { RENAME_OPTIONS } from "./rename.ts";
 import { ROLE_CHECK_OPTIONS } from "./roleCheck.ts";
 import { ROLE_LIST_OPTIONS, WAKE_OPTIONS } from "./roleList.ts";
 import { STATUS_SPEC } from "./status.ts";
-import { HISTORY_PRUNE_OPTIONS } from "./store/historyPrune.ts";
 import { STORE_REBUILD_OPTIONS } from "./store/maintenance.ts";
 import {
   INBOX_OPTIONS,
@@ -16,6 +15,7 @@ import {
   MSG_SEND_OPTIONS,
   MSG_SHOW_OPTIONS,
 } from "./store/messages.ts";
+import { STORE_PRUNE_OPTIONS } from "./store/prune.ts";
 import {
   HOLD_LIST_OPTIONS,
   HOLD_RELEASE_OPTIONS,
@@ -149,16 +149,12 @@ export const SPECS = {
     summary: "verify the event hash chain and recreate every projection from the events",
   },
   "store prune": {
-    forms: [["account-path?", "retire-projections?", "target-bytes?"]],
+    forms: [[]],
     group: "store",
-    options: HISTORY_PRUNE_OPTIONS,
+    options: STORE_PRUNE_OPTIONS,
     summary:
-      "prune closed history forward-only in one pass, without making a copy, and remove " +
-      "redundant Codex wake receipts",
-    values: {
-      "account-path": "ABSOLUTE_PATH",
-      "target-bytes": "BYTES",
-    },
+      "replace the journal with the events of open records and remove redundant Codex wake " +
+      "receipts",
   },
   "question open": {
     forms: [

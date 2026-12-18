@@ -8,7 +8,6 @@ import {
   assignAnswerWork,
   cancelQuestion,
   keepAnswerInStore,
-  listDecisions,
   listHolds,
   listQuestions,
   numberRecordedAnswer,
@@ -23,6 +22,14 @@ import {
 const TECH_ROLE = "archies-dog-walks/tech";
 const TECH_ACTOR = { nativeId: TECH, role: TECH_ROLE };
 const COORDINATOR_ACTOR = { nativeId: COORDINATOR, role: "game-coordinator" };
+
+/** The decision rows in recording order, optionally of one work item. */
+function decisions(store: Store, work?: string) {
+  return store.index
+    .rows("decisions")
+    .filter((row) => work === undefined || row.work === work)
+    .sort((a, b) => Number(a.seq) - Number(b.seq));
+}
 
 function memory(): Store {
   return Store.open(clockAt("2026-11-19T15:00:00.000Z"), ":memory:");
@@ -70,24 +77,6 @@ describe("questions", () => {
     expect(
       codeOf(() => openQuestion(store, COORDINATOR_ACTOR, { id: "q-a", title: "Ship it?" })),
     ).toBe("id-conflict");
-  });
-
-  it("refuses another owner's answer or cancel and leaves the question pending", () => {
-    const store = memory();
-    openQuestion(store, TECH_ACTOR, { id: "q-a", title: "Ship it?" });
-    expect(
-      codeOf(() =>
-        answerQuestion(TEST_HOST, store, COORDINATOR_ACTOR, "q-a", {
-          text: "Yes.",
-          work: "ag-0001",
-        }),
-      ),
-    ).toBe("not-owner");
-    expect(codeOf(() => cancelQuestion(store, COORDINATOR_ACTOR, "q-a", "Not needed"))).toBe(
-      "not-owner",
-    );
-    expect(codeOf(() => cancelQuestion(store, TECH_ACTOR, "q-missing", "Gone"))).toBe("missing");
-    expect(listQuestions(store)).toMatchObject([{ id: "q-a", state: "pending" }]);
   });
 
   it("records numbered decisions, supersedes and duplicates, and lists them", () => {
@@ -151,12 +140,12 @@ describe("questions", () => {
       text: "Keep.",
       work: "gc-0001",
     });
-    expect(listDecisions(store).map((row) => row.id)).toEqual([
+    expect(decisions(store).map((row) => row.id)).toEqual([
       "ag-0001/D2",
       "ag-0001/D3",
       "gc-0001/D1",
     ]);
-    expect(listDecisions(store, { work: "ag-0001" })).toHaveLength(2);
+    expect(decisions(store, "ag-0001")).toHaveLength(2);
     expect(listQuestions(store, { states: ["answered"] })).toHaveLength(3);
   });
 
@@ -229,54 +218,6 @@ describe("holds", () => {
   });
 });
 
-describe("imported holds", () => {
-  it("projects hold.imported with its recorded owner and never releases it by import", () => {
-    const store = memory();
-    const imported = (id: string, owner: string | null, state: string | null) =>
-      store.append({
-        actor: COORDINATOR_ACTOR,
-        key: `hold.imported:approval-ledger:${id}`,
-        kind: "hold.imported",
-        payload: {
-          entries: ["entry-1"],
-          id: `approval-ledger:${id}`,
-          owner,
-          reason: "Imported hold",
-          source: "approval-ledger",
-          state,
-          work: [{ id: "ag-0001", repository: "archies-dog-walks" }],
-        },
-      });
-    imported("open", TECH_ROLE, "preserved");
-    imported("orphan", null, null);
-    imported("closed", TECH_ROLE, "released");
-    imported("open", "game-coordinator", "released");
-    expect(listHolds(store)).toEqual([
-      expect.objectContaining({
-        id: "approval-ledger:open",
-        role: TECH_ROLE,
-        scope: "work:archies-dog-walks:ag-0001",
-        source: "approval-ledger",
-        state: "active",
-      }),
-      expect.objectContaining({ id: "approval-ledger:orphan", role: null, state: "active" }),
-      expect.objectContaining({
-        id: "approval-ledger:closed",
-        releasedAt: null,
-        state: "released",
-      }),
-    ]);
-    expect(codeOf(() => releaseHold(store, COORDINATOR_ACTOR, "approval-ledger:open"))).toBe(
-      "not-owner",
-    );
-    expect(releaseHold(store, TECH_ACTOR, "approval-ledger:open").hold.state).toBe("released");
-    store.rebuild();
-    expect(listHolds(store, { states: ["active"] }).map((hold) => hold.id)).toEqual([
-      "approval-ledger:orphan",
-    ]);
-  });
-});
-
 describe("wake guard", () => {
   it("blocks on a pending question or a role hold, not a work hold, then clears", () => {
     const store = memory();
@@ -297,16 +238,6 @@ describe("wake guard", () => {
     });
     releaseHold(store, TECH_ACTOR, "h-role");
     expect(questionHoldGuard(store, TECH_ROLE)).toEqual({ status: "clear" });
-  });
-
-  it("rebuilds the question, hold and decision tables from the events", () => {
-    const store = memory();
-    openQuestion(store, TECH_ACTOR, { id: "q-a", title: "First" });
-    answerQuestion(TEST_HOST, store, TECH_ACTOR, "q-a", { text: "Yes.", work: "ag-0001" });
-    setHold(store, TECH_ACTOR, { id: "h-1", reason: "Paused", scope: "role" });
-    const before = [listQuestions(store), listDecisions(store), listHolds(store)];
-    store.rebuild();
-    expect([listQuestions(store), listDecisions(store), listHolds(store)]).toEqual(before);
   });
 
   it("preserves the receipt and numbering key even after a legacy projection failure", () => {
@@ -343,7 +274,7 @@ describe("wake guard", () => {
     );
     expect(store.eventByKey(`question.answer-recorded:${id}`)).toEqual(receipt);
     expect(store.head()).toEqual(head);
-    expect(listDecisions(store)).toEqual([]);
+    expect(decisions(store)).toEqual([]);
   });
 
   it("closes a question answered without work, then numbers it once work is supplied", () => {
@@ -368,7 +299,7 @@ describe("wake guard", () => {
     expect(questionHoldGuard(store, TECH_ROLE)).toMatchObject({ blocker: { id: "q-b" } });
     cancelQuestion(store, TECH_ACTOR, "q-b", "Not needed");
     expect(questionHoldGuard(store, TECH_ROLE)).toEqual({ status: "clear" });
-    expect(listDecisions(store)).toEqual([]);
+    expect(decisions(store)).toEqual([]);
     expect(codeOf(() => numberRecordedAnswer(store, TECH_ACTOR, "q-a", []))).toBe(
       "question-work-required",
     );
@@ -403,27 +334,8 @@ describe("wake guard", () => {
       question: "q-a",
       text: "Yes.",
     });
-    const before = [listQuestions(store), listDecisions(store)];
+    const before = [listQuestions(store), decisions(store)];
     store.rebuild();
-    expect([listQuestions(store), listDecisions(store)]).toEqual(before);
-  });
-
-  it("links a repeated answer that adds --work to an answer recorded without one", () => {
-    const store = memory();
-    openQuestion(store, TECH_ACTOR, { id: "q-a", title: "Ship it?" });
-    recordQuestionAnswer(TEST_HOST, store, TECH_ACTOR, "q-a", { text: "Yes." });
-    expect(
-      codeOf(() =>
-        recordQuestionAnswer(TEST_HOST, store, TECH_ACTOR, "q-a", { text: "No.", work: "ag-0001" }),
-      ),
-    ).toBe("already-closed");
-    expect(
-      recordQuestionAnswer(TEST_HOST, store, TECH_ACTOR, "q-a", { text: "Yes.", work: "ag-0001" }),
-    ).toMatchObject({ duplicate: true, question: { answer: { work: "ag-0001" } } });
-    expect(store.eventByKey("question.answer-work:q-a")?.payload).toEqual({
-      id: "q-a",
-      work: "ag-0001",
-    });
-    expect(numberRecordedAnswer(store, TECH_ACTOR, "q-a", [3]).decision.id).toBe("ag-0001/D4");
+    expect([listQuestions(store), decisions(store)]).toEqual(before);
   });
 });

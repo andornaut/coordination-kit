@@ -16,7 +16,6 @@ const CATEGORIES = [
   "pending-question",
   "question-resolution",
   "history-unavailable",
-  "compaction-unproven",
   "state-unavailable",
   "rpc-refusal",
   "direct-input-not-allowed",

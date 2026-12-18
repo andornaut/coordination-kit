@@ -31,7 +31,7 @@ function setup() {
     roleKeys(layout.config).map((key, index) => [
       key,
       {
-        activation: { checkpoint: ".coordination-kit/handoffs/role.json", marker: `role-${index}` },
+        activation: { marker: `role-${index}` },
         branch: "main",
         conversations: {
           claude: `00000000-0000-4000-8000-${String(index + 101).padStart(12, "0")}`,

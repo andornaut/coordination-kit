@@ -370,22 +370,9 @@ function storeViews(
     if (all) {
       return true;
     }
-    if (hold.source === "user-policy" && hold.scope.startsWith("work:")) {
-      const [, app] = hold.scope.split(":");
-      return app !== undefined && nameInScope(app);
-    }
     const [kind, id] = hold.scope.split(":");
     if ((kind === "app" || kind === "game") && id !== undefined) {
       return nameInScope(id);
-    }
-    if (hold.source === "approval-ledger") {
-      return (
-        (hold.role !== null && inScope(hold.role)) ||
-        hold.scope
-          .slice(5)
-          .split(",")
-          .some((ref) => nameInScope(ref.split(":")[0]!))
-      );
     }
     return (
       (hold.role !== null && inScope(hold.role)) ||

@@ -81,10 +81,23 @@ To rename the workspace coordinator, the app at `.`, rename its app. It keeps re
 `role join` installs the managed skills only into the
 [project skill layout](getting-started.md#link-the-project-skills): `.agents/skills/` with the
 link `.claude/skills` to `../.agents/skills`. It refuses any other layout with
-`skills-layout-invalid` and leaves the role unjoined. The Coordination Kit 21 migration, a
-one-off script run in the upgrade's offline window, converts each checkout: it moves skills from a
-`.claude/skills` folder into `.agents/skills`, creates the link, and removes `.codex/skills` copies
-and links of the shared skills. Commit the result, then run `role join` again.
+`skills-layout-invalid` and leaves the role unjoined. The
+[store rewrite](#rewrite-the-store-for-coordination-kit-21) fixes the layout of the root and each
+app checkout:
+
+- It removes Coordination Kit's sync manifests (`.coordination-kit.json`), its managed and retired
+  skills in `.claude/skills` and `.codex/skills`, and its retired skills in `.agents/skills`.
+- It moves every other entry of a `.claude/skills` folder into `.agents/skills`, drops one identical
+  to the shared entry of the same name and links into `.agents/skills`, then replaces the folder
+  with the link.
+- In `.codex/skills` it removes links into `.claude/skills` or `.agents/skills`, moves skill
+  folders into `.agents/skills` by the same rule, and removes `.codex/skills` and `.codex/` once
+  empty. Other entries stay and are listed under `kept`.
+
+It refuses, naming the paths, a skill that differs from the shared one of the same name, a
+`.claude/skills` link to another target and a `.claude/skills` or `.agents/skills` that is not a
+folder. It never edits `.gitignore` or commits: commit the result in each checkout, then run
+`role join` again.
 
 ## Back up and verify the store
 
@@ -92,36 +105,50 @@ The state directory `.coordination-kit/` is ignored by Git, so back it up separa
 repository. `ck store rebuild` verifies the event hash chain and replays every projection from the
 events.
 
-## Prune closed message history
+## Prune the store
 
 [`store prune`](../reference/commands.md#store-prune) is the only command that shrinks the store.
-Setup and everyday coordination do not need it.
+Setup and everyday coordination do not need it. `ck store prune` holds the writer lock while it
+writes a fresh journal of the events that still carry live state and swaps it in. Open messages,
+outstanding wakes, each role's latest session, open work records and the finish of each finished
+item, and every question, decision, hold, handoff and rename stay. Closed messages, settled wakes,
+earlier sessions and the other events of finished work go. Writers that meet the lock wait, then
+retry on the transient `journal-busy`. An interrupted prune leaves the old or the new journal
+whole; the next command finishes or discards the swap.
 
-1. Run `ck store prune` with the options you need. It reserves the live head, plans the prune,
-   checks the peak storage, fences the old writer, selects the replacement checkpoint and removes
-   the verified eligible history files. Writers refuse with the transient `compaction-reserved`
-   until the checkpoint is selected; retry them.
-2. Read the output: the plan's head, the active-state proof, the retired counts and the peak storage
-   check.
-3. If the prune is interrupted, run `ck store prune` again with the same options. It finishes the
-   recorded intent, or drops an intent that never fenced and plans again. Retirement resumes after
-   new writes once the checkpoint is selected.
+## Rewrite the store for Coordination Kit 21
 
-A custody digest, the registry lock, the storage budget and the intent and receipt files guard the
-prune. It keeps a compact receipt. Pending questions and holds, current deduplication keys, open
-originals and the bodies that live work references stay in the selected journal.
+A store whose state directory holds `coordination-authority.json` needs a one-time rewrite before
+Coordination Kit 21 opens it; until then every command that opens the store refuses with
+`store-migration-required`. The rewrite runs once, in an offline window:
 
-## Clear an external state root
+1. With the installed release still in place, close or convert each open proposed item that has no
+   work file (`ck work cancel` or `ck work file --write`).
+2. Stop every session, runner and wake channel server of the root.
+3. Back up `.coordination-kit/` outside the checkout.
+4. Install Coordination Kit 21 and update the configuration to it (for example `briefRoot` becomes
+   `instructionsRoot`).
+5. Run the rewrite from a Coordination Kit 21 source checkout:
 
-While `.coordination-kit/work-protocol.json` names an external state root, every command that
-reads the state refuses with `external-state-root`. To clear it:
+   ```sh
+   node scripts/migrations/coordination-kit-21.ts --root ROOT
+   ```
 
-1. Stop every writer.
-2. Move that root's Coordination Kit entries (`wake/`, `channel/`, `artifacts/`,
-   `review-deliver/`, `checkout-rebind-ID.json`, `coordination.db` and its sidecars) into
-   `.coordination-kit/` under the same names. Stop if one already exists there.
-3. Delete `work-protocol.json`.
-4. Run `ck store rebuild`.
+   It writes the events of open records (pending questions, open messages, active holds, open work
+   records and the finish of each finished item, sessions, handoffs, renames and decisions) into a
+   fresh journal and swaps it in. A finish without a released commit gets the item's last
+   `verified` or `merged` stage commit. It removes the registry fields Coordination Kit 21 refuses,
+   the rebind and authority files and the Codex wake receipts, and
+   [fixes the skill layout](#fix-the-skill-layout). It prints
+   `{schema, migrated, events, registry, skills, wakeReceipts}`, where `skills` is
+   `{removed, moved, linked, kept}` with absolute paths (`moved` holds `{from, to}`). Before it
+   changes anything it checks every checkout and the journal; it refuses with exit 3, writing
+   nothing, and names each problem: a configuration Coordination Kit 21 refuses, an open proposed
+   item without a work file, an active imported or policy hold, an unknown event kind, or a skill
+   layout it cannot fix.
+
+6. Run `ck store rebuild`, then `ck role join` in each role's session, which installs the managed
+   skills in `.agents/skills`.
 
 ## Clean up temporary artifacts
 

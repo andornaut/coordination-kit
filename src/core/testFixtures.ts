@@ -61,7 +61,7 @@ export function registryInput(): Record<string, unknown> {
     },
     roles: {
       "archies-dog-walks/tech": {
-        activation: { checkpoint: ".coordination-kit/handoffs/tech.json", marker: "tech-1" },
+        activation: { marker: "tech-1" },
         branch: "claude-tech",
         conversations: { claude: CLAUDE_TECH, codex: CODEX_TECH },
         ownership: "active",

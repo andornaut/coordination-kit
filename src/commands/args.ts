@@ -18,14 +18,12 @@ import {
 } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
 import type { Clock } from "../core/clock.ts";
-import { CheckoutBindingError } from "../core/configuration/checkoutBinding.ts";
 import {
   ConfigInvalid,
   ConfigMissing,
   UnknownApp,
   WorkspaceStateConflict,
 } from "../core/configuration/layout.ts";
-import { StateRootError } from "../core/configuration/stateDirectory.ts";
 import { UnknownRole } from "../registry/resolve.ts";
 import {
   RegistryExists,
@@ -309,8 +307,6 @@ export function errorMessage(error: unknown): string {
 export const TRANSIENT_CODES: ReadonlySet<string> = new Set([
   "ai-review-provider-failure",
   "app-git-failed",
-  "codex-receipt-lock-busy",
-  "compaction-reserved",
   "config-conflict",
   "forge-cli-unavailable",
   "forge-request-failed",
@@ -374,14 +370,8 @@ function refusalOf(
   if (error instanceof RevisionConflict) {
     return { code: "registry-conflict" };
   }
-  if (error instanceof StateRootError) {
-    return { code: error.code, reason: error.reason };
-  }
   if (error instanceof ForgeError) {
     return { code: error.code };
-  }
-  if (error instanceof CheckoutBindingError && /^[a-z][a-z-]{0,63}$/.test(error.message)) {
-    return { code: error.message };
   }
   return undefined;
 }

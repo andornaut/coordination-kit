@@ -36,16 +36,13 @@ export const HOLD_STATES: readonly HoldState[] = ["active", "released"];
 
 export interface HoldView {
   readonly id: string;
-  /** The owner; null for an imported hold whose ledger names no registered owner. */
+  /** The owner. */
   readonly role: string | null;
   /**
    * `role` (the owner itself), `role:<ROLE>` (another role), `app:<APP>` (every role of the app),
-   * `work:<APP>:<WORK_ID>`, or the historical `work:<id>`. An imported hold is `work:` and its `<repository>:<id>`
-   * items joined by `,`; a replayed policy hold on work is `work:<repository>:<id>`.
+   * `work:<APP>:<WORK_ID>`, or the historical `work:<id>`.
    */
   readonly scope: string;
-  /** `approval-ledger` for an imported hold, `user-policy` for a replayed policy hold, else null. */
-  readonly source: string | null;
   readonly reason: string;
   readonly state: HoldState;
   readonly setAt: string;
@@ -57,7 +54,7 @@ export interface HoldView {
  * and `-`, so a decision line's `answers` names any question.
  */
 export const RECORD_ID = /^[a-z0-9][a-z0-9-]{0,127}$/;
-/** A hold ID as `hold release` accepts it, including imported `approval-ledger:<id>` holds. */
+/** A hold ID as `hold release` accepts it. */
 const HOLD_REF = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/;
 const DECISION_REF = /^D([1-9][0-9]{0,5})$/;
 const BY = ROLE;
@@ -799,18 +796,6 @@ export function listQuestions(
     .map((row) => questionView(store, withAnswer(store, row)));
 }
 
-/** Decision records in recording order, optionally of one work item. */
-export function listDecisions(
-  store: Reader,
-  filter: { readonly work?: string } = {},
-): DecisionRow[] {
-  return store.index
-    .rows("decisions")
-    .filter((row) => filter.work === undefined || filter.work === row.work)
-    .sort((a, b) => Number(a.seq) - Number(b.seq))
-    .map(decisionRow);
-}
-
 /**
  * Validate a hold scope: `role` (the owner itself), `role:<ROLE>`, `app:<APP>`,
  * `work:<APP>:<WORK_ID>`, or the historical `work:<WORK_ID>` that `hold set` no longer writes.
@@ -864,7 +849,6 @@ function holdView(row: Row): HoldView {
     role: (row.role as string | null) ?? null,
     scope: row.scope as string,
     setAt: row.set_at as string,
-    source: (row.source as string | null) ?? null,
     state: row.state as HoldState,
   };
 }
@@ -970,7 +954,6 @@ type GuardResult = WakeGuard & {
     readonly kind: "question" | "hold";
     readonly id: string;
     readonly owner: string | null;
-    readonly native?: { readonly turnId: string; readonly itemId: string };
   };
 };
 
@@ -990,15 +973,8 @@ export function questionHoldGuard(
   if (pending === undefined) {
     return holdGuard(store, role, harness);
   }
-  const id = pending.id as string;
-  const native = readCodexQuestion(store, id)?.native;
   return {
-    blocker: {
-      id,
-      kind: "question",
-      owner: role,
-      ...(native == null ? {} : { native: { itemId: native.item, turnId: native.turn } }),
-    },
+    blocker: { id: pending.id as string, kind: "question", owner: role },
     reason: "recipient-question-pending",
     status: "blocked",
   };
@@ -1034,7 +1010,7 @@ export function holdGuard(store: Store, role: string, harness?: string | null): 
 
 /**
  * The `work start` and `work show` hold port: active holds that cover the item. A `work:` hold
- * covers it by ID (and repository, for an imported hold), a role hold when it holds the item's
+ * covers it by ID and app, a role hold when it holds the item's
  * owner, and an app hold when it names the item's app or the repository it is stored under.
  */
 export const storeHolds: HoldLookup = (store, ref, cover) => {

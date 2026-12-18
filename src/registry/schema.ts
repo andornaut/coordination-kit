@@ -35,8 +35,6 @@ export interface Actor {
 
 export interface Activation {
   readonly marker: string;
-  /** Path relative to the workspace root. */
-  readonly checkpoint?: string;
 }
 
 export interface RoleRecord {
@@ -74,7 +72,6 @@ export interface Transfer {
   readonly to: Harness;
   readonly phase: TransferPhase;
   readonly roles: readonly string[];
-  readonly checkpoint: string;
 }
 
 export interface Registry {
@@ -102,11 +99,8 @@ function checkTimestamp(issues: Issues, at: string, value: unknown): void {
 }
 
 function checkActivation(issues: Issues, at: string, value: unknown): void {
-  if (checkObject(issues, at, { optional: ["checkpoint"], required: ["marker"] }, value)) {
+  if (checkObject(issues, at, { required: ["marker"] }, value)) {
     checkString(issues, `${at}/marker`, TOKEN_PATTERN, value.marker);
-    if (value.checkpoint !== undefined) {
-      checkRelativePath(issues, `${at}/checkpoint`, value.checkpoint);
-    }
   }
 }
 
@@ -210,7 +204,7 @@ function checkOperation(issues: Issues, at: string, value: unknown): void {
 }
 
 function checkTransfer(issues: Issues, at: string, value: unknown): void {
-  const shape = { required: ["marker", "from", "to", "phase", "roles", "checkpoint"] };
+  const shape = { required: ["marker", "from", "to", "phase", "roles"] };
   if (!checkObject(issues, at, shape, value)) {
     return;
   }
@@ -223,7 +217,6 @@ function checkTransfer(issues: Issues, at: string, value: unknown): void {
       checkString(issues, `${at}/roles/${index}`, ROLE_KEY_PATTERN, role),
     );
   }
-  checkRelativePath(issues, `${at}/checkpoint`, value.checkpoint);
 }
 
 function checkStructure(issues: Issues, value: unknown): value is Registry {

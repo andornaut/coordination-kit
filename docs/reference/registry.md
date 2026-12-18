@@ -9,13 +9,13 @@
 | `schema`, `revision`, `updatedAt` | `1`, a non-negative integer incremented on every write, and a UTC timestamp.                                                                                |
 | `harness`                         | `claude` or `codex`: the default harness for roles without an override.                                                                                     |
 | `host`                            | `nativeProjectId` and `root` (relative to the root, normally `.`).                                                                                          |
-| `roles.<key>`                     | `ownership`, `conversations` (`claude` and `codex`, each an ID or null), and optional `harness`, `branch`, `phase` and `activation`.                        |
+| `roles.<key>`                     | `ownership`, `conversations` (`claude` and `codex`, each an ID or null), and optional `harness`, `branch`, `phase` and `activation` (`marker`).             |
 | `operations.<app>`                | `busOwner` (a registered role key), optional `activation.marker` and `lastAdoption` (`at`, `version`, `cliSha256`, optional `integrity` and `evidenceRef`). |
-| `transfers[]`                     | `marker`, `from`, `to`, `phase` (`source-held`, `accepted` or `active-confirmed`), `roles` and `checkpoint`.                                                |
+| `transfers[]`                     | `marker`, `from`, `to`, `phase` (`source-held`, `accepted` or `active-confirmed`) and `roles`.                                                              |
 
 - A role's working directory is derived from the configuration, never stored; see
-  [role directories](configuration.md#role-directories). A role entry with `worktree` is refused as
-  `registry-invalid`.
+  [role directories](configuration.md#role-directories). A role entry with `worktree` or `duties`,
+  or an `activation` or transfer with `checkpoint`, is refused as `registry-invalid`.
 - A role key has the address shape: `APP` for a single-role app and `APP/ROLE` otherwise, with
   slug parts. Every key must be a [configured role](configuration.md#apps-and-roles), and every
   `operations` key a configured app. The reserved `coordination-kit/operator` and

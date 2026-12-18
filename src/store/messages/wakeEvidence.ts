@@ -1,6 +1,6 @@
 import type { Store } from "../db.ts";
 import type { ProjectionRow } from "../projectionIndex.ts";
-import { safeWakeReason, storedWakeBlocker } from "../projections/messageWake.ts";
+import { safeWakeBlocker, safeWakeReason } from "../projections/messageWake.ts";
 import type { MessageState, MessageWakeView, UnreadMessage } from "../types.ts";
 import { messageRow, messageRows } from "./messages.ts";
 
@@ -83,7 +83,7 @@ function evidence(store: Reader, to: string, state: MessageState, row?: WakeRow)
           ? "prior-wake-outstanding"
           : safeWakeReason(row?.detail, `wake-${outcome}`);
   const blocker =
-    storedWakeBlocker(store.index, row?.blocker == null ? null : JSON.parse(row.blocker), to) ??
+    safeWakeBlocker(row?.blocker == null ? null : JSON.parse(row.blocker), to) ??
     (wake !== null && outcome !== "accepted" ? { id: wake, kind: "wake", owner: to } : null);
   let nextAction: MessageWakeView["nextAction"] = "none";
   if (state === "sent") {

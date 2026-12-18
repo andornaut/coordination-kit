@@ -1,6 +1,5 @@
 // Read the coordinator's status projections in one consistent, read-only snapshot.
 import type { Layout } from "../core/configuration/layout.ts";
-import { StateRootError } from "../core/configuration/stateDirectory.ts";
 import { Store } from "../store/db.ts";
 import {
   type HoldView,
@@ -34,14 +33,9 @@ export interface StoreWorkSnapshot {
   readonly failure?: unknown;
 }
 
-/**
- * Why an unavailable store could not be read: the refusal code of a store or state-directory
- * error, else `store-unreadable`.
- */
+/** Why an unavailable store could not be read: a store refusal code, else `store-unreadable`. */
 export function storeUnavailableReason(error: unknown): string {
-  return error instanceof StoreError || error instanceof StateRootError
-    ? error.code
-    : "store-unreadable";
+  return error instanceof StoreError ? error.code : "store-unreadable";
 }
 
 function empty(state: StoreSourceState, failure?: unknown): StoreWorkSnapshot {

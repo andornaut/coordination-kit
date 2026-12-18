@@ -4,7 +4,6 @@ import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import type { Clock } from "../core/clock.ts";
-import { assertRegistryCheckout } from "../core/configuration/checkoutBinding.ts";
 import { roleKeys } from "../core/configuration/config.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import {
@@ -138,7 +137,6 @@ function removeStaleTemps(path: string): void {
 }
 
 function lockAndWrite<T>(layout: Layout, options: UpdateOptions, write: () => T): T {
-  assertRegistryCheckout(layout);
   if (!lstatSync(layout.varDir, { throwIfNoEntry: false })) {
     try {
       mkdirSync(layout.varDir, { mode: 0o700 });
@@ -149,7 +147,6 @@ function lockAndWrite<T>(layout: Layout, options: UpdateOptions, write: () => T)
     }
   }
   function guardedWrite() {
-    assertRegistryCheckout(layout);
     removeStaleTemps(layout.registryFile);
     return write();
   }

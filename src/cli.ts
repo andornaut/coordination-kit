@@ -10,9 +10,9 @@ import { roleCheckCommand } from "./commands/roleCheck.ts";
 import { roleListCommand, wakePause, wakeResume } from "./commands/roleList.ts";
 import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
 import { status } from "./commands/status.ts";
-import { historyPrune } from "./commands/store/historyPrune.ts";
 import { storeRebuildCommand } from "./commands/store/maintenance.ts";
 import { inbox, msgClose, msgHistory, msgSend, msgShow } from "./commands/store/messages.ts";
+import { storePruneCommand } from "./commands/store/prune.ts";
 import {
   holdList,
   holdRelease,
@@ -148,7 +148,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "role list": roleListCommand,
   "role rename": roleRename,
   status,
-  "store prune": historyPrune,
+  "store prune": storePruneCommand,
   "store rebuild": storeRebuildCommand,
   "wake pause": wakePause,
   "wake resume": wakeResume,

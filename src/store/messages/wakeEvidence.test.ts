@@ -4,7 +4,6 @@ import { TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { Store } from "../db.ts";
 import { safeWakeBlocker } from "../projections/messageWake.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture } from "../testStore.ts";
-import { sendMessage } from "./messages.ts";
 import {
   keyedMessageId,
   storeClose,
@@ -13,7 +12,6 @@ import {
   storePeekMessage,
   storeSend,
 } from "./service.ts";
-import { messageWake } from "./wakeEvidence.ts";
 
 const ART_ROLE = "archies-dog-walks/art";
 const TECH_ROLE = "archies-dog-walks/tech";
@@ -22,15 +20,11 @@ const SECOND = keyedMessageId("game-coordinator", "second");
 const INDEPENDENT = keyedMessageId("game-coordinator", "independent");
 
 describe("per-original wake status", () => {
-  it("binds question references to the recipient and policy holds to their issuer", () => {
-    const ref = { itemId: "item-17", turnId: "turn-17" };
-    const question = { id: "q-art-17", kind: "question", native: ref, owner: ART_ROLE };
-    const policy = { id: "policy-art-pause", kind: "policy-hold", owner: "workspace-operator" };
+  it("binds a blocker to the recipient", () => {
+    const question = { id: "q-art-17", kind: "question", owner: ART_ROLE };
     expect(safeWakeBlocker(question, ART_ROLE)).toEqual(question);
     expect(safeWakeBlocker(question, TECH_ROLE)).toBeNull();
-    expect(safeWakeBlocker(policy, ART_ROLE)).toBeNull();
-    expect(safeWakeBlocker(policy, ART_ROLE, policy.owner)).toEqual(policy);
-    expect(safeWakeBlocker({ ...policy, owner: ART_ROLE }, ART_ROLE, policy.owner)).toBeNull();
+    expect(safeWakeBlocker({ ...question, kind: "policy-hold" }, ART_ROLE)).toBeNull();
   });
 
   it("keeps a guarded original visible to its recipient and never retries an identical send", async () => {
@@ -180,28 +174,5 @@ describe("per-original wake status", () => {
       wake: later.wake.evidence.wake,
     });
     expect(status.firstWake?.wake).not.toBe(status.wake.wake);
-  });
-
-  it("does not guess a wake for a legacy message without exact associations", () => {
-    const store = Store.open(TEST_CLOCK, ":memory:");
-    try {
-      const actor = { nativeId: COORDINATOR, role: "game-coordinator" };
-      sendMessage(store, actor, { body: "Legacy body.", id: FIRST, to: ART_ROLE });
-      store.append({
-        actor,
-        key: "wake.claimed:legacy",
-        kind: "wake.claimed",
-        payload: { conversation: ART, count: 1, harness: "codex", role: ART_ROLE, wake: SECOND },
-      });
-      expect(messageWake(store, FIRST, ART_ROLE, "sent")).toEqual({
-        blocker: null,
-        nextAction: "collect-at-safe-boundary",
-        outcome: "unknown",
-        reason: "exact-wake-evidence-unavailable",
-        wake: null,
-      });
-    } finally {
-      store.close();
-    }
   });
 });

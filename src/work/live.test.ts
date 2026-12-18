@@ -346,7 +346,7 @@ describe("work verbs on work-file items", () => {
     expect(workStart(kit, sk("sk-0002")).record.state).toBe("started");
   });
 
-  it("reads the store's hold records: work, role and app scopes, set and imported", () => {
+  it("reads the store's hold records: work, role and app scopes", () => {
     const fixture = kitFixture();
     const kit = live(fixture);
     const tech = live(fixture, IDS.tech);
@@ -360,30 +360,14 @@ describe("work verbs on work-file items", () => {
     setHold(store, kitActor, { id: "h-role", reason: "Paused", scope: "role" });
     setHold(store, coordinator, { id: "h-app", reason: "Cutover", scope: `app:${GAME}` });
     setHold(store, coordinator, { id: "h-other", reason: "Other", scope: "work:sk-0002" });
-    store.append({
-      actor: coordinator,
-      key: "hold.imported:approval-ledger:test",
-      kind: "hold.imported",
-      payload: {
-        entries: ["entry-1"],
-        id: "approval-ledger:hold-1",
-        owner: null,
-        reason: "Imported",
-        source: "approval-ledger",
-        state: "preserved",
-        work: [{ id: "sk-0001", repository: KIT }],
-      },
-    });
-    expect(holdIds()).toEqual(["h-work", "h-role", "approval-ledger:hold-1"]);
+    expect(holdIds()).toEqual(["h-work", "h-role"]);
     expect(code(() => workStart(kit, sk))).toBe("work-held");
     expect(code(() => workStart(tech, sg))).toBe("work-held");
     releaseHold(store, coordinator, "h-app");
     expect(workStart(tech, sg).record.state).toBe("started");
     releaseHold(store, coordinator, "h-work");
     releaseHold(store, kitActor, "h-role");
-    // The imported hold has no owner, so no binding can release it and it still covers the item.
-    expect(code(() => releaseHold(store, kitActor, "approval-ledger:hold-1"))).toBe("not-owner");
-    expect(code(() => workStart(kit, sk))).toBe("work-held");
+    expect(workStart(kit, sk).record.state).toBe("started");
     store.close();
   });
 
@@ -960,13 +944,13 @@ describe("work commands", () => {
       message: "app-git-failed: git-failed: fatal: index file corrupt",
     });
     // A store refusal a retry cannot clear ends the partial list with its own code.
-    writeFileSync(join(layout.varDir, "work-protocol.json"), "{}\n");
+    writeFileSync(join(layout.varDir, "coordination-authority.json"), "{}\n");
     const pointed = await run(undefined, "work", "list");
     expect(pointed).toMatchObject({ exit: EXIT_REFUSED });
-    expect(JSON.parse(pointed.err)).toMatchObject({ error: "external-state-root" });
+    expect(JSON.parse(pointed.err)).toMatchObject({ error: "store-migration-required" });
     expect(JSON.parse(pointed.out)).toMatchObject({
       complete: false,
-      store: { reason: "external-state-root", status: "unavailable" },
+      store: { reason: "store-migration-required", status: "unavailable" },
     });
   });
 

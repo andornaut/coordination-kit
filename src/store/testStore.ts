@@ -4,8 +4,6 @@ import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { makeFixture, TEST_CLOCK } from "../core/testFixtures.ts";
 import type { Registry } from "../registry/schema.ts";
 import { createRegistry } from "../registry/store.ts";
-import type { Store } from "./db.ts";
-import type { Actor } from "./types.ts";
 
 export const COORDINATOR = "00000000-0000-4000-8000-0000000000c1";
 export const TECH = "00000000-0000-4000-8000-0000000000c2";
@@ -119,78 +117,4 @@ export function fakeCodex(
     calls,
     client,
   };
-}
-
-/**
- * Record a `msg.retained` event as Coordination Kit 19 wrote it, after collecting the original,
- * so replay tests cover journals written before retention ended.
- */
-export function recordHistoricalRetention(
-  store: Store,
-  actor: Actor,
-  id: string,
-  retention: {
-    readonly owner: string;
-    readonly reason: string;
-    readonly nextBoundary: string;
-    readonly evidence?: readonly string[];
-  },
-): void {
-  const local = actor.nativeId === null && actor.worker === undefined;
-  const collect = local ? `msg.collected-local:${id}` : `msg.collected:${id}`;
-  store.transaction(() => {
-    if (store.index.get("messages", [id])?.collected_seq == null && !store.event(collect)) {
-      store.append({
-        actor,
-        key: collect,
-        kind: "msg.collected",
-        payload: { id, role: actor.role },
-      });
-    }
-    const { evidence, ...fields } = retention;
-    store.append({
-      actor,
-      key: `msg.retained:${id}:${store.head().seq}`,
-      kind: "msg.retained",
-      payload: { ...fields, ...(evidence === undefined ? {} : { evidence: [...evidence] }), id },
-    });
-  });
-}
-
-/** A historical `request.imported` event, as the retired request ledger import wrote it. */
-export interface ImportedRequest {
-  readonly id: string;
-  readonly owner: string;
-  readonly kind: string;
-  readonly summary: string;
-  readonly state: string;
-  readonly question: string | null;
-  readonly source: { readonly origin: string | null; readonly reference: string | null };
-  readonly work: readonly string[];
-  readonly reason: string | null;
-  readonly requiredOwner: string | null;
-  readonly updatedAt: string;
-}
-
-export function appendImportedRequest(store: Store, actor: Actor, request: ImportedRequest): void {
-  store.append({
-    actor,
-    key: `request.imported:${request.id}`,
-    kind: "request.imported",
-    payload: { ...request, source: { ...request.source }, work: [...request.work] },
-  });
-}
-
-/** A historical `request.closed` event from the request's owner. */
-export function appendClosedRequest(
-  store: Store,
-  actor: Actor,
-  close: { readonly id: string; readonly reason: string; readonly work?: string },
-): void {
-  store.append({
-    actor,
-    key: `request.closed:${close.id}`,
-    kind: "request.closed",
-    payload: { id: close.id, reason: close.reason, work: close.work ?? null },
-  });
 }

@@ -1,19 +1,11 @@
 import { isCanonicalUuid } from "../../core/ids.ts";
 import type { Store } from "../db.ts";
-import {
-  type Actor,
-  type CodexQuestionInput,
-  type NativeQuestionIdentity,
-  StoreError,
-  type WorkRef,
-} from "../types.ts";
+import { type Actor, type CodexQuestionInput, StoreError, type WorkRef } from "../types.ts";
 import { checkRef } from "../work-records/work.ts";
 
 type Reader = Pick<Store, "index">;
 
 export interface CodexQuestion extends CodexQuestionInput {
-  readonly attempt: number;
-  readonly native: NativeQuestionIdentity | null;
   readonly resolution: {
     readonly outcome: "answered" | "cancelled";
     readonly reply: { readonly turn: string; readonly item: string } | null;
@@ -45,8 +37,6 @@ export function readCodexQuestion(store: Reader, id: string): CodexQuestion | un
     return undefined;
   }
   return {
-    attempt: Number(row.attempt),
-    native: JSON.parse(row.native as string) as NativeQuestionIdentity | null,
     resolution: JSON.parse(row.resolution as string) as CodexQuestion["resolution"],
     thread: row.thread as string,
   };
@@ -56,10 +46,7 @@ export function readQuestionDependencies(
   store: Reader,
   id: string,
 ): readonly WorkRef[] | undefined {
-  // Questions recorded before Coordination Kit 21 keep their dependencies under `codex`.
-  const raw =
-    store.index.get("questions", [id])?.dependencies ??
-    store.index.get("question_codex", [id])?.dependencies;
+  const raw = store.index.get("questions", [id])?.dependencies;
   return typeof raw === "string" ? (JSON.parse(raw) as WorkRef[]) : undefined;
 }
 

@@ -51,9 +51,6 @@ const ACTION_V3_NOTICE =
 const CURRENT_NOTICE =
   "Coordination Kit notice: run `coordination-kit msg inbox`, act on requests within your " +
   "authority and ask the user only for their decisions.";
-const NEUTRAL_ART_NOTICE =
-  "Coordination Kit notice for archies-dog-walks/art: run coordination-kit inbox";
-const LEGACY_ART_NOTICE = "1 new messages for archies-dog-walks/art: run coordination-kit inbox";
 const SECRET_BODY = "Private body that must never reach a native transport.\n";
 
 /** The wake file's parsed contents. */
@@ -370,8 +367,6 @@ describe("Codex wakes", () => {
   });
 
   it.each([
-    [undefined, LEGACY_ART_NOTICE],
-    ["neutral", NEUTRAL_ART_NOTICE],
     ["action-v1", ACTION_V1_ART_NOTICE],
     ["action-v2", ACTION_ART_NOTICE],
     ["action-v3", ACTION_V3_NOTICE],
@@ -389,7 +384,7 @@ describe("Codex wakes", () => {
         count: 1,
         harness: "codex",
         role: ART_ROLE,
-        ...(format ? { textFormat: format } : {}),
+        textFormat: format,
         wake: id,
       },
     });
@@ -445,10 +440,7 @@ describe("Codex wakes", () => {
       expect(
         await transport.send(path, {
           ...request,
-          text:
-            format === "action-v2" || format === "action-v3" || format === "action-v4"
-              ? NEUTRAL_ART_NOTICE
-              : ACTION_ART_NOTICE,
+          text: format === "action-v1" ? ACTION_ART_NOTICE : ACTION_V1_ART_NOTICE,
         }),
       ).toMatchObject({
         status: "ambiguous",
@@ -520,7 +512,7 @@ describe("Codex wakes", () => {
     expect(store.index.rows("messages").map(({ state }) => state)).toEqual(["sent"]);
   });
 
-  it.each([LEGACY_ART_NOTICE, NEUTRAL_ART_NOTICE, ACTION_ART_NOTICE])(
+  it.each([ACTION_V1_ART_NOTICE, ACTION_ART_NOTICE, CURRENT_NOTICE])(
     "recognizes a queued wake that arrives after the first clear queue read: %s",
     async (text) => {
       const codex = fakeCodex(ART);
@@ -554,7 +546,7 @@ describe("Codex wakes", () => {
   it("does not coalesce other roles or edited notices", async () => {
     const codex = fakeCodex(ART);
     const call = codex.client.call.bind(codex.client);
-    const texts = [LEGACY_ART_NOTICE, NEUTRAL_ART_NOTICE, ACTION_ART_NOTICE].flatMap((text) => [
+    const texts = [ACTION_V1_ART_NOTICE, ACTION_ART_NOTICE].flatMap((text) => [
       text.replace(ART_ROLE, TECH_ROLE),
       `${text} extra`,
     ]);

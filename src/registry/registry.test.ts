@@ -213,7 +213,7 @@ for (let round = 0; round < Number(rounds); round += 1) {
     try {
       registry.updateRegistry(clock, layout, current.revision, (draft) => {
         draft.transfers.push({
-          checkpoint: ".coordination-kit/handoffs/x.json", from: "codex", marker: \`w\${id}-\${round}\`,
+          from: "codex", marker: \`w\${id}-\${round}\`,
           phase: "source-held", roles: ["game-coordinator"], to: "claude" });
       });
       break;
@@ -308,7 +308,6 @@ describe("role harness overrides", () => {
 
 describe("registry transfers", () => {
   const transfer = {
-    checkpoint: ".coordination-kit/handoffs/tech.json",
     from: "claude",
     marker: "transfer-1",
     phase: "accepted",

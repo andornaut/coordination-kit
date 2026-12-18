@@ -241,21 +241,21 @@ Besides tracked files, Coordination Kit leaves these in a checkout:
 - `.worktrees/<work-id>/` at each app's checkout root, an item's worker worktree. A `.worktrees/`
   pattern in `.gitignore` ignores them.
 
-| Location                                                                      | Git     | Content                                                                   |
-| ----------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------- |
-| `coordination-kit.json`, `package.json`, `package-lock.json`                  | Tracked | Apps and roles, and the kit pin for npm installs.                         |
-| `<app path>/docs/work/`                                                       | Tracked | Work files and decision lines.                                            |
-| `registry.json`, `registry.lock`                                              | Ignored | Session bindings.                                                         |
-| `coordination/`, `coordination-authority.json`, `coordination-authority.lock` | Ignored | The [journal and role records](store.md), authority receipt and lock.     |
-| `wake/`, `channel/`, `artifacts/`                                             | Ignored | [Wake files](messages.md#wake-files), channel status files and artifacts. |
-| `workspace-wakes-paused.json`, `work-sync-*.json`                             | Ignored | The [wake pause](commands.md#wake-pause) marker and work sync cursors.    |
+| Location                                                     | Git     | Content                                                                   |
+| ------------------------------------------------------------ | ------- | ------------------------------------------------------------------------- |
+| `coordination-kit.json`, `package.json`, `package-lock.json` | Tracked | Apps and roles, and the kit pin for npm installs.                         |
+| `<app path>/docs/work/`                                      | Tracked | Work files and decision lines.                                            |
+| `registry.json`, `registry.lock`                             | Ignored | Session bindings.                                                         |
+| `coordination/`                                              | Ignored | The [journal](store.md) and its writer lock.                              |
+| `wake/`, `channel/`, `artifacts/`                            | Ignored | [Wake files](messages.md#wake-files), channel status files and artifacts. |
+| `workspace-wakes-paused.json`, `work-sync-*.json`            | Ignored | The [wake pause](commands.md#wake-pause) marker and work sync cursors.    |
 
 A `var/` directory holding a journal, registry or state pointer is refused as an unfinished
 layout migration.
 
-Every record stays in the state directory. While `.coordination-kit/work-protocol.json` names an
-external state root, every command that reads the state refuses with `external-state-root`; see
-[clear an external state root](../guides/operations.md#clear-an-external-state-root).
+Every record stays in the state directory. A state directory that holds
+`coordination-authority.json` needs the
+[one-time store rewrite](../guides/operations.md#rewrite-the-store-for-coordination-kit-21).
 
 ```text
 workspace/
@@ -263,14 +263,14 @@ workspace/
   node_modules/                                  ignored dependency install
   .coordination-kit/                             ignored
     registry.json, registry.lock
-    coordination-authority.json, coordination/
+    coordination/
     wake/, channel/, artifacts/
   delivery-kit.json, .delivery-kit/              another kit's configuration and state
 dashboard/
   docs/work/                                     tracked
 ```
 
-Registry and authority files use durable file replacement, and locks use `flock(1)`.
+Registry files use durable file replacement, and locks use `flock(1)`.
 
 ### Kit state
 

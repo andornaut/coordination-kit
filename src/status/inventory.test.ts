@@ -6,10 +6,8 @@ import { describe, expect, it } from "vitest";
 
 import { main } from "../cli.ts";
 import { EXIT_INVALID, EXIT_OK } from "../core/cli/io.ts";
-import { loadLayout } from "../core/configuration/layout.ts";
 import { type GitRunner, systemGit } from "../core/git.ts";
-import { TEST_CLOCK, TEST_CONTEXT } from "../core/testFixtures.ts";
-import { Store } from "../store/db.ts";
+import { TEST_CLOCK } from "../core/testFixtures.ts";
 import { workBlock, workReady, workStart, workVerify } from "../work/live.ts";
 import {
   commit,
@@ -134,32 +132,6 @@ describe("work inventory", () => {
       path: fixture.game,
       status: "available",
     });
-  });
-
-  it("reads a closed item's commit from the stage evidence recorded before verify recorded it", () => {
-    const fixture = liveFixture({ kit: { "sk-0001": workFile("sk-0001", "Legacy", "done") } });
-    const sha = "0123456789abcdef0123456789abcdef01234567";
-    const store = Store.forLayout(TEST_CONTEXT, loadLayout(fixture.root));
-    const actor = { nativeId: IDS.kit, role: KIT };
-    const ref = { id: "sk-0001", repository: KIT };
-    store.transaction(() => {
-      for (const stage of ["merged", "verified"]) {
-        store.append({
-          actor,
-          key: `work.evidence:${stage}`,
-          kind: "work.evidence",
-          payload: { ...ref, sha, stage },
-        });
-      }
-      store.append({
-        actor,
-        key: `work.finished:${KIT}:sk-0001`,
-        kind: "work.finished",
-        payload: { ...ref, owner: KIT },
-      });
-    });
-    store.close();
-    expect(byId(fixture.root)["sk-0001"]).toMatchObject({ commit: sha, milestone: "done" });
   });
 
   it("reads each app in two Git calls and writes nothing", async () => {

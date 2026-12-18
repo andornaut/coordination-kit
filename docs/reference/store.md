@@ -10,57 +10,40 @@ backups and pruning.
 
 The journal is authoritative. Each root keeps one journal at `.coordination-kit/coordination/` in
 its primary checkout, whether it configures one app or many. Read-only commands leave a fresh
-checkout untouched. The first write records the authority receipt `coordination-authority.json`
-in the state directory and its witness `coordination/source-fence.json`. A legacy database or
-sidecar without active file authority refuses with `file-authority-legacy-state`. Wake files,
-channel files and Codex receipts are in the [state directory](configuration.md#state). Projections
-are rebuilt in memory from committed events whenever the store opens. Events keep the names they
-recorded. Projections and event reads map former app IDs and role keys through each later
-`name.renamed` event that [role rename](commands.md#role-rename) records, including names inside event keys
-such as `work.started:APP:WORK_ID`. An event recorded after a rename keeps the name it recorded.
-
-A checkout moved by a historical checkout rebind keeps its receipts in the state directory:
-`checkout-rebind.json` and the prepared intent `checkout-rebind-ID.json`. Store access and
-`status` verify them against the authority receipt, the checkout, its Git directory and the state
-directory, and refuse a mismatch with `rebind-binding`, or a partial pair with
-`rebind-incomplete`. The rebind does not name the app: record an app ID it changed with [role rename](commands.md#role-rename).
+checkout untouched. The first write creates the journal and refuses with `state-not-ignored`
+unless Git ignores `.coordination-kit/coordination/`. A state directory that holds
+`coordination-authority.json` holds a store that needs the
+[one-time rewrite](../guides/operations.md#rewrite-the-store-for-coordination-kit-21): every
+command that opens the store refuses with `store-migration-required`. Wake files, channel files
+and Codex receipts are in the [state directory](configuration.md#state). Projections are rebuilt
+in memory from committed events whenever the store opens. Events keep the names they recorded.
+Projections and event reads map former app IDs and role keys through each later `name.renamed`
+event that [role rename](commands.md#role-rename) records, including names inside event keys such
+as `work.started:APP:WORK_ID`. An event recorded after a rename keeps the name it recorded.
 
 ## Filesystem layout
 
-Sequence numbers and IDs below are illustrative. Directories appear as records are written.
+Sequence numbers below are illustrative.
 
 ```text
 .coordination-kit/coordination/
-├── source-fence.json
-├── journal/
-│   ├── writer.lock
-│   ├── batches/0000000000000001.json
-│   └── keys/<event-key-sha256>.json
-├── roles/
-│   ├── archies-dog-walks%2Fart/
-│   │   └── messages/originals/<message-id>.json
-│   └── archies-dog-walks%2Ftech/
-│       ├── messages/dispositions/<message-id>/42.json
-│       ├── inbox/reads/43.json
-│       ├── questions/<question-id>/44.json
-│       ├── holds/<hold-id>/45.json
-│       └── work/archies-dog-walks/<work-id>/46.json
-├── coordinator/
-│   └── handoffs/<handoff-id>/47.json
-└── legacy/quarantine/48.json
+├── writer.lock
+└── journal/
+    └── batches/
+        ├── 0000000000000001.json
+        └── 0000000000000003.json
 ```
 
-| Path                                   | Content                                                                                                                                                                                                                                                            |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `journal/batches/<first-seq>.json`     | Immutable commit manifest: the event range, hash chain and exact companion path digests. The name is the first sequence padded to 16 digits.                                                                                                                       |
-| `journal/keys/`, `journal/writer.lock` | Per-event idempotency index and the journal writer lock. An interrupted transaction may leave preparation files in `journal/` for the next writer to recover.                                                                                                      |
-| `roles/<encoded-role>/`                | Each role's records: originals it sent, dispositions and inbox reads of its messages, wakes, sessions, questions, decisions, holds, work and proposed items. A declared `--from` sender, configured or not, keeps its originals here too. `%2F` encodes the slash. |
-| `coordinator/`                         | Handoff records, the upgrade marker, and replayed historical records such as policy holds, runner events and review briefs.                                                                                                                                        |
-| `legacy/quarantine/`                   | Events, or parts of events, whose owner or scope could not be verified, kept as evidence with their reason.                                                                                                                                                        |
+| Path                               | Content                                                                                                                                                   |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `journal/batches/<first-seq>.json` | One committed transaction: `{"events": [...], "schema": 2}` as canonical JSON. The name is the batch's first sequence padded to 16 digits.                |
+| `writer.lock`                      | The journal lock: a writer holds it exclusively, a reader shared. A writer waits up to 10 seconds for it, then refuses with the transient `journal-busy`. |
 
-A companion path carries authority only when a committed batch names its exact digest. Use the
-CLI to read and change coordination state. Keep the journal, its companion records and the
-authority metadata out of Git, and keep backups outside the checkout. See
+A batch is written to a temporary file and renamed into place, so a reader sees whole batches
+only. [store prune](commands.md#store-prune) writes the replacement journal to `journal.next/`,
+renames `journal/` to `journal.old/` and `journal.next/` to `journal/`, then deletes
+`journal.old/`. The next writer finishes or discards an interrupted swap. Use the CLI to read and
+change coordination state. Keep the journal out of Git and keep backups outside the checkout. See
 [configuration and Git boundaries](configuration.md#state).
 
 ## Writer fence
@@ -114,54 +97,42 @@ The committed journal is append-only.
 | `prevHash` | The previous event's `hash`; 64 zeros for seq 1.                                                          |
 | `hash`     | sha256 of `prevHash`, a newline and the canonical JSON of `{actor, at, key, kind, payload, schema, seq}`. |
 
-Some historical events also carry `actor.worker`, which is part of the hash input.
-
 Coordination Kit writes these kinds:
 
-| Family    | Kinds                                                                                                                                                           |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Messages  | `msg.sent`, `inbox.read`, `msg.collected`, `msg.closed`                                                                                                         |
-| Wakes     | `wake.claimed`, `wake.completed`, `wake.guarded`, `wake.coalesced`                                                                                              |
-| Questions | `question.opened`, `question.answer-recorded`, `question.answer-work`, `question.answered`, `question.projection`, `question.cancelled`                         |
-| Holds     | `hold.set`, `hold.released`                                                                                                                                     |
-| Sessions  | `session.started`, `handoff.opened`, `handoff.ready`, `handoff.state`                                                                                           |
-| Work      | `work.started`, `work.evidence` (historical), `work.blocked`, `work.unblocked`, `work.ready`, `work.finished`, and the `project-task.*` kinds of proposed items |
-| Store     | `store.upgraded`, the [upgrade marker](#upgrade-marker)                                                                                                         |
+| Family    | Kinds                                                                                                                                   |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Messages  | `msg.sent`, `inbox.read`, `msg.collected`, `msg.closed`                                                                                 |
+| Wakes     | `wake.claimed`, `wake.completed`, `wake.guarded`, `wake.coalesced`                                                                      |
+| Questions | `question.opened`, `question.answer-recorded`, `question.answer-work`, `question.answered`, `question.projection`, `question.cancelled` |
+| Holds     | `hold.set`, `hold.released`                                                                                                             |
+| Sessions  | `session.started`, `handoff.opened`, `handoff.ready`, `handoff.state`                                                                   |
+| Work      | `work.started`, `work.blocked`, `work.unblocked`, `work.ready`, `work.finished`, and the `project-task.*` kinds of proposed items       |
 
-Journals may also hold historical kinds, such as imported messages and requests,
-runner events, review briefs, policy holds, compaction policies, artifact records and per-role
-handoff activation. They still verify and replay; nothing writes new ones. A kind without a
-projection is still stored and chained, so a later projection can read it on its next rebuild.
+A kind without a projection is still stored and chained, so a later projection can read it on its
+next rebuild.
 
 Projections, rebuilt from the events:
 
 - `messages`: one row per message: sender, recipient, body and `body_sha256`, links, state
   (`sent`, `delivered`, `handled` or `superseded`), delivery and close times, work ID, successor,
-  evidence, transfer and legacy provenance. A body removed by a historical reduced checkpoint reads
-  as `bodyExpired: true`.
+  evidence and transfer.
 - `wake_state`, `wake_failures`, `wakes` and `message_wakes`: per recipient, whether a wake is
   pending and which is outstanding, and the guarded and failed wakes since the last inbox read;
   the wake log; the wake evidence of each message.
 - `questions`, `question_answers`, `decisions` and `holds`, with the Codex question records.
-- `work`, `work_evidence` and `work_retained`: [work records](#work-records). `project_tasks`:
+- `work` and `work_retained`: [work records](#work-records). `project_tasks`:
   proposed items.
 - `sessions`, `handoffs` and `handoff_roles`: the latest session start per role and the handoff
   records.
-- `requests`: [imported requests](#requests). Historical runner events, review briefs and
-  compaction policies replay into their own projections.
 
-`store rebuild` verifies the selected checkpoint and tail, or the whole hash chain, and replays
-the events into fresh projections. It prints `{schema, verified, events, head}`.
+`store rebuild` verifies the whole hash chain and replays the events into fresh projections. It prints `{schema, verified, events, head}`.
 
 ## Upgrade marker
 
-The first write to a store without the marker records `store.upgraded`, key
-`store.upgraded:20`, once, as the watchdog and ahead of that write's own events; a transaction that
-writes nothing else does not record it. Its payload `{app}` names the app at `"."`, or null when
-no single app is there. Its companion record is under `coordinator/upgrades/`.
-
-A proposal recorded without an `app` belongs to the marker's `app`, under its current name; before
-the marker, to the current app at `"."`.
+A store may hold one `store.upgraded` event, key `store.upgraded:20`, which nothing writes now. Its
+payload `{app}` names the app at `"."`, or null when no single app was there. A proposal recorded
+without an `app` belongs to the marker's `app`, under its current name; without the marker, to the
+current app at `"."`.
 
 ## Message lifecycle
 
@@ -284,7 +255,7 @@ wake is deferred and originals are still unread, the result reports their count 
 `wake.inboxPending` with the command to run. A wake never answers or clears a question or hold.
 
 `msg show ID` reports a message's wake evidence: reason codes and safe references, never native
-payloads. Historical reason codes stay readable.
+payloads.
 [`store prune`](commands.md#store-prune) removes leftover Codex receipts and
 locks once their completions are stored.
 
@@ -364,8 +335,7 @@ with the form.
   a default option, a timeout or an undisplayed form is no answer: the question stays pending.
   Record an explicit cancellation with `question cancel`.
 - When visibility is unknown, check the question in its owning conversation and present the same
-  record again. The CLI records no live native request identity; replay keeps historical Codex
-  identities.
+  record again. The CLI records no native request identity.
 
 `question list` and `role join` report recorded questions independently of native prompt visibility.
 
@@ -415,17 +385,8 @@ kind that a held role owns (`work-held`), and refuses a held role's own transiti
 item (`app-role-held`). The operator may still cancel or rewire such an item. A work hold
 covers its item. Releasing a hold attempts one guarded wake of each role it held.
 
-Historical holds replay with whatever effect still maps onto current apps and roles, and are
-released the same way:
-
-- A historical `app:<id>` hold, set by `hold set --app` or `hold policy-set --app`, is an app hold
-  on `<id>`. It also covers work stored under an app's previous name.
-- A user policy hold (`source: user-policy`) on `role:<ROLE>` is a role hold owned by that role; on
-  `work:<REPOSITORY>:<WORK_ID>`, a work hold on that item.
-- A `work:<WORK_ID>` hold without an app covers that work ID in any app; an imported ledger hold
-  (`source: approval-ledger`) covers its listed items.
-- A hold whose app, role or item no longer exists holds nothing. `hold list` without an address
-  still lists it, and its owner or the operator can release it.
+A hold whose app, role or item no longer exists holds nothing. `hold list` without an address still
+lists it, and its owner or the operator can release it.
 
 ### Lists
 
@@ -516,9 +477,6 @@ completes or cancels it; each role records its own readiness, or another caller 
   `invalid-transition` or `handoff-not-preparing`.
 - `handoff show [ID]` prints the handoff, else the latest, with per-role ready times and its holds.
 
-Historical journals may also hold a `prepared` state and per-role `handoff.active` events; both
-replay.
-
 ## Work records
 
 Owner, scope and decisions stay in the work file, `<app path>/docs/work/<id>.md` on its
@@ -561,10 +519,7 @@ repeated transition writes nothing.
 
 The `work.finished` payload is `{repository, id, owner, sha}` for `done`, where `repository` holds
 the app ID and `sha` the released commit; it adds `status` for `cancelled`, and `status` and
-`successors` for `superseded`. A record's `commit` is that `sha`; for an item closed before
-Coordination Kit 21, whose finish has none, it is the last `verified` or `merged` commit of its
-historical `work.evidence` events, which nothing records any more. A
-record's `state` is `finished`, else `blocked`, else `ready`, else `started`, else `recorded`.
+`successors` for `superseded`. A record's `commit` is that `sha`. A record's `state` is `finished`, else `blocked`, else `ready`, else `started`, else `recorded`.
 `work show` prints the owner, the work file's status and title, the record or null, and the
 covering holds. `work history` prints the item's events in order.
 
@@ -573,8 +528,3 @@ history; nothing records new ones. Once the work file of a proposal without a re
 is on the default branch, the item records `work.*` events like any work-file item and its
 `project-task.*` events stay as written
 ([one kind per item](../design/work-protocol.md#one-kind-per-item)).
-
-## Requests
-
-Historical `request.imported` and `request.closed` events record requests imported from a retired
-ledger. They replay into the store and no command lists them.

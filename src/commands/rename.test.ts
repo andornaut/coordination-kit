@@ -175,34 +175,6 @@ describe("role rename", () => {
     expect([sent.code, sent.err]).toEqual([EXIT_REFUSED, '{"error":"recipient-unregistered"}\n']);
   });
 
-  it("maps a historical app compaction policy to an app ID with an underscore", async () => {
-    const { append, operator, read } = setup();
-    // Historical: nothing writes compaction policies any more.
-    append({ nativeId: null, role: null }, [
-      {
-        key: "compaction.policy-set:standing",
-        kind: "compaction.policy-set",
-        payload: {
-          approval: "decision:fixture",
-          id: "standing",
-          issuer: null,
-          minAgeDays: 0,
-          revision: 1,
-          scope: "app:art-kit",
-          window: 100,
-        },
-      },
-    ]);
-    const renamed = await operator("role", "rename", "art-kit", "art_kit");
-    expect(renamed.code, renamed.err).toBe(EXIT_OK);
-    read((store) => {
-      expect(store.index.get("compaction_policies", ["standing"])).toMatchObject({
-        scope: "app:art_kit",
-        state: "active",
-      });
-    });
-  });
-
   it("finishes the registry of a rename the configuration already names", async () => {
     const { configFile, operator, root } = setup();
     const config = JSON.parse(readFileSync(configFile, "utf8"));
@@ -316,7 +288,6 @@ describe("rename sequences and races", () => {
   it("refuses a role in a registry transfer until the transfer is confirmed", async () => {
     const { layout, operator } = setup();
     const draft = {
-      checkpoint: ".coordination-kit/handoffs/tech.json",
       from: "claude" as const,
       marker: "transfer-1",
       phase: "accepted" as const,

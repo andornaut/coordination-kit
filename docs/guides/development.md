@@ -105,8 +105,8 @@ host name; the layers below take them as explicit leading parameters or context 
 `registry/index.ts` is the registry module's interface. Within `store/`, `types.ts`, `eventCodec.ts`
 and the projections in `projections/` sit below `db.ts`, so every record module can take a `Store`.
 The store opens through `context.ts`. Its record families live under `messages/`, `decisions/`,
-`sessions/`, `projects/`, and `work-records/`. `files/` owns file-backed authority, including
-history prune in `files/compaction/`, and `maintenance/` holds store rebuild.
+`sessions/`, `projects/`, and `work-records/`. `files/journal.ts` owns the journal on disk, and
+`maintenance/` holds store rebuild and prune.
 
 `core/address.ts` owns slugs and addresses, `core/configuration/` owns the layout and the
 `coordination-kit.json` schema, `core/files/` owns durable

@@ -2,23 +2,7 @@
 // An answer recorded without a work item is linked to one by a later `question.answer-work`.
 import { payloadText as text } from "../eventCodec.ts";
 import { type ProjectionIndex, updateRow } from "../projectionIndex.ts";
-import { ensure, type JsonObject, type Projection, type StoredEvent } from "../types.ts";
-import { policyHoldReleased, policyHoldSet } from "./policyHolds.ts";
-
-/** Ledger hold states that no longer hold anything; an imported hold in one is history only. */
-const CLOSED_HOLD_STATES: readonly string[] = [
-  "answered",
-  "cancelled",
-  "cleared",
-  "closed",
-  "released",
-  "superseded",
-];
-
-/** An imported hold is open unless its recorded state is a closed one. */
-function holdOpen(state: string | null): boolean {
-  return state === null || !CLOSED_HOLD_STATES.includes(state);
-}
+import { ensure, type Projection, type StoredEvent } from "../types.ts";
 
 const opened = (index: ProjectionIndex, event: StoredEvent): void => {
   const p = event.payload;
@@ -88,51 +72,19 @@ const holdSet = (index: ProjectionIndex, event: StoredEvent): void => {
   ensure(index.get("holds", [id]) === undefined, "duplicate-hold");
   index.put("holds", [id], {
     id,
-    ledger_state: null,
     reason: text(p, "reason"),
     released_at: null,
     role: text(p, "role"),
     scope,
     set_at: event.at,
     set_seq: event.seq,
-    source: null,
     state: "active",
-    work: JSON.stringify(work),
-  });
-};
-
-const holdImported = (index: ProjectionIndex, event: StoredEvent): void => {
-  const p = event.payload;
-  const id = text(p, "id") ?? event.key;
-  if (index.get("holds", [id]) !== undefined) {
-    return;
-  }
-  const work = (Array.isArray(p.work) ? (p.work as readonly JsonObject[]) : []).flatMap((item) =>
-    typeof item.repository === "string" && typeof item.id === "string"
-      ? [{ id: item.id, repository: item.repository }]
-      : [],
-  );
-  const state = text(p, "state");
-  index.put("holds", [id], {
-    id,
-    ledger_state: state,
-    reason: text(p, "reason") ?? "",
-    released_at: null,
-    role: text(p, "owner"),
-    scope: `work:${work.map((item) => `${item.repository}:${item.id}`).join(",")}`,
-    set_at: event.at,
-    set_seq: event.seq,
-    source: text(p, "source"),
-    state: holdOpen(state) ? "active" : "released",
     work: JSON.stringify(work),
   });
 };
 
 export const QUESTIONS_PROJECTION: Projection = {
   apply: {
-    "hold.imported": holdImported,
-    "hold.policy-released": policyHoldReleased,
-    "hold.policy-set": policyHoldSet,
     "hold.released": (index, event) => {
       updateRow(index, "holds", [text(event.payload, "id")], {
         released_at: event.at,

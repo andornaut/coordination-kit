@@ -8,13 +8,12 @@ import { RECORD_ID, requireMessageAnswer } from "../decisions/questions.ts";
 import { canonicalJson, normalizeLinks, REF, sha256 } from "../eventCodec.ts";
 import type { Cell, ProjectionRow } from "../projectionIndex.ts";
 import { secretShape } from "../secrets.ts";
-import { isOperator } from "../sessions/identity.ts";
+import { isOperator, systemSender } from "../sessions/identity.ts";
 import {
   type Actor,
   ensure,
   type Json,
   type JsonObject,
-  type LegacyOrigin,
   type MessageLink,
   type MessageState,
   type MessageTransfer,
@@ -25,7 +24,6 @@ import {
 } from "../types.ts";
 import { checkRef } from "../work-records/work.ts";
 import { collectionEvent } from "./collection.ts";
-import { messageDecision, verifiedSender } from "./decisions.ts";
 import { isClosedMessageState, isOpenMessageState, OPEN_MESSAGE_STATES } from "./states.ts";
 
 /** Legacy message IDs keep their exact form; new sends use canonical UUIDs. */
@@ -38,66 +36,39 @@ function parse<T>(value: Cell | undefined): T {
   return JSON.parse((value as string | undefined) ?? "null") as T;
 }
 
-function bodyView(
-  store: Pick<Store, "eventAt"> &
-    Partial<Pick<Store, "legacyArchiveMetadata" | "messageBodyRetired">>,
-  row: Row,
-): Pick<MessageView, "body" | "bodyExpired" | "bodyArchived"> {
-  const body = row.body as string;
-  const original = body === "" ? store.eventAt(Number(row.sent_seq)) : undefined;
-  if (original === undefined || original.payload.body !== undefined) {
-    return { body };
-  }
-  if (store.messageBodyRetired?.(original.seq) === true) {
-    return { bodyExpired: true };
-  }
-  const archive = store.legacyArchiveMetadata?.(original.seq);
-  return {
-    bodyExpired: true,
-    ...(archive === undefined ? {} : { bodyArchived: archive.provenance }),
-  };
+/** Whether the session bound to the sender, or Coordination Kit itself, sent the original. */
+function verifiedSender(store: Pick<Store, "eventAt">, row: Row): boolean {
+  const event = store.eventAt(Number(row.sent_seq));
+  const sender = row.from_role as string;
+  return (
+    event?.kind === "msg.sent" &&
+    event.actor.role === sender &&
+    ROLE.test(sender) &&
+    (isCanonicalUuid(event.actor.nativeId) || systemSender(event.actor, sender))
+  );
 }
 
-function originalOf(row: Row) {
-  return {
-    bodySha256: row.body_sha256 as string,
-    from: row.from_role as string,
-    id: row.id as string,
-    open: isOpenMessageState(row.state),
-    sentSeq: Number(row.sent_seq),
-    to: row.to_role as string,
-  };
-}
-
-type Reader = Pick<Store, "index" | "event" | "eventAt"> &
-  Partial<Pick<Store, "legacyArchiveMetadata" | "messageBodyRetired">>;
+type Reader = Pick<Store, "index" | "event" | "eventAt">;
 
 function rowView(store: Reader, row: Row, includeBody: boolean): MessageView {
-  const original = originalOf(row);
-  const verified = verifiedSender(store, original);
-  const recorded = messageDecision(store, original);
-  const decision = recorded?.display === "attested" ? recorded : undefined;
+  const verified = verifiedSender(store, row);
   const nullable = (key: string) => (row[key] as string | null) ?? null;
   return {
     bodySha256: row.body_sha256 as string,
     closedAt: nullable("closed_at"),
     createdAt: row.created_at as string,
-    ...(decision === undefined ? {} : { decision }),
     deliveredAt: nullable("delivered_at"),
     evidence: parse<string[]>(row.evidence ?? "[]"),
     from: row.from_role as string,
     id: row.id as string,
-    legacy: row.legacy == null ? null : parse<LegacyOrigin | null>(row.legacy),
     links: parse<MessageLink[]>(row.links),
     senderVerification: verified ? "verified" : "declared",
     state: row.state as MessageState,
     supersededBy: nullable("superseded_by"),
     to: row.to_role as string,
     ...(row.transfer == null ? {} : { transfer: parse<MessageTransfer>(row.transfer) }),
-    unconfirmed: Number(row.unconfirmed) === 1,
     work: nullable("work"),
-    worker: nullable("worker"),
-    ...(includeBody ? bodyView(store, row) : {}),
+    ...(includeBody ? { body: row.body as string } : {}),
   };
 }
 
@@ -294,7 +265,10 @@ export function closeMessage(
   return store.transaction(() => {
     const row = recipientRow(store, actor, id);
     if (input.question !== undefined) {
-      requireMessageAnswer(store, row.to_role as string, input.question, originalOf(row));
+      requireMessageAnswer(store, row.to_role as string, input.question, {
+        bodySha256: row.body_sha256 as string,
+        id,
+      });
     }
     const payload: JsonObject = {
       evidence,
@@ -304,7 +278,6 @@ export function closeMessage(
       work: input.work ?? null,
     };
     if (isClosedMessageState(row.state)) {
-      ensure(messageDecision(store, originalOf(row))?.status !== "declined", "message-declined");
       ensure(
         row.transfer == null &&
           row.state === state &&
@@ -518,8 +491,7 @@ function verifyTransferAcceptance(
         (link) => link.kind === "event-kind" && link.ref === "message-transfer-accepted",
       ) &&
       links.some((link) => link.kind === "message" && link.ref === original.id) &&
-      links.some((link) => link.kind === target.kind && link.ref === target.ref) &&
-      messageDecision(store, originalOf(row))?.status !== "declined",
+      links.some((link) => link.kind === target.kind && link.ref === target.ref),
     "message-transfer-acceptance-required",
   );
 }

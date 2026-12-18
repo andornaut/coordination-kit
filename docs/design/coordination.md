@@ -139,6 +139,7 @@ Reference: [work files](../reference/work-files.md),
 | ck-0217 | Share one CLI grammar, options and error format                                 | [ck-0217.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0217.md) |
 | ck-0218 | Report problems and warnings in one shape                                       | [ck-0218.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0218.md) |
 | ck-0219 | Rename commands to the shared grammar                                           | [ck-0219.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0219.md) |
+| ck-0221 | Simplify the store                                                              | [ck-0221.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0221.md) |
 | ck-0223 | Remove install, overwrite managed skills and retire checkpoints                 | [ck-0223.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0223.md) |
 | ck-0225 | Install managed skills in .agents/skills                                        | [ck-0225.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0225.md) |
 | ck-0226 | Link the project skill folder                                                   | [ck-0226.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0226.md) |

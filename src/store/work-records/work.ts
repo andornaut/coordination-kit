@@ -116,9 +116,6 @@ function workKey(repository: string, id: string): string {
 function relatedWork(index: ProjectionIndex) {
   const byWork = (rows: readonly Row[]) =>
     Map.groupBy(rows, (row) => workKey(row.repository as string, row.id as string));
-  const evidence = byWork(
-    [...index.rows("work_evidence")].sort((a, b) => Number(a.seq) - Number(b.seq)),
-  );
   const retained = byWork(
     [...index.rows("work_retained")].sort((a, b) => Number(a.seq) - Number(b.seq)),
   );
@@ -134,7 +131,7 @@ function relatedWork(index: ProjectionIndex) {
       ),
     (row) => workKey(row.parent_repository as string, row.parent_id as string),
   );
-  return { children, evidence, retained };
+  return { children, retained };
 }
 
 /** The record of one work item from a verified store index. */
@@ -158,20 +155,13 @@ function workView(
   const finishedAt = nullable(row, "finished_at");
   const dispatch = nullable(row, "dispatch");
   const finish = finishedAt === null ? null : finishOutcome(store, ref);
-  // Before Coordination Kit 21, `work verify` recorded the commit as stage evidence.
-  const legacy = (related.evidence.get(key) ?? []).findLast(
-    ({ stage }) => stage === "verified" || stage === "merged",
-  );
   return {
     block: row.block == null ? null : (JSON.parse(row.block as string) as WorkBlock),
     children: (related.children.get(key) ?? []).map((child) => ({
       id: child.id as string,
       repository: child.repository as string,
     })),
-    commit:
-      finish === null || finish.finishedStatus !== "done"
-        ? null
-        : (finish.sha ?? (legacy === undefined ? null : (legacy.sha as string))),
+    commit: finish?.finishedStatus === "done" ? finish.sha : null,
     finishedAt,
     finishedStatus: finish?.finishedStatus ?? null,
     successors: finish?.successors ?? [],

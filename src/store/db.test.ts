@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -6,11 +6,10 @@ import { describe, expect, it } from "vitest";
 
 import { clockAt, TEST_CLOCK, TEST_CONTEXT } from "../core/testFixtures.ts";
 import { Store } from "./db.ts";
-import { canonicalJson, eventHash, sha256 } from "./eventCodec.ts";
-import { legacyCompletionFingerprint } from "./legacyArchive.ts";
-import { closeMessage, messageWithBody, readInbox, sendMessage } from "./messages/messages.ts";
-import { recordHistoricalRetention, storeFixture } from "./testStore.ts";
-import { GENESIS, type StoredEvent } from "./types.ts";
+import { canonicalJson, eventHash } from "./eventCodec.ts";
+import { closeMessage, readInbox, sendMessage } from "./messages/messages.ts";
+import { storeFixture } from "./testStore.ts";
+import { GENESIS } from "./types.ts";
 
 const SENDER = { nativeId: "00000000-0000-4000-8000-00000000000a", role: "game-coordinator" };
 const RECIPIENT = {
@@ -41,11 +40,6 @@ function populate(store: Store): void {
   readInbox(store, RECIPIENT);
   closeMessage(store, RECIPIENT, uuid(1), { evidence: ["commit:abc123"], work: "ck-0017" });
   closeMessage(store, RECIPIENT, uuid(2), { supersededBy: uuid(1) });
-  recordHistoricalRetention(store, RECIPIENT, uuid(3), {
-    nextBoundary: "next review",
-    owner: RECIPIENT.role,
-    reason: "waiting on art",
-  });
 }
 
 describe("canonicalJson", () => {
@@ -70,9 +64,7 @@ describe("Store", () => {
         id: uuid(1),
         to: RECIPIENT.role,
       });
-      // The upgrade marker precedes the first write.
       expect(writer.events().map(({ at, kind }) => [kind, at])).toEqual([
-        ["store.upgraded", "2026-01-02T03:04:05.000Z"],
         ["msg.sent", "2026-01-02T03:04:05.000Z"],
       ]);
     } finally {
@@ -83,10 +75,12 @@ describe("Store", () => {
       expect(() =>
         reader.append({ actor: SENDER, key: "read-only:1", kind: "test.read-only", payload: {} }),
       ).toThrow("store-read-only");
-      expect(reader.events()).toHaveLength(2);
+      expect(reader.events()).toHaveLength(1);
     } finally {
       reader.close();
     }
+    writeFileSync(join(layout.varDir, "coordination-authority.json"), "{}\n");
+    expect(() => Store.readLayout(TEST_CONTEXT, layout)).toThrow("store-migration-required");
   });
 
   it("chains every event to the previous hash from the genesis value", () => {
@@ -125,276 +119,6 @@ describe("Store", () => {
     expect(messages(store)).toEqual(before);
     expect(store.index.rows("wake_state")).toEqual(wakes);
     store.close();
-  });
-
-  it("replays a reset without reviving retired transports or archive bodies", () => {
-    const source = Store.open(TEST_CLOCK, ":memory:");
-    const target = RECIPIENT.role;
-    const other = SENDER.role;
-    const commit = "a".repeat(40);
-    const archivedBody = `Historical runner COMPLETE ${commit}`;
-    const appendWake = (store: Store, id: string, role: string, message: string) =>
-      store.append({
-        actor: { nativeId: null, role: null },
-        key: `wake.claimed:${id}`,
-        kind: "wake.claimed",
-        payload: { count: 1, harness: "codex", messages: [message], role, wake: id },
-      }).event;
-    const anchor = source.append({
-      actor: SENDER,
-      key: "anchor",
-      kind: "test.anchor",
-      payload: {},
-    });
-    const archive = source.append({
-      actor: SENDER,
-      key: `msg.imported:${uuid(1)}`,
-      kind: "msg.imported",
-      payload: {
-        body: archivedBody,
-        bodySha256: sha256(archivedBody),
-        from: other,
-        id: uuid(1),
-        state: "handled",
-        to: target,
-      },
-    }).event;
-    sendMessage(source, SENDER, { body: "Completed", id: uuid(2), to: other });
-    const retiredWake = appendWake(source, "retired", other, uuid(2));
-    // Earlier journals could close a message without an authenticated collection event.
-    source.append({
-      actor: SENDER,
-      key: `msg.closed:${uuid(2)}`,
-      kind: "msg.closed",
-      payload: { id: uuid(2), state: "handled" },
-    });
-    sendMessage(source, SENDER, { body: "Still unread", id: uuid(3), to: target });
-    const retainedWake = appendWake(source, "retained", target, uuid(3));
-    const reset = source.head();
-    const entries = source.events().map((event) => {
-      if (event.seq === retiredWake.seq) {
-        const tombstone = { ...event, payload: {} };
-        return {
-          event: tombstone,
-          reducedDigest: sha256(canonicalJson(tombstone)),
-          transportRetired: true,
-        };
-      }
-      if (
-        event.kind === "msg.imported" ||
-        (event.payload.id === uuid(2) && event.kind === "msg.sent")
-      ) {
-        const payload = { ...event.payload };
-        delete payload.body;
-        const reduced = { ...event, payload };
-        const reducedDigest = sha256(canonicalJson(reduced));
-        return event.kind === "msg.imported"
-          ? {
-              bodyRetired: true,
-              event: reduced,
-              reducedDigest,
-              legacyArchive: {
-                completionFingerprints: [legacyCompletionFingerprint(commit)],
-                provenance: "import-only",
-              },
-            }
-          : { bodyRetired: true, event: reduced, reducedDigest };
-      }
-      return { event };
-    });
-    source.close();
-
-    const checkpoint = {
-      anchor: { hash: anchor.event.hash, seq: anchor.event.seq },
-      entries,
-      generationReset: reset,
-      head: reset,
-      registryRevision: 1,
-      resetBoundary: true,
-      schema: 4,
-    };
-    const receipt = { digest: sha256(canonicalJson(checkpoint)), head: reset };
-    const tail: StoredEvent[] = [];
-    const events = (afterSeq = 0) => tail.filter(({ seq }) => seq > afterSeq);
-    const open = () =>
-      Store.openFileProjection(TEST_CLOCK, ":memory:", {
-        checkpoint: { receipt, value: checkpoint },
-        journal: {
-          events,
-          withWriter: (write) =>
-            write({ commit: (committed) => void tail.push(...committed), events }),
-        },
-        records: () => [],
-      });
-    const store = open();
-    try {
-      expect(store.generationResetHead()).toEqual(reset);
-      expect(store.event(retiredWake.key)).toMatchObject({
-        hash: retiredWake.hash,
-        payload: {},
-        seq: retiredWake.seq,
-      });
-      expect(store.index.rows("wakes").map(({ id }) => id)).toEqual(["retained"]);
-      expect(store.index.get("wake_state", [other])).toMatchObject({
-        outstanding: null,
-        pending: 0,
-      });
-      expect(store.index.get("wake_state", [target])).toMatchObject({
-        outstanding: retainedWake.payload.wake,
-        pending: 1,
-      });
-      for (const id of [uuid(1), uuid(2)]) {
-        const message = messageWithBody(store, id);
-        expect(message.bodyExpired).toBe(true);
-        expect(message.body).toBeUndefined();
-        expect(message.bodyArchived).toBeUndefined();
-      }
-      expect(messageWithBody(store, uuid(3)).body).toBe("Still unread");
-      expect(store.archivedLegacyCompletion(target, commit)).toEqual({
-        id: uuid(1),
-        seq: archive.seq,
-      });
-      const written = appendWake(store, "after-reset", target, uuid(3));
-      expect(written.prevHash).toBe(reset.hash);
-      expect(store.rebuild().head).toEqual(store.head());
-      expect(store.index.rows("wakes").map(({ id }) => id)).toEqual(["retained", "after-reset"]);
-    } finally {
-      store.close();
-    }
-    const reopened = open();
-    try {
-      expect(reopened.index.get("wake_state", [target])?.outstanding).toBe("after-reset");
-      expect(reopened.index.rows("wakes").map(({ id }) => id)).toEqual(["retained", "after-reset"]);
-    } finally {
-      reopened.close();
-    }
-  });
-
-  it("rebuilds a journal holding retired reminder, notice and attention events", () => {
-    const store = Store.open(TEST_CLOCK, scratch());
-    const system = { nativeId: null, role: null };
-    const coordinator = { nativeId: null, role: "game-coordinator" };
-    const codex = "00000000-0000-4000-8000-0000000000d3";
-    sendMessage(store, SENDER, { body: "b\n", id: uuid(1), to: RECIPIENT.role });
-    const wake = (id: string) => {
-      const claimed = store.append({
-        actor: system,
-        key: `wake.claimed:${id}`,
-        kind: "wake.claimed",
-        payload: {
-          conversation: codex,
-          count: 1,
-          harness: "codex",
-          messages: [uuid(1)],
-          role: RECIPIENT.role,
-          wake: id,
-        },
-      });
-      store.append({
-        actor: system,
-        key: `wake.completed:${id}`,
-        kind: "wake.completed",
-        payload: {
-          blocker: null,
-          detail: null,
-          outcome: "accepted",
-          role: RECIPIENT.role,
-          wake: id,
-        },
-      });
-      return claimed.event.seq;
-    };
-    wake("w-1");
-    store.append({
-      actor: system,
-      key: "notice.consumed:w-1",
-      kind: "notice.consumed",
-      payload: {
-        conversation: codex,
-        id: "w-1",
-        item: "item-1",
-        role: RECIPIENT.role,
-        turn: "turn-1",
-      },
-    });
-    store.append({
-      actor: coordinator,
-      key: "reminder.claimed:r-1",
-      kind: "reminder.claimed",
-      payload: {
-        harness: "codex",
-        id: "r-1",
-        nativeId: codex,
-        originals: [{ id: uuid(1), wake: "w-1" }],
-        revision: 1,
-        role: RECIPIENT.role,
-      },
-    });
-    store.append({
-      actor: coordinator,
-      key: "reminder.settled:r-1",
-      kind: "reminder.settled",
-      payload: { id: "r-1", outcome: "submitted", reason: "typed" },
-    });
-    const claimSeq = wake("w-2");
-    store.append({
-      actor: system,
-      key: "notice.released:w-2",
-      kind: "notice.released",
-      payload: {
-        claimSeq,
-        conversation: codex,
-        id: "w-2",
-        inboxReads: [],
-        queueId: "queue-w-2",
-        reason: "accepted-queue-absent-originals-collected",
-        role: RECIPIENT.role,
-      },
-    });
-    sendMessage(store, coordinator, {
-      body: "Urgent work remains unread.",
-      id: uuid(2),
-      links: [{ kind: "unblock-recipient", ref: RECIPIENT.role }],
-      to: "game-coordinator",
-    });
-    store.append({
-      actor: coordinator,
-      key: `msg.closed:${uuid(2)}`,
-      kind: "msg.closed",
-      payload: {
-        evidence: ["attention-source-cleared"],
-        id: uuid(2),
-        state: "handled",
-        supersededBy: null,
-        work: null,
-      },
-    });
-    const before = messages(store);
-    const wakes = store.index.rows("wake_state");
-    expect(wakes).toContainEqual({ outstanding: null, pending: 1, role: RECIPIENT.role });
-    expect(store.rebuild().events).toBe(store.events().length);
-    expect(messages(store)).toEqual(before);
-    expect(store.index.rows("wake_state")).toEqual(wakes);
-    expect(store.index.get("messages", [uuid(2)])).toMatchObject({
-      delivered_at: null,
-      state: "handled",
-    });
-    expect(store.index.rows("pending_notices")).toEqual([]);
-    expect(store.index.rows("reminder_claims")).toEqual([]);
-    expect(store.index.rows("reminder_originals")).toEqual([]);
-    const head = store.verify().head;
-    store.close();
-
-    // Reopening preserves the exact recorded actor.
-    const reopened = Store.open(TEST_CLOCK, store.path);
-    try {
-      expect(reopened.verify().head).toEqual(head);
-      const reminders = reopened.events({ kinds: ["reminder.claimed", "reminder.settled"] });
-      expect(reminders.map(({ kind }) => kind)).toEqual(["reminder.claimed", "reminder.settled"]);
-      expect(reminders.map(({ actor }) => actor)).toEqual([coordinator, coordinator]);
-    } finally {
-      reopened.close();
-    }
   });
 
   it("makes a repeated idempotency key a no-op that returns the stored event", () => {

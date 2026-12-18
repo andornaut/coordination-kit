@@ -1,11 +1,10 @@
-// Work records, their stage evidence and their retained items.
+// Work records and their retained items.
 import { payloadText as text } from "../eventCodec.ts";
 import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
 import type { JsonObject, Projection, StoredEvent } from "../types.ts";
 
 export const WORK_KINDS = [
   "work.started",
-  "work.evidence",
   "work.blocked",
   "work.unblocked",
   "work.ready",
@@ -65,23 +64,6 @@ const started = (index: ProjectionIndex, event: StoredEvent): void => {
   });
 };
 
-const evidence = (index: ProjectionIndex, event: StoredEvent): void => {
-  const p = event.payload;
-  index.put("work_evidence", [event.seq], {
-    actor: event.actor.role,
-    at: event.at,
-    entry: text(p, "entry"),
-    id: text(p, "id"),
-    ref: text(p, "ref"),
-    repository: text(p, "repository"),
-    seq: event.seq,
-    sha: text(p, "sha"),
-    source: text(p, "source"),
-    stage: text(p, "stage"),
-  });
-  touch(index, event);
-};
-
 const blocked = (index: ProjectionIndex, event: StoredEvent): void => {
   touch(index, event, {
     block: JSON.stringify({
@@ -113,16 +95,15 @@ const retainedItem = (index: ProjectionIndex, event: StoredEvent): void => {
   touch(index, event);
 };
 
-/** Work records, their stage evidence and their retained items. */
+/** Work records and their retained items. */
 export const WORK_PROJECTION: Projection = {
   apply: {
     "work.blocked": blocked,
-    "work.evidence": evidence,
     "work.finished": finished,
     "work.ready": (index, event) => touch(index, event, { ready_at: event.at }),
     "work.retained": retainedItem,
     "work.started": started,
     "work.unblocked": (index, event) => touch(index, event, { block: null }),
   },
-  tables: ["work", "work_evidence", "work_retained"],
+  tables: ["work", "work_retained"],
 };
