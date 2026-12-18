@@ -276,14 +276,20 @@ without an address is a usage error.
   not declare is `role-unconfigured`. A held role is `session-held`. A registry changed since the
   read is `registry-conflict`; run the command again.
 - Each `role join` overwrites the managed skills `coordination-lifecycle` and
-  `coordination-session` for the session's harness from the installed kit, in the app's directory
-  in its primary checkout, removing files the kit no longer bundles. It also removes the folders of
-  the retired `agent-cleanup`, `coordination-status` and `coordination-work-review` skills; the
+  `coordination-session` from the installed kit in the app's directory in its primary checkout,
+  for every harness: each skill once at `.agents/skills/<name>/`, removing files the kit no longer
+  bundles, with the relative link `.claude/skills/<name>` to `../../.agents/skills/<name>` for
+  Claude Code. It writes nothing in `.codex/skills`. Before writing, it appends each skill's
+  folder and link that Git does not already ignore to the repository's `info/exclude` (in the
+  common Git directory), never to `.gitignore`, and reports a path that stays tracked or
+  unignored as unavailable. It removes the real folders of earlier copies in `.claude/skills` and
+  `.codex/skills` and of the retired `agent-cleanup`, `coordination-status` and
+  `coordination-work-review` skills; the
   [reviewer skill](../guides/ai-review.md#name-the-reviewer-skill) is a global skill.
-  `skillSync`, `{harness, status: "synced", updated, removed}`, lists the skills it changed and
-  is absent when nothing changed. Managed skills are kit-owned: edit them in the Coordination Kit
-  repository, never in place. A failed sync prints `{status: "unavailable", reason}` and the
-  session still starts.
+  `skillSync`, `{status: "synced", updated, removed, excluded}`, lists the skills it changed and
+  removed and the exclude patterns it appended, and is absent when nothing changed. Managed skills
+  are kit-owned: edit them in the Coordination Kit repository, never in place. A failed sync
+  prints `{status: "unavailable", reason}` and the session still starts.
 
 ### role list
 

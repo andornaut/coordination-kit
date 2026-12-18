@@ -102,6 +102,7 @@ describe("role join", () => {
     // Every role works in its app's directory, which is where its skills land.
     const app = join(base, "art-kit");
     mkdirSync(app, { recursive: true });
+    git(app, "init", "-q");
     const first = await kit("role", "join");
     expect(first.code, first.err).toBe(EXIT_OK);
     expect(first.json).toMatchObject({
@@ -114,7 +115,7 @@ describe("role join", () => {
       role: KIT,
       schema: 1,
       session: { cwd: base, version: expect.any(String) },
-      skillSync: { harness: "claude", status: "synced" },
+      skillSync: { status: "synced" },
     });
     expect(existsSync(join(app, ".claude/skills/coordination-lifecycle/SKILL.md"))).toBe(true);
     expect(existsSync(join(root, ".claude/skills"))).toBe(false);
@@ -182,6 +183,10 @@ describe("role join", () => {
   it("binds a configured role on the harness it first joins from", async () => {
     const { claude, codex, layout, stranger } = setup();
     const before = readRegistry(layout);
+    // A role's skills land in its app's directory.
+    const app = join(layout.root, "..", "chibis-way-home");
+    mkdirSync(app, { recursive: true });
+    git(app, "init", "-q");
     const tech = await stranger("role", "join", "chibis-way-home/tech");
     expect(tech.code, tech.err).toBe(EXIT_OK);
     expect(tech.json).toMatchObject({
@@ -192,8 +197,6 @@ describe("role join", () => {
       role: "chibis-way-home/tech",
       skillSync: { status: "synced" },
     });
-    // A role's skills land in its app's directory.
-    const app = join(layout.root, "..", "chibis-way-home");
     expect(existsSync(join(app, ".claude/skills/coordination-session/SKILL.md"))).toBe(true);
     const art = await codex(FRESH_CODEX)("role", "join", "chibis-way-home/art");
     expect(art.json).toMatchObject({ bound: true, harness: "codex" });

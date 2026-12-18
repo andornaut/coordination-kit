@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -419,11 +420,11 @@ describe("standalone init", () => {
 
 describe("standalone role join", () => {
   it.each([
-    ["CODEX_THREAD_ID", "codex", ".agents", ".claude"],
-    ["CLAUDE_CODE_SESSION_ID", "claude", ".claude", ".agents"],
+    ["CODEX_THREAD_ID", "codex"],
+    ["CLAUDE_CODE_SESSION_ID", "claude"],
   ])(
-    "binds the sole role from a %s session and syncs the managed set for that harness",
-    async (variable, harness, installed, other) => {
+    "binds the sole role from a %s session and syncs the same skills for either harness",
+    async (variable, harness) => {
       const root = fixture();
       await run(init, root, "--app", "sample");
       const join_ = joiner(root, { [variable]: MAINTAINER });
@@ -438,9 +439,12 @@ describe("standalone role join", () => {
         },
       });
       for (const skill of ["coordination-lifecycle", "coordination-session"]) {
-        expect(existsSync(join(root, installed, "skills", skill, "SKILL.md"))).toBe(true);
+        expect(existsSync(join(root, ".agents", "skills", skill, "SKILL.md"))).toBe(true);
+        expect(readlinkSync(join(root, ".claude", "skills", skill))).toBe(
+          `../../.agents/skills/${skill}`,
+        );
       }
-      expect(existsSync(join(root, other, "skills"))).toBe(false);
+      expect(existsSync(join(root, ".codex"))).toBe(false);
       expect(readRegistry(loadLayout(root)).roles.sample).toMatchObject({
         conversations: { [harness]: MAINTAINER },
       });

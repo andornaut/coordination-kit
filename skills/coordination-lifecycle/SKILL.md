@@ -26,16 +26,14 @@ scope and ask the user for their decisions.
 
 ## Resolve the work
 
-1. Run `ck work list "description"`, or use a supplied exact `APP:WORK_ID`. For `match`, confirm
-   the ID, app, owner, approved scope and stage. For `ambiguous`, narrow by scope and owner, and
-   ask the user when the candidates would change the work or approval is missing. `unavailable`
-   leaves the record unknown. On a confirmed `no-match` that needs new work, write it with
-   `ck work new WORK --title TEXT --scope TEXT` and commit its work file and index row to the
-   default branch.
-2. Before starting or resuming, read `ck work show WORK` and `ck status ADDRESS`.
-3. On resume, reuse the item's worker branch and worktree, preserving uncommitted changes and
-   unpushed commits. Publish only through the project's authorized push owner; when another owner
-   pushes, hand off the exact revision and follow it through verification.
+1. Run `ck work list "description"`, or use a supplied `APP:WORK_ID`. Confirm a `match`'s app,
+   owner, scope and stage. Narrow an `ambiguous` result by scope and owner, and ask the user when
+   the candidates differ in substance or approval is missing. `unavailable` leaves it unknown. For
+   a confirmed `no-match` that needs new work, run `ck work new WORK --title TEXT --scope TEXT`
+   and commit the work file and index row to the default branch.
+2. Before starting or resuming, read `ck work show WORK` and `ck status ADDRESS`. On resume, reuse
+   the item's worker branch and worktree with their uncommitted and unpushed work. Push only
+   through the project's authorized push owner, and follow the exact revision to verification.
 
 ## Take work to landing
 
@@ -59,18 +57,24 @@ describes.
 ## Report status
 
 Reporting only reads: no fetch, inbox collection, decision or write-back. Say when remote
-freshness is unknown.
+freshness is unknown, and mark unavailable evidence unknown. Check store availability even when
+every list is empty.
 
-1. Find the work as above. For `ambiguous`, report the plausible matches; for `no-match`, the
-   scope searched.
-2. Read `ck work show WORK` for the owner, stage, store record and covering holds, and
-   `ck status [ADDRESS]` for `pendingQuestions`, `unread`, `activeHolds` and `staleChannels`.
-   Check store availability even when every list is empty.
-3. For a backlog, read `ck work list` for the open items and open requests without a work file,
-   and `ck work list --state closed --since T` for recent completions (`--audit` for a
-   user-originated audit). Include every outstanding record regardless of age, including records
-   with missing files, grouped by app, with each unmatched request once.
-4. Lead with the owner, stage and next action, and the exact blocker or question with its wording,
-   options and owner. Report ready, integration, CI on the integrated commit and release (a
-   `vMAJOR.MINOR.PATCH` tag containing the merge) separately, and mark unavailable evidence
-   unknown.
+**One item.** Find the work as above, reporting the plausible matches or the scope searched when
+it is not one `match`. Read `ck work show WORK` and `ck status ADDRESS`. Lead with the owner, stage
+and next action, and any blocker or question with its exact wording, options and owner. Report
+ready, integration, CI on the integrated commit and release (a `vMAJOR.MINOR.PATCH` tag containing
+the merge) separately.
+
+**Workspace.** Cover every app and role:
+
+1. `ck work list` for open items and requests without a work file, and
+   `ck work list --state closed --since T` for recent completions (`--audit` for a user audit).
+2. `ck question list --state pending` for open questions.
+3. `ck status` for unread messages, active holds and stale channels, or `ck status APP` and
+   `ck status APP/ROLE` to narrow.
+4. For deliveries, `delivery-kit status`
+   ([app status](https://github.com/andornaut/delivery-kit/blob/main/docs/reference/commands.md#app-status)).
+
+Group by app, include every outstanding record regardless of age, and list each unmatched request
+once.

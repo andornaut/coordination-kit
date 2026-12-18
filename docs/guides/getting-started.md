@@ -64,8 +64,12 @@ shell that runs the commands, including in a linked worktree. Every command take
 
 No kit writes `.gitignore`. In the primary checkout of an existing Git repository, ignore every
 kit's state folder, including `.coordination-kit/`, which the store requires ([why](../design/architecture.md#where-records-live)); `init` refuses with
-`state-not-ignored` otherwise. To keep worker worktrees untracked, also ignore `.worktrees/`. Then use the helper with the verified archive and run
-[`init`](../reference/commands.md#init).
+`state-not-ignored` otherwise. To keep worker worktrees untracked, also ignore `.worktrees/`.
+`role join` keeps its managed skills untracked through `info/exclude`. A project that commits its
+own skills and ignores the rest of `.claude/` and `.agents/` uses `/.claude/*` with
+`!/.claude/skills/`, and `/.agents/*` with `!/.agents/skills/`, instead of a plain `.claude/`
+entry, which would also ignore its skills.
+Then use the helper with the verified archive and run [`init`](../reference/commands.md#init).
 
 ```sh
 printf '/.*-kit/\n.worktrees/\n' >> "$root/.gitignore"
@@ -134,9 +138,10 @@ ck role join ops
 
 The first bind registers the session for the role and records the session start. Later, run
 `role join` alone to resume the binding. It prints the role and its counts of open messages,
-questions and holds. Each `role join` overwrites the managed skills for the session's harness in
-the app's directory in its primary checkout, where every role works
-([role directories](../reference/configuration.md#role-directories)). After Claude `/clear`,
+questions and holds. Each `role join` overwrites the managed skills in `.agents/skills/`, linked
+from `.claude/skills/`, in the app's directory in its primary checkout, where every role works
+([role directories](../reference/configuration.md#role-directories)), and keeps them untracked
+through the repository's `info/exclude`. After Claude `/clear`,
 `role join` rebinds the new conversation when its transcript proves the `/clear`.
 
 The kit keeps no role checkpoint. A starting or resumed session rebuilds its state from

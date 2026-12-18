@@ -467,8 +467,9 @@ Without an address, `role join` resumes the session's existing binding or applie
 version, plus `replaced`, the previous conversation, after a `/clear` rebind or `--replace`) and
 prints the binding, the registry revision, phase and ownership, counts of pending questions, active
 holds and open messages, and the role's open handoffs. `bound` is true when the command wrote the
-binding. `role join` also overwrites the managed skills in the app's directory in its primary
-checkout from the installed kit and reports the skills it changed as `skillSync`. A failed sync is
+binding. `role join` also overwrites the managed skills in `.agents/skills/` in the app's
+directory in its primary checkout from the installed kit, links them from `.claude/skills/`,
+excludes both through `info/exclude` and reports what it changed as `skillSync`. A failed sync is
 reported and the session still starts. The kit keeps no role checkpoint; a session rebuilds its
 state from `git worktree list`, `work list`, `status ADDRESS` and the reasons of blocked items.
 

@@ -1,14 +1,30 @@
-// `role join` installs the kit's managed skills in the role's directory. The managed skills are
-// kit-owned: each sync overwrites them from the installed kit and removes the folders of retired
-// ones, so edit them only in the Coordination Kit repository.
-import { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+// `role join` installs the kit's managed skills in the role's directory: each skill once in
+// `.agents/skills/<name>/`, which most harnesses read, with a relative link `.claude/skills/<name>`
+// for Claude Code. Both paths go in the repository's `info/exclude`, so they stay untracked without
+// a `.gitignore` change. The managed skills are kit-owned: each sync overwrites them from the
+// installed kit and removes retired ones, so edit them only in the Coordination Kit repository.
+import {
+  appendFileSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { Io } from "../core/cli/io.ts";
 import { writeDurable } from "../core/files/durable.ts";
+import { type GitRunner, isIgnored, systemGit } from "../core/git.ts";
 
-const SKILL_DIRECTORIES = { claude: ".claude", codex: ".agents" } as const;
+const SKILLS = ".agents/skills";
+const CLAUDE_SKILLS = ".claude/skills";
+/** Earlier releases copied skills here; a sync removes those copies and writes nothing new. */
+const CODEX_SKILLS = ".codex/skills";
 
 /** The bundled skills `role join` keeps in sync. */
 export const MANAGED_SKILLS = ["coordination-lifecycle", "coordination-session"] as const;
@@ -22,7 +38,8 @@ export const RETIRED_SKILLS = [
 
 export type SkillSync =
   | {
-      readonly harness: string;
+      /** Patterns appended to the repository's `info/exclude`. */
+      readonly excluded: readonly string[];
       readonly removed: readonly string[];
       readonly status: "synced";
       readonly updated: readonly string[];
@@ -80,35 +97,113 @@ function syncSkill(source: string, target: string): boolean {
   return changed;
 }
 
+/** Remove the real directory at `path`; anything else stays. Report whether it was removed. */
+function removeFolder(path: string): boolean {
+  if (lstatSync(path, { throwIfNoEntry: false })?.isDirectory() !== true) {
+    return false;
+  }
+  rmSync(path, { recursive: true });
+  return true;
+}
+
+/** Point `path` at `target` with a relative link, replacing an earlier copy or another link. */
+function link(path: string, target: string): boolean {
+  const entry = lstatSync(path, { throwIfNoEntry: false });
+  if (entry?.isSymbolicLink() === true && readlinkSync(path) === target) {
+    return false;
+  }
+  if (entry !== undefined && !entry.isSymbolicLink() && !entry.isDirectory()) {
+    throw new Error(`${path} is not a directory or link`);
+  }
+  if (entry?.isDirectory() === true) {
+    rmSync(path, { recursive: true });
+  }
+  // A new link renamed over the old one replaces it atomically.
+  const temporary = `${path}.${process.pid}.tmp`;
+  rmSync(temporary, { force: true });
+  symlinkSync(target, temporary);
+  renameSync(temporary, path);
+  return true;
+}
+
+/** Escape the characters a gitignore pattern treats as special. */
+function pattern(path: string): string {
+  if (/[\r\n]/.test(path)) {
+    throw new Error("a path with a line break cannot be excluded");
+  }
+  return path.replace(/[\\*?[]/g, "\\$&");
+}
+
 /**
- * Overwrite every managed skill in `checkout` for `harness` from the installed kit. Null when every
- * file already matched. A failure is reported, never thrown, so the session still starts.
+ * Add each managed skill's folder and link to the repository's `info/exclude` (in the common Git
+ * directory, shared by linked worktrees) unless Git already ignores it, then require that both are
+ * ignored and untracked. Returns the patterns appended.
+ */
+function exclude(git: GitRunner, checkout: string): string[] {
+  const prefix = git(checkout, ["rev-parse", "--show-prefix"]).trimEnd();
+  const paths = MANAGED_SKILLS.flatMap((name) => [
+    `${SKILLS}/${name}/`,
+    `${CLAUDE_SKILLS}/${name}`,
+  ]);
+  const missing = paths.filter((path) => !isIgnored(git, checkout, path));
+  const entries = missing.map((path) => `/${pattern(prefix + path)}`);
+  if (entries.length > 0) {
+    const file = git(checkout, [
+      "rev-parse",
+      "--path-format=absolute",
+      "--git-path",
+      "info/exclude",
+    ]).trimEnd();
+    directory(dirname(file));
+    const previous = current(file)?.toString("utf8") ?? "";
+    const line = previous.includes("\r\n") ? "\r\n" : "\n";
+    const lead = previous === "" || previous.endsWith("\n") ? "" : line;
+    appendFileSync(file, lead + entries.map((entry) => entry + line).join(""), { mode: 0o644 });
+  }
+  const kept = paths.find(
+    (path) =>
+      !isIgnored(git, checkout, path) ||
+      git(checkout, ["--literal-pathspecs", "ls-files", "--", path]) !== "",
+  );
+  if (kept !== undefined) {
+    throw new Error(`${kept} is tracked or a .gitignore rule keeps it`);
+  }
+  return entries;
+}
+
+/**
+ * Overwrite every managed skill in `checkout` from the installed kit, link it for Claude Code,
+ * keep both untracked and remove retired skills. Null when nothing changed. A failure is reported,
+ * never thrown, so the session still starts.
  */
 export function syncJoinedSkills(
   io: Io,
   checkout: string,
-  harness: keyof typeof SKILL_DIRECTORIES,
+  git: GitRunner = systemGit(io.env),
 ): SkillSync | null {
   try {
-    const base = join(checkout, SKILL_DIRECTORIES[harness], "skills");
     if (!lstatSync(checkout).isDirectory()) {
       throw new Error(`${checkout} is not a directory`);
     }
-    directory(dirname(base));
-    directory(base);
-    const updated = MANAGED_SKILLS.filter((name) => syncSkill(bundled(io, name), join(base, name)));
-    // Only a real directory is removed; anything else at a retired name stays.
-    const removed = RETIRED_SKILLS.filter((name) => {
-      const folder = join(base, name);
-      if (lstatSync(folder, { throwIfNoEntry: false })?.isDirectory() !== true) {
-        return false;
-      }
-      rmSync(folder, { recursive: true });
-      return true;
+    const excluded = exclude(git, checkout);
+    for (const folder of [SKILLS, CLAUDE_SKILLS]) {
+      directory(join(checkout, dirname(folder)));
+      directory(join(checkout, folder));
+    }
+    const updated = MANAGED_SKILLS.filter((name) => {
+      const files = syncSkill(bundled(io, name), join(checkout, SKILLS, name));
+      const linked = link(join(checkout, CLAUDE_SKILLS, name), `../../${SKILLS}/${name}`);
+      const copy = removeFolder(join(checkout, CODEX_SKILLS, name));
+      return files || linked || copy;
     });
-    return updated.length === 0 && removed.length === 0
+    const removed = RETIRED_SKILLS.filter((name) =>
+      [SKILLS, CLAUDE_SKILLS, CODEX_SKILLS]
+        .map((folder) => removeFolder(join(checkout, folder, name)))
+        .includes(true),
+    );
+    return updated.length === 0 && removed.length === 0 && excluded.length === 0
       ? null
-      : { harness, removed, status: "synced", updated };
+      : { excluded, removed, status: "synced", updated };
   } catch (error) {
     return {
       reason: error instanceof Error ? error.message : String(error),
