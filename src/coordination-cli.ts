@@ -110,7 +110,7 @@ export function instructionsPath(entry: Record<string, unknown>): string | null 
 }
 
 /**
- * Normalise `role list` output (Coordination Kit 21):
+ * Normalise `role list` output (Coordination Kit 22):
  *
  *   {"schema": 1, "revision": N, "root": ABS, "stateDir": ABS, "codexControlSocket": ABS|null,
  *    "apps": [{"app", "name", "path": ABS, "branch", "short", "instructions": ABS|null}],
@@ -273,7 +273,7 @@ export function resolveAddresses(roleList: RoleList, addresses: string[]): strin
 }
 
 /**
- * Normalise `handoff show ID` output (Coordination Kit 21):
+ * Normalise `handoff show ID` output (Coordination Kit 22):
  *
  *   {"schema": 1, "handoff": {"id", "state", "from", "to", "scope": [ADDRESS...],
  *    "roles": [{"role": ADDRESS, "from", "hold", "readyAt"}], "openedAt", "updatedAt"},
@@ -388,7 +388,7 @@ export interface Question {
 }
 
 /**
- * Normalise `question list` output. Coordination Kit 21 prints
+ * Normalise `question list` output. Coordination Kit 22 prints
  * `{"schema": 1, "questions": [{"id", "role", "state", ...}]}`.
  */
 export function normaliseQuestionList(raw: unknown): Question[] {
@@ -465,7 +465,7 @@ function normaliseValidation(
 }
 
 /**
- * Normalise `role check` output (Coordination Kit 21):
+ * Normalise `role check` output (Coordination Kit 22):
  *
  *   {"schema": 1, "ok": BOOLEAN, "revision": N,
  *    "roles": [{"address", "harness", "conversation", "bound", "exists", "socket"}],
@@ -580,7 +580,7 @@ export interface CoordinationStore {
 const STORE_STATES: readonly unknown[] = ["available", "absent", "unavailable"];
 
 /**
- * Normalise `status --format json` output (Coordination Kit 21, schema 3):
+ * Normalise `status --format json` output (Coordination Kit 22, schema 3):
  *
  *   {"schema": 3, "root": ABS, "filters": {"address": ADDRESS|null},
  *    "store": {"status": "available"|"absent"|"unavailable", "reason"?},

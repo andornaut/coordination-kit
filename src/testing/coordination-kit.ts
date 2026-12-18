@@ -1,4 +1,4 @@
-// A Coordination Kit 21 CLI port that serves its JSON output from a mutable state.
+// A Coordination Kit 22 CLI port that serves its JSON output from a mutable state.
 import { join } from "node:path";
 
 import type { CkPort, ProcessResult } from "../types.ts";
@@ -76,7 +76,7 @@ export interface FixtureHandoff {
   roles: string[];
 }
 
-/** `handoff show ID` output as Coordination Kit 21 prints it, with fixed times. */
+/** `handoff show ID` output as Coordination Kit 22 prints it, with fixed times. */
 export function handoffShow(id: string, { roles, state, to }: FixtureHandoff): unknown {
   const from = to === "claude" ? "codex" : "claude";
   const at = "2026-12-18T05:32:30.091Z";
