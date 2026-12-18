@@ -1,6 +1,12 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
-import { configRenames, renameEvent } from "./renames.ts";
+import { TEST_CLOCK } from "../core/testFixtures.ts";
+import { Store } from "./db.ts";
+import { configRenames, RENAME_KIND, renameEvent, renameEventKey } from "./renames.ts";
 import type { StoredEvent } from "./types.ts";
 
 const renames = configRenames({
@@ -93,5 +99,91 @@ describe("renameEvent", () => {
     expect(appRenames.role("dogs/art")).toBe("hounds/art");
     expect(appRenames.app("dogs")).toBe("hounds");
     expect(appRenames.app("dogs/art")).toBe("dogs/art");
+  });
+});
+
+describe("recorded renames", () => {
+  const actor = { nativeId: null, role: "coordination-kit/operator" };
+  const hold = (id: string, role: string) => ({
+    actor,
+    key: `hold.set:${id}`,
+    kind: "hold.set",
+    payload: { id, reason: "Paused", role, scope: `role:${role}` },
+  });
+  const renamed = (from: string, to: string) => ({
+    actor,
+    key: renameEventKey({ from, kind: "app", to }),
+    kind: RENAME_KIND,
+    payload: { from, kind: "app", to },
+  });
+
+  function journal() {
+    const path = join(mkdtempSync(join(tmpdir(), "store-renames-")), "coordination");
+    return { open: () => Store.open(TEST_CLOCK, path) };
+  }
+
+  it("reads earlier events under each later rename and later ones as recorded", () => {
+    const { open } = journal();
+    const store = open();
+    try {
+      store.append(hold("h-1", "dogs/tech"));
+      store.append(renamed("dogs", "cats"));
+      store.append(renamed("cats", "birds"));
+      store.append(hold("h-2", "dogs/tech"));
+      expect(store.index.get("holds", ["h-1"])).toMatchObject({ role: "birds/tech" });
+      expect(store.index.get("holds", ["h-2"])).toMatchObject({ role: "dogs/tech" });
+      expect(store.renames()?.role("dogs/art")).toBe("birds/art");
+    } finally {
+      store.close();
+    }
+    const reopened = open();
+    try {
+      expect(reopened.index.get("holds", ["h-1"])).toMatchObject({ role: "birds/tech" });
+      expect(reopened.index.get("holds", ["h-2"])).toMatchObject({ role: "dogs/tech" });
+      expect(reopened.renameSteps()).toEqual([
+        { from: "dogs", kind: "app", to: "cats" },
+        { from: "cats", kind: "app", to: "birds" },
+      ]);
+    } finally {
+      reopened.close();
+    }
+  });
+
+  it("rereads a long-lived view when another writer records a rename", () => {
+    const { open } = journal();
+    const reader = open();
+    const writer = open();
+    try {
+      writer.append(hold("h-1", "dogs/tech"));
+      reader.refresh();
+      expect(reader.index.get("holds", ["h-1"])).toMatchObject({ role: "dogs/tech" });
+      writer.append(renamed("dogs", "cats"));
+      reader.refresh();
+      expect(reader.index.get("holds", ["h-1"])).toMatchObject({ role: "cats/tech" });
+    } finally {
+      reader.close();
+      writer.close();
+    }
+  });
+
+  it("keeps the earlier views when a transaction that records a rename fails", () => {
+    const { open } = journal();
+    const store = open();
+    try {
+      store.append(hold("h-1", "dogs/tech"));
+      expect(() =>
+        store.transaction(() => {
+          store.append(renamed("dogs", "cats"));
+          expect(store.index.get("holds", ["h-1"])).toMatchObject({ role: "cats/tech" });
+          throw new Error("stop");
+        }),
+      ).toThrow("stop");
+      expect(store.index.get("holds", ["h-1"])).toMatchObject({ role: "dogs/tech" });
+      expect(store.renameSteps()).toEqual([]);
+      expect(store.events().map(({ seq }) => seq)).toEqual([1]);
+      expect(store.eventAt(1)?.payload.role).toBe("dogs/tech");
+    } finally {
+      store.close();
+    }
   });
 });

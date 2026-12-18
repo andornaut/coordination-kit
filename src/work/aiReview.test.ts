@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -231,6 +231,30 @@ describe("AI work review", () => {
     expect(() => requireAiReview(candidate)).not.toThrow();
     writeFileSync(skill, "Updated shared review standard");
     expect(() => requireAiReview(candidate)).toThrow("ai-review-required");
+  });
+
+  it("reads a slug skill as the global skill", () => {
+    const { input } = setup(undefined, ["first"], "global:work-review");
+    const home = join(input.root, "home");
+    mkdirSync(join(home, ".claude/skills/work-review"), { recursive: true });
+    writeFileSync(join(home, ".claude/skills/work-review/SKILL.md"), "Shared review standard");
+    const candidate = { ...input, env: { HOME: home } };
+    expect(runAiReview(candidate, () => ({ findings: [] }))).toMatchObject({ status: "passed" });
+    git(input.root, "checkout", "main");
+    const config = join(input.root, "coordination-kit.json");
+    writeFileSync(
+      config,
+      readFileSync(config, "utf8").replace("global:work-review", "work-review"),
+    );
+    git(input.root, "commit", "-am", "Use the slug form");
+    git(input.root, "checkout", "candidate");
+    git(input.root, "rebase", "-q", "main");
+    const review = vi.fn((_model: string, prompt: string) => {
+      expect(prompt).toContain("Shared review standard");
+      return { findings: [] };
+    });
+    expect(runAiReview(candidate, review)).toMatchObject({ status: "passed" });
+    expect(review).toHaveBeenCalledOnce();
   });
 
   it("turns off only for absent primary policy and rejects duplicate names", () => {

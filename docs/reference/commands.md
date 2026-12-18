@@ -230,33 +230,67 @@ coordination-kit rename FROM TO
 ```
 
 Renames an app (`rename OLD NEW`, where a bare name is the app itself, not its default role) or one
-role of an app (`rename APP/OLD APP/NEW`). It edits `coordination-kit.json`: the app key or the role
-in `roles` and `defaultRole` where they name it, and records `FROM: TO` in
-[renamed](configuration.md#renamed). It renames the registry's role keys, app operations, bus owners
-and transfer roles, keeping each binding, and moves `.coordination-kit/handoffs/FROM`. Other kits'
-state folders keep their paths. Commit `coordination-kit.json` afterwards.
+role of an app (`rename APP/OLD APP/NEW`) everywhere in one step:
 
-History keeps the names it recorded and reads under the new one: messages, questions, holds,
-handoffs, sessions, work records and their owners, and `FROM:WORK_ID` references in hold targets,
-links and transfers. A work file's `owner` and a work reference that name the former identity
-resolve to the new one. The former name addresses nothing else and is never configured again.
+- `coordination-kit.json`: the app key, or the role in `roles` and `defaultRole`.
+- The store: a `name.renamed` event in the journal. Events keep the names they recorded and read
+  under the new one: messages, questions, holds, handoffs, sessions, work records and their
+  owners, and `FROM:WORK_ID` references in hold targets, links and transfers.
+- The registry's role keys, app operations, bus owners and transfer roles, keeping each binding.
+- `.coordination-kit/handoffs/FROM`, moved to `.coordination-kit/handoffs/TO`.
+- Each work file in an app's working tree whose `owner` names the former identity.
+
+Other kits' state folders keep their paths. Commit `coordination-kit.json` and the rewritten work
+files afterwards. Until then, a committed work file's `owner` that names the former identity
+resolves to the new one through the store's renames. The former name addresses nothing and is
+never configured again.
 
 - The operator or a session of the renamed app may rename; another session is refused with
   `rename-not-authorized`.
 - An app with a role, two roles of different apps, `APP/*` and `FROM` equal to `TO` are usage
   errors.
 - Refusals (exit 3): `rename-reserved`, either name is `coordination-kit/operator` or
-  `coordination-kit/watchdog`; `rename-unknown`, `FROM` is not configured; `rename-target-exists`
-  with the name or path, `TO` or a directory it would move to exists, or `TO` is a former name;
-  `rename-handoff-open` with the role, a renamed role is in an open handoff or an unfinished
-  registry transfer.
+  `coordination-kit/watchdog`; `rename-unknown`, `FROM` is not configured, or was renamed to
+  another name; `rename-target-exists` with the name or path, `TO` or a directory it would move to
+  exists, or `TO` is a former name; `rename-handoff-open` with the role, a renamed role is in an
+  open handoff or an unfinished registry transfer.
 - `config-conflict` and `registry-conflict` (exit 1): the configuration or registry changed
   during the command; run it again.
 
-The configuration is written first. When the command stops after that, run it again: a
-configuration that already records `FROM: TO` finishes the registry and the directory moves and
-reports `resumed: true`. Prints `{schema, kind, from, to, roles: [{from, to}], config, registry:
-{revision} | null, moved: [{from, to}], resumed}`.
+The configuration is written first and the journal last. When the command stops in between, run
+it again: with `TO` configured and `FROM` not, it finishes the registry, the moves, the work files
+and the journal record and reports `resumed: true`. Prints `{schema, kind, from, to, roles: [{from,
+to}], config, registry: {revision} | null, moved: [{from, to}], workFiles: [{path, from, to}],
+resumed}`.
+
+### migrate
+
+```text
+coordination-kit migrate
+```
+
+Converts the configuration to the form Coordination Kit 21 reads:
+
+- Each [renamed](configuration.md#renamed) entry goes through the same rewrite as
+  [rename](#rename): its journal record, the registry keys, the handoff checkpoints and the work
+  files' `owner`. Then `renamed` is removed.
+- Each AI reviewer `skill` of the form `global:NAME` becomes `NAME`, in `coordination-kit.json`
+  and in the configuration file at the top of each app checkout. Other text in those files is
+  kept as written.
+
+Every change is checked before anything is written. The journal records come first, so a run
+that stops leaves `renamed` in place; run it again. A second run changes nothing. Commit the
+changed configuration and work files afterwards.
+
+- The operator or a session of the app at `.` may migrate; another session is refused with
+  `migrate-not-authorized`.
+- Refusal (exit 3): `migrate-unresolved` with the reason, when a change cannot be made: handoff
+  checkpoints under both the former and the current name, several former names moving to one
+  directory, a global skill name with a `.`, or a configuration file that is not valid JSON.
+- `config-conflict` (exit 1): the configuration changed during the command; run it again.
+
+Prints `{schema, config, changed, renamed: [{from, kind, to}], registry: {revision} | null, moved:
+[{from, to}], workFiles: [{path, from, to}], skills: [{file, from, to}]}`.
 
 ## Status
 

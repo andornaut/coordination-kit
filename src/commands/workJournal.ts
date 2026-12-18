@@ -9,7 +9,6 @@ import { readRegistry, RegistryMissing } from "../registry/store.ts";
 import { withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
 import { canonicalJson } from "../store/eventCodec.ts";
-import { configRenames } from "../store/renames.ts";
 import { ensure, ReasonedStoreError, StoreError } from "../store/types.ts";
 import { type App, appAt, appCheckout, appNamed } from "../work/apps.ts";
 import type { WorkContext } from "../work/context.ts";
@@ -170,7 +169,7 @@ function syncJournal(run: Run) {
   const items = readLocal(run);
   const tip = git.fetch(cursor.tip);
   // Items recorded under a former app or role name read under the current one.
-  const renames = configRenames(layout.config);
+  const renames = store.renames();
   const current = (items: Journal) =>
     renames === undefined ? items : renameJournal(renames, items);
   const base = current(git.read(cursor.tip));

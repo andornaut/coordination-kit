@@ -4,6 +4,7 @@ import { errorMessage, fail, parseOptions, Usage, usage } from "./commands/args.
 import { check } from "./commands/check.ts";
 import { graphShow, graphWhy } from "./commands/graph.ts";
 import { channel } from "./commands/harness/channel.ts";
+import { migrate } from "./commands/migrate.ts";
 import { init } from "./commands/project/init.ts";
 import { install } from "./commands/project/toolInstall.ts";
 import { rename } from "./commands/rename.ts";
@@ -122,7 +123,7 @@ const USAGE = [
   "  coordination-kit status             Show workspace progress",
   "",
   "Topics:",
-  "  Project setup       init, install, rename",
+  "  Project setup       init, install, rename, migrate",
   "  Work                work, check, status, graph",
   "  Coordination        msg, question, hold",
   "  Sessions            join, handoff, role, wake",
@@ -149,6 +150,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   init,
   install,
   join,
+  migrate,
   "msg close": msgClose,
   "msg history": msgHistory,
   "msg inbox": inbox,

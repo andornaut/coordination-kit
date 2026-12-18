@@ -14,6 +14,7 @@ import {
   readHistory,
   readMainFiles,
 } from "../core/git.ts";
+import { journalRenames } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
 import type { HoldView, QuestionView } from "../store/decisions/questions.ts";
 import type { UnreadMessage } from "../store/types.ts";
@@ -626,7 +627,7 @@ function selectScope<T extends ScopeApp>(
   return { apps: new Set([app]), role: whole ? null : keys[0]! };
 }
 
-type ScopeApp = Pick<App, "id" | "roles" | "renamed">;
+type ScopeApp = Pick<App, "id" | "roles" | "renamed" | "renames">;
 
 /** Which apps, roles and store records the address selects. */
 interface Scope<T extends ScopeApp> {
@@ -721,7 +722,7 @@ function storeViews(
  */
 export function collectInventory(context: StatusContext, root: string): WorkInventory {
   const layout = loadLayout(root);
-  const apps = listApps(context.git, layout);
+  const apps = listApps(context.git, layout, journalRenames(context.io.env, layout));
   const { appOfRole, named } = scopeOf(layout, apps, null);
   const storeWork = readStoreWork(context.io.env, layout);
   const histories: Histories = new Map();

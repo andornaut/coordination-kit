@@ -43,7 +43,7 @@ rounds and names three reviewers:
         {
           "name": "correctness",
           "model": { "codex": "gpt-6.3-astra", "claude": "opus" },
-          "skill": "global:coordination-work-review"
+          "skill": "coordination-work-review"
         },
         {
           "name": "security",
@@ -79,7 +79,7 @@ Review of a proposed item reads the configured remote-tracking branch. Review
 of a work-file item reads the configuration, its skills and the item's work file
 (`<app path>/docs/work/<id>.md`) on the app checkout's local default branch.
 
-Use the same `global:coordination-work-review` reference throughout related
+Use the same `coordination-work-review` skill name throughout related
 projects that share a review standard. Install the packaged reviewer skill at
 `~/.claude/skills/coordination-work-review/SKILL.md` on each review machine.
 If Codex also needs to discover the skill interactively, symlink
@@ -88,7 +88,7 @@ Coordination Kit reads the Claude file directly. Updating it invalidates
 prior results under the old standard.
 
 Projects that need their own standard can use a tracked skill path
-such as `skills/work-review/SKILL.md` instead of a `global:` reference. Commit the
+such as `skills/work-review/SKILL.md` instead of a skill name. Commit the
 configuration and any tracked skill to the base branch before submitting a
 candidate. Fetch the base branch if your project tracks it through a remote.
 Add a reviewer with a distinct name and a different skill for an independent

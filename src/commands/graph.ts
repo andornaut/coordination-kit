@@ -28,7 +28,11 @@ function load(context: { readonly env: NodeJS.ProcessEnv; readonly root: string 
   const layout = loadLayout(context.root);
   const store = Store.readLayout(context, layout);
   try {
-    return buildGraph(git, listApps(git, layout), store);
+    return buildGraph(
+      git,
+      listApps(git, layout, () => store?.renames()),
+      store,
+    );
   } finally {
     store?.close();
   }

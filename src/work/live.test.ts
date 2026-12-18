@@ -1289,3 +1289,35 @@ describe("apps sharing one checkout", () => {
     expect(existsSync(join(fixture.root, "docs/work/al-0001.md"))).toBe(false);
   });
 });
+
+describe("work-file owners after a rename", () => {
+  it("resolves a committed owner through the journal's renames", async () => {
+    const fixture = liveFixture({
+      game: { "sg-0003": workFile("sg-0003", "Owned item", "approved", { owner: ROLES.art }) },
+    });
+    const painter = `${GAME}/painter`;
+    const run = async (...argv: string[]) => {
+      const io = liveIo(fixture, fixture.root);
+      const exit = await main(io, argv);
+      return { exit, ...io.output() };
+    };
+    const renamed = await run("rename", ROLES.art, painter);
+    expect(renamed.exit, renamed.err).toBe(EXIT_OK);
+    // The rewritten work file is not committed and the configuration records no former name.
+    git(fixture.game, "checkout", "--", ".");
+    const config = JSON.parse(readFileSync(join(fixture.root, "coordination-kit.json"), "utf8"));
+    expect(config).not.toHaveProperty("renamed");
+    expect(readFileSync(join(fixture.game, "docs/work/sg-0003.md"), "utf8")).toContain(
+      `owner: ${ROLES.art}\n`,
+    );
+
+    const listed = await run("work", "list");
+    expect(listed.exit, listed.err).toBe(EXIT_OK);
+    expect(JSON.parse(listed.out).items).toMatchObject([{ id: "sg-0003", owner: painter }]);
+    const shown = await run("work", "show", `${GAME}:sg-0003`);
+    expect(shown.exit, shown.err).toBe(EXIT_OK);
+    expect(JSON.parse(shown.out)).toMatchObject({ owner: painter });
+    const checked = await run("check", GAME);
+    expect(checked.out).not.toContain("owner must name");
+  });
+});

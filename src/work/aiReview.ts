@@ -103,6 +103,18 @@ function policyRequire(condition: unknown, reason: string): asserts condition {
   }
 }
 
+/**
+ * The global skill a reviewer's `skill` names: a slug with no `/` or `.`, or `global:NAME`.
+ * CLEANUP (added 2026-12-18): Coordination Kit 21 reads only the slug; `migrate` converts
+ * `global:NAME`. Remove that form once no configuration has it.
+ */
+export function globalSkillName(skill: string): string | undefined {
+  if (skill.startsWith("global:")) {
+    return skill.slice("global:".length);
+  }
+  return /^[^/.]+$/u.test(skill) ? skill : undefined;
+}
+
 function globalSkill(env: NodeJS.ProcessEnv, name: string): string {
   const home = env.HOME ?? homedir();
   const shown = `global skill ${name}`;
@@ -228,9 +240,12 @@ function policy(input: ReviewInput, gating: boolean) {
         `no reviewer names a ${session ?? "codex"} model; add one to its model object`,
       );
     }
-    const reviewers = running.map(({ harness, model, name, skill }) => {
-      const useGlobalSkill = skill.startsWith("global:");
-      const shown = `reviewer ${name} skill ${skill}`;
+    const reviewers = running.map(({ harness, model, name, skill: configured }) => {
+      const global = globalSkillName(configured);
+      const useGlobalSkill = global !== undefined;
+      // Both forms of a global skill digest as `global:NAME`, so recorded results hold.
+      const skill = useGlobalSkill ? `global:${global}` : configured;
+      const shown = `reviewer ${name} skill ${configured}`;
       policyRequire(
         useGlobalSkill ||
           skill
@@ -240,9 +255,7 @@ function policy(input: ReviewInput, gating: boolean) {
             ),
         `${shown} is not a relative path inside the repository`,
       );
-      const content = useGlobalSkill
-        ? globalSkill(input.env, skill.slice("global:".length))
-        : file(skill);
+      const content = useGlobalSkill ? globalSkill(input.env, global) : file(skill);
       policyRequire(content !== undefined, `${shown} is missing on ${ref}`);
       policyRequire(content.trim() !== "", `${shown} is empty`);
       policyRequire(content.length <= MAX_SKILL, `${shown} exceeds ${MAX_SKILL} characters`);

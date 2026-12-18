@@ -20,7 +20,7 @@ import {
 } from "../status/collect.ts";
 import { CLOSED } from "../status/derive.ts";
 import { storeUnavailableReason } from "../status/sources.ts";
-import { withStore } from "../store/context.ts";
+import { journalRenames, withStore } from "../store/context.ts";
 import { isClosedProjectTask, type ProjectTask } from "../store/projects/tasks.ts";
 import { ensure, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
 import { WORK_STAGES, type WorkStage } from "../store/work-records/work.ts";
@@ -148,7 +148,7 @@ export function workContext(io: Io, root: string): WorkContext {
   primaryRoot(git, root);
   const layout = loadLayout(root);
   return {
-    apps: listApps(git, layout),
+    apps: listApps(git, layout, journalRenames(io.env, layout)),
     clock: systemClock,
     cwd: io.cwd,
     env: io.env,

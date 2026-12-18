@@ -16,15 +16,16 @@ in the state directory and its witness `coordination/source-fence.json`. A legac
 sidecar without active file authority refuses with `file-authority-legacy-state`. Wake files,
 channel files and Codex receipts are in the [state directory](configuration.md#state). Projections
 are rebuilt in memory from committed events whenever the store opens. Events keep the names they
-recorded; projections and event reads map former app IDs and role keys through the configuration's
+recorded. Projections and event reads map former app IDs and role keys through each later
+`name.renamed` event that [rename](commands.md#rename) records, and through the configuration's
 [renamed](configuration.md#renamed) map, including names inside event keys such as
-`work.started:APP:WORK_ID`.
+`work.started:APP:WORK_ID`. An event recorded after a rename keeps the name it recorded.
 
 A checkout moved by a historical checkout rebind keeps its receipts in the state directory:
 `checkout-rebind.json` and the prepared intent `checkout-rebind-ID.json`. Store access and
 `status` verify them against the authority receipt, the checkout, its Git directory and the state
 directory, and refuse a mismatch with `rebind-binding`, or a partial pair with
-`rebind-incomplete`. The rebind does not name the app: record an app ID it changed in `renamed`.
+`rebind-incomplete`. The rebind does not name the app: record an app ID it changed with [rename](commands.md#rename).
 
 ## Filesystem layout
 
@@ -167,8 +168,8 @@ History before the marker is read as follows:
   counts as deployed in [work list](commands.md#work-list) and [work verify](commands.md#work-verify).
   In a store that holds events and no marker, all of its history counts. A store whose first event
   is the marker, and an absent or empty store, have none.
-- A proposal recorded without an `app` belongs to the marker's `app`, read through
-  [renamed](configuration.md#renamed); before the marker, to the current app at `"."`.
+- A proposal recorded without an `app` belongs to the marker's `app`, under its current name;
+  before the marker, to the current app at `"."`.
 
 ## Message lifecycle
 

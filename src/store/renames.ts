@@ -1,8 +1,112 @@
 // History under a renamed app or role reads under its current name. The journal keeps the names it
-// recorded; each read maps the structured fields that name an app, a role or a work item through
-// the configuration's `renamed` map. Free text, bodies and evidence stay as recorded.
+// recorded, and `rename` records each rename as a `name.renamed` event. Each read maps the
+// structured fields that name an app, a role or a work item through the renames recorded after the
+// event, and through a configuration's legacy `renamed` map. Free text, bodies and evidence stay as
+// recorded.
 import { currentName, type WorkspaceConfig } from "../core/configuration/config.ts";
 import type { Json, JsonObject, StoredEvent } from "./types.ts";
+
+/** The journal event kind of one rename. */
+export const RENAME_KIND = "name.renamed";
+
+/** One rename: an app ID with its role keys, or one role key. */
+export interface RenameStep {
+  readonly kind: "app" | "role";
+  readonly from: string;
+  readonly to: string;
+}
+
+/** KEY under the rename: a role maps only itself; an app maps itself and its `APP/ROLE` keys. */
+export function renamedKey(step: RenameStep, key: string): string {
+  const { from, kind, to } = step;
+  if (kind === "role") {
+    return key === from ? to : key;
+  }
+  return key === from || key.startsWith(`${from}/`) ? `${to}${key.slice(from.length)}` : key;
+}
+
+/** The step a `name.renamed` event records, or undefined for any other event. */
+export function renameStep(event: Pick<StoredEvent, "kind" | "payload">): RenameStep | undefined {
+  if (event.kind !== RENAME_KIND) {
+    return undefined;
+  }
+  const { from, kind, to } = event.payload;
+  return (kind === "app" || kind === "role") && typeof from === "string" && typeof to === "string"
+    ? { from, kind, to }
+    : undefined;
+}
+
+/** The journal key of a rename: one per former and current name. */
+export function renameEventKey(step: RenameStep): string {
+  return `${RENAME_KIND}:${step.kind}:${step.from}:${step.to}`;
+}
+
+/**
+ * The renames a store reads its events under: the configuration's legacy map for every event,
+ * then each recorded step, in journal order, for the events recorded before it.
+ */
+export class NameHistory {
+  readonly #base: Renames | undefined;
+  readonly #steps: { readonly seq: number; readonly step: RenameStep }[] = [];
+  readonly #cache = new Map<number, Renames | undefined>();
+
+  constructor(base?: Renames) {
+    this.#base = base;
+  }
+
+  get size(): number {
+    return this.#steps.length;
+  }
+
+  /** The recorded steps in journal order. */
+  steps(): readonly RenameStep[] {
+    return this.#steps.map(({ step }) => step);
+  }
+
+  has(seq: number): boolean {
+    return this.#steps.some((entry) => entry.seq === seq);
+  }
+
+  add(seq: number, step: RenameStep): void {
+    this.#steps.push({ seq, step });
+    this.#steps.sort((a, b) => a.seq - b.seq);
+    this.#cache.clear();
+  }
+
+  /** Forget the steps after the first `size`, as a failed transaction does. */
+  truncate(size: number): void {
+    if (this.#steps.length > size) {
+      this.#steps.length = size;
+      this.#cache.clear();
+    }
+  }
+
+  /** The renames an event recorded at `seq` reads under; 0 maps every recorded name. */
+  at(seq: number): Renames | undefined {
+    const first = this.#steps.findIndex((entry) => entry.seq > seq);
+    const from = first < 0 ? this.#steps.length : first;
+    if (this.#cache.has(from)) {
+      return this.#cache.get(from);
+    }
+    const later = this.#steps.slice(from).map(({ step }) => step);
+    const base = this.#base;
+    const renames =
+      later.length === 0
+        ? base
+        : {
+            app: (name: string) =>
+              later.reduce(
+                (current, step) =>
+                  step.kind === "app" && current === step.from ? step.to : current,
+                base?.app(name) ?? name,
+              ),
+            role: (name: string) =>
+              later.reduce((current, step) => renamedKey(step, current), base?.role(name) ?? name),
+          };
+    this.#cache.set(from, renames);
+    return renames;
+  }
+}
 
 /** The current name of a recorded app ID or role key. */
 export interface Renames {

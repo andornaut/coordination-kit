@@ -149,7 +149,7 @@ pass, and the PR stage's optional `mergeMethod` is GitHub's merge method: `merge
         {
           "name": "correctness",
           "model": { "codex": "gpt-6.3-astra", "claude": "opus" },
-          "skill": "global:coordination-work-review"
+          "skill": "coordination-work-review"
         }
       ]
     },

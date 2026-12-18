@@ -17,6 +17,7 @@ import { EXIT_INVALID, EXIT_OK, type Handler } from "../core/cli/io.ts";
 import { appBriefPath, declaredRole, roleBriefPath } from "../core/configuration/briefs.ts";
 import { CONFIG_FILE_NAME, type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { type GitRunner, systemGit } from "../core/git.ts";
+import { journalRenames } from "../store/context.ts";
 import { type App, appNamed, hasRemote, listApps } from "../work/apps.ts";
 import { checkWork } from "../workfiles/check.ts";
 import { auditDocs, type DocsAudit } from "../workfiles/docsAudit.ts";
@@ -211,7 +212,7 @@ export const check: Handler = (io, root, args) => {
   let layout: Layout;
   try {
     layout = loadLayout(root);
-    const all = listApps(git, layout);
+    const all = listApps(git, layout, journalRenames(io.env, layout));
     apps = name === null ? all : [appNamed(all, name)];
   } catch (error) {
     return fail(io, error, printUsage);

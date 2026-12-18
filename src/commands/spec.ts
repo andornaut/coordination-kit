@@ -3,6 +3,7 @@
 import { type CommandSpec, formSynopsis, usageText } from "../core/cli/usage.ts";
 import { CHECK_OPTIONS } from "./check.ts";
 import { GRAPH_SHOW_OPTIONS, GRAPH_WHY_OPTIONS } from "./graph.ts";
+import { MIGRATE_OPTIONS } from "./migrate.ts";
 import { INIT_OPTIONS } from "./project/init.ts";
 import { INSTALL_OPTIONS } from "./project/toolInstall.ts";
 import { RENAME_OPTIONS } from "./rename.ts";
@@ -348,13 +349,21 @@ export const SPECS = {
     summary:
       "validate work files, design indexes and documentation links; list rules and shortening candidates",
   },
+  migrate: {
+    forms: [[]],
+    group: "project",
+    options: MIGRATE_OPTIONS,
+    summary:
+      "convert the configuration for Coordination Kit 21: apply and remove each renamed entry " +
+      "and give global: reviewer skills their slug form",
+  },
   rename: {
     forms: [["FROM", "TO"]],
     group: "project",
     options: RENAME_OPTIONS,
     summary:
       "rename an app (APP NEW) or one of its roles (APP/ROLE APP/NEW) in the configuration, " +
-      "the registry and how history reads",
+      "the registry, the store's history and the work files' owners",
   },
   "work list": {
     forms: [["[TEXT]"], ["closed", "since", "audit?"]],

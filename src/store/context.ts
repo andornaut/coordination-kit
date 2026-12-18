@@ -6,6 +6,7 @@ import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
 import { MEMORY, READ_ONLY_CLOCK, Store, type StoreContext } from "./db.ts";
 import type { WakePorts } from "./messages/wake.ts";
+import type { Renames } from "./renames.ts";
 import { StoreError } from "./types.ts";
 
 export interface StoreServiceContext extends StoreContext {
@@ -44,6 +45,30 @@ export function registry(context: Pick<StoreServiceContext, "layout">): Registry
     }
     throw error;
   }
+}
+
+/**
+ * The renames the store's journal records, read once on first use. A store that cannot be read
+ * records none.
+ */
+export function journalRenames(env: NodeJS.ProcessEnv, layout: Layout): () => Renames | undefined {
+  let read = false;
+  let renames: Renames | undefined;
+  return () => {
+    if (!read) {
+      read = true;
+      let store: Store | null = null;
+      try {
+        store = Store.readLayout({ env }, layout);
+        renames = store?.renames();
+      } catch {
+        renames = undefined;
+      } finally {
+        store?.close();
+      }
+    }
+    return renames;
+  };
 }
 
 /** The registry, or undefined when none has been created yet. */

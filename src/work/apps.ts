@@ -7,6 +7,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { currentName, type Layout } from "../core/configuration/layout.ts";
 import { type GitRunner, outsideRepository, repositoryRoot } from "../core/git.ts";
 import type { WorkFileTarget } from "../store/decisions/decisionLine.ts";
+import type { Renames } from "../store/renames.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
 import { errorText, failureReason } from "./failure.ts";
 
@@ -33,6 +34,8 @@ export interface App {
   readonly defaultRole: string;
   /** The configuration's former app IDs and role keys with their current names. */
   readonly renamed?: Readonly<Record<string, string>>;
+  /** The renames the store's journal records, read only when a name does not resolve. */
+  readonly renames?: () => Renames | undefined;
   /** Why the app cannot be read, or null. */
   readonly reason: string | null;
   /**
@@ -154,8 +157,15 @@ function within(checkout: string, path: string): string | null {
   return rel.startsWith("..") || isAbsolute(rel) ? null : rel.split(sep).join("/");
 }
 
-/** Every configured app, in ID order, with its checkout resolved through Git. */
-export function listApps(git: GitRunner, layout: Layout): App[] {
+/**
+ * Every configured app, in ID order, with its checkout resolved through Git. `renames` reads the
+ * store's recorded renames for a work file's owner or app that names a former identity.
+ */
+export function listApps(
+  git: GitRunner,
+  layout: Layout,
+  renames?: () => Renames | undefined,
+): App[] {
   const { renamed } = layout.config;
   const branches = new Map<string, ReturnType<typeof defaultBranch>>();
   const branchOf = (checkout: string | null) => {
@@ -182,6 +192,7 @@ export function listApps(git: GitRunner, layout: Layout): App[] {
         remote: remoteName(layout),
         roles: entry.roles,
         ...(renamed === undefined ? {} : { renamed }),
+        ...(renames === undefined ? {} : { renames }),
       };
       let checkout: string | null = null;
       let top: string | null = null;
@@ -216,13 +227,14 @@ export function listApps(git: GitRunner, layout: Layout): App[] {
 }
 
 /** The app with this ID, or the app a former ID was renamed to. */
-export function appNamed<T extends Pick<App, "id" | "renamed">>(
+export function appNamed<T extends Pick<App, "id" | "renamed" | "renames">>(
   apps: readonly T[],
   name: string,
 ): T {
   const found =
     apps.find((app) => app.id === name) ??
-    apps.find((app) => currentName(app, name, "app") === app.id);
+    apps.find((app) => currentName(app, name, "app") === app.id) ??
+    apps.find((app) => app.renames?.()?.app(currentName(app, name, "app")) === app.id);
   if (found === undefined) {
     throw new StoreError("app-unknown");
   }

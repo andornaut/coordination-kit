@@ -9,6 +9,7 @@ import { handoffHoldId } from "../projections/handoffs.ts";
 import { hasRecordedPolicyIssuer, policyHoldAsHold } from "../projections/policyHolds.ts";
 import { WORK_KINDS } from "../projections/work.ts";
 import { PROJECT_TASK_KINDS } from "../projects/tasks.ts";
+import { RENAME_KIND } from "../renames.ts";
 import { isRecordedOperator } from "../sessions/identity.ts";
 import { type Json, type JsonObject, ROLE, type StoredEvent, StoreError } from "../types.ts";
 import { UPGRADE_KIND } from "../upgrade.ts";
@@ -428,6 +429,11 @@ function eventRecords(
     return isRecordedOperator(event.actor)
       ? [coordinatorRecord(event, "registry")]
       : [quarantine(event, "registry-operator-unverified")];
+  }
+  if (kind === RENAME_KIND) {
+    return isRecordedOperator(event.actor)
+      ? [coordinatorRecord(event, "renames")]
+      : [quarantine(event, "rename-actor-unverified")];
   }
   if (kind === UPGRADE_KIND) {
     return reservedActor(event) && event.actor.role === WATCHDOG

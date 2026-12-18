@@ -18,7 +18,7 @@ import { fileLayoutProjection } from "./files/runtime.ts";
 import { type LegacyArchiveMetadata, legacyCompletionFingerprint } from "./legacyArchive.ts";
 import { ProjectionIndex } from "./projectionIndex.ts";
 import { PROJECTIONS } from "./projections.ts";
-import { renameEvent, type Renames } from "./renames.ts";
+import { NameHistory, renameEvent, type Renames, type RenameStep, renameStep } from "./renames.ts";
 import {
   type Actor,
   type EventInput,
@@ -77,11 +77,12 @@ export class Store {
   readonly #files: FileProjection | undefined;
   readonly #events: StoredEvent[] = [];
   /** Each event as it reads under current names; the same object when no name changed. */
-  readonly #views: StoredEvent[] = [];
-  readonly #renames: Renames | undefined;
+  #views: StoredEvent[] = [];
+  /** The renames recorded in the journal, over the configuration's legacy map. */
+  readonly #names: NameHistory;
   readonly #keys = new Map<string, StoredEvent>();
   /** Renamed keys of views whose key embeds a renamed app or role. */
-  readonly #viewKeys = new Map<string, StoredEvent>();
+  #viewKeys = new Map<string, StoredEvent>();
   readonly #kinds = new Map<string, StoredEvent[]>();
   readonly #checkpointHead: CompactionCheckpoint["head"] | undefined;
   readonly #generationReset: CompactionCheckpoint["head"] | undefined;
@@ -89,7 +90,14 @@ export class Store {
   readonly #retiredBodies = new Set<number>();
   readonly #retiredTransport = new Set<number>();
   readonly #archiveMetadata = new Map<number, LegacyArchiveMetadata>();
-  readonly #archivedCompletions = new Map<string, { readonly id: string; readonly seq: number }>();
+  readonly #archived: {
+    readonly to: string;
+    readonly fingerprint: string;
+    readonly id: string;
+    readonly seq: number;
+  }[] = [];
+  /** Archived completions by current recipient name and fingerprint, built on first use. */
+  #archivedCompletions: Map<string, { readonly id: string; readonly seq: number }> | undefined;
   #index = new ProjectionIndex();
   #writing = false;
   #closed = false;
@@ -104,7 +112,7 @@ export class Store {
     this.path = path;
     this.#clock = clock;
     this.#files = files;
-    this.#renames = renames ?? files?.renames;
+    this.#names = new NameHistory(renames ?? files?.renames);
     this.#checkpointHead = checkpoint?.head;
     const generationReset = checkpoint?.generationReset;
     this.#generationReset =
@@ -155,11 +163,8 @@ export class Store {
           }),
         );
         for (const fingerprint of completionFingerprints) {
-          const key = JSON.stringify([this.#renames?.role(to) ?? to, fingerprint]);
           // Checkpoint entries are in the original journal order.
-          if (!this.#archivedCompletions.has(key)) {
-            this.#archivedCompletions.set(key, Object.freeze({ id, seq: event.seq }));
-          }
+          this.#archived.push({ fingerprint, id, seq: event.seq, to });
         }
       }
     }
@@ -277,6 +282,19 @@ export class Store {
     sha: string,
   ): { readonly id: string; readonly seq: number } | undefined {
     this.#ensureOpen();
+    if (this.#archivedCompletions === undefined) {
+      const completions = new Map<string, { readonly id: string; readonly seq: number }>();
+      for (const { fingerprint, id, seq, to: recipient } of this.#archived) {
+        const key = JSON.stringify([
+          this.#names.at(seq)?.role(recipient) ?? recipient,
+          fingerprint,
+        ]);
+        if (!completions.has(key)) {
+          completions.set(key, Object.freeze({ id, seq }));
+        }
+      }
+      this.#archivedCompletions = completions;
+    }
     return this.#archivedCompletions.get(JSON.stringify([to, legacyCompletionFingerprint(sha)]));
   }
 
@@ -363,17 +381,27 @@ export class Store {
   #transaction<T>(body: () => T): T {
     const index = this.#index;
     const length = this.#events.length;
+    const [views, viewKeys, names] = [this.#views, this.#viewKeys, this.#names.size];
     this.#writing = true;
     try {
       return index.transaction(body);
     } catch (error) {
+      // A rename read every earlier event again into new views; the earlier ones still hold.
+      if (this.#names.size !== names) {
+        this.#names.truncate(names);
+        this.#archivedCompletions = undefined;
+      }
+      this.#views = views;
+      this.#viewKeys = viewKeys;
+      while (views.length > length) {
+        const view = views.pop()!;
+        if (viewKeys.get(view.key) === view) {
+          viewKeys.delete(view.key);
+        }
+      }
       while (this.#events.length > length) {
         const event = this.#events.pop()!;
-        const view = this.#views.pop()!;
         this.#keys.delete(event.key);
-        if (view.key !== event.key && this.#viewKeys.get(view.key) === view) {
-          this.#viewKeys.delete(view.key);
-        }
         this.#kinds.get(event.kind)!.pop();
       }
       this.#index = index;
@@ -402,6 +430,18 @@ export class Store {
       return;
     }
     this.#transaction(() => {
+      // Renames in the batch apply to the events before them, so they are known first.
+      let renamed = false;
+      for (const event of events) {
+        const step = renameStep(event);
+        if (step !== undefined && !this.#names.has(event.seq)) {
+          this.#names.add(event.seq, step);
+          renamed = true;
+        }
+      }
+      if (renamed && this.#events.length > 0) {
+        this.#reread();
+      }
       let { hash: prevHash, seq } = this.head();
       for (const event of events) {
         // A journal event is frozen once its hash is checked. verify() hashes every event again.
@@ -479,13 +519,13 @@ export class Store {
     freezeJson(event.payload);
     Object.freeze(event.actor);
     Object.freeze(event);
-    this.#events.push(event);
-    const view = this.#renames === undefined ? event : renameEvent(this.#renames, event);
-    if (view !== event) {
-      freezeJson(view.payload);
-      Object.freeze(view.actor);
-      Object.freeze(view);
+    const step = renameStep(event);
+    if (step !== undefined && !this.#names.has(event.seq)) {
+      this.#names.add(event.seq, step);
+      this.#reread();
     }
+    this.#events.push(event);
+    const view = this.#viewOf(event);
     this.#views.push(view);
     this.#keys.set(event.key, event);
     if (view.key !== event.key && !this.#viewKeys.has(view.key)) {
@@ -498,6 +538,47 @@ export class Store {
       kind.push(event);
     }
     this.#project(this.#index, view);
+  }
+
+  /** The event as it reads under the renames recorded after it. */
+  #viewOf(event: StoredEvent): StoredEvent {
+    const renames = this.#names.at(event.seq);
+    const view = renames === undefined ? event : renameEvent(renames, event);
+    if (view !== event) {
+      freezeJson(view.payload);
+      Object.freeze(view.actor);
+      Object.freeze(view);
+    }
+    return view;
+  }
+
+  /** Read every event again under the current renames, into new views and a new index. */
+  #reread(): void {
+    const views = this.#events.map((event) => this.#viewOf(event));
+    const viewKeys = new Map<string, StoredEvent>();
+    const index = new ProjectionIndex();
+    for (const [offset, view] of views.entries()) {
+      if (view.key !== this.#events[offset]!.key && !viewKeys.has(view.key)) {
+        viewKeys.set(view.key, view);
+      }
+      this.#project(index, view);
+    }
+    this.#views = views;
+    this.#viewKeys = viewKeys;
+    this.#index = index;
+    this.#archivedCompletions = undefined;
+  }
+
+  /** The renames recorded in the journal, in order. */
+  renameSteps(): readonly RenameStep[] {
+    this.#ensureOpen();
+    return this.#names.steps();
+  }
+
+  /** The current name of every app ID and role key the journal or configuration renamed. */
+  renames(): Renames | undefined {
+    this.#ensureOpen();
+    return this.#names.at(0);
   }
 
   #project(index: ProjectionIndex, event: StoredEvent): void {

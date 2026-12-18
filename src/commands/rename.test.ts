@@ -102,7 +102,7 @@ describe("rename", () => {
     const config = JSON.parse(readFileSync(fixture.configFile, "utf8"));
     expect(Object.keys(config.apps)).toContain(NEW);
     expect(Object.keys(config.apps)).not.toContain(OLD);
-    expect(config).toMatchObject({ renamed: { [OLD]: NEW } });
+    expect(config).not.toHaveProperty("renamed");
     const registry = readRegistry(loadLayout(root));
     expect(registry.roles[NEW]?.conversations.claude).toBe(COORDINATOR);
     expect(registry.roles).not.toHaveProperty(OLD);
@@ -122,6 +122,7 @@ describe("rename", () => {
       expect(store.index.get("work", [NEW, "gc-0001"])).toMatchObject({ owner: NEW });
       expect(store.index.get("work", [OLD, "gc-0001"])).toBeUndefined();
       expect(store.event(`work.started:${NEW}:gc-0001`)?.payload.repository).toBe(NEW);
+      expect(store.renameSteps()).toEqual([{ from: OLD, kind: "app", to: NEW }]);
     });
     // The former name addresses nothing and cannot be reused.
     const sent = await operator("msg", "send", "--to", OLD, "--body", "Hello.");
@@ -134,7 +135,14 @@ describe("rename", () => {
   });
 
   it("renames a role of an app and maps its role-scoped history", async () => {
-    const { append, operator, read, root, tech } = setup();
+    const { append, base, operator, read, root, tech } = setup();
+    const work = join(base, GAME, "docs", "work");
+    mkdirSync(work, { recursive: true });
+    const owned = (owner: string) =>
+      `---\nid: adw-0001\ntitle: Walk\nstatus: approved\ndesign: tech\nowner: ${owner}\n---\n\n` +
+      `owner: ${owner} stays in the body.\n`;
+    writeFileSync(join(work, "adw-0001.md"), owned(OLD_TECH));
+    writeFileSync(join(work, "adw-0002.md"), owned(`${GAME}/art`));
     append({ nativeId: COORDINATOR, role: OLD }, [
       {
         key: "hold.set:t-1",
@@ -146,11 +154,19 @@ describe("rename", () => {
 
     const renamed = await operator("rename", OLD_TECH, NEW_TECH);
     expect(renamed.code, renamed.err).toBe(EXIT_OK);
-    expect(renamed.json).toMatchObject({ kind: "role", roles: [{ from: OLD_TECH, to: NEW_TECH }] });
+    expect(renamed.json).toMatchObject({
+      kind: "role",
+      roles: [{ from: OLD_TECH, to: NEW_TECH }],
+      workFiles: [{ from: OLD_TECH, path: join(work, "adw-0001.md"), to: NEW_TECH }],
+    });
     const config = JSON.parse(readFileSync(join(root, "coordination-kit.json"), "utf8"));
     expect(config.apps[GAME].roles).toEqual(["art", "gameplay", "eng"]);
     expect(config.apps[GAME].defaultRole).toBe("eng");
-    expect(config.renamed).toEqual({ [OLD_TECH]: NEW_TECH });
+    expect(config).not.toHaveProperty("renamed");
+    expect(readFileSync(join(work, "adw-0001.md"), "utf8")).toBe(
+      owned(OLD_TECH).replace(`owner: ${OLD_TECH}\n---`, `owner: ${NEW_TECH}\n---`),
+    );
+    expect(readFileSync(join(work, "adw-0002.md"), "utf8")).toBe(owned(`${GAME}/art`));
     expect(readRegistry(loadLayout(root)).roles[NEW_TECH]?.conversations.claude).toBe(TECH);
 
     const joined = await tech("join");
@@ -259,13 +275,45 @@ describe("rename sequences and races", () => {
     const second = await operator("rename", "paint-kit", "brush-kit");
     expect(second.code, second.err).toBe(EXIT_OK);
     const config = JSON.parse(readFileSync(configFile, "utf8"));
-    expect(config.renamed).toEqual({ "art-kit": "brush-kit", "paint-kit": "brush-kit" });
+    expect(config).not.toHaveProperty("renamed");
     expect(Object.keys(config.apps)).toContain("brush-kit");
     read((store) => {
       expect(store.index.get("work", ["brush-kit", "ak-0001"])).toMatchObject({
         owner: "brush-kit",
       });
     });
+    // The former names stay reserved.
+    expect((await operator("rename", "brush-kit", "art-kit")).err).toBe(
+      '{"error":"rename-target-exists","reason":"art-kit"}\n',
+    );
+  });
+
+  it("finishes a rename interrupted after the configuration was written", async () => {
+    const { append, configFile, operator, read } = setup();
+    append({ nativeId: null, role: "art-kit" }, [
+      {
+        key: "work.started:art-kit:ak-0001",
+        kind: "work.started",
+        payload: { id: "ak-0001", owner: "art-kit", parent: null, repository: "art-kit" },
+      },
+    ]);
+    const config = JSON.parse(readFileSync(configFile, "utf8"));
+    const { "art-kit": entry, ...apps } = config.apps;
+    writeFileSync(
+      configFile,
+      `${JSON.stringify({ ...config, apps: { ...apps, "paint-kit": entry } }, null, 2)}\n`,
+    );
+    const resumed = await operator("rename", "art-kit", "paint-kit");
+    expect(resumed.code, resumed.err).toBe(EXIT_OK);
+    expect(resumed.json).toMatchObject({ resumed: true });
+    read((store) => {
+      expect(store.index.get("work", ["paint-kit", "ak-0001"])).toMatchObject({
+        owner: "paint-kit",
+      });
+    });
+    expect((await operator("rename", "art-kit", "brush-kit")).err).toBe(
+      '{"error":"rename-unknown"}\n',
+    );
   });
 
   it("refuses a role in a registry transfer until the transfer is confirmed", async () => {

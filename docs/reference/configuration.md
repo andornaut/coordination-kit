@@ -28,16 +28,16 @@ schema 2.
 }
 ```
 
-| Key              | Required | Value                                                                           |
-| ---------------- | -------- | ------------------------------------------------------------------------------- |
-| `schema`         | Yes      | `2`.                                                                            |
-| `apps`           | Yes      | At least one app; see [apps and roles](#apps-and-roles).                        |
-| `briefRoot`      | No       | The directory holding role briefs; see [role briefs](#role-briefs).             |
-| `review`         | No       | Review stages for work items and the PR merge method; see [review](#review).    |
-| `defaultBranch`  | No       | Deprecated override of the [default branch](#default-branch).                   |
-| `remote`         | No       | The Git remote for the work journal, the forge and `status`, default `origin`.  |
-| `requiredChecks` | No       | CI checks a landing needs; see [required checks](#required-checks).             |
-| `renamed`        | No       | Former app IDs and role keys with their current names; see [renamed](#renamed). |
+| Key              | Required | Value                                                                              |
+| ---------------- | -------- | ---------------------------------------------------------------------------------- |
+| `schema`         | Yes      | `2`.                                                                               |
+| `apps`           | Yes      | At least one app; see [apps and roles](#apps-and-roles).                           |
+| `briefRoot`      | No       | The directory holding role briefs; see [role briefs](#role-briefs).                |
+| `review`         | No       | Review stages for work items and the PR merge method; see [review](#review).       |
+| `defaultBranch`  | No       | Deprecated override of the [default branch](#default-branch).                      |
+| `remote`         | No       | The Git remote for the work journal, the forge and `status`, default `origin`.     |
+| `requiredChecks` | No       | CI checks a landing needs; see [required checks](#required-checks).                |
+| `renamed`        | No       | Former names that [migrate](commands.md#migrate) applies; see [renamed](#renamed). |
 
 Unknown keys are refused. Each problem is reported with its JSON pointer. The keys
 `project`, `kits`, `sharedRoles`, `compaction`, `timezone`, `wakeMinutes`, `appStateRoot`, and
@@ -193,14 +193,12 @@ does not bind that role, no report is sent.
 
 ## Renamed
 
-[rename](commands.md#rename) records each former name in `renamed`, an object from the former app
-ID or role key to its current one, such as `{"game-coordinator": "games-workspace"}` or
-`{"dashboard/builder": "dashboard/maker"}`. History recorded under a former name reads under the
-current one: a former app ID maps the app's roles too. A work file's `owner` and an `APP:WORK_ID`
-reference with a former name resolve the same way. A former name maps to a configured name of the
-same kind, is never configured again and is not an address. A later rename updates the entries
-that name the renamed identity, so each entry names a current one. Keep the entries: removing one
-leaves its history under the former name.
+`renamed` maps former app IDs and role keys to current ones, such as
+`{"game-coordinator": "games-workspace"}` or `{"dashboard/builder": "dashboard/maker"}`. Store
+history recorded under a former name reads under the current one, and a former app ID maps the
+app's roles too. A work file's `owner` and an `APP:WORK_ID` reference with a former name resolve
+the same way. [rename](commands.md#rename) records renames in the store and writes no entries.
+[migrate](commands.md#migrate) applies each entry through the same rewrite and removes `renamed`.
 
 ## Review
 
@@ -222,8 +220,10 @@ The AI stage, `{"type": "ai", ...}`, runs before an item is ready. Every key is 
   names is refused with `ai-review-no-reviewer`.
 - `model` as one name, `"model": "NAME"`, is deprecated. It runs with Codex from either harness,
   and [check](commands.md#check) lists it in its `notes` as `config-deprecated`.
-- `skill` is `global:NAME`, the skill at `~/.claude/skills/NAME/SKILL.md`, or a tracked path such as
-  `skills/work-review/SKILL.md`.
+- `skill` is a skill name with no `/` or `.`, the skill at `~/.claude/skills/NAME/SKILL.md`, or a
+  tracked path such as `skills/work-review/SKILL.md`. `global:NAME` names the same skill as `NAME`;
+  [migrate](commands.md#migrate) converts it. A review result recorded under one form holds under
+  the other.
 
 The PR stage, `{"type": "pr", "mergeMethod"}`, lands proposed items through a pull or merge
 request; see [review and merge](../guides/standalone.md#review-and-merge). The optional
@@ -257,8 +257,8 @@ The `integration` object is deprecated and still accepted: `integration.required
   "schema": 1,
   "packages": {
     "@andornaut/coordination-kit": {
-      "version": "20.4.1",
-      "archive": "coordination-kit-20.4.1.tgz",
+      "version": "20.5.0",
+      "archive": "coordination-kit-20.5.0.tgz",
       "sha256": "SHA256_OF_THE_ARCHIVE",
       "sourceCommit": "SOURCE_COMMIT_OF_THE_RELEASE"
     }
