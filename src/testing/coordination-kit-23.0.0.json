@@ -1,0 +1,77 @@
+{
+  "check": {
+    "status": 0,
+    "stdout": "{\"schema\":1,\"apps\":[{\"app\":\"ada\",\"dirty\":false,\"path\":\"/workspace/ada\",\"revision\":\"fd36f4c0fa22a7082f93dcbcc7cd343b00269b42\",\"workItems\":0},{\"app\":\"kit\",\"dirty\":false,\"path\":\"/workspace/kit\",\"revision\":\"279c9e9d3446fd14b5fcc337b4828b088132df66\",\"workItems\":0},{\"app\":\"workspace\",\"dirty\":false,\"path\":\"/workspace\",\"revision\":\"fd36f4c0fa22a7082f93dcbcc7cd343b00269b42\",\"workItems\":0}],\"ok\":true,\"problems\":[],\"warnings\":[]}\n",
+    "stderr": ""
+  },
+  "check-problems": {
+    "status": 1,
+    "stdout": "{\"schema\":1,\"apps\":[{\"app\":\"ada\",\"dirty\":true,\"path\":\"/workspace/ada\",\"revision\":\"fd36f4c0fa22a7082f93dcbcc7cd343b00269b42\",\"workItems\":0},{\"app\":\"kit\",\"dirty\":false,\"path\":\"/workspace/kit\",\"revision\":\"279c9e9d3446fd14b5fcc337b4828b088132df66\",\"workItems\":0},{\"app\":\"workspace\",\"dirty\":true,\"path\":\"/workspace\",\"revision\":\"fd36f4c0fa22a7082f93dcbcc7cd343b00269b42\",\"workItems\":0}],\"ok\":false,\"problems\":[{\"code\":\"instructions-missing\",\"message\":\"role ada/art has no instructions: create /workspace/docs/roles/art.md\",\"path\":\"../docs/roles/art.md\",\"subject\":\"ada\"}],\"warnings\":[]}\n",
+    "stderr": ""
+  },
+  "handoff-show-cancelled": {
+    "status": 0,
+    "stdout": "{\"schema\":1,\"handoff\":{\"from\":\"claude\",\"id\":\"ho-3\",\"openedAt\":\"2026-12-18T12:53:08.369Z\",\"roles\":[{\"from\":\"claude\",\"hold\":\"handoff-ho-3-kit\",\"readyAt\":null,\"role\":\"kit\"}],\"scope\":[\"kit\"],\"state\":\"cancelled\",\"to\":\"codex\",\"updatedAt\":\"2026-12-18T12:53:08.398Z\"},\"holds\":[]}\n",
+    "stderr": ""
+  },
+  "handoff-show-completed": {
+    "status": 0,
+    "stdout": "{\"schema\":1,\"handoff\":{\"from\":\"codex\",\"id\":\"ho-2\",\"openedAt\":\"2026-12-18T12:53:08.190Z\",\"roles\":[{\"from\":\"codex\",\"hold\":\"handoff-ho-2-kit\",\"readyAt\":\"2026-12-18T12:53:08.218Z\",\"role\":\"kit\"}],\"scope\":[\"kit\"],\"state\":\"completed\",\"to\":\"claude\",\"updatedAt\":\"2026-12-18T12:53:08.311Z\"},\"holds\":[{\"id\":\"handoff-ho-2-kit\",\"reason\":\"handoff ho-2 to claude\",\"releasedAt\":\"2026-12-18T12:53:08.311Z\",\"role\":\"kit\",\"scope\":\"role\",\"setAt\":\"2026-12-18T12:53:08.219Z\",\"state\":\"released\"}]}\n",
+    "stderr": ""
+  },
+  "handoff-show-missing": {
+    "status": 3,
+    "stdout": "",
+    "stderr": "{\"error\":\"handoff-missing\"}\n"
+  },
+  "handoff-show-preparing": {
+    "status": 0,
+    "stdout": "{\"schema\":1,\"handoff\":{\"from\":\"claude\",\"id\":\"ho-1\",\"openedAt\":\"2026-12-18T12:53:08.009Z\",\"roles\":[{\"from\":\"claude\",\"hold\":\"handoff-ho-1-ada-art\",\"readyAt\":null,\"role\":\"ada/art\"},{\"from\":\"claude\",\"hold\":\"handoff-ho-1-ada-tech\",\"readyAt\":null,\"role\":\"ada/tech\"}],\"scope\":[\"ada/art\",\"ada/tech\"],\"state\":\"preparing\",\"to\":\"codex\",\"updatedAt\":\"2026-12-18T12:53:08.009Z\"},\"holds\":[]}\n",
+    "stderr": ""
+  },
+  "handoff-show-sent": {
+    "status": 0,
+    "stdout": "{\"schema\":1,\"handoff\":{\"from\":\"claude\",\"id\":\"ho-1\",\"openedAt\":\"2026-12-18T12:53:08.009Z\",\"roles\":[{\"from\":\"claude\",\"hold\":\"handoff-ho-1-ada-art\",\"readyAt\":\"2026-12-18T12:53:08.065Z\",\"role\":\"ada/art\"},{\"from\":\"claude\",\"hold\":\"handoff-ho-1-ada-tech\",\"readyAt\":\"2026-12-18T12:53:08.098Z\",\"role\":\"ada/tech\"}],\"scope\":[\"ada/art\",\"ada/tech\"],\"state\":\"sent\",\"to\":\"codex\",\"updatedAt\":\"2026-12-18T12:53:08.130Z\"},\"holds\":[{\"id\":\"handoff-ho-1-ada-art\",\"reason\":\"handoff ho-1 to codex\",\"releasedAt\":null,\"role\":\"ada/art\",\"scope\":\"role\",\"setAt\":\"2026-12-18T12:53:08.065Z\",\"state\":\"active\"},{\"id\":\"handoff-ho-1-ada-tech\",\"reason\":\"handoff ho-1 to codex\",\"releasedAt\":null,\"role\":\"ada/tech\",\"scope\":\"role\",\"setAt\":\"2026-12-18T12:53:08.098Z\",\"state\":\"active\"}]}\n",
+    "stderr": ""
+  },
+  "role-check": {
+    "status": 1,
+    "stdout": "{\"schema\":1,\"ok\":false,\"problems\":[{\"code\":\"conversation-missing\",\"message\":\"ada/art: its harness has no such conversation\",\"subject\":\"ada/art\"},{\"code\":\"conversation-missing\",\"message\":\"ada/tech: its harness has no such conversation\",\"subject\":\"ada/tech\"},{\"code\":\"codex-socket-unavailable\",\"message\":\"kit: the Codex control socket does not answer\",\"subject\":\"kit\"},{\"code\":\"conversation-missing\",\"message\":\"workspace: its harness has no such conversation\",\"subject\":\"workspace\"}],\"revision\":4,\"roles\":[{\"address\":\"ada/art\",\"bound\":true,\"conversation\":\"33333333-4444-4555-8666-777777777777\",\"exists\":false,\"harness\":\"claude\",\"socket\":null},{\"address\":\"ada/tech\",\"bound\":true,\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"exists\":false,\"harness\":\"claude\",\"socket\":null},{\"address\":\"kit\",\"bound\":true,\"conversation\":\"44444444-5555-4666-8777-888888888888\",\"exists\":null,\"harness\":\"codex\",\"socket\":false},{\"address\":\"workspace\",\"bound\":true,\"conversation\":\"22222222-3333-4444-8555-666666666666\",\"exists\":false,\"harness\":\"claude\",\"socket\":null}],\"warnings\":[]}\n",
+    "stderr": ""
+  },
+  "role-list": {
+    "status": 0,
+    "stdout": "{\"schema\":1,\"apps\":[{\"app\":\"ada\",\"branch\":\"main\",\"instructions\":\"/workspace/docs/roles/ada.md\",\"name\":\"Ada the Navigator\",\"path\":\"/workspace/ada\",\"short\":\"ada\"},{\"app\":\"kit\",\"branch\":\"trunk\",\"instructions\":null,\"name\":\"kit\",\"path\":\"/workspace/kit\",\"short\":\"kit\"},{\"app\":\"workspace\",\"branch\":\"main\",\"instructions\":\"/workspace/docs/roles/workspace.md\",\"name\":\"workspace\",\"path\":\"/workspace\",\"short\":\"workspace\"}],\"codexControlSocket\":\"/tmp/home/.codex/app-server-control/app-server-control.sock\",\"revision\":4,\"roles\":[{\"address\":\"ada/art\",\"app\":\"ada\",\"conversations\":{\"claude\":\"33333333-4444-4555-8666-777777777777\",\"codex\":null},\"cwd\":\"/workspace/ada\",\"default\":false,\"harness\":\"claude\",\"instructions\":\"/workspace/docs/roles/art.md\",\"role\":\"art\",\"short\":\"ada\"},{\"address\":\"ada/tech\",\"app\":\"ada\",\"conversations\":{\"claude\":\"11111111-2222-4333-8444-555555555555\",\"codex\":null},\"cwd\":\"/workspace/ada\",\"default\":true,\"harness\":\"claude\",\"instructions\":\"/workspace/docs/roles/tech.md\",\"role\":\"tech\",\"short\":\"ada\"},{\"address\":\"kit\",\"app\":\"kit\",\"conversations\":{\"claude\":null,\"codex\":\"44444444-5555-4666-8777-888888888888\"},\"cwd\":\"/workspace/kit\",\"default\":true,\"harness\":\"codex\",\"instructions\":null,\"role\":null,\"short\":\"kit\"},{\"address\":\"workspace\",\"app\":\"workspace\",\"conversations\":{\"claude\":\"22222222-3333-4444-8555-666666666666\",\"codex\":null},\"cwd\":\"/workspace\",\"default\":true,\"harness\":\"claude\",\"instructions\":null,\"role\":null,\"short\":\"workspace\"}],\"root\":\"/workspace\",\"stateDir\":\"/workspace/.coordination-kit\"}\n",
+    "stderr": ""
+  },
+  "status": {
+    "status": 0,
+    "stdout": "{\"schema\":3,\"activeHolds\":[{\"id\":\"h-ada-tech-1\",\"reason\":\"Wait for the palette decision\",\"releasedAt\":null,\"role\":\"ada/tech\",\"scope\":\"role:ada/art\",\"setAt\":\"2026-12-18T12:53:06.485Z\",\"state\":\"active\"},{\"id\":\"h-coordination-kit-operator-1\",\"reason\":\"Release freeze\",\"releasedAt\":null,\"role\":\"coordination-kit/operator\",\"scope\":\"app:kit\",\"setAt\":\"2026-12-18T12:53:06.517Z\",\"state\":\"active\"}],\"pendingQuestions\":[{\"closedAt\":null,\"decision\":null,\"id\":\"q-ada-tech-1\",\"openedAt\":\"2026-12-18T12:53:06.457Z\",\"options\":[{\"label\":\"Warm\"},{\"label\":\"Cool\"}],\"reason\":null,\"role\":\"ada/tech\",\"state\":\"pending\",\"title\":\"Which palette?\",\"work\":null}],\"staleChannels\":[{\"at\":\"2026-12-18T12:53:07.686Z\",\"role\":\"workspace\",\"wake\":\"d8b05cfe-d6e5-4dcc-b345-bc57e41bef58\"}],\"unread\":[{\"from\":\"coordination-kit/operator\",\"id\":\"ffb3c27f-f3a5-419d-a7f5-cd52da8cb23f\",\"to\":\"ada/tech\",\"wake\":{\"blocker\":{\"id\":\"q-ada-tech-1\",\"kind\":\"question\",\"owner\":\"ada/tech\"},\"nextAction\":\"collect-at-safe-boundary\",\"outcome\":\"guarded\",\"reason\":\"recipient-question-pending\",\"wake\":\"8f1263ab-537a-4aa4-a782-2a18a9b88a0d\"}},{\"from\":\"coordination-kit/operator\",\"id\":\"fa498a0c-a377-4607-8b84-047c360d9b20\",\"to\":\"workspace\",\"wake\":{\"blocker\":{\"id\":\"d8b05cfe-d6e5-4dcc-b345-bc57e41bef58\",\"kind\":\"wake\",\"owner\":\"workspace\"},\"nextAction\":\"collect-at-safe-boundary\",\"outcome\":\"guarded\",\"reason\":\"channel-server-stale\",\"wake\":\"d8b05cfe-d6e5-4dcc-b345-bc57e41bef58\"}}],\"complete\":true,\"filters\":{\"address\":null},\"root\":\"/workspace\",\"store\":{\"status\":\"available\"},\"wakes\":{\"paused\":false}}\n",
+    "stderr": ""
+  },
+  "status-journal-corrupt": {
+    "status": 0,
+    "stdout": "{\"schema\":3,\"activeHolds\":[],\"pendingQuestions\":[],\"staleChannels\":[],\"unread\":[],\"complete\":false,\"filters\":{\"address\":null},\"root\":\"/workspace\",\"store\":{\"reason\":\"journal-corrupt\",\"status\":\"unavailable\"},\"wakes\":{\"paused\":false}}\n",
+    "stderr": ""
+  },
+  "status-paused": {
+    "status": 0,
+    "stdout": "{\"schema\":3,\"activeHolds\":[{\"id\":\"h-ada-tech-1\",\"reason\":\"Wait for the palette decision\",\"releasedAt\":null,\"role\":\"ada/tech\",\"scope\":\"role:ada/art\",\"setAt\":\"2026-12-18T12:53:06.485Z\",\"state\":\"active\"},{\"id\":\"h-coordination-kit-operator-1\",\"reason\":\"Release freeze\",\"releasedAt\":null,\"role\":\"coordination-kit/operator\",\"scope\":\"app:kit\",\"setAt\":\"2026-12-18T12:53:06.517Z\",\"state\":\"active\"}],\"pendingQuestions\":[{\"closedAt\":null,\"decision\":null,\"id\":\"q-ada-tech-1\",\"openedAt\":\"2026-12-18T12:53:06.457Z\",\"options\":[{\"label\":\"Warm\"},{\"label\":\"Cool\"}],\"reason\":null,\"role\":\"ada/tech\",\"state\":\"pending\",\"title\":\"Which palette?\",\"work\":null}],\"staleChannels\":[{\"at\":\"2026-12-18T12:53:07.686Z\",\"role\":\"workspace\",\"wake\":\"d8b05cfe-d6e5-4dcc-b345-bc57e41bef58\"}],\"unread\":[{\"from\":\"coordination-kit/operator\",\"id\":\"ffb3c27f-f3a5-419d-a7f5-cd52da8cb23f\",\"to\":\"ada/tech\",\"wake\":{\"blocker\":{\"id\":\"q-ada-tech-1\",\"kind\":\"question\",\"owner\":\"ada/tech\"},\"nextAction\":\"collect-at-safe-boundary\",\"outcome\":\"guarded\",\"reason\":\"recipient-question-pending\",\"wake\":\"8f1263ab-537a-4aa4-a782-2a18a9b88a0d\"}},{\"from\":\"coordination-kit/operator\",\"id\":\"fa498a0c-a377-4607-8b84-047c360d9b20\",\"to\":\"workspace\",\"wake\":{\"blocker\":{\"id\":\"d8b05cfe-d6e5-4dcc-b345-bc57e41bef58\",\"kind\":\"wake\",\"owner\":\"workspace\"},\"nextAction\":\"collect-at-safe-boundary\",\"outcome\":\"guarded\",\"reason\":\"channel-server-stale\",\"wake\":\"d8b05cfe-d6e5-4dcc-b345-bc57e41bef58\"}}],\"complete\":true,\"filters\":{\"address\":null},\"root\":\"/workspace\",\"store\":{\"status\":\"available\"},\"wakes\":{\"paused\":true}}\n",
+    "stderr": ""
+  },
+  "status-store-unreadable": {
+    "status": 0,
+    "stdout": "{\"schema\":3,\"activeHolds\":[],\"pendingQuestions\":[],\"staleChannels\":[],\"unread\":[],\"complete\":false,\"filters\":{\"address\":null},\"root\":\"/workspace\",\"store\":{\"reason\":\"store-unreadable\",\"status\":\"unavailable\"},\"wakes\":{\"paused\":false}}\n",
+    "stderr": ""
+  },
+  "wake-pause": {
+    "status": 0,
+    "stdout": "{\"schema\":1,\"paused\":true}\n",
+    "stderr": ""
+  },
+  "wake-resume": {
+    "status": 0,
+    "stdout": "{\"schema\":1,\"paused\":false}\n",
+    "stderr": ""
+  }
+}

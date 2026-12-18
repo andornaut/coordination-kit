@@ -90,7 +90,7 @@ test("role list output is keyed by address and supplies the layout", () => {
   assert.equal(list.roles["ada/tech"]?.roleInstructions, "/ada/docs/roles/tech.md");
 });
 
-// Real Coordination Kit 22.0.0 output from a throwaway root at /workspace whose default
+// Real Coordination Kit 23.0.0 output from a throwaway root at /workspace whose default
 // instructions root docs/roles holds the app instructions ada.md and workspace.md and the role
 // instructions art.md and tech.md. ada and workspace share the root's checkout; kit is its own
 // checkout on trunk. kit and workspace declare no roles. ada/art, ada/tech and workspace joined on
@@ -102,11 +102,11 @@ test("role list output is keyed by address and supplies the layout", () => {
 // ada to Codex: preparing, then sent once both roles were ready. ho-2 moved kit to Claude and
 // completed, and ho-3 moving kit back to Codex was cancelled. ho-9 does not exist.
 const captured = JSON.parse(
-  readFileSync(new URL("testing/coordination-kit-22.0.0.json", import.meta.url), "utf8"),
+  readFileSync(new URL("testing/coordination-kit-23.0.0.json", import.meta.url), "utf8"),
 ) as Record<string, ProcessResult & { stdout: string }>;
 const capturedJson = (name: string): unknown => JSON.parse(captured[name]!.stdout);
 
-test("real Coordination Kit 22.0.0 role list output is accepted with instructions", () => {
+test("real Coordination Kit 23.0.0 role list output is accepted with instructions", () => {
   const list = normaliseRoleList(capturedJson("role-list"));
   assert.deepEqual(
     Object.values(list.apps).map(({ app, instructions }) => [app, instructions]),
@@ -131,7 +131,7 @@ test("real Coordination Kit 22.0.0 role list output is accepted with instruction
   );
 });
 
-test("real Coordination Kit 22.0.0 status output gives role counts, stale channels and the wake pause", () => {
+test("real Coordination Kit 23.0.0 status output gives role counts, stale channels and the wake pause", () => {
   const list = normaliseRoleList(capturedJson("role-list"));
   const store = normaliseCoordinationStatus(capturedJson("status"));
   assert.deepEqual(store, {
@@ -142,14 +142,14 @@ test("real Coordination Kit 22.0.0 status output gives role counts, stale channe
       { id: "h-coordination-kit-operator-1", role: "coordination-kit/operator", scope: "app:kit" },
     ],
     unread: [
-      { id: "8ef8c51f-b1fa-4351-9b26-ddd46ce0c38a", to: "ada/tech" },
-      { id: "9a95e380-e081-4098-821a-658bc7a42c14", to: "workspace" },
+      { id: "ffb3c27f-f3a5-419d-a7f5-cd52da8cb23f", to: "ada/tech" },
+      { id: "fa498a0c-a377-4607-8b84-047c360d9b20", to: "workspace" },
     ],
     staleChannels: [
       {
         role: "workspace",
-        wake: "5b26205f-d3a2-4c77-acf4-8517bb4c25a6",
-        at: "2026-12-18T12:15:49.471Z",
+        wake: "d8b05cfe-d6e5-4dcc-b345-bc57e41bef58",
+        at: "2026-12-18T12:53:07.686Z",
       },
     ],
     paused: false,
