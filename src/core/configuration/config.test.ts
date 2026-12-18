@@ -59,11 +59,11 @@ describe("validateConfig", () => {
     [{ ...GAMES, schema: 1 }, "/schema: must be 2"],
     [
       { ...GAMES, requiredChecks: ["tests"] },
-      "/requiredChecks: is not accepted: remove it; work merge and work verify wait for every CI run",
+      "/requiredChecks: is not accepted: remove it; work verify waits for every CI run on the merge",
     ],
     [
       { ...GAMES, integration: { mergeMethod: "merge" } },
-      "/integration: is not accepted: remove it; work merge and work verify wait for every CI run",
+      "/integration: is not accepted: remove it; work verify waits for every CI run on the merge",
     ],
     [
       { ...GAMES, review: [{ mergeMethod: "fast-forward", type: "pr" }] },

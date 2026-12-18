@@ -206,7 +206,7 @@ channel keeps announcing the role's wakes after `role join` rebinds it. A role r
 configuration is resolved again under its new name.
 
 After `notifications/initialized` the server polls the role's wake file after every client message
-and every 5 seconds (`--poll-seconds SECONDS`). Each seq increase emits one notification with the
+and every 5 seconds (`--poll DURATION`). Each seq increase emits one notification with the
 [notice](#wake-notices) and `meta` `{"kind":"wake","seq":"N"}`. Increases between two polls
 coalesce, a seq is never announced twice and a lower seq is never announced. A wake present when
 the channel starts is announced once. A missing, torn or malformed file is skipped until a later

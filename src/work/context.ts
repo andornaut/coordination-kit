@@ -17,6 +17,6 @@ export interface WorkContext extends StoreContext {
   /** The open holds covering an item; defaults to the store's hold records. */
   readonly holds?: HoldLookup;
   readonly wakePorts?: WakePorts;
-  /** The clock of the CI wait in merge and verify; the system clock by default. */
+  /** The clock of the CI wait in verify; the system clock by default. */
   readonly ciClock?: CiClock;
 }

@@ -34,18 +34,12 @@ import {
   JOIN_OPTIONS,
 } from "./store/session.ts";
 import {
-  WORK_AI_REVIEW_OPTIONS,
   WORK_BLOCK_OPTIONS,
-  WORK_CANCEL_OPTIONS,
   WORK_COMMIT_OPTIONS,
-  WORK_FILE_OPTIONS,
   WORK_ITEM_OPTIONS,
   WORK_LIST_OPTIONS,
-  WORK_MERGE_OPTIONS,
-  WORK_PR_OPTIONS,
-  WORK_PROPOSE_OPTIONS,
+  WORK_NEW_OPTIONS,
   WORK_READY_OPTIONS,
-  WORK_REPLACE_OPTIONS,
   WORK_START_OPTIONS,
   WORK_VERIFY_OPTIONS,
 } from "./work.ts";
@@ -67,7 +61,7 @@ const VALUES: Readonly<Record<string, string>> = {
   option: "LABEL",
   "option-json": "JSON",
   owner: "ADDRESS",
-  "poll-seconds": "SECONDS",
+  poll: "DURATION",
   reason: "TEXT",
   role: "ROLE",
   since: "ISO_TIMESTAMP",
@@ -320,9 +314,9 @@ export const SPECS = {
     summary: "resume workspace wakes",
   },
   "wake serve": {
-    forms: [["poll-seconds?"]],
+    forms: [["poll?"]],
     group: "wake",
-    options: { "poll-seconds": { type: "string" } },
+    options: { poll: { type: "string" } },
     summary:
       "the stdio server your Claude session starts; emits one notification per wake of its role",
   },
@@ -335,18 +329,21 @@ export const SPECS = {
       "validate work files, design indexes and documentation links; list rules and shortening candidates",
   },
   "work list": {
-    forms: [["[TEXT]"], ["closed", "since", "audit?"]],
+    forms: [["[TEXT]"], ["state?"], ["state", "since?", "audit?"]],
     group: "work",
     options: WORK_LIST_OPTIONS,
     summary:
       "list the open work items and requests with their milestones, the items whose ID or title " +
-      "matches TEXT, or those closed since a date or timestamp",
+      "matches TEXT, or the closed ones, since a date or timestamp with --since",
+    values: { state: "open|closed" },
   },
   "work show": {
     forms: [["WORK"]],
     group: "work",
     options: WORK_ITEM_OPTIONS,
-    summary: "print a work item: its owner, state, store record and covering holds",
+    summary:
+      "print a work item: its owner, state, store record and covering holds, or a proposal " +
+      "recorded before Coordination Kit 21",
   },
   "work history": {
     forms: [["WORK"]],
@@ -354,12 +351,14 @@ export const SPECS = {
     options: WORK_ITEM_OPTIONS,
     summary: "print a work-file item's store events in order",
   },
-  "work propose": {
-    forms: [["WORK", "owner?", "title", "description", "depends-on?", "ai-review?"]],
+  "work new": {
+    forms: [["WORK", "title", "scope", "owner?", "design?", "ai-review?", "approved?"]],
     group: "work",
-    options: WORK_PROPOSE_OPTIONS,
-    summary: "propose WORK, as [APP:]PREFIX-NNNN, for a role of its app (its default or only role)",
-    values: { "ai-review": "required|off", description: "TEXT" },
+    options: WORK_NEW_OPTIONS,
+    summary:
+      "write the work file of WORK, as [APP:]PREFIX-NNNN, and its work index row, proposed or " +
+      "approved; commit them to the default branch",
+    values: { "ai-review": "required|off", approved: "REF", design: "AREA", scope: "TEXT" },
   },
   "work start": {
     forms: [["WORK", "parent?", "dispatch?"]],
@@ -369,19 +368,17 @@ export const SPECS = {
     values: { dispatch: "SESSION_OR_CHECKOUT", parent: "[APP:]WORK_ID" },
   },
   "work file": {
-    forms: [["WORK", "design?", "write?"]],
+    forms: [["WORK"]],
     group: "work",
-    options: WORK_FILE_OPTIONS,
-    summary:
-      "print the work file; --write creates a proposed item's file and index row in .worktrees/WORK",
-    values: { design: "AREA" },
+    options: WORK_ITEM_OPTIONS,
+    summary: "print the work file's path",
   },
   "work commit": {
     forms: [["WORK", "SHA", "stage?", "ref?"]],
     group: "work",
     options: WORK_COMMIT_OPTIONS,
     summary: "record a stage commit of a work-file item (implemented by default)",
-    values: { ref: "REF", stage: "implemented|merged|verified|published|deployed" },
+    values: { ref: "REF", stage: "implemented|merged|verified|deployed" },
   },
   "work block": {
     forms: [["WORK", "reason", "owner?"]],
@@ -397,64 +394,33 @@ export const SPECS = {
     summary: "clear a work-file item's open block",
   },
   "work ai-review": {
-    forms: [["WORK"], ["WORK", "head", "base?"]],
+    forms: [["WORK"]],
     group: "work",
-    options: WORK_AI_REVIEW_OPTIONS,
-    summary: "review the checkout HEAD for a work-file item, or a proposed item's candidate",
-    values: { base: "SHA", head: "SHA" },
+    options: WORK_ITEM_OPTIONS,
+    summary: "review the checkout HEAD as the item's candidate",
   },
   "work ready": {
-    forms: [
-      ["WORK"],
-      ["WORK", "branch", "head", "base?", "summary", "evidence", "refresh-policy?"],
-    ],
+    forms: [["WORK", "summary", "evidence"]],
     group: "work",
     options: WORK_READY_OPTIONS,
-    summary: "record a started item ready for integration after its AI review",
-    values: { base: "SHA", branch: "BRANCH", evidence: "TEXT", head: "SHA", summary: "TEXT" },
-  },
-  "work pr": {
-    forms: [["WORK", "number?"]],
-    group: "work",
-    options: WORK_PR_OPTIONS,
-    summary: "open a pull or merge request for a proposed item's pushed candidate, or link one",
-    values: { number: "N" },
-  },
-  "work merge": {
-    forms: [["WORK", "ci-timeout?"]],
-    group: "work",
-    options: WORK_MERGE_OPTIONS,
     summary:
-      "merge a proposed item's approved candidate through its request, or by push once its CI " +
-      "passes",
-    values: { "ci-timeout": "SECONDS" },
+      "record a started item ready for integration after its AI review, with a summary and " +
+      "evidence references",
+    values: { evidence: "REF", summary: "TEXT" },
   },
   "work verify": {
-    forms: [["WORK", "evidence?", "ci-timeout?"]],
+    forms: [["WORK", "ci-timeout?"]],
     group: "work",
     options: WORK_VERIFY_OPTIONS,
     summary:
       "observe the item's merge on its default branch, wait for its CI to pass, then close it",
-    values: { "ci-timeout": "SECONDS" },
+    values: { "ci-timeout": "DURATION" },
   },
   "work cancel": {
-    forms: [["WORK", "reason?"]],
-    group: "work",
-    options: WORK_CANCEL_OPTIONS,
-    summary: "decline or cancel a proposed item, or close a work-file item marked cancelled",
-  },
-  "work replace-dependency": {
-    forms: [["WORK", "dependency", "replacement"]],
-    group: "work",
-    options: WORK_REPLACE_OPTIONS,
-    summary: "replace a proposed item's dependency",
-    values: { dependency: "[APP:]WORK_ID", replacement: "[APP:]WORK_ID" },
-  },
-  "work compact": {
-    forms: [["[APP]"]],
+    forms: [["WORK"]],
     group: "work",
     options: WORK_ITEM_OPTIONS,
-    summary: "reduce an app's settled work to terminal receipts for synchronization",
+    summary: "close a work-file item whose file on the default branch says cancelled",
   },
   "work sync": {
     forms: [["[APP]"]],

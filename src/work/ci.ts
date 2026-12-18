@@ -1,10 +1,14 @@
-// The CI wait of `work merge` and `work verify`: read every CI run the forge reports on a commit
-// until none is still running or the wait ends. A commit without runs passes once the forge has had
-// time to register them, as in Delivery Kit's CI watch. An app whose remote names no supported
-// forge has no CI to wait for.
-import { type ForgeCi, ForgeError } from "../adapters/forge/index.ts";
+// The CI wait of `work verify`: read every CI run the forge reports on a commit until none is
+// still running or the wait ends. A commit without runs passes once the forge has had time to
+// register them, as in Delivery Kit's CI watch. An app whose remote names no GitHub repository has
+// no CI to wait for.
+import { createForge, type ForgeCi, ForgeError } from "../adapters/forge/index.ts";
+import { StoreError } from "../store/types.ts";
+import { type App, appCheckout, appRemote } from "./apps.ts";
+import type { WorkContext } from "./context.ts";
+import { type RemoteForge, remoteForge } from "./forgeRemote.ts";
 
-/** How long merge and verify wait for CI by default: Delivery Kit's CI watch timeout. */
+/** How long verify waits for CI by default: Delivery Kit's CI watch timeout. */
 export const CI_TIMEOUT_SECONDS = 1800;
 /** The longest wait `--ci-timeout` accepts. */
 export const CI_TIMEOUT_MAX_SECONDS = 86_400;
@@ -72,5 +76,41 @@ export async function waitForCi(
     // Each reading waits for the previous one: the forge is polled, not read in parallel.
     // eslint-disable-next-line no-await-in-loop
     await clock.sleep(CI_POLL_SECONDS * 1000);
+  }
+}
+
+/**
+ * Every CI run on `sha` once none is still running or `timeoutSeconds` pass. Undefined when the
+ * checkout has no remote or its remote names no GitHub repository: then there is no CI to wait for.
+ * A forge failure is refused with its code.
+ */
+export async function defaultBranchCi(
+  context: WorkContext,
+  app: App,
+  sha: string,
+  timeoutSeconds = CI_TIMEOUT_SECONDS,
+): Promise<ForgeCi | undefined> {
+  if (app.remotes.length === 0) {
+    return undefined;
+  }
+  let found: RemoteForge;
+  try {
+    found = remoteForge(context.git, appCheckout(app), appRemote(app));
+  } catch (error) {
+    if (error instanceof StoreError && error.code === "app-forge-unconfigured") {
+      return undefined;
+    }
+    throw error;
+  }
+  const forge = createForge(found);
+  try {
+    return await waitForCi(context.ciClock ?? SYSTEM_CI_CLOCK, timeoutSeconds, () =>
+      forge.readCi(sha),
+    );
+  } catch (error) {
+    if (error instanceof ForgeError) {
+      throw new StoreError(error.code);
+    }
+    throw error;
   }
 }

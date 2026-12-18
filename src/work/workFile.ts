@@ -1,29 +1,37 @@
-// A proposed item's work file: the standard work-file form `check` validates, with the item's
-// row in its design area's work index. `work ready` accepts any valid work file for the item.
+// A new item's work file: the standard work-file form `check` validates, with the item's row in its
+// design area's work index. `work new` writes both.
 import { existsSync, lstatSync, mkdirSync, readFileSync } from "node:fs";
-import { hostname } from "node:os";
 import { join } from "node:path";
 
 import { writeDurable } from "../core/files/durable.ts";
-import type { ProjectTask } from "../store/projects/tasks.ts";
-import { ensure, ReasonedStoreError, StoreError } from "../store/types.ts";
-import { workFileFindings } from "../workfiles/check.ts";
-import { field, parseFrontMatter, tableCells } from "../workfiles/files.ts";
-import { workOwner } from "../workfiles/owner.ts";
-import { type App, workFilePath } from "./apps.ts";
+import { ensure } from "../store/types.ts";
+import { tableCells } from "../workfiles/files.ts";
+import type { App } from "./apps.ts";
 
 /** A design area name, as `check` accepts it in `design`. */
 const AREA = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /**
- * The design area of a proposed item's work file: `design`, else the area named like the owner's
- * role (`ROLE` of `APP/ROLE`, the app ID for a single-role app), the convention that resolves a
- * work file's owner from its `design`.
+ * The design area of an item's work file: `design`, else the area named like the owner's role
+ * (`ROLE` of `APP/ROLE`, the app ID for a single-role app), the convention that resolves a work
+ * file's owner from its `design`.
  */
-export function taskDesign(record: ProjectTask, design?: string): string {
-  const area = design ?? record.owner.split("/").at(-1)!;
+export function designArea(owner: string, design?: string): string {
+  const area = design ?? owner.split("/").at(-1)!;
   ensure(AREA.test(area), "invalid-design-area");
   return area;
+}
+
+/** What a new work file says. */
+export interface WorkFileContent {
+  readonly id: string;
+  readonly title: string;
+  readonly scope: string;
+  readonly owner: string;
+  readonly status: "proposed" | "approved";
+  /** The approval reference, required for `approved`. */
+  readonly approved?: string;
+  readonly aiReview?: string;
 }
 
 /** A front-matter value that reads back as itself: quoted when it would parse as a list or quote. */
@@ -31,28 +39,22 @@ function scalar(value: string): string {
   return /^["'[]/u.test(value) ? `"${value}"` : value;
 }
 
-/** The standard work file of a started proposal. */
-export function taskFile(app: App, record: ProjectTask, design: string): string {
-  ensure(record.state !== "declined" && record.state !== "cancelled", "app-task-closed");
-  const admission = record.approval ?? record.start;
-  ensure(admission !== null, "app-task-not-started");
-  // A recorded approval was the user's; otherwise starting the proposal approved it.
-  const approver = record.approval === null ? admission.actor.role : "user";
-  const dependencies = record.dependsOn.map((id) => (id.includes(":") ? id : `[${id}](${id}.md)`));
+/** The standard work file with `content`. */
+export function workFile(app: App, content: WorkFileContent, design: string): string {
   return [
     "---",
-    `id: ${record.id}`,
-    `title: ${scalar(record.title)}`,
-    "status: approved",
-    `approved: ${approver}, ${admission.at.slice(0, 10)}`,
+    `id: ${content.id}`,
+    `title: ${scalar(content.title)}`,
+    `status: ${content.status}`,
+    ...(content.approved === undefined ? [] : [`approved: ${scalar(content.approved)}`]),
     `design: ${design}`,
-    ...(app.roles.length > 1 ? [`owner: ${record.owner}`] : []),
-    ...(record.aiReview === undefined ? [] : [`ai-review: ${record.aiReview}`]),
+    ...(app.roles.length > 1 ? [`owner: ${content.owner}`] : []),
+    ...(content.aiReview === undefined ? [] : [`ai-review: ${content.aiReview}`]),
     "---",
     "",
     "## Scope",
     "",
-    record.scope,
+    content.scope,
     "",
     "## Decisions",
     "",
@@ -61,7 +63,6 @@ export function taskFile(app: App, record: ProjectTask, design: string): string 
     "## References",
     "",
     `- Design: [${design}](../design/${design}.md)`,
-    ...(dependencies.length > 0 ? [`- Depends on: ${dependencies.join(", ")}`] : []),
     "",
     "## Verification",
     "",
@@ -126,7 +127,11 @@ function areaTitle(area: string): string {
  * `docs/work/index/` exists, else a `Work items` table appended to the design page, which is
  * created when missing.
  */
-export function addIndexRow(appDir: string, design: string, record: ProjectTask): string {
+export function addIndexRow(
+  appDir: string,
+  design: string,
+  record: { readonly id: string; readonly title: string },
+): string {
   const title = record.title.replaceAll("|", "&#124;");
   const row = (link: string) => `| ${record.id} | ${title} | [${record.id}.md](${link}) |`;
   const table = (link: string) => [INDEX_HEADER, INDEX_RULE, row(link), ""].join("\n");
@@ -165,31 +170,4 @@ export function addIndexRow(appDir: string, design: string, record: ProjectTask)
     `${base}${separator}## Work items\n\n${table(`../work/${record.id}.md`)}`,
     pageMode,
   );
-}
-
-/**
- * Refuse a candidate's work file that `check` would report on its own (`app-work-file-invalid`,
- * naming the finding codes), or that does not describe the proposal: its status must be `approved`
- * or `done` and its owner must resolve to the proposal's owner (`app-work-file-mismatch`). The
- * file's `id` must equal the item's ID, which `check` requires of the file name.
- */
-export function checkTaskFile(app: App, record: ProjectTask, text: string): void {
-  const file = {
-    frontMatter: parseFrontMatter(text),
-    path: workFilePath(app, record.id),
-    stem: record.id,
-    text,
-  };
-  const findings = workFileFindings(hostname(), file, app);
-  if (findings.length > 0) {
-    const codes = [...new Set(findings.map(({ code }) => code))].sort();
-    throw new ReasonedStoreError("app-work-file-invalid", codes.join(", "));
-  }
-  const status = field(file, "status");
-  if (
-    (status !== "approved" && status !== "done") ||
-    workOwner(app, file.frontMatter!.fields) !== record.owner
-  ) {
-    throw new StoreError("app-work-file-mismatch");
-  }
 }

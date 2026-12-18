@@ -16,10 +16,9 @@ follow-ups. Examples include copy edits, help text corrections, and
 small refinements covered by focused checks. Batch routine iterations into the
 feature's review when it is still open.
 
-Work items inherit the project default. Set `--ai-review required` or
-`--ai-review off` on `work propose` for a proposed item. For an item described by
-its work file, set `ai-review: required` or `ai-review: off` in the work file on
-the app's default branch. A required review uses the project's reviewer configuration. These
+Work items inherit the project default. Pass `--ai-review required` or
+`--ai-review off` to `work new`, or set `ai-review: required` or `ai-review: off`
+in the work file on the app's default branch. A required review uses the project's reviewer configuration. These
 overrides affect AI review only. Follow the project's separate delivery and PR
 rules.
 
@@ -27,8 +26,7 @@ rules.
 
 Add an AI stage to the top-level `review` array in `coordination-kit.json`.
 [Review](../reference/configuration.md#review) defines each key. A
-[PR stage](standalone.md#review-and-merge) can follow AI, or stand alone, for items proposed with
-`work propose`. This example reviews every item, blocks ready while findings remain after two
+[PR stage](standalone.md#review-and-merge) can follow AI, or stand alone. This example reviews every item, blocks ready while findings remain after two
 rounds and names three reviewers:
 
 ```json
@@ -74,8 +72,7 @@ content, so it is the same for every review from one harness. A result recorded 
 does not satisfy a review required under the other: run the review from the session that runs
 `work ready`. `model` is always an object; a string is `config-invalid`.
 
-Review of a proposed item reads the configured remote-tracking branch. Review
-of a work-file item reads the configuration, its skills and the item's work file
+Review reads the configuration, its skills and the item's work file
 (`<app path>/docs/work/<id>.md`) on the app checkout's local default branch.
 
 ### Name the reviewer skill
@@ -111,21 +108,13 @@ Running a review leaves the candidate and the configured policy intact.
 
 ## Run and resolve a review
 
-For an item described by its work file, commit the changes and run review from
-the candidate checkout, which must belong to the item's app. It reviews that
+Commit the changes and run review from the candidate checkout, which must belong to the item's app. It reviews that
 checkout's `HEAD`. Use the [CLI helper](getting-started.md#define-the-cli-helper)
 with the workspace or project root.
 
 ```sh
 ck work ai-review dashboard:dash-0001
 ck work ready dashboard:dash-0001
-```
-
-For a proposed item, pass the same commit to review and
-[`work ready`](standalone.md#start-and-build), and its exact base if you supply one.
-
-```sh
-ck work ai-review ops-0001 --head "$head"
 ```
 
 When `work ready` refuses with `ai-review-required`, it names the review command

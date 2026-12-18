@@ -81,7 +81,7 @@ afterEach(() => {
 describe("AI work review", () => {
   it("inherits the project default and honors both item overrides", () => {
     const { config, input } = setup();
-    const item = { ...input, scope: "Approved change" };
+    const item = input;
     const required = { ...item, override: "required" as const };
     const off = { ...item, override: "off" as const };
     const provider = vi.fn(() => ({ findings: [] }));
@@ -392,9 +392,11 @@ describe("exact review inputs", () => {
     rmSync(join(input.root, "coordination-kit.json"));
     writeFileSync(join(input.root, "docs/work/ck-0001.md"), "Replacement scope");
     advance("replacement");
-    git(input.root, "replace", base, "HEAD");
-    git(input.root, "replace", head, "HEAD");
-    const nested = { ...input, head, root: join(input.root, "docs") };
+    const replacement = git(input.root, "rev-parse", "HEAD");
+    git(input.root, "reset", "-q", "--soft", head);
+    git(input.root, "replace", base, replacement);
+    git(input.root, "replace", head, replacement);
+    const nested = { ...input, root: join(input.root, "docs") };
     expect(() => requireAiReview(nested)).toThrow("ai-review-required");
     const review = vi.fn((_model: string, prompt: string) => {
       expect(prompt).toContain("Approved main scope");
@@ -403,7 +405,7 @@ describe("exact review inputs", () => {
       return { findings: [] };
     });
     expect(runAiReview(nested, review)).toMatchObject({ base, sha: head, status: "passed" });
-    expect(() => requireAiReview({ ...input, head })).not.toThrow();
+    expect(() => requireAiReview(input)).not.toThrow();
   });
 
   it("starts a fresh budget and omits stale blockers after an approved scope change", () => {
@@ -412,13 +414,15 @@ describe("exact review inputs", () => {
     runAiReview(input, review);
     advance("second");
     expect(runAiReview(input, review)).toMatchObject({ status: "needs-decision" });
-    const changed = { ...input, scope: "Revised approval" };
+    git(input.root, "checkout", "-q", "main");
+    writeFileSync(join(input.root, "docs/work/ck-0001.md"), "Revised approval");
+    git(input.root, "commit", "-qam", "Revise the scope");
+    git(input.root, "checkout", "-q", "candidate");
     const fresh = vi.fn((_model: string, prompt: string) => {
       expect(prompt).not.toContain(blocker.id);
       return { findings: [] };
     });
-    expect(runAiReview(changed, fresh)).toMatchObject({ status: "passed", round: 1 });
-    expect(() => requireAiReview(input)).toThrow("ai-review-needs-decision");
+    expect(runAiReview(input, fresh)).toMatchObject({ status: "passed", round: 1 });
   });
 });
 

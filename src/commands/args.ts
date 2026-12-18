@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 
 import { ForgeError } from "../adapters/forge/types.ts";
 import { AddressError, isMalformedAddress } from "../core/address.ts";
+import { parseDuration } from "../core/cli/duration.ts";
 import {
   EXIT_INVALID,
   EXIT_OK,
@@ -270,6 +271,31 @@ export function required(values: Values, key: string): string {
   return value;
 }
 
+/**
+ * The milliseconds of the duration option `key` (`30s`, `15m`, `2h` or `0`), `fallback` when it
+ * is absent. A value that is not a duration, or above `max`, is a usage error.
+ */
+export function duration(
+  values: Values,
+  key: string,
+  fallback: number,
+  max = Number.POSITIVE_INFINITY,
+): number {
+  const value = text(values, key);
+  if (value === undefined) {
+    return fallback;
+  }
+  const milliseconds = parseDuration(value);
+  if (milliseconds === null || milliseconds > max) {
+    throw new Usage(
+      `--${key} must be a duration such as 30s, 15m or 2h, or 0${
+        Number.isFinite(max) ? `, at most ${max / 3_600_000}h` : ""
+      }`,
+    );
+  }
+  return milliseconds;
+}
+
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -287,12 +313,8 @@ export const TRANSIENT_CODES: ReadonlySet<string> = new Set([
   "compaction-reserved",
   "config-conflict",
   "forge-cli-unavailable",
-  "forge-create-unconfirmed",
-  "forge-merge-unconfirmed",
   "forge-request-failed",
   "journal-busy",
-  "app-candidate-checks-pending",
-  "app-operation-in-progress",
   "registry-conflict",
   "registry-unavailable",
   "status-incomplete",

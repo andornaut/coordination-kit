@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import type { Layout } from "../core/configuration/layout.ts";
 import { clockAt, TEST_CLOCK } from "../core/testFixtures.ts";
-import { storedTask } from "../work/tasks.ts";
+import { storedProposal } from "../work/proposals.ts";
 import { MEMORY, Store } from "./db.ts";
 import type { FileProjection } from "./fileProjection.ts";
-import { proposeProjectTask } from "./projects/tasks.ts";
+import { propose } from "./projects/testProposals.ts";
 import { RENAME_KIND, renameEventKey } from "./renames.ts";
 import type { StoredEvent } from "./types.ts";
 import { legacyProposalApp, upgradeHistory, upgradePayload } from "./upgrade.ts";
@@ -45,12 +45,7 @@ function journal(
 function legacyEvents(): StoredEvent[] {
   const store = Store.open(clockAt(BEFORE), MEMORY);
   try {
-    proposeProjectTask(store, OWNER, {
-      id: "legacy",
-      owner: OWNER.role,
-      scope: "Recorded before apps",
-      title: "Legacy",
-    });
+    propose(store, OWNER, { app: null, id: "legacy", title: "Legacy" });
     return store.events();
   } finally {
     store.close();
@@ -73,27 +68,13 @@ describe("upgrade marker", () => {
       store.transaction(() => undefined);
       expect(committed).toHaveLength(1);
       expect(store.head().seq).toBe(1);
-      proposeProjectTask(store, OWNER, {
-        app: "product",
-        id: "current",
-        owner: OWNER.role,
-        scope: "Recorded with its app",
-        title: "Current",
-      });
+      propose(store, OWNER, { app: "product", id: "current", title: "Current" });
       expect(committed.map(({ actor, kind, payload }) => [kind, actor.role, payload.app])).toEqual([
         ["project-task.proposed", "maintainer", undefined],
         ["store.upgraded", "coordination-kit/watchdog", "product"],
         ["project-task.proposed", "maintainer", "product"],
       ]);
-      store.transaction(() =>
-        proposeProjectTask(store, OWNER, {
-          app: "product",
-          id: "current",
-          owner: OWNER.role,
-          scope: "Recorded with its app",
-          title: "Current",
-        }),
-      );
+      store.transaction(() => undefined);
       expect(committed).toHaveLength(3);
       expect(upgradeHistory(store)(BEFORE)).toBe(true);
       expect(upgradeHistory(store)("2026-11-25T12:00:00.000Z")).toBe(false);
@@ -106,13 +87,7 @@ describe("upgrade marker", () => {
     const { committed, store } = journal([]);
     try {
       expect(upgradeHistory(store)(BEFORE)).toBe(false);
-      proposeProjectTask(store, OWNER, {
-        app: "product",
-        id: "current",
-        owner: OWNER.role,
-        scope: "Recorded with its app",
-        title: "Current",
-      });
+      propose(store, OWNER, { app: "product", id: "current", title: "Current" });
       expect(committed[0]).toMatchObject({ kind: "store.upgraded", seq: 1 });
       expect(upgradeHistory(store)(BEFORE)).toBe(false);
     } finally {
@@ -128,7 +103,7 @@ describe("upgrade marker", () => {
       // Without a marker, the current root app, even beside other apps.
       expect(legacyProposalApp(before.store, "product")).toBe("product");
       expect(
-        storedTask({ layout: multiple as Layout }, before.store, item("product")),
+        storedProposal({ layout: multiple as Layout }, before.store, item("product")),
       ).toMatchObject({ id: "legacy" });
       before.store.transaction(() =>
         before.store.append({ actor: OWNER, key: "test.write:1", kind: "test.write", payload: {} }),
@@ -150,11 +125,11 @@ describe("upgrade marker", () => {
       });
       expect(legacyProposalApp(replayed.store, "other")).toBe("renamed");
       expect(
-        storedTask({ layout: moved as Layout }, replayed.store, item("renamed")),
+        storedProposal({ layout: moved as Layout }, replayed.store, item("renamed")),
       ).toMatchObject({
         id: "legacy",
       });
-      expect(storedTask({ layout: moved as Layout }, replayed.store, item("other"))).toBeNull();
+      expect(storedProposal({ layout: moved as Layout }, replayed.store, item("other"))).toBeNull();
     } finally {
       replayed.store.close();
     }

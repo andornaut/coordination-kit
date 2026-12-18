@@ -88,7 +88,7 @@ describe("wake serve options", () => {
       ["--app", "archies-dog-walks"],
       ["--game", "archies-dog-walks"],
       ["--state-dir", join(fixture.base, "unblock")],
-      ["--poll-seconds", "0"],
+      ["--poll", "0"],
       ["--unknown"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
@@ -106,7 +106,7 @@ describe("wake serve options", () => {
     const lines: string[] = [];
     const start = () => {
       const { input, poll, write } = feed(lines);
-      const done = wakeServe(io(), layout.root, ["--poll-seconds", "3600"], { input, write });
+      const done = wakeServe(io(), layout.root, ["--poll", "1h"], { input, write });
       return { done, input, poll };
     };
     const first = start();
@@ -136,7 +136,7 @@ describe("wake serve options", () => {
   it("emits one wake notification per seq increase and nothing else", async () => {
     const fixture = claudeFixture();
     const { input, lines, poll: drain, write } = feed();
-    const done = wakeServe(io(), fixture.layout.root, ["--poll-seconds", "3600"], { input, write });
+    const done = wakeServe(io(), fixture.layout.root, ["--poll", "1h"], { input, write });
     const poll = async (count: number) => {
       await drain();
       expect(lines).toHaveLength(count);
@@ -242,7 +242,7 @@ describe("wake serve launched with a rotated conversation", () => {
       draft.roles[ROLE]!.conversations.claude = bound;
     });
     const { input, lines, poll, write } = feed();
-    const done = wakeServe(io(OLD), fixture.layout.root, ["--poll-seconds", "3600"], {
+    const done = wakeServe(io(OLD), fixture.layout.root, ["--poll", "1h"], {
       input,
       now,
       projectsDir,

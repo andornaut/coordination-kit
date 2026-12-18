@@ -87,7 +87,7 @@ describe("standalone init", () => {
     });
     const first = readFileSync(path, "utf8");
     expect(first.startsWith(custom)).toBe(true);
-    expect(first).toContain("follow the configured review policy");
+    expect(first).toContain("Integrate it, then verify the integrated revision");
     expect(first).toContain("skip routine lifecycle skill announcements.");
     expect(first).toContain("Surface meaningful decisions, blockers, approvals, and results");
     expect(existsSync(join(root, "docs", "work"))).toBe(true);
@@ -99,7 +99,7 @@ describe("standalone init", () => {
     expect(readFileSync(path, "utf8")).toBe(first);
     writeFileSync(
       path,
-      `${first.replace("follow the configured review policy", "Stale managed instructions.")}After.\r\n`,
+      `${first.replace("Integrate it, then verify the integrated revision", "Stale managed instructions.")}After.\r\n`,
     );
     expect(await run(init, root, "--app", "sample")).toMatchObject({ code: EXIT_OK });
     expect(readFileSync(path, "utf8")).toBe(`${first}After.\r\n`);
@@ -122,24 +122,11 @@ describe("standalone init", () => {
     const instructions = readFileSync(join(root, "AGENTS.md"), "utf8");
     expect(instructions).toContain("run `role join sample` once");
     expect(instructions).toContain(`\`coordination-kit --root ${root} COMMAND\``);
-    for (const verb of [
-      "propose",
-      "start",
-      "file",
-      "ready",
-      "ai-review",
-      "pr",
-      "merge",
-      "verify",
-      "list",
-      "show",
-    ]) {
+    for (const verb of ["new", "start", "ready", "ai-review", "verify", "list", "show"]) {
       expect(instructions).toContain(`\`work ${verb}`);
     }
     expect(instructions).not.toMatch(/task |session start|project register|work commit/);
-    expect(instructions).toContain(
-      "run `work file ID --write`, which\ncreates the item's worktree",
-    );
+    expect(instructions).toContain("which writes its work file and index row, and\ncommit both");
     const several = fixture();
     await run(init, several, "--app", "sample", "--role", "maintainer", "--role", "reviewer");
     expect(readFileSync(join(several, "AGENTS.md"), "utf8")).toContain(

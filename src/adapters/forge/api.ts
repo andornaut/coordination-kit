@@ -3,19 +3,15 @@ import { spawnSync } from "node:child_process";
 import { GIT_OBJECT_ID } from "../../core/ids.ts";
 import { ForgeError, type ForgeRunner } from "./types.ts";
 
-export type Api = (
-  endpoint: string,
-  method?: "GET" | "POST" | "PUT",
-  body?: Readonly<Record<string, unknown>>,
-) => unknown;
+/** A GET of a forge API endpoint, parsed as JSON. */
+export type Api = (endpoint: string) => unknown;
 
 /** Stderr and failed stdout may contain credentials from a provider's debug mode. */
-export const runForge: ForgeRunner = (command, args, input) => {
+export const runForge: ForgeRunner = (command, args) => {
   const result = spawnSync(command, args, {
     encoding: "utf8",
-    input,
     maxBuffer: 4 * 1024 * 1024,
-    stdio: ["pipe", "pipe", "ignore"],
+    stdio: ["ignore", "pipe", "ignore"],
     timeout: 30_000,
   });
   if (result.error !== undefined && "code" in result.error && result.error.code === "ENOENT") {
@@ -28,14 +24,10 @@ export const runForge: ForgeRunner = (command, args, input) => {
 };
 
 export function cliApi(command: "gh", hostname: string, run: ForgeRunner): Api {
-  return (endpoint, method = "GET", body) => {
-    const args = ["api", "--hostname", hostname, "--method", method, endpoint];
+  return (endpoint) => {
     let output;
     try {
-      if (body !== undefined) {
-        args.push("--input", "-");
-      }
-      output = run(command, args, body === undefined ? undefined : JSON.stringify(body));
+      output = run(command, ["api", "--hostname", hostname, "--method", "GET", endpoint]);
     } catch (error) {
       throw error instanceof ForgeError ? error : new ForgeError("forge-request-failed");
     }
@@ -68,7 +60,7 @@ export function text(value: unknown): string {
   return value;
 }
 
-export function positiveInteger(value: unknown): value is number {
+function positiveInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
@@ -81,29 +73,6 @@ export function number(value: unknown): number {
 
 export function isSha(value: unknown): value is string {
   return typeof value === "string" && GIT_OBJECT_ID.test(value);
-}
-
-export function sha(value: unknown): string {
-  if (!isSha(value)) {
-    throw new ForgeError("forge-response-invalid");
-  }
-  return value;
-}
-
-export function reviewUrl(hostname: string, value: unknown): string {
-  const link = URL.parse(text(value));
-  if (
-    link === null ||
-    link.protocol !== "https:" ||
-    link.host !== hostname ||
-    link.username !== "" ||
-    link.password !== "" ||
-    link.search !== "" ||
-    link.hash !== ""
-  ) {
-    throw new ForgeError("forge-response-invalid");
-  }
-  return link.href;
 }
 
 export function pages(

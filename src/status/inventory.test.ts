@@ -615,7 +615,7 @@ describe("work inventory", () => {
     const before = fingerprint(fixture.base);
     await cli(fixture, "--format", "text");
     await workList(fixture);
-    await workList(fixture, "--closed", "--since", "2026-01-01", "--audit");
+    await workList(fixture, "--state", "closed", "--since", "2026-01-01", "--audit");
     expect(fingerprint(fixture.base)).toEqual(before);
   });
 

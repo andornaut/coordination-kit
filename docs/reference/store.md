@@ -575,12 +575,10 @@ record's `state` is `finished`, else `blocked`, else `ready`, else `started`, el
 `work show` prints the owner, the work file's status and title, the record or null, and the
 covering holds. `work history` prints the item's events in order.
 
-Proposed items (`work propose`) use the `project-task.*` events with the same owner and operator
-rule. Starting a proposed item approves it. A proposal's work file has the standard form and
-records nothing in the store. A proposal with a recorded candidate keeps its `project-task.*`
-events through landing, even once its work file is on the default branch. Once the work file of any
-other proposal is on the default branch, the item records `work.*` events like any work-file item
-and its `project-task.*` events stay as written; a dependent proposal reads the work record
+Proposals recorded before Coordination Kit 21 replay from their `project-task.*` events as read-only
+history; nothing records new ones. Once the work file of a proposal without a recorded candidate
+is on the default branch, the item records `work.*` events like any work-file item and its
+`project-task.*` events stay as written
 ([one kind per item](../design/work-protocol.md#one-kind-per-item)).
 
 ## Decision graph
@@ -608,5 +606,5 @@ could not be read.
 
 Historical `request.imported` and `request.closed` events record requests imported from a retired
 ledger. `work list` lists an open imported request that no work file names under `requests` and
-as a `requested` item of its owner's app, and `work list --closed` lists a closed one. A request a
+as a `requested` item of its owner's app, and `work list --state closed` lists a closed one. A request a
 work file names is one of that item's linked requests.

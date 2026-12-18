@@ -42,8 +42,9 @@ or resuming.
 For a `match`, confirm the exact ID, app, kind, owner, approved scope, and current stage. If
 `ambiguous`, narrow by existing scope and owner evidence. Ask the user when the remaining
 candidates would change the work or when required approval is missing. An `unavailable` read
-leaves the record unknown. On a confirmed `no-match`, record a proposal with `work propose` if
-the request calls for new work.
+leaves the record unknown. On a confirmed `no-match`, write the item with
+`work new WORK --title TEXT --scope TEXT` if the request calls for new work, and commit its work
+file and index row to the default branch.
 
 On resume, inspect and reuse the branch and worktree already associated with the item. Preserve
 uncommitted changes and unpushed commits. Check the project's authorized push owner and procedure
@@ -68,36 +69,25 @@ for discretionary reviews. Batch low-risk iterations. Review the exact
 candidate after checks pass and before ready. Repeat required review after
 changing the commit.
 
-## Proposed items
-
-1. Use `work propose WORK` with `--ai-review required` or `--ai-review off` when
-   overriding the project default. The owner runs `work start WORK` after
-   prerequisites land; starting a proposed item is its approval. Resume
-   existing work from its recorded stage.
-2. Use `work file WORK --write` and commit the work file and its index row with
-   the change. Run checks, then `work ai-review WORK --head SHA` when required. Use the
-   same base and head for
-   `work ready WORK --branch BRANCH --head SHA --summary TEXT --evidence TEXT`.
-3. For a PR stage, publish the candidate when authorized. Run `work pr WORK`,
-   or `work pr WORK --number N` for an existing PR or MR. The forge comes from
-   the remote URL and controls approvals and merge. Follow the forge merge or
-   use `work merge WORK` when authorized. Without a PR stage, an authorized
-   `work merge WORK` pushes the exact candidate by fast-forward once its CI passes.
-4. Run `work verify WORK` after merge. It observes the merge on the default branch and waits for
-   every CI run on it, then records the item `landed`. Follow applicable delivery.
-
-## Work-file items
+## Work items
 
 Read the app's review configuration and the approved work file on its local default branch.
-Apply the file's `ai-review` override when present. The owner runs `work start WORK`, records
-stage commits with `work commit WORK SHA`, and records a blocker with
-`work block WORK --reason TEXT` until `work unblock WORK`. From the app's checkout, run `work ai-review WORK` on the candidate
-before `work ready WORK` when required.
+Pass `--ai-review required` or `off` to `work new` to override the project default, or apply the
+file's `ai-review` field. The owner runs `work start WORK`, records stage commits with
+`work commit WORK SHA`, and records a blocker with `work block WORK --reason TEXT` until
+`work unblock WORK`. From the candidate's checkout, run `work ai-review WORK` when required, then
+`work ready WORK --summary TEXT --evidence REF`.
+
+Integrate the ready candidate by the project's procedure: through the forge for a PR stage, else
+by a fast-forward push of the default branch when authorized. A proposal recorded before
+Coordination Kit 21 is read only (`work-proposal-retired`): ask its owner to cancel it with
+Coordination Kit 20.5.0 or rewrite it as a work file with `work new`.
 
 After integration, mark the work file done, superseded or cancelled on the default branch. Close
 a done or superseded item with `work verify WORK`, which observes its merge on the default branch
-and its CI, and a cancelled one with `work cancel WORK`. Record delivery with
-`work commit WORK SHA --stage deployed` (or `published` for a release). Use the project's
+and its CI, and a cancelled one with `work cancel WORK`. Record a deployment with
+`work commit WORK SHA --stage deployed`; a release tag `vMAJOR.MINOR.PATCH` that contains the
+merge shows a release. Use the project's
 review and delivery paths with their assigned owners. Track the exact integrated commit through
 its required CI and applicable delivery, and follow up with the responsible owner when a gate
 is pending or fails.

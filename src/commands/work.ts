@@ -1,9 +1,8 @@
-// The `work` family. An item is either proposed in the store with `work propose`, or described by
-// its work file on the app's `main`; a proposal without a recorded candidate whose work file
-// reaches `main` becomes a work-file item. Each verb names the item as `APP:ID`, or as `ID` in the
-// app holding the working directory (or the only app). A verb that applies to one kind refuses
-// the other with `work-verb-unsupported`, and a proposal-only verb on a replaced proposal with
-// `work-file-authoritative`.
+// The `work` family. An item is described by its work file on the app's default branch, which
+// `work new` writes. A proposal recorded in the store before Coordination Kit 21 is history: `work
+// show` and `work list` read it and every other verb refuses it with `work-proposal-retired`. Each
+// verb names the item as `APP:ID`, or as `ID` in the app holding the working directory (or the only
+// app).
 import { parseAddress } from "../core/address.ts";
 import type { Io } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
@@ -21,12 +20,12 @@ import {
 import { CLOSED } from "../status/derive.ts";
 import { storeUnavailableReason } from "../status/sources.ts";
 import { journalRenames, withStore } from "../store/context.ts";
-import { isClosedProjectTask, type ProjectTask } from "../store/projects/tasks.ts";
+import { isClosedProjectTask } from "../store/projects/tasks.ts";
 import { ensure, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
-import { WORK_STAGES, type WorkStage } from "../store/work-records/work.ts";
+import type { WorkStage } from "../store/work-records/work.ts";
 import { aiReviewSucceeded, runAiReview } from "../work/aiReview.ts";
 import { type App, type ItemRef, listApps, resolveItem } from "../work/apps.ts";
-import { CI_TIMEOUT_MAX_SECONDS, CI_TIMEOUT_SECONDS } from "../work/ci.ts";
+import { CI_TIMEOUT_MAX_SECONDS, CI_TIMEOUT_SECONDS, defaultBranchCi } from "../work/ci.ts";
 import type { WorkContext } from "../work/context.ts";
 import {
   wakeWorkNotice,
@@ -41,25 +40,17 @@ import {
   workUnblock as unblockFile,
   workVerify as verifyFile,
 } from "../work/live.ts";
+import { workNew as createWork } from "../work/new.ts";
 import {
-  defaultBranchCi,
-  filedTask,
-  listTasks,
-  readTask,
-  storedTask,
-  taskAiReview,
-  taskCancel,
-  taskMerge,
-  taskPr,
-  taskPropose,
-  taskReady,
-  taskReplaceDependency,
-  taskStart,
-  taskVerify,
-  taskWorkFile,
-} from "../work/tasks.ts";
+  activeProposal,
+  listProposals,
+  replacedProposal,
+  retiredProposal,
+  storedProposal,
+} from "../work/proposals.ts";
 import { ownerAddress } from "../workfiles/owner.ts";
 import {
+  duration,
   incompleteFailure,
   isoInstant,
   type Outcome,
@@ -71,20 +62,17 @@ import {
   verbFamily,
 } from "./args.ts";
 
-export const WORK_PROPOSE_OPTIONS = {
+export const WORK_NEW_OPTIONS = {
   "ai-review": { type: "string" },
-  "depends-on": { multiple: true, type: "string" },
-  description: { type: "string" },
+  approved: { type: "string" },
+  design: { type: "string" },
   owner: { type: "string" },
+  scope: { type: "string" },
   title: { type: "string" },
 } as const;
 export const WORK_START_OPTIONS = {
   dispatch: { type: "string" },
   parent: { type: "string" },
-} as const;
-export const WORK_FILE_OPTIONS = {
-  design: { type: "string" },
-  write: { type: "boolean" },
 } as const;
 export const WORK_COMMIT_OPTIONS = {
   ref: { type: "string" },
@@ -95,33 +83,15 @@ export const WORK_BLOCK_OPTIONS = {
   reason: { type: "string" },
 } as const;
 export const WORK_READY_OPTIONS = {
-  base: { type: "string" },
-  branch: { type: "string" },
-  evidence: { type: "string" },
-  head: { type: "string" },
-  "refresh-policy": { type: "boolean" },
+  evidence: { multiple: true, type: "string" },
   summary: { type: "string" },
 } as const;
-export const WORK_AI_REVIEW_OPTIONS = {
-  base: { type: "string" },
-  head: { type: "string" },
-} as const;
-export const WORK_PR_OPTIONS = { number: { type: "string" } } as const;
-export const WORK_MERGE_OPTIONS = { "ci-timeout": { type: "string" } } as const;
-export const WORK_VERIFY_OPTIONS = {
-  "ci-timeout": { type: "string" },
-  evidence: { type: "string" },
-} as const;
-export const WORK_CANCEL_OPTIONS = { reason: { type: "string" } } as const;
-export const WORK_REPLACE_OPTIONS = {
-  dependency: { type: "string" },
-  replacement: { type: "string" },
-} as const;
+export const WORK_VERIFY_OPTIONS = { "ci-timeout": { type: "string" } } as const;
 export const WORK_ITEM_OPTIONS = {} as const;
 export const WORK_LIST_OPTIONS = {
   audit: { type: "boolean" },
-  closed: { type: "boolean" },
   since: { type: "string" },
+  state: { type: "string" },
 } as const;
 
 /** A linked worktree as the root would select a separate store: the root is the primary checkout. */
@@ -166,41 +136,14 @@ const work = verbFamily(workContext);
 
 type Kind = "proposed" | "file";
 
-/** The item's kind and its store proposal, which a work file on `main` may have replaced. */
-async function kindOf(
-  context: WorkContext,
-  item: ItemRef,
-): Promise<{ readonly kind: Kind; readonly proposal: ProjectTask | null }> {
-  const proposal = await withStore(context, (store) => storedTask(context, store, item), {
-    createMissing: false,
-  });
-  const kind = proposal === null || filedTask(context, item, proposal) ? "file" : "proposed";
-  return { kind, proposal };
-}
-
-type Action = (
-  context: WorkContext,
-  values: Values,
-  item: ItemRef,
-  rest: readonly string[],
-  proposal: ProjectTask | null,
-) => unknown;
-
-function unsupported(kind: Kind, proposal: ProjectTask | null): StoreError {
-  if (proposal !== null && kind === "file") {
-    return new ReasonedStoreError(
-      "work-file-authoritative",
-      "the work file on main replaced the proposal: use the work-file verbs",
-    );
-  }
-  return new StoreError("work-verb-unsupported");
-}
-
-/** A verb over one item; `positionals` counts the item ID and any arguments after it. */
+/**
+ * A verb over a work-file item; `positionals` counts the item ID and any arguments after it. A
+ * proposal that its work file did not replace refuses it with `work-proposal-retired`.
+ */
 function verb(
   command: string,
   options: Options,
-  actions: { readonly proposed?: Action; readonly file?: Action },
+  action: (context: WorkContext, values: Values, item: ItemRef, rest: readonly string[]) => unknown,
   positionals = 1,
   outcome?: (result: unknown) => Outcome,
 ) {
@@ -209,23 +152,14 @@ function verb(
     options,
     async (context, values, [id, ...rest]) => {
       const item = resolveItem(context.git, context.apps, context.cwd, id!);
-      const { kind, proposal } = await kindOf(context, item);
-      const action = actions[kind];
-      if (action === undefined) {
-        throw unsupported(kind, proposal);
+      if ((await activeProposal(context, item)) !== null) {
+        throw retiredProposal();
       }
-      return action(context, values, item, rest, proposal);
+      return action(context, values, item, rest);
     },
     positionals,
     outcome,
   );
-}
-
-/** Work-file items take none of the options a proposed item's verb does. */
-function none(values: Values): void {
-  if (Object.values(values).some((value) => value !== undefined)) {
-    throw new Usage("these options apply to proposed items without a work file on main");
-  }
 }
 
 /**
@@ -242,134 +176,103 @@ function ownerOf(app: App, value: string | undefined): string {
   return owner;
 }
 
-export const workPropose = work(
-  "work propose",
-  WORK_PROPOSE_OPTIONS,
+export const workNew = work(
+  "work new",
+  WORK_NEW_OPTIONS,
   (context, values, [id]) => {
     const item = resolveItem(context.git, context.apps, context.cwd, id!);
     const aiReview = text(values, "ai-review");
-    return taskPropose(context, item, {
+    const approved = text(values, "approved");
+    const design = text(values, "design");
+    return createWork(context, item, {
       ...(aiReview === undefined ? {} : { aiReview }),
-      dependsOn: (values["depends-on"] as string[] | undefined) ?? [],
-      description: required(values, "description"),
+      ...(approved === undefined ? {} : { approved }),
+      ...(design === undefined ? {} : { design }),
       owner: ownerOf(item.app, text(values, "owner")),
+      scope: required(values, "scope"),
       title: required(values, "title"),
     });
   },
   1,
 );
 
-export const workStart = verb("work start", WORK_START_OPTIONS, {
-  file: (context, values, item) => {
-    const parent = text(values, "parent");
-    const dispatch = text(values, "dispatch");
-    return startFile(context, item, {
-      ...(dispatch === undefined ? {} : { dispatch }),
-      ...(parent === undefined ? {} : { parent }),
-    });
-  },
-  proposed: (context, values, item) => {
-    if (values.parent !== undefined || values.dispatch !== undefined) {
-      throw new Usage("--parent and --dispatch apply to work-file items");
-    }
-    return taskStart(context, item);
-  },
+export const workStart = verb("work start", WORK_START_OPTIONS, (context, values, item) => {
+  const parent = text(values, "parent");
+  const dispatch = text(values, "dispatch");
+  return startFile(context, item, {
+    ...(dispatch === undefined ? {} : { dispatch }),
+    ...(parent === undefined ? {} : { parent }),
+  });
 });
 
-export const workFile = verb("work file", WORK_FILE_OPTIONS, {
-  file: (context, values, item) => {
-    if (values.write === true) {
-      throw new StoreError("work-file-exists");
-    }
-    if (values.design !== undefined) {
-      throw new Usage("--design applies to a proposed item");
-    }
-    const { workFile } = showFile(context, item);
-    if (workFile === null) {
-      throw new StoreError("work-file-missing");
-    }
-    return `${workFile.path}\n`;
-  },
-  proposed: async (context, values, item) => {
-    const design = text(values, "design");
-    const written = await taskWorkFile(context, item, {
-      write: values.write === true,
-      ...(design === undefined ? {} : { design }),
-    });
-    // The rendered work file prints as is, ending in its own newline.
-    return typeof written === "string" ? written : { schema: 1, ...written };
-  },
+export const workFile = verb("work file", WORK_ITEM_OPTIONS, (context, _values, item) => {
+  const { workFile } = showFile(context, item);
+  if (workFile === null) {
+    throw new StoreError("work-file-missing");
+  }
+  return `${workFile.path}\n`;
 });
+
+/**
+ * The stages `work commit` records. A release tag shows a release to `work verify`, so `published`
+ * is no longer recorded; earlier `published` evidence still counts.
+ */
+const COMMIT_STAGES: readonly WorkStage[] = ["implemented", "merged", "verified", "deployed"];
 
 export const workCommit = verb(
   "work commit",
   WORK_COMMIT_OPTIONS,
-  {
-    file: (context, values, item, [sha]) => {
-      const stage = text(values, "stage") ?? "implemented";
-      if (!(WORK_STAGES as readonly string[]).includes(stage)) {
-        throw new Usage(`--stage must be one of ${WORK_STAGES.join(", ")}`);
-      }
-      const ref = text(values, "ref");
-      return commitFile(context, item, {
-        sha: sha!,
-        stage: stage as WorkStage,
-        ...(ref === undefined ? {} : { ref }),
-      });
-    },
+  (context, values, item, [sha]) => {
+    const stage = text(values, "stage") ?? "implemented";
+    if (!(COMMIT_STAGES as readonly string[]).includes(stage)) {
+      throw new Usage(`--stage must be one of ${COMMIT_STAGES.join(", ")}`);
+    }
+    const ref = text(values, "ref");
+    return commitFile(context, item, {
+      sha: sha!,
+      stage: stage as WorkStage,
+      ...(ref === undefined ? {} : { ref }),
+    });
   },
   2,
 );
 
-export const workBlock = verb("work block", WORK_BLOCK_OPTIONS, {
-  file: (context, values, item) => {
-    const owner = text(values, "owner");
-    const written = blockFile(context, item, {
-      reason: required(values, "reason"),
-      ...(owner === undefined ? {} : { owner }),
-    });
-    return wakeWorkNotice(context, written);
-  },
+export const workBlock = verb("work block", WORK_BLOCK_OPTIONS, (context, values, item) => {
+  const owner = text(values, "owner");
+  const written = blockFile(context, item, {
+    reason: required(values, "reason"),
+    ...(owner === undefined ? {} : { owner }),
+  });
+  return wakeWorkNotice(context, written);
 });
 
-export const workUnblock = verb("work unblock", WORK_ITEM_OPTIONS, {
-  file: (context, _values, item) => unblockFile(context, item),
-});
+export const workUnblock = verb("work unblock", WORK_ITEM_OPTIONS, (context, _values, item) =>
+  unblockFile(context, item),
+);
 
-export const workReady = verb("work ready", WORK_READY_OPTIONS, {
-  file: (context, values, item) => {
-    none(values);
-    return wakeWorkNotice(context, readyFile(context, item));
-  },
-  proposed: (context, values, item) => {
-    const base = text(values, "base");
-    return taskReady(context, item, {
-      branch: required(values, "branch"),
-      evidence: required(values, "evidence"),
-      head: required(values, "head"),
-      refreshPolicy: values["refresh-policy"] === true,
+/** `--evidence REF ...`: one or more references to the checks that passed. */
+function evidenceRefs(values: Values): string[] {
+  const refs = (values.evidence as string[] | undefined) ?? [];
+  if (refs.length === 0) {
+    throw new Usage("--evidence is required", { kind: "missing", name: "evidence" });
+  }
+  return refs;
+}
+
+export const workReady = verb("work ready", WORK_READY_OPTIONS, (context, values, item) =>
+  wakeWorkNotice(
+    context,
+    readyFile(context, item, {
+      evidence: evidenceRefs(values),
       summary: required(values, "summary"),
-      ...(base === undefined ? {} : { base }),
-    });
-  },
-});
+    }),
+  ),
+);
 
 export const workAiReview = verb(
   "work ai-review",
-  WORK_AI_REVIEW_OPTIONS,
-  {
-    file: (context, values, item) => {
-      none(values);
-      return runAiReview(workReviewSettings(context, item));
-    },
-    proposed: (context, values, item) => {
-      const base = text(values, "base");
-      return taskAiReview(context, item, {
-        head: required(values, "head"),
-        ...(base === undefined ? {} : { base }),
-      });
-    },
-  },
+  WORK_ITEM_OPTIONS,
+  (context, _values, item) => runAiReview(workReviewSettings(context, item)),
   1,
   (result) => {
     const { reports, status } = result as {
@@ -395,50 +298,15 @@ export const workAiReview = verb(
   },
 );
 
-export const workPr = verb("work pr", WORK_PR_OPTIONS, {
-  proposed: (context, values, item) => {
-    const value = text(values, "number");
-    if (value === undefined) {
-      return taskPr(context, item);
-    }
-    const number = Number(value);
-    if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(number)) {
-      throw new Usage("--number must be a positive integer");
-    }
-    return taskPr(context, item, number);
-  },
-});
-
-/** `--ci-timeout SECONDS`: how long merge and verify wait for CI, 0 to read it once. */
-function ciTimeout(values: Values): number {
-  const value = text(values, "ci-timeout");
-  if (value === undefined) {
-    return CI_TIMEOUT_SECONDS;
-  }
-  const seconds = Number(value);
-  if (!/^\d+$/.test(value) || seconds > CI_TIMEOUT_MAX_SECONDS) {
-    throw new Usage(
-      `--ci-timeout must be a whole number of seconds from 0 to ${CI_TIMEOUT_MAX_SECONDS}`,
-    );
-  }
-  return seconds;
-}
-
-export const workMerge = verb("work merge", WORK_MERGE_OPTIONS, {
-  proposed: (context, values, item) => taskMerge(context, item, ciTimeout(values)),
-});
-
 export const workVerify = verb(
   "work verify",
   WORK_VERIFY_OPTIONS,
-  {
-    file: (context, values, item) => {
-      none({ evidence: values.evidence });
-      const seconds = ciTimeout(values);
-      return verifyFile(context, item, (sha) => defaultBranchCi(context, item.app, sha, seconds));
-    },
-    proposed: (context, values, item) =>
-      taskVerify(context, item, text(values, "evidence"), ciTimeout(values)),
+  (context, values, item) => {
+    // `--ci-timeout DURATION`: how long to wait for CI in seconds, 0 to read it once.
+    const seconds =
+      duration(values, "ci-timeout", CI_TIMEOUT_SECONDS * 1000, CI_TIMEOUT_MAX_SECONDS * 1000) /
+      1000;
+    return verifyFile(context, item, (sha) => defaultBranchCi(context, item.app, sha, seconds));
   },
   1,
   // CI runs that failed or still run leave the item open: problems, not a refusal.
@@ -448,41 +316,30 @@ export const workVerify = verb(
   },
 );
 
-export const workCancel = verb("work cancel", WORK_CANCEL_OPTIONS, {
-  file: (context, values, item) => {
-    none(values);
-    return cancelFile(context, item);
+export const workCancel = verb("work cancel", WORK_ITEM_OPTIONS, (context, _values, item) =>
+  cancelFile(context, item),
+);
+
+/** `work show`: the item, or a proposal's record as history; a replaced one's stays as `proposal`. */
+export const workShow = work(
+  "work show",
+  WORK_ITEM_OPTIONS,
+  async (context, _values, [id]) => {
+    const item = resolveItem(context.git, context.apps, context.cwd, id!);
+    const proposal = await withStore(context, (store) => storedProposal(context, store, item), {
+      createMissing: false,
+    });
+    if (proposal !== null && !replacedProposal(context, item, proposal)) {
+      return { app: item.app.id, id: item.id, kind: "proposed", proposal, schema: 1 };
+    }
+    return { kind: "file", ...showFile(context, item), ...(proposal === null ? {} : { proposal }) };
   },
-  proposed: (context, values, item) => taskCancel(context, item, required(values, "reason")),
-});
+  1,
+);
 
-export const workReplaceDependency = verb("work replace-dependency", WORK_REPLACE_OPTIONS, {
-  proposed: (context, values, item) =>
-    taskReplaceDependency(context, item, {
-      dependency: required(values, "dependency"),
-      replacement: required(values, "replacement"),
-    }),
-});
-
-export const workShow = verb("work show", WORK_ITEM_OPTIONS, {
-  // A replaced proposal's record stays visible as `proposal`.
-  file: (context, _values, item, _rest, proposal) => ({
-    kind: "file",
-    ...showFile(context, item),
-    ...(proposal === null ? {} : { proposal }),
-  }),
-  proposed: async (context, _values, item) => ({
-    app: item.app.id,
-    id: item.id,
-    kind: "proposed",
-    schema: 1,
-    task: await readTask(context, item),
-  }),
-});
-
-export const workHistory = verb("work history", WORK_ITEM_OPTIONS, {
-  file: (context, _values, item) => workHistoryOf(context, item),
-});
+export const workHistory = verb("work history", WORK_ITEM_OPTIONS, (context, _values, item) =>
+  workHistoryOf(context, item),
+);
 
 interface Listed {
   readonly app: string;
@@ -490,7 +347,7 @@ interface Listed {
   readonly kind: Kind;
   readonly title: string | null;
   readonly owner: string | null;
-  /** The work file's derived status, or a proposed item's lifecycle state. */
+  /** The work file's derived status, or a proposal's recorded state. */
   readonly milestone: string;
   readonly blocked: boolean;
   /** When a closed item closed; null for open items and unknown times. */
@@ -527,7 +384,7 @@ async function listed(context: WorkContext): Promise<{
     await withStore(
       context,
       (store) => {
-        for (const task of listTasks(context, store)) {
+        for (const task of listProposals(context, store)) {
           if (task.appId !== null) {
             items.set(`${task.appId}:${task.id}`, {
               app: task.appId,
@@ -560,14 +417,17 @@ async function listed(context: WorkContext): Promise<{
   };
 }
 
-/** The `--closed` selection: items and unmatched requests closed at or after `since`. */
+/**
+ * The `--state closed` selection: items and unmatched requests closed at or after `since`, or every
+ * closed one without it.
+ */
 function closedSince(
   items: readonly Listed[],
   requests: readonly UnmatchedRequest[],
-  since: string,
+  since: string | null,
   audit: boolean,
 ): { readonly items: readonly Listed[]; readonly requests: readonly UnmatchedRequest[] } {
-  const from = Date.parse(since);
+  const from = since === null ? Number.NEGATIVE_INFINITY : Date.parse(since);
   const after = (at: string | null): at is string => at !== null && Date.parse(at) >= from;
   const newest = (left: string, right: string) => (left < right ? 1 : left > right ? -1 : 0);
   return {
@@ -587,10 +447,10 @@ function shown(item: Listed): Omit<Listed, "closed" | "userOriginated"> {
 }
 
 /**
- * `work list [TEXT]`: the open items and open requests without a work file, or every item whose ID
- * or title matches TEXT, with its milestone.
- * `work list --closed --since T [--audit]`: the items and unmatched requests closed at or after T,
- * newest first; `--audit` keeps the user-originated ones.
+ * `work list [--state open]`: the open items and open requests without a work file, or with TEXT
+ * every item whose ID or title matches it, with its milestone.
+ * `work list --state closed [--since T] [--audit]`: the items and unmatched requests closed at or
+ * after T, or ever, newest first; `--audit` keeps the user-originated ones.
  */
 export const workList = work(
   "work list",
@@ -599,9 +459,16 @@ export const workList = work(
     const query = positionals[0] ?? null;
     const since = text(values, "since");
     const audit = values.audit === true;
-    const closed = values.closed === true;
-    if (closed ? since === undefined || query !== null : since !== undefined || audit) {
-      throw new Usage("--closed takes --since and no TEXT; --since and --audit need --closed");
+    const state = text(values, "state");
+    if (state !== undefined && state !== "open" && state !== "closed") {
+      throw new Usage("--state must be open or closed");
+    }
+    const closed = state === "closed";
+    if (closed ? query !== null : since !== undefined || audit) {
+      throw new Usage("--state closed takes no TEXT; --since and --audit need --state closed");
+    }
+    if (state === "open" && query !== null) {
+      throw new Usage("TEXT matches items in every state: omit --state");
     }
     const from = since === undefined ? null : isoInstant(since);
     const { complete, failure, inventory, items } = await listed(context);
@@ -615,7 +482,7 @@ export const workList = work(
           : { reason: storeUnavailableReason(failure), status: "unavailable" },
       ...(failure === undefined ? {} : { [statusStoreFailure]: failure }),
     };
-    if (from !== null) {
+    if (closed) {
       const selected = closedSince(items, inventory.unmatchedRequests, from, audit);
       return {
         ...common,

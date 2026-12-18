@@ -60,12 +60,12 @@ const REPLACED: Readonly<Record<string, string>> = {
   defaultBranch:
     "remove it; the default branch is the one refs/remotes/REMOTE/HEAD names " +
     "(git remote set-head REMOTE --auto)",
-  integration: "remove it; work merge and work verify wait for every CI run on the commit",
+  integration: "remove it; work verify waits for every CI run on the merge",
   kits: "remove it; list each kit as an app with its path",
   project: "remove it; list the project as an app with path . (and its roles, if several)",
   remote: "remove it; each app checkout uses its only Git remote",
   renamed: "remove it; run migrate with Coordination Kit 20.5.0 first",
-  requiredChecks: "remove it; work merge and work verify wait for every CI run on the commit",
+  requiredChecks: "remove it; work verify waits for every CI run on the merge",
   sharedRoles: "remove it; list each shared role as a single-role app",
   timezone: "remove it; schedules use the system time zone",
   wakeMinutes: "remove it; roles wake on messages, not on a schedule",

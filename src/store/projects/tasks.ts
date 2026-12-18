@@ -1,8 +1,6 @@
-// Standalone task commitments and progress, replayable from the same journal as the inbox.
+// Proposals that `work propose` recorded before Coordination Kit 21, replayed read only from the
+// same journal as the inbox. Nothing records new proposal events.
 import { SLUG } from "../../core/address.ts";
-import { GIT_OBJECT_ID, SHA256_HEX } from "../../core/ids.ts";
-import type { Store } from "../db.ts";
-import { canonicalJson } from "../eventCodec.ts";
 import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
 import {
   type Actor,
@@ -12,7 +10,6 @@ import {
   ROLE,
   type StoredEvent,
 } from "../types.ts";
-import { workText } from "../work-records/work.ts";
 
 type ProjectTaskState =
   | "proposed"
@@ -23,8 +20,8 @@ type ProjectTaskState =
   | "landed"
   | "declined"
   | "cancelled";
-export type ClosedProjectTaskState = Extract<ProjectTaskState, "declined" | "cancelled">;
-export type ProjectReviewPolicy = "off" | "chat" | "pr";
+type ClosedProjectTaskState = Extract<ProjectTaskState, "declined" | "cancelled">;
+type ProjectReviewPolicy = "off" | "chat" | "pr";
 
 interface ProjectTaskProposal {
   /** The app the item belongs to; absent on proposals made before Coordination Kit 20. */
@@ -42,7 +39,7 @@ interface ProjectApproval {
   readonly ref: string;
 }
 
-export type ProjectTaskActor = Actor & { readonly role: string };
+type ProjectTaskActor = Actor & { readonly role: string };
 type Receipt = { readonly actor: ProjectTaskActor; readonly at: string };
 type ApprovalReceipt = ProjectApproval & Receipt;
 
@@ -57,11 +54,6 @@ interface ProjectTaskCandidate {
   readonly review: ProjectReviewPolicy;
 }
 
-interface ProjectReviewLink {
-  readonly number: number;
-  readonly url: string;
-}
-
 export interface ProjectTask extends ProjectTaskProposal {
   readonly dependsOn: readonly string[];
   readonly state: ProjectTaskState;
@@ -69,10 +61,6 @@ export interface ProjectTask extends ProjectTaskProposal {
   readonly approval: ApprovalReceipt | null;
   readonly start: Receipt | null;
   readonly candidate: ProjectTaskCandidate | null;
-  readonly candidateRevision: string | null;
-  readonly requiresRevisionApproval: boolean;
-  readonly reviewApproval: (ApprovalReceipt & CandidateReceipt) | null;
-  readonly reviewRequest: (ProjectReviewLink & Receipt & CandidateReceipt) | null;
   readonly mergedSha: string | null;
   readonly landingEvidence: string | null;
   readonly closure?: Receipt & Partial<ProjectApproval> & { readonly reason: string };
@@ -84,31 +72,13 @@ export interface ProjectTask extends ProjectTaskProposal {
   readonly updatedAt: string;
 }
 
-interface CandidateReceipt {
-  readonly headSha: string;
-  readonly candidateRevision: string;
-}
-
-interface TaskWrite {
-  readonly task: ProjectTask;
-  readonly duplicate: boolean;
-}
-
 const TASK_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 /** A dependency in another app: `APP:WORK_ID`. */
 export const QUALIFIED_TASK = new RegExp(`^${SLUG}:${TASK_ID.source.slice(1, -1)}$`);
-/**
- * The state of a dependency, `APP:WORK_ID` or a bare ID in the item's app, or null when it is
- * unknown; a bare ID the lookup does not know falls back to the proposal record.
- */
-export type DependencyLookup = (ref: string) => { readonly state: ProjectTaskState } | null;
-export const PROJECT_TASK_DISPOSITIONS = {
+const EVENT = {
+  approved: "project-task.approved",
   closed: "project-task.closed",
   dependencyReplaced: "project-task.dependency-replaced",
-} as const;
-const EVENT = {
-  ...PROJECT_TASK_DISPOSITIONS,
-  approved: "project-task.approved",
   landed: "project-task.landed",
   merged: "project-task.merged",
   proposed: "project-task.proposed",
@@ -117,11 +87,9 @@ const EVENT = {
   reviewLinked: "project-task.review-linked",
   started: "project-task.started",
 } as const;
-type TaskEventKind = (typeof EVENT)[keyof typeof EVENT];
 export const PROJECT_TASK_KINDS: ReadonlySet<string> = new Set(Object.values(EVENT));
 
 const TASKS = "project_tasks";
-const USED_APPROVALS = "project_task_used_approvals";
 
 function taskRow(row: ProjectionRow): ProjectTask {
   return JSON.parse(row.record as string) as ProjectTask;
@@ -170,16 +138,12 @@ function applyTask(index: ProjectionIndex, event: StoredEvent): void {
         : { aiReview: payload.aiReview as "required" | "off" }),
       approval: null,
       candidate: null,
-      candidateRevision: null,
       dependsOn: payload.dependsOn as string[],
       id,
       landingEvidence: null,
       mergedSha: null,
       owner: payload.owner as string,
       proposal: receipt,
-      requiresRevisionApproval: false,
-      reviewApproval: null,
-      reviewRequest: null,
       scope: payload.scope as string,
       start: null,
       state: "proposed",
@@ -197,16 +161,8 @@ function applyTask(index: ProjectionIndex, event: StoredEvent): void {
     (event.kind === EVENT.closed || event.kind === EVENT.landed)
   ) {
     task.candidate = null;
-    task.candidateRevision = null;
-    task.requiresRevisionApproval = false;
-    task.reviewApproval = null;
-    task.reviewRequest = null;
   }
   index.put(TASKS, [id], { id, record: JSON.stringify(task) });
-  if (event.kind === EVENT.reviewApproved && task.reviewApproval !== null) {
-    const { headSha, ref } = task.reviewApproval;
-    index.put(USED_APPROVALS, [id, headSha, ref], { head_sha: headSha, id, ref });
-  }
 }
 
 function taskUpdate(
@@ -249,32 +205,11 @@ function taskUpdate(
     case EVENT.ready:
       return {
         candidate: payload.candidate as unknown as ProjectTaskCandidate,
-        candidateRevision: (payload.revision as string | undefined) ?? event.hash,
         landingEvidence: null,
         mergedSha: null,
-        requiresRevisionApproval: payload.policyRefresh === true,
-        reviewApproval: null,
-        reviewRequest: null,
         state: "ready",
       };
-    case EVENT.reviewApproved:
-      return {
-        reviewApproval: {
-          ...approvalReceipt,
-          candidateRevision: revisionOf(previous),
-          headSha: payload.headSha as string,
-        },
-      };
-    case EVENT.reviewLinked:
-      return {
-        reviewRequest: {
-          ...receipt,
-          candidateRevision: revisionOf(previous),
-          headSha: payload.headSha as string,
-          number: payload.number as number,
-          url: payload.url as string,
-        },
-      };
+    // A pull request's link and approval belonged to the retired `work pr` and `work merge`.
     case EVENT.merged:
       return { mergedSha: payload.landedSha as string, state: "merged" };
     case EVENT.landed:
@@ -286,289 +221,9 @@ function taskUpdate(
 
 export const PROJECT_TASKS_PROJECTION: Projection = {
   apply: Object.fromEntries(Object.values(EVENT).map((kind) => [kind, applyTask])),
-  tables: [TASKS, USED_APPROVALS],
+  tables: [TASKS],
 };
-
-function change(
-  store: Store,
-  actor: Actor,
-  kind: TaskEventKind,
-  task: { readonly id: string; readonly owner: string },
-  payload: JsonObject = {},
-  keySuffix?: string,
-): TaskWrite {
-  const key = `${kind}:${task.id}${keySuffix === undefined ? "" : `:${keySuffix}`}`;
-  ensure(store.event(key) === undefined, "app-task-transition-conflict");
-  store.append({ actor, key, kind, payload: { ...payload, id: task.id, owner: task.owner } });
-  return { duplicate: false, task: requiredTask(store.index, task.id) };
-}
-
-function duplicate(task: ProjectTask): TaskWrite {
-  return { duplicate: true, task };
-}
-
-/** The command verifies that the assigned role is configured. */
-export function proposeProjectTask(
-  store: Store,
-  actor: Actor,
-  input: ProjectTaskProposal,
-): TaskWrite {
-  checkActor(actor);
-  ensure(
-    input.aiReview === undefined || input.aiReview === "required" || input.aiReview === "off",
-    "ai-review-invalid-override",
-  );
-  ensure(TASK_ID.test(input.id), "invalid-app-task-id");
-  ensure(ROLE.test(input.owner), "invalid-app-task-owner");
-  const title = workText(input.title, "invalid-app-task-title");
-  const scope = workText(input.scope, "invalid-app-task-scope");
-  const dependsOn = [...(input.dependsOn ?? [])].sort();
-  ensure(new Set(dependsOn).size === dependsOn.length, "duplicate-app-task-dependency");
-  ensure(!dependsOn.includes(input.id), "invalid-app-task-dependency");
-  return store.transaction(() => {
-    const task = readProjectTask(store.index, input.id);
-    if (task !== null) {
-      const original = store.event(`${EVENT.proposed}:${input.id}`)?.payload.dependsOn;
-      ensure(
-        task.app === input.app &&
-          task.aiReview === input.aiReview &&
-          task.title === title &&
-          task.scope === scope &&
-          task.owner === input.owner &&
-          canonicalJson(original ?? task.dependsOn) === canonicalJson(dependsOn),
-        "app-task-id-conflict",
-      );
-      return duplicate(task);
-    }
-    for (const id of dependsOn) {
-      if (!QUALIFIED_TASK.test(id)) {
-        requiredTask(store.index, id);
-      }
-    }
-    return change(store, actor, EVENT.proposed, input, {
-      ...(input.app === undefined ? {} : { app: input.app }),
-      ...(input.aiReview === undefined ? {} : { aiReview: input.aiReview }),
-      dependsOn,
-      scope,
-      title,
-    });
-  });
-}
 
 export function isClosedProjectTask(state: ProjectTaskState): state is ClosedProjectTaskState {
   return state === "declined" || state === "cancelled";
-}
-
-export {
-  change as appendProjectTaskTransition,
-  checkActor as assertProjectTaskActor,
-  duplicate as duplicateProjectTask,
-  requiredTask as requireProjectTask,
-};
-
-export function startProjectTask(
-  store: Store,
-  actor: Actor,
-  id: string,
-  lookup?: DependencyLookup,
-): TaskWrite {
-  checkActor(actor);
-  return store.transaction(() => {
-    const task = requiredTask(store.index, id);
-    ensure(!isClosedProjectTask(task.state), "app-task-closed");
-    if (task.start !== null) {
-      return duplicate(task);
-    }
-    ensure(task.state === "proposed" || task.state === "approved", "app-task-not-startable");
-    ensure(
-      task.dependsOn.every(
-        (dependency) =>
-          (
-            lookup?.(dependency) ??
-            (QUALIFIED_TASK.test(dependency) ? null : requiredTask(store.index, dependency))
-          )?.state === "landed",
-      ),
-      "app-task-dependency-unlanded",
-    );
-    return change(store, actor, EVENT.started, task);
-  });
-}
-
-function checkedCandidate(candidate: ProjectTaskCandidate): JsonObject {
-  const { baseSha, headSha, policySha, review, targetPolicySha } = candidate;
-  ensure(
-    GIT_OBJECT_ID.test(baseSha) && GIT_OBJECT_ID.test(headSha) && baseSha !== headSha,
-    "invalid-app-task-sha",
-  );
-  ensure(SHA256_HEX.test(policySha), "invalid-app-policy-sha");
-  ensure(
-    targetPolicySha === undefined || SHA256_HEX.test(targetPolicySha),
-    "invalid-app-target-policy-sha",
-  );
-  ensure(review === "off" || review === "chat" || review === "pr", "invalid-app-review-policy");
-  return {
-    baseSha,
-    branch: workText(candidate.branch, "invalid-app-task-branch"),
-    evidence: workText(candidate.evidence, "invalid-app-task-evidence"),
-    headSha,
-    policySha,
-    review,
-    summary: workText(candidate.summary, "invalid-app-task-summary"),
-    ...(targetPolicySha === undefined ? {} : { targetPolicySha }),
-  };
-}
-
-export function readyProjectTask(
-  store: Store,
-  actor: Actor,
-  id: string,
-  input: ProjectTaskCandidate,
-  refreshPolicy = false,
-): TaskWrite {
-  checkActor(actor);
-  const candidate = checkedCandidate(input);
-  return store.transaction(() => {
-    const task = requiredTask(store.index, id);
-    ensure(!isClosedProjectTask(task.state), "app-task-closed");
-    const previous = task.candidate;
-    if (previous?.headSha === input.headSha) {
-      if (canonicalJson(previous) === canonicalJson(candidate)) {
-        return duplicate(task);
-      }
-      ensure(
-        refreshPolicy &&
-          previous.policySha !== input.policySha &&
-          previous.baseSha === input.baseSha &&
-          previous.branch === input.branch,
-        "app-candidate-conflict",
-      );
-      ensure(task.state === "ready", "app-task-not-ready");
-      // A policy can recur for the same head, so its digest is not an attempt identity.
-      return change(
-        store,
-        actor,
-        EVENT.ready,
-        task,
-        { candidate, policyRefresh: true },
-        `${input.headSha}:${store.head().seq + 1}`,
-      );
-    }
-    ensure(!refreshPolicy, "app-policy-refresh-head-mismatch");
-    ensure(
-      task.state === "in-progress" || task.state === "ready" || task.state === "merged",
-      "app-task-not-started",
-    );
-    return change(store, actor, EVENT.ready, task, { candidate }, input.headSha);
-  });
-}
-
-function candidateFor(task: ProjectTask, headSha: string): ProjectTaskCandidate {
-  ensure(!isClosedProjectTask(task.state), "app-task-closed");
-  ensure(GIT_OBJECT_ID.test(headSha), "invalid-app-task-sha");
-  ensure(task.candidate?.headSha === headSha, "app-candidate-stale");
-  return task.candidate;
-}
-
-function revisionOf(task: ProjectTask): string {
-  ensure(task.candidateRevision !== null, "app-candidate-revision-missing");
-  return task.candidateRevision;
-}
-
-function attemptKey(task: ProjectTask, headSha: string): string {
-  return task.requiresRevisionApproval ? `revision:${revisionOf(task)}` : headSha;
-}
-
-export function linkProjectReview(
-  store: Store,
-  actor: Actor,
-  id: string,
-  headSha: string,
-  input: ProjectReviewLink,
-): TaskWrite {
-  checkActor(actor);
-  ensure(Number.isSafeInteger(input.number) && input.number > 0, "invalid-app-review-number");
-  const url = workText(input.url, "invalid-app-review-url");
-  return store.transaction(() => {
-    const task = requiredTask(store.index, id);
-    ensure(candidateFor(task, headSha).review === "pr", "app-review-not-pr");
-    if (task.reviewRequest !== null) {
-      ensure(
-        task.reviewRequest.number === input.number && task.reviewRequest.url === url,
-        "app-review-link-conflict",
-      );
-      return duplicate(task);
-    }
-    ensure(task.state === "ready", "app-task-not-ready");
-    return change(
-      store,
-      actor,
-      EVENT.reviewLinked,
-      task,
-      { headSha, number: input.number, url },
-      attemptKey(task, headSha),
-    );
-  });
-}
-
-export function mergeProjectTask(
-  store: Store,
-  actor: Actor,
-  id: string,
-  headSha: string,
-  landedSha: string,
-): TaskWrite {
-  checkActor(actor);
-  ensure(GIT_OBJECT_ID.test(landedSha), "invalid-app-task-sha");
-  return store.transaction(() => {
-    const task = requiredTask(store.index, id);
-    const { review } = candidateFor(task, headSha);
-    if (task.mergedSha !== null) {
-      ensure(task.mergedSha === landedSha, "app-merge-conflict");
-      return duplicate(task);
-    }
-    ensure(task.state === "ready", "app-task-not-ready");
-    // A historical `chat` candidate needs no approval: approvals are no longer recorded, and
-    // `work merge` refuses it until `work ready --refresh-policy` applies the current policy.
-    if (review === "pr") {
-      ensure(task.reviewRequest?.candidateRevision === revisionOf(task), "app-review-not-linked");
-    }
-    return change(
-      store,
-      actor,
-      EVENT.merged,
-      task,
-      { headSha, landedSha },
-      attemptKey(task, headSha),
-    );
-  });
-}
-
-export function landProjectTask(
-  store: Store,
-  actor: Actor,
-  id: string,
-  headSha: string,
-  landedSha: string,
-  evidenceRef: string,
-): TaskWrite {
-  checkActor(actor);
-  const evidence = workText(evidenceRef, "invalid-app-landing-evidence");
-  return store.transaction(() => {
-    const task = requiredTask(store.index, id);
-    candidateFor(task, headSha);
-    ensure(task.mergedSha !== null && task.mergedSha === landedSha, "app-merge-stale");
-    if (task.landingEvidence !== null) {
-      ensure(task.landingEvidence === evidence, "app-landing-conflict");
-      return duplicate(task);
-    }
-    ensure(task.state === "merged", "app-task-not-merged");
-    return change(
-      store,
-      actor,
-      EVENT.landed,
-      task,
-      { evidence, headSha, landedSha },
-      attemptKey(task, headSha),
-    );
-  });
 }

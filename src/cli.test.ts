@@ -147,7 +147,7 @@ describe("dispatcher", () => {
     );
     expect(exact.out).not.toContain("--options-file");
     expect((await dispatch("help", "role")).out).toContain("role check [ADDRESS...]");
-    expect((await dispatch("help", "work")).out).toContain("work verify WORK [--evidence ");
+    expect((await dispatch("help", "work")).out).toContain("work verify WORK [--ci-timeout ");
   });
 
   it("keeps store prune as the only store-shrinking path", async () => {

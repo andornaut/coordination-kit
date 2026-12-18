@@ -23,14 +23,13 @@ remote.
 
 Every role's session runs in the primary checkout on the default branch
 ([role directories](../reference/configuration.md#role-directories)). A role edits there only to
-integrate, fast-forward only, and for bookkeeping; each change is made in the worker worktree that
-`work file --write` creates for its item.
+integrate, fast-forward only, and for bookkeeping; each change is made in a worker worktree at
+`.worktrees/<work-id>` on branch `<work-id>`.
 
 Bind each agent session with `ck role join APP` ([sessions](getting-started.md#start-or-resume-a-registered-session)).
 A command run from a plain shell acts as the operator, `coordination-kit/operator`, and is
-recorded as such. A session caller must be active and unheld. The owner verbs (`start`, `ready`,
-`pr`, `merge`, `verify`, `cancel`, `replace-dependency`) refuse a session bound to another role
-with `not-owner`.
+recorded as such. A session caller must be active and unheld. The owner verbs (`start`, `commit`,
+`ready`, `verify`, `cancel`) refuse a session bound to another role with `not-owner`.
 
 ## Find an existing item
 
@@ -43,87 +42,68 @@ need attention. See [`work list`](../reference/commands.md#work-list).
 
 ## Start and build
 
-Propose a small Ansible change. The owner defaults to the app's default role: its only role, or
-its `defaultRole`. Pass `--owner APP/ROLE` for another role. To override the AI stage for one item,
-pass `--ai-review required` or `--ai-review off`. The PR stage still applies.
+Write a small Ansible change as a new item. The owner defaults to the app's default role: its
+only role, or its `defaultRole`. Pass `--owner APP/ROLE` for another role. To override the AI
+stage for one item, pass `--ai-review required` or `--ai-review off`. The PR stage still applies.
 
 ```sh
-ck work propose ops-0001 --title "Validate service settings" \
-  --description "Reject a blank service name in the role and cover it with a local fixture."
+ck work new ops-0001 --title "Validate service settings" \
+  --scope "Reject a blank service name in the role and cover it with a local fixture." \
+  --approved "user, 2026-12-18"
 ```
 
-Once the user agrees to the work, start it and write its work file.
+`work new` writes the standard [work file](../reference/work-files.md#new-items)
+`docs/work/ops-0001.md` and its row in the design area's work index (`docs/design/ops.md` in a
+new project), and returns both paths as JSON. Without `--approved` the file says
+`status: proposed`. Pass `--design AREA` to file the item under another design area. Commit both
+files to the default branch; the item exists from then on. Once the user agrees to the work,
+start it and create its worktree.
 
 ```sh
+git add docs/work/ops-0001.md docs/design/ops.md
+git commit -m "Add ops-0001"
 ck work start ops-0001
-ck work file ops-0001 --write
+git worktree add -b ops-0001 .worktrees/ops-0001
 ```
 
-Starting a proposed item is its approval. `work file --write` creates the worktree
-`.worktrees/ops-0001` at the checkout root, on a new branch `ops-0001` from the default
-branch, and writes the standard [work file](../reference/work-files.md#proposed-items)
-`docs/work/ops-0001.md` there, with its row in the design area's work index (`docs/design/ops.md`
-in a new project). It returns both paths as JSON and refuses an existing file. Without `--write`,
-`work file` prints the work file. Pass `--design AREA` to file the item under another design
-area.
+Work in that worktree. Keep the scope. Fill in Verification before editing the role: for example,
+plan the playbook syntax check and a fixture that exercises both blank and valid names. In
+Outcome, summarize the checks you ran and their results. Commit the implementation and the work
+file's updates together, then check the committed candidate with `ck check` and the project's
+normal check commands. Record each check by reference, such as a CI run or a durable report
+preserved where reviewers can read it.
 
-Work in that worktree. Keep the scope and dependency references. Fill in Verification before
-editing the role: for example, plan the playbook syntax check and a fixture that exercises both
-blank and valid names. In Outcome, summarize the checks you ran and their results. Commit the work
-file, its index and the implementation together, then check the committed candidate with
-`ck check` and the project's normal check commands.
-
-From the worktree, capture the candidate's exact head and branch. Set `candidate_checks` to a
-durable check report or CI run for that SHA, preserved where reviewers can read it.
+If AI review is required, run `ck work ai-review ops-0001` from the worktree now
+([AI review](ai-review.md#run-and-resolve-a-review)), then record the candidate ready.
 
 ```sh
 cd "$root/.worktrees/ops-0001"
-git fetch origin
-branch=$(git branch --show-current)
-head=$(git rev-parse HEAD)
-```
-
-If AI review is required, run `ck work ai-review ops-0001 --head "$head"` now
-([AI review](ai-review.md#run-and-resolve-a-review)). Use the same base and head for review and
-ready.
-
-```sh
-ck work ready ops-0001 --branch "$branch" --head "$head" \
+ck work ready ops-0001 \
   --summary "Rejects blank service names and covers valid names with a fixture." \
   --evidence "${candidate_checks:?}"
 ck work show ops-0001
 ```
 
-`work ready` records the checked head, base, changed paths and evidence reference. It compares
-against the configured remote-tracking branch and requires a valid committed work file with the
-item's ID, status `approved` or `done` and the item's owner.
-
-Use repeatable `--depends-on [APP:]WORK_ID` at proposal time for existing prerequisites, such as
-`--depends-on ops-0001`. A dependent item can start once its prerequisites land. Use
-`work cancel ID --reason TEXT` to decline or cancel an item, and
-`work replace-dependency ID --dependency [APP:]WORK_ID --replacement [APP:]WORK_ID` to replace a
-prerequisite.
+`work ready` records the summary and evidence references on the item. Use `work cancel ID` once
+the work file on the default branch says `cancelled`. To make an item wait for another, name the
+prerequisite under `depends-on` in its work file.
 
 ## Review and merge
 
 Set the optional `review` array in `coordination-kit.json`. Omit it or use `[]` to disable
 review. Include each stage at most once. When using both, put
 [AI review](ai-review.md#configure-a-review) first, then `{"type": "pr"}`. AI runs before ready.
-The PR stage controls how the ready candidate merges.
+The PR stage states how the ready candidate merges; Coordination Kit takes no forge action.
 
-- **Without PR review**, run `ck work merge ID` after checks and authorization to push. It
-  fast-forwards the configured remote branch to the exact candidate once every CI run on the
-  candidate head has passed, waiting while a run is still running.
-- **With PR review**, push the candidate branch when authorized. Run `ck work pr ID` to open a
-  pull request for that branch and head, or link an existing one with
-  `ck work pr ID --number N`. Complete review in the forge. A person can merge there, or the
-  owner can run `ck work merge ID`. The forge enforces its approvals, checks and branch
+- **Without PR review**, fast-forward the default branch to the exact candidate after checks and
+  authorization to push, and push it.
+- **With PR review**, push the candidate branch when authorized and open a pull or merge request
+  for it. Complete review in the forge. The forge enforces its approvals, checks and branch
   protections.
 
 If the head changes, repeat the checks and AI review and record a new ready candidate.
 Confirm the forge is reviewing the current head. After an ambiguous submission, check the forge
-or target branch before retrying. If the merge policy changes before merge and the target stays
-the same, run `work ready` again with the same head and `--refresh-policy`.
+or target branch before retrying.
 
 The forge is GitHub, reached through the locally authenticated `gh` CLI at the repository the
 remote's `github.com` URL names.
@@ -161,29 +141,27 @@ and the PR stage's optional `mergeMethod` is GitHub's merge method: `merge`, `sq
 
 ## Follow the merge to landing
 
-Run `work verify ID` as the owner after the merge, whether the agent submitted it or a person
-merged in the forge. The command refreshes the target and checks the actual integrated SHA. For
-a squash merge, it uses the provider's exact head and merge evidence plus the Git target. It
-waits for every CI run on the **merged SHA** and records `ci:SHA` once all have passed. A run
-that failed or still runs when the wait ends leaves the item `merged`. At a safe boundary, rerun
-verification or prepare a fix-forward candidate under the same review policy.
+Run `work verify ID` as the owner after the merge, whether the agent pushed it or a person merged
+in the forge. It finds the merge on the default branch: the `merged` stage evidence recorded with
+`work commit ID SHA --stage merged`, else the first commit there that sets the work file to
+`done`. It waits for every CI run on that commit, records the merge and its verification, and
+closes the item. A run that failed or still runs when the wait ends leaves the item open and
+reports the runs under `ci`. At a safe boundary, rerun verification or prepare a fix-forward
+candidate under the same review policy. When the merge has no CI runs, the wait gives the forge
+120 seconds to report them and then passes. A release, host rollout or game departure remains a
+separate action under the project's policy.
 
-When the merge has no CI runs (the wait gives the forge 120 seconds to report them), the owner
-runs the project's checks on the integrated SHA and passes their evidence with `--evidence REF`;
-without it, `work verify` records the merge commit. An item reaches `landed` only once the target
-and evidence are present. A release, host rollout or game departure remains a separate action under the project's policy.
-
-For an item without a PR stage, once the project authorizes the push, run the following. Set
-`landing_checks` to the evidence reference of the landing checks for the integrated SHA.
+For an item without a PR stage, once the project authorizes the push, mark the work file done
+in the candidate, then run the following from the primary checkout.
 
 ```sh
-ck work merge ops-0001
-# Run the project's landing checks for the integrated SHA.
-ck work verify ops-0001 --evidence "${landing_checks:?}"
+git merge --ff-only ops-0001
+git push origin main
+ck work verify ops-0001
 ck work show ops-0001
 ```
 
-Look for `landed` and retain the evidence with the project. Run any deployment or Ansible
+Look for `finished` with `finishedStatus: done` and retain the evidence with the project. Run any deployment or Ansible
 rollout through the project's separately authorized process.
 
 ## Add a second agent
@@ -210,7 +188,7 @@ ck role join ops/maintainer
 ck role join ops/implementation
 ```
 
-Without `--owner`, `work propose` records the default role, `ops/maintainer`; pass
+Without `--owner`, `work new` names the default role, `ops/maintainer`; pass
 `--owner ops/implementation` for the other role. After reviewing the candidate evidence, the
 maintainer can send a follow-up to implementation.
 
@@ -259,10 +237,6 @@ journal to Git.
 Once sharing is active, synchronize the candidate before opening a pull request or merging.
 Those operations check the current shared item immediately before submission. A later concurrent
 change can still race the external operation. Holds and review policy continue to apply.
-
-Run `ck work compact` offline to reduce settled items to terminal receipts for the next sync. The
-local journal and Git history retain earlier details. Receipts preserve outcomes, dependency
-identity and landing proof. Repeating compaction does not reopen or discard active items.
 
 ### Resolve divergent work
 

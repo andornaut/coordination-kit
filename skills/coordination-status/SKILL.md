@@ -18,13 +18,12 @@ plausible matches. If `no-match`, report the scope searched. An `unavailable` re
 result unknown.
 
 - Use `work show WORK` for the item's owner, recorded stage, store record and covering holds.
-  A proposed item also shows its candidate and dependencies: follow `dependsOn` and any
-  `dependencyReplacements` to find prerequisites that still need to land.
+  A proposal recorded before Coordination Kit 21 shows as read-only history with its candidate.
 - Run `status [ADDRESS]`, with an app (`APP`) or role (`APP/ROLE`) when requested, for what
   needs attention: `pendingQuestions`, `unread`, `activeHolds` and `staleChannels`. Check store
   availability even when every list is empty.
 - Run `work list` for the open items and the open `requests` without a work file, and
-  `work list --closed --since T` for those closed at or after `T`, a date or a timestamp with a
+  `work list --state closed --since T` for those closed at or after `T`, a date or a timestamp with a
   timezone. Check app and store availability even when the item list is empty.
 - Read `question list --state pending` and `hold list --state active` for current decisions
   and holds, and `work why DECISION` for a decision's history.
@@ -37,15 +36,13 @@ when available. Distinguish a proposal awaiting approval from a recorded pending
 State when native prompt visibility is unknown.
 
 Report READY, integration, exact-commit CI verification, and delivery as separate milestones.
-For a proposed item, `ready` identifies the checked candidate; report forge review separately.
-`merged` awaits verification and `landed` has `mergedSha` and `landingEvidence`. For a
-work-file item, report the `finished` disposition alongside the separate READY, merged and
+For a proposal, report its recorded state as history. For a work-file item, report the `finished` disposition alongside the separate READY, merged and
 verified evidence. Report CI verified only when its evidence names the integrated commit.
-Cite the `deployed` or `published` evidence when delivery applies, and mark unavailable
+Cite the `deployed` evidence or release tag when delivery applies, and mark unavailable
 evidence as unknown.
 
 For a general backlog, include every outstanding in-scope record regardless of age, including
 records with missing files. Group by app and count each open unmatched request once. Join
 linked requests to their work item by app and ID. Summarize recent completions separately from
-`work list --closed --since T`. For a user-originated audit, add `--audit` to that command and
+`work list --state closed --since T`. For a user-originated audit, add `--audit` to that command and
 cite exact evidence from `work show WORK` or replacement IDs when available.

@@ -1,22 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
-import { type Layout, rootApp } from "../core/configuration/layout.ts";
-import { readJsonIfExists } from "../core/files/durable.ts";
 import { GIT_OBJECT_ID } from "../core/ids.ts";
-import type { Store } from "../store/db.ts";
 import { canonicalJson, sha256 } from "../store/eventCodec.ts";
-import { ensure, ReasonedStoreError, StoreError } from "../store/types.ts";
+import { ensure, ReasonedStoreError } from "../store/types.ts";
 import { ITEM_ID } from "./apps.ts";
-import {
-  compact,
-  type Entry,
-  type Item,
-  type Journal,
-  localItems,
-  retained,
-  terminal,
-} from "./journal.ts";
+import { compact, type Entry, type Item, type Journal, retained, terminal } from "./journal.ts";
 
 /**
  * The work journal branch of an app: `coordination-kit-work` for the app at its checkout root,
@@ -304,49 +293,4 @@ export function transport(
 
 export function cursorPath(directory: string, app: string) {
   return join(directory, `work-sync-${sha256(app)}.json`);
-}
-
-// A shared task may have been cancelled or replaced since this clone observed its
-// candidate. Check just this item immediately before an external side effect.
-export function checkSharedCandidate(
-  context: {
-    readonly layout: Layout;
-    readonly env: NodeJS.ProcessEnv;
-  },
-  target: {
-    readonly app: { readonly id: string; readonly within: string };
-    readonly checkout: string;
-    /** The checkout's only remote, or null without one. */
-    readonly remote: string | null;
-  },
-  store: Store,
-  id: string,
-) {
-  const { env, layout } = context;
-  const repository = target.app.id;
-  const cursor = readJsonIfExists(cursorPath(layout.varDir, repository)) as
-    { firstPushPending?: true; tip: string | null } | undefined;
-  if (cursor?.firstPushPending) {
-    throw new ReasonedStoreError(
-      "work-candidate-unconfirmed",
-      "run work sync to reconcile the first publication",
-    );
-  }
-  if (!cursor?.tip) {
-    return;
-  }
-  if (target.remote === null) {
-    throw new StoreError("remote-missing");
-  }
-  const git = transport(target.checkout, env, target.remote, journalBranch(target.app));
-  const remote = git.read(git.fetch(cursor.tip)).get(id);
-  const local = localItems(store, repository, {
-    rootApp: rootApp(layout),
-  }).get(id);
-  if (!local || !remote || !same(local, remote)) {
-    throw new ReasonedStoreError(
-      "work-candidate-unconfirmed",
-      "run work sync and verify the candidate",
-    );
-  }
 }

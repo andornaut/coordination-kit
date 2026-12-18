@@ -21,7 +21,7 @@ See [instructions](../reference/configuration.md#instructions).
 `check` applies the work-file and documentation conventions to every configured app. `work list`
 reads every app's checkout through local Git refs only and derives one milestone per item from
 front matter, store records, the landing commit on `main` and recorded or tagged delivery
-evidence. It lists the open items, and with `--closed --since` the closed history; `work show`
+evidence. It lists the open items, and with `--state closed` the closed history; `work show`
 prints one item's store record. `status` reads only the store: the pending questions, unread
 messages, active holds and stale channel servers that need attention.
 

@@ -472,7 +472,11 @@ export function workReviewSettings(context: WorkContext, item: ItemRef) {
   return reviewInput(context, target(context, item), reviewCheckout(context, item.app));
 }
 
-export function workReady(context: WorkContext, item: ItemRef): WorkOutput {
+export function workReady(
+  context: WorkContext,
+  item: ItemRef,
+  input: { readonly summary?: string; readonly evidence?: readonly string[] } = {},
+): WorkOutput {
   const at = target(context, item);
   const actor = callerFor(context, at);
   const root = reviewCheckout(context, item.app);
@@ -482,7 +486,7 @@ export function workReady(context: WorkContext, item: ItemRef): WorkOutput {
       ...reviewInput(context, at, root),
       reviewCommand: `coordination-kit work ai-review ${at.app.id}:${at.ref.id}`,
     });
-    const written = readyWork(store, actor, { ref: at.ref });
+    const written = readyWork(store, actor, { ...input, ref: at.ref });
     const parent = written.record.parent;
     if (written.duplicate || parent === null) {
       return output(at, written);

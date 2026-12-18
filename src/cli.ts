@@ -41,17 +41,14 @@ import {
   workFile,
   workHistory,
   workList,
-  workMerge,
-  workPr,
-  workPropose,
+  workNew,
   workReady,
-  workReplaceDependency,
   workShow,
   workStart,
   workUnblock,
   workVerify,
 } from "./commands/work.ts";
-import { workCompact, workSync } from "./commands/workJournal.ts";
+import { workSync } from "./commands/workJournal.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io, type OutputFormat } from "./core/cli/io.ts";
 import type { CommandSpec } from "./core/cli/usage.ts";
 import { cliIdentity, VERSION } from "./core/cli/version.ts";
@@ -164,16 +161,12 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "work block": workBlock,
   "work cancel": workCancel,
   "work commit": workCommit,
-  "work compact": workCompact,
   "work file": workFile,
   "work graph": workGraph,
   "work history": workHistory,
   "work list": workList,
-  "work merge": workMerge,
-  "work pr": workPr,
-  "work propose": workPropose,
+  "work new": workNew,
   "work ready": workReady,
-  "work replace-dependency": workReplaceDependency,
   "work show": workShow,
   "work start": workStart,
   "work sync": workSync,

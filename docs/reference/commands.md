@@ -12,8 +12,7 @@ usage errors that name the problem and the help to read.
 ## Usage
 
 The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It uses Git and
-`flock`, and `gh` for the optional forge steps of [work pr](#work-pr) and
-[work merge](#work-merge).
+`flock`, and `gh` for the optional CI wait of [work verify](#work-verify).
 
 ### Global options
 
@@ -76,11 +75,15 @@ only app. Every work reference takes this form: the item of a `work` verb, `--wo
 always names the app, because a bare slug is an address. A work file's `owner` and `--owner` are
 addresses of the item's app.
 
+### Durations
+
+An option that takes a length of time takes a whole number with a unit, `ms`, `s`, `m` or `h`,
+such as `30s`, `15m` or `2h`, or `0`. Any other value is a usage error.
+
 ### Output and exit status
 
 Commands print one JSON object on stdout, whose first key is `schema`, with three exceptions: `status --format text`, the
-one form for people; [work file](#work-file) without `--write`, which prints a proposed item's work
-file as Markdown or a work-file item's path; and `--version` without `--json`, which prints the
+one form for people; [work file](#work-file), which prints a work file's path; and `--version` without `--json`, which prints the
 version. Validation results, from [check](#check) and [role check](#role-check), report
 `{schema, ok, problems, warnings}` plus their own facts. `problems` and `warnings` are lists of
 `{code, message, path?, line?, subject?}`: `subject` is the app or address concerned, `path` is
@@ -106,20 +109,18 @@ also adds `pending`.
 
 These codes are transient and exit 1 rather than 3:
 
-| Code                                                   | Cause                                                                     |
-| ------------------------------------------------------ | ------------------------------------------------------------------------- |
-| `journal-busy`                                         | The store is locked by another writer.                                    |
-| `compaction-reserved`                                  | A `store prune` holds the store until it selects its checkpoint.          |
-| `registry-unavailable`, `registry-conflict`            | The registry cannot be read, or changed during the command.               |
-| `app-git-failed`                                       | Git could not read an app's checkout; `reason` names the failure.         |
-| `config-conflict`                                      | `coordination-kit.json` changed during [role rename](#role-rename).       |
-| `app-operation-in-progress`, `codex-receipt-lock-busy` | Another process holds the operation's lock.                               |
-| `forge-cli-unavailable`, `forge-request-failed`        | The forge CLI is missing or its request failed.                           |
-| `forge-create-unconfirmed`, `forge-merge-unconfirmed`  | The forge did not confirm the result; read it again before retrying.      |
-| `work-git-failed`, `work-push-unconfirmed`             | A Git step of `work sync` failed or its push was not confirmed.           |
-| `status-incomplete`                                    | A source of `work list` was unavailable; the report on stdout is partial. |
-| `ai-review-provider-failure`                           | The reviewer could not be run.                                            |
-| `app-candidate-checks-pending`                         | A CI run on the candidate still ran when `work merge` stopped waiting.    |
+| Code                                            | Cause                                                                     |
+| ----------------------------------------------- | ------------------------------------------------------------------------- |
+| `journal-busy`                                  | The store is locked by another writer.                                    |
+| `compaction-reserved`                           | A `store prune` holds the store until it selects its checkpoint.          |
+| `registry-unavailable`, `registry-conflict`     | The registry cannot be read, or changed during the command.               |
+| `app-git-failed`                                | Git could not read an app's checkout; `reason` names the failure.         |
+| `config-conflict`                               | `coordination-kit.json` changed during [role rename](#role-rename).       |
+| `codex-receipt-lock-busy`                       | Another process holds the operation's lock.                               |
+| `forge-cli-unavailable`, `forge-request-failed` | The forge CLI is missing or its request failed.                           |
+| `work-git-failed`, `work-push-unconfirmed`      | A Git step of `work sync` failed or its push was not confirmed.           |
+| `status-incomplete`                             | A source of `work list` was unavailable; the report on stdout is partial. |
+| `ai-review-provider-failure`                    | The reviewer could not be run.                                            |
 
 Every other refusal code exits 3. Besides each command's own codes, any command may refuse with
 `config-missing` (the root has no `coordination-kit.json`; `reason` is its expected path),
@@ -403,13 +404,13 @@ Resumes workspace wakes and prints `{"schema": 1, "paused": false}`.
 ### wake serve
 
 ```text
-coordination-kit wake serve [--poll-seconds SECONDS]
+coordination-kit wake serve [--poll DURATION]
 ```
 
 The stdio MCP server a Claude session starts from its MCP configuration. It serves the role bound
 to the session's `CLAUDE_CODE_SESSION_ID`, or the role its `/clear` lineage reaches, and emits one
 notification per wake of that role. A process without a Claude session is refused with
-`session-required`. `--poll-seconds` defaults to 5. See [wake channel](messages.md#wake-channel).
+`session-required`. `--poll`, a [duration](#durations), defaults to `5s`. See [wake channel](messages.md#wake-channel).
 Wakes for a server whose code is no longer installed are guarded with `channel-server-stale`; see
 [stale channel server](messages.md#stale-channel-server).
 
@@ -646,33 +647,32 @@ Prints the handoff, else the latest one, with per-role ready times and its holds
 
 ## Work
 
-A work item is either proposed in the store with [work propose](#work-propose), or described by
-its work file on the app's default branch (see [work files](work-files.md)). A proposal without a
-recorded candidate whose work file with front matter reaches that branch becomes a work-file item.
-An absent work file is `work-file-missing`; one that is not a regular file, lacks valid front
-matter or names another ID, or that Git cannot read, is `work-file-invalid`, whose `reason` names
-the cause. A Git step of a proposed-item verb that fails adds Git's error to its refusal as
-`reason`, with any credentials in a URL removed. A verb that applies to one
-kind refuses the other with `work-verb-unsupported`, and a proposed-item verb refuses a replaced
-proposal with `work-file-authoritative`. Writes accept the item's owner or the operator
-(`not-owner`). Each write prints one JSON object with `duplicate` and a work-file item's store
-`record` or a proposed item's `task`.
+A work item is described by its work file on the app's default branch (see
+[work files](work-files.md)), which [work new](#work-new) writes. An absent work file is
+`work-file-missing`; one that is not a regular file, lacks valid front matter or names another ID,
+or that Git cannot read, is `work-file-invalid`, whose `reason` names the cause. Writes accept the
+item's owner or the operator (`not-owner`). Each write prints one JSON object with `duplicate` and
+the item's store `record`.
 
-| Proposed item                                            | Work-file item                                     |
-| -------------------------------------------------------- | -------------------------------------------------- |
-| `propose`, `start`, `ai-review`, `ready`, `pr`, `merge`  | `start`, `commit`, `block`, `unblock`, `ai-review` |
-| `verify`, `cancel`, `replace-dependency`, `file --write` | `ready`, `verify`, `cancel`, `file`, `history`     |
+A proposal that `work propose` recorded in the store before Coordination Kit 21 is read-only
+history: [work list](#work-list) lists it with `kind: "proposed"` and [work show](#work-show)
+prints its record as `proposal`. Every other verb refuses it with `work-proposal-retired`, whose
+`reason` says to cancel it with Coordination Kit 20.5.0 or rewrite it as a work file. Once the
+work file of a proposal without a recorded candidate is on the default branch, the item is a
+work-file item and keeps the proposal's record as `proposal`.
 
 ### work list
 
 ```text
 coordination-kit work list [TEXT]
-coordination-kit work list --closed --since ISO_TIMESTAMP [--audit]
+coordination-kit work list [--state open]
+coordination-kit work list --state closed [--since ISO_TIMESTAMP] [--audit]
 ```
 
 Lists the open work of every configured app: each item with its app, kind, owner, milestone, block
-and `closedAt`, and the open imported requests no work file names. An open item is a proposed item
-that is not `declined` or `cancelled`, or a work file on the default branch, joined with its
+and `closedAt`, and the open imported requests no work file names. An open item is a proposal
+that is not `declined` or `cancelled`, listed with `kind: "proposed"` and its state as milestone,
+or a work file on the default branch, joined with its
 [store work record](store.md) and any imported requests that name it, whose milestone is not
 `done`, `declined`, `cancelled` or `superseded`. A store record without a work file keeps its item.
 Prints `{schema, status, match: null, query: null, items, requests, apps, store, complete}`.
@@ -681,16 +681,17 @@ With `TEXT`, lists the items, open or closed, whose ID or title matches it: an e
 a normalized title, then all query tokens. Prints `{schema, status, match, query, items, apps,
 store, complete}`, where `status` is `listed`, `match`, `ambiguous`, `no-match` or `unavailable`.
 
-`--closed --since` lists the closed history: the items that closed at or after the time, and the
-imported requests without a work file that closed then. A work-file item closes as `done`,
+`--state closed` lists the closed history: the items that closed, and the imported requests
+without a work file that closed, at or after the `--since` time when given. A work-file item closes as `done`,
 `declined`, `cancelled` or `superseded`, at the commit that set that status or its finish in the
-store, whichever is later; a proposed item closes as `declined` or `cancelled`. `--since` takes a
+store, whichever is later; a proposal closes as `declined` or `cancelled`. `--since` takes a
 date, read as midnight UTC, or a timestamp with a timezone, such as `2026-12-17` or
 `2026-12-17T09:00-05:00`; a time without a timezone is a usage error. `--audit` keeps
 user-originated work-file items (an `approved` reference that starts with `user`, or a linked
 request from the user) and requests from the user. Prints `{schema, status, since, audit, items,
-requests, apps, store, complete}`, with `since` normalized to UTC and each list newest first.
-`--closed` takes no `TEXT`, and `--since` and `--audit` need `--closed`.
+requests, apps, store, complete}`, with `since` normalized to UTC (null without `--since`) and each
+list newest first. `--state` is `open` (the default) or `closed`; `TEXT` takes no `--state`, and
+`--since` and `--audit` need `--state closed`.
 
 `apps` lists every configured app as `{app, name, path, checkout, roles, status, reason, main,
 originMain}`. Several apps may share a checkout. `requests` lists
@@ -719,8 +720,8 @@ blocked or waiting.
 
 An open item, and a closed item without store evidence or a store close, takes its delivery
 evidence as follows. A closed item with either reports its recorded evidence as recorded and reads
-no Git history or release tags for it. `merged` lands it at that commit. `published` delivers
-`shipment: release`, `deployed` delivers `shipment: deployment`, either delivers undeclared work,
+no Git history or release tags for it. `merged` lands it at that commit. `published` (recorded
+before Coordination Kit 21) delivers `shipment: release`, `deployed` delivers `shipment: deployment`, either delivers undeclared work,
 and `verified` evidence for the merged commit delivers `shipment: source`. The list does not check
 that the merge is on the default branch or its remote branch, or that the delivery descends from
 the merge. Only [work verify](#work-verify) checks those, before it closes an item.
@@ -730,8 +731,8 @@ the merge. Only [work verify](#work-verify) checks those, before it closes an it
   to `done`, else the oldest non-bookkeeping commit whose message names the ID or whose subject is
   the title. Bookkeeping commits change only the app's `docs/work/` and `docs/design/` or add the
   item.
-- **Deployment:** `deployed` or `published` stage evidence recorded with
-  [work commit](#work-commit), or, for `shipment: release`, the first release tag
+- **Deployment:** `deployed` stage evidence recorded with [work commit](#work-commit), earlier
+  `published` evidence, or, for `shipment: release`, the first release tag
   (`vMAJOR.MINOR.PATCH`) containing the landing. Store evidence is preferred to Git. A declared
   `deployment` or `release` that landed or closed as done before the store's
   [upgrade marker](store.md#upgrade-marker) counts as deployed.
@@ -744,8 +745,9 @@ the merge. Only [work verify](#work-verify) checks those, before it closes an it
 coordination-kit work show WORK
 ```
 
-Prints the item: its owner, state, full store record and covering holds. A work-file item that
-replaced a proposal adds the proposal's record as `proposal`. A store record whose work file is no
+Prints the item: its owner, state, full store record and covering holds, with `kind: "file"`. A
+work-file item that replaced a proposal adds the proposal's record as `proposal`. A proposal that
+no work file replaced prints `{schema, app, id, kind: "proposed", proposal}`. A store record whose work file is no
 longer on the default branch prints with `workFile: null`; without a record, that item is
 `work-file-missing`.
 
@@ -757,18 +759,27 @@ coordination-kit work history WORK
 
 Prints a work-file item's store events in order.
 
-### work propose
+### work new
 
 ```text
-coordination-kit work propose WORK [--owner ADDRESS] --title TEXT --description TEXT [--depends-on [APP:]WORK_ID ...] [--ai-review required|off]
+coordination-kit work new WORK --title TEXT --scope TEXT [--owner ADDRESS] [--design AREA] [--ai-review required|off] [--approved REF]
 ```
 
-Proposes `WORK`, as `[APP:]PREFIX-NNNN`, in the store. `--owner` takes one role of the item's app,
-`APP/ROLE`, or `APP` for a single-role app; another value is `app-owner-unconfigured`.
-Without `--owner` the item's owner is the app's default role: its configured `defaultRole`, or the
-only role of a single-role app.
-`--ai-review` overrides the configured [AI review](configuration.md#review) for this item. An ID
-whose work file is already on the default branch is `work-file-exists`.
+Writes the work file of `WORK`, as `[APP:]PREFIX-NNNN`, at `docs/work/<id>.md` under the app's
+path, in the caller's Git worktree when it belongs to the app's checkout, else in the checkout,
+and adds its row to the design area's work index, as [work files](work-files.md#new-items)
+describes. It commits neither: the item exists once both are on the default branch. The file is
+`status: proposed`, or with `--approved REF` `status: approved` and `approved: REF`, such as
+`--approved "user, 2026-12-18"`. `--owner` takes one role of the item's app, `APP/ROLE`, or `APP`
+for a single-role app; another value is `app-owner-unconfigured`. Without `--owner` the owner
+is the app's default role: its configured `defaultRole`, or the only role of a single-role app.
+`--design` names the design area, by default the one named like the owner's role
+(`invalid-design-area` for a name `check` would refuse). `--ai-review` overrides the configured
+[AI review](configuration.md#review) for this item. An ID with a work file on the default branch
+or in the worktree is `work-file-exists`, and one the store records as work, or as a proposal with
+a recorded candidate, is `work-exists`. An ID the store records as a proposal without a candidate
+is rewritten as a work file, which replaces the proposal once it is on the default branch. Prints `{schema, app, id, path, index, status}`, where `index` is the file holding
+the row.
 
 ### work start
 
@@ -778,7 +789,7 @@ coordination-kit work start WORK [--parent [APP:]WORK_ID] [--dispatch SESSION_OR
 
 Starts an open item of either kind. A covering work, role or app hold refuses it (`work-held`), as
 does a pending question that names it in `--depends-on` (`work-question-pending`). Starting a
-proposed item approves it. For a work-file item, `--parent` links the parent, an item of a
+proposal approves it. For a work-file item, `--parent` links the parent, an item of a
 configured app whose work file is on its default branch (`parent-missing`), and another parent is
 `parent-conflict`. `--dispatch` notes the worker's session or checkout; a different note on a
 repeat is `dispatch-conflict`.
@@ -786,26 +797,22 @@ repeat is `dispatch-conflict`.
 ### work file
 
 ```text
-coordination-kit work file WORK [--design AREA] [--write]
+coordination-kit work file WORK
 ```
 
-Prints a proposed item's [work file](work-files.md#proposed-items) in the standard form, or a
-work-file item's path. `--design` names its design area, by default the one named like the
-owner's role (`invalid-design-area` for a name `check` would refuse). With `--write`, creates the
-file in the item's worktree `.worktrees/<work-id>` at the checkout root, on branch `<work-id>`,
-adds its row to the area's work index there and prints `{schema, app, id, path, index}`, where
-`index` is the file holding the row. An existing work file, including any work-file item's, is
-`work-file-exists`.
+Prints the path of the item's work file.
 
 ### work commit
 
 ```text
-coordination-kit work commit WORK SHA [--stage implemented|merged|verified|published|deployed] [--ref REF]
+coordination-kit work commit WORK SHA [--stage implemented|merged|verified|deployed] [--ref REF]
 ```
 
 Records a stage commit of a work-file item; the stage defaults to `implemented`. A SHA is 7 to 64
-hex digits, folded to lower case. Delivery tools
-record deployment with `--stage deployed` or `--stage published`, which [work list](#work-list) reads.
+hex digits, folded to lower case. Record a deployment with `--stage deployed`, which
+[work list](#work-list) and [work verify](#work-verify) read. A release needs no stage: the first
+release tag `vMAJOR.MINOR.PATCH` that contains the merge shows it, and `published` evidence
+recorded before Coordination Kit 21 still counts.
 
 ### work block
 
@@ -828,12 +835,11 @@ Clears the item's open block.
 
 ```text
 coordination-kit work ai-review WORK
-coordination-kit work ai-review WORK --head SHA [--base SHA]
 ```
 
-Runs the configured [AI review](../guides/ai-review.md) of the checkout `HEAD` for a work-file
-item, or of a proposed item's candidate. A work-file item's review reads the policy and the item's
-work file on the app's default branch. Exits 0 when the review passes, is advisory, or is turned
+Runs the configured [AI review](../guides/ai-review.md) of the checkout `HEAD` against its merge
+base with the app's default branch. The review reads the policy and the item's work file on that
+branch. Exits 0 when the review passes, is advisory, or is turned
 off by the configuration or the item (`{"status":"off"}`). With `findings` or `needs-decision` it
 prints the result and exits 1 with nothing on stderr; a provider failure is the transient
 `ai-review-provider-failure`, whose `reason` is `REVIEWER: ERROR: CAUSE` for the first failed
@@ -849,92 +855,45 @@ runs, it refuses with `ai-review-no-reviewer` (exit 3). See
 ### work ready
 
 ```text
-coordination-kit work ready WORK
-coordination-kit work ready WORK --branch BRANCH --head SHA [--base SHA] --summary TEXT --evidence TEXT [--refresh-policy]
+coordination-kit work ready WORK --summary TEXT --evidence REF ...
 ```
 
 Records a started item ready for integration after its required AI review, which refuses with
-`ai-review-no-reviewer` when no reviewer runs on the review's harness. A work-file item started
-with `--parent` notifies the parent item's owner. A proposed item records its candidate branch and
-commits. Its work file at the head must be a valid work file for the item: `check`'s rules for one
-file (`app-work-file-invalid`, with the problem codes as its reason), status `approved` or
-`done` and the proposal's owner (`app-work-file-mismatch`).
-
-### work pr
-
-```text
-coordination-kit work pr WORK [--number N]
-```
-
-Opens a pull request for a proposed item's pushed candidate, or links request `N`. The
-forge and project come from the checkout's remote URL.
-
-### work merge
-
-```text
-coordination-kit work merge WORK [--ci-timeout SECONDS]
-```
-
-Merges a proposed item's approved candidate through its request, with the PR
-[review](configuration.md#review) stage's GitHub `mergeMethod` when set, or by push without a PR
-stage once every [CI](configuration.md#ci) run on the candidate head has passed. Before it takes
-the item's lock, the push waits while a run is still running, reading the forge every 30 seconds
-for up to `--ci-timeout` seconds: 1800 by default, at most 86400, and 0 reads once. GitHub's check
-runs and commit statuses count; the latest run of each name decides. A check run passes with
-`success` or `skipped`, and a status with `success`. A head without runs stays pending until 120
-seconds of the wait have passed, so the forge can register its runs, and then passes; with
-`--ci-timeout` 0 it passes at once, and with a timeout under 120 it stays pending. A remote that
-names no forge has nothing to wait for. A failed run refuses with `app-candidate-checks-failed`, and a
-run still running at the end refuses with the transient `app-candidate-checks-pending`; the
-`reason` names the runs. A candidate that changed during the wait refuses with
-`app-operation-in-progress`.
+`ai-review-no-reviewer` when no reviewer runs on the review's harness. `--summary` says what the
+candidate does in one line, and each `--evidence` names a check that passed by reference, such as
+`ci:run-42` or a URL, without whitespace (`invalid-ref`). The item records both on its
+`work.ready` event, which [work history](#work-history) prints. An item started with `--parent`
+notifies the parent item's owner. The item then lands through the forge or a fast-forward push of
+the default branch, by the project's own procedure, and [work verify](#work-verify) closes it.
 
 ### work verify
 
 ```text
-coordination-kit work verify WORK [--evidence REF] [--ci-timeout SECONDS]
+coordination-kit work verify WORK [--ci-timeout DURATION]
 ```
 
 Closes an item after observing its merge on the app's [default branch](configuration.md#remote-and-default-branch)
-and the success of every [CI](configuration.md#ci) run on that commit, waiting for them as
-[work merge](#work-merge) does. While a
+and the success of every [CI](configuration.md#ci) run on that commit. It waits while a run is still
+running, reading the forge every 30 seconds for up to `--ci-timeout`, a
+[duration](#durations): `30m` by default, at most `24h`, and `0` reads once. GitHub's check runs
+and commit statuses count; the latest run of each name decides. A check run passes with `success`
+or `skipped`, and a status with `success`. A commit without runs stays pending until 120 seconds
+of the wait have passed, so the forge can register its runs, and then passes; with
+`--ci-timeout 0` it passes at once, and with a timeout under `2m` it stays pending. A remote that
+names no forge has nothing to wait for. While a
 run has failed or still runs at the end of the wait, the item stays open: the report's `ci` gives
 the commit, its `state` (`failed` or `pending`) and each run's `name` and `state`, and the command
 exits 1. The merge and verification are recorded as stage evidence first. A `superseded` item needs a successor on that branch that names it. A declared
 shipment needs its evidence (`work-shipment-unverified`), unless the item predates the store's
 [upgrade marker](store.md#upgrade-marker).
 
-For a proposed item, the landing evidence is `ci:SHA` when the merge has CI runs, else `--evidence`,
-`commit:SHA` by default. The CI wait runs before the item's lock. While its runs have not passed,
-the item is recorded merged but not landed, and the output adds their `ci`. `--evidence` applies
-only to a proposed item.
-
 ### work cancel
 
 ```text
-coordination-kit work cancel WORK [--reason TEXT]
+coordination-kit work cancel WORK
 ```
 
-Declines or cancels a proposed item (`--reason` required), or closes a work-file item whose file on
-`main` says `cancelled`. The operator may cancel a proposed item whose owner is held.
-
-### work replace-dependency
-
-```text
-coordination-kit work replace-dependency WORK --dependency [APP:]WORK_ID --replacement [APP:]WORK_ID
-```
-
-Replaces a proposed item's dependency. The operator may replace it while the owner is held.
-
-### work compact
-
-```text
-coordination-kit work compact [APP]
-```
-
-Reduces an app's settled work to terminal receipts for synchronization, offline. Here and in
-`work sync`, `APP` defaults to the app holding the working directory, else the only app
-(`work-app-required`).
+Closes a work-file item whose file on the default branch says `cancelled`.
 
 ### work sync
 
@@ -944,7 +903,9 @@ coordination-kit work sync [APP]
 
 Exchanges an app's work journal through its checkout's only
 [remote](configuration.md#remote-and-default-branch) on the journal branch:
-`coordination-kit-work` for an app at the checkout root, else `coordination-kit-work-<app>`. Exit 1
+`coordination-kit-work` for an app at the checkout root, else `coordination-kit-work-<app>`.
+`APP` defaults to the app holding the working directory, else the only app
+(`work-app-required`). Exit 1
 with a nonempty `conflicts` array and nothing on stderr means those IDs were isolated and the other
 items synced. A `work-journal-conflict` refusal names in `reason` an item whose receipt has no
 local record. See

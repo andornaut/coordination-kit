@@ -46,15 +46,11 @@ interface ReviewInput {
   git: GitRunner;
   root: string;
   id: string;
-  head?: string;
-  base?: string;
   /** The ref holding the review policy and the item's scope: the app's default branch. */
   target: string;
   env: NodeJS.ProcessEnv;
-  /** The item's scope; without it, the work file at `workFile` on `target`. */
-  scope?: string;
-  /** The item's work file, relative to the repository root. */
-  workFile?: string;
+  /** The item's work file, relative to the repository root: its content on `target` is the scope. */
+  workFile: string;
   effectiveHarness?: () => Harness;
 }
 
@@ -254,16 +250,16 @@ function policy(input: ReviewInput, gating: boolean) {
 
 function candidate(input: ReviewInput, tip: string) {
   const { git, id, root } = input;
-  const sha = input.head ?? git(root, ["rev-parse", "--verify", "HEAD"]).trim();
+  const sha = git(root, ["rev-parse", "--verify", "HEAD"]).trim();
   ensure(
     GIT_OBJECT_ID.test(sha) && git(root, ["cat-file", "-t", sha]).trim() === "commit",
     "ai-review-invalid-candidate",
   );
-  const base = input.base ?? git(root, ["merge-base", tip, sha]).trim();
+  const base = git(root, ["merge-base", tip, sha]).trim();
   ensure(GIT_OBJECT_ID.test(base) && base !== sha, "ai-review-empty-candidate");
   const common = git(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim();
   ensure(/^[a-zA-Z0-9][a-zA-Z0-9-]*$/u.test(id), "ai-review-invalid-work-id");
-  const scope = input.scope ?? workScope(input, tip);
+  const scope = workScope(input, tip);
   if (scope.trim() === "" || scope.length > 64_000) {
     throw new ReasonedStoreError(
       "ai-review-scope-unavailable",
@@ -282,9 +278,6 @@ function candidate(input: ReviewInput, tip: string) {
 /** The item's work file on the policy's ref, the scope of a work-file item's review. */
 function workScope(input: ReviewInput, tip: string): string {
   const path = input.workFile;
-  if (path === undefined) {
-    throw new ReasonedStoreError("ai-review-scope-unavailable", "no scope or work file given");
-  }
   const text = blobAt(input, tip, path);
   if (typeof text !== "string") {
     throw new ReasonedStoreError(

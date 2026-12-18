@@ -6,11 +6,17 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { main } from "../cli.ts";
+import { OPERATOR } from "../core/address.ts";
+import { loadLayout } from "../core/configuration/layout.ts";
+import { TEST_CONTEXT } from "../core/testFixtures.ts";
 import { MEMORY, Store } from "../store/db.ts";
+import { propose, recordProposal } from "../store/projects/testProposals.ts";
 import { RENAME_KIND, renameEventKey } from "../store/renames.ts";
 import { recordEvidence, startWork } from "../store/work-records/work.ts";
 import { localItems, validate } from "../work/journal.ts";
 import { commit, GAME, git, IDS, KIT, liveFixture, liveIo, workFile } from "../work/testLive.ts";
+
+const OPERATOR_ACTOR = { nativeId: null, role: OPERATOR };
 
 async function fixture() {
   const scratch = mkdtempSync(join(tmpdir(), "ck-journal-"));
@@ -48,19 +54,25 @@ async function fixture() {
       expect(result.code).toBe(0);
       return JSON.parse(result.out);
     }
-    const propose = (id: string, title = id) =>
-      ok(
-        "work",
-        "propose",
-        id,
-        "--owner",
-        "sample",
-        "--title",
-        title,
-        "--description",
-        "Test the journal",
-      );
-    return { cwd, git: (...args: string[]) => git(cwd, ...args), invoke, ok, propose };
+    /** Record proposal events in this clone's store, as Coordination Kit 20 did. */
+    const record = (write: (store: Store) => void) => {
+      const store = Store.forLayout(TEST_CONTEXT, loadLayout(cwd));
+      try {
+        write(store);
+      } finally {
+        store.close();
+      }
+    };
+    const proposeItem = (id: string, title = id, dependsOn: readonly string[] = []) =>
+      record((store) => propose(store, OPERATOR_ACTOR, { dependsOn, id, owner: "sample", title }));
+    return {
+      cwd,
+      git: (...args: string[]) => git(cwd, ...args),
+      invoke,
+      ok,
+      propose: proposeItem,
+      record,
+    };
   };
   const a = clone("first");
   writeFileSync(join(a.cwd, ".gitignore"), "/.*-kit/\n.worktrees/\n");
@@ -72,47 +84,41 @@ async function fixture() {
   await b.ok("init");
   return { a, b, cleanup: () => rmSync(scratch, { force: true, recursive: true }), scratch };
 }
-it("keeps offline work, syncs two clones, compacts and rejects conflicting claims", async () => {
+it("keeps offline work, syncs two clones and rejects conflicting claims", async () => {
   const { a, b, cleanup } = await fixture();
   try {
     const url = a.git("remote", "get-url", "origin");
     a.git("remote", "set-url", "origin", `${url}-unavailable`);
-    await a.propose("sample-0001");
+    a.propose("sample-0001");
     expect((await a.invoke("work", "sync")).code).toBe(1);
     a.git("remote", "set-url", "origin", url);
     await a.ok("work", "sync");
     await b.ok("work", "sync");
-    expect((await b.ok("work", "show", "sample-0001")).task.state).toBe("proposed");
-    await a.ok("work", "start", "sample-0001");
-    await a.ok("work", "cancel", "sample-0001", "--reason", "No longer needed");
-    expect((await a.ok("work", "compact")).receipts).toBe(1);
-    const tip = (await a.ok("work", "sync")).tip;
+    expect((await b.ok("work", "show", "sample-0001")).proposal.state).toBe("proposed");
+    const item = { id: "sample-0001", owner: "sample" };
+    a.record((store) => {
+      recordProposal(store, OPERATOR_ACTOR, "started", item);
+      recordProposal(store, OPERATOR_ACTOR, "closed", item, {
+        reason: "No longer needed",
+        state: "cancelled",
+      });
+    });
+    const { tip } = await a.ok("work", "sync");
     expect(a.git("show", `${tip}:sample-0001.json`)).not.toContain("nativeId");
-    expect(a.git("show", `${tip}:sample-0001.json`)).not.toContain("project-task.started");
     expect((await b.ok("work", "sync")).tip).toBe(tip);
-    expect((await b.ok("work", "show", "sample-0001")).task.state).toBe("cancelled");
+    expect((await b.ok("work", "show", "sample-0001")).proposal.state).toBe("cancelled");
     expect((await b.ok("work", "sync")).tip).toBe(tip);
-    await a.propose("sample-0002", "Left");
-    await b.propose("sample-0002", "Right");
+    a.propose("sample-0002", "Left");
+    b.propose("sample-0002", "Right");
     await a.ok("work", "sync");
-    await b.propose("sample-0003");
-    await b.ok(
-      "work",
-      "propose",
-      "sample-0004",
-      "--title",
-      "Child",
-      "--description",
-      "Depends on losing claim",
-      "--depends-on",
-      "sample:sample-0002",
-    );
+    b.propose("sample-0003");
+    b.propose("sample-0004", "Child", ["sample-0002"]);
     const result = await b.invoke("work", "sync");
     expect(result).toMatchObject({ code: 1, err: "" });
     expect(JSON.parse(result.out).conflicts).toEqual(["sample-0002", "sample-0004"]);
     await a.ok("work", "sync");
-    expect((await a.ok("work", "show", "sample-0003")).task.title).toBe("sample-0003");
-    expect((await a.ok("work", "show", "sample-0002")).task.title).toBe("Left");
+    expect((await a.ok("work", "show", "sample-0003")).proposal.title).toBe("sample-0003");
+    expect((await a.ok("work", "show", "sample-0002")).proposal.title).toBe("Left");
     expect(b.git("rev-parse", "refs/coordination-kit/work-base")).toBe(JSON.parse(result.out).tip);
     b.git("update-ref", "-d", "refs/remotes/origin/coordination-kit-work");
     b.git("gc", "--prune=now");
@@ -120,7 +126,7 @@ it("keeps offline work, syncs two clones, compacts and rejects conflicting claim
       "sample-0002",
       "sample-0004",
     ]);
-    expect((await b.ok("work", "show", "sample-0002")).task.title).toBe("Right");
+    expect((await b.ok("work", "show", "sample-0002")).proposal.title).toBe("Right");
     expect(b.git("status", "--porcelain")).toBe("");
     a.git(
       "--git-dir",
@@ -169,7 +175,7 @@ it("shares work evidence without dispatch, private references or unrelated coord
     expect((await run(b, "sync")).tip).toBe(tip);
     expect((await run(b, "commit", id, "aaaaaaa")).duplicate).toBe(true);
     await run(a, "commit", id, "bbbbbbb", "--stage", "verified");
-    await run(b, "commit", id, "ccccccc", "--stage", "published");
+    await run(b, "commit", id, "ccccccc", "--stage", "deployed");
     await run(a, "sync");
     const union = await run(b, "sync");
     expect((await run(a, "sync")).tip).toBe(union.tip);

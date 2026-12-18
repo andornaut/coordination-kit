@@ -44,7 +44,7 @@ export class Channel {
 
   /** A channel launched by the coordinator role's session. */
   static open(ws: Workspace): Channel {
-    return new Channel(channel(ws, RECIPIENT, ["--poll-seconds", "0.05"]));
+    return new Channel(channel(ws, RECIPIENT, ["--poll", "50ms"]));
   }
 
   send(message: Message): void {

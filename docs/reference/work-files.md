@@ -8,46 +8,45 @@ commits and finish) is recorded in the coordination store with the `work` verbs
 [work-file convention](https://github.com/andornaut/coordination-kit/blob/main/docs/work/README.md)
 this repository follows.
 
-An item is either described by its work file on the default branch, or proposed in the store with
-[`work propose`](commands.md#work-propose) and given a work file later with `work file --write`
-([standalone walkthrough](../guides/standalone.md#start-and-build)). Both kinds use the same
-[structure](#work-item-structure). A proposal keeps its kind while it has a recorded candidate,
-so it stays proposed after its candidate merges. Any other proposal whose work file on the default
-branch has front matter with its `id` becomes a work-file item: the file is authoritative and the
-work-file verbs apply. Each `work` verb accepts the kinds it applies to and refuses the other with
-`work-verb-unsupported` ([work protocol](../design/work-protocol.md#one-kind-per-item)).
+An item is described by its work file on the default branch, which
+[`work new`](commands.md#work-new) writes ([standalone walkthrough](../guides/standalone.md#start-and-build)).
+Proposals that Coordination Kit 20 recorded in the store with `work propose` are read-only
+history ([proposals](#proposals)).
 
-## Proposed items
+## New items
 
-`work file --write` writes a started proposal's work file with this front matter:
+`work new` writes a work file with this front matter:
 
-- `id`, `title` and `status: approved`.
-- `approved`: `user` and the date of a recorded user approval, else the role that started the
-  proposal and the start date, such as `ops, 2026-12-17`.
+- `id`, `title` and `status: proposed`, or `status: approved` with `approved: REF` given by
+  `--approved REF`.
 - `design`: `--design AREA`, else the area named like the owner's role: `ROLE` of `APP/ROLE`, or
   the app ID for a single-role app.
-- `owner`: the proposal's owner, in an app with several roles.
-- `ai-review`: the proposal's override, when it has one.
+- `owner`: the item's owner, in an app with several roles.
+- `ai-review`: `--ai-review`, when given.
 
-The sections are Scope (the proposal's scope), Decisions (`None yet.`), References (the design
-page and any dependencies), Verification and Outcome. The same command adds the item's row to its
-area's work index: `docs/work/index/<area>.md` when it exists, else the index table of
-`docs/design/<area>.md`. Without either table it creates `docs/work/index/<area>.md` when
-`docs/work/index/` exists, else appends a `Work items` table to the design page, creating the
-page when it is missing. The file and its row pass [`check`](#check) as written.
+The sections are Scope (`--scope`), Decisions (`None yet.`), References (the design page),
+Verification and Outcome. The same command adds the item's row to its area's work index:
+`docs/work/index/<area>.md` when it exists, else the index table of `docs/design/<area>.md`.
+Without either table it creates `docs/work/index/<area>.md` when `docs/work/index/` exists, else
+appends a `Work items` table to the design page, creating the page when it is missing. The file
+and its row pass [`check`](#check) as written. Commit both to the default branch; until then the
+item does not exist for the other `work` verbs. Approve a `proposed` item by setting
+`status: approved` and `approved` on the default branch, or start it, which approves it.
 
-`work ready` reads the work file at the candidate head. Edit it like any work file. The file must
-pass `check`'s rules for a single file (`app-work-file-invalid`, with the problem codes as
-its reason), its status must be `approved` or `done`, and its owner must resolve to the
-proposal's owner (`app-work-file-mismatch`). A generated work file without front matter stays
-readable, and a candidate recorded for it merges and verifies unchanged. To record a new
-candidate, replace the file with the output of `work file ID`, keeping its Verification and
-Outcome, add the index row and commit.
+## Proposals
+
+`work list` and `work show` read a proposal recorded before Coordination Kit 21, and every other
+`work` verb refuses it with `work-proposal-retired`. Before adopting Coordination Kit 21, finish
+or cancel each open proposal with Coordination Kit 20.5.0, or rewrite it as a work file:
+`work new` accepts the ID of a proposal without a recorded candidate, and once its work file is on
+the default branch the file is authoritative and the work-file verbs apply
+([work protocol](../design/work-protocol.md#one-kind-per-item)). A proposal with a recorded
+candidate stays a proposal.
 
 ## Work references
 
 A work reference is `APP:WORK_ID`, such as `dashboard:dash-0001`, wherever a command names an
-item: `work` verbs, `--depends-on`, `--parent`, `--dependency`, `--replacement`, `--work`, hold
+item: `work` verbs, `--depends-on`, `--parent`, `--work`, hold
 targets and `msg close --continue work:...`. Every one of them also accepts a bare ID, which resolves
 to the app whose directory holds the working directory, else to the only configured app, except a
 hold target, where a bare slug is an address. A bare ID outside every app, with several apps, is
@@ -59,7 +58,7 @@ as `ck-0001`. The prefix need not match the app ID.
 ## Work-item structure
 
 Indexed work files have Scope, Decisions, References, Verification and Outcome sections, the
-sections `work file --write` writes. Scope describes the required behaviour. Decisions state what was decided and why, in
+sections `work new` writes. Scope describes the required behaviour. Decisions state what was decided and why, in
 the [decision-line format](#decision-lines). Front matter identifies and indexes the item. In
 References, link to the design page and any related or superseded records using paths relative
 to the work file. Keep their IDs in front matter for tools that read the index.
@@ -79,7 +78,7 @@ to the work file. Keep their IDs in front matter for tools that read the index.
 
 Without `owner`, the item belongs to the app's only role, else to the role named like its
 `design` area. `check`, `work start`, `work show`, `work list` and
-`work propose --owner` resolve the address the same way; a bare role name such as `builder` names no
+`work new --owner` resolve the address the same way; a bare role name such as `builder` names no
 role. An item whose owner resolves to no role is refused with `owner-unresolved`, and `check`
 reports an `owner` that names no role of the app as `field-invalid`.
 
@@ -120,12 +119,11 @@ Evidence is recorded at `ci:run-42/input-checks`.
 
 ## Worktrees and branches
 
-`work file --write` creates an item's worker worktree at `.worktrees/<work-id>` in its checkout's
-root, on a new branch `<work-id>` from the default branch, and writes the work file at the app's
-path inside it. For example, `ops:ops-0001` gets `.worktrees/ops-0001` on branch `ops-0001`.
-To keep these worker worktrees untracked, add `.worktrees/` to the checkout's `.gitignore`; see
-[role directories](configuration.md#role-directories). Work-file items use any branch the project
-chooses.
+A worker builds an item in a worktree at `.worktrees/<work-id>` in its checkout's root, on a
+branch `<work-id>` from the default branch, such as `.worktrees/ops-0001` on branch `ops-0001`
+for `ops:ops-0001`. To keep these worker worktrees untracked, add `.worktrees/` to the
+checkout's `.gitignore`; see [role directories](configuration.md#role-directories). Projects may
+use any other branch.
 
 ## Journal branch
 
@@ -137,11 +135,9 @@ separate journals. The remote is the checkout's only Git remote; see
 
 ## Forge
 
-`work pr`, `work merge` and the [CI](configuration.md#ci) wait of `work merge` and `work verify`
-reach GitHub through `gh`, at the `OWNER/REPO` repository the remote's `github.com` URL names. A
-remote URL that names no GitHub repository has no CI to wait for, and PR steps refuse it with
-`app-forge-unconfigured`. Configure only the GitHub merge method of the PR
-[review](configuration.md#review) stage.
+The [CI](configuration.md#ci) wait of `work verify` reaches GitHub through `gh`, at the
+`OWNER/REPO` repository the remote's `github.com` URL names. A remote URL that names no GitHub
+repository has no CI to wait for.
 
 ## Close on shipment
 
@@ -157,9 +153,9 @@ finish supplies the done status in `status`.
    running. Otherwise the item stays open, and `work verify` reports the runs under `ci` and exits 1.
 3. `work verify` records the merge as `merged` and `verified` evidence when missing. An item
    that declares `shipment` also needs that shipment: `source` needs the merge on the remote's
-   default branch, `release` a release tag (`vMAJOR.MINOR.PATCH`) or `published` evidence, and
-   `deployment` `deployed` evidence, each covering the merge. Record an exact published or deployed
-   revision with `work commit APP:WORK_ID SHA --stage published` or `--stage deployed`.
+   default branch, `release` a release tag (`vMAJOR.MINOR.PATCH`) or `published` evidence recorded
+   before Coordination Kit 21, and `deployment` `deployed` evidence, each covering the merge.
+   Record an exact deployed revision with `work commit APP:WORK_ID SHA --stage deployed`.
    Missing shipment evidence refuses with `work-shipment-unverified`; add it and retry.
 
 A `superseded` item needs a successor on the default branch that names it in `supersedes`

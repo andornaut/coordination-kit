@@ -76,7 +76,7 @@ Its key in `apps` is the app ID.
 - `roles`: two or more role names. Omit it for a single-role app.
 - `defaultRole`: one of `roles`, required with `roles`, so adding a role means choosing one. It is
   the role `msg send --to APP --default-role` and `role join APP --default-role` use, and the owner
-  [work propose](commands.md#work-propose) records without `--owner`. A single-role app takes no `defaultRole`: its one role is the default.
+  [work new](commands.md#work-new) names without `--owner`. A single-role app takes no `defaultRole`: its one role is the default.
 - `instructionsRoot`: the directory holding this app's [instructions](#instructions), relative to
   the root. It overrides the top-level `instructionsRoot` for this app.
 
@@ -105,8 +105,8 @@ ID `coordination-kit` keeps its default role, addressed as `coordination-kit`.
 Every role works in its app's directory, the app's `path` resolved against the root, in the app's
 primary checkout on its [default branch](#remote-and-default-branch). Roles of one app share it. A role edits
 there only to integrate, fast-forward only, and for bookkeeping. Every other change is made in a
-worker worktree at `<app checkout>/.worktrees/<work-id>`, on a branch from the default branch,
-such as the one [work file --write](commands.md#work-file) creates for a proposed item. A role has
+worker worktree at `<app checkout>/.worktrees/<work-id>`, on a branch `<work-id>` from the
+default branch. A role has
 no worktree or branch of its own.
 
 For example:
@@ -214,17 +214,17 @@ The AI stage, `{"type": "ai", ...}`, runs before an item is ready. Every key is 
   `./NAME`. A `global:NAME` value is `config-invalid`; run `migrate` with Coordination Kit
   20.5.0 first to convert it.
 
-The PR stage, `{"type": "pr", "mergeMethod"}`, lands proposed items through a GitHub pull
-request; see [review and merge](../guides/standalone.md#review-and-merge). The optional
-`mergeMethod` is GitHub's merge method for the pull request: `merge`, `squash` or `rebase`.
+The PR stage, `{"type": "pr", "mergeMethod"}`, states that items land through a GitHub pull
+request; see [review and merge](../guides/standalone.md#review-and-merge). Coordination Kit takes
+no forge action for it. The optional `mergeMethod` is GitHub's merge method: `merge`, `squash` or
+`rebase`.
 
 ## CI
 
-[work merge](commands.md#work-merge) without PR review and [work verify](commands.md#work-verify)
-wait for every CI run the forge reports on the commit and require each to pass. A commit without
-runs passes once 120 seconds of the wait have passed, so the forge can register its runs. There
-is nothing to configure: `requiredChecks` and `integration` are `config-invalid`, and the PR review stage
-names the merge method.
+[work verify](commands.md#work-verify) waits for every CI run the forge reports on the merge and
+requires each to pass. A commit without runs passes once 120 seconds of the wait have passed, so
+the forge can register its runs. There is nothing to configure: `requiredChecks` and
+`integration` are `config-invalid`.
 
 The forge is GitHub: each checkout's remote URL names an `OWNER/REPO` repository on `github.com`.
 A checkout without a remote, or whose remote names no GitHub repository, has no CI to wait for,
@@ -270,9 +270,8 @@ Besides tracked files, Coordination Kit leaves these in a checkout:
 - `.coordination-kit/` at the root, beside any other kit's `.<kit>/` folder. Git must ignore it:
   the store refuses an unignored state directory with `state-not-ignored`. The `/.*-kit/` pattern
   in `.gitignore` ignores every kit's folder. No kit writes `.gitignore`; add the pattern yourself.
-- `.worktrees/<work-id>/` at each app's checkout root, the worker worktree
-  [work file --write](commands.md#work-file) creates for a proposed item. A `.worktrees/` pattern
-  in `.gitignore` ignores them.
+- `.worktrees/<work-id>/` at each app's checkout root, an item's worker worktree. A `.worktrees/`
+  pattern in `.gitignore` ignores them.
 
 | Location                                                                      | Git     | Content                                                                   |
 | ----------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------- |

@@ -375,9 +375,27 @@ export function unblockWork(
   });
 }
 
-/** `work.ready`: started, not blocked and not finished. Ready again is a duplicate. */
-export function readyWork(store: Store, actor: Actor, input: { readonly ref: WorkRef }): WorkWrite {
+export interface ReadyInput {
+  readonly ref: WorkRef;
+  /** What the candidate does, one line. */
+  readonly summary?: string;
+  /** References to the checks that passed, such as `ci:run-42`; one or more with a summary. */
+  readonly evidence?: readonly string[];
+}
+
+/**
+ * `work.ready`: started, not blocked and not finished, with an optional summary and evidence
+ * references. Ready again is a duplicate.
+ */
+export function readyWork(store: Store, actor: Actor, input: ReadyInput): WorkWrite {
   const ref = checkRef(input.ref);
+  if (input.summary !== undefined) {
+    workText(input.summary, "invalid-summary");
+  }
+  for (const reference of input.evidence ?? []) {
+    ensure(reference.length <= 512 && !/\s/u.test(reference), "invalid-ref");
+    workText(reference, "invalid-ref");
+  }
   return store.transaction(() => {
     const existing = readWorkRecord(store, ref);
     ensure(existing?.startedAt != null, "work-not-started");
@@ -390,7 +408,11 @@ export function readyWork(store: Store, actor: Actor, input: { readonly ref: Wor
       actor,
       key: `work.ready:${ref.repository}:${ref.id}:${updatedSeq(store, ref)}`,
       kind: "work.ready",
-      payload: { ...ref },
+      payload: {
+        ...ref,
+        ...(input.summary === undefined ? {} : { summary: input.summary }),
+        ...(input.evidence === undefined ? {} : { evidence: [...input.evidence] }),
+      },
     });
     return result(store, ref, false);
   });

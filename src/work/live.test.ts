@@ -553,8 +553,16 @@ describe("work verbs on work-file items", () => {
     expect(code(() => workReady(kit, item))).toBe("work-blocked");
     expect(workUnblock(kit, item).record).toMatchObject({ block: null, state: "started" });
     expect(workUnblock(kit, item).duplicate).toBe(true);
-    expect(workReady(kit, item).record.state).toBe("ready");
+    expect(code(() => workReady(kit, item, { evidence: ["two words"], summary: "Done" }))).toBe(
+      "invalid-ref",
+    );
+    const input = { evidence: ["ci:run-1", "https://ci.example.test/2"], summary: "Pin added" };
+    expect(workReady(kit, item, input).record.state).toBe("ready");
     expect(workReady(kit, item).duplicate).toBe(true);
+    // The summary and evidence references stay on the ready event.
+    expect(
+      workHistoryOf(kit, item).events.find(({ kind }) => kind === "work.ready")?.payload,
+    ).toMatchObject(input);
     const evidence = workCommit(kit, item, { ref: "ci:run-1", sha: SHA, stage: "merged" });
     expect(evidence.record.evidence).toMatchObject([
       { ref: "ci:run-1", sha: SHA, source: null, stage: "merged" },
@@ -621,7 +629,7 @@ describe("work verbs on work-file items", () => {
     expect(git(fixture.kit, "rev-parse", "main")).toBe(sha);
 
     const io = liveIo(fixture, fixture.root);
-    const exit = await main(io, ["work", "list", "--closed", "--since", "2000-01-01"]);
+    const exit = await main(io, ["work", "list", "--state", "closed", "--since", "2000-01-01"]);
     expect(exit, io.output().err).toBe(EXIT_OK);
     expect(JSON.parse(io.output().out).items).toContainEqual(
       expect.objectContaining({ app: KIT, id: item.id, milestone: "done" }),
@@ -906,20 +914,35 @@ describe("work commands", () => {
     });
     const committed = await run(undefined, "work", "commit", "sk-0001", SHA);
     expect(committed.exit, committed.err).toBe(EXIT_OK);
-    const refused = await run(IDS.tech, "work", "ready", "sk-0001");
+    const ready = ["--summary", "Validated", "--evidence", "ci:run-1", "--evidence", "ci:run-2"];
+    const refused = await run(IDS.tech, "work", "ready", "sk-0001", ...ready);
     expect(refused).toMatchObject({ err: '{"error":"not-owner"}\n', exit: EXIT_REFUSED });
-    expect((await run(IDS.kit, "work", "commit", "sk-0001", SHA, "--stage", "landed")).exit).toBe(
-      EXIT_USAGE,
-    );
+    for (const argv of [
+      ["--summary", "Validated"],
+      ["--evidence", "ci:run-1"],
+      [...ready, "--head", SHA],
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await run(IDS.kit, "work", "ready", "sk-0001", ...argv)).exit, argv.join(" ")).toBe(
+        EXIT_USAGE,
+      );
+    }
+    // A release tag shows a release, so `published` is no longer recorded.
+    for (const stage of ["landed", "published"]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await run(IDS.kit, "work", "commit", "sk-0001", SHA, "--stage", stage)).exit).toBe(
+        EXIT_USAGE,
+      );
+    }
     expect((await run(IDS.kit, "work", "start")).exit).toBe(EXIT_USAGE);
     expect((await run(IDS.kit, "work", "finish", "sk-0001")).exit).toBe(EXIT_USAGE);
     expect((await run(IDS.kit, "work", "start", "sk-0001", "--native-id", IDS.kit)).exit).toBe(
       EXIT_USAGE,
     );
-    expect(await run(undefined, "work", "merge", "sk-0001")).toMatchObject({
-      err: '{"error":"work-verb-unsupported"}\n',
-      exit: EXIT_REFUSED,
-    });
+    for (const removed of ["merge", "pr"]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await run(undefined, "work", removed, "sk-0001")).exit).toBe(EXIT_USAGE);
+    }
     const show = await run(undefined, "work", "show", `${KIT}:sk-0001`);
     expect(JSON.parse(show.out)).toMatchObject({
       holds: [],
@@ -1089,7 +1112,7 @@ describe("closed work history", () => {
     };
     const ids = (entries: readonly { id: string }[]) => entries.map(({ id }) => id);
 
-    const closed = await run("--closed", "--since", "2026-11-01");
+    const closed = await run("--state", "closed", "--since", "2026-11-01");
     expect(closed.exit, closed.err).toBe(EXIT_OK);
     const listed = JSON.parse(closed.out);
     expect(listed).toMatchObject({
@@ -1112,25 +1135,35 @@ describe("closed work history", () => {
     expect(ids(listed.requests)).toEqual(["request-role", "request-user"]);
     expect(listed.requests[0]).toMatchObject({ app: KIT, closedAt: TEST_CLOCK().toISOString() });
 
-    const audit = JSON.parse((await run("--closed", "--since", "2026-11-01", "--audit")).out);
+    const audit = JSON.parse(
+      (await run("--state", "closed", "--since", "2026-11-01", "--audit")).out,
+    );
     expect([ids(audit.items), ids(audit.requests)]).toEqual([["sk-0003"], ["request-user"]]);
-    const later = JSON.parse((await run("--closed", "--since", listed.items[0].closedAt)).out);
+    const later = JSON.parse(
+      (await run("--state", "closed", "--since", listed.items[0].closedAt)).out,
+    );
     expect(ids(later.items)).toEqual(["sk-0004"]);
-    const future = JSON.parse((await run("--closed", "--since", "2100-01-01")).out);
+    const future = JSON.parse((await run("--state", "closed", "--since", "2100-01-01")).out);
     expect([future.items, future.requests]).toEqual([[], []]);
-    // Without --closed, the list holds the open items and open requests.
+    // Without --state closed, the list holds the open items and open requests.
     const open = JSON.parse((await run()).out);
     expect(ids(open.items)).not.toContain("sk-0003");
     expect(open.items.find(({ id }: { id: string }) => id === "sk-0001")).toMatchObject({
       closedAt: null,
     });
     expect(ids(open.requests)).toEqual(["request-open"]);
+    // Without --since, every closed item lists.
+    const ever = JSON.parse((await run("--state", "closed")).out);
+    expect([ids(ever.items), ever.since]).toEqual([["sk-0004", "sk-0003"], null]);
+    expect(JSON.parse((await run("--state", "open")).out).items).toEqual(open.items);
     for (const argv of [
-      ["--closed"],
+      ["--state", "done"],
       ["--since", "2026-11-01"],
       ["--audit"],
-      ["Done item", "--closed", "--since", "2026-11-01"],
-      ["--closed", "--since", "2026-11-01T09:00"],
+      ["--state", "open", "--audit"],
+      ["Done item", "--state", "closed"],
+      ["Done item", "--state", "open"],
+      ["--state", "closed", "--since", "2026-11-01T09:00"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
       expect((await run(...argv)).exit, argv.join(" ")).toBe(EXIT_USAGE);
@@ -1214,7 +1247,7 @@ describe("apps sharing one checkout", () => {
     expect(await listed()).toEqual([
       expect.objectContaining({ app: "beta", id: "be-0001", milestone: "in-progress" }),
     ]);
-    expect(await listed("--closed", "--since", "2026-01-01")).toEqual([
+    expect(await listed("--state", "closed", "--since", "2026-01-01")).toEqual([
       expect.objectContaining({ app: "alpha", id: "al-0001", milestone: "done" }),
     ]);
   });

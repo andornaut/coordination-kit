@@ -1,5 +1,5 @@
-// `work compact [APP]` and `work sync [APP]`: the app's work journal, shared on its journal branch
-// of the app's checkout. APP defaults to the app holding the working directory, else the only app.
+// `work sync [APP]`: the app's work journal, shared on its journal branch of the app's checkout.
+// APP defaults to the app holding the working directory, else the only app.
 import { join } from "node:path";
 
 import { rootApp } from "../core/configuration/layout.ts";
@@ -112,14 +112,6 @@ function saveCursor(
   return { items: items.size, receipts: Object.keys(receipts).length, repository, schema: 1, tip };
 }
 
-function compactJournal(run: Run) {
-  const items = readLocal(run);
-  for (const [id, item] of items) {
-    items.set(id, compact(item));
-  }
-  return saveCursor(run, items, run.cursor.tip);
-}
-
 /**
  * Whether a remote journal item may merge: a proposed item's journal is its own record, and a
  * work-file item must match its file on main in owner and status.
@@ -197,30 +189,20 @@ function syncJournal(run: Run) {
   return { ...saveCursor(run, accepted, published, false), conflicts };
 }
 
-function command(action: "compact" | "sync") {
-  return journal(
-    `work ${action}`,
-    {},
-    (context, _values, [name]) =>
-      withStore(context, (store) => {
-        const { layout } = context;
-        const app = selectApp(context, name);
-        const path = cursorPath(layout.varDir, app.id);
-        return withLock(
-          join(layout.varDir, "project-tasks.lock"),
-          () => {
-            const run = { app, context, cursor: readCursor(path, app.id), path, store };
-            return action === "compact" ? compactJournal(run) : syncJournal(run);
-          },
-          { nonBlocking: true },
-        );
-      }),
-    "optional",
-    (result) =>
-      "conflicts" in result && Array.isArray(result.conflicts) && result.conflicts.length > 0
-        ? "problems"
-        : undefined,
-  );
-}
-export const workCompact = command("compact");
-export const workSync = command("sync");
+export const workSync = journal(
+  "work sync",
+  {},
+  (context, _values, [name]) =>
+    withStore(context, (store) => {
+      const { layout } = context;
+      const app = selectApp(context, name);
+      const path = cursorPath(layout.varDir, app.id);
+      return withLock(
+        join(layout.varDir, "project-tasks.lock"),
+        () => syncJournal({ app, context, cursor: readCursor(path, app.id), path, store }),
+        { nonBlocking: true },
+      );
+    }),
+  "optional",
+  (result) => (result.conflicts.length > 0 ? "problems" : undefined),
+);

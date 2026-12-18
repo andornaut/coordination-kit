@@ -20,7 +20,7 @@ import type { Registry } from "../../registry/schema.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { sessionOf } from "../../store/sessions/identity.ts";
 import { StoreError } from "../../store/types.ts";
-import { fail, parseOptions, Usage, usage } from "../args.ts";
+import { duration, fail, parseOptions, Usage, usage } from "../args.ts";
 import { SPECS } from "../spec.ts";
 
 const DEFAULT_POLL_SECONDS = 5;
@@ -126,9 +126,9 @@ export async function wakeServe(
   let pollSeconds: number;
   try {
     const { values } = parseOptions(SPECS["wake serve"].options, args);
-    pollSeconds = Number(values["poll-seconds"] ?? DEFAULT_POLL_SECONDS);
-    if (!Number.isFinite(pollSeconds) || pollSeconds <= 0) {
-      throw new Usage("--poll-seconds must be a positive number");
+    pollSeconds = duration(values, "poll", DEFAULT_POLL_SECONDS * 1000) / 1000;
+    if (pollSeconds <= 0) {
+      throw new Usage("--poll must be a positive duration such as 5s");
     }
     const session = sessionOf(io.env);
     if (session?.harness !== "claude" || !isCanonicalUuid(session.nativeId)) {
