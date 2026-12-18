@@ -1,6 +1,6 @@
 {
   "name": "@andornaut/coordination-kit",
-  "version": "20.3.2",
+  "version": "20.3.3",
   "description": "App and role coordination, durable messaging and agent task tracking.",
   "license": "MIT",
   "type": "module",
@@ -43,7 +43,6 @@
     "docs/guides/shared-workspace-demo.md",
     "docs/guides/standalone.md",
     "docs/reference/store.md",
-    "docs/guides/upgrading.md",
     "docs/reference/work-files.md",
     "docs/design/README.md",
     "docs/design/coordination.md",
@@ -62,7 +61,7 @@
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
-    "check": "tsc && npm --prefix tests/contract run check",
+    "check": "node node_modules/typescript-7/bin/tsc && npm --prefix tests/contract run check",
     "contract": "node scripts/contract.ts",
     "format": "prettier --write . && eslint --fix .",
     "lint": "npm run lint:node && npm run lint:markdown && npm run lint:docs",
@@ -87,7 +86,8 @@
     "lint-staged": "^17.7.0",
     "markdownlint-cli2": "0.24.2",
     "prettier": "^3.10.2",
-    "typescript": "^6.0.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript-7": "npm:typescript@^7.0.2",
     "typescript-eslint": "^8.75.0",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"

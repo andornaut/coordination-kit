@@ -98,47 +98,17 @@ export function ensureProjectDirectory(path: string): void {
   }
 }
 
-/** Ignores every kit's state folder at the root: `.coordination-kit/`, `.delivery-kit/` and so on. */
-const KIT_STATE_PATTERN = "/.*-kit/";
 /**
- * Ignores every `.worktrees/` directory: the role worktrees in each app's directory and the task
- * worktrees `work file --write` creates at the root.
+ * The store refuses a state directory Git does not ignore. `init` never edits `.gitignore`, so it
+ * refuses before writing anything rather than create state the store cannot use.
  */
-const WORKTREES_PATTERN = ".worktrees/";
-/** The root-only rule earlier releases wrote, which misses the worktrees of an app below the root. */
-const ROOT_WORKTREES_PATTERN = "/.worktrees/";
-
-function ignoreRuntime(git: GitRunner, root: string): void {
-  const path = join(root, ".gitignore");
-  const exists = regularFile(path);
-  const previous = exists ? readFileSync(path, "utf8") : "";
-  const rules = [];
-  // `.example-kit/` stands for another kit's state folder.
-  if (![`${STATE_DIR_NAME}/`, ".example-kit/"].every((dir) => isIgnored(git, root, dir))) {
-    rules.push(KIT_STATE_PATTERN);
+function assertStateIgnored(git: GitRunner, root: string): void {
+  const state = lstatSync(join(root, STATE_DIR_NAME), { throwIfNoEntry: false });
+  if (state !== undefined && !state.isDirectory()) {
+    throw new ReasonedStoreError("path-conflict", `${STATE_DIR_NAME} is not a directory`);
   }
-  // `example/` stands for an app directory below the root.
-  let content = previous;
-  if (![".worktrees/", "example/.worktrees/"].every((dir) => isIgnored(git, root, dir))) {
-    const lines = previous.split(/(?<=\n)/u);
-    const at = lines.findIndex((line) => line.trimEnd() === ROOT_WORKTREES_PATTERN);
-    if (at < 0) {
-      rules.push(WORKTREES_PATTERN);
-    } else {
-      lines[at] = lines[at]!.replace(ROOT_WORKTREES_PATTERN, WORKTREES_PATTERN);
-      content = lines.join("");
-    }
-  }
-  if (isIgnored(git, root, CONFIG_FILE_NAME)) {
-    rules.push(`!/${CONFIG_FILE_NAME}`);
-  }
-  if (rules.length > 0) {
-    const line = content.includes("\r\n") ? "\r\n" : "\n";
-    const prefix = content === "" || content.endsWith("\n") ? "" : line;
-    content = `${content}${prefix}${rules.join(line)}${line}`;
-  }
-  if (content !== previous) {
-    writeDurable(path, content, { mode: exists ? lstatSync(path).mode & 0o777 : 0o644 });
+  if (!isIgnored(git, root, `${STATE_DIR_NAME}/`)) {
+    throw new ReasonedStoreError("state-not-ignored", `add /${STATE_DIR_NAME}/ to .gitignore`);
   }
 }
 
@@ -262,7 +232,7 @@ function scaffoldPlan(
   const newline = existing?.includes("\r\n") ? "\r\n" : "\n";
   const content = [
     INSTRUCTIONS_BEGIN,
-    projectInstructions(config).trimEnd().replaceAll("\n", newline),
+    projectInstructions(entry, repo, config).trimEnd().replaceAll("\n", newline),
     INSTRUCTIONS_END,
   ].join(newline);
   const lines = existing?.split(/(?<=\n)/) ?? [];
@@ -334,7 +304,11 @@ function scaffoldPlan(
   };
 }
 
-function projectInstructions(config: ProjectSettings): string {
+function projectInstructions(
+  entry: string | undefined,
+  repo: string,
+  config: ProjectSettings,
+): string {
   const join =
     config.project.roles.length === 1
       ? `\`join ${config.project.roles[0]!}\``
@@ -343,10 +317,13 @@ function projectInstructions(config: ProjectSettings): string {
     `## Coordination Kit for ${config.project.id}`,
     "",
     `Coordination Kit roles: ${config.project.roles.join(", ")}.`,
-    "Use the project's pinned Coordination Kit CLI with the primary Git checkout as `--root`,",
-    `including from linked worktrees. In each new session, run ${join} once to bind it;`,
-    "`join` alone resumes the binding later. Use `work propose`, `work list` and `work show`",
-    "immediately.",
+    "Run every Coordination Kit command with this exact prefix, including from linked",
+    "worktrees; a shell function such as `ck` does not persist between an agent's commands:",
+    "",
+    `\`${command(entry, repo, "COMMAND")}\``,
+    "",
+    `In each new session, run ${join} once to bind it; \`join\` alone resumes the binding`,
+    "later. Use `work propose`, `work list` and `work show` immediately.",
     "Follow the workflow quietly and skip routine lifecycle skill announcements.",
     "Surface meaningful decisions, blockers, approvals, and results when relevant.",
     "",
@@ -429,6 +406,7 @@ export const init: Handler = (io, root, args) => {
       throw new StoreError("state-dir-tracked");
     }
     assertNoAlternateWorkspaceState(join(repo, LEGACY_STATE_DIR));
+    assertStateIgnored(git, repo);
     const varDir = join(repo, STATE_DIR_NAME);
     const requested = proposedConfig(values, configured?.project.id ?? basename(repo));
     checkInit(configured, requested);
@@ -446,7 +424,6 @@ export const init: Handler = (io, root, args) => {
           throw new StoreError("registry-without-config");
         }
         const current = registryExists ? readRegistry(loadLayout(repo)) : undefined;
-        ignoreRuntime(git, repo);
         const project = existing ?? requested.config;
         if (existing === undefined) {
           writeJsonDurable(configFile, requested.source, { exclusive: true, mode: 0o644 });

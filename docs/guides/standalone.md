@@ -13,7 +13,7 @@ the CLI and run `ck init`. Use the [CLI helper](getting-started.md#define-the-cl
 the primary checkout as its root, including from an item's worktree. The linked worktrees share
 the primary checkout's runtime state.
 
-Commit `coordination-kit.json` and the ignore rule. With several roles, also commit the role
+Commit `coordination-kit.json` and `.gitignore`. With several roles, also commit the role
 briefs `init` wrote in `docs/roles/` and replace each placeholder with the role's responsibilities
 ([role briefs](../reference/configuration.md#role-briefs)); `check` reports a declared role without
 its brief. A single-role project needs no brief. The landing example uses an existing Git
@@ -23,7 +23,9 @@ start an item and write its work file. The candidate and landing workflow needs 
 Each role works in its own linked worktree, `.worktrees/<role>` at the root, or
 `.worktrees/default` for a project with one role
 ([role worktrees](../reference/configuration.md#role-worktrees)). Coordination Kit does not create
-it. Before a role's first session, add it on a branch of its own and start the session there:
+it and does not write `.gitignore`; add `.worktrees/` there if you want role and item worktrees
+untracked. Before a role's first session, add the worktree on a branch of its own and start the
+session there:
 
 ```sh
 git -C "$root" worktree add .worktrees/default -b default

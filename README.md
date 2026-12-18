@@ -25,7 +25,7 @@ Choose a path in the [quickstart](docs/guides/getting-started.md).
 
 ## Documentation
 
-- [Guides](docs/guides/README.md) cover everyday workflows, workspace setup and upgrades.
+- [Guides](docs/guides/README.md) cover everyday workflows, workspace setup and development.
 - [CLI reference](docs/reference/commands.md) covers every command, the root, addresses and output.
 - [Coordination store](docs/reference/store.md) covers messages, questions and holds.
 - [Documentation index](docs/README.md) maps the guides, reference and design.

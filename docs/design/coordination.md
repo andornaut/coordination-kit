@@ -37,7 +37,7 @@ front matter, store records, the landing commit on `main` and recorded or tagged
 evidence.
 
 Reference: [libraries](../reference/libraries.md), [work files](../reference/work-files.md),
-[status](../reference/commands.md#status), [upgrading](../guides/upgrading.md).
+[status](../reference/commands.md#status).
 
 ## Work items
 

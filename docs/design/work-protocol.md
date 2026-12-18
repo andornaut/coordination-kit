@@ -17,7 +17,7 @@ remote, since they gate every landing.
 AI review applies to one Git revision. A fix creates a new revision and the implementer submits it
 for the next round. Each reviewer runs only on the harnesses its `model` object names, so a
 review's reviewer set and its result belong to one harness. The deprecated string form runs with
-Codex from either harness; ck-0197 plans its refusal for Coordination Kit 21. The reviewer skill
+Codex from either harness; ck-0197 plans its refusal. The reviewer skill
 defines the blocking standard. Advisory findings and provider failures have distinct outcomes, and
 the round limit bounds the review and repair cycle.
 

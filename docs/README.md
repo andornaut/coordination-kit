@@ -11,7 +11,7 @@ session acts as the role it joined. The `work` commands
 cover proposed items and work files alike. A wake prompts a recipient to check the inbox. The
 recipient records handling separately from delivery.
 
-- [Guides](guides/README.md) walk through setup, operation, development and upgrades.
+- [Guides](guides/README.md) walk through setup, operation and development.
 - [Reference](reference/README.md) defines commands, configuration, work files and runtime contracts.
 - [Design](design/README.md) records current requirements, boundaries and their rationale.
 - [Work](https://github.com/andornaut/coordination-kit/blob/main/docs/work/README.md) indexes

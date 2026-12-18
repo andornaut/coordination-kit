@@ -291,6 +291,7 @@ suite("store messages", () => {
       expect(result.code, `${words.join(" ")}\n${result.stderr}`).toBe(0);
       return JSON.parse(result.stdout) as Record<string, unknown>;
     };
+    writeFileSync(join(ws.repo, ".gitignore"), "/.*-kit/\n.worktrees/\n");
     expect((await inRepo({}, ["init"])).code).toBe(0);
     const session = { CLAUDE_CODE_SESSION_ID: TECH };
     await ok(session, ["join", ws.game]);

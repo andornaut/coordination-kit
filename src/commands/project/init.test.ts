@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -31,10 +32,14 @@ const REVIEWER = "00000000-0000-4000-8000-000000000002";
 const OTHER = "00000000-0000-4000-8000-000000000003";
 const git = systemGit({});
 
+/** The rule a user adds so Git ignores every kit's state folder; `init` never writes it. */
+const IGNORE = "/.*-kit/\n";
+
 function fixture(initGit = true): string {
   const root = mkdtempSync(join(tmpdir(), "standalone-project-"));
   if (initGit) {
     git(root, ["init", "-q", "-b", "main"]);
+    writeFileSync(join(root, ".gitignore"), IGNORE);
   }
   return root;
 }
@@ -115,6 +120,7 @@ describe("standalone init", () => {
     });
     const instructions = readFileSync(join(root, "AGENTS.md"), "utf8");
     expect(instructions).toContain("run `join sample` once");
+    expect(instructions).toContain(`\`coordination-kit --root ${root} COMMAND\``);
     for (const verb of [
       "propose",
       "start",
@@ -152,6 +158,7 @@ describe("standalone init", () => {
     const root = join(fixture(false), "sample-project");
     mkdirSync(root);
     git(root, ["init", "-q", "-b", "main"]);
+    writeFileSync(join(root, ".gitignore"), IGNORE);
     const project = basename(root);
     expect(await run(init, root)).toMatchObject({
       code: EXIT_OK,
@@ -177,6 +184,10 @@ describe("standalone init", () => {
       `node '/opt/kit'\\''s tools/dist/cli.js' --root ${root} join ${project}`,
       `node '/opt/kit'\\''s tools/dist/cli.js' --root ${root} work list`,
     ]);
+    // Agent shells lose shell functions between commands, so the section names the exact prefix.
+    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toContain(
+      `\`node '/opt/kit'\\''s tools/dist/cli.js' --root ${root} COMMAND\``,
+    );
     expect(readJson(join(root, "coordination-kit.json"))).toEqual({
       apps: { [project]: { path: "." } },
       schema: 2,
@@ -230,6 +241,7 @@ describe("standalone init", () => {
     const root = join(fixture(false), "Invalid Project");
     mkdirSync(root);
     git(root, ["init", "-q", "-b", "main"]);
+    writeFileSync(join(root, ".gitignore"), IGNORE);
     expect(await run(init, root)).toMatchObject({
       code: EXIT_USAGE,
       err: expect.stringContaining("/apps/Invalid Project"),
@@ -262,7 +274,7 @@ describe("standalone init", () => {
     expect(Object.keys(loadLayout(root).config.apps)).toEqual(["example", "workspace"]);
     expect(readFileSync(configPath, "utf8")).toBe(JSON.stringify(config));
     expect(existsSync(join(root, ".coordination-kit"))).toBe(false);
-    expect(existsSync(join(root, ".gitignore"))).toBe(false);
+    expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(IGNORE);
   });
 
   it("scaffolds scoped Git files, leaves unrelated config and state intact and repeats unchanged", async () => {
@@ -273,7 +285,7 @@ describe("standalone init", () => {
     writeFileSync(unrelated, '{"unrelated":true}\n');
     mkdirSync(varDir);
     writeFileSync(join(varDir, "fixture"), "untouched");
-    writeFileSync(ignore, "unrelated-pattern");
+    writeFileSync(ignore, `unrelated-pattern\n${IGNORE}`);
     const args = ["--project", "sample-project", "--role", "maintainer", "--role", "reviewer"];
     const roles = ["sample-project/maintainer", "sample-project/reviewer"];
     expect(await run(init, root, ...args)).toMatchObject({
@@ -286,7 +298,7 @@ describe("standalone init", () => {
         roles,
       },
     });
-    expect(readFileSync(ignore, "utf8")).toBe("unrelated-pattern\n/.*-kit/\n.worktrees/\n");
+    expect(readFileSync(ignore, "utf8")).toBe(`unrelated-pattern\n${IGNORE}`);
     expect(readFileSync(unrelated, "utf8")).toBe('{"unrelated":true}\n');
     expect(readFileSync(join(varDir, "fixture"), "utf8")).toBe("untouched");
     const layout = loadLayout(root);
@@ -306,15 +318,6 @@ describe("standalone init", () => {
         "sample-project/reviewer": { conversations: {} },
       },
     });
-    for (const path of [
-      ".coordination-kit/registry.json",
-      ".delivery-kit/apps/x/bus/runner.lock",
-      ".worktrees/sample-project-sp-0001/docs/work/sp-0001.md",
-      ".worktrees/maintainer/README.md",
-      "app/.worktrees/default/README.md",
-    ]) {
-      expect(git(root, ["check-ignore", "--", path])).toContain(path);
-    }
     expect(git(root, ["ls-files", "--", "coordination-kit.json"])).toBe("");
     const before = [layout.configFile, layout.registryFile, ignore].map((path) =>
       readFileSync(path),
@@ -329,17 +332,28 @@ describe("standalone init", () => {
     ).toEqual(before);
   });
 
-  it("widens a root-only worktrees rule to every app's worktrees", async () => {
+  it("refuses a state folder Git does not ignore and never writes .gitignore", async () => {
     const root = fixture();
     const ignore = join(root, ".gitignore");
-    writeFileSync(ignore, "/.*-kit/\n/.worktrees/\nbuild/\n");
-    expect(await run(init, root, "--project", "sample")).toMatchObject({ code: EXIT_OK });
-    expect(readFileSync(ignore, "utf8")).toBe("/.*-kit/\n.worktrees/\nbuild/\n");
+    writeFileSync(ignore, "/.worktrees/\nbuild/\n");
+    expect(await run(init, root, "--project", "sample")).toEqual({
+      code: EXIT_REFUSED,
+      err: '{"error":"state-not-ignored","reason":"add /.coordination-kit/ to .gitignore"}\n',
+      json: null,
+    });
+    expect(existsSync(join(root, ".coordination-kit"))).toBe(false);
+    expect(existsSync(join(root, "coordination-kit.json"))).toBe(false);
+    expect(readFileSync(ignore, "utf8")).toBe("/.worktrees/\nbuild/\n");
+
+    const bare = fixture();
+    rmSync(join(bare, ".gitignore"));
+    expect(await run(init, bare, "--project", "sample")).toMatchObject({ code: EXIT_REFUSED });
+    expect(existsSync(join(bare, ".gitignore"))).toBe(false);
   });
 
-  it("writes no forge integration and keeps the new config visible to Git", async () => {
+  it("writes no forge integration and leaves an ignored config to the user", async () => {
     const root = fixture();
-    writeFileSync(join(root, ".gitignore"), "*.json\n");
+    writeFileSync(join(root, ".gitignore"), `${IGNORE}*.json\n`);
     expect(await run(init, root, "--project", "sample")).toMatchObject({
       code: EXIT_OK,
       json: { roles: ["sample"] },
@@ -348,8 +362,8 @@ describe("standalone init", () => {
       apps: { sample: { path: "." } },
       schema: 2,
     });
-    expect(git(root, ["status", "--porcelain"])).toContain("?? coordination-kit.json");
-    expect(git(root, ["status", "--porcelain"])).not.toContain(".coordination-kit/");
+    expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(`${IGNORE}*.json\n`);
+    expect(git(root, ["status", "--porcelain"])).not.toContain("coordination-kit");
   });
 
   it("rejects invalid input and existing managed or symlinked state before overwriting", async () => {
@@ -402,6 +416,7 @@ describe("standalone init", () => {
     expect(readFileSync(configPath, "utf8")).toBe(config);
 
     const tracked = fixture();
+    rmSync(join(tracked, ".gitignore"));
     mkdirSync(join(tracked, ".coordination-kit"));
     writeFileSync(join(tracked, ".coordination-kit", "fixture"), "tracked");
     git(tracked, ["add", "--", ".coordination-kit/fixture"]);

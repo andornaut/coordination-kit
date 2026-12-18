@@ -118,7 +118,7 @@ export { check, wrong, readRegistry, RevisionConflict, updateRegistry };
     execFileSync(
       process.execPath,
       [
-        join(root, "node_modules/typescript/bin/tsc"),
+        join(root, "node_modules/typescript-7/bin/tsc"),
         "--noEmit",
         "--strict",
         "--module",

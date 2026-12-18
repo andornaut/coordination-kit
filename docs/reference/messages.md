@@ -152,8 +152,8 @@ guards and outcomes, and repeated failed or guarded wakes send one
 [wake failure report](store.md#wake-failure-reports). `msg peek ID` shows the first wake and the
 latest outcome, reason, blocker and next safe action.
 
-Codex queue items claimed by earlier releases keep their text format (`action-v1` or `action-v2`,
-which named `--role`) and still replay.
+Historical Codex queue items keep their text format (`action-v1` or `action-v2`, which named
+`--role`) and still replay.
 
 ## Wake files
 
@@ -231,7 +231,7 @@ connected.
   "schema": 2,
   "role": "dashboard/builder",
   "conversation": "UUID",
-  "version": "20.1.0",
+  "version": "VERSION",
   "distSha256": "HEX",
   "pid": 4242,
   "startedAt": "ISO",

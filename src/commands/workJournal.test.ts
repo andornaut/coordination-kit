@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -63,6 +63,7 @@ async function fixture() {
     return { cwd, git: (...args: string[]) => git(cwd, ...args), invoke, ok, propose };
   };
   const a = clone("first");
+  writeFileSync(join(a.cwd, ".gitignore"), "/.*-kit/\n.worktrees/\n");
   await a.ok("init", "--project", "sample");
   a.git("add", "coordination-kit.json", ".gitignore");
   a.git("commit", "-m", "Set up");

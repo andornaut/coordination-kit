@@ -85,6 +85,7 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       git("config", `url.${join(scratch, "remote")}.insteadOf`, url);
     }
 
+    writeFileSync(join(repo, ".gitignore"), "/.*-kit/\n.worktrees/\n");
     await setup("init", "--project", "product", "--role", "maintainer", "--role", "implementation");
     if (mode !== "ai") {
       const configFile = join(repo, "coordination-kit.json");
@@ -556,6 +557,7 @@ it("defaults the owner, honours the owner's holds and refuses a linked root", as
     const run = (cwd: string, ...args: string[]) => runAs({}, cwd, ...args);
     const scope = ["--title", "Review", "--description", "Check."];
     // The first role is the app's default role.
+    writeFileSync(join(repo, ".gitignore"), "/.*-kit/\n.worktrees/\n");
     expect(
       await run(repo, "init", "--project", "sample", "--role", "reviewer", "--role", "maintainer"),
     ).toMatchObject({ code: 0 });
@@ -645,6 +647,7 @@ it("fences a proposed item's start like a work-file item and closes it for its o
     const other = { CODEX_THREAD_ID: MAINTAINER };
     const refused = (error: string) => ({ code: 3, err: `{"error":"${error}"}\n` });
     const ok = { code: 0, err: "" };
+    writeFileSync(join(repo, ".gitignore"), "/.*-kit/\n.worktrees/\n");
     expect(
       await runAs({}, "init", "--project", "sample", "--role", "maintainer", "--role", "reviewer"),
     ).toMatchObject(ok);
@@ -800,6 +803,7 @@ it("hands a proposal to its work file once the file is on main", async () => {
       return git("rev-parse", "HEAD");
     };
     git("init", "-q", "-b", "main");
+    writeFileSync(join(repo, ".gitignore"), "/.*-kit/\n.worktrees/\n");
     expect(
       await run("init", "--project", "sample", "--role", "maintainer", "--role", "reviewer"),
     ).toMatchObject(ok);
@@ -947,6 +951,7 @@ it("carries a proposal's standard work file from file --write through landing", 
     git(repo, "init", "-q", "-b", "main");
     git(repo, "init", "-q", "--bare", join(scratch, "remote"));
     git(repo, "remote", "add", "origin", join(scratch, "remote"));
+    writeFileSync(join(repo, ".gitignore"), "/.*-kit/\n.worktrees/\n");
     await ok("init", "--project", "product");
     await ok("join", "product");
     git(repo, "add", ".gitignore", "coordination-kit.json");
@@ -1139,6 +1144,7 @@ it("merges a historical chat candidate under the current review policy after a p
     git("config", "user.name", "Test Maintainer");
     git("config", "user.email", "maintainer@example.test");
     git("remote", "add", "origin", join(scratch, "remote"));
+    writeFileSync(join(repo, ".gitignore"), "/.*-kit/\n.worktrees/\n");
     await ok("init", "--project", "product");
     await ok("join", "product");
     git("add", ".gitignore", "coordination-kit.json");

@@ -59,8 +59,8 @@ in the primary checkout. Replace all four values with those of your verified rel
   "schema": 1,
   "packages": {
     "@andornaut/coordination-kit": {
-      "version": "20.3.2",
-      "archive": "coordination-kit-20.3.2.tgz",
+      "version": "20.3.3",
+      "archive": "coordination-kit-20.3.3.tgz",
       "sha256": "SHA256_OF_THE_ARCHIVE",
       "sourceCommit": "SOURCE_COMMIT_OF_THE_RELEASE"
     }
@@ -87,20 +87,22 @@ Installation starts no sessions.
 
 ## Set up a standalone project
 
-From the primary checkout of an existing Git repository, use the helper with the verified
-archive and run [`init`](../reference/commands.md#init).
+No kit writes `.gitignore`. In the primary checkout of an existing Git repository, ignore every
+kit's state folder, including `.coordination-kit/`, which the store requires; `init` refuses with
+`state-not-ignored` otherwise. To keep role and item worktrees untracked, also ignore
+`.worktrees/`. Then use the helper with the verified archive and run
+[`init`](../reference/commands.md#init).
 
 ```sh
+printf '/.*-kit/\n.worktrees/\n' >> "$root/.gitignore"
 ck init
 ```
 
 `init` writes a schema 2 `coordination-kit.json` with one app at `.`, named after the checkout
 directory unless you pass `--project ID`. For an app with several roles, pass `--role ROLE` once
-per role. Unless they are already ignored, `init` adds `/.*-kit/` and `.worktrees/` to
-`.gitignore`, which keep every kit's state folder, including `.coordination-kit/`, and every
-role and item worktree untracked. It creates
-`docs/work/` and the local registry, and adds a managed section to an untracked `AGENTS.md`. With
-several roles it also sets `"briefRoot": "docs/roles"` and writes a placeholder
+per role. It creates `docs/work/` and the local registry, and adds a managed section to an
+untracked `AGENTS.md` that gives agent sessions the exact CLI command prefix. With several roles
+it also sets `"briefRoot": "docs/roles"` and writes a placeholder
 [brief](../reference/configuration.md#role-briefs) for each role there, such as
 `docs/roles/maintainer.md`; a single-role project needs no brief.
 Review starts disabled. For a checkout named `ops`:
@@ -117,8 +119,9 @@ Review starts disabled. For a checkout named `ops`:
 ```
 
 Configure [review stages](standalone.md#review-and-merge) in `coordination-kit.json`, then commit
-it and the ignore rule. Back up the ignored `.coordination-kit/` directory separately. Then
-[join](#start-or-resume-a-registered-session) from your agent session and follow the
+it and `.gitignore`. Back up the ignored `.coordination-kit/` directory separately. Create each
+role's worktree as [install and initialize](standalone.md#install-and-initialize) shows, start
+your agent session there, [join](#start-or-resume-a-registered-session) and follow the
 [standalone walkthrough](standalone.md#start-and-build).
 
 ## Set up an app workspace
@@ -130,8 +133,6 @@ primary checkout as the root. The demo uses Coordination Kit alone. Add
 [Workspace Kit](https://github.com/andornaut/workspace-kit#install-in-a-workspace) to plan,
 start and stop sessions, and [Delivery Kit](https://github.com/andornaut/delivery-kit) for
 gates and coordinated delivery.
-
-For an existing installation, see [Upgrading](upgrading.md).
 
 ### Rename an app or a role
 

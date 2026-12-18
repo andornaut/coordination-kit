@@ -39,14 +39,13 @@ schema 2.
 | `requiredChecks` | No       | CI checks a landing needs; see [required checks](#required-checks).             |
 | `renamed`        | No       | Former app IDs and role keys with their current names; see [renamed](#renamed). |
 
-Unknown keys are refused. Each problem is reported with its JSON pointer. Keys of earlier schemas
-(`project`, `kits`, `sharedRoles`, `compaction`, `timezone`, `wakeMinutes`, `appStateRoot`, and
-the `provider`, `repository` and `hostname` of `integration`) are refused with the change that
-replaces them; see the [upgrade guide](../guides/upgrading.md#upgrade-to-coordination-kit-20).
-The deprecated `coordinator` is accepted with any value and ignored, and
-[check](commands.md#check) notes it; Coordination Kit 21 will remove it. See
-[wake failure reports](#wake-failure-reports). The deprecated `integration` is mapped to the keys
-that replace it and noted the same way; see [required checks](#required-checks).
+Unknown keys are refused. Each problem is reported with its JSON pointer. The removed keys
+`project`, `kits`, `sharedRoles`, `compaction`, `timezone`, `wakeMinutes`, `appStateRoot`, and
+the `provider`, `repository` and `hostname` of `integration`, are refused with the change that
+replaces them. The deprecated `coordinator` is accepted with any value and ignored, and
+[check](commands.md#check) notes it. See [wake failure reports](#wake-failure-reports). The
+deprecated `integration` is mapped to the keys that replace it and noted the same way; see
+[required checks](#required-checks).
 
 ## Apps and roles
 
@@ -113,8 +112,8 @@ Coordination Kit never creates a worktree. Whoever sets up a role runs
 `git worktree add <app dir>/.worktrees/<role>` first. Until the working directory exists,
 [join](commands.md#join) syncs the role's skills into the app's directory and a
 [wake](store.md#wakes) looks for its Codex conversation there, and
-[role check](commands.md#role-check) reports the role as `worktree-missing`. Ignore every
-`.worktrees/` directory with the `.worktrees/` pattern [init](commands.md#init) writes.
+[role check](commands.md#role-check) reports the role as `worktree-missing`. To keep every
+`.worktrees/` directory untracked, add the `.worktrees/` pattern to `.gitignore`; no kit writes it.
 
 ### Role briefs
 
@@ -214,9 +213,8 @@ reviewer runs only when the review's harness is one it names, and a review whose
 reviewer names is refused with `ai-review-no-reviewer`. See
 [reviewers per harness](../guides/ai-review.md#choose-reviewers-per-harness) for an example.
 
-The string form, `"model": "NAME"`, is deprecated. Coordination Kit 20 runs it with Codex from
-either harness, and [check](commands.md#check) lists it in its `notes` as `config-deprecated`.
-Coordination Kit 21 will refuse it; the guide describes its
+The string form, `"model": "NAME"`, is deprecated. It runs with Codex from either harness, and
+[check](commands.md#check) lists it in its `notes` as `config-deprecated`. The guide describes its
 [replacement](../guides/ai-review.md#choose-reviewers-per-harness).
 
 ## Required checks
@@ -230,12 +228,11 @@ The forge and project come from each checkout's remote URL: GitHub for `github.c
 including self-managed hosts and subgroups. A remote that names no forge project refuses forge steps
 with `project-forge-unconfigured`. `gh` or `glab` must be authenticated by the operator.
 
-The `integration` object of earlier releases is deprecated. Coordination Kit 20 still accepts it:
-`integration.requiredChecks` becomes `requiredChecks`, and `integration.mergeMethod` becomes the
-`mergeMethod` of the `{"type": "pr"}` [review](#review) stage, or nothing without one. A value
-set in both places is `config-invalid`. [check](commands.md#check) lists `integration` in its
-`notes` as `config-deprecated`, and Coordination Kit 21 will refuse it. See the
-[upgrade guide](../guides/upgrading.md#upgrade-to-coordination-kit-203).
+The `integration` object is deprecated and still accepted: `integration.requiredChecks` becomes
+`requiredChecks`, and `integration.mergeMethod` becomes the `mergeMethod` of the
+`{"type": "pr"}` [review](#review) stage, or nothing without one. A value set in both places is
+`config-invalid`. [check](commands.md#check) lists `integration` in its `notes` as
+`config-deprecated`. Move its values to the new keys and remove it.
 
 ## State
 
@@ -243,12 +240,13 @@ The state directory is `.coordination-kit/` at the root, ignored by Git. One roo
 
 Besides tracked files, Coordination Kit leaves these in a checkout:
 
-- `.coordination-kit/` at the root, beside any other kit's `.<kit>/` folder. The `/.*-kit/`
-  pattern that [init](commands.md#init) adds to `.gitignore` ignores them all.
+- `.coordination-kit/` at the root, beside any other kit's `.<kit>/` folder. Git must ignore it:
+  the store refuses an unignored state directory with `state-not-ignored`. The `/.*-kit/` pattern
+  in `.gitignore` ignores every kit's folder. No kit writes `.gitignore`; add the pattern yourself.
 - `<app dir>/.worktrees/<role>/`, each role's [worktree](#role-worktrees), and
   `.worktrees/<app>-<id>/` at each app's checkout root, the linked worktree
-  [work file --write](commands.md#work-file) creates for a proposed item. The `.worktrees/` pattern
-  that `init` adds ignores both.
+  [work file --write](commands.md#work-file) creates for a proposed item. A `.worktrees/` pattern
+  in `.gitignore` ignores both.
 
 | Location                                                                      | Git     | Content                                                                   |
 | ----------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------- |
@@ -262,10 +260,12 @@ Besides tracked files, Coordination Kit leaves these in a checkout:
 A `var/` directory holding a journal, registry or state pointer is refused as an unfinished
 layout migration.
 
-Every record stays in the state directory. Releases before 20 could keep wake, channel and artifact
-files in an external state root named by `.coordination-kit/work-protocol.json`; while that pointer
-exists, every command that reads the state refuses with `external-state-root`. Move the records in
-as [the upgrade](../guides/upgrading.md#move-an-external-state-root) describes.
+Every record stays in the state directory. While `.coordination-kit/work-protocol.json` names an
+external state root, every command that reads the state refuses with `external-state-root`. With
+every writer stopped, move that root's Coordination Kit entries (`wake/`, `channel/`, `artifacts/`,
+`review-deliver/`, `checkout-rebind-ID.json`, `coordination.db` and its sidecars) into
+`.coordination-kit/` under the same names, stopping if one already exists there. Then delete
+`work-protocol.json` and run [store rebuild](commands.md#store-rebuild).
 
 ```text
 workspace/
@@ -290,7 +290,7 @@ own sibling folder `<root>/.<kit>/`: `coordination-kit.json` and `.coordination-
 derive their folder from the `root` that [role list](registry.md#role-list) reports, and keep
 per-app state inside it, such as Delivery Kit's `.delivery-kit/apps/<id>/bus/`. Coordination Kit
 reports no other kit's folder and creates, reads or moves nothing in it. The `.gitignore` pattern
-`/.*-kit/`, which [init](commands.md#init) writes, ignores every kit's state folder.
+`/.*-kit/` ignores every kit's state folder; the user adds it.
 
 See the [app configuration example](https://github.com/andornaut/coordination-kit/blob/main/examples/app-config.json)
 and the [workspace example](https://github.com/andornaut/coordination-kit/blob/main/examples/config.json).

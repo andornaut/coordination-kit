@@ -109,6 +109,7 @@ function checkPackage(
         encoding: "utf8",
         env: { HOME: scratch, PATH: process.env.PATH, ...env },
       });
+    writeFileSync(join(project, ".gitignore"), "/.*-kit/\n.worktrees/\n");
     const init = cli({}, "init", "--project", "pkg");
     if (init.status !== 0) throw new Error(`packaged init failed: ${init.stderr}`);
     const joined = cli(session, "join", "pkg");
@@ -227,7 +228,7 @@ export { revision, wrongRevision, readRegistry, updateRegistry, RevisionConflict
 `;
   writeFileSync(source, consumerSource);
 
-  node(consumer, join(root, "node_modules/typescript/bin/tsc"), [
+  node(consumer, join(root, "node_modules/typescript-7/bin/tsc"), [
     "--noEmit",
     "--strict",
     "--module",

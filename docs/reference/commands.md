@@ -62,8 +62,10 @@ addresses of the item's app.
 
 ### Output and exit status
 
-Commands print one JSON object on stdout. `status --format markdown` is the one human form. Every
-command follows one exit status rule:
+Commands print one JSON object on stdout, with three exceptions: `status --format markdown`, the
+one human form; [work file](#work-file) without `--write`, which prints a proposed item's work
+file as Markdown or a work-file item's path; and `--version` without `--json`, which prints the
+version. Every command follows one exit status rule:
 
 | Exit | Meaning                                                                                      | Stderr                                                                    |
 | ---- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
@@ -102,8 +104,7 @@ validate), `registry-missing`, `registry-invalid`, `registry-role-unconfigured`,
 (an app's directory is missing or outside its checkout), `unknown-address`, `app-unknown`,
 `role-unregistered`, `project-primary-root-required`, `workspace-state-conflict` (an unfinished
 layout migration left state in `var/`) or `external-state-root` (the state directory holds a pointer
-to an external state root from a release before 20; see
-[the upgrade](../guides/upgrading.md#move-an-external-state-root)). The `reason` of `config-invalid`
+to an external state root; see [kit state](configuration.md#kit-state)). The `reason` of `config-invalid`
 and `registry-invalid` lists each problem, such as `/apps/sample/path: is required`, separated by
 semicolons.
 
@@ -135,12 +136,17 @@ With several roles it also sets `"briefRoot": "docs/roles"` and writes a placeho
 [brief](configuration.md#role-briefs) `docs/roles/<role>.md` for each role that has none; a
 single-role project gets no brief and no `briefRoot`. `scaffold.briefs` lists each brief as
 `{role, path, action}`, where `action` is `create` or `preserve`; an existing brief is never
-changed. Unless `.gitignore` already ignores them, it appends `/.*-kit/`, which ignores every
-kit's [state folder](configuration.md#kit-state) at the root (`.coordination-kit/`,
-`.delivery-kit/` and so on), and `.worktrees/`, which ignores every
-[role worktree](configuration.md#role-worktrees), including those of apps below the root, and the
-task worktrees [work file](#work-file) creates. A root-only `/.worktrees/` line becomes
-`.worktrees/`. Rerunning it with the same settings is a no-op. See [standalone projects](../guides/standalone.md).
+changed. The managed section gives the exact command prefix, `node <entry> --root <root>` with the
+running CLI entry and the absolute root, because a shell function such as `ck` does not persist
+between an agent's commands.
+
+`init` never creates or edits `.gitignore`. Git must already ignore the
+[state folder](configuration.md#kit-state) `.coordination-kit/`, which the store requires;
+otherwise `init` refuses with `state-not-ignored` before writing anything. The `/.*-kit/` pattern
+ignores every kit's state folder at the root. Ignoring `.worktrees/` too keeps every
+[role worktree](configuration.md#role-worktrees) and the task worktrees [work file](#work-file)
+creates untracked. Rerunning `init` with the same settings is a no-op. See
+[standalone projects](../guides/standalone.md).
 
 ### install
 
@@ -275,7 +281,8 @@ and the remote (`remote`, `origin` unless set); this section writes `main` and `
   imported requests. An absent store reports `absent`.
 - **Filters:** `--state` keeps items with any named status, and `unverified` keeps done items
   whose declared shipment lacks evidence. `--since` limits recent activity, completions and closed
-  items; open items, pending questions and active holds always show. `--audit` keeps
+  items. It never filters open items, pending questions, active holds or unread messages, which
+  always show. `--audit` keeps
   user-originated items: an `approved` reference that starts with `user`, or a linked request from
   the user.
 
@@ -925,4 +932,4 @@ it again. A plan that changed since the preview is `history-prune-plan-changed`.
 and the apply removes, the Codex wake receipts and locks that stored completions make redundant,
 reported as `wakeReceipts: {receipts, locks, kept}`. `--retire-wake-receipt` handles one
 checkpointed Codex receipt as a separate plan, and is a successful no-op when the receipt is
-already gone; it is deprecated and removed in Coordination Kit 21. See [the store](store.md).
+already gone; it is deprecated. See [the store](store.md).

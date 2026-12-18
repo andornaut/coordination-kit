@@ -15,7 +15,6 @@ primary checkout.
 
 ## Maintain or contribute
 
-- [Upgrading](upgrading.md) covers migration and compatibility.
 - [Development and releases](development.md) covers local checks, source layout and publication.
 
 Use the [reference index](../reference/README.md) for exact command and configuration details.

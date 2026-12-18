@@ -63,7 +63,7 @@ await build({
 });
 chmodSync("dist/cli.js", 0o755);
 
-execFileSync(process.execPath, ["node_modules/typescript/bin/tsc", "-p", "tsconfig.types.json"], {
+execFileSync(process.execPath, ["node_modules/typescript-7/bin/tsc", "-p", "tsconfig.types.json"], {
   stdio: "inherit",
 });
 // Declarations keep the source's relative .ts specifiers; consumers resolve the emitted .js names.

@@ -39,9 +39,10 @@ page when it is missing. The file and its row pass [`check`](#check) as written.
 `work ready` reads the work file at the candidate head. Edit it like any work file. The file must
 pass `check`'s rules for a single file (`project-work-file-invalid`, with the finding codes as
 its reason), its status must be `approved` or `done`, and its owner must resolve to the
-proposal's owner (`project-work-file-mismatch`). A file written before Coordination Kit 20.3 has
-no front matter; [convert it](../guides/upgrading.md#upgrade-to-coordination-kit-203) before
-recording a new candidate.
+proposal's owner (`project-work-file-mismatch`). A generated work file without front matter stays
+readable, and a candidate recorded for it merges and verifies unchanged. To record a new
+candidate, replace the file with the output of `work file ID`, keeping its Verification and
+Outcome, add the index row and commit.
 
 ## Work references
 
@@ -122,8 +123,9 @@ Evidence is recorded at `ci:run-42/input-checks`.
 `work file --write` creates an item's worktree at `.worktrees/<app>-<id>` in its checkout's root,
 on a new branch `<app>-<id>` from the default branch, and writes the work file at the app's path
 inside it. For example, `ops:ops-0001` gets `.worktrees/ops-ops-0001` on branch `ops-ops-0001`.
-Ignore `.worktrees/` in the checkout, which also covers the
-[role worktrees](configuration.md#role-worktrees). Work-file items use any branch the project chooses.
+To keep these worktrees untracked, add `.worktrees/` to the checkout's `.gitignore`, which also
+covers the [role worktrees](configuration.md#role-worktrees). Work-file items use any branch the
+project chooses.
 
 ## Journal branch
 

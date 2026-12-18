@@ -24,6 +24,7 @@ async function setup(unloaded?: "null" | "missing", worktree = false) {
   // The role's conversation runs in its worktree once that exists, else in the app's directory.
   const cwd = worktree ? join(root, ".worktrees", "builder") : root;
   mkdirSync(cwd, { recursive: true });
+  writeFileSync(join(root, ".gitignore"), "/.*-kit/\n.worktrees/\n");
   const io = { cwd: root, env: {}, err: () => {}, out: () => {} };
   expect(
     await init(io, root, ["--project", "sample", "--role", "builder", "--role", "reviewer"]),

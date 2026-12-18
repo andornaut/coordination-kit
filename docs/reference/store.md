@@ -28,12 +28,11 @@ recorded; projections and event reads map former app IDs and role keys through t
 [renamed](configuration.md#renamed) map, including names inside event keys such as
 `work.started:APP:WORK_ID`.
 
-A checkout moved by an earlier checkout rebind keeps its receipts in the state directory:
-`checkout-rebind.json` and the prepared intent `checkout-rebind-ID.json`, which releases before 20
-wrote to the external state root. Store access and `status` verify them against the authority
-receipt, the checkout, its Git directory and the state directory, and refuse a mismatch with
-`rebind-binding`, or a partial pair with `rebind-incomplete`. The rebind no longer names the app:
-record an app ID it changed in `renamed`.
+A checkout moved by a historical checkout rebind keeps its receipts in the state directory:
+`checkout-rebind.json` and the prepared intent `checkout-rebind-ID.json`. Store access and
+`status` verify them against the authority receipt, the checkout, its Git directory and the state
+directory, and refuse a mismatch with `rebind-binding`, or a partial pair with
+`rebind-incomplete`. The rebind does not name the app: record an app ID it changed in `renamed`.
 
 ## Filesystem layout
 
@@ -138,7 +137,7 @@ Coordination Kit writes these kinds:
 | Work      | `work.started`, `work.evidence`, `work.blocked`, `work.unblocked`, `work.ready`, `work.finished`, and the `project-task.*` kinds of proposed items |
 | Store     | `store.upgraded`, the [upgrade marker](#upgrade-marker)                                                                                            |
 
-Journals also hold kinds that earlier releases wrote, such as imported messages and requests,
+Journals may also hold historical kinds, such as imported messages and requests,
 runner events, review briefs, policy holds, compaction policies, artifact records and per-role
 handoff activation. They still verify and replay; nothing writes new ones. A kind without a
 projection is still stored and chained, so a later projection can read it on its next rebuild.
@@ -147,7 +146,7 @@ Projections, rebuilt from the events:
 
 - `messages`: one row per message: sender, recipient, body and `body_sha256`, links, state
   (`sent`, `delivered`, `handled` or `superseded`), delivery and close times, work ID, successor,
-  evidence, transfer and legacy provenance. A body removed by an earlier reduced checkpoint reads
+  evidence, transfer and legacy provenance. A body removed by a historical reduced checkpoint reads
   as `bodyExpired: true`.
 - `wake_state`, `wake_failures`, `wakes` and `message_wakes`: per recipient, whether a wake is
   pending and which is outstanding, and the guarded and failed wakes since the last inbox read;
@@ -165,18 +164,17 @@ the events into fresh projections. It prints `{schema, verified, events, head}`.
 
 ## Upgrade marker
 
-The first write of Coordination Kit 20 to a store records `store.upgraded`, key
+The first write to a store without the marker records `store.upgraded`, key
 `store.upgraded:20`, once, as the watchdog and ahead of that write's own events; a transaction that
 writes nothing else does not record it. Its payload `{app}` names the app at `"."`, or null when
 no single app is there. Its companion record is under `coordinator/upgrades/`.
 
-History before the marker predates Coordination Kit 20 on the store:
+History before the marker is read as follows:
 
 - A declared `deployment` or `release` that landed or closed as done before the marker's time
   counts as deployed in [status](commands.md#status) and [work verify](commands.md#work-verify).
-  A store that holds events and no marker has not been written by Coordination Kit 20, so all of
-  its history counts. A store whose first event is the marker, and an absent or empty store, have
-  none.
+  In a store that holds events and no marker, all of its history counts. A store whose first event
+  is the marker, and an absent or empty store, have none.
 - A proposal recorded without an `app` belongs to the marker's `app`, read through
   [renamed](configuration.md#renamed); before the marker, to the current app at `"."`.
 
@@ -290,9 +288,9 @@ wake is deferred and originals are still unread, the result reports their count 
 `wake.inboxPending` with the command to run. A wake never answers or clears a question or hold.
 
 `msg peek ID` reports a message's wake evidence: reason codes and safe references, never native
-payloads. Reason codes recorded by earlier releases stay readable.
-[`store prune`](#prune-closed-message-history-without-a-copy) removes the Codex receipts and locks
-that earlier releases left behind once their completions were stored.
+payloads. Historical reason codes stay readable.
+[`store prune`](#prune-closed-message-history-without-a-copy) removes leftover Codex receipts and
+locks once their completions are stored.
 
 ### Wake failure reports
 
@@ -422,8 +420,8 @@ covers its item. Releasing a hold attempts one guarded wake of each role it held
 Historical holds replay with whatever effect still maps onto current apps and roles, and are
 released the same way:
 
-- An `app:<id>` hold, set by `hold set --app` or `hold policy-set --app` in earlier releases, is an
-  app hold on `<id>`. It also covers work stored under an app's previous name.
+- A historical `app:<id>` hold, set by `hold set --app` or `hold policy-set --app`, is an app hold
+  on `<id>`. It also covers work stored under an app's previous name.
 - A user policy hold (`source: user-policy`) on `role:<ROLE>` is a role hold owned by that role; on
   `work:<REPOSITORY>:<WORK_ID>`, a work hold on that item.
 - A `work:<WORK_ID>` hold without an app covers that work ID in any app; an imported ledger hold
@@ -519,8 +517,8 @@ completes or cancels it; each role records its own readiness, or another caller 
   `invalid-transition` or `handoff-not-preparing`.
 - `handoff show [ID]` prints the handoff, else the latest, with per-role ready times and its holds.
 
-Journals from earlier releases also hold a `prepared` state and per-role `handoff.active` events;
-both replay.
+Historical journals may also hold a `prepared` state and per-role `handoff.active` events; both
+replay.
 
 ## Work records
 
@@ -650,7 +648,7 @@ counts, the proposed retirement digest and the peak storage estimate. It creates
   stored completion, an `ambiguous` outcome or bytes that do not match the journal proof). The
   apply removes them in the same pass, outside the plan digest, since each removal rests on its
   own stored completion.
-- The deprecated `--retire-wake-receipt UUID` (removed in Coordination Kit 21) excludes the options
+- The deprecated `--retire-wake-receipt UUID` excludes the options
   above. It previews and, with `--apply --plan-sha256 SHA256` and the same UUID, retires one
   inactive, checkpointed Codex receipt and its lock; a receipt already gone is a successful no-op.
 

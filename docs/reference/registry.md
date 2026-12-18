@@ -14,8 +14,8 @@
 | `transfers[]`                     | `marker`, `from`, `to`, `phase` (`source-held`, `accepted` or `active-confirmed`), `roles` and `checkpoint`.                                                |
 
 - A role's worktree is derived from the configuration, never stored; see
-  [role worktrees](configuration.md#role-worktrees). A registry written before 20.2 may still have
-  a `worktree` in each role entry: it is read and ignored, and the next write drops it.
+  [role worktrees](configuration.md#role-worktrees). A `worktree` in a role entry is read and
+  ignored, and the next write drops it.
 - A role key has the address shape: `APP` for a single-role app and `APP/ROLE` otherwise, with
   slug parts. Every key must be a [configured role](configuration.md#apps-and-roles), and every
   `operations` key a configured app. The reserved `coordination-kit/operator` and
