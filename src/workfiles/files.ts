@@ -22,22 +22,9 @@ export const STATUSES = [
 ] as const;
 export const REQUIRED_FIELDS = ["id", "title", "status", "design"] as const;
 /** `approved` is accepted on existing files and never required. */
-export const OPTIONAL_FIELDS = [
-  "approved",
-  "related",
-  "supersedes",
-  "owner",
-  "shipment",
-  "ai-review",
-] as const;
-export const SHIPMENT_PATHS = ["source", "release", "deployment"] as const;
-export type ShipmentPath = (typeof SHIPMENT_PATHS)[number];
+export const OPTIONAL_FIELDS = ["approved", "related", "supersedes", "owner", "ai-review"] as const;
 
 export type FrontMatterValue = string | readonly string[];
-
-export function shipmentPath(value: FrontMatterValue | undefined): ShipmentPath | null {
-  return SHIPMENT_PATHS.find((path) => path === value) ?? null;
-}
 
 interface FrontMatter {
   readonly fields: Readonly<Record<string, FrontMatterValue>>;

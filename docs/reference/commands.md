@@ -685,75 +685,47 @@ coordination-kit work list [--state open]
 coordination-kit work list --state closed [--since ISO_TIMESTAMP] [--audit]
 ```
 
-Lists the open work of every configured app: each item with its app, kind, owner, milestone, block
-and `closedAt`, and the open imported requests no work file names. An open item is a proposal
-that is not `declined` or `cancelled`, listed with `kind: "proposed"` and its state as milestone,
-or a work file on the default branch, joined with its
-[store work record](store.md) and any imported requests that name it, whose milestone is not
-`done`, `declined`, `cancelled` or `superseded`. A store record without a work file keeps its item.
-Prints `{schema, status, match: null, query: null, items, requests, apps, store, complete}`.
+Lists the open work of every configured app: each item with its app, kind, title, owner,
+milestone, `blocked`, `closedAt` and `commit`. An open item is a proposal that is not `declined` or
+`cancelled`, listed with `kind: "proposed"` and its state as milestone, or a work file on the
+default branch, joined with its [store work record](store.md), whose milestone is not `done`,
+`declined`, `cancelled` or `superseded`. A store record without a work file keeps its item. Prints
+`{schema, status, match: null, query: null, items, apps, store, complete}`.
 
 With `TEXT`, lists the items, open or closed, whose ID or title matches it: an exact ID first, then
 a normalized title, then all query tokens. Prints `{schema, status, match, query, items, apps,
 store, complete}`, where `status` is `listed`, `match`, `ambiguous`, `no-match` or `unavailable`.
 
-`--state closed` lists the closed history: the items that closed, and the imported requests
-without a work file that closed, at or after the `--since` time when given. A work-file item closes as `done`,
-`declined`, `cancelled` or `superseded`, at the commit that set that status or its finish in the
-store, whichever is later; a proposal closes as `declined` or `cancelled`. `--since` takes a
-date, read as midnight UTC, or a timestamp with a timezone, such as `2026-12-17` or
-`2026-12-17T09:00-05:00`; a time without a timezone is a usage error. `--audit` keeps
-user-originated work-file items (an `approved` reference that starts with `user`, or a linked
-request from the user) and requests from the user. Prints `{schema, status, since, audit, items,
-requests, apps, store, complete}`, with `since` normalized to UTC (null without `--since`) and each
-list newest first. `--state` is `open` (the default) or `closed`; `TEXT` takes no `--state`, and
-`--since` and `--audit` need `--state closed`.
+`--state closed` lists the closed items, newest first. `closedAt` is the time the store recorded
+the close; an item closed only in its work file has none and lists last. With `--since`, only
+items the store closed at or after that time list. `--since` takes a date, read as midnight UTC,
+or a timestamp with a timezone, such as `2026-12-17` or `2026-12-17T09:00-05:00`; a time without a
+timezone is a usage error. `--audit` keeps user-originated work-file items (an `approved`
+reference that starts with `user`). Prints `{schema, status, since, audit, items, apps, store,
+complete}`, with `since` normalized to UTC (null without `--since`). `--state` is `open` (the
+default) or `closed`; `TEXT` takes no `--state`, and `--since` and `--audit` need
+`--state closed`.
 
-`apps` lists every configured app as `{app, name, path, checkout, roles, status, reason, main,
-originMain}`. Several apps may share a checkout. `requests` lists
-`{id, app, owner, state, summary, work, closedAt, ...}`. Each checkout is read through its local
-[default branch](configuration.md#remote-and-default-branch) and, when present, that branch on the
-checkout's only remote, with no fetch; this section writes `main` for the default branch. The command
-writes nothing, exits 1 with `status-incomplete` when the store or an app is unavailable, or,
-after the output, refuses with the store's own code when a retry cannot clear it, as
-[status](#status) does.
+`commit` is the released commit [work verify](#work-verify) recorded for a done item, else null.
+`apps` lists every configured app as `{app, name, path, checkout, roles, status, reason, main}`,
+where `main` is the default branch's commit. Several apps may share a checkout. Each checkout is
+read at its local [default branch](configuration.md#remote-and-default-branch) with no fetch and no
+history walk. The command writes nothing, exits 1 with `status-incomplete` when the store or an
+app is unavailable, or, after the output, refuses with the store's own code when a retry cannot
+clear it, as [status](#status) does.
 
 #### Milestones
 
 A work-file item takes the first milestone that applies:
 
-1. `superseded`: front matter `superseded`, or an active work file on the default branch names it in
+1. The store's close: `done`, `superseded` or `cancelled`.
+2. `superseded`: front matter `superseded`, or an active work file on the default branch names it in
    `supersedes`.
-2. `cancelled`, `declined` or `done`: the front-matter status.
-3. `deployed`, then `landed`: deployment or landing evidence.
-4. `in-progress`: front matter `approved` and started in the store.
+3. `cancelled`, `declined` or `done`: the front-matter status.
+4. `ready`, then `in-progress`: the store recorded the item ready, or started.
 5. `approved`, then `proposed` for `proposed` or any other value.
 
-An item is `blocked` when its store record has an open block, or a linked imported request is
-blocked or waiting.
-
-#### Delivery evidence
-
-An open item, and a closed item without store evidence or a store close, takes its delivery
-evidence as follows. A closed item with either reports its recorded evidence as recorded and reads
-no Git history or release tags for it. `merged` lands it at that commit. `published` (recorded
-before Coordination Kit 21) delivers `shipment: release`, `deployed` delivers `shipment: deployment`, either delivers undeclared work,
-and `verified` evidence for the merged commit delivers `shipment: source`. The list does not check
-that the merge is on the default branch or its remote branch, or that the delivery descends from
-the merge. Only [work verify](#work-verify) checks those, before it closes an item.
-
-- **Landing:** the latest `merged` stage evidence when it resolves in the history of the default
-  branch or its remote branch, else the first commit on the default branch that sets the work file
-  to `done`, else the oldest non-bookkeeping commit whose message names the ID or whose subject is
-  the title. Bookkeeping commits change only the app's `docs/work/` and `docs/design/` or add the
-  item.
-- **Deployment:** `deployed` stage evidence recorded with [work commit](#work-commit), earlier
-  `published` evidence, or, for `shipment: release`, the first release tag
-  (`vMAJOR.MINOR.PATCH`) containing the landing. Store evidence is preferred to Git. A declared
-  `deployment` or `release` that landed or closed as done before the store's
-  [upgrade marker](store.md#upgrade-marker) counts as deployed.
-- **Verification:** deployment or verified source evidence verifies a declared
-  [shipment](work-files.md#close-on-shipment), as [work verify](#work-verify) requires.
+An open item is `blocked` when its store record has an open block.
 
 ### work show
 
@@ -818,18 +790,6 @@ coordination-kit work file WORK
 
 Prints the path of the item's work file.
 
-### work commit
-
-```text
-coordination-kit work commit WORK SHA [--stage implemented|merged|verified|deployed] [--ref REF]
-```
-
-Records a stage commit of a work-file item; the stage defaults to `implemented`. A SHA is 7 to 64
-hex digits, folded to lower case. Record a deployment with `--stage deployed`, which
-[work list](#work-list) and [work verify](#work-verify) read. A release needs no stage: the first
-release tag `vMAJOR.MINOR.PATCH` that contains the merge shows it, and `published` evidence
-recorded before Coordination Kit 21 still counts.
-
 ### work block
 
 ```text
@@ -888,8 +848,13 @@ the default branch, by the project's own procedure, and [work verify](#work-veri
 coordination-kit work verify WORK [--ci-timeout DURATION]
 ```
 
-Closes an item after observing its merge on the app's [default branch](configuration.md#remote-and-default-branch)
-and the success of every [CI](configuration.md#ci) run on that commit. It waits while a run is still
+Closes an item whose work file on the app's
+[default branch](configuration.md#remote-and-default-branch) is `done` or `superseded`
+(`work-not-done` otherwise). A `done` item is released: its released commit, the newest commit on
+the default branch that set the work file to `done`, is on the remote's default branch
+(`work-not-pushed` otherwise; a checkout without a remote skips this) and every
+[CI](configuration.md#ci) run on that commit passed. The close records the released commit, which
+[work list](#work-list) and [work show](#work-show) report as `commit`. It waits while a run is still
 running, reading the forge every 30 seconds for up to `--ci-timeout`, a
 [duration](#durations): `30m` by default, at most `24h`, and `0` reads once. GitHub's check runs
 and commit statuses count; the latest run of each name decides. A check run passes with `success`
@@ -899,9 +864,8 @@ of the wait have passed, so the forge can register its runs, and then passes; wi
 names no forge has nothing to wait for. While a
 run has failed or still runs at the end of the wait, the item stays open: the report's `ci` gives
 the commit, its `state` (`failed` or `pending`) and each run's `name` and `state`, and the command
-exits 1. The merge and verification are recorded as stage evidence first. A `superseded` item needs a successor on that branch that names it. A declared
-shipment needs its evidence (`work-shipment-unverified`), unless the item predates the store's
-[upgrade marker](store.md#upgrade-marker).
+exits 1. A `superseded` item needs a successor on that branch that names it
+(`successor-missing`).
 
 ### work cancel
 
@@ -923,26 +887,10 @@ Exchanges an app's work journal through its checkout's only
 `APP` defaults to the app holding the working directory, else the only app
 (`work-app-required`). Exit 1
 with a nonempty `conflicts` array and nothing on stderr means those IDs were isolated and the other
-items synced. A `work-journal-conflict` refusal names in `reason` an item whose receipt has no
-local record. See
+items synced. A branch rewritten so it no longer contains the tip this clone last saw refuses with
+`work-journal-diverged`; an item that breaks the journal's rules refuses with
+`work-journal-invalid`, whose `reason` names the item and the rule. See
 [share work through Git](../guides/standalone.md#share-work-through-git).
-
-### work graph
-
-```text
-coordination-kit work graph [WORK] [--depth N]
-```
-
-Prints the decision graph over the configured apps' work files and the store, or the nodes within
-`--depth` (default 2) of `WORK`.
-
-### work why
-
-```text
-coordination-kit work why DECISION
-```
-
-Prints a decision's supersedes chain with each item's approved line, if any.
 
 ## Store
 

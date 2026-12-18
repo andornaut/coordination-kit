@@ -3,7 +3,6 @@
 
 import { errorMessage, fail, Usage, usage } from "./commands/args.ts";
 import { check } from "./commands/check.ts";
-import { workGraph, workWhy } from "./commands/graph.ts";
 import { wakeServe } from "./commands/harness/channel.ts";
 import { init } from "./commands/project/init.ts";
 import { roleRename } from "./commands/rename.ts";
@@ -36,7 +35,6 @@ import {
   workAiReview,
   workBlock,
   workCancel,
-  workCommit,
   workFile,
   workHistory,
   workList,
@@ -158,9 +156,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "work ai-review": workAiReview,
   "work block": workBlock,
   "work cancel": workCancel,
-  "work commit": workCommit,
   "work file": workFile,
-  "work graph": workGraph,
   "work history": workHistory,
   "work list": workList,
   "work new": workNew,
@@ -170,7 +166,6 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "work sync": workSync,
   "work unblock": workUnblock,
   "work verify": workVerify,
-  "work why": workWhy,
 };
 /**
  * Remove `--NAME VALUE` or `--NAME=VALUE` anywhere before the terminator and return VALUE. Each

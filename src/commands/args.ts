@@ -87,7 +87,7 @@ export function helpHint(command: string | null): string {
 
 /**
  * The one usage-error printer. It prints `coordination-kit: MESSAGE`, where MESSAGE is the error's
- * own message as one printable line, such as `--stage must be one of ...`, or `invalid arguments`
+ * own message as one printable line, such as `--state must be open or closed`, or `invalid arguments`
  * without one, then one hint line naming the command's help, and returns 2. `options` is the
  * command's option table; the hint names only its help.
  */

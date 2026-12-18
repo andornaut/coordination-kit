@@ -18,8 +18,6 @@ import {
   readAreaIndexes,
   readWorkFiles,
   REQUIRED_FIELDS,
-  SHIPMENT_PATHS,
-  shipmentPath,
   STATUSES,
   WORK_DIR,
   type WorkFile,
@@ -136,13 +134,6 @@ function frontMatterFindings(file: WorkFile, app: OwnerApp | undefined): Finding
   const owner = fields.owner === undefined ? null : ownerProblem(fields.owner, app);
   if (owner !== null) {
     findings.push({ code: "field-invalid", message: owner, path });
-  }
-  if (fields.shipment !== undefined && shipmentPath(fields.shipment) === null) {
-    findings.push({
-      code: "field-invalid",
-      message: `shipment must be one of ${SHIPMENT_PATHS.join(", ")}`,
-      path,
-    });
   }
   for (const problem of parseDecisions(file.text).problems) {
     findings.push({ code: "decision-invalid", line: problem.line, message: problem.reason, path });

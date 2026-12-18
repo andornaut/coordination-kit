@@ -12,7 +12,7 @@ import { TEST_CONTEXT } from "../core/testFixtures.ts";
 import { MEMORY, Store } from "../store/db.ts";
 import { propose, recordProposal } from "../store/projects/testProposals.ts";
 import { RENAME_KIND, renameEventKey } from "../store/renames.ts";
-import { recordEvidence, startWork } from "../store/work-records/work.ts";
+import { startWork } from "../store/work-records/work.ts";
 import { localItems, validate } from "../work/journal.ts";
 import { commit, GAME, git, IDS, KIT, liveFixture, liveIo, workFile } from "../work/testLive.ts";
 
@@ -128,19 +128,31 @@ it("keeps offline work, syncs two clones and rejects conflicting claims", async 
     ]);
     expect((await b.ok("work", "show", "sample-0002")).proposal.title).toBe("Right");
     expect(b.git("status", "--porcelain")).toBe("");
-    a.git(
+    // A rewritten branch that no longer contains the last tip a clone saw is refused.
+    const bare = join(a.cwd, "..", "bare");
+    const rewritten = a.git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.test",
       "--git-dir",
-      join(a.cwd, "..", "bare"),
-      "update-ref",
-      "-d",
-      "refs/heads/coordination-kit-work",
+      bare,
+      "commit-tree",
+      "coordination-kit-work^{tree}",
+      "-m",
+      "Rewritten",
     );
+    a.git("--git-dir", bare, "update-ref", "refs/heads/coordination-kit-work", rewritten);
+    const diverged = await a.invoke("work", "sync");
+    expect(diverged.code).toBe(3);
+    expect(diverged.err).toContain("work-journal-diverged");
+    a.git("--git-dir", bare, "update-ref", "-d", "refs/heads/coordination-kit-work");
     expect((await a.invoke("work", "sync")).err).toContain("work-journal-branch-missing");
   } finally {
     cleanup();
   }
 });
-it("shares work evidence without dispatch, private references or unrelated coordinator events", async () => {
+it("shares work and its released commit without dispatch or private references", async () => {
   const id = "sk-0001";
   const files = { kit: { [id]: workFile(id, "Kit item", "approved", { owner: KIT }) } };
   const a = liveFixture(files);
@@ -161,7 +173,7 @@ it("shares work evidence without dispatch, private references or unrelated coord
       return JSON.parse(io.output().out);
     }
     await run(a, "start", id, "--dispatch", "private-checkout");
-    await run(a, "commit", id, "aaaaaaa", "--ref", "private-evidence");
+    await run(a, "ready", id, "--summary", "Checked", "--evidence", "private-evidence");
     const { tip } = await run(a, "sync");
     expect(git(a.kit, "show", `${tip}:${id}.json`)).not.toMatch(/private-|nativeId|dispatch/);
     commit(b.kit, "Older checkout", { [`docs/work/${id}.md`]: null });
@@ -171,28 +183,19 @@ it("shares work evidence without dispatch, private references or unrelated coord
     expect(JSON.parse(stale.output().out).conflicts).toEqual([id]);
     commit(b.kit, "Catch up", { [`docs/work/${id}.md`]: files.kit[id]! });
     await run(b, "sync");
-    expect((await run(b, "show", id)).record.evidence).toMatchObject([{ sha: "aaaaaaa" }]);
+    expect((await run(b, "show", id)).record.state).toBe("ready");
     expect((await run(b, "sync")).tip).toBe(tip);
-    expect((await run(b, "commit", id, "aaaaaaa")).duplicate).toBe(true);
-    await run(a, "commit", id, "bbbbbbb", "--stage", "verified");
-    await run(b, "commit", id, "ccccccc", "--stage", "deployed");
-    await run(a, "sync");
-    const union = await run(b, "sync");
-    expect((await run(a, "sync")).tip).toBe(union.tip);
-    expect((await run(b, "sync")).tip).toBe(union.tip);
-    const recordMerge = (sha: string, ref: string) =>
-      run(a, "commit", id, sha, "--stage", "merged", "--ref", ref);
-    await recordMerge("ddddddd", "ci:first");
-    await recordMerge("eeeeeee", "ci:second");
-    await recordMerge("ddddddd", "ci:corrected");
-    const corrected = await run(a, "sync");
-    expect((await run(b, "sync")).tip).toBe(corrected.tip);
-    const { record } = await run(b, "show", id);
-    expect(
-      record.evidence
-        .filter(({ stage }: { stage: string }) => stage === "merged")
-        .map(({ sha }: { sha: string }) => sha),
-    ).toEqual(["ddddddd", "eeeeeee", "ddddddd"]);
+    const released = commit(a.kit, "Finish", {
+      [`docs/work/${id}.md`]: workFile(id, "Kit item", "done", { owner: KIT }),
+    });
+    git(a.kit, "push", "-q", "origin", "main");
+    await run(a, "verify", id);
+    const closed = await run(a, "sync");
+    expect((await run(b, "sync")).tip).toBe(closed.tip);
+    expect((await run(b, "show", id)).record).toMatchObject({
+      commit: released,
+      finishedStatus: "done",
+    });
   } finally {
     rmSync(a.base, { force: true, recursive: true });
     rmSync(b.base, { force: true, recursive: true });
@@ -206,9 +209,7 @@ it("exports one lifecycle for work recorded under a former and the current app I
     const prior = { id: "sk-0001", repository: "old-kit" };
     const current = { id: prior.id, repository: KIT };
     startWork(store, actor, { owner: KIT, parent: null, ref: prior });
-    recordEvidence(store, actor, { ref: prior, sha: "aaaaaaa", stage: "merged" });
     startWork(store, actor, { owner: KIT, parent: null, ref: current });
-    recordEvidence(store, actor, { ref: current, sha: "bbbbbbb", stage: "verified" });
     // Historical paired finish events; nothing writes them any more.
     for (const [ref, paired] of [
       [current, prior],
@@ -226,11 +227,9 @@ it("exports one lifecycle for work recorded under a former and the current app I
     renamed.append({ actor, key: renameEventKey(step), kind: RENAME_KIND, payload: { ...step } });
     const items = localItems(renamed, KIT, { rootApp: null });
     validate(items, KIT, [KIT]);
-    expect(items.get(current.id)?.entries.map(({ data, kind }) => [kind, data.sha])).toEqual([
-      ["work.started", undefined],
-      ["work.evidence", "aaaaaaa"],
-      ["work.evidence", "bbbbbbb"],
-      ["work.finished", undefined],
+    expect(items.get(current.id)?.entries.map(({ kind }) => kind)).toEqual([
+      "work.started",
+      "work.finished",
     ]);
   } finally {
     store.close();

@@ -95,7 +95,7 @@ so `@typescript-eslint/no-import-type-side-effects` requires it as `import type`
 | 3     | `workfiles/`       | The work-file convention: front matter, decision lines, and the work-file and documentation checks behind `check`              |
 | 4     | `adapters/`        | Claude, Codex and forge transports, harness session lineage and endpoint selection                                             |
 | 5     | `store/`           | The event store, its projections and file authority, the records over it, wakes and the store services                         |
-| 6     | `status/`, `work/` | `status`, apps and work references, the work verbs, Git work sync and the decision graph                                       |
+| 6     | `status/`, `work/` | `status`, apps and work references, the work verbs and Git work sync                                                           |
 | 7     | `commands/`        | Each command's options, parsing and output                                                                                     |
 | 8     | `src/*.ts`         | `bin.ts` and `cli.ts`                                                                                                          |
 

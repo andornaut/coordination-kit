@@ -32,7 +32,7 @@ schema 2.
 | `schema`           | Yes      | `2`.                                                                                                      |
 | `apps`             | Yes      | At least one app; see [apps and roles](#apps-and-roles).                                                  |
 | `instructionsRoot` | No       | The directory holding app and role instructions, default `docs/roles`; see [instructions](#instructions). |
-| `review`           | No       | Review stages for work items and the PR merge method; see [review](#review).                              |
+| `review`           | No       | The AI review stage for work items; see [review](#review).                                                |
 
 Unknown keys, such as `briefRoot`, are refused. Each problem is reported with its JSON pointer. The
 keys `project`, `kits`, `sharedRoles`, `compaction`, `timezone`, `wakeMinutes`, `appStateRoot`,
@@ -191,9 +191,11 @@ does not bind that role, no report is sent.
 
 ## Review
 
-The optional `review` array lists work item review stages in execution order. An absent field or
-`[]` disables review. Each stage appears at most once, and AI comes before PR.
-[AI review](../guides/ai-review.md#configure-a-review) has an example.
+The optional `review` array holds at most one stage, the AI review. An absent field or `[]`
+disables review. [AI review](../guides/ai-review.md#configure-a-review) has an example. A PR stage,
+`{"type": "pr"}` with or without `mergeMethod`, is refused with a message to remove it: the
+project merges by its own procedure, and [work verify](commands.md#work-verify) closes an item once
+its commit is on the default branch and every CI run passed.
 
 The AI stage, `{"type": "ai", ...}`, runs before an item is ready. Every key is required.
 
@@ -214,14 +216,10 @@ The AI stage, `{"type": "ai", ...}`, runs before an item is ready. Every key is 
   `./NAME`. A `global:NAME` value is `config-invalid`; run `migrate` with Coordination Kit
   20.5.0 first to convert it.
 
-The PR stage, `{"type": "pr", "mergeMethod"}`, states that items land through a GitHub pull
-request; see [review and merge](../guides/standalone.md#review-and-merge). Coordination Kit takes
-no forge action for it. The optional `mergeMethod` is GitHub's merge method: `merge`, `squash` or
-`rebase`.
-
 ## CI
 
-[work verify](commands.md#work-verify) waits for every CI run the forge reports on the merge and
+[work verify](commands.md#work-verify) waits for every CI run the forge reports on the released
+commit and
 requires each to pass. A commit without runs passes once 120 seconds of the wait have passed, so
 the forge can register its runs. There is nothing to configure: `requiredChecks` and
 `integration` are `config-invalid`.

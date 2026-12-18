@@ -1,12 +1,4 @@
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -29,19 +21,13 @@ import {
 } from "../store/decisions/questions.ts";
 import { readInbox } from "../store/messages/messages.ts";
 import { OPERATOR_ACTOR } from "../store/sessions/identity.ts";
-import {
-  appendClosedRequest,
-  appendImportedRequest,
-  fakeCodex,
-  type ImportedRequest,
-} from "../store/testStore.ts";
+import { fakeCodex } from "../store/testStore.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
 import { listApps } from "./apps.ts";
 import {
   wakeWorkNotice,
   workBlock,
   workCancel,
-  workCommit,
   workHistoryOf,
   workReady,
   workShow,
@@ -167,99 +153,114 @@ function kitFixture(change?: (roles: Record<string, Record<string, unknown>>) =>
 }
 
 describe("work verbs on work-file items", () => {
-  it.each(["claude", "codex"] as const)(
-    "wakes only the %s role that can act on new work",
-    async (harness) => {
-      const fixture = liveFixture(
-        {
-          game: { "sg-0001": workFile("sg-0001", "Parent", "approved") },
-          kit: { "sk-0001": workFile("sk-0001", "Child", "approved") },
-        },
-        (roles) => {
-          roles[ROLES.tech]!.harness = harness;
-          roles[ROLES.tech]!.conversations = { [harness]: IDS.tech };
-        },
-      );
-      const native = fakeCodex(IDS.tech);
-      const kit = {
-        ...live(fixture, IDS.kit, fixture.kit),
-        wakePorts: { connect: async () => native.client },
-      };
-      const layout = loadLayout(fixture.root);
-      const wakePath = wakeFilePath(layout, ROLES.tech);
-      const item = itemOf(kit, KIT, "sk-0001");
-      const recipient = { nativeId: IDS.tech, role: ROLES.tech };
-      const blocked = { owner: ROLES.tech, reason: "Private blocker details" };
-      const work = { kind: "work", ref: `${KIT}:sk-0001` };
-      const collect = () => {
-        const store = Store.forLayout(TEST_CONTEXT, layout);
-        try {
-          return readInbox(store, recipient).messages;
-        } finally {
-          store.close();
-        }
-      };
-      const wakeCount = () =>
-        harness === "codex"
-          ? native.adds().length
-          : existsSync(wakePath)
-            ? JSON.parse(readFileSync(wakePath, "utf8")).seq
-            : 0;
+  it("wakes a Codex role through its own recorded conversation", async () => {
+    const fixture = liveFixture(
+      {
+        game: { "sg-0001": workFile("sg-0001", "Parent", "approved") },
+        kit: { "sk-0001": workFile("sk-0001", "Child", "approved") },
+      },
+      (roles) => {
+        roles[ROLES.tech]!.harness = "codex";
+        roles[ROLES.tech]!.conversations = { codex: IDS.tech };
+      },
+    );
+    const native = fakeCodex(IDS.tech);
+    const kit = {
+      ...live(fixture, IDS.kit, fixture.kit),
+      wakePorts: { connect: async () => native.client },
+    };
+    const item = itemOf(kit, KIT, "sk-0001");
+    workStart(kit, item, { parent: `${GAME}:sg-0001` });
+    const result = await wakeWorkNotice(
+      kit,
+      workBlock(kit, item, { owner: ROLES.tech, reason: "Needs the parent" }),
+    );
+    expect(result.notice).toMatchObject({ recipient: ROLES.tech });
+    expect(native.adds()).toHaveLength(1);
+  });
 
-      workStart(kit, item, { parent: `${GAME}:sg-0001` });
-      await wakeWorkNotice(kit, workBlock(kit, item, { reason: "Local check" }));
-      expect(wakeCount()).toBe(0);
-      const result = await wakeWorkNotice(kit, workBlock(kit, item, blocked));
-      expect(result.notice).toMatchObject({ recipient: ROLES.tech });
-      const beforeRetry = Store.forLayout(TEST_CONTEXT, layout);
-      const head = beforeRetry.head();
-      beforeRetry.close();
-      const repeated = await wakeWorkNotice(kit, workBlock(kit, item, blocked));
-      expect(repeated.duplicate).toBe(true);
-      expect(repeated.notice).toBeUndefined();
-      const afterRetry = Store.forLayout(TEST_CONTEXT, layout);
-      expect(afterRetry.head()).toEqual(head);
-      afterRetry.close();
-      expect(wakeCount()).toBe(1);
-      expect(collect()).toMatchObject([
-        {
-          body: `Help clear the blocker on ${KIT}:sk-0001.`,
-          id: result.notice?.id,
+  it("wakes only the role that can act on new work", async () => {
+    const fixture = liveFixture(
+      {
+        game: { "sg-0001": workFile("sg-0001", "Parent", "approved") },
+        kit: { "sk-0001": workFile("sk-0001", "Child", "approved") },
+      },
+      (roles) => {
+        roles[ROLES.tech]!.harness = "claude";
+        roles[ROLES.tech]!.conversations = { claude: IDS.tech };
+      },
+    );
+    const kit = live(fixture, IDS.kit, fixture.kit);
+    const layout = loadLayout(fixture.root);
+    const wakePath = wakeFilePath(layout, ROLES.tech);
+    const item = itemOf(kit, KIT, "sk-0001");
+    const recipient = { nativeId: IDS.tech, role: ROLES.tech };
+    const blocked = { owner: ROLES.tech, reason: "Private blocker details" };
+    const work = { kind: "work", ref: `${KIT}:sk-0001` };
+    const collect = () => {
+      const store = Store.forLayout(TEST_CONTEXT, layout);
+      try {
+        return readInbox(store, recipient).messages;
+      } finally {
+        store.close();
+      }
+    };
+    const wakeCount = () =>
+      existsSync(wakePath) ? JSON.parse(readFileSync(wakePath, "utf8")).seq : 0;
+
+    workStart(kit, item, { parent: `${GAME}:sg-0001` });
+    await wakeWorkNotice(kit, workBlock(kit, item, { reason: "Local check" }));
+    expect(wakeCount()).toBe(0);
+    const result = await wakeWorkNotice(kit, workBlock(kit, item, blocked));
+    expect(result.notice).toMatchObject({ recipient: ROLES.tech });
+    const beforeRetry = Store.forLayout(TEST_CONTEXT, layout);
+    const head = beforeRetry.head();
+    beforeRetry.close();
+    const repeated = await wakeWorkNotice(kit, workBlock(kit, item, blocked));
+    expect(repeated.duplicate).toBe(true);
+    expect(repeated.notice).toBeUndefined();
+    const afterRetry = Store.forLayout(TEST_CONTEXT, layout);
+    expect(afterRetry.head()).toEqual(head);
+    afterRetry.close();
+    expect(wakeCount()).toBe(1);
+    expect(collect()).toMatchObject([
+      {
+        body: `Help clear the blocker on ${KIT}:sk-0001.`,
+        id: result.notice?.id,
+        links: expect.arrayContaining([work]),
+      },
+    ]);
+    workUnblock(kit, item);
+    const ready = await wakeWorkNotice(kit, workReady(kit, item));
+    expect(ready.notice).toMatchObject({ recipient: ROLES.tech });
+    expect((await wakeWorkNotice(kit, workReady(kit, item))).duplicate).toBe(true);
+    expect(wakeCount()).toBe(2);
+    expect(collect()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          body: `Review ready work ${KIT}:sk-0001.`,
+          id: ready.notice?.id,
           links: expect.arrayContaining([work]),
-        },
-      ]);
-      workUnblock(kit, item);
-      const ready = await wakeWorkNotice(kit, workReady(kit, item));
-      expect(ready.notice).toMatchObject({ recipient: ROLES.tech });
-      expect((await wakeWorkNotice(kit, workReady(kit, item))).duplicate).toBe(true);
-      expect(wakeCount()).toBe(2);
-      expect(collect()).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            body: `Review ready work ${KIT}:sk-0001.`,
-            id: ready.notice?.id,
-            links: expect.arrayContaining([work]),
-          }),
-        ]),
-      );
-      const guarded = Store.forLayout(TEST_CONTEXT, layout);
-      const { question } = openQuestion(guarded, recipient, { title: "Hold for this answer" });
-      guarded.close();
-      const later = await wakeWorkNotice(
-        kit,
-        workBlock(kit, item, { ...blocked, reason: "New cause" }),
-      );
-      expect(later.notice?.recipient).toBe(ROLES.tech);
-      expect(wakeCount()).toBe(2);
-      workUnblock(kit, item);
-      const clear = Store.forLayout(TEST_CONTEXT, layout);
-      cancelQuestion(clear, recipient, question.id, "No decision needed");
-      clear.close();
-      await wakeWorkNotice(kit, later);
-      expect(wakeCount()).toBe(2);
-      expect(collect().some(({ id }) => id === later.notice?.id)).toBe(true);
-    },
-  );
+        }),
+      ]),
+    );
+    const guarded = Store.forLayout(TEST_CONTEXT, layout);
+    const { question } = openQuestion(guarded, recipient, { title: "Hold for this answer" });
+    guarded.close();
+    const later = await wakeWorkNotice(
+      kit,
+      workBlock(kit, item, { ...blocked, reason: "New cause" }),
+    );
+    expect(later.notice?.recipient).toBe(ROLES.tech);
+    expect(wakeCount()).toBe(2);
+    workUnblock(kit, item);
+    const clear = Store.forLayout(TEST_CONTEXT, layout);
+    cancelQuestion(clear, recipient, question.id, "No decision needed");
+    clear.close();
+    await wakeWorkNotice(kit, later);
+    expect(wakeCount()).toBe(2);
+    expect(collect().some(({ id }) => id === later.notice?.id)).toBe(true);
+  });
 
   it("attributes each write to its caller: the owner's session or the operator", () => {
     const fixture = kitFixture();
@@ -533,7 +534,7 @@ describe("work verbs on work-file items", () => {
     expect(code(() => workReady(kit, item))).toBe("ai-review-required");
   });
 
-  it("blocks, unblocks, readies and records stage commits", () => {
+  it("blocks, unblocks and readies", () => {
     const fixture = kitFixture();
     const kit = live(fixture, undefined, fixture.kit);
     const item = itemOf(kit, KIT, "sk-0001");
@@ -563,43 +564,26 @@ describe("work verbs on work-file items", () => {
     expect(
       workHistoryOf(kit, item).events.find(({ kind }) => kind === "work.ready")?.payload,
     ).toMatchObject(input);
-    const evidence = workCommit(kit, item, { ref: "ci:run-1", sha: SHA, stage: "merged" });
-    expect(evidence.record.evidence).toMatchObject([
-      { ref: "ci:run-1", sha: SHA, source: null, stage: "merged" },
-    ]);
-    expect(
-      workCommit(kit, item, { ref: "ci:run-1", sha: SHA.toUpperCase(), stage: "merged" }).duplicate,
-    ).toBe(true);
-    expect(code(() => workCommit(kit, item, { sha: "nothex", stage: "merged" }))).toBe(
-      "invalid-sha",
-    );
-    expect(
-      code(() => workCommit(live(fixture, IDS.tech), item, { sha: SHA, stage: "merged" })),
-    ).toBe("not-owner");
+    expect(code(() => workBlock(live(fixture, IDS.tech), item, { reason: "x" }))).toBe("not-owner");
     expect(workHistoryOf(kit, item).events.map((event) => event.kind)).toEqual([
       "work.started",
       "work.blocked",
       "work.unblocked",
       "work.ready",
-      "work.evidence",
     ]);
   });
 
-  it("verifies the recorded merge on main and its CI, then closes the item", async () => {
+  it("closes a done item on its released commit once its CI passes", async () => {
     const fixture = kitFixture();
     const kit = live(fixture);
     const item = itemOf(kit, KIT, "sk-0001");
-    const path = join(fixture.kit, "docs/work/sk-0001.md");
-    const approved = readFileSync(path, "utf8");
     const verify = () => workVerify(kit, item, NO_CI);
     workStart(kit, item);
-    expect(await refusal(verify)).toBe("work-merge-unobserved");
-    expect(workHistoryOf(kit, item).events.map(({ kind }) => kind)).toEqual(["work.started"]);
+    expect(await refusal(verify)).toBe("work-not-done");
 
-    const sha = commit(fixture.kit, "Land sk-0001", {
-      "src/change.ts": "export const value = 1;\n",
+    const sha = commit(fixture.kit, "Finish sk-0001", {
+      "docs/work/sk-0001.md": workFile("sk-0001", "Approved item", "done"),
     });
-    workCommit(kit, item, { sha, stage: "merged" });
     // CI runs that have not passed leave the item open and report their state.
     const pending = {
       runs: [{ name: "build", state: "pending" as const }],
@@ -607,55 +591,52 @@ describe("work verbs on work-file items", () => {
       state: "pending" as const,
     };
     expect(
-      await workVerify(kit, item, (merged) => Promise.resolve({ ...pending, sha: merged })),
+      await workVerify(kit, item, (released) => Promise.resolve({ ...pending, sha: released })),
     ).toEqual({
       app: KIT,
       ci: pending,
       id: item.id,
       owner: expect.any(String),
       schema: 1,
-      workFile: { path: expect.stringContaining("sk-0001.md"), status: expect.any(String) },
+      workFile: { path: expect.stringContaining("sk-0001.md"), status: "done" },
     });
-    expect(workHistoryOf(kit, item).events.map(({ kind }) => kind)).toEqual([
-      "work.started",
-      "work.evidence",
-    ]);
+    expect(workHistoryOf(kit, item).events.map(({ kind }) => kind)).toEqual(["work.started"]);
     const finished = await verify();
     expect(finished.duplicate).toBe(false);
-    expect(finished.record).toMatchObject({ finishedStatus: "done", state: "finished" });
-    expect(finished.record.evidence.map(({ stage }) => stage)).toEqual(["merged", "verified"]);
+    expect(finished.record).toMatchObject({
+      commit: sha,
+      finishedStatus: "done",
+      state: "finished",
+    });
     expect((await verify()).duplicate).toBe(true);
-    expect(readFileSync(path, "utf8")).toBe(approved);
-    expect(git(fixture.kit, "rev-parse", "main")).toBe(sha);
 
     const io = liveIo(fixture, fixture.root);
     const exit = await main(io, ["work", "list", "--state", "closed", "--since", "2000-01-01"]);
     expect(exit, io.output().err).toBe(EXIT_OK);
     expect(JSON.parse(io.output().out).items).toContainEqual(
-      expect.objectContaining({ app: KIT, id: item.id, milestone: "done" }),
+      expect.objectContaining({ app: KIT, commit: sha, id: item.id, milestone: "done" }),
     );
     expect(code(() => workBlock(kit, item, { reason: "Late" }))).toBe("work-finished");
-    // Acceptance stages continue after the item closes.
-    expect(workCommit(kit, item, { sha, stage: "published" }).record.evidence).toHaveLength(3);
-    // A done file closes from the commit that set it done.
+    // A done file closes without a start.
     const done = await workVerify(kit, itemOf(kit, KIT, "sk-0003"), NO_CI);
     expect(done.record).toMatchObject({ startedAt: null, state: "finished" });
   });
 
-  it("reads and verifies work files on the default branch the remote's HEAD names", async () => {
+  it("closes only a released commit on the remote's default branch", async () => {
     const fixture = kitFixture();
     git(fixture.kit, "branch", "-m", "main", "trunk");
     nameDefaultBranch(fixture.kit, "trunk");
     const kit = live(fixture);
-    const item = itemOf(kit, KIT, "sk-0001");
+    const item = itemOf(kit, KIT, "sk-0003");
     expect(item.app.branch).toBe("trunk");
-    workStart(kit, item);
-    const sha = commit(fixture.kit, "Land sk-0001", { "src/change.ts": "export const x = 1;\n" });
-    workCommit(kit, item, { sha, stage: "merged" });
+    const sha = commit(fixture.kit, "Finish sk-0001", {
+      "docs/work/sk-0001.md": workFile("sk-0001", "Approved item", "done"),
+    });
     expect((await workVerify(kit, item, NO_CI)).record).toMatchObject({ state: "finished" });
-    // A done file closes from the commit on the default branch that set it done.
-    const done = await workVerify(kit, itemOf(kit, KIT, "sk-0003"), NO_CI);
-    expect(done.record).toMatchObject({ state: "finished" });
+    const unpushed = itemOf(kit, KIT, "sk-0001");
+    expect(await refusal(() => workVerify(kit, unpushed, NO_CI))).toBe("work-not-pushed");
+    git(fixture.kit, "update-ref", "refs/remotes/origin/trunk", sha);
+    expect((await workVerify(kit, unpushed, NO_CI)).record).toMatchObject({ commit: sha });
   });
 
   it("reviews work files on the default branch the remote's HEAD names", async () => {
@@ -723,17 +704,6 @@ describe("work verbs on work-file items", () => {
     );
   });
 
-  it("refuses a recorded merge that is not on main", async () => {
-    const fixture = kitFixture();
-    const kit = live(fixture);
-    const item = itemOf(kit, KIT, "sk-0001");
-    git(fixture.kit, "checkout", "-q", "-b", "side");
-    const sha = commit(fixture.kit, "Side change", { "side.txt": "side\n" });
-    git(fixture.kit, "checkout", "-q", "main");
-    workCommit(kit, item, { sha, stage: "merged" });
-    expect(await refusal(() => workVerify(kit, item, NO_CI))).toBe("work-merge-not-on-main");
-  });
-
   it.each([
     {
       expected: { finishedStatus: "superseded", successors: ["sk-0012", "sk-0013"] },
@@ -758,7 +728,7 @@ describe("work verbs on work-file items", () => {
       expected: { finishedStatus: "done", successors: [] },
       files: {},
       name: "done",
-      payload: {},
+      payload: { sha: expect.stringMatching(/^[0-9a-f]{40}$/) },
       status: "done",
     },
   ])(
@@ -789,45 +759,11 @@ describe("work verbs on work-file items", () => {
       expect((await close()).duplicate).toBe(true);
       const event = workHistoryOf(kit, item).events.at(-1)!;
       expect(event.kind).toBe("work.finished");
-      // A done close keeps the payload written before a finish recorded a status.
+      // A done close records no status, only its released commit.
       expect(event.payload).toEqual({ id: "sk-0011", owner: KIT, repository: KIT, ...payload });
       expect(workShow(kit, item).record).toMatchObject(expected);
     },
   );
-
-  it("requires shipment evidence only when the work file declares a path", async () => {
-    const fixture = liveFixture({
-      coordinator: {
-        "gc-0001": workFile("gc-0001", "Local policy", "done"),
-        "gc-0002": workFile("gc-0002", "Published source", "done").replace(
-          "status: done",
-          "status: done\nshipment: source",
-        ),
-        "gc-0003": workFile("gc-0003", "Deployed", "done").replace(
-          "status: done",
-          "status: done\nshipment: deployment",
-        ),
-      },
-    });
-    git(fixture.root, "remote", "add", "origin", join(fixture.root, "unused-remote"));
-    const context = live(fixture, IDS.coordinator);
-    const item = (id: string) => itemOf(context, ROLES.coordinator, id);
-    expect((await workVerify(context, item("gc-0001"), NO_CI)).duplicate).toBe(false);
-    // Source shipment: the merge must be on the remote's main.
-    expect(await refusal(() => workVerify(context, item("gc-0002"), NO_CI))).toBe(
-      "work-shipment-unverified",
-    );
-    expect(workShow(context, item("gc-0002")).record).toBeNull();
-    const sha = git(fixture.root, "rev-parse", "HEAD");
-    git(fixture.root, "update-ref", "refs/remotes/origin/main", sha);
-    expect((await workVerify(context, item("gc-0002"), NO_CI)).record.state).toBe("finished");
-    // Deployment shipment: a recorded deployment covering the merge.
-    expect(await refusal(() => workVerify(context, item("gc-0003"), NO_CI))).toBe(
-      "work-shipment-unverified",
-    );
-    workCommit(context, item("gc-0003"), { sha, stage: "deployed" });
-    expect((await workVerify(context, item("gc-0003"), NO_CI)).record.state).toBe("finished");
-  });
 
   it("refuses a superseded item that no work file on main supersedes", async () => {
     const fixture = liveFixture({
@@ -888,7 +824,6 @@ describe("work verbs on work-file items", () => {
     const item = itemOf(kit, KIT, "sk-0001");
     workStart(kit, item);
     workBlock(kit, item, { reason: "Waiting" });
-    workCommit(kit, item, { sha: SHA, stage: "implemented" });
     const before = workShow(kit, item).record;
     const store = Store.forLayout(TEST_CONTEXT, loadLayout(fixture.root));
     store.rebuild();
@@ -898,13 +833,24 @@ describe("work verbs on work-file items", () => {
 });
 
 describe("work commands", () => {
-  it("runs start, commit, show and history through the CLI with JSON output", async () => {
+  it("runs start, ready, show, history and list through the CLI with JSON output", async () => {
     const fixture = kitFixture();
+    commit(fixture.kit, "Close an item the coordinator approved", {
+      "docs/work/sk-0004.md": workFile("sk-0004", "Coordinator item", "done", {
+        approved: "game-coordinator, 2026-11-01",
+      }),
+    });
     const run = async (nativeId: string | undefined, ...argv: string[]) => {
       const io = liveIo(fixture, fixture.kit, nativeId);
       const exit = await main(io, argv);
       return { exit, ...io.output() };
     };
+    const list = async (...argv: string[]) => {
+      const result = await run(undefined, "work", "list", ...argv);
+      expect(result.exit, result.err).toBe(EXIT_OK);
+      return JSON.parse(result.out);
+    };
+    const ids = (entries: readonly { id: string }[]) => entries.map(({ id }) => id);
     const started = await run(undefined, "work", "start", "sk-0001");
     expect(started.exit, started.err).toBe(EXIT_OK);
     expect(JSON.parse(started.out)).toMatchObject({
@@ -912,49 +858,78 @@ describe("work commands", () => {
       record: { state: "started" },
       schema: 1,
     });
-    const committed = await run(undefined, "work", "commit", "sk-0001", SHA);
-    expect(committed.exit, committed.err).toBe(EXIT_OK);
     const ready = ["--summary", "Validated", "--evidence", "ci:run-1", "--evidence", "ci:run-2"];
     const refused = await run(IDS.tech, "work", "ready", "sk-0001", ...ready);
     expect(refused).toMatchObject({ err: '{"error":"not-owner"}\n', exit: EXIT_REFUSED });
     for (const argv of [
-      ["--summary", "Validated"],
-      ["--evidence", "ci:run-1"],
-      [...ready, "--head", SHA],
+      ["work", "ready", "sk-0001", "--summary", "Validated"],
+      ["work", "start"],
+      ["work", "commit", "sk-0001", SHA],
+      ["work", "graph"],
+      ["work", "list", "--state", "done"],
+      ["work", "list", "--since", "2026-11-01"],
+      ["work", "list", "--state", "open", "--audit"],
+      ["work", "list", "Done item", "--state", "closed"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
-      expect((await run(IDS.kit, "work", "ready", "sk-0001", ...argv)).exit, argv.join(" ")).toBe(
-        EXIT_USAGE,
-      );
+      expect((await run(IDS.kit, ...argv)).exit, argv.join(" ")).toBe(EXIT_USAGE);
     }
-    // A release tag shows a release, so `published` is no longer recorded.
-    for (const stage of ["landed", "published"]) {
-      // eslint-disable-next-line no-await-in-loop
-      expect((await run(IDS.kit, "work", "commit", "sk-0001", SHA, "--stage", stage)).exit).toBe(
-        EXIT_USAGE,
-      );
-    }
-    expect((await run(IDS.kit, "work", "start")).exit).toBe(EXIT_USAGE);
-    expect((await run(IDS.kit, "work", "finish", "sk-0001")).exit).toBe(EXIT_USAGE);
-    expect((await run(IDS.kit, "work", "start", "sk-0001", "--native-id", IDS.kit)).exit).toBe(
-      EXIT_USAGE,
-    );
-    for (const removed of ["merge", "pr"]) {
-      // eslint-disable-next-line no-await-in-loop
-      expect((await run(undefined, "work", removed, "sk-0001")).exit).toBe(EXIT_USAGE);
-    }
+    expect((await run(IDS.kit, "work", "ready", "sk-0001", ...ready)).exit).toBe(EXIT_OK);
     const show = await run(undefined, "work", "show", `${KIT}:sk-0001`);
     expect(JSON.parse(show.out)).toMatchObject({
       holds: [],
       kind: "file",
       owner: KIT,
-      record: { evidence: [{ stage: "implemented" }] },
+      record: { commit: null, state: "ready" },
       workFile: { status: "approved", title: "Approved item" },
     });
     const history = await run(undefined, "work", "history", "sk-0001");
     expect(
       (JSON.parse(history.out) as { events: { kind: string }[] }).events.map((e) => e.kind),
-    ).toEqual(["work.started", "work.evidence"]);
+    ).toEqual(["work.started", "work.ready"]);
+
+    // Open items carry the store's milestone; a query matches IDs and titles.
+    const open = await list();
+    expect(open.complete).toBe(true);
+    expect(open.items.map(({ app, id }: { app: string; id: string }) => `${app}:${id}`)).toEqual([
+      `${GAME}:sg-0001`,
+      `${GAME}:sg-0002`,
+      `${GAME}:sg-0003`,
+      `${KIT}:sk-0001`,
+      `${KIT}:sk-0002`,
+    ]);
+    expect(open.items.find(({ id }: { id: string }) => id === "sk-0001")).toEqual({
+      app: KIT,
+      blocked: false,
+      closedAt: null,
+      commit: null,
+      id: "sk-0001",
+      kind: "file",
+      milestone: "ready",
+      owner: KIT,
+      title: "Approved item",
+    });
+    expect(open.items.find(({ id }: { id: string }) => id === "sg-0003")).toMatchObject({
+      owner: ROLES.art,
+    });
+    expect((await list("sk-0003")).items).toMatchObject([{ milestone: "done", owner: KIT }]);
+    const found = await list("Owned item");
+    expect(found).toMatchObject({ match: "title", query: "Owned item", status: "match" });
+    expect(ids(found.items)).toEqual(["sg-0003"]);
+    expect((await list("nothing here")).status).toBe("no-match");
+
+    // Closed items: those `work verify` closed carry its time, newest first; file-only ones last.
+    const verified = await run(IDS.kit, "work", "verify", "sk-0004");
+    expect(verified.exit, verified.err).toBe(EXIT_OK);
+    expect(ids((await list("--state", "closed")).items)).toEqual(["sk-0004", "sk-0003"]);
+    const since = await list("--state", "closed", "--since", "2026-11-01");
+    expect(since).toMatchObject({ audit: false, since: "2026-11-01T00:00:00.000Z" });
+    expect(since.items).toMatchObject([
+      { closedAt: expect.any(String), id: "sk-0004", milestone: "done" },
+    ]);
+    expect(ids((await list("--state", "closed", "--audit")).items)).toEqual(["sk-0003"]);
+    expect((await list("--state", "closed", "--since", "2100-01-01")).items).toEqual([]);
+
     // A bare ID names the app at the working directory; outside every app, none.
     const root = liveIo(fixture, fixture.root);
     expect(await main(root, ["work", "show", "sk-0001"])).toBe(EXIT_REFUSED);
@@ -962,43 +937,8 @@ describe("work commands", () => {
     const outside = liveIo(fixture, fixture.base);
     expect(await main(outside, ["work", "show", "sk-0001"])).toBe(EXIT_REFUSED);
     expect(outside.output().err).toBe('{"error":"work-app-required"}\n');
-  });
 
-  it("refuses configuration problems and reports Git failures as transient", async () => {
-    const fixture = kitFixture();
-    const layout = loadLayout(fixture.root);
-    const run = async (...argv: string[]) => {
-      const io = liveIo(fixture, fixture.root);
-      const exit = await main(io, argv);
-      return { exit, ...io.output() };
-    };
-    const show = () => run("work", "show", `${KIT}:sk-0001`);
-    expect((await show()).exit).toBe(EXIT_OK);
-
-    const registry = readFileSync(layout.registryFile, "utf8");
-    const stale = JSON.parse(registry);
-    stale.roles["old-kit"] = stale.roles[KIT];
-    writeFileSync(layout.registryFile, JSON.stringify(stale));
-    expect(await show()).toMatchObject({
-      err: '{"error":"registry-role-unconfigured","reason":"old-kit"}\n',
-      exit: EXIT_REFUSED,
-    });
-    rmSync(layout.registryFile);
-    expect(await show()).toMatchObject({
-      err: '{"error":"registry-missing"}\n',
-      exit: EXIT_REFUSED,
-    });
-    writeFileSync(layout.registryFile, registry);
-
-    const protocol = join(layout.varDir, "work-protocol.json");
-    writeFileSync(protocol, '{"schema":99}');
-    expect(await run("work", "start", `${KIT}:sk-0001`)).toMatchObject({
-      err: expect.stringContaining('{"error":"external-state-root","reason":"move '),
-      exit: EXIT_REFUSED,
-    });
-    rmSync(protocol);
-
-    // A Git failure inside the app's repository is transient; no repository or no directory is not.
+    // A Git failure inside the app's repository is transient.
     const context = live(fixture);
     const kit = realpathSync(fixture.kit);
     const broken: GitRunner = (cwd, args) => {
@@ -1007,6 +947,7 @@ describe("work commands", () => {
       }
       return context.git(cwd, args);
     };
+    const layout = loadLayout(fixture.root);
     const failing = { ...context, apps: listApps(broken, layout), git: broken };
     let failure: unknown;
     try {
@@ -1018,156 +959,15 @@ describe("work commands", () => {
       exit: EXIT_INVALID,
       message: "app-git-failed: git-failed: fatal: index file corrupt",
     });
-    const unavailable = { err: '{"error":"app-unavailable"}\n', exit: EXIT_REFUSED };
-    renameSync(join(fixture.kit, ".git"), join(fixture.base, "kit.git"));
-    expect(await show()).toMatchObject(unavailable);
-    renameSync(fixture.kit, join(fixture.base, "moved-kit"));
-    expect(await show()).toMatchObject(unavailable);
-  });
-
-  it("lists the open items with their milestones, or every item matching a description", async () => {
-    const fixture = kitFixture();
-    const run = async (...argv: string[]) => {
-      const io = liveIo(fixture, fixture.root);
-      const exit = await main(io, argv);
-      return { exit, ...io.output() };
-    };
-    const all = await run("work", "list");
-    expect(all.exit, all.err).toBe(EXIT_OK);
-    const listed = JSON.parse(all.out) as {
-      items: { app: string; id: string; kind: string; milestone: string }[];
-      complete: boolean;
-    };
-    expect(listed.complete).toBe(true);
-    expect(listed.items.map(({ app, id }) => `${app}:${id}`)).toEqual([
-      `${GAME}:sg-0001`,
-      `${GAME}:sg-0002`,
-      `${GAME}:sg-0003`,
-      `${KIT}:sk-0001`,
-      `${KIT}:sk-0002`,
-    ]);
-    expect(JSON.parse((await run("work", "list", "sk-0003")).out).items).toMatchObject([
-      { kind: "file", milestone: "done", owner: KIT },
-    ]);
-    expect(listed.items.find(({ id }) => id === "sg-0003")).toMatchObject({ owner: ROLES.art });
-    const found = JSON.parse((await run("work", "list", "Owned item")).out);
-    expect(found).toMatchObject({ match: "title", query: "Owned item", status: "match" });
-    expect(found.items.map(({ id }: { id: string }) => id)).toEqual(["sg-0003"]);
-    expect(JSON.parse((await run("work", "list", "nothing here")).out).status).toBe("no-match");
     // A store refusal a retry cannot clear ends the partial list with its own code.
-    const pointer = join(loadLayout(fixture.root).varDir, "work-protocol.json");
-    writeFileSync(pointer, "{}\n");
-    const pointed = await run("work", "list");
+    writeFileSync(join(layout.varDir, "work-protocol.json"), "{}\n");
+    const pointed = await run(undefined, "work", "list");
     expect(pointed).toMatchObject({ exit: EXIT_REFUSED });
     expect(JSON.parse(pointed.err)).toMatchObject({ error: "external-state-root" });
     expect(JSON.parse(pointed.out)).toMatchObject({
       complete: false,
       store: { reason: "external-state-root", status: "unavailable" },
     });
-  });
-});
-
-describe("closed work history", () => {
-  function imported(id: string, origin: string): ImportedRequest {
-    return {
-      id,
-      kind: "request",
-      owner: KIT,
-      question: null,
-      reason: null,
-      requiredOwner: null,
-      source: { origin, reference: null },
-      state: "open",
-      summary: `Fixture ${id}`,
-      updatedAt: "2026-11-01T00:00:00.000Z",
-      work: [],
-    };
-  }
-
-  it("lists the items and requests closed since a time, newest first, and audits them", async () => {
-    const fixture = kitFixture();
-    commit(fixture.kit, "Close an item the coordinator approved", {
-      "docs/work/sk-0004.md": workFile("sk-0004", "Coordinator item", "done", {
-        approved: "game-coordinator, 2026-11-01",
-      }),
-    });
-    const store = Store.forLayout(TEST_CONTEXT, loadLayout(fixture.root));
-    try {
-      const importer = { nativeId: null, role: ROLES.coordinator };
-      appendImportedRequest(store, importer, imported("request-open", "native-user"));
-      for (const [id, origin] of [
-        ["request-role", "owner-attested"],
-        ["request-user", "native-user"],
-      ] as const) {
-        appendImportedRequest(store, importer, imported(id, origin));
-        appendClosedRequest(store, { nativeId: null, role: KIT }, { id, reason: "Handled" });
-      }
-    } finally {
-      store.close();
-    }
-    const run = async (...argv: string[]) => {
-      const io = liveIo(fixture, fixture.root);
-      const exit = await main(io, ["work", "list", ...argv]);
-      return { exit, ...io.output() };
-    };
-    const ids = (entries: readonly { id: string }[]) => entries.map(({ id }) => id);
-
-    const closed = await run("--state", "closed", "--since", "2026-11-01");
-    expect(closed.exit, closed.err).toBe(EXIT_OK);
-    const listed = JSON.parse(closed.out);
-    expect(listed).toMatchObject({
-      audit: false,
-      complete: true,
-      since: "2026-11-01T00:00:00.000Z",
-      status: "listed",
-    });
-    expect(ids(listed.items)).toEqual(["sk-0004", "sk-0003"]);
-    expect(listed.items[0]).toEqual({
-      app: KIT,
-      blocked: false,
-      closedAt: expect.any(String),
-      id: "sk-0004",
-      kind: "file",
-      milestone: "done",
-      owner: KIT,
-      title: "Coordinator item",
-    });
-    expect(ids(listed.requests)).toEqual(["request-role", "request-user"]);
-    expect(listed.requests[0]).toMatchObject({ app: KIT, closedAt: TEST_CLOCK().toISOString() });
-
-    const audit = JSON.parse(
-      (await run("--state", "closed", "--since", "2026-11-01", "--audit")).out,
-    );
-    expect([ids(audit.items), ids(audit.requests)]).toEqual([["sk-0003"], ["request-user"]]);
-    const later = JSON.parse(
-      (await run("--state", "closed", "--since", listed.items[0].closedAt)).out,
-    );
-    expect(ids(later.items)).toEqual(["sk-0004"]);
-    const future = JSON.parse((await run("--state", "closed", "--since", "2100-01-01")).out);
-    expect([future.items, future.requests]).toEqual([[], []]);
-    // Without --state closed, the list holds the open items and open requests.
-    const open = JSON.parse((await run()).out);
-    expect(ids(open.items)).not.toContain("sk-0003");
-    expect(open.items.find(({ id }: { id: string }) => id === "sk-0001")).toMatchObject({
-      closedAt: null,
-    });
-    expect(ids(open.requests)).toEqual(["request-open"]);
-    // Without --since, every closed item lists.
-    const ever = JSON.parse((await run("--state", "closed")).out);
-    expect([ids(ever.items), ever.since]).toEqual([["sk-0004", "sk-0003"], null]);
-    expect(JSON.parse((await run("--state", "open")).out).items).toEqual(open.items);
-    for (const argv of [
-      ["--state", "done"],
-      ["--since", "2026-11-01"],
-      ["--audit"],
-      ["--state", "open", "--audit"],
-      ["Done item", "--state", "closed"],
-      ["Done item", "--state", "open"],
-      ["--state", "closed", "--since", "2026-11-01T09:00"],
-    ]) {
-      // eslint-disable-next-line no-await-in-loop
-      expect((await run(...argv)).exit, argv.join(" ")).toBe(EXIT_USAGE);
-    }
   });
 
   it("shows a store record whose work file left the default branch", () => {
@@ -1232,8 +1032,9 @@ describe("apps sharing one checkout", () => {
     expect(await main(beta, ["work", "start", "al-0001"])).toBe(EXIT_REFUSED);
     expect(beta.output().err).toBe('{"error":"work-file-missing"}\n');
     expect(workStart(alpha, itemOf(alpha, "beta", "be-0001")).app).toBe("beta");
-    const sha = git(fixture.root, "rev-parse", "HEAD");
-    workCommit(alpha, itemOf(alpha, "alpha", "al-0001"), { sha, stage: "merged" });
+    commit(fixture.root, "Finish al-0001", {
+      "apps/alpha/docs/work/al-0001.md": workFile("al-0001", "Alpha item", "done"),
+    });
     const closed = await workVerify(alpha, itemOf(alpha, "alpha", "al-0001"), NO_CI);
     expect(closed.record).toMatchObject({ repository: "alpha", state: "finished" });
     const listed = async (...argv: string[]) => {

@@ -40,7 +40,7 @@ export interface WorkspaceConfig {
   readonly instructionsRoot?: string;
   /** Deprecated keys the file still has, each still accepted; omitted when none. */
   readonly deprecated?: readonly DeprecatedKey[];
-  /** Review stages; the PR stage carries GitHub's merge method. */
+  /** Review stages: at most one AI review. */
   readonly review?: readonly ReviewStage[];
 }
 

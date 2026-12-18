@@ -96,7 +96,7 @@ Review starts disabled. For a checkout named `ops`:
 }
 ```
 
-Configure [review stages](standalone.md#review-and-merge) in `coordination-kit.json`, then commit
+Configure [AI review](ai-review.md#configure-a-review) in `coordination-kit.json`, then commit
 it and `.gitignore`. [Back up](operations.md#back-up-and-verify-the-store) the ignored
 `.coordination-kit/` directory separately. Start your
 agent session in the primary checkout, [join its role](#start-or-resume-a-registered-session) and

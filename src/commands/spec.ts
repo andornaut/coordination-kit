@@ -2,7 +2,6 @@
 // command accepts always appears in exact-command help.
 import { type CommandSpec, formSynopsis, usageText } from "../core/cli/usage.ts";
 import { CHECK_OPTIONS } from "./check.ts";
-import { WORK_GRAPH_OPTIONS, WORK_WHY_OPTIONS } from "./graph.ts";
 import { INIT_OPTIONS } from "./project/init.ts";
 import { RENAME_OPTIONS } from "./rename.ts";
 import { ROLE_CHECK_OPTIONS } from "./roleCheck.ts";
@@ -34,7 +33,6 @@ import {
 } from "./store/session.ts";
 import {
   WORK_BLOCK_OPTIONS,
-  WORK_COMMIT_OPTIONS,
   WORK_ITEM_OPTIONS,
   WORK_LIST_OPTIONS,
   WORK_NEW_OPTIONS,
@@ -325,7 +323,7 @@ export const SPECS = {
     group: "work",
     options: WORK_LIST_OPTIONS,
     summary:
-      "list the open work items and requests with their milestones, the items whose ID or title " +
+      "list the open work items with their milestones, the items whose ID or title " +
       "matches TEXT, or the closed ones, since a date or timestamp with --since",
     values: { state: "open|closed" },
   },
@@ -365,13 +363,6 @@ export const SPECS = {
     options: WORK_ITEM_OPTIONS,
     summary: "print the work file's path",
   },
-  "work commit": {
-    forms: [["WORK", "SHA", "stage?", "ref?"]],
-    group: "work",
-    options: WORK_COMMIT_OPTIONS,
-    summary: "record a stage commit of a work-file item (implemented by default)",
-    values: { ref: "REF", stage: "implemented|merged|verified|deployed" },
-  },
   "work block": {
     forms: [["WORK", "reason", "owner?"]],
     group: "work",
@@ -405,7 +396,7 @@ export const SPECS = {
     group: "work",
     options: WORK_VERIFY_OPTIONS,
     summary:
-      "observe the item's merge on its default branch, wait for its CI to pass, then close it",
+      "close a done item once its released commit is pushed and its CI passed, or a superseded one",
     values: { "ci-timeout": "DURATION" },
   },
   "work cancel": {
@@ -419,19 +410,6 @@ export const SPECS = {
     group: "work",
     options: WORK_ITEM_OPTIONS,
     summary: "synchronize an app's work journal on its checkout's journal branch",
-  },
-  "work graph": {
-    forms: [["[WORK]", "depth?"]],
-    group: "work",
-    options: WORK_GRAPH_OPTIONS,
-    summary: "print the decision graph, or a work item's neighbourhood (depth 2 by default)",
-    values: { depth: "N" },
-  },
-  "work why": {
-    forms: [["DECISION"]],
-    group: "work",
-    options: WORK_WHY_OPTIONS,
-    summary: "print a decision's supersedes chain with each item's approved line, if any",
   },
 } as const satisfies Readonly<Record<string, GroupedSpec>>;
 /* eslint-enable sort-keys */

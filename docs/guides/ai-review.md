@@ -25,8 +25,7 @@ rules.
 ## Configure a review
 
 Add an AI stage to the top-level `review` array in `coordination-kit.json`.
-[Review](../reference/configuration.md#review) defines each key. A
-[PR stage](standalone.md#review-and-merge) can follow AI, or stand alone. This example reviews every item, blocks ready while findings remain after two
+[Review](../reference/configuration.md#review) defines each key. This example reviews every item, blocks ready while findings remain after two
 rounds and names three reviewers:
 
 ```json

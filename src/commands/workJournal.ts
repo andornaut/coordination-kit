@@ -14,8 +14,6 @@ import { type App, appAt, appCheckout, appNamed, appRemote } from "../work/apps.
 import type { WorkContext } from "../work/context.ts";
 import {
   appendEntries,
-  compact,
-  conflict,
   type Item,
   type Journal,
   localItems,
@@ -58,7 +56,6 @@ interface Cursor {
   repository: string;
   tip: string | null;
   firstPushPending?: true;
-  receipts: Record<string, string>;
 }
 /** One run over an app's journal: the store, the app, its cursor file and the saved cursor. */
 interface Run {
@@ -70,24 +67,17 @@ interface Run {
 }
 
 function readCursor(path: string, repository: string): Cursor {
-  // The first run starts from an empty cursor: no tip and no receipts.
+  // The first run starts from an empty cursor: no tip.
   const saved = readJsonIfExists(path) as Cursor | undefined;
-  const cursor: Cursor = saved ?? { receipts: {}, repository, schema: 1, tip: null };
+  const cursor: Cursor = saved ?? { repository, schema: 1, tip: null };
   ensure(cursor.schema === 1 && cursor.repository === repository, "work-cursor-invalid");
   return cursor;
 }
 
-/** The local journal, with each item the cursor holds a receipt for compacted under it. */
+/** The local journal. */
 function readLocal(run: Run): Journal {
-  const { app, context, cursor, store } = run;
+  const { app, context, store } = run;
   const items = localItems(store, app.id, { rootApp: rootApp(context.layout) });
-  for (const [id, receipt] of Object.entries(cursor.receipts)) {
-    const item = items.get(id);
-    if (!item) {
-      conflict(id);
-    }
-    items.set(id, { ...compact(item), receipt });
-  }
   validate(items, app.id, app.roles);
   return items;
 }
@@ -99,17 +89,13 @@ function saveCursor(
   firstPushPending = run.cursor.firstPushPending === true,
 ) {
   const repository = run.app.id;
-  const receipts = Object.fromEntries(
-    [...items].filter(([, item]) => item.receipt).map(([id, item]) => [id, item.receipt]),
-  );
   writeJsonDurable(run.path, {
     ...(firstPushPending ? { firstPushPending: true } : {}),
-    receipts,
     repository,
     schema: 1,
     tip,
   });
-  return { items: items.size, receipts: Object.keys(receipts).length, repository, schema: 1, tip };
+  return { items: items.size, repository, schema: 1, tip };
 }
 
 /**
@@ -198,7 +184,7 @@ export const workSync = journal(
       const app = selectApp(context, name);
       const path = cursorPath(layout.varDir, app.id);
       return withLock(
-        join(layout.varDir, "project-tasks.lock"),
+        join(layout.varDir, "work-sync.lock"),
         () => syncJournal({ app, context, cursor: readCursor(path, app.id), path, store }),
         { nonBlocking: true },
       );

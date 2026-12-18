@@ -5,7 +5,7 @@ import { GIT_OBJECT_ID } from "../core/ids.ts";
 import { canonicalJson, sha256 } from "../store/eventCodec.ts";
 import { ensure, ReasonedStoreError } from "../store/types.ts";
 import { ITEM_ID } from "./apps.ts";
-import { compact, type Entry, type Item, type Journal, retained, terminal } from "./journal.ts";
+import type { Entry, Item, Journal } from "./journal.ts";
 
 /**
  * The work journal branch of an app: `coordination-kit-work` for the app at its checkout root,
@@ -18,76 +18,37 @@ export function journalBranch(app: { readonly id: string; readonly within: strin
     : `refs/heads/coordination-kit-work-${app.id}`;
 }
 const same = (left: unknown, right: unknown) => canonicalJson(left) === canonicalJson(right);
-export function prefix(left: Entry[], right: Entry[]) {
+
+/** Whether `left` is `right` or the start of it: a journal only grows. */
+function prefix(left: readonly Entry[], right: readonly Entry[]): boolean {
   return left.length <= right.length && same(left, right.slice(0, left.length));
 }
-// Landing corrections are ordered. Independent stage proofs are a set and may arrive late.
-const proof = (e: Entry) => e.kind === "work.evidence" && e.data.stage !== "merged";
-const lifecycle = (item: Item) => item.entries.filter((e) => !proof(e));
-const proofKey = (e: Entry) => canonicalJson(e.data);
-function contains(item: Item, prior: Item) {
-  const keys = new Set(item.entries.filter(proof).map(proofKey));
-  return prior.entries.filter(proof).every((e) => keys.has(proofKey(e)));
+
+/** Whether `next` continues `prior`. */
+export function advance(prior: Item, next: Item): boolean {
+  return prefix(prior.entries, next.entries);
 }
-function advance(prior: Item, next: Item) {
-  if (!contains(next, prior)) {
-    return false;
-  }
-  if (prior.receipt) {
-    return prior.receipt === next.receipt && prefix(lifecycle(prior), lifecycle(next));
-  }
-  if (!next.receipt) {
-    return prefix(lifecycle(prior), lifecycle(next));
-  }
-  if (prior.entries.some(terminal)) {
-    return advance(compact(prior), next);
-  }
-  // Compaction only elides intermediate stages. Admission and ownership survive.
-  return prefix(lifecycle(prior).filter(retained), lifecycle(next));
-}
-function combine(base: Item | undefined, left: Item, right: Item): Item | undefined {
+
+/**
+ * The item two sides agree on: the longer when one continues the other, else undefined, a
+ * conflict. With a `base`, the local side must also continue it or be the start of it.
+ */
+export function combine(base: Item | undefined, left: Item, right: Item): Item | undefined {
   if (base && !advance(base, left) && !advance(left, base)) {
     return undefined;
   }
-  const l = lifecycle(left),
-    r = lifecycle(right);
-  let winner: Item;
-  if (left.receipt || right.receipt) {
-    const receipt = right.receipt ? right : left;
-    const other = right.receipt ? left : right;
-    if (!other.entries.some(terminal) && (!base || !same(lifecycle(base), lifecycle(other)))) {
-      return undefined;
-    }
-    if (!advance({ ...other, entries: lifecycle(other) }, receipt)) {
-      return undefined;
-    }
-    winner = receipt;
-  } else if (prefix(l, r)) {
-    winner = right;
-  } else if (prefix(r, l)) {
-    winner = left;
-  } else {
-    return undefined;
+  if (advance(left, right)) {
+    return right;
   }
-  const seen = new Set<string>();
-  const proofs = [...right.entries, ...left.entries].filter(proof).filter((e) => {
-    const key = proofKey(e);
-    if (seen.has(key)) {
-      return false;
-    }
-    seen.add(key);
-    return true;
-  });
-  return { ...winner, entries: [...lifecycle(winner), ...proofs] };
+  return advance(right, left) ? left : undefined;
 }
-function missing(item: Item, prior: Item) {
-  const seen = new Set(prior.entries.filter(proof).map(proofKey));
-  const before = item.receipt ? lifecycle(prior).filter(retained) : lifecycle(prior);
-  return [
-    ...lifecycle(item).slice(before.length),
-    ...item.entries.filter((e) => proof(e) && !seen.has(proofKey(e))),
-  ];
-}
+
+/**
+ * Three-way reconcile of an app's journal: the last tip this clone saw (`base`), the local items
+ * and the remote tip. Returns the merged journal to publish, the entries each local item lacks
+ * (`incoming`) and the conflicting IDs, which keep their remote form and import nothing. A
+ * conflict extends to every item that depends on it. `admit` refuses an item that changed.
+ */
 export function reconcile(
   base: Journal,
   local: Journal,
@@ -116,7 +77,7 @@ export function reconcile(
       continue;
     }
     merged.set(id, next);
-    incoming.set(id, missing(next, item));
+    incoming.set(id, next.entries.slice(item.entries.length));
   }
   for (const [id, item] of remote) {
     if (!local.has(id)) {
@@ -205,7 +166,7 @@ export function transport(
           "work-journal-tree-invalid",
         );
         const raw = git(["cat-file", "blob", match[1]!]);
-        const item = JSON.parse(raw) as Item;
+        const item = JSON.parse(raw) as Item & { receipt?: unknown };
         ensure(
           raw === canonicalJson(item) &&
             Object.keys(item).every((k) =>
@@ -213,7 +174,17 @@ export function transport(
             ),
           "work-journal-item-invalid",
         );
-        items.set(match[2]!, item);
+        // Journals published before Coordination Kit 21 may hold stage evidence and receipts;
+        // neither is shared any longer.
+        const { entries, id, repository, schema } = item;
+        items.set(match[2]!, {
+          entries: Array.isArray(entries)
+            ? entries.filter((entry) => entry?.kind !== "work.evidence")
+            : entries,
+          id,
+          repository,
+          schema,
+        });
       }
     }
     cache.set(commit, items);
@@ -232,7 +203,14 @@ export function transport(
         branch,
       ]);
       if (base) {
-        git(["merge-base", "--is-ancestor", base, tip]);
+        try {
+          git(["merge-base", "--is-ancestor", base, tip]);
+        } catch {
+          throw new ReasonedStoreError(
+            "work-journal-diverged",
+            `${branch} no longer contains ${base}; it was rewritten`,
+          );
+        }
       }
     } else {
       ensure(!base, "work-journal-branch-missing");

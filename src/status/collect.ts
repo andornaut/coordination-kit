@@ -1,43 +1,35 @@
-// Every configured app's work items joined with their store records, imported requests and
-// delivery evidence, one derived status per item: the inventory `work list` reads, with one
-// history pass per checkout, one work-file pass per app and one read of the store. `status` reads
-// only the store views. Both are read-only.
+// Every configured app's work items: each work file on its app's default branch joined with its
+// store record, the inventory `work list` reads, with one work-file read per app and one read of
+// the store. `status` reads only the store views. Both are read-only, and neither reads Git history.
 import { basename } from "node:path";
 
 import { isMalformedAddress, resolveTargets, splitRoleKey } from "../core/address.ts";
 import type { Io } from "../core/cli/io.ts";
 import { type Layout, loadLayout, rootApp } from "../core/configuration/layout.ts";
 import { workspaceWakePaused } from "../core/configuration/workspaceWake.ts";
-import {
-  type GitRunner,
-  type History,
-  type MainFiles,
-  readHistory,
-  readMainFiles,
-} from "../core/git.ts";
+import { type GitRunner, readFilesAt } from "../core/git.ts";
 import { journalRenames } from "../store/context.ts";
-import type { Store } from "../store/db.ts";
 import type { HoldView, QuestionView } from "../store/decisions/questions.ts";
 import type { UnreadMessage } from "../store/types.ts";
-import type { RequestRecord } from "../store/work-records/requests.ts";
 import type { WorkRecord } from "../store/work-records/work.ts";
-import { type App, appNamed, appOfRoleKey, listApps, workDirectory } from "../work/apps.ts";
+import {
+  type App,
+  appNamed,
+  appOfRoleKey,
+  defaultBranchRef,
+  listApps,
+  workDirectory,
+} from "../work/apps.ts";
 import {
   CONVENTION_FILE,
   fieldIds,
+  type FrontMatterValue,
   parseFrontMatter,
-  type ShipmentPath,
-  shipmentPath,
 } from "../workfiles/files.ts";
 import { workOwner } from "../workfiles/owner.ts";
-import { findLandings, type Landing, reachable } from "./delivery.ts";
-import { ACTIVE_LEDGER_STATES, CLOSED, type DerivedStatus, deriveWorkFile } from "./derive.ts";
-import { createShipmentMatcher, type GitDeployment } from "./shipment.ts";
-import { readStoreWork, snapshotStoreWork, type StoreWorkSnapshot } from "./sources.ts";
+import { readStoreWork, type StoreWorkSnapshot } from "./sources.ts";
 
 const STATUS_SCHEMA = 3;
-/** The work owner is distinct from the owner of the current blocker. */
-export const statusWorkOwner = Symbol("statusWorkOwner");
 /** The error that made the store unavailable, kept out of the JSON report. */
 export const statusStoreFailure = Symbol("statusStoreFailure");
 
@@ -56,84 +48,46 @@ interface AppStatus {
   readonly roles: readonly string[];
   readonly status: "available" | "unavailable";
   readonly reason: string | null;
+  /** The default branch's commit; null without one. */
   readonly main: string | null;
-  readonly originMain: string | null;
 }
 
-interface RequestEntry {
-  readonly id: string;
-  readonly kind: string;
-  readonly state: string;
-  readonly owner: string;
-  readonly question: string | null;
-  readonly requiredOwner: string | null;
-  readonly reason: string | null;
-  readonly updatedAt: string;
-  readonly userSource: boolean;
-}
+/** An item's milestone: its work file's status, advanced by its store record. */
+export type Milestone =
+  | "proposed"
+  | "approved"
+  | "in-progress"
+  | "ready"
+  | "done"
+  | "declined"
+  | "cancelled"
+  | "superseded";
 
-export interface UnmatchedRequest extends RequestEntry {
-  readonly app: string | null;
-  readonly summary: string;
-  readonly work: readonly string[];
-  readonly closedAt: string | null;
-}
+/** Milestones after which an item needs nothing more. */
+export const CLOSED: ReadonlySet<string> = new Set(["done", "declined", "cancelled", "superseded"]);
 
-export interface StatusItem {
-  readonly [statusWorkOwner]?: string | null;
+export interface InventoryItem {
   readonly app: string;
   readonly id: string;
   readonly title: string | null;
-  readonly status: DerivedStatus;
-  readonly replacement: string | null;
-  readonly blocked: boolean;
-  readonly blocker: string | null;
+  /** The work file's owner, else the owner the store recorded. */
   readonly owner: string | null;
+  readonly milestone: Milestone;
+  readonly blocked: boolean;
+  /** When the store recorded the item's close; null while open or closed only in its work file. */
+  readonly closedAt: string | null;
+  /** The released commit `work verify` recorded; null otherwise. */
+  readonly commit: string | null;
+  /** Whether the work file's `approved` names the user. */
   readonly userOriginated: boolean;
-  readonly deliveryVerified: boolean | null;
-  readonly deliveryEvidence: ReturnType<typeof deriveWorkFile>["deliveryEvidence"];
-  readonly completedAt: string | null;
-  readonly workFile: {
-    readonly path: string;
-    readonly status: string | null;
-    readonly approved: string | null;
-    readonly design: string | null;
-    readonly shipment: ShipmentPath | null;
-    /** The IDs the work file's `supersedes` names: one ID or a list. */
-    readonly supersedes: readonly string[];
-    readonly addedIn: string | null;
-    readonly commit: string;
-    readonly committedAt: string;
-  } | null;
-  /** Imported requests that name this item, or the request itself for a request item. */
-  readonly requests: readonly RequestEntry[];
-  /** The item's store work record; null when the store is absent or holds none. */
-  readonly store: WorkRecord | null;
-  readonly children?: WorkRecord["children"];
-  /** Which evidence set `landed` and `deployed`: store stage evidence is preferred to Git. */
-  readonly deliverySource: {
-    readonly landing: "store" | "git" | null;
-    /** `history` for a deployment that predates Coordination Kit 20 on the store. */
-    readonly deployment: "store" | "git" | "history" | null;
-  };
-  readonly delivery: {
-    readonly landing: Landing | null;
-    readonly onOrigin: boolean | null;
-    /** The first release tag containing a `shipment: release` item's landing. */
-    readonly deployed: GitDeployment | null;
-    /** A release tag containing only a title or ID citation, which does not verify the work. */
-    readonly heuristicDeployment: GitDeployment | null;
-  };
 }
 
-/** Every configured app's items, open and closed, with their full store records. */
+/** Every configured app's items, open and closed. */
 export interface WorkInventory {
   readonly root: string;
   readonly store: StoreWorkSnapshot["state"];
   readonly apps: readonly AppStatus[];
-  readonly items: readonly StatusItem[];
-  /** Imported requests no work file names, open and closed. */
-  readonly unmatchedRequests: readonly UnmatchedRequest[];
+  readonly items: readonly InventoryItem[];
   readonly [statusStoreFailure]?: unknown;
 }
 
@@ -159,449 +113,177 @@ interface StatusContext {
   readonly git: GitRunner;
 }
 
-function userSource(request: RequestRecord): boolean {
-  return request.source.origin === "native-user" || /^user\b/i.test(request.source.reference ?? "");
-}
-
-function requestEntry(request: RequestRecord): RequestEntry {
-  return {
-    id: request.id,
-    kind: request.kind,
-    owner: request.owner,
-    question: request.question,
-    reason: request.reason,
-    requiredOwner: request.requiredOwner,
-    state: request.closed === null ? request.state : "closed",
-    updatedAt: request.updatedAt,
-    userSource: userSource(request),
-  };
-}
-
-/** The work IDs a request names: its own list and, once closed, the work its owner named. */
-function requestWork(request: RequestRecord): string[] {
-  return [...request.work, ...(request.closed?.work == null ? [] : [request.closed.work])];
-}
-
-function latest(times: readonly (string | null | undefined)[]): string | null {
-  let best: number | null = null;
-  for (const time of times) {
-    const value = time === null || time === undefined ? Number.NaN : Date.parse(time);
-    if (!Number.isNaN(value) && (best === null || value > best)) {
-      best = value;
-    }
-  }
-  return best === null ? null : new Date(best).toISOString();
-}
-
-/** Blocker and owner from a blocked or waiting linked request. */
-function blockage(requests: readonly RequestEntry[]): {
-  blocker: string | null;
-  owner: string | null;
-  blocked: boolean;
-} {
-  const request = requests.find((entry) => entry.state === "blocked" || entry.state === "waiting");
-  if (request !== undefined) {
-    return { blocked: true, blocker: request.reason, owner: request.requiredOwner };
-  }
-  return { blocked: false, blocker: null, owner: null };
-}
-
-function text(value: unknown): string | null {
+function text(value: FrontMatterValue | undefined): string | null {
   return typeof value === "string" && value !== "" ? value : null;
 }
 
-interface AppItems {
-  readonly status: AppStatus;
-  readonly items: StatusItem[];
-  readonly linked: Set<string>;
-}
-
-/** Each work file's front matter, in path order, skipping the convention file and subdirectories. */
-function workFileEntries(directory: string, files: MainFiles["files"]) {
-  return [...files.values()]
-    .filter((file) => {
-      const name = file.path.slice(directory.length + 1);
-      return !name.includes("/") && name.endsWith(".md") && name !== CONVENTION_FILE;
-    })
-    .sort((left, right) => (left.path < right.path ? -1 : 1))
-    .map((file) => {
-      const fields = parseFrontMatter(file.text)?.fields ?? {};
-      return {
-        approved: text(fields.approved),
-        design: text(fields.design),
-        fields,
-        file,
-        id: text(fields.id) ?? basename(file.path, ".md"),
-        shipment: shipmentPath(fields.shipment),
-        status: text(fields.status),
-        supersedes: fieldIds(fields.supersedes),
-        title: text(fields.title),
-      };
-    });
-}
-
-/** Front-matter statuses that close an item whatever its delivery evidence. */
-const CLOSING_STATUSES: ReadonlySet<string> = new Set([
-  "cancelled",
-  "declined",
-  "done",
-  "superseded",
-]);
-
 /**
- * A closed item's delivery from its store record, in the shape the shipment matcher returns, with
- * no history walk: its recorded `merged` evidence lands it at that commit's time (`commitAt`, else
- * the record's), delivery evidence of its shipment path deploys it, and for `shipment: source` a
- * `verified` record of the merged commit publishes its source.
+ * The milestone, first match wins: the store's close, a supersession (the work file's status or an
+ * active work file whose `supersedes` names the item), the work file's closing status, then the
+ * store's ready or start, then `approved`, else `proposed`.
  */
-function recordedShipment(
-  commitAt: (sha: string) => string | undefined,
-  record: WorkRecord,
-  shipment: ShipmentPath | null,
-) {
-  const merged = record.evidence.findLast(({ stage }) => stage === "merged");
-  const landedAt = merged === undefined ? null : (commitAt(merged.sha) ?? merged.at);
-  // As the shipment matcher reads them: a release publishes, a deployment deploys, and
-  // undeclared work accepts either.
-  const deployed =
-    shipment !== "source" &&
-    record.evidence.some(({ stage }) =>
-      shipment === "release"
-        ? stage === "published"
-        : stage === "deployed" || (shipment === null && stage === "published"),
-    );
-  const publishedSource =
-    shipment === "source" &&
-    merged !== undefined &&
-    record.evidence.some(
-      ({ sha, stage }) =>
-        stage === "verified" && (sha.startsWith(merged.sha) || merged.sha.startsWith(sha)),
-    );
+export function milestone(
+  status: string | null,
+  record: WorkRecord | null,
+  superseded: boolean,
+): Milestone {
+  if (record?.finishedStatus != null) {
+    return record.finishedStatus;
+  }
+  if (status === "superseded" || superseded) {
+    return "superseded";
+  }
+  if (status === "done" || status === "declined" || status === "cancelled") {
+    return status;
+  }
+  if (record?.readyAt != null) {
+    return "ready";
+  }
+  if (record?.startedAt != null) {
+    return "in-progress";
+  }
+  return status === "approved" ? "approved" : "proposed";
+}
+
+function inventoryItem(
+  app: string,
+  id: string,
+  record: WorkRecord | null,
+  work: {
+    title: string | null;
+    owner: string | null;
+    status: string | null;
+    approved: string | null;
+    superseded: boolean;
+  },
+): InventoryItem {
+  const state = milestone(work.status, record, work.superseded);
+  const closed = CLOSED.has(state);
   return {
-    delivery: {
-      deployed: null,
-      heuristicDeployment: null,
-      landing:
-        merged === undefined || landedAt === null
-          ? null
-          : { at: landedAt, rule: "recorded-merge" as const, sha: merged.sha },
-      onOrigin: null,
-    },
-    deployed,
-    landed: merged !== undefined,
-    landedAt,
-    publishedSource,
-    source: {
-      deployment: deployed ? ("store" as const) : null,
-      landing: merged === undefined ? null : ("store" as const),
-    },
+    app,
+    blocked: !closed && record?.block != null,
+    closedAt: closed ? (record?.finishedAt ?? null) : null,
+    commit: record?.commit ?? null,
+    id,
+    milestone: state,
+    owner: work.owner ?? record?.owner ?? null,
+    title: work.title,
+    userOriginated: /^user\b/i.test(work.approved ?? ""),
   };
 }
 
-/**
- * One status item per work file and the imported requests they name. A closed item with a store
- * record reports its recorded evidence as recorded, without reading Git history, unless
- * `deriveClosed`: then the shipment matcher checks it against history, as `work verify` requires.
- */
-function appItems(
-  git: GitRunner,
-  app: App,
-  history: History,
-  mainFiles: MainFiles,
-  storeWork: StoreWorkSnapshot,
-  deriveClosed: boolean,
-): Pick<AppItems, "items" | "linked"> {
-  const { doneAt, files, statusAt } = mainFiles;
-  const linked = new Set<string>();
-  const workFiles = workFileEntries(workDirectory(app), files);
-  const supersededBy = new Map<string, string>();
-  const workById = new Map(workFiles.map((work) => [work.id, work]));
-  for (const work of workFiles) {
-    if (!["proposed", "declined", "cancelled"].includes(work.status ?? "proposed")) {
-      for (const id of work.supersedes) {
-        supersededBy.set(id, work.id);
+/** One item per work file on the app's default branch, with its store record. */
+function appItems(git: GitRunner, app: App, storeWork: StoreWorkSnapshot): InventoryItem[] {
+  const directory = workDirectory(app);
+  const files = readFilesAt(git, app.checkout!, defaultBranchRef(app), directory);
+  const works = [...files]
+    // Work files sit directly in the work directory; subdirectories hold index pages.
+    .filter(
+      ([path]) =>
+        path === `${directory}/${basename(path)}` &&
+        path.endsWith(".md") &&
+        basename(path) !== CONVENTION_FILE,
+    )
+    .sort(([left], [right]) => (left < right ? -1 : 1))
+    .map(([path, body]) => {
+      const fields = parseFrontMatter(body)?.fields ?? {};
+      return { fields, id: text(fields.id) ?? basename(path, ".md") };
+    });
+  const supersededBy = new Set<string>();
+  for (const { fields } of works) {
+    if (!["proposed", "declined", "cancelled"].includes(text(fields.status) ?? "proposed")) {
+      for (const id of fieldIds(fields.supersedes)) {
+        supersededBy.add(id);
       }
     }
   }
-  const recordOf = (id: string) => storeWork.records.get(`${app.id}\n${id}`) ?? null;
-  // A store finish closes an `approved` work file as done.
-  const frontMatterOf = (work: (typeof workFiles)[number], record: WorkRecord | null) =>
-    work.status === "approved" && record?.finishedStatus === "done" ? "done" : work.status;
-  const recordedClosed = new Set(
-    deriveClosed
-      ? []
-      : workFiles
-          .filter((work) => {
-            const record = recordOf(work.id);
-            // A record without evidence or a close leaves Git history the only source.
-            return (
-              record !== null &&
-              (record.evidence.length > 0 || record.finishedAt !== null) &&
-              (supersededBy.has(work.id) || CLOSING_STATUSES.has(frontMatterOf(work, record) ?? ""))
-            );
-          })
-          .map((work) => work.id),
+  return works.map(({ fields, id }) =>
+    inventoryItem(app.id, id, storeWork.records.get(`${app.id}\n${id}`) ?? null, {
+      approved: text(fields.approved),
+      owner: workOwner(app, fields),
+      status: text(fields.status),
+      superseded: supersededBy.has(id),
+      title: text(fields.title),
+    }),
   );
-  const derivedFiles = workFiles.filter((work) => !recordedClosed.has(work.id));
-  const commitTimes = new Map(history.commits.map((commit) => [commit.sha, commit.at]));
-  const matchShipment = createShipmentMatcher(git, {
-    history,
-    needsReleaseMarks: derivedFiles.some(({ shipment }) => shipment === "release"),
-    path: app.checkout!,
-  });
-  const { addedIn, landing } = findLandings(
-    history,
-    reachable(history, history.main),
-    derivedFiles.map((work) => ({
-      id: work.id,
-      legacyDoneFlip: work.shipment === null,
-      path: work.file.path,
-      title: work.title,
-    })),
-    doneAt,
-    app.within,
-  );
-  const requestsByWork = new Map<string, RequestRecord[]>();
-  const sortedRequests = [...storeWork.requests.values()].sort((left, right) =>
-    left.id < right.id ? -1 : 1,
-  );
-  for (const request of sortedRequests) {
-    for (const id of new Set([request.id, ...requestWork(request)])) {
-      if (workById.has(id)) {
-        const entries = requestsByWork.get(id) ?? [];
-        entries.push(request);
-        requestsByWork.set(id, entries);
-        // A request a work file names is not an item of its own.
-        linked.add(request.id);
-      }
-    }
-  }
-  const items: StatusItem[] = [];
-  for (const work of workFiles) {
-    const linkedRequests = requestsByWork.get(work.id) ?? [];
-    const requests = linkedRequests.map(requestEntry);
-    const key = `${app.id}\n${work.id}`;
-    const record = recordOf(work.id);
-    const children = storeWork.unattachedChildren?.get(key);
-    const fileOwner = workOwner(app, work.fields);
-    const shipment =
-      record !== null && recordedClosed.has(work.id)
-        ? recordedShipment((sha) => commitTimes.get(sha), record, work.shipment)
-        : matchShipment({
-            evidence: record?.evidence ?? [],
-            inferredLanding: landing.get(work.id) ?? null,
-            work,
-          });
-    const replacement = supersededBy.get(work.id) ?? null;
-    // A declared deployment or release that landed or closed before Coordination Kit 20 first
-    // wrote the store counts as delivered: its deployment was recorded outside the store.
-    const history =
-      !shipment.deployed &&
-      (work.shipment === "deployment" || work.shipment === "release") &&
-      [
-        shipment.landedAt,
-        work.status === "done" ? doneAt.get(work.file.path)?.at : null,
-        record?.finishedStatus === "done" ? record.finishedAt : null,
-      ].some((at) => at != null && storeWork.predatesUpgrade(at));
-    const derived = deriveWorkFile({
-      deployed: shipment.deployed || history,
-      frontMatter: frontMatterOf(work, record),
-      landed: shipment.landed,
-      publishedSource: shipment.publishedSource,
-      shipment: work.shipment,
-      started:
-        record?.startedAt != null ||
-        requests.some((request) => ACTIVE_LEDGER_STATES.has(request.state as never)),
-      supersededBy: replacement,
-    });
-    const block = CLOSED.has(derived.status)
-      ? { blocked: false, blocker: null, owner: null }
-      : record?.block != null
-        ? { blocked: true, blocker: record.block.reason, owner: record.block.owner }
-        : blockage(requests);
-    const replacementWork = replacement === null ? undefined : workById.get(replacement);
-    const completedAt = !CLOSED.has(derived.status)
-      ? null
-      : latest([
-          replacementWork === undefined
-            ? statusAt.get(work.file.path)?.at
-            : statusAt.get(replacementWork.file.path)?.at,
-          record?.finishedAt,
-        ]);
-    items.push({
-      ...block,
-      app: app.id,
-      completedAt,
-      delivery: shipment.delivery,
-      deliveryEvidence: derived.deliveryEvidence,
-      deliverySource: history ? { ...shipment.source, deployment: "history" } : shipment.source,
-      deliveryVerified: derived.deliveryVerified,
-      id: work.id,
-      replacement: derived.replacement,
-      requests,
-      status: derived.status,
-      [statusWorkOwner]: record?.owner ?? fileOwner,
-      ...(children === undefined ? {} : { children }),
-      store: record,
-      title: work.title,
-      userOriginated:
-        /^user\b/i.test(work.approved ?? "") || requests.some((request) => request.userSource),
-      workFile: {
-        addedIn: addedIn.get(work.id) ?? null,
-        approved: work.approved,
-        commit: work.file.commit,
-        committedAt: work.file.at,
-        design: work.design,
-        path: work.file.path,
-        shipment: work.shipment,
-        status: work.status,
-        supersedes: work.supersedes,
-      },
-    });
-  }
-  return { items, linked };
 }
-
-/** One history read per checkout, shared by the apps it holds. */
-type Histories = Map<string, History | Error>;
 
 function readApp(
   git: GitRunner,
   app: App,
-  histories: Histories,
   storeWork: StoreWorkSnapshot,
-  deriveClosed: boolean,
-): AppItems {
+): { readonly status: AppStatus; readonly items: InventoryItem[] } {
   const base: AppStatus = {
     app: app.id,
     checkout: app.checkout,
     main: null,
     name: app.name,
-    originMain: null,
     path: app.path,
     reason: app.reason,
     roles: app.roles,
     status: "unavailable",
   };
   if (app.reason !== null || app.checkout === null) {
-    return { items: [], linked: new Set(), status: base };
+    return { items: [], status: base };
   }
-  let history = histories.get(app.checkout);
-  if (history === undefined) {
-    try {
-      history = readHistory(git, app, app.checkout);
-    } catch (error) {
-      history = error instanceof Error ? error : new Error(String(error));
-    }
-    histories.set(app.checkout, history);
-  }
-  let mainFiles: MainFiles;
   try {
-    if (history instanceof Error) {
-      throw history;
-    }
-    mainFiles = readMainFiles(git, app.branch, app.checkout, workDirectory(app));
+    const main =
+      git(app.checkout, ["for-each-ref", "--format=%(objectname)", defaultBranchRef(app)]).trim() ||
+      null;
+    const items = main === null ? [] : appItems(git, app, storeWork);
+    return { items, status: { ...base, main, reason: null, status: "available" } };
   } catch (error) {
     return {
       items: [],
-      linked: new Set(),
       status: { ...base, reason: error instanceof Error ? error.message : String(error) },
     };
   }
-  const { items, linked } = appItems(git, app, history, mainFiles, storeWork, deriveClosed);
-  return {
-    items,
-    linked,
-    status: {
-      ...base,
-      main: history.main,
-      originMain: history.originMain,
-      reason: null,
-      status: "available",
-    },
+}
+
+/** Every configured app's items, open and closed, and the store records without a work file. */
+export function collectInventory(context: StatusContext, root: string): WorkInventory {
+  const layout = loadLayout(root);
+  const apps = listApps(context.git, layout, journalRenames(context.io.env, layout));
+  const named = (name: string) => {
+    try {
+      return appNamed(apps, name);
+    } catch {
+      return undefined;
+    }
   };
-}
-
-/**
- * Use the status matcher against the store snapshot held by a work command, deriving a closed item
- * from Git history: its recorded merge and delivery must resolve there and cover each other.
- */
-export function workShipmentVerified(git: GitRunner, app: App, store: Store, id: string): boolean {
-  const snapshot = snapshotStoreWork(store);
-  const { items } = readApp(git, app, new Map(), snapshot, true);
-  return items.some((item) => item.id === id && item.deliveryVerified === true);
-}
-
-/** Open imported requests that no work file names: `requested` items of their owner's app. */
-function requestedItems(
-  requests: readonly RequestRecord[],
-  appOf: (role: string) => App | undefined,
-): StatusItem[] {
-  const items: StatusItem[] = [];
-  for (const request of requests) {
-    if (request.closed !== null) {
-      continue;
-    }
-    const app = appOf(request.owner);
-    if (app === undefined) {
-      continue;
-    }
-    const entry = requestEntry(request);
-    items.push({
-      ...blockage([entry]),
-      app: app.id,
-      completedAt: null,
-      delivery: { deployed: null, heuristicDeployment: null, landing: null, onOrigin: null },
-      deliveryEvidence: null,
-      deliverySource: { deployment: null, landing: null },
-      deliveryVerified: null,
-      id: request.id,
-      replacement: null,
-      requests: [entry],
-      status: "requested",
-      [statusWorkOwner]: request.owner,
-      store: null,
-      title: request.summary,
-      userOriginated: entry.userSource,
-      workFile: null,
-    });
-  }
-  return items;
-}
-
-/** Preserve work records when an app or its current work file cannot be read. */
-function recordOnlyItem(record: WorkRecord, app: string): StatusItem {
-  const block = record.state === "finished" ? null : record.block;
-  const merged = record.evidence.some(({ stage }) => stage === "merged");
-  const deployed = record.evidence.some(({ stage }) => stage === "deployed");
+  const storeWork = readStoreWork(context.io.env, layout);
+  const reports = apps.map((app) => readApp(context.git, app, storeWork));
+  const listed = new Set(
+    reports.flatMap(({ items }) => items.map(({ app, id }) => `${app}\n${id}`)),
+  );
+  // A record whose work file left the default branch, or whose app cannot be read.
+  const recordOnly = [...storeWork.records.values()].flatMap((record) => {
+    const app = named(record.repository)?.id ?? record.repository;
+    return listed.has(`${app}\n${record.id}`) || listed.has(`${record.repository}\n${record.id}`)
+      ? []
+      : [
+          inventoryItem(app, record.id, record, {
+            approved: null,
+            owner: null,
+            status: null,
+            superseded: false,
+            title: null,
+          }),
+        ];
+  });
+  const order = new Map(apps.map((app, index) => [app.id, index]));
+  const items = [...reports.flatMap(({ items }) => items), ...recordOnly].sort(
+    (left, right) =>
+      (order.get(left.app) ?? apps.length) - (order.get(right.app) ?? apps.length) ||
+      left.app.localeCompare(right.app) ||
+      (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
+  );
   return {
-    app,
-    blocked: block !== null,
-    blocker: block?.reason ?? null,
-    completedAt: record.finishedAt,
-    delivery: { deployed: null, heuristicDeployment: null, landing: null, onOrigin: null },
-    deliveryEvidence: deployed ? "deployed" : null,
-    deliverySource: { deployment: deployed ? "store" : null, landing: merged ? "store" : null },
-    deliveryVerified: deployed ? true : null,
-    id: record.id,
-    owner: block?.owner ?? null,
-    replacement: record.successors[0] ?? null,
-    requests: [],
-    status:
-      record.state === "finished"
-        ? (record.finishedStatus ?? "done")
-        : deployed
-          ? "deployed"
-          : merged
-            ? "landed"
-            : record.startedAt === null
-              ? "requested"
-              : "in-progress",
-    [statusWorkOwner]: record.owner,
-    store: record,
-    title: null,
-    userOriginated: false,
-    workFile: null,
+    apps: reports.map(({ status }) => status),
+    items,
+    root: layout.root,
+    store: storeWork.state,
+    ...(storeWork.failure === undefined ? {} : { [statusStoreFailure]: storeWork.failure }),
   };
 }
 
@@ -717,53 +399,6 @@ function storeViews(
     ),
     staleChannels: storeWork.staleChannels.filter(({ role }) => inScope(role)),
     unread: storeWork.unread.filter(({ to }) => inScope(to)),
-  };
-}
-
-/**
- * Collect and derive every configured app's items, open and closed. A closed item with a store
- * record reports its recorded evidence as recorded; only `work verify` checks it against history.
- */
-export function collectInventory(context: StatusContext, root: string): WorkInventory {
-  const layout = loadLayout(root);
-  const apps = listApps(context.git, layout, journalRenames(context.io.env, layout));
-  const { appOfRole, named } = scopeOf(layout, apps, null);
-  const storeWork = readStoreWork(context.io.env, layout);
-  const histories: Histories = new Map();
-  const reports = apps.map((app) => readApp(context.git, app, histories, storeWork, false));
-  const linked = new Set(reports.flatMap((report) => [...report.linked]));
-  const unmatched = [...storeWork.requests.values()]
-    .filter((request) => !linked.has(request.id))
-    .sort((left, right) => left.id.localeCompare(right.id));
-  const unmatchedRequests = unmatched.map((request): UnmatchedRequest => ({
-    ...requestEntry(request),
-    app: appOfRole(request.owner)?.id ?? null,
-    closedAt: request.closed?.at ?? null,
-    summary: request.summary,
-    work: requestWork(request),
-  }));
-  const workItems = reports.flatMap((report) => report.items);
-  const attached = new Set(workItems.map((item) => item.store));
-  const recordsWithoutFiles = [...storeWork.records.values()].flatMap((record) => {
-    return attached.has(record)
-      ? []
-      : [recordOnlyItem(record, named(record.repository)?.id ?? record.repository)];
-  });
-  const items = [...workItems, ...recordsWithoutFiles, ...requestedItems(unmatched, appOfRole)];
-  const order = new Map(apps.map((app, index) => [app.id, index]));
-  items.sort(
-    (left, right) =>
-      (order.get(left.app) ?? apps.length) - (order.get(right.app) ?? apps.length) ||
-      left.app.localeCompare(right.app) ||
-      (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
-  );
-  return {
-    apps: reports.map((report) => report.status),
-    items,
-    root: layout.root,
-    store: storeWork.state,
-    unmatchedRequests,
-    ...(storeWork.failure === undefined ? {} : { [statusStoreFailure]: storeWork.failure }),
   };
 }
 

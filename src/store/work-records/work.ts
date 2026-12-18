@@ -1,19 +1,17 @@
-// Work records over the store: start, stage evidence, block, ready and finish for each work-file
-// item, keyed by (app, work ID); the key's field is `repository`, as events have always recorded
-// it. Approval, owner and scope stay in the work file on the app's `main`; the store holds only live
-// progress. Every function trusts its `actor`: the CLI identifies the caller and applies the owner
-// check first (src/work/live.ts).
+// Work records over the store: start, block, ready and finish for each work-file item, keyed by
+// (app, work ID); the key's field is `repository`, as events have always recorded it. A done
+// finish records the released commit. Approval, owner and scope stay in the work file on the app's
+// `main`; the store holds only live progress. Every function trusts its `actor`: the CLI
+// identifies the caller and applies the owner check first (src/work/live.ts).
 
 import { WORK_ID } from "../../core/ids.ts";
 import type { Store } from "../db.ts";
-import { payloadText as text, sha256 } from "../eventCodec.ts";
+import { payloadText as text } from "../eventCodec.ts";
 import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
 import { WORK_KINDS } from "../projections/work.ts";
 import { secretShape } from "../secrets.ts";
 import { type Actor, ensure, type JsonObject, type WorkRef } from "../types.ts";
 
-export const WORK_STAGES = ["implemented", "merged", "verified", "published", "deployed"] as const;
-export type WorkStage = (typeof WORK_STAGES)[number];
 export type WorkState = "recorded" | "started" | "blocked" | "ready" | "finished";
 /** The statuses a closed work-file item records; a finish without a recorded status is `done`. */
 export const FINISH_STATUSES = ["done", "superseded", "cancelled"] as const;
@@ -22,18 +20,6 @@ const REPOSITORY_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 /** A Git object name: abbreviated (7 or more) up to a full SHA-1 or SHA-256, lower case. */
 export const SHA = /^[0-9a-f]{7,64}$/;
 const MAX_TEXT = 2000;
-
-export interface WorkEvidence {
-  readonly stage: WorkStage;
-  readonly sha: string;
-  readonly ref: string | null;
-  /** `approval-ledger` for imported evidence, else null. */
-  readonly source: string | null;
-  /** The approval-ledger entry an imported event came from, else null. */
-  readonly entry: string | null;
-  readonly at: string;
-  readonly actor: string | null;
-}
 
 interface WorkRetained {
   readonly owner: string | null;
@@ -65,7 +51,11 @@ export interface WorkRecord extends WorkRef {
   /** The successor IDs a superseded finish cites, in ID order; empty otherwise. */
   readonly successors: readonly string[];
   readonly block: WorkBlock | null;
-  readonly evidence: readonly WorkEvidence[];
+  /**
+   * The released commit a done finish records; for an item closed before Coordination Kit 21, its
+   * last recorded `verified` or `merged` commit. Null otherwise.
+   */
+  readonly commit: string | null;
   readonly retained: readonly WorkRetained[];
   readonly updatedAt: string;
 }
@@ -96,14 +86,17 @@ function finishKey(ref: WorkRef): string {
   return `work.finished:${ref.repository}:${ref.id}`;
 }
 
-/** The status and successors a finish event records; a payload without `status` is `done`. */
+/**
+ * The status, successors and released commit a finish event records; a payload without `status`
+ * is `done`.
+ */
 function finishOutcome(
   store: Reader,
   ref: WorkRef,
-): Pick<WorkRecord, "finishedStatus" | "successors"> {
+): Pick<WorkRecord, "finishedStatus" | "successors"> & { readonly sha: string | null } {
   const payload = store.event(finishKey(ref))?.payload;
   if (payload === undefined) {
-    return { finishedStatus: "done", successors: [] };
+    return { finishedStatus: "done", sha: null, successors: [] };
   }
   const status = text(payload, "status") ?? "done";
   const successors = Array.isArray(payload.successors) ? payload.successors : [];
@@ -111,6 +104,7 @@ function finishOutcome(
     finishedStatus: (FINISH_STATUSES as readonly string[]).includes(status)
       ? (status as FinishStatus)
       : "done",
+    sha: text(payload, "sha"),
     successors: successors.filter((id): id is string => typeof id === "string"),
   };
 }
@@ -163,23 +157,24 @@ function workView(
   const parentId = nullable(row, "parent_id");
   const finishedAt = nullable(row, "finished_at");
   const dispatch = nullable(row, "dispatch");
+  const finish = finishedAt === null ? null : finishOutcome(store, ref);
+  // Before Coordination Kit 21, `work verify` recorded the commit as stage evidence.
+  const legacy = (related.evidence.get(key) ?? []).findLast(
+    ({ stage }) => stage === "verified" || stage === "merged",
+  );
   return {
     block: row.block == null ? null : (JSON.parse(row.block as string) as WorkBlock),
     children: (related.children.get(key) ?? []).map((child) => ({
       id: child.id as string,
       repository: child.repository as string,
     })),
-    evidence: (related.evidence.get(key) ?? []).map((item) => ({
-      actor: nullable(item, "actor"),
-      at: item.at as string,
-      entry: nullable(item, "entry"),
-      ref: nullable(item, "ref"),
-      sha: item.sha as string,
-      source: nullable(item, "source"),
-      stage: item.stage as WorkStage,
-    })),
+    commit:
+      finish === null || finish.finishedStatus !== "done"
+        ? null
+        : (finish.sha ?? (legacy === undefined ? null : (legacy.sha as string))),
     finishedAt,
-    ...(finishedAt === null ? { finishedStatus: null, successors: [] } : finishOutcome(store, ref)),
+    finishedStatus: finish?.finishedStatus ?? null,
+    successors: finish?.successors ?? [],
     ...(dispatch === null ? {} : { dispatch }),
     id: ref.id,
     owner: nullable(row, "owner"),
@@ -280,54 +275,6 @@ export function startWork(
   });
 }
 
-interface EvidenceInput {
-  readonly ref: WorkRef;
-  readonly stage: WorkStage;
-  readonly sha: string;
-  readonly evidenceRef?: string | null;
-  readonly source?: string | null;
-  readonly entry?: string | null;
-}
-
-/** The idempotency key of one stage record: the same stage, commit and reference record once. */
-export function evidenceKey(input: EvidenceInput): string {
-  return `work.evidence:${input.ref.repository}:${input.ref.id}:${input.stage}:${input.sha}:${sha256(
-    input.evidenceRef ?? "",
-  ).slice(0, 16)}`;
-}
-
-function checkEvidence(input: EvidenceInput): EvidenceInput {
-  checkRef(input.ref);
-  ensure((WORK_STAGES as readonly string[]).includes(input.stage), "invalid-stage");
-  ensure(SHA.test(input.sha), "invalid-sha");
-  if (input.evidenceRef != null) {
-    ensure(input.evidenceRef.length <= 512, "invalid-ref");
-    workText(input.evidenceRef, "invalid-ref");
-  }
-  return input;
-}
-
-/** `work.evidence`: a stage commit with an optional reference. Allowed after finish. */
-export function recordEvidence(store: Store, actor: Actor, input: EvidenceInput): WorkWrite {
-  checkEvidence(input);
-  return store.transaction(() => {
-    const appended = store.append({
-      actor,
-      key: evidenceKey(input),
-      kind: "work.evidence",
-      payload: {
-        ...input.ref,
-        entry: input.entry ?? null,
-        ref: input.evidenceRef ?? null,
-        sha: input.sha,
-        source: input.source ?? null,
-        stage: input.stage,
-      },
-    });
-    return result(store, input.ref, appended.duplicate);
-  });
-}
-
 /** `work.blocked`; the same open block again is a duplicate, a changed one replaces it. */
 export function blockWork(
   store: Store,
@@ -421,6 +368,8 @@ export function readyWork(store: Store, actor: Actor, input: ReadyInput): WorkWr
 export interface FinishInput {
   readonly ref: WorkRef;
   readonly owner: string;
+  /** The released commit of a `done` finish. */
+  readonly sha?: string;
   /** The work file status; `done` when omitted. */
   readonly status?: FinishStatus;
   /** The work items that supersede this one; required, and only allowed, for `superseded`. */
@@ -429,7 +378,7 @@ export interface FinishInput {
 
 /**
  * `work.finished`, once per item; it closes any open block. A `done` finish records
- * `{repository, id, owner}`; `superseded` adds `status` and the sorted `successors`, and
+ * `{repository, id, owner, sha?}`; `superseded` adds `status` and the sorted `successors`, and
  * `cancelled` adds `status`.
  */
 export function finishWork(store: Store, actor: Actor, input: FinishInput): WorkWrite {
@@ -446,6 +395,7 @@ export function finishWork(store: Store, actor: Actor, input: FinishInput): Work
     successors.every((id) => WORK_ID.test(id) && id !== ref.id),
     "invalid-successor",
   );
+  ensure(input.sha === undefined || (status === "done" && SHA.test(input.sha)), "invalid-sha");
   return store.transaction(() => {
     const appended = store.append({
       actor,
@@ -454,6 +404,7 @@ export function finishWork(store: Store, actor: Actor, input: FinishInput): Work
       payload: {
         ...ref,
         owner: input.owner,
+        ...(input.sha === undefined ? {} : { sha: input.sha }),
         ...(status === "done" ? {} : { status }),
         ...(status === "superseded" ? { successors } : {}),
       },

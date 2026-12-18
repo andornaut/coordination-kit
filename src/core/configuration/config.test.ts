@@ -66,8 +66,9 @@ describe("validateConfig", () => {
       "/integration: is not accepted: remove it; work verify waits for every CI run on the merge",
     ],
     [
-      { ...GAMES, review: [{ mergeMethod: "fast-forward", type: "pr" }] },
-      "/review/0/mergeMethod: must be one of merge, squash, rebase",
+      { ...GAMES, review: [{ mergeMethod: "squash", type: "pr" }] },
+      "/review/0: is not accepted: remove it; work verify closes an item once its commit is on " +
+        "the default branch and every CI run passed",
     ],
     [{ ...GAMES, review: "chat" }, "/review: must be an array"],
     [

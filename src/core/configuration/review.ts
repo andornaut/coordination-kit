@@ -1,7 +1,6 @@
 import {
   checkArray,
   checkBoolean,
-  checkEnum,
   checkInteger,
   checkObject,
   checkString,
@@ -23,16 +22,7 @@ export interface AiReviewStage {
   }[];
 }
 
-/** GitHub's merge methods for a pull request. */
-export const GITHUB_MERGE_METHODS = ["merge", "squash", "rebase"] as const;
-
-export interface PrReviewStage {
-  readonly type: "pr";
-  /** GitHub's merge method for the pull request. */
-  readonly mergeMethod?: (typeof GITHUB_MERGE_METHODS)[number];
-}
-
-export type ReviewStage = AiReviewStage | PrReviewStage;
+export type ReviewStage = AiReviewStage;
 
 const label = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/u;
 /** A global skill's name: a slug, without `/` or `.`. */
@@ -128,26 +118,22 @@ export function checkReviewStages(issues: Issues, value: unknown): void {
     return;
   }
   let ai = false;
-  let pr = false;
   for (const [index, stage] of value.entries()) {
     const at = `/review/${index}`;
     if (isObject(stage) && stage.type === "ai") {
       checkAiStage(issues, at, stage);
-      if (ai || pr) {
-        issues.add(at, "AI review can appear once and must precede PR review");
+      if (ai) {
+        issues.add(at, "AI review can appear once");
       }
       ai = true;
-    } else if (
-      checkObject(issues, at, { optional: ["mergeMethod"], required: ["type"] }, stage) &&
-      stage.type === "pr" &&
-      !pr
-    ) {
-      if (stage.mergeMethod !== undefined) {
-        checkEnum(issues, `${at}/mergeMethod`, GITHUB_MERGE_METHODS, stage.mergeMethod);
-      }
-      pr = true;
+    } else if (isObject(stage) && stage.type === "pr") {
+      issues.add(
+        at,
+        "is not accepted: remove it; work verify closes an item once its commit is on the " +
+          "default branch and every CI run passed",
+      );
     } else {
-      issues.add(at, "must be a single AI or PR stage");
+      issues.add(at, "must be an AI review stage");
     }
   }
 }

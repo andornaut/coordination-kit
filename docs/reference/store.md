@@ -118,15 +118,15 @@ Some historical events also carry `actor.worker`, which is part of the hash inpu
 
 Coordination Kit writes these kinds:
 
-| Family    | Kinds                                                                                                                                              |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Messages  | `msg.sent`, `inbox.read`, `msg.collected`, `msg.closed`                                                                                            |
-| Wakes     | `wake.claimed`, `wake.completed`, `wake.guarded`, `wake.coalesced`                                                                                 |
-| Questions | `question.opened`, `question.answer-recorded`, `question.answer-work`, `question.answered`, `question.projection`, `question.cancelled`            |
-| Holds     | `hold.set`, `hold.released`                                                                                                                        |
-| Sessions  | `session.started`, `handoff.opened`, `handoff.ready`, `handoff.state`                                                                              |
-| Work      | `work.started`, `work.evidence`, `work.blocked`, `work.unblocked`, `work.ready`, `work.finished`, and the `project-task.*` kinds of proposed items |
-| Store     | `store.upgraded`, the [upgrade marker](#upgrade-marker)                                                                                            |
+| Family    | Kinds                                                                                                                                                           |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Messages  | `msg.sent`, `inbox.read`, `msg.collected`, `msg.closed`                                                                                                         |
+| Wakes     | `wake.claimed`, `wake.completed`, `wake.guarded`, `wake.coalesced`                                                                                              |
+| Questions | `question.opened`, `question.answer-recorded`, `question.answer-work`, `question.answered`, `question.projection`, `question.cancelled`                         |
+| Holds     | `hold.set`, `hold.released`                                                                                                                                     |
+| Sessions  | `session.started`, `handoff.opened`, `handoff.ready`, `handoff.state`                                                                                           |
+| Work      | `work.started`, `work.evidence` (historical), `work.blocked`, `work.unblocked`, `work.ready`, `work.finished`, and the `project-task.*` kinds of proposed items |
+| Store     | `store.upgraded`, the [upgrade marker](#upgrade-marker)                                                                                                         |
 
 Journals may also hold historical kinds, such as imported messages and requests,
 runner events, review briefs, policy holds, compaction policies, artifact records and per-role
@@ -160,14 +160,8 @@ The first write to a store without the marker records `store.upgraded`, key
 writes nothing else does not record it. Its payload `{app}` names the app at `"."`, or null when
 no single app is there. Its companion record is under `coordinator/upgrades/`.
 
-History before the marker is read as follows:
-
-- A declared `deployment` or `release` that landed or closed as done before the marker's time
-  counts as deployed in [work list](commands.md#work-list) and [work verify](commands.md#work-verify).
-  In a store that holds events and no marker, all of its history counts. A store whose first event
-  is the marker, and an absent or empty store, have none.
-- A proposal recorded without an `app` belongs to the marker's `app`, under its current name;
-  before the marker, to the current app at `"."`.
+A proposal recorded without an `app` belongs to the marker's `app`, under its current name; before
+the marker, to the current app at `"."`.
 
 ## Message lifecycle
 
@@ -543,7 +537,6 @@ valid front matter or names another ID, or Git cannot read it, with the cause as
 | Verb                                       | Event            | Rule                                                                                                                    |
 | ------------------------------------------ | ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | [`work start`](commands.md#work-start)     | `work.started`   | Status `proposed` or `approved` (`work-not-open`), no covering hold (`work-held`). Another parent is `parent-conflict`. |
-| [`work commit`](commands.md#work-commit)   | `work.evidence`  | Status `proposed`, `approved` or `done`. The same stage, commit and reference record once, also after the item closes.  |
 | [`work block`](commands.md#work-block)     | `work.blocked`   | Not finished. A named owner must be a registered role (`owner-unregistered`).                                           |
 | [`work unblock`](commands.md#work-unblock) | `work.unblocked` | Clears the open block.                                                                                                  |
 | [`work ready`](commands.md#work-ready)     | `work.ready`     | Started (`work-not-started`), not blocked (`work-blocked`), not finished, and its AI review passed when required.       |
@@ -560,17 +553,17 @@ repeated transition writes nothing.
 
 `work verify WORK` closes an item once:
 
-- `done` or open: it finds the merge commit, the last recorded `merged` evidence or else the commit
-  that set `status: done` (`work-merge-unobserved` without either), which must be on the default
-  branch (`work-merge-not-on-main`). Every CI run on that commit must pass; until they do, it
-  reports the runs under `ci` and exits 1. It records `merged` and `verified`
-  evidence for the commit. An item with a `shipment` field also needs its shipment evidence
-  (`work-shipment-unverified`).
+- `done`: its released commit, the newest commit on the default branch that set `status: done`, is
+  on the remote's default branch (`work-not-pushed`) and every CI run on it passed; until they
+  pass, it reports the runs under `ci` and exits 1. Any other status is `work-not-done`.
 - `superseded`: a work file on the default branch must name it in `supersedes`
   (`successor-missing`).
 
-The `work.finished` payload is `{repository, id, owner}` for `done`, where `repository` holds the
-app ID; it adds `status` for `cancelled`, and `status` and `successors` for `superseded`. A
+The `work.finished` payload is `{repository, id, owner, sha}` for `done`, where `repository` holds
+the app ID and `sha` the released commit; it adds `status` for `cancelled`, and `status` and
+`successors` for `superseded`. A record's `commit` is that `sha`; for an item closed before
+Coordination Kit 21, whose finish has none, it is the last `verified` or `merged` commit of its
+historical `work.evidence` events, which nothing records any more. A
 record's `state` is `finished`, else `blocked`, else `ready`, else `started`, else `recorded`.
 `work show` prints the owner, the work file's status and title, the record or null, and the
 covering holds. `work history` prints the item's events in order.
@@ -581,30 +574,7 @@ is on the default branch, the item records `work.*` events like any work-file it
 `project-task.*` events stay as written
 ([one kind per item](../design/work-protocol.md#one-kind-per-item)).
 
-## Decision graph
-
-`work graph` and `work why` read the work files on each app's `main` and the store on every run,
-and print schema 2 JSON. Nodes are work items (`work:APP:WORK_ID`), decisions
-(`decision:APP:WORK_ID/D<n>`), questions (`question:<id>`), roles (`role:<key>`) and commits
-(`commit:<sha>`).
-
-| Edge         | From and to                        | Source                                                                       |
-| ------------ | ---------------------------------- | ---------------------------------------------------------------------------- |
-| `decides`    | decision to work                   | A [decision line](work-files.md#decision-lines), or a store decision record. |
-| `answers`    | decision to question               | The line's `answers`, or the record's `question`.                            |
-| `owned-by`   | work, or question, to role         | The item's [owner](#work-records); a store work or question record.          |
-| `supersedes` | decision to decision, work to work | The line's or record's `supersedes`; front matter `supersedes`.              |
-| `related`    | work to work                       | Front matter `related`.                                                      |
-| `implements` | commit to work, with the stage     | `work commit`.                                                               |
-| `parent`     | child work to parent work          | `work start --parent`.                                                       |
-
-A work-file line wins over a store record of the same decision. A bare work ID resolves to the one
-app that holds it (`work-unknown`, `work-ambiguous`). `unavailable` lists apps whose work files
-could not be read.
-
 ## Requests
 
 Historical `request.imported` and `request.closed` events record requests imported from a retired
-ledger. `work list` lists an open imported request that no work file names under `requests` and
-as a `requested` item of its owner's app, and `work list --state closed` lists a closed one. A request a
-work file names is one of that item's linked requests.
+ledger. They replay into the store and no command lists them.

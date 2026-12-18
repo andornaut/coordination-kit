@@ -60,7 +60,7 @@ export interface CheckoutBranch {
 }
 
 /** The remotes of a checkout, in Git's order; none when they cannot be read. */
-export function checkoutRemotes(git: GitRunner, checkout: string): string[] {
+function checkoutRemotes(git: GitRunner, checkout: string): string[] {
   const remotes = gitLine(git, checkout, ["remote"]);
   return remotes === null || remotes === "" ? [] : remotes.split("\n");
 }

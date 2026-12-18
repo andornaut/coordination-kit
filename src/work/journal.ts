@@ -6,17 +6,9 @@ import type { Store } from "../store/db.ts";
 import { canonicalJson, sha256 } from "../store/eventCodec.ts";
 import { PROJECT_TASK_KINDS, QUALIFIED_TASK } from "../store/projects/tasks.ts";
 import { renamePayload, type Renames } from "../store/renames.ts";
-import { ensure, type JsonObject, ReasonedStoreError, ROLE } from "../store/types.ts";
+import { type JsonObject, ReasonedStoreError, ROLE, StoreError } from "../store/types.ts";
 import { legacyProposalApp } from "../store/upgrade.ts";
-import {
-  checkRef,
-  evidenceKey,
-  FINISH_STATUSES,
-  SHA,
-  WORK_STAGES,
-  type WorkStage,
-  workText,
-} from "../store/work-records/work.ts";
+import { checkRef, FINISH_STATUSES, SHA, workText } from "../store/work-records/work.ts";
 import { ITEM_ID } from "./apps.ts";
 
 export interface Entry {
@@ -30,9 +22,12 @@ export interface Item {
   repository: string;
   id: string;
   entries: Entry[];
-  receipt?: string;
 }
 export type Journal = Map<string, Item>;
+/**
+ * The shared fields of each shared kind. `work.evidence`, which Coordination Kit 21 no longer
+ * records, is neither exported nor imported: `isShared` drops it from journals read from Git.
+ */
 const fields: Record<string, string[]> = {
   "project-task.approved": ["owner", "approval"],
   "project-task.closed": ["owner", "state", "approval", "reason"],
@@ -51,18 +46,42 @@ const fields: Record<string, string[]> = {
   "project-task.review-linked": ["owner", "headSha", "url", "number"],
   "project-task.started": ["owner"],
   "work.blocked": ["blockOwner"],
-  "work.evidence": ["stage", "sha"],
-  "work.finished": ["owner", "status", "successors"],
+  "work.finished": ["owner", "status", "successors", "sha"],
   "work.ready": [],
   "work.started": ["owner", "parent"],
   "work.unblocked": [],
 };
-const invalid = "work-journal-invalid";
+
+/** Whether entries of `kind` cross the repository boundary. */
+export function isShared(kind: string): boolean {
+  return Object.hasOwn(fields, kind);
+}
+
+/** An invalid journal item, naming the item and the rule it breaks. */
+function invalid(id: string, rule: string): never {
+  throw new ReasonedStoreError("work-journal-invalid", `${id}: ${rule}`);
+}
+
+function check(condition: unknown, id: string, rule: string): asserts condition {
+  if (!condition) {
+    invalid(id, rule);
+  }
+}
+
 const digest = (value: unknown) => sha256(canonicalJson(value));
 const localPath = /\bfile:\/|(?:^|[\s:(])\/(?:home|Users|tmp|run|var|root)\//;
-function safe(value: unknown): asserts value is string {
-  ensure(typeof value === "string" && !localPath.test(value), invalid);
-  workText(value, invalid);
+
+/** Shared text: one public line without a machine-local path. */
+function safe(value: unknown, id: string, name: string): asserts value is string {
+  check(typeof value === "string" && !localPath.test(value), id, `${name} names a local path`);
+  try {
+    workText(value, "invalid");
+  } catch (error) {
+    if (error instanceof StoreError) {
+      invalid(id, `${name} is not one public line`);
+    }
+    throw error;
+  }
 }
 
 function portableEvidence(value: JsonObject) {
@@ -79,7 +98,6 @@ function pick(input: JsonObject, names: string[]): JsonObject {
 }
 
 function portable(kind: string, payload: JsonObject): JsonObject {
-  ensure(Object.hasOwn(fields, kind), invalid);
   const data = pick(payload, fields[kind]!);
   const nested: Record<string, string[]> = {
     approval: ["kind", "ref"],
@@ -145,82 +163,28 @@ export function localItems(
     ) {
       continue;
     }
-    if (kind === "work.evidence") {
-      if (data.stage === "merged") {
-        const lastMerge = item.entries.findLast(
-          (entry) => entry.kind === kind && entry.data.stage === "merged",
-        );
-        if (lastMerge?.data.sha === data.sha) {
-          continue;
-        }
-      } else if (
-        item.entries.some(
-          (entry) => entry.kind === kind && canonicalJson(entry.data) === canonicalJson(data),
-        )
-      ) {
-        continue;
-      }
-    }
     item.entries.push({ at, data, kind, role });
-    if (terminal({ at, data, kind, role }) && typeof payload.sharedReceipt === "string") {
-      items.set(id, { ...compact(item), receipt: payload.sharedReceipt });
-      continue;
-    }
     items.set(id, item);
   }
   return items;
 }
 
-export function terminal(e: Entry) {
+function terminal(e: Entry) {
   return ["project-task.closed", "project-task.landed", "work.finished"].includes(e.kind);
 }
 
-export function retained(e: Entry) {
-  return (
-    terminal(e) ||
-    [
-      "work.evidence",
-      "work.started",
-      "project-task.proposed",
-      "project-task.approved",
-      "project-task.dependency-replaced",
-      "project-task.merged",
-    ].includes(e.kind)
-  );
-}
-// Retain the dependency outcome, exact approval and landing, including post-finish proof.
-// The receipt binds all omitted transitions. The original journal stays available locally.
-export function compact(item: Item): Item {
-  if (item.receipt || !item.entries.some(terminal)) {
-    return item;
-  }
-  const entries = item.entries.filter(retained);
-  return {
-    ...item,
-    entries,
-    receipt: digest(item.entries.filter((e) => e.kind !== "work.evidence")),
-  };
-}
-
-/** Validate an app's journal. `roles` are the app's roles; the operator may also act. */
+/**
+ * Validate an app's journal. `roles` are the app's roles; the operator may also act. An invalid
+ * item is `work-journal-invalid` with `ID: RULE` as its reason.
+ */
 export function validate(items: Journal, repository: string, roles: readonly string[]) {
   const actor = (role: string | null) =>
     role !== null && (roles.includes(role) || role === OPERATOR);
   const graph = new Map<string, string[]>();
   for (const [id, item] of items) {
-    ensure(
-      ITEM_ID.test(id) &&
-        item.schema === 1 &&
-        item.repository === repository &&
-        item.id === id &&
-        Array.isArray(item.entries) &&
-        item.entries.length > 0,
-      invalid,
-    );
-    ensure(
-      !item.receipt || (SHA256_HEX.test(item.receipt) && item.entries.some(terminal)),
-      invalid,
-    );
+    check(ITEM_ID.test(id) && item.id === id, id, "the file name and id differ");
+    check(item.schema === 1 && item.repository === repository, id, `not an item of ${repository}`);
+    check(Array.isArray(item.entries) && item.entries.length > 0, id, "no entries");
     let closed = false,
       started = false,
       blocked = false,
@@ -238,23 +202,25 @@ export function validate(items: Journal, repository: string, roles: readonly str
     }
     for (const entry of item.entries) {
       const { at, data: p, kind, role } = entry;
-      ensure(
-        (typeof role === "string" ? ROLE.test(role) : role === null && kind === "work.evidence") &&
-          new Date(at).toISOString() === at &&
-          (!closed || kind === "work.evidence"),
-        invalid,
+      const rule = (text: string) => `${kind}: ${text}`;
+      check(isShared(kind), id, rule("not a shared kind"));
+      check(typeof role === "string" && ROLE.test(role), id, rule("role is not a role key"));
+      check(new Date(at).toISOString() === at, id, rule("at is not a UTC timestamp"));
+      check(!closed, id, rule("follows the close"));
+      check(
+        canonicalJson(entry) === canonicalJson({ at, data: portable(kind, p), kind, role }),
+        id,
+        rule("has fields that are not shared"),
       );
-      ensure(
-        canonicalJson(entry) === canonicalJson({ at, data: portable(kind, p), kind, role }) &&
-          PROJECT_TASK_KINDS.has(kind) === task,
-        invalid,
-      );
+      check(PROJECT_TASK_KINDS.has(kind) === task, id, rule("mixes proposal and work entries"));
       if (task) {
-        ensure(actor(role) && roles.includes(p.owner as string), invalid);
+        check(actor(role), id, rule(`role ${role} is not a role of ${repository}`));
+        check(roles.includes(p.owner as string), id, rule(`owner is not a role of ${repository}`));
         if (!owner) {
-          ensure(kind === "project-task.proposed", invalid);
+          check(kind === "project-task.proposed", id, rule("precedes the proposal"));
         } else {
-          ensure(p.owner === owner && kind !== "project-task.proposed", invalid);
+          check(p.owner === owner, id, rule("changes the owner"));
+          check(kind !== "project-task.proposed", id, rule("repeats the proposal"));
         }
         owner = p.owner as string;
         if (
@@ -266,97 +232,113 @@ export function validate(items: Journal, repository: string, roles: readonly str
           ].includes(kind)
         ) {
           const approval = p.approval as JsonObject;
-          ensure(approval.kind === "user-message" || approval.kind === "user-decision", invalid);
-          safe(approval.ref);
+          check(
+            approval.kind === "user-message" || approval.kind === "user-decision",
+            id,
+            rule("approval is not the user's"),
+          );
+          safe(approval.ref, id, "approval ref");
         }
       }
       switch (kind) {
         case "project-task.proposed":
-          ensure(
+          check(
             p.aiReview === undefined || p.aiReview === "required" || p.aiReview === "off",
-            invalid,
+            id,
+            rule("aiReview is not required or off"),
           );
-          safe(p.title);
-          safe(p.scope);
+          safe(p.title, id, "title");
+          safe(p.scope, id, "scope");
           break;
         case "project-task.approved":
-          ensure(!approved && !started, invalid);
+          check(!approved && !started, id, rule("after approval or start"));
           approved = true;
           break;
         case "project-task.dependency-replaced":
-          ensure(!started && deps.includes(p.dependency as string), invalid);
+          check(
+            !started && deps.includes(p.dependency as string),
+            id,
+            rule("after start or of no dependency"),
+          );
           break;
         case "project-task.closed":
-          ensure(
+          check(
             !merged &&
               (p.state === "cancelled"
-                ? approved || started || item.receipt
+                ? approved || started
                 : p.state === "declined" && !approved && !started),
-            invalid,
+            id,
+            rule("does not follow the proposal's state"),
           );
-          safe(p.reason);
+          safe(p.reason, id, "reason");
           break;
         case "work.started": {
-          ensure(p.owner === role || role === OPERATOR, invalid);
+          check(p.owner === role || role === OPERATOR, id, rule("not by its owner"));
           if (p.parent != null) {
             const parent = checkRef(p.parent as unknown as { id: string; repository: string });
             if (parent.repository === repository) {
               deps = [parent.id];
             }
           }
-          ensure(!started, invalid);
+          check(!started, id, rule("repeats the start"));
           started = true;
           break;
         }
         case "project-task.started":
-          ensure(!started, invalid);
+          check(!started, id, rule("repeats the start"));
           started = true;
           break;
         case "work.blocked":
-          ensure(p.blockOwner == null || ROLE.test(p.blockOwner as string), invalid);
+          check(
+            p.blockOwner == null || ROLE.test(p.blockOwner as string),
+            id,
+            rule("blockOwner is not a role key"),
+          );
           blocked = true;
           break;
         case "work.unblocked":
-          ensure(blocked, invalid);
+          check(blocked, id, rule("without a block"));
           blocked = false;
           break;
         case "work.ready":
-          ensure(started && !ready && !blocked, invalid);
+          check(started && !ready && !blocked, id, rule("not started, blocked or repeated"));
           ready = true;
           break;
         case "work.finished":
-          ensure(
-            (p.owner === role || role === OPERATOR) &&
-              (p.status === undefined || FINISH_STATUSES.includes(p.status as never)),
-            invalid,
+          check(p.owner === role || role === OPERATOR, id, rule("not by its owner"));
+          check(
+            p.status === undefined || FINISH_STATUSES.includes(p.status as never),
+            id,
+            rule("status is not a finish status"),
           );
-          if (p.successors !== undefined) {
-            ensure(
-              Array.isArray(p.successors) && p.successors.every((s) => ITEM_ID.test(s as string)),
-              invalid,
-            );
-          }
-          break;
-        case "work.evidence":
-          ensure(
-            WORK_STAGES.includes(p.stage as never) && typeof p.sha === "string" && SHA.test(p.sha),
-            invalid,
+          check(
+            p.sha === undefined ||
+              (p.status === undefined && typeof p.sha === "string" && SHA.test(p.sha)),
+            id,
+            rule("sha is not the commit of a done finish"),
+          );
+          check(
+            p.successors === undefined ||
+              (Array.isArray(p.successors) && p.successors.every((s) => ITEM_ID.test(s as string))),
+            id,
+            rule("successors are not item IDs"),
           );
           break;
         case "project-task.ready": {
           const c = p.candidate as JsonObject;
-          ensure(
+          check(
             started &&
               SHA256_HEX.test(p.revision as string) &&
               ["off", "chat", "pr"].includes(c.review as string),
-            invalid,
+            id,
+            rule("not started, or its revision or review is invalid"),
           );
           for (const name of ["baseSha", "headSha", "policySha"]) {
-            ensure(GIT_OBJECT_ID.test(c[name] as string), invalid);
+            check(GIT_OBJECT_ID.test(c[name] as string), id, rule(`${name} is not a commit`));
           }
-          safe(c.summary);
-          safe(c.branch);
-          safe(c.evidence);
+          safe(c.summary, id, "candidate summary");
+          safe(c.branch, id, "candidate branch");
+          safe(c.evidence, id, "candidate evidence");
           head = c.headSha as string;
           merged = false;
           policy = c.review;
@@ -365,43 +347,51 @@ export function validate(items: Journal, repository: string, roles: readonly str
           break;
         }
         case "project-task.review-linked":
-          safe(p.url);
-          ensure(
+          safe(p.url, id, "review url");
+          check(
             !linked &&
               policy === "pr" &&
               Number.isSafeInteger(p.number) &&
               Number(p.number) > 0 &&
               head === p.headSha,
-            invalid,
+            id,
+            rule("does not link the candidate's pull request"),
           );
           linked = true;
           break;
         case "project-task.review-approved":
-          ensure(
+          check(
             !reviewed && policy !== "off" && head !== undefined && head === p.headSha,
-            invalid,
+            id,
+            rule("does not approve the candidate"),
           );
           reviewed = true;
           break;
         case "project-task.merged":
-          ensure(
-            (item.receipt ||
-              (head !== undefined && head === p.headSha && (policy !== "pr" || linked))) &&
+          check(
+            head !== undefined &&
+              head === p.headSha &&
+              (policy !== "pr" || linked) &&
               typeof p.landedSha === "string" &&
               GIT_OBJECT_ID.test(p.landedSha),
-            invalid,
+            id,
+            rule("does not merge the candidate"),
           );
           landed = p.landedSha;
           head = p.headSha as string;
           merged = true;
           break;
         case "project-task.landed":
-          ensure(merged && landed === p.landedSha && head === p.headSha, invalid);
-          safe(p.evidence);
+          check(
+            merged && landed === p.landedSha && head === p.headSha,
+            id,
+            rule("before the merge"),
+          );
+          safe(p.evidence, id, "landing evidence");
           break;
       }
       if (kind === "project-task.proposed" || kind === "project-task.dependency-replaced") {
-        ensure(
+        check(
           Array.isArray(p.dependsOn) &&
             p.dependsOn.every(
               (d) =>
@@ -409,7 +399,8 @@ export function validate(items: Journal, repository: string, roles: readonly str
                 ((QUALIFIED_TASK.test(d) && !d.startsWith(`${repository}:`)) ||
                   (ITEM_ID.test(d) && items.has(d))),
             ),
-          invalid,
+          id,
+          rule("dependsOn names an unknown item"),
         );
         deps = p.dependsOn as string[];
       }
@@ -419,7 +410,9 @@ export function validate(items: Journal, repository: string, roles: readonly str
   }
   const visiting = new Set<string>();
   function visit(id: string) {
-    ensure(!visiting.has(id), "work-dependency-cycle");
+    if (visiting.has(id)) {
+      throw new ReasonedStoreError("work-dependency-cycle", id);
+    }
     if (!graph.has(id)) {
       return;
     }
@@ -452,34 +445,24 @@ export function renameJournal(renames: Renames, items: Journal): Journal {
   return renamed;
 }
 
-export function conflict(id: string): never {
-  throw new ReasonedStoreError("work-journal-conflict", id);
-}
-
+/** Import `entries` of `item` into the store; an entry the store already holds is a conflict. */
 export function appendEntries(store: Store, item: Item, entries: Entry[]) {
   const { id, repository } = item;
   for (const entry of entries) {
     const { at, data, kind, role } = entry;
     const task = PROJECT_TASK_KINDS.has(kind);
     const base = task ? `${kind}:${id}` : `${kind}:${repository}:${id}`;
-    const key =
-      kind === "work.evidence" && data.stage !== "merged"
-        ? evidenceKey({
-            ref: { id, repository },
-            sha: data.sha as string,
-            stage: data.stage as WorkStage,
-          })
-        : [
-              "project-task.proposed",
-              "project-task.started",
-              "project-task.approved",
-              "project-task.closed",
-              "work.started",
-              "work.finished",
-            ].includes(kind)
-          ? base
-          : `${base}:shared:${digest(entry)}`;
-    const body = task
+    const key = [
+      "project-task.proposed",
+      "project-task.started",
+      "project-task.approved",
+      "project-task.closed",
+      "work.started",
+      "work.finished",
+    ].includes(kind)
+      ? base
+      : `${base}:shared:${digest(entry)}`;
+    const payload = task
       ? { ...data, id, ...(kind === "project-task.proposed" ? { app: repository } : {}) }
       : {
           ...data,
@@ -487,13 +470,8 @@ export function appendEntries(store: Store, item: Item, entries: Entry[]) {
           repository,
           ...(kind === "work.blocked" ? { reason: "Blocked in shared journal" } : {}),
         };
-    const payload = {
-      ...body,
-      ...(terminal(entry) && item.receipt ? { sharedReceipt: item.receipt } : {}),
-      ...(kind === "work.evidence" && role === null ? { source: "approval-ledger" } : {}),
-    };
     if (store.append({ actor: { nativeId: null, role }, at, key, kind, payload }).duplicate) {
-      conflict(id);
+      throw new ReasonedStoreError("work-journal-conflict", id);
     }
   }
 }

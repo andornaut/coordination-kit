@@ -130,9 +130,9 @@ Before removing a role's or a worker's resource, such as a worktree, branch or s
 consumer. Close or continue each linked message as
 [read and close messages](../reference/messages.md#read-and-close-messages) describes.
 
-### After shipment
+### After release
 
-Record the work ID, app, shipped Git revision, compact outcome and relevant check and delivery IDs
+Record the work ID, app, released Git revision, compact outcome and relevant check and delivery IDs
 in the [work record](../reference/work-files.md#verification). Retire generated proof files, logs, screenshots,
 input snapshots and build outputs once their current use ends. Keep published distribution
 assets, required recovery copies and payloads with a current consumer, open decision or hold, each

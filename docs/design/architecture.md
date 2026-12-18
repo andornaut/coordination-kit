@@ -34,7 +34,7 @@ process or a terminal pane belongs to Workspace Kit, which reads role facts thro
 and `question list` instead of the registry file.
 
 Delivery Kit owns delivery configuration, checks, deployment, runner state and its schedule. Its
-runner sends notices with `msg send --from delivery-kit --key KEY` and records deployment with
-`work commit WORK SHA --stage deployed|published`. Coordination Kit reads no Delivery Kit
+runner sends notices with `msg send --from delivery-kit --key KEY`. Coordination Kit records no
+deployment: an item is done once `work verify` sees it released. Coordination Kit reads no Delivery Kit
 configuration or runner state. Project maintainers own configuration and pins. Each kit supports
 standalone installation.

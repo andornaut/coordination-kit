@@ -3,7 +3,7 @@
 This directory records requests, approved scope, decisions and outcomes. Each request has one
 file, `<id>.md`. Find work by area through the [design index](../design/README.md). Area tables
 live in the design summaries or, for a longer table, `index/<area>.md`. Live progress (start,
-blocks, stage evidence and finish) is recorded in the coordination store with the `work` verbs.
+blocks, ready and finish) is recorded in the coordination store with the `work` verbs.
 See the [documentation index](../README.md) for the operating guides.
 
 Use the [work-file format](../reference/work-files.md#work-item-structure) for front matter and sections,

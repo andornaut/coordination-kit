@@ -98,7 +98,6 @@ it("keeps proposals as read-only history until a work file replaces them", async
     };
     for (const args of [
       ["start", "sample-0001"],
-      ["commit", "sample-0001", SHA],
       ["ready", "sample-0002", "--summary", "Done", "--evidence", "ci:run-1"],
       ["ai-review", "sample-0002"],
       ["verify", "sample-0002"],

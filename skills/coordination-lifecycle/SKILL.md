@@ -27,7 +27,7 @@ scope and ask the user for their decisions.
 ## Resolve the work
 
 1. Run `ck work list "description"`, or use a supplied `APP:WORK_ID`. Confirm a `match`'s app,
-   owner, scope and stage. Narrow an `ambiguous` result by scope and owner, and ask the user when
+   owner, scope and milestone. Narrow an `ambiguous` result by scope and owner, and ask the user when
    the candidates differ in substance or approval is missing. `unavailable` leaves it unknown. For
    a confirmed `no-match` that needs new work, run `ck work new WORK --title TEXT --scope TEXT`
    and commit the work file and index row to the default branch.
@@ -43,12 +43,12 @@ scope and ask the user for their decisions.
    [review](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/configuration.md#review)
    applies, run `ck work ai-review WORK` on the exact candidate, and again after it changes. Then
    run `ck work ready WORK --summary TEXT --evidence REF`.
-3. Integrate the ready candidate by the project's procedure: through the forge for a PR stage, else
-   by an authorized fast-forward push of the default branch.
-4. Set the work file to done, superseded or cancelled on the default branch. Close a done or
-   superseded item with `ck work verify WORK`, which waits for every CI run on the merged commit
-   and records `landed`, and a cancelled one with `ck work cancel WORK`. Follow a pending or failed
-   gate up with its owner.
+3. Mark the work file done in the candidate, then integrate it by the project's procedure: through
+   a pull request in the forge, or by an authorized fast-forward push of the default branch.
+4. An item is done once it is released: the commit that set its work file to `done` is on the
+   remote's default branch and every CI run on it passed. Close a done or superseded item with
+   `ck work verify WORK`, which checks that and records the commit, and a cancelled one with
+   `ck work cancel WORK`. Follow a pending or failed gate up with its owner.
 
 Link each temporary artifact to its work item and release it as
 [Clean up temporary artifacts](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/operations.md#clean-up-temporary-artifacts)
@@ -61,14 +61,13 @@ freshness is unknown, and mark unavailable evidence unknown. Check store availab
 every list is empty.
 
 **One item.** Find the work as above, reporting the plausible matches or the scope searched when
-it is not one `match`. Read `ck work show WORK` and `ck status ADDRESS`. Lead with the owner, stage
+it is not one `match`. Read `ck work show WORK` and `ck status ADDRESS`. Lead with the owner, milestone
 and next action, and any blocker or question with its exact wording, options and owner. Report
-ready, integration, CI on the integrated commit and release (a `vMAJOR.MINOR.PATCH` tag containing
-the merge) separately.
+ready, integration and release (the commit `work verify` recorded) separately.
 
 **Workspace.** Cover every app and role:
 
-1. `ck work list` for open items and requests without a work file, and
+1. `ck work list` for open items, and
    `ck work list --state closed --since T` for recent completions (`--audit` for a user audit).
 2. `ck question list --state pending` for open questions.
 3. `ck status` for unread messages, active holds and stale channels, or `ck status APP` and
@@ -76,5 +75,4 @@ the merge) separately.
 4. For deliveries, `delivery-kit status`
    ([app status](https://github.com/andornaut/delivery-kit/blob/main/docs/reference/commands.md#app-status)).
 
-Group by app, include every outstanding record regardless of age, and list each unmatched request
-once.
+Group by app and include every outstanding record regardless of age.

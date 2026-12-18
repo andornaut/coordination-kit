@@ -32,7 +32,7 @@ function validTarget({ repository }: ForgeTarget): boolean {
 }
 
 /** The latest run of each key, by name, and their combined state. */
-export function ciOf(sha: string, observations: readonly CheckObservation[]): ForgeCi {
+function ciOf(sha: string, observations: readonly CheckObservation[]): ForgeCi {
   const latest = new Map<string, CheckObservation>();
   for (const observation of observations) {
     if (observation.id > (latest.get(observation.key)?.id ?? 0)) {

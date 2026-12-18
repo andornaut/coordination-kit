@@ -127,7 +127,6 @@ status: approved
 approved: user, demo approval
 design: help
 owner: dashboard/builder
-shipment: source
 ---
 
 ## Scope
@@ -163,19 +162,19 @@ ck msg close "${assignment_id:?}" --work dashboard:dash-0001
 cd "$app"
 git switch -c demo/dash-0001
 printf '\nOpen the Dashboard URL provided by your workspace operator.\n' >> README.md
-git add README.md
+sed -i 's/^status: approved$/status: done/' docs/work/dash-0001.md
+git add README.md docs/work/dash-0001.md
 git commit -m 'Document how to open Dashboard'
 candidate=$(git rev-parse HEAD)
 git show "$candidate:README.md" |
   grep -Fx 'Open the Dashboard URL provided by your workspace operator.'
-ck work commit dashboard:dash-0001 "$candidate"
 ck work ready dashboard:dash-0001
 ck msg send --to dashboard/planner --link work:dashboard:dash-0001 --link "commit:$candidate" \
   --body 'Dashboard README change is ready for review.'
 ```
 
-`work commit` records the candidate as the `implemented` stage. The store records the item as
-ready. The planner still needs to review and integrate the candidate.
+The candidate marks the work file done, so the merge releases the item. The store records the item
+as ready. The planner still needs to review and integrate the candidate.
 
 ### Planner: review and publish the exact change
 
@@ -195,23 +194,22 @@ ck msg close "${review_id:?}" --work dashboard:dash-0001
 
 ### Builder: verify the published revision and close the item
 
-Set `candidate` to the same revision and confirm it is the integrated and published head. Record
-that SHA as the merge, then close the item with `work verify`.
+Set `candidate` to the same revision and confirm it is the integrated and published head, then
+close the item with `work verify`.
 
 ```sh
 cd "$app"
 git fetch origin main
 test "$(git rev-parse main)" = "$candidate"
 test "$(git rev-parse origin/main)" = "$candidate"
-ck work commit dashboard:dash-0001 "$candidate" --stage merged
 ck work verify dashboard:dash-0001
 ck work show dashboard:dash-0001
 ck work list dash-0001
 ```
 
-`work verify` checks that the merge is on the default branch, records it as `verified` and,
-because the item declares `shipment: source`, confirms that the remote default branch contains it
-before recording the item done. `work show` reports the finished store record with its `merged`,
-`verified` and `published` evidence, and `work list` shows `dash-0001` with milestone `done`.
+`work verify` finds the commit that set the work file to `done`, confirms that the remote default
+branch contains it and that its CI passed, and records the item done with that commit. `work show`
+reports the finished store record with `commit` set to the candidate, and `work list` shows
+`dash-0001` with milestone `done`.
 
 You can inspect either view again without changing the inbox or work state.

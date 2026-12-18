@@ -86,8 +86,9 @@ describe("dispatcher", () => {
       err: "coordination-kit: missing command\nHint: run coordination-kit --help\n",
       out: "",
     });
-    expect(work.out).toContain("work graph [WORK]");
-    expect(work.out).toContain("work why DECISION");
+    for (const removed of ["work commit", "work graph", "work why"]) {
+      expect(work.out).not.toContain(removed);
+    }
     expect(await dispatch("-h")).toEqual(await dispatch("--help"));
   });
 

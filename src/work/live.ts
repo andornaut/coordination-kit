@@ -8,17 +8,11 @@ import type { Layout } from "../core/configuration/layout.ts";
 import { type GitRunner, repositoryRoot } from "../core/git.ts";
 import { resolveHarness } from "../registry/resolve.ts";
 import type { Registry } from "../registry/schema.ts";
-import { workShipmentVerified } from "../status/collect.ts";
 import { registeredRole } from "../store/addresses.ts";
 import { registry, withStore as withStoreService } from "../store/context.ts";
 import { MEMORY, READ_ONLY_CLOCK, Store } from "../store/db.ts";
 import { dependentQuestions } from "../store/decisions/codexQuestions.ts";
-import {
-  type CoveringHold,
-  type HoldCover,
-  listDecisions,
-  storeHolds,
-} from "../store/decisions/questions.ts";
+import { type CoveringHold, type HoldCover, storeHolds } from "../store/decisions/questions.ts";
 import { wakeOwner } from "../store/decisions/questionService.ts";
 import { sendWorkAction, type WorkAction } from "../store/messages/workActions.ts";
 import { identifyCaller, isOperator } from "../store/sessions/identity.ts";
@@ -30,13 +24,11 @@ import {
   finishWork,
   readWorkRecord,
   readyWork,
-  recordEvidence,
   startWork,
   unblockWork,
   workHistory,
   type WorkHistoryEntry,
   type WorkRecord,
-  type WorkStage,
   type WorkWrite,
 } from "../store/work-records/work.ts";
 import {
@@ -384,28 +376,6 @@ export function workStart(
   });
 }
 
-/** `work commit`: record a stage commit of an open or done item. */
-export function workCommit(
-  context: WorkContext,
-  item: ItemRef,
-  input: { readonly stage: WorkStage; readonly sha: string; readonly ref?: string },
-): WorkOutput {
-  const at = target(context, item);
-  const actor = callerFor(context, at);
-  requireStatus(at, [...OPEN_STATUSES, "done"], "work-not-open");
-  return withWorkWrite(context, at, (store, at) =>
-    output(
-      at,
-      recordEvidence(store, actor, {
-        evidenceRef: input.ref ?? null,
-        ref: at.ref,
-        sha: input.sha.toLowerCase(),
-        stage: input.stage,
-      }),
-    ),
-  );
-}
-
 export function workBlock(
   context: WorkContext,
   item: ItemRef,
@@ -435,7 +405,7 @@ export function workUnblock(context: WorkContext, item: ItemRef): WorkOutput {
  * The checkout an item's AI review reads: the caller's Git worktree, which must belong to the
  * checkout holding the item's app.
  */
-export function reviewCheckout(context: WorkContext, app: App): string {
+function reviewCheckout(context: WorkContext, app: App): string {
   let top: string;
   let checkout: string;
   try {
@@ -520,54 +490,51 @@ export function workReady(
   });
 }
 
-/** The commit that integrated the item: its last recorded merge, else the commit that set done. */
-function mergeCommit(context: WorkContext, store: Store, at: Target): string {
-  const recorded = readWorkRecord(store, at.ref)?.evidence.findLast(
-    ({ stage }) => stage === "merged",
-  )?.sha;
+/**
+ * The released commit of a done item: the newest commit on the default branch that set its work
+ * file's status to `done`. With a remote, the remote-tracking branch must contain it.
+ */
+function releasedCommit(context: WorkContext, at: Target): string {
   const checkout = at.app.checkout!;
-  const resolve = (rev: string) => {
-    try {
-      return context.git(checkout, ["rev-parse", "--verify", `${rev}^{commit}`]).trim();
-    } catch {
-      return null;
-    }
-  };
-  let sha: string | null = recorded === undefined ? null : resolve(recorded);
-  if (sha === null && at.file.status === "done") {
-    try {
-      sha =
-        context
-          .git(checkout, [
-            "log",
-            "-1",
-            "--format=%H",
-            "-G",
-            "^status: *done",
-            defaultBranchRef(at.app),
-            "--",
-            at.file.path,
-          ])
-          .trim() || null;
-    } catch {
-      sha = null;
-    }
+  const branch = defaultBranchRef(at.app);
+  let sha: string;
+  try {
+    sha = context.git(checkout, [
+      "log",
+      "-1",
+      "--format=%H",
+      "-G",
+      "^status: *done",
+      branch,
+      "--",
+      at.file.path,
+    ]);
+  } catch (error) {
+    throw appGitFailed(error);
   }
-  if (sha === null) {
+  sha = sha.trim();
+  if (sha === "") {
     throw new ReasonedStoreError(
       "work-merge-unobserved",
-      "integrate the item into its default branch or record its merge with work commit",
+      "commit status: done in the work file on the default branch",
     );
   }
-  try {
-    context.git(checkout, ["merge-base", "--is-ancestor", sha, defaultBranchRef(at.app)]);
-  } catch {
-    throw new StoreError("work-merge-not-on-main");
+  if (at.app.remote !== null) {
+    try {
+      context.git(checkout, [
+        "merge-base",
+        "--is-ancestor",
+        sha,
+        `refs/remotes/${at.app.remote}/${at.app.branch}`,
+      ]);
+    } catch {
+      throw new ReasonedStoreError("work-not-pushed", "push the default branch, then retry");
+    }
   }
   return sha;
 }
 
-/** CI runs on the merge that failed or still run: problems a later `work verify` may clear. */
+/** CI runs on the released commit that failed or still run: problems a later `work verify` may clear. */
 interface UnverifiedOutput {
   readonly schema: 1;
   readonly app: string;
@@ -578,11 +545,11 @@ interface UnverifiedOutput {
 }
 
 /**
- * `work verify`: close an item. A done or open item needs its merge on the default branch, and
- * every CI run that `ci` reports on that commit after its wait must have passed, else the item
- * stays open and the result reports the runs under `ci`; `ci` reports nothing for an app without
- * a forge. The merge and verification are recorded as stage evidence before the finish. A
- * superseded item needs a successor there.
+ * `work verify`: close an item whose work file on the default branch is `done` or `superseded`. A
+ * done item is released: its commit is pushed and every CI run that `ci` reports on it after its
+ * wait passed, else the item stays open and the result reports the runs under `ci`; `ci` reports
+ * nothing for an app without a forge. The finish records the released commit. A superseded item
+ * needs a successor there.
  */
 export async function workVerify(
   context: WorkContext,
@@ -601,18 +568,15 @@ export async function workVerify(
 ): Promise<WorkOutput | UnverifiedOutput> {
   const at = target(context, item);
   const actor = callerFor(context, at);
-  requireStatus(at, [...OPEN_STATUSES, "done", "superseded"], "work-not-done");
+  requireStatus(at, ["done", "superseded"], "work-not-done");
   const status: FinishStatus = at.file.status === "superseded" ? "superseded" : "done";
   const successors = status === "superseded" ? mainSuccessors(context.git, at.app, at.ref.id) : [];
   if (status === "superseded" && successors.length === 0) {
     throw new StoreError("successor-missing");
   }
-  const merged =
-    status === "done"
-      ? withStore(context, (store) => mergeCommit(context, store, at), false)
-      : null;
-  if (merged !== null) {
-    const reading = await ci(merged);
+  const released = status === "done" ? releasedCommit(context, at) : null;
+  if (released !== null) {
+    const reading = await ci(released);
     if (reading !== undefined && reading.state !== "passed") {
       return {
         app: at.app.id,
@@ -626,27 +590,15 @@ export async function workVerify(
   }
   return withWorkWrite(context, at, (store, at) => {
     requireAnsweredDependencies(store, at);
-    if (merged !== null) {
-      const recorded = readWorkRecord(store, at.ref)?.evidence ?? [];
-      for (const stage of ["merged", "verified"] as const) {
-        if (!recorded.some((entry) => entry.stage === stage && entry.sha === merged)) {
-          recordEvidence(store, actor, { evidenceRef: null, ref: at.ref, sha: merged, stage });
-        }
-      }
-      if (
-        at.file.fields.shipment !== undefined &&
-        readWorkRecord(store, at.ref)?.finishedAt == null &&
-        !workShipmentVerified(context.git, at.app, store, at.ref.id)
-      ) {
-        throw new ReasonedStoreError(
-          "work-shipment-unverified",
-          "record the shipment with work commit --stage, then retry",
-        );
-      }
-    }
     return output(
       at,
-      finishWork(store, actor, { owner: at.owner, ref: at.ref, status, successors }),
+      finishWork(store, actor, {
+        owner: at.owner,
+        ref: at.ref,
+        status,
+        successors,
+        ...(released === null ? {} : { sha: released }),
+      }),
     );
   });
 }
@@ -766,34 +718,4 @@ export function workHistoryOf(
     },
     false,
   );
-}
-
-/** A decision record as `graph` reads it. */
-interface StoreDecision {
-  readonly id: string;
-  readonly work: string;
-  readonly question: string | null;
-  readonly by: string | null;
-  readonly at: string | null;
-  readonly role: string | null;
-  readonly supersedes: string | null;
-  readonly text: string | null;
-}
-
-/**
- * The store's decision records through `listDecisions`. A decision ID here is `D<n>`; the record's
- * `<work>/D<n>` and `supersedes` keep their full form. Decisions record no app: work IDs carry
- * their app's prefix.
- */
-export function storeDecisions(store: Pick<Store, "index">): StoreDecision[] {
-  return listDecisions(store).map((decision) => ({
-    at: decision.at,
-    by: decision.by,
-    id: decision.id.slice(decision.id.lastIndexOf("/") + 1),
-    question: decision.question,
-    role: decision.role,
-    supersedes: decision.supersedes,
-    text: decision.text,
-    work: decision.work,
-  }));
 }

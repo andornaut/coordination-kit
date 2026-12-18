@@ -5,15 +5,17 @@ Work uses [tracked work files](../reference/work-files.md) and
 an app and is named `APP:WORK_ID`. An item is described by its work file on the app's `main`,
 which `work new` writes and the owner commits; the file's status records its approval, and
 starting it approves it. Proposals that Coordination Kit 20 recorded in the store are read-only
-history. `work verify` closes an item after observing its merge
-on `main` and the success of every CI run on it.
+history.
 
-The [review stages](../reference/configuration.md#review) in `coordination-kit.json` put AI review
-before ready and optional PR review after ready. The forge comes from the checkout's remote URL
-and controls PR approvals. An item's AI override affects only the AI stage. Each merge setting
-sits with what uses it: GitHub's merge method on the PR stage, which alone merges a pull request.
-Every landing waits for all [CI](../reference/configuration.md#ci) runs the forge reports on the
-commit, so no check list is configured.
+An item is done when it is released: the commit that set its work file to `done` is on the
+remote's default branch and every [CI](../reference/configuration.md#ci) run the forge reports on
+it passed. `work verify` checks that and records the commit on the close; nothing records stages
+or shipment by hand, and `work list` reads the work files and those records without walking Git
+history. Deployment and acceptance follow under the project's own process.
+
+The optional [review stage](../reference/configuration.md#review) in `coordination-kit.json` runs
+AI review before ready. An item's AI override affects only that stage. Merging follows the
+project's procedure, so no merge setting or check list is configured.
 
 AI review applies to one Git revision. A fix creates a new revision and the implementer submits it
 for the next round. Each reviewer runs only on the harnesses its `model` object names, so a
@@ -80,3 +82,4 @@ procedure; Coordination Kit records the candidate with `work ready` and observes
 | ck-0199 | Review work files on the app's default branch and report work-file errors | [ck-0199.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0199.md) |
 | ck-0213 | Wait for every CI run and read reviewer skills by slug                    | [ck-0213.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0213.md) |
 | ck-0220 | One work item kind and simpler work commands                              | [ck-0220.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0220.md) |
+| ck-0224 | Released means done                                                       | [ck-0224.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0224.md) |

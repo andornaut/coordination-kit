@@ -28,7 +28,7 @@ integrate, fast-forward only, and for bookkeeping; each change is made in a work
 
 Bind each agent session with `ck role join APP` ([sessions](getting-started.md#start-or-resume-a-registered-session)).
 A command run from a plain shell acts as the operator, `coordination-kit/operator`, and is
-recorded as such. A session caller must be active and unheld. The owner verbs (`start`, `commit`,
+recorded as such. A session caller must be active and unheld. The owner verbs (`start`, `block`,
 `ready`, `verify`, `cancel`) refuse a session bound to another role with `not-owner`.
 
 ## Find an existing item
@@ -44,7 +44,7 @@ need attention. See [`work list`](../reference/commands.md#work-list).
 
 Write a small Ansible change as a new item. The owner defaults to the app's default role: its
 only role, or its `defaultRole`. Pass `--owner APP/ROLE` for another role. To override the AI
-stage for one item, pass `--ai-review required` or `--ai-review off`. The PR stage still applies.
+stage for one item, pass `--ai-review required` or `--ai-review off`.
 
 ```sh
 ck work new ops-0001 --title "Validate service settings" \
@@ -90,29 +90,9 @@ prerequisite under `depends-on` in its work file.
 
 ## Review and merge
 
-Set the optional `review` array in `coordination-kit.json`. Omit it or use `[]` to disable
-review. Include each stage at most once. When using both, put
-[AI review](ai-review.md#configure-a-review) first, then `{"type": "pr"}`. AI runs before ready.
-The PR stage states how the ready candidate merges; Coordination Kit takes no forge action.
-
-- **Without PR review**, fast-forward the default branch to the exact candidate after checks and
-  authorization to push, and push it.
-- **With PR review**, push the candidate branch when authorized and open a pull or merge request
-  for it. Complete review in the forge. The forge enforces its approvals, checks and branch
-  protections.
-
-If the head changes, repeat the checks and AI review and record a new ready candidate.
-Confirm the forge is reviewing the current head. After an ambiguous submission, check the forge
-or target branch before retrying.
-
-The forge is GitHub, reached through the locally authenticated `gh` CLI at the repository the
-remote's `github.com` URL names.
-The remote is the checkout's only Git remote, and the
-[default branch](../reference/configuration.md#remote-and-default-branch) is the one its HEAD ref
-names. Merge and verify wait for every [CI](../reference/configuration.md#ci) run on the commit,
-and the PR stage's optional `mergeMethod` is GitHub's merge method: `merge`, `squash` or
-`rebase`. This example requires AI review followed by a squashed pull request. For PR review alone, use
-`"review": [{"type": "pr"}]`.
+Set the optional `review` array in `coordination-kit.json` to run
+[AI review](ai-review.md#configure-a-review) before ready. Omit it or use `[]` to disable review.
+This example reviews every item:
 
 ```json
 {
@@ -133,26 +113,24 @@ and the PR stage's optional `mergeMethod` is GitHub's merge method: `merge`, `sq
           "skill": "work-review"
         }
       ]
-    },
-    { "type": "pr", "mergeMethod": "squash" }
+    }
   ]
 }
 ```
 
-## Follow the merge to landing
+Merge the ready candidate by the project's procedure. Coordination Kit takes no forge action. To
+merge directly, fast-forward the default branch to the exact candidate after checks and
+authorization to push, and push it. To merge through a pull request, push the candidate branch
+when authorized, open the pull request and complete review in the forge, which enforces its
+approvals, checks and branch protections. If the head changes, repeat the checks and AI review and
+record a new ready candidate. After an ambiguous submission, check the forge or target branch
+before retrying.
 
-Run `work verify ID` as the owner after the merge, whether the agent pushed it or a person merged
-in the forge. It finds the merge on the default branch: the `merged` stage evidence recorded with
-`work commit ID SHA --stage merged`, else the first commit there that sets the work file to
-`done`. It waits for every CI run on that commit, records the merge and its verification, and
-closes the item. A run that failed or still runs when the wait ends leaves the item open and
-reports the runs under `ci`. At a safe boundary, rerun verification or prepare a fix-forward
-candidate under the same review policy. When the merge has no CI runs, the wait gives the forge
-120 seconds to report them and then passes. A release, host rollout or game departure remains a
-separate action under the project's policy.
+## Release and close
 
-For an item without a PR stage, once the project authorizes the push, mark the work file done
-in the candidate, then run the following from the primary checkout.
+An item is done once it is released: its work file says `done` on the default branch, that commit
+is pushed, and every CI run on it passed. Mark the work file done in the candidate, so the merge
+carries it. Once the project authorizes the push, run the following from the primary checkout:
 
 ```sh
 git merge --ff-only ops-0001
@@ -161,8 +139,18 @@ ck work verify ops-0001
 ck work show ops-0001
 ```
 
-Look for `finished` with `finishedStatus: done` and retain the evidence with the project. Run any deployment or Ansible
-rollout through the project's separately authorized process.
+`work verify` finds the released commit, the newest commit on the
+[default branch](../reference/configuration.md#remote-and-default-branch) that set the work file to
+`done`, and requires it on the remote's default branch. It waits for every
+[CI](../reference/configuration.md#ci) run on that commit, reached through the locally
+authenticated `gh` CLI at the GitHub repository the remote's URL names, then closes the item and
+records the commit. A run that failed or still runs when the wait ends leaves the item open and
+reports the runs under `ci`. At a safe boundary, rerun verification or prepare a fix-forward
+candidate under the same review policy. When the commit has no CI runs, the wait gives the forge
+120 seconds to report them and then passes.
+
+Look for `finished` with `finishedStatus: done` and the released `commit`. Run any deployment or
+Ansible rollout through the project's separately authorized process.
 
 ## Add a second agent
 
@@ -220,23 +208,22 @@ ck work sync
 ```
 
 The first sync validates existing local items and creates an ignored cursor. Keep using the work
-commands between synchronizations. Work files stay on source branches. In a shared workspace,
-pass the app: `ck work sync dashboard`.
+commands between synchronizations. In a shared workspace, pass the app: `ck work sync dashboard`.
+
+Work files travel on the default branch like any source file. The journal carries what the store
+records about each work-file item: its start and parent, blocks, ready and finish, with the
+released commit of a done item. Sync accepts an item from another clone only when it matches the
+work file on this clone's default branch in owner and status, so pull the default branch before
+syncing; a mismatch is a conflict until the branches agree. Proposals recorded before Coordination
+Kit 21 sync as read-only history.
 
 `work sync` fetches and fast-forwards the app's journal branch on the checkout's only remote:
 `coordination-kit-work` for an app at its checkout root, or
 `coordination-kit-work-APP` for an app in a subdirectory, so apps sharing a checkout keep separate
 journals. The first sync creates an independent branch. Every reader of the repository can read
 the shared items, so trust its writers with work decisions and restrict branch writes
-accordingly. Review titles, scopes, candidate descriptions, evidence and links for publication
-before sharing. Session bindings, messages, dispatch paths, holds, block reasons and
-unrestricted evidence references stay local. Candidate and landing evidence that points to a
-machine-local file appears as `local-only` in the shared record. The CLI never copies the private
-journal to Git.
-
-Once sharing is active, synchronize the candidate before opening a pull request or merging.
-Those operations check the current shared item immediately before submission. A later concurrent
-change can still race the external operation. Holds and review policy continue to apply.
+accordingly. Session bindings, messages, dispatch paths, holds, block reasons, ready summaries
+and evidence references stay local. The CLI never copies the private journal to Git.
 
 ### Resolve divergent work
 
@@ -249,7 +236,10 @@ its scope and evidence. Initialize and synchronize a clean clone to see the acce
 Recreate distinct work there under a fresh ID, carrying the source changes and dependent
 references forward explicitly. Verify the item's state and candidate before resuming. Keep the
 old checkout until all local work and holds are accounted for. Do not replace journal files,
-reset the base ref or force push. If the journal branch disappeared or diverged, restore the
-accepted history before retrying. The local `refs/coordination-kit/work-base` ref, or
+reset the base ref or force push. A journal branch that disappeared refuses with
+`work-journal-branch-missing`, and one rewritten so it no longer contains the last commit this
+clone saw refuses with `work-journal-diverged`: restore the accepted history before retrying. An
+item that breaks the journal's rules refuses with `work-journal-invalid`, whose `reason` names the
+item and the rule. The local `refs/coordination-kit/work-base` ref, or
 `refs/coordination-kit/work-base-APP` for an app in a subdirectory, keeps the last observed
 commit.

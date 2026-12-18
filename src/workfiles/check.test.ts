@@ -14,7 +14,6 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { collectInventory } from "../status/collect.ts";
-import { buildGraph } from "../work/graph.ts";
 import { workStart } from "../work/live.ts";
 import { commit, IDS, itemOf, KIT, live, liveFixture, workFile } from "../work/testLive.ts";
 import { checkWork, type FindingCode } from "./check.ts";
@@ -309,26 +308,16 @@ describe("checkWork", () => {
     ]);
   });
 
-  it("accepts the three shipment paths and rejects unknown or list values", () => {
+  it("reports the retired shipment field as unknown", () => {
     const root = copy();
-    for (const [id, shipment] of Object.entries({
-      "dk-0001": "source",
-      "dk-0002": "release",
-      "dk-0003": "deployment",
-      "dk-0004": "staging",
-      "dk-0005": "[release]",
-    })) {
-      edit(root, `docs/work/${id}.md`, (text) =>
-        text.replace(/^---\n/, `---\nshipment: ${shipment}\n`),
-      );
-    }
-    expect(checkWork(NO_HOST, root).findings).toEqual(
-      ["dk-0004", "dk-0005"].map((id) => ({
-        code: "field-invalid",
-        message: "shipment must be one of source, release, deployment",
-        path: `docs/work/${id}.md`,
-      })),
-    );
+    edit(root, "docs/work/dk-0001.md", (text) => text.replace(/^---\n/, "---\nshipment: source\n"));
+    expect(checkWork(NO_HOST, root).findings).toEqual([
+      {
+        code: "field-unknown",
+        message: "shipment is not a work-file field",
+        path: "docs/work/dk-0001.md",
+      },
+    ]);
   });
 
   it("accepts an owner and decision lines, and reports malformed ones by line", () => {
@@ -532,7 +521,7 @@ describe("checkWork", () => {
 });
 
 describe("nested index compatibility", () => {
-  it("keeps the work ID set identical for live commands, status and graph", () => {
+  it("keeps the work ID set identical for live commands and work list", () => {
     const fixture = liveFixture({
       kit: { "sk-0001": workFile("sk-0001", "Direct item", "approved") },
     });
@@ -543,10 +532,6 @@ describe("nested index compatibility", () => {
     const context = live(fixture, IDS.kit);
     const status = collectInventory({ git: context.git, io: { env: context.env } }, fixture.root);
     expect(status.items.filter(({ app }) => app === KIT).map(({ id }) => id)).toEqual(["sk-0001"]);
-    const graph = buildGraph(context.git, context.apps, null);
-    expect(
-      [...graph.nodes.values()].filter(({ type }) => type === "work").map(({ id }) => id),
-    ).toEqual([`${KIT}:sk-0001`]);
     expect(() => workStart(context, itemOf(context, KIT, decoy))).toThrow("work-file-missing");
     expect(workStart(context, itemOf(context, KIT, "sk-0001")).id).toBe("sk-0001");
   });
