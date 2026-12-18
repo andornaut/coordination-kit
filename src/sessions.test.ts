@@ -79,6 +79,9 @@ test("usage errors print the message and a help hint on stderr and exit 2", () =
     [["start", "--role", "example"], "Unknown option --role for start", "start"],
     [["--format", "text", "status"], "Unsupported --format text: only json is supported", "status"],
     [["check", "--format=yaml"], "Unsupported --format yaml: only json is supported", "check"],
+    [["start"], "start needs ADDRESS... or --all", "start"],
+    [["stop", "example", "--all"], "ADDRESS and --all cannot be combined", "stop"],
+    [["status", "--all"], "Unknown option --all for status", "status"],
     [["help", "plan"], "Unknown command: plan"],
     [["help", "start", "stop"], "help takes at most one COMMAND", "help"],
     [["--version", "--root", "/x"], "Unknown option --root for --version"],
@@ -121,6 +124,8 @@ test("the CLI takes --root anywhere, then COORDINATION_KIT_ROOT, and exits 3 wit
   const fromEnv = realpathSync(workspace(t).root);
   const fromFlag = realpathSync(workspace(t).root);
   for (const command of ["check", "status", "start", "stop"]) {
+    // start and stop select every role with --all.
+    const all = ["start", "stop"].includes(command) ? ["--all"] : [];
     for (const [args, expected] of [
       [[command], fromEnv],
       [[command, "--root", fromFlag], fromFlag],
@@ -128,7 +133,7 @@ test("the CLI takes --root anywhere, then COORDINATION_KIT_ROOT, and exits 3 wit
       [[`--root=${fromFlag}`, "--format", "json", command], fromFlag],
       [[command, "--format=json"], fromEnv],
     ] as [string[], string][]) {
-      const result = spawnSync(process.execPath, [cli, ...args], {
+      const result = spawnSync(process.execPath, [cli, ...args, ...all], {
         cwd: tmpdir(),
         encoding: "utf8",
         env: { ...process.env, COORDINATION_KIT_ROOT: fromEnv },
@@ -641,7 +646,7 @@ test("start passes the registered role key to the nested session command", async
       },
       output: (text) => messages.push(text),
     },
-    ["--root", layout.root],
+    ["--all", "--root", layout.root],
   );
   assert.equal(exit, 0);
   assert.deepEqual(calls, [["start", "workspace-coordinator", layout.root]]);

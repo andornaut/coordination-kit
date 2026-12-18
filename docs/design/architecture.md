@@ -137,9 +137,9 @@ Each Claude frontend receives wakes through an MCP server named
 The channel takes its role from the Claude session that starts it. Workspace
 Kit writes the launch configuration under `.workspace-kit/`.
 
-`stop` without an address pauses automatic wakes with
+`stop --all` pauses automatic wakes with
 `coordination-kit wake pause`, which wake publishers and Claude channels of
-the same workspace observe. A verified full `start` resumes them. Selected-role
+the same workspace observe. A verified `start --all` resumes them. Selected-role
 starts, `--held` starts and failed starts keep the pause.
 
 ### Stale wake channels
@@ -173,8 +173,8 @@ the runner's pushes use the repository's SSH configuration, such as a key or an
 | ----------------------------------------------- | -------------------------------------------------------- |
 | `check` unless `delivery.managed` is `false`    | `check --root ROOT`                                      |
 | `status`                                        | `status --root ROOT`                                     |
-| `start` without ADDRESS                         | `status --root ROOT`, then `start --root ROOT` if needed |
-| `stop` without ADDRESS                          | `stop --root ROOT`                                       |
+| `start --all`                                   | `status --root ROOT`, then `start --root ROOT` if needed |
+| `stop --all`                                    | `stop --root ROOT`                                       |
 | `start ADDRESS`, `start --held`, `stop ADDRESS` | None                                                     |
 
 `ROOT` is the workspace root. `start` and `stop` manage the runner only when
@@ -207,7 +207,7 @@ imports no Coordination Kit modules and reads none of its files.
 | `check`                                    | Part of `check`: each app's work files and documentation                                                                                                                                   |
 | `role check [ADDRESS...]`                  | The identity part of `status`, and the guard before each launch by `start` and each `brief --send`: the role is bound, its conversation exists on its harness and the Codex socket answers |
 | `question list --state pending`            | Roles whose frontends `stop` must leave open                                                                                                                                               |
-| `wake status`, `wake pause`, `wake resume` | The wake pause in `status`, and around `stop` and a full `start`                                                                                                                           |
+| `wake status`, `wake pause`, `wake resume` | The wake pause in `status`, and around `stop --all` and `start --all`                                                                                                                      |
 | `status --format json`                     | Each selected role's pending questions, active holds and unread messages in `status`, and its stale wake channel in `status` and `check`                                                   |
 | `msg send --key KEY`                       | Startup briefs for launched sessions and `brief --send`, keyed so a retry returns the stored original                                                                                      |
 | `wake channel`                             | The MCP channel server in each Claude frontend's launch configuration                                                                                                                      |

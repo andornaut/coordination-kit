@@ -17,7 +17,7 @@ Install Coordination Kit, Delivery Kit and Workspace Kit at the workspace root, 
 
 ```sh
 npx --no-install workspace-kit check --root .
-npx --no-install workspace-kit start --root .
+npx --no-install workspace-kit start --all --root .
 ```
 
 [Getting started](docs/guides/getting-started.md) lists the prerequisites and the full setup.

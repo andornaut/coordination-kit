@@ -85,7 +85,7 @@ Workspace Kit keeps a live frontend that does not match and never restarts it:
 
 - `status` and `brief` add the problem
   `ROLE: live frontend lacks matching remote configuration; preserved`.
-- `start` reports the role as blocked with that reason, and a full `start`
+- `start` reports the role as blocked with that reason, and `start --all`
   keeps the wake pause.
 - `brief --send` reports the brief as `not-sent`.
 

@@ -101,7 +101,7 @@ function workspace(t: TestContext) {
 
 test("stop fences wakes before draining exact managed apps and retries without clearing", async (t) => {
   const { calls, output, ports, root } = workspace(t);
-  const args = ["--root", root];
+  const args = ["--all", "--root", root];
   assert.equal(await stop(ports, args), 0);
   assert.equal(await stop(ports, args), 0);
   assert.deepEqual(calls, [["wakes", true], ["stop"], ["wakes", true], ["stop"]]);
@@ -170,7 +170,7 @@ test("stop verifies a normal exit when draft and question visibility is unavaila
             live = false;
           }) as Tmux,
         },
-        ["--root", root],
+        ["--all", "--root", root],
       ),
       0,
     );
@@ -203,7 +203,7 @@ test("stop preserves known prompts and reports a genuine exit failure", async (t
       return undefined;
     }) as Tmux,
   };
-  const args = ["--root", root];
+  const args = ["--all", "--root", root];
   state.questions = [{ id: "q-operator-1", role: "operator", state: "pending", title: "Ship?" }];
   assert.equal(await stop(resident, args), 1);
   assert.equal(calls.length, 2);
@@ -231,7 +231,7 @@ test("stop preserves all apps when the fence fails and reports an unverified sto
           throw new Error("wake lock busy");
         },
       },
-      ["--root", root],
+      ["--all", "--root", root],
     ),
     /wake lock busy/,
   );
@@ -251,7 +251,7 @@ test("stop preserves all apps when the fence fails and reports an unverified sto
           }),
         }),
       },
-      ["--root", root],
+      ["--all", "--root", root],
     ),
     1,
   );
@@ -259,6 +259,7 @@ test("stop preserves all apps when the fence fails and reports an unverified sto
   assert.equal(runner.action, "blocked");
   assert.match(runner.reason, /idle stop \(it returned no stop receipt with the locks free\)/);
   await stop({ ...ports, dk: () => ({ status: 1, stdout: "", stderr: "runner lock busy" }) }, [
+    "--all",
     "--root",
     root,
   ]);
@@ -295,14 +296,14 @@ test("start clears the fence only after full exact restart", async (t) => {
     },
   };
   assert.equal(await start(starting, ["--root", root, "operator"]), 0);
-  assert.equal(await start({ ...starting, panes: () => [] }, ["--root", root]), 1);
+  assert.equal(await start({ ...starting, panes: () => [] }, ["--all", "--root", root]), 1);
   assert.deepEqual(calls, [["status"]]);
   assert.deepEqual(JSON.parse(String(output.at(-1))).wakes, {
     paused: true,
     resumed: false,
     reason: "Could not verify every registered session is live",
   });
-  assert.equal(await start(starting, ["--root", root]), 0);
+  assert.equal(await start(starting, ["--all", "--root", root]), 0);
   assert.deepEqual(calls.slice(-3), [["status"], ["status"], ["wakes", false]]);
 });
 
@@ -324,7 +325,7 @@ test("start cannot reconcile runners concurrently with stop", async (t) => {
         await gate;
       },
     },
-    ["--root", root],
+    ["--all", "--root", root],
   );
   try {
     await paused;
@@ -335,7 +336,7 @@ test("start cannot reconcile runners concurrently with stop", async (t) => {
           wakePaused: () => true,
           dk: () => assert.fail("start must not touch runners during stop"),
         },
-        ["--root", root],
+        ["--all", "--root", root],
       ),
       /lock unavailable/,
     );
@@ -366,7 +367,7 @@ test("stop refuses before pausing wakes when the role list revision changes", as
     return result;
   };
   await assert.rejects(
-    stop({ ...ports, ck }, ["--root", root]),
+    stop({ ...ports, ck }, ["--all", "--root", root]),
     /Registry changed; re-plan before retrying stop/,
   );
   assert.deepEqual(calls, []);

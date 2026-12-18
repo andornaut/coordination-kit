@@ -193,7 +193,7 @@ test(
           },
           output: (text) => output.push(text),
         },
-        ["--root", workspace.root, ...(selectedRole ? [selectedRole] : [])],
+        ["--root", workspace.root, ...(selectedRole ? [selectedRole] : ["--all"])],
       );
       assert.equal(code, 1, "blocked session remains visible");
       if (selectedRole) {
@@ -379,7 +379,7 @@ test("start refuses a harness mismatch before touching sessions or runners", asy
     },
   };
   await assert.rejects(
-    main(ports, ["--root", ports.root, "--harness", "claude"]),
+    main(ports, ["--all", "--root", ports.root, "--harness", "claude"]),
     /complete a handoff/i,
   );
   assert.deepEqual(touched, []);
@@ -399,7 +399,7 @@ test("held preparation launches another harness without runners or wakes", async
       },
       output: () => {},
     },
-    ["--root", ports.root, "--harness", "claude", "--held", "--new"],
+    ["--all", "--root", ports.root, "--harness", "claude", "--held", "--new"],
   );
   assert.equal(result, 0);
   assert.equal(requests.length > 0, true);
@@ -524,7 +524,7 @@ test("an unscoped start skips unbound roles and a selected one is blocked", asyn
     },
     output: (text: string) => output.push(text),
   };
-  assert.equal(await main(ports, ["--root", ports.root]), 0);
+  assert.equal(await main(ports, ["--all", "--root", ports.root]), 0);
   assert.equal(launched.includes("unbound"), false);
   assert.deepEqual(
     JSON.parse(output[0]!).sessions.find(({ role }: { role: string }) => role === "unbound"),
@@ -544,7 +544,7 @@ test("start rejects an invalid workspace-kit.json before reconciling sessions or
         readFile: () => JSON.stringify({ schema: 3 }),
         launchSessions: () => assert.fail("start used invalid metadata"),
       },
-      ["--root", workspace.root],
+      ["--all", "--root", workspace.root],
     ),
     /schema must be 4/,
   );

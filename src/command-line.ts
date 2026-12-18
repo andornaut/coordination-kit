@@ -37,7 +37,7 @@ interface OptionSpec {
   description: string;
 }
 
-type AddressMode = "optional" | "required";
+type AddressMode = "optional" | "required" | "all";
 
 interface CommandSpec {
   addresses: AddressMode;
@@ -69,6 +69,10 @@ export const options: Record<string, OptionSpec> = {
     description:
       "Create each Claude conversation with its registered ID instead of resuming it. " +
       "With --held, a role with no Claude conversation gets a fresh ID.",
+  },
+  all: {
+    type: "boolean",
+    description: "Select every registered role instead of ADDRESS.",
   },
   "handoff-marker": {
     type: "string",
@@ -126,23 +130,23 @@ export const commands: Record<string, CommandSpec> = {
       "a brief as not-sent or unavailable. Any problem in the report stops every send.",
   },
   start: {
-    addresses: "optional",
-    options: ["harness", "held", "new", "handoff-marker"],
+    addresses: "all",
+    options: ["all", "harness", "held", "new", "handoff-marker"],
     title: "Launch sessions and start the managed delivery runner.",
     description:
       "Keep live sessions, launch missing or exited sessions in their app checkouts, " +
       "send each launched session its brief and name each Codex thread after its " +
-      "session. Without ADDRESS, select every role, start the workspace's Delivery Kit " +
-      "runner if this workspace manages it and is missing, and resume workspace wakes " +
-      "after verifying them all. With ADDRESS, leave the runner alone.",
+      "session. --all selects every role, starts the workspace's Delivery Kit " +
+      "runner if this workspace manages it and is missing, and resumes workspace wakes " +
+      "after verifying them all. With ADDRESS, leave the runner and wakes alone.",
   },
   stop: {
-    addresses: "optional",
-    options: [],
+    addresses: "all",
+    options: ["all"],
     title: "Pause wakes, stop the delivery runner and exit sessions.",
     description:
-      "Without ADDRESS, pause workspace wakes, stop the workspace's Delivery Kit runner " +
-      "once every app is idle if this workspace manages it, and exit every registered session. " +
+      "--all pauses workspace wakes, stops the workspace's Delivery Kit runner " +
+      "once every app is idle if this workspace manages it, and exits every registered session. " +
       "With ADDRESS, exit only those sessions and leave wakes and the runner alone. " +
       "Sessions with a pending prompt stay open.",
   },
@@ -172,6 +176,7 @@ function synopsis(command: string): string {
   return {
     optional: `${command} [ADDRESS...]`,
     required: `${command} ADDRESS...`,
+    all: `${command} ADDRESS...|--all`,
   }[spec(command).addresses];
 }
 
@@ -211,7 +216,7 @@ export function helpText(command?: string): string {
       "Commands:",
       ...[...Object.keys(commands), "help"].map(
         (name) =>
-          `  ${synopsis(name).padEnd(20)} ${name === "help" ? HELP_TITLE : spec(name).title}`,
+          `  ${synopsis(name).padEnd(22)} ${name === "help" ? HELP_TITLE : spec(name).title}`,
       ),
       "",
       "Options, accepted before or after COMMAND:",
@@ -347,6 +352,7 @@ function parseRequest(command: string, args: string[]): Request {
     command,
     help: values.help === true,
     addresses: [...new Set(positionals)],
+    all: values.all === true,
     root: text(values.root),
     harness: text(values.harness),
     held: values.held === true,
@@ -356,6 +362,12 @@ function parseRequest(command: string, args: string[]): Request {
   };
   if (request.help) {
     return request;
+  }
+  if (addresses === "all" && positionals.length && request.all) {
+    throw usage("ADDRESS and --all cannot be combined");
+  }
+  if (addresses === "all" && !positionals.length && !request.all) {
+    throw usage(`${command} needs ADDRESS... or --all`);
   }
   if (addresses === "required" && !positionals.length) {
     throw usage(`${command} needs at least one ADDRESS`);

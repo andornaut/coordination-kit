@@ -10,14 +10,14 @@ workspace-kit --help
 workspace-kit --version [--json]
 ```
 
-| Command                          | Does                                                | Without `ADDRESS`                                                                                                              |
-| -------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| [`check [ADDRESS...]`](#check)   | Checks the configuration and kit installs           | Checks the session name, working directory and stale wake channel of every registered role. With `ADDRESS`, only those roles'. |
-| [`status [ADDRESS...]`](#status) | Reports sessions, role checks, wakes and the runner | Reports every registered role, including unbound ones.                                                                         |
-| [`brief ADDRESS...`](#brief)     | Writes, and with `--send` sends, startup briefs     | Not allowed.                                                                                                                   |
-| [`start [ADDRESS...]`](#start)   | Launches sessions                                   | Selects every registered role and the workspace-managed runner, and resumes wakes after a verified start.                      |
-| [`stop [ADDRESS...]`](#stop)     | Exits sessions                                      | Pauses wakes, stops the managed runner and exits every session. With `ADDRESS`, exits only those sessions.                     |
-| [`help [COMMAND]`](#help)        | Prints help                                         | Prints the top-level help.                                                                                                     |
+| Command                             | Does                                                | Without `ADDRESS`                                                                                                                |
+| ----------------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| [`check [ADDRESS...]`](#check)      | Checks the configuration and kit installs           | Checks the session name, working directory and stale wake channel of every registered role. With `ADDRESS`, only those roles'.   |
+| [`status [ADDRESS...]`](#status)    | Reports sessions, role checks, wakes and the runner | Reports every registered role, including unbound ones.                                                                           |
+| [`brief ADDRESS...`](#brief)        | Writes, and with `--send` sends, startup briefs     | Not allowed.                                                                                                                     |
+| [`start ADDRESS...\|--all`](#start) | Launches sessions                                   | A usage error. `--all` selects every registered role and the workspace-managed runner, and resumes wakes after a verified start. |
+| [`stop ADDRESS...\|--all`](#stop)   | Exits sessions                                      | A usage error. `--all` pauses wakes, stops the managed runner and exits every session.                                           |
+| [`help [COMMAND]`](#help)           | Prints help                                         | Prints the top-level help.                                                                                                       |
 
 `workspace-kit --help` lists the commands and `workspace-kit COMMAND --help`
 lists each command's options. An unknown command or option is a usage error.
@@ -44,6 +44,7 @@ panes and checkpoints. See Coordination Kit's
 | `--root DIR`            | All                        | The workspace root; see [Root](#root).                                                                                                            |
 | `--format json`         | All                        | The output format. JSON is the only format, so it changes nothing. Any other value is a usage error.                                              |
 | `-h`, `--help`          | All                        | Show the command's help, or the top-level help without a command.                                                                                 |
+| `--all`                 | `start`, `stop`            | Select every registered role instead of `ADDRESS`.                                                                                                |
 | `--harness HARNESS`     | `status`, `brief`, `start` | Require `claude` or `codex`. `status --harness` needs `ADDRESS`. For `brief` and `start`, a harness other than the registered one needs `--held`. |
 | `--held`                | `brief`, `start`           | Prepare a held handoff target; see [start](#start).                                                                                               |
 | `--send`                | `brief`                    | Send each brief after verifying the exact live session. Not with `--held`.                                                                        |
@@ -148,7 +149,7 @@ pause, each role's [coordination counts](#coordination-counts), and
 `status ADDRESS... --harness claude|codex` reports the selected sessions as
 they would launch on that harness, which handoff preparation uses to inspect
 the target. A role without a conversation on its harness is reported as
-`unbound`. An unscoped `start` skips it and `stop` leaves it alone.
+`unbound`. `start --all` skips it and `stop` leaves it alone.
 
 `delivery.runner` has `status`, `runnerLockHeld`, `loopLockHeld`, `idle`,
 `notify` (the runner's `--notify` addresses, or `null` unless its identity is
@@ -250,18 +251,19 @@ command exits 1, since its outcome is unverified.
 ## start
 
 ```text
-workspace-kit start [ADDRESS...] [--harness HARNESS] [--held] [--new] [--handoff-marker TEXT] [--root DIR]
+workspace-kit start ADDRESS... [--harness HARNESS] [--held] [--new] [--handoff-marker TEXT] [--root DIR]
+workspace-kit start --all [--harness HARNESS] [--held] [--new] [--handoff-marker TEXT] [--root DIR]
 ```
 
-Keeps live sessions and launches missing or exited ones. Without `ADDRESS` it
-selects every registered role, starts the workspace's Delivery Kit runner when
+Keeps live sessions and launches missing or exited ones. It needs `ADDRESS`
+or `--all`, not both. `--all` selects every registered role, starts the workspace's Delivery Kit runner when
 the workspace [manages it](../design/architecture.md#runner-lifecycle) and it
 is missing, and resumes wakes after verifying every session. With `ADDRESS` it
 leaves the runner alone and keeps the wake pause.
 
 | Step              | Behaviour                                                                                                                                                                                                                                                                                        |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Live session      | Kept. One whose frontend lacks its [remote configuration](configuration.md#remote-configuration) is reported as blocked, and a full `start` keeps the wake pause.                                                                                                                                |
+| Live session      | Kept. One whose frontend lacks its [remote configuration](configuration.md#remote-configuration) is reported as blocked, and `start --all` keeps the wake pause.                                                                                                                                 |
 | Guard             | Runs `coordination-kit role check ADDRESS` before each launch. A role that fails it, or whose working directory is missing, is reported as blocked without launching it.                                                                                                                         |
 | Launch            | In the role's [working directory](../design/architecture.md#working-directories) and its tmux window named after its [session name](../design/architecture.md#session-names), with `claude --resume` or `codex resume`. Codex uses the control socket that `coordination-kit role list` reports. |
 | Window placement  | A session missing from an existing tmux session gets a new window at its alphabetical place by window name: before the first window, in index order, whose name sorts after it, or after the last window. Existing windows are never moved, renumbered or restarted.                             |
@@ -297,10 +299,11 @@ reports `paused`, `resumed` and any `reason`.
 ## stop
 
 ```text
-workspace-kit stop [ADDRESS...] [--root DIR]
+workspace-kit stop ADDRESS... [--root DIR]
+workspace-kit stop --all [--root DIR]
 ```
 
-Without `ADDRESS`, pauses automatic wakes, asks Delivery Kit to stop the
+`stop` needs `ADDRESS` or `--all`, not both. `--all` pauses automatic wakes, asks Delivery Kit to stop the
 runner once every app is idle when the workspace manages it, and exits every
 registered session. With `ADDRESS`, exits only the selected sessions, with the
 same pending-prompt guard, and leaves wakes and the runner alone; the report

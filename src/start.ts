@@ -273,6 +273,7 @@ export async function launchRole(
       {
         command: "start",
         addresses: [role],
+        all: false,
         root,
         harness: options.harness,
         held: options.held,

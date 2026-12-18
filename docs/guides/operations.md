@@ -17,9 +17,9 @@ and Remote Control connection need your own native verification.
 
 ## Start and recover sessions
 
-`workspace-kit start --root .` keeps live sessions, launches missing or exited
+`workspace-kit start --all --root .` keeps live sessions, launches missing or exited
 ones, starts the runner when the workspace manages it and it is missing, and
-resumes wakes after a verified full start. `workspace-kit start ADDRESS`
+resumes wakes after a verified `start --all`. `workspace-kit start ADDRESS`
 recovers only the selected sessions and leaves wakes and the runner alone.
 
 `start` reports a role as blocked when its role check fails or its working
@@ -65,14 +65,14 @@ to run: launch Codex in the role's tmux window and run
 
 ## Stop and restart a workspace
 
-Run `workspace-kit stop --root .` before a reboot or to stop coordinated
+Run `workspace-kit stop --all --root .` before a reboot or to stop coordinated
 activity. It pauses wakes, stops a runner that the workspace manages once every
 app is idle, and exits each verified frontend. Frontends with a pending
 question or a pane prompt stay open. If an exit fails, check the reported pane
 and conversation in its client, then retry. `workspace-kit stop ADDRESS` exits
 only the selected sessions; see [stop](../reference/commands.md#stop).
 
-Restart with `workspace-kit start --root .`. Only a verified full start
+Restart with `workspace-kit start --all --root .`. Only a verified `start --all`
 resumes wakes.
 
 ## Change the package set
@@ -83,7 +83,7 @@ list its required changes.
 
 1. Record pins, bindings, pending decisions, holds, delivery controls,
    schedules and cursors. For an app-only change, drain that app's delivery.
-2. Park affected workspace writers. `workspace-kit stop --root .` pauses wakes
+2. Park affected workspace writers. `workspace-kit stop --all --root .` pauses wakes
    and stops a runner that the workspace manages; stop an external runner with
    the installed Delivery Kit's `stop --root ROOT`. Verify that the resident
    exited, both locks are free, and admitted gates, CI watches and reporting
@@ -95,7 +95,7 @@ list its required changes.
    [Install and register the workspace](getting-started.md#install-and-register-the-workspace),
    and apply its configuration. Run `workspace-kit check` and verify the
    versions and recorded state before restarting.
-5. Resume the recorded bindings. Use `workspace-kit start --root .` for
+5. Resume the recorded bindings. Use `workspace-kit start --all --root .` for
    managed runners and the existing supervisor for external ones. Verify runner
    identities, singleton locks, controls and cursors, and the next scheduled
    receipt.

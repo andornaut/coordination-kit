@@ -61,12 +61,12 @@ runner. Each session runs in its app's
 [working directory](../design/architecture.md#working-directories).
 
 ```sh
-npx --no-install workspace-kit start --root .
+npx --no-install workspace-kit start --all --root .
 ```
 
 `workspace-kit status --root .` then reports the sessions, role checks, the
-wake pause and the runner. `workspace-kit stop --root .` pauses wakes and
-stops the workspace, and a verified full start resumes wakes. See
+wake pause and the runner. `workspace-kit stop --all --root .` pauses wakes
+and stops the workspace, and a verified `start --all` resumes wakes. See
 [Operations](operations.md) for recovery, handoffs and stopping, and
 [Commands](../reference/commands.md) for every command and report.
 

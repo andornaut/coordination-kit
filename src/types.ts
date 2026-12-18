@@ -160,6 +160,8 @@ export interface Request {
   command: string;
   help: boolean;
   addresses: string[];
+  /** start and stop: every registered role, instead of ADDRESS. */
+  all: boolean;
   root: string | undefined;
   harness: string | undefined;
   /** Prepare a held handoff target: send no brief and leave the runner and wakes alone. */
