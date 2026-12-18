@@ -93,7 +93,7 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   if (!isObject(claude) || unknownKeys(claude, ["mode", "remoteControl"]).length) {
     throw new Error(`${file}: harnesses.claude must contain only mode and remoteControl`);
   }
-  const { remoteControl = true } = claude;
+  const { remoteControl = false } = claude;
   if (typeof remoteControl !== "boolean") {
     throw new Error(`${file}: harnesses.claude.remoteControl must be true or false`);
   }

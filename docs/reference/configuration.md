@@ -39,7 +39,7 @@ level, in `harnesses`, in either harness or in `delivery` is refused.
 | `schema`                         | None, required            | `5`.                                                                                          |
 | `namespace`                      | The root's directory name | The tmux sessions `claude-NAMESPACE` and `codex-NAMESPACE`, and the prefix of session titles. |
 | `harnesses.claude.mode`          | `auto`                    | The Claude [launch mode](#launch-modes): `bypass` or `auto`.                                  |
-| `harnesses.claude.remoteControl` | `true`                    | Launch Claude with `--remote-control`. Codex is unaffected.                                   |
+| `harnesses.claude.remoteControl` | `false`                   | `true` launches Claude with `--remote-control`. Codex is unaffected.                          |
 | `harnesses.codex.mode`           | `auto`                    | The Codex [launch mode](#launch-modes): `bypass` or `auto`.                                   |
 | `delivery.managed`               | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner.               |
 | `delivery.notify`                | `[]`                      | Distinct extra app or role addresses for runner reports, one `--notify` each.                 |
@@ -58,8 +58,8 @@ not start with a letter or digit. Window names come from
 ### harnesses
 
 `harnesses` holds one object per harness, `claude` and `codex`.
-`harnesses.claude.remoteControl` adds `--remote-control TITLE` to each Claude
-launch, with the title described under
+`harnesses.claude.remoteControl: true` adds `--remote-control TITLE` to each
+Claude launch, with the title described under
 [Session names](../design/architecture.md#session-names). A live Claude
 frontend must match it; see [Remote configuration](#remote-configuration).
 
@@ -101,10 +101,10 @@ entry.
 A live frontend matches its remote configuration when its command line has the
 remote option its launch would give it:
 
-| Harness | Matches when                                                                                                          |
-| ------- | --------------------------------------------------------------------------------------------------------------------- |
-| Claude  | `harnesses.claude.remoteControl` is `false`, or it is `true` and the frontend runs with `--remote-control`.           |
-| Codex   | The frontend runs with `--remote unix://SOCKET`, where `SOCKET` is the Codex control socket that `role list` reports. |
+| Harness | Matches when                                                                                                           |
+| ------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Claude  | `harnesses.claude.remoteControl` is `false` or omitted, or it is `true` and the frontend runs with `--remote-control`. |
+| Codex   | The frontend runs with `--remote unix://SOCKET`, where `SOCKET` is the Codex control socket that `role list` reports.  |
 
 Workspace Kit keeps a live frontend that does not match and never restarts it:
 
@@ -117,8 +117,8 @@ Workspace Kit keeps a live frontend that does not match and never restarts it:
 To apply the setting, exit the session with `workspace-kit stop ADDRESS`, then
 run `workspace-kit start ADDRESS`. The match covers the command line only; the
 Remote Control connection itself needs the caller's own verification. A Claude
-session launched while `harnesses.claude.remoteControl` is `false` receives its startup
-instructions without Remote Control.
+session launched while `harnesses.claude.remoteControl` is `false` or omitted
+receives its startup instructions without Remote Control.
 
 ## Launch mode match
 

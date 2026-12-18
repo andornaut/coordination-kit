@@ -261,6 +261,9 @@ Ignore the state folders in Git. Configuration stays tracked:
 `delivery-kit.json` in each app's repository, and `coordination-kit.json` and
 `workspace-kit.json` in the workspace repository.
 
+Every Boolean setting, whether a configuration key, a CLI option or an
+environment setting, defaults to false, so omitting it means false.
+
 ## Compatibility
 
 Package peers are Coordination Kit `>=21.0.0 <22.0.0` and Delivery Kit

@@ -22,7 +22,7 @@ const socket = "/tmp/control.sock";
 // Resolved settings, as readWorkspaceSettings returns them for a root named "workspace".
 const workspaceDefaults: SessionSettings = {
   namespace: "workspace",
-  claude: { mode: "auto", remoteControl: true },
+  claude: { mode: "auto", remoteControl: false },
   codex: { mode: "auto" },
 };
 const roles = ["maintainer", "other/editor", "ops"];
@@ -214,11 +214,11 @@ test("reads schema 5 settings with defaults for every key but the schema", () =>
     settings({
       schema: 5,
       namespace: "games",
-      harnesses: { claude: { mode: "bypass", remoteControl: false }, codex: { mode: "bypass" } },
+      harnesses: { claude: { mode: "bypass", remoteControl: true }, codex: { mode: "bypass" } },
     }),
     {
       namespace: "games",
-      claude: { mode: "bypass", remoteControl: false },
+      claude: { mode: "bypass", remoteControl: true },
       codex: { mode: "bypass" },
       deliveryManaged: false,
       deliveryNotify: [],
@@ -429,7 +429,7 @@ test("the title names Claude, its Remote Control and the Codex thread; windows k
     );
   const select = (settings: SessionSettings, panes: Pane[] = [], processes: ProcessInfo[] = []) =>
     plan(bindings, { roles: ["maintainer", "ops"], settings }, panes, processes);
-  const settings = readSettings();
+  const settings = readSettings({ remoteControl: true });
   const [claude, codex] = select(settings) as [Session, Session];
   const localArgs = [
     "claude",
@@ -458,10 +458,7 @@ test("the title names Claude, its Remote Control and the Codex thread; windows k
   assert.equal(codex.title, "ops");
   assert.equal(Object.hasOwn(codex, "remoteControl"), false);
   assert.equal(Object.hasOwn(codex, "remoteControlTitle"), false);
-  const [localClaude, localCodex] = select(readSettings({ remoteControl: false })) as [
-    Session,
-    Session,
-  ];
+  const [localClaude, localCodex] = select(readSettings()) as [Session, Session];
   assert.deepEqual(launchArgs(localClaude, socket), localArgs);
   assert.equal(Object.hasOwn(localClaude, "remoteControlTitle"), false);
   assert.equal(localClaude.marker, claude.marker);
