@@ -1,4 +1,4 @@
 # Workspace Kit work records
 
-Find approved kit work in the [work tracking index](../design/work-tracking.md#work-items).
+Each `wk-NNNN.md` file here is one approved Workspace Kit work item.
 Check live progress and delivery evidence in the Coordination Kit store.
