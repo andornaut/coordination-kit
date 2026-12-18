@@ -2,7 +2,7 @@
 // command accepts always appears in exact-command help.
 import { type CommandSpec, formSynopsis, usageText } from "../core/cli/usage.ts";
 import { CHECK_OPTIONS } from "./check.ts";
-import { GRAPH_SHOW_OPTIONS, GRAPH_WHY_OPTIONS } from "./graph.ts";
+import { WORK_GRAPH_OPTIONS, WORK_WHY_OPTIONS } from "./graph.ts";
 import { INIT_OPTIONS } from "./project/init.ts";
 import { INSTALL_OPTIONS } from "./project/toolInstall.ts";
 import { RENAME_OPTIONS } from "./rename.ts";
@@ -15,9 +15,8 @@ import {
   INBOX_OPTIONS,
   MSG_CLOSE_OPTIONS,
   MSG_HISTORY_OPTIONS,
-  MSG_PEEK_OPTIONS,
   MSG_SEND_OPTIONS,
-  MSG_TRANSFER_OPTIONS,
+  MSG_SHOW_OPTIONS,
 } from "./store/messages.ts";
 import {
   HOLD_LIST_OPTIONS,
@@ -25,7 +24,6 @@ import {
   HOLD_SET_OPTIONS,
   QUESTION_ANSWER_OPTIONS,
   QUESTION_CANCEL_OPTIONS,
-  QUESTION_LINK_OPTIONS,
   QUESTION_LIST_OPTIONS,
   QUESTION_OPEN_OPTIONS,
 } from "./store/questions.ts";
@@ -65,7 +63,7 @@ const VALUES: Readonly<Record<string, string>> = {
   id: "SAFE_ID",
   key: "KEY",
   limit: "N",
-  link: "KIND=REF",
+  link: "KIND:ID",
   option: "LABEL",
   "option-json": "JSON",
   owner: "ADDRESS",
@@ -90,15 +88,16 @@ interface GroupedSpec extends CommandSpec {
     | "status"
     | "work"
     | "check"
-    | "graph"
     | "role"
     | "wake";
 }
 const INBOX = {
-  forms: [["all?"]],
+  forms: [["all?", "peek?"]],
   group: "msg",
   options: INBOX_OPTIONS,
-  summary: "collect your session role's open messages with their bodies and record delivery",
+  summary:
+    "collect your session role's open messages with their bodies and record delivery; " +
+    "--peek records nothing",
 } as const satisfies GroupedSpec;
 /** Commands by their words: a noun group and its verb. */
 /* eslint-disable sort-keys -- Specification order is the public command help order. */
@@ -117,14 +116,6 @@ export const SPECS = {
     summary: "install pinned tool archives from a local directory",
     values: { archives: "DIR" },
   },
-  join: {
-    forms: [["[ADDRESS]"], ["ADDRESS", "default-role"], ["ADDRESS", "default-role?", "replace"]],
-    group: "session",
-    options: JOIN_OPTIONS,
-    summary:
-      "bind this session to a role, resume its binding or take over an ended session's role " +
-      "with --replace, then record the session start and sync managed skills",
-  },
   "msg send": {
     forms: [
       ["to", "default-role?", "from?", "key?", "body-file", "link?"],
@@ -137,33 +128,28 @@ export const SPECS = {
       "wake; exit 3 is a permanent refusal",
   },
   "msg inbox": INBOX,
-  "msg peek": {
-    forms: [["id?"]],
+  "msg show": {
+    forms: [["ID"]],
     group: "msg",
-    options: MSG_PEEK_OPTIONS,
-    summary:
-      "list your session role's open messages, or read one message with its wake diagnostics, " +
-      "without recording anything",
-    values: { id: "ID" },
+    options: MSG_SHOW_OPTIONS,
+    summary: "read one message with its body and wake diagnostics, without recording anything",
   },
   "msg close": {
     forms: [
       ["ID", "work?", "superseded-by?", "question?", "evidence?"],
       ["ID", "superseded-by", "also", "work?", "evidence?"],
+      ["ID", "continue", "evidence", "acceptance?"],
     ],
     group: "msg",
     options: MSG_CLOSE_OPTIONS,
     summary:
-      "close as handled or superseded, optionally citing the linked user answer as question:ID evidence",
-    values: { question: "SAFE_ID" },
-  },
-  "msg transfer": {
-    forms: [["ID", "to", "evidence", "acceptance?"]],
-    group: "msg",
-    options: MSG_TRANSFER_OPTIONS,
-    summary:
-      "transfer a collected original to live canonical work, a pending decision, or a successor",
-    values: { acceptance: "MESSAGE_ID", to: "work:[APP:]WORK_ID|question:ID|message:ID" },
+      "close as handled or superseded, optionally citing the linked user answer as question:ID " +
+      "evidence, or continue a collected original in live work, a pending decision or a successor",
+    values: {
+      acceptance: "MESSAGE_ID",
+      continue: "work:[APP:]WORK_ID|question:ID|message:ID",
+      question: "SAFE_ID",
+    },
   },
   "msg history": {
     forms: [["id?", "since?", "limit?"]],
@@ -203,18 +189,15 @@ export const SPECS = {
     values: { message: "UUID" },
   },
   "question answer": {
-    forms: [["id", "work?", "text", "by?", "supersedes?"]],
+    forms: [
+      ["id", "work?", "text", "by?", "supersedes?", "store-only?"],
+      ["id", "work?", "store-only?"],
+    ],
     group: "decisions",
     options: QUESTION_ANSWER_OPTIONS,
     summary:
-      "record the answer and close the question; write the decision into the recorded work item, if any",
-  },
-  "question link": {
-    forms: [["id", "work?", "store-only?"]],
-    group: "decisions",
-    options: QUESTION_LINK_OPTIONS,
-    summary:
-      "link or retry an answer, or permanently keep a linked unnumbered answer in the store only",
+      "record the answer and close the question, or repeat it; write the decision into the " +
+      "answer's work item, if any, or keep it in the store only",
   },
   "question cancel": {
     forms: [["id", "reason"]],
@@ -251,11 +234,12 @@ export const SPECS = {
     values: { id: "ADDRESS", state: "active|released" },
   },
   "handoff open": {
-    forms: [["HARNESS", "[ADDRESS...]"]],
+    forms: [["harness", "[ADDRESS...]"]],
     group: "session",
     options: HANDOFF_OPEN_OPTIONS,
     summary:
-      "open a handoff to HARNESS (claude or codex) for the addressed roles, or every role on the other harness",
+      "open a handoff to a harness for the addressed roles, or every role on the other harness",
+    values: { harness: "claude|codex" },
   },
   "handoff ready": {
     forms: [["[ADDRESS]"]],
@@ -293,11 +277,27 @@ export const SPECS = {
     summary: "print a handoff, else the latest, with per-role ready times and its holds",
     values: { id: "ID" },
   },
+  "role join": {
+    forms: [["[ADDRESS]"], ["ADDRESS", "default-role"], ["ADDRESS", "default-role?", "replace"]],
+    group: "role",
+    options: JOIN_OPTIONS,
+    summary:
+      "bind this session to a role, resume its binding or take over an ended session's role " +
+      "with --replace, then record the session start and sync managed skills",
+  },
   "role list": {
     forms: [["[ADDRESS...]"]],
     group: "role",
     options: ROLE_LIST_OPTIONS,
     summary: "print registered roles with their launch facts as JSON; needs no session",
+  },
+  "role rename": {
+    forms: [["FROM", "TO"]],
+    group: "role",
+    options: RENAME_OPTIONS,
+    summary:
+      "rename an app (APP NEW) or one of its roles (APP/ROLE APP/NEW) in the configuration, " +
+      "the registry, the store's history and the work files' owners",
   },
   "role check": {
     forms: [["[ADDRESS...]"]],
@@ -319,7 +319,7 @@ export const SPECS = {
     options: WAKE_OPTIONS,
     summary: "resume workspace wakes",
   },
-  "wake channel": {
+  "wake serve": {
     forms: [["poll-seconds?"]],
     group: "wake",
     options: { "poll-seconds": { type: "string" } },
@@ -333,14 +333,6 @@ export const SPECS = {
     options: CHECK_OPTIONS,
     summary:
       "validate work files, design indexes and documentation links; list rules and shortening candidates",
-  },
-  rename: {
-    forms: [["FROM", "TO"]],
-    group: "project",
-    options: RENAME_OPTIONS,
-    summary:
-      "rename an app (APP NEW) or one of its roles (APP/ROLE APP/NEW) in the configuration, " +
-      "the registry, the store's history and the work files' owners",
   },
   "work list": {
     forms: [["[TEXT]"], ["closed", "since", "audit?"]],
@@ -470,17 +462,17 @@ export const SPECS = {
     options: WORK_ITEM_OPTIONS,
     summary: "synchronize an app's work journal on its checkout's journal branch",
   },
-  "graph show": {
+  "work graph": {
     forms: [["[WORK]", "depth?"]],
-    group: "graph",
-    options: GRAPH_SHOW_OPTIONS,
+    group: "work",
+    options: WORK_GRAPH_OPTIONS,
     summary: "print the decision graph, or a work item's neighbourhood (depth 2 by default)",
     values: { depth: "N" },
   },
-  "graph why": {
+  "work why": {
     forms: [["DECISION"]],
-    group: "graph",
-    options: GRAPH_WHY_OPTIONS,
+    group: "work",
+    options: WORK_WHY_OPTIONS,
     summary: "print a decision's supersedes chain with each item's approved line, if any",
   },
 } as const satisfies Readonly<Record<string, GroupedSpec>>;

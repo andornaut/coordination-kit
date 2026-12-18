@@ -13,7 +13,7 @@ import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.t
 import { TEST_CLOCK } from "../../core/testFixtures.ts";
 import { resolveConversation } from "../../registry/resolve.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
-import { channel } from "./channel.ts";
+import { wakeServe } from "./channel.ts";
 
 /** The streams of a process launched by the Claude session `conversation`. */
 function io(conversation: string | null = RECIPIENT): Io & { errors: string[] } {
@@ -49,7 +49,7 @@ function feed(lines: string[] = []) {
   return { input, lines, poll, write };
 }
 
-describe("wake channel options", () => {
+describe("wake serve options", () => {
   it("serves the Claude recipient while the global default is Codex", async () => {
     const fixture = claudeFixture();
     updateRegistry(TEST_CLOCK, fixture.layout, 1, (draft) => {
@@ -58,7 +58,7 @@ describe("wake channel options", () => {
     });
     const input = new PassThrough();
     const lines: string[] = [];
-    const done = channel(io(), fixture.layout.root, [], {
+    const done = wakeServe(io(), fixture.layout.root, [], {
       input,
       write: (line) => void lines.push(line),
     });
@@ -76,7 +76,7 @@ describe("wake channel options", () => {
     const codex = { ...io(null), env: { CODEX_THREAD_ID: RECIPIENT } };
     for (const caller of [io(null), codex, io(RECIPIENT.toUpperCase().replace("0", "A"))]) {
       // eslint-disable-next-line no-await-in-loop
-      expect(await channel(caller, fixture.layout.root, [], streams)).toBe(EXIT_REFUSED);
+      expect(await wakeServe(caller, fixture.layout.root, [], streams)).toBe(EXIT_REFUSED);
       expect(caller.errors.join("")).toBe('{"error":"session-required"}\n');
     }
   });
@@ -93,7 +93,7 @@ describe("wake channel options", () => {
       ["--unknown"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
-      expect(await channel(io(), fixture.layout.root, args, streams), args.join(" ")).toBe(
+      expect(await wakeServe(io(), fixture.layout.root, args, streams), args.join(" ")).toBe(
         EXIT_USAGE,
       );
     }
@@ -107,7 +107,7 @@ describe("wake channel options", () => {
     const lines: string[] = [];
     const start = () => {
       const { input, poll, write } = feed(lines);
-      const done = channel(io(), layout.root, ["--poll-seconds", "3600"], { input, write });
+      const done = wakeServe(io(), layout.root, ["--poll-seconds", "3600"], { input, write });
       return { done, input, poll };
     };
     const first = start();
@@ -137,7 +137,7 @@ describe("wake channel options", () => {
   it("emits one wake notification per seq increase and nothing else", async () => {
     const fixture = claudeFixture();
     const { input, lines, poll: drain, write } = feed();
-    const done = channel(io(), fixture.layout.root, ["--poll-seconds", "3600"], { input, write });
+    const done = wakeServe(io(), fixture.layout.root, ["--poll-seconds", "3600"], { input, write });
     const poll = async (count: number) => {
       await drain();
       expect(lines).toHaveLength(count);
@@ -175,7 +175,7 @@ describe("wake channel options", () => {
   it("keys its status file by role, so it is still found after a /clear rebind", async () => {
     const fixture = claudeFixture();
     const input = new PassThrough();
-    const done = channel(io(), fixture.layout.root, [], {
+    const done = wakeServe(io(), fixture.layout.root, [], {
       input,
       write: () => undefined,
     });
@@ -204,7 +204,7 @@ describe("wake channel options", () => {
   });
 });
 
-describe("wake channel launched with a rotated conversation", () => {
+describe("wake serve launched with a rotated conversation", () => {
   const OLD = RECIPIENT;
   const id = (n: number) => `00000000-0000-4000-8000-0000000000${n.toString(16).padStart(2, "0")}`;
   const ROLE = "game-coordinator";
@@ -247,7 +247,7 @@ describe("wake channel launched with a rotated conversation", () => {
       draft.roles[ROLE]!.conversations.claude = bound;
     });
     const { input, lines, poll, write } = feed();
-    const done = channel(io(OLD), fixture.layout.root, ["--poll-seconds", "3600"], {
+    const done = wakeServe(io(OLD), fixture.layout.root, ["--poll-seconds", "3600"], {
       input,
       now,
       projectsDir,

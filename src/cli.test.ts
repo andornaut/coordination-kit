@@ -39,7 +39,8 @@ describe("dispatcher", () => {
     const { root } = makeFixture();
     const help = await run(root, "--help");
     expect(help.code).toBe(EXIT_OK);
-    expect(help.out).toContain("coordination-kit msg peek");
+    expect(help.out).toContain("coordination-kit msg inbox --peek");
+    expect(help.out).toContain("coordination-kit role join ADDRESS");
     expect(help.out).toContain("coordination-kit help work list");
     expect(help.out).not.toContain("store retire");
     expect(help.out).not.toContain("--id");
@@ -93,7 +94,8 @@ describe("dispatcher", () => {
       err: "coordination-kit: missing command\nHint: run coordination-kit --help\n",
       out: "",
     });
-    expect((await dispatch("help", "graph")).out).toContain("graph why");
+    expect(work.out).toContain("work graph [WORK]");
+    expect(work.out).toContain("work why DECISION");
     expect(await dispatch("-h")).toEqual(await dispatch("--help"));
   });
 
@@ -119,6 +121,14 @@ describe("dispatcher", () => {
     ["work", "evidence", "ck-0001"],
     ["work", "finish", "ck-0001"],
     ["work", "review", "ck-0001"],
+    ["join", "game-coordinator"],
+    ["rename", "art-kit", "paint-kit"],
+    ["wake", "channel"],
+    ["msg", "peek"],
+    ["msg", "transfer", "x"],
+    ["graph", "show"],
+    ["graph", "why", "x"],
+    ["question", "link", "q-1"],
   ])("rejects the removed command %s %s", async (...argv) => {
     expect(await dispatch(...argv)).toMatchObject({ code: EXIT_USAGE, out: "" });
   });
@@ -131,8 +141,8 @@ describe("dispatcher", () => {
     expect(exact.out).toContain(
       "question open [SAFE_ID] --title TEXT [--work [APP:]WORK_ID] [--option LABEL ...]",
     );
-    expect((await dispatch("msg", "transfer", "--help")).out).toContain(
-      "--to work:[APP:]WORK_ID|question:ID|message:ID",
+    expect((await dispatch("msg", "close", "--help")).out).toContain(
+      "--continue work:[APP:]WORK_ID|question:ID|message:ID",
     );
     expect(exact.out).not.toContain("--options-file");
     expect((await dispatch("help", "role")).out).toContain("role check [ADDRESS...]");
@@ -156,7 +166,7 @@ describe("dispatcher", () => {
 
   it("requires positional syntax for every supplied ID", () => {
     const commands = Object.entries(SPECS).filter(([, spec]) => "id" in spec.options);
-    expect(commands).toHaveLength(14);
+    expect(commands).toHaveLength(12);
     for (const [, { options }] of commands) {
       const parse = (...args: string[]) => parseOptions(options, args);
       expect(parse("item")).toEqual({ positionals: [], values: { id: "item" } });

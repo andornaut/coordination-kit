@@ -1,5 +1,5 @@
-// Decision graph queries over the configured apps' work files and the store: `graph show [WORK]`
-// and `graph why DECISION`. Each prints one JSON object; a refusal prints one `{"error":CODE}` line
+// Decision graph queries over the configured apps' work files and the store: `work graph [WORK]`
+// and `work why DECISION`. Each prints one JSON object; a refusal prints one `{"error":CODE}` line
 // on stderr and exits 3, a transient failure exits 1 and a usage error exits 2.
 import type { Handler } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
@@ -17,8 +17,8 @@ import {
 } from "../work/graph.ts";
 import { Usage, verbFamily } from "./args.ts";
 
-export const GRAPH_SHOW_OPTIONS = { depth: { type: "string" } } as const;
-export const GRAPH_WHY_OPTIONS = {} as const;
+export const WORK_GRAPH_OPTIONS = { depth: { type: "string" } } as const;
+export const WORK_WHY_OPTIONS = {} as const;
 
 /** The graph verbs' wrapper over the real environment and the root. */
 const graphVerb = verbFamily((io, root) => ({ env: io.env, root }));
@@ -38,10 +38,10 @@ function load(context: { readonly env: NodeJS.ProcessEnv; readonly root: string 
   }
 }
 
-/** `graph show [WORK]`: the whole graph, or the nodes within `--depth` (default 2) of WORK. */
-export const graphShow: Handler = graphVerb(
-  "graph show",
-  GRAPH_SHOW_OPTIONS,
+/** `work graph [WORK]`: the whole graph, or the nodes within `--depth` (default 2) of WORK. */
+export const workGraph: Handler = graphVerb(
+  "work graph",
+  WORK_GRAPH_OPTIONS,
   (context, values, [work]) => {
     const depthText = values.depth as string | undefined;
     if (
@@ -65,9 +65,9 @@ export const graphShow: Handler = graphVerb(
   "optional",
 );
 
-export const graphWhy: Handler = graphVerb(
-  "graph why",
-  GRAPH_WHY_OPTIONS,
+export const workWhy: Handler = graphVerb(
+  "work why",
+  WORK_WHY_OPTIONS,
   (context, _values, [decision]) => {
     const current = load(context);
     return {

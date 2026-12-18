@@ -46,8 +46,8 @@ plain shell, with neither variable set, is the operator, recorded as the reserve
 
 - Writes are attributed to the actual caller. A session caller must own what it changes
   (`not-owner`, `not-recipient`); the operator may act on any record.
-- `join`, `msg inbox`, `msg peek` without an ID, `question open`, `handoff ready` without an
-  address and `wake channel` need a session and refuse a plain shell with `session-required`.
+- `role join`, `msg inbox`, `question open`, `handoff ready` without an address and `wake serve`
+  need a session and refuse a plain shell with `session-required`.
 - A session that matches no registered role is `caller-unbound`. With both session variables set,
   or a conversation bound to several roles, the caller is `caller-ambiguous`.
 
@@ -58,10 +58,10 @@ plain shell, with neither variable set, is the operator, recorded as the reserve
 An address is `APP` or `APP/ROLE`. `APP` means every role of the app, including roles added to its
 configuration later; `APP/ROLE` means that one role. A single-role app has one unnamed role,
 addressed and stored as `APP`, so `APP/ROLE` is refused for it. Where a value must name exactly one
-role (`msg send --to` and `--from`, `join`, `handoff ready`, a work file's `owner` and `--owner`),
-`APP` of an app with several roles is refused: `msg send --to`, `join`
+role (`msg send --to` and `--from`, `role join`, `handoff ready`, a work file's `owner` and
+`--owner`), `APP` of an app with several roles is refused: `msg send --to`, `role join`
 and `handoff ready` refuse it with `role-ambiguous`, and `msg send --from` with `sender-invalid`.
-`msg send --to APP --default-role` and `join APP --default-role` name the app's
+`msg send --to APP --default-role` and `role join APP --default-role` name the app's
 [default role](configuration.md#apps-and-roles), which for a single-role app is its only role;
 `--default-role` with `APP/ROLE` is a usage error. App IDs and role names are slugs; see
 [apps and roles](configuration.md#apps-and-roles). A malformed address, including `APP/*`, is a
@@ -72,8 +72,8 @@ declared sender label.
 
 A work item is `APP:WORK_ID`, or `WORK_ID` alone for the app holding the working directory, else the
 only app. Every work reference takes this form: the item of a `work` verb, `--work`, `--depends-on`,
-`--parent`, `--dependency`, `--replacement` and `msg transfer --to work:...`. A hold target always
-names the app, because a bare slug is an address. A work file's `owner` and `--owner` are
+`--parent`, `--dependency`, `--replacement` and `msg close --continue work:...`. A hold target
+always names the app, because a bare slug is an address. A work file's `owner` and `--owner` are
 addresses of the item's app.
 
 ### Output and exit status
@@ -112,7 +112,7 @@ These codes are transient and exit 1 rather than 3:
 | `compaction-reserved`                                  | A `store prune` holds the store until it selects its checkpoint.          |
 | `registry-unavailable`, `registry-conflict`            | The registry cannot be read, or changed during the command.               |
 | `app-git-failed`                                       | Git could not read an app's checkout; `reason` names the failure.         |
-| `config-conflict`                                      | `coordination-kit.json` changed during [rename](#rename).                 |
+| `config-conflict`                                      | `coordination-kit.json` changed during [role rename](#role-rename).       |
 | `app-operation-in-progress`, `codex-receipt-lock-busy` | Another process holds the operation's lock.                               |
 | `forge-cli-unavailable`, `forge-request-failed`        | The forge CLI is missing or its request failed.                           |
 | `forge-create-unconfirmed`, `forge-merge-unconfirmed`  | The forge did not confirm the result; read it again before retrying.      |
@@ -148,8 +148,8 @@ coordination-kit init [--app ID] [--role ROLE ...]
 Sets up the primary checkout as a standalone root with one app: writes `coordination-kit.json` with one app at
 `.` (its ID from `--app`, else the checkout directory name; several roles from `--role`, the
 first as `defaultRole`, else a single-role app), creates the registry and `docs/work/`, and prints
-the `defaultRole`, the `join` command for each role and a `work list` command in `scaffold.next`,
-spelled with the running CLI entry and the absolute root. Unless the root `AGENTS.md` is tracked,
+the `defaultRole`, the `role join` command for each role and a `work list` command in
+`scaffold.next`, spelled with the running CLI entry and the absolute root. Unless the root `AGENTS.md` is tracked,
 it writes a managed `coordination-kit: standalone` section there and, when Git does not already
 ignore the file, appends `/AGENTS.md` to `.git/info/exclude`. `scaffold.instructions` reports
 `{action, content, path}`, where `action` is `create`, `update`, `preserve` or
@@ -178,47 +178,6 @@ coordination-kit install --archives DIR
 Installs the tool archives the checkout's `tool-pins.json` pins from a local directory of release
 archives, verifying each digest, and selects them under the ignored `node_modules/@andornaut/`. See
 [install pinned archives](../guides/getting-started.md#install-pinned-archives-in-a-checkout).
-
-### join
-
-```text
-coordination-kit join [ADDRESS]
-coordination-kit join ADDRESS --default-role
-coordination-kit join ADDRESS [--default-role] --replace
-```
-
-Binds the calling session to the addressed role, or resumes the session's existing binding without
-an address, then records the session start and prints the binding, registry phase, checkpoint path,
-counts of pending questions, active holds and open messages, and open handoffs. The address is
-`APP/ROLE`, `APP` of a single-role app, or `APP --default-role` for the app's default role; `APP`
-alone of an app with several roles is `role-ambiguous`, and `--default-role` with `APP/ROLE` or
-without an address is a usage error.
-
-- A role with no conversation on its effective harness is bound to the session, and the session's
-  harness becomes the role's harness. The first bind creates the registry.
-- The registry stores no directory for the role: it works in its app's directory in the primary
-  checkout ([role directories](configuration.md#role-directories)), whatever directory the session
-  joins from, including a linked worktree.
-- A role bound to another conversation on the session's harness is `role-bound`, unless a Claude
-  transcript proves the session was cleared from that binding with `/clear` (the output adds
-  `rotation: {"from": OLD_ID, "revision": N}`), or `--replace` takes it over (the output adds
-  `replaced: {"from": OLD_ID, "revision": N}`). Use `--replace` from a new session when the bound
-  session has ended; it does not check that the old conversation is gone, and the fence refuses
-  the old conversation from then on. The `session.started` event records the replaced ID as
-  `replaced` in both cases. A rebind of a role in an open handoff is `role-in-handoff`.
-- A role bound on the other harness moves only through a handoff: when an open handoff moves it to
-  the session's harness, the session is recorded as the handoff target and the role stays on its
-  source until [handoff complete](#handoff-complete). Otherwise it is `role-bound`, or
-  `replace-other-harness` with `--replace`.
-- A session bound to another role is `caller-bound`. An address for a role the configuration does
-  not declare is `role-unconfigured`. A held role is `session-held`. A registry changed since the
-  read is `registry-conflict`; run the command again.
-- On a new binding, and whenever the installed CLI version differs from the last sync, `join`
-  installs or updates every managed skill (`agent-cleanup`, `coordination-lifecycle`,
-  `coordination-session`, `coordination-status` and `coordination-work-review`) for the session's
-  harness and reports them in `skillSync`. They go into the app's directory in its primary
-  checkout. A local copy with other bytes is
-  a conflict that leaves every skill untouched.
 
 ### check
 
@@ -253,46 +212,6 @@ problem. An app checkout without a Git remote is a `remote-missing` problem, one
 is `branch-unresolved`; see [remote and default branch](configuration.md#remote-and-default-branch).
 Each message says how to fix it. See
 [work files](work-files.md) and [project documentation](../guides/project-documentation.md).
-
-### rename
-
-```text
-coordination-kit rename FROM TO
-```
-
-Renames an app (`rename OLD NEW`, where a bare name is the app itself, not its default role) or one
-role of an app (`rename APP/OLD APP/NEW`) everywhere in one step:
-
-- `coordination-kit.json`: the app key, or the role in `roles` and `defaultRole`.
-- The store: a `name.renamed` event in the journal. Events keep the names they recorded and read
-  under the new one: messages, questions, holds, handoffs, sessions, work records and their
-  owners, and `FROM:WORK_ID` references in hold targets, links and transfers.
-- The registry's role keys, app operations, bus owners and transfer roles, keeping each binding.
-- `.coordination-kit/handoffs/FROM`, moved to `.coordination-kit/handoffs/TO`.
-- Each work file in an app's working tree whose `owner` names the former identity.
-
-Other kits' state folders keep their paths. Commit `coordination-kit.json` and the rewritten work
-files afterwards. Until then, a committed work file's `owner` that names the former identity
-resolves to the new one through the store's renames. The former name addresses nothing and is
-never configured again.
-
-- The operator or a session of the renamed app may rename; another session is refused with
-  `rename-not-authorized`.
-- An app with a role, two roles of different apps, `APP/*` and `FROM` equal to `TO` are usage
-  errors.
-- Refusals (exit 3): `rename-reserved`, either name is `coordination-kit/operator` or
-  `coordination-kit/watchdog`; `rename-unknown`, `FROM` is not configured, or was renamed to
-  another name; `rename-target-exists` with the name or path, `TO` or a directory it would move to
-  exists, or `TO` is a former name; `rename-handoff-open` with the role, a renamed role is in an
-  open handoff or an unfinished registry transfer.
-- `config-conflict` and `registry-conflict` (exit 1): the configuration or registry changed
-  during the command; run it again.
-
-The configuration is written first and the journal last. When the command stops in between, run
-it again: with `TO` configured and `FROM` not, it finishes the registry, the moves, the work files
-and the journal record and reports `resumed: true`. Prints `{schema, kind, from, to, roles: [{from,
-to}], config, registry: {revision} | null, moved: [{from, to}], workFiles: [{path, from, to}],
-resumed}`.
 
 ## Status
 
@@ -332,6 +251,47 @@ could not be read. Without a report it refuses: an unknown app or role is `addre
 root without configuration is `config-missing`. A malformed address is a usage error (exit 2).
 
 ## Roles and wakes
+
+### role join
+
+```text
+coordination-kit role join [ADDRESS]
+coordination-kit role join ADDRESS --default-role
+coordination-kit role join ADDRESS [--default-role] --replace
+```
+
+Binds the calling session to the addressed role, or resumes the session's existing binding without
+an address, then records the session start and prints the binding, registry phase, checkpoint path,
+counts of pending questions, active holds and open messages, and open handoffs. The address is
+`APP/ROLE`, `APP` of a single-role app, or `APP --default-role` for the app's default role; `APP`
+alone of an app with several roles is `role-ambiguous`, and `--default-role` with `APP/ROLE` or
+without an address is a usage error.
+
+- A role with no conversation on its effective harness is bound to the session, and the session's
+  harness becomes the role's harness. The first bind creates the registry.
+- The registry stores no directory for the role: it works in its app's directory in the primary
+  checkout ([role directories](configuration.md#role-directories)), whatever directory the session
+  joins from, including a linked worktree.
+- A role bound to another conversation on the session's harness is `role-bound`, unless a Claude
+  transcript proves the session was cleared from that binding with `/clear` (the output adds
+  `rotation: {"from": OLD_ID, "revision": N}`), or `--replace` takes it over (the output adds
+  `replaced: {"from": OLD_ID, "revision": N}`). Use `--replace` from a new session when the bound
+  session has ended; it does not check that the old conversation is gone, and the fence refuses
+  the old conversation from then on. The `session.started` event records the replaced ID as
+  `replaced` in both cases. A rebind of a role in an open handoff is `role-in-handoff`.
+- A role bound on the other harness moves only through a handoff: when an open handoff moves it to
+  the session's harness, the session is recorded as the handoff target and the role stays on its
+  source until [handoff complete](#handoff-complete). Otherwise it is `role-bound`, or
+  `replace-other-harness` with `--replace`.
+- A session bound to another role is `caller-bound`. An address for a role the configuration does
+  not declare is `role-unconfigured`. A held role is `session-held`. A registry changed since the
+  read is `registry-conflict`; run the command again.
+- On a new binding, and whenever the installed CLI version differs from the last sync, `role join`
+  installs or updates every managed skill (`agent-cleanup`, `coordination-lifecycle`,
+  `coordination-session`, `coordination-status` and `coordination-work-review`) for the session's
+  harness and reports them in `skillSync`. They go into the app's directory in its primary
+  checkout. A local copy with other bytes is
+  a conflict that leaves every skill untouched.
 
 ### role list
 
@@ -385,6 +345,46 @@ with at most one problem per role, its address as `subject`. The codes are `role
 app or role is `address-unknown`. Process and
 terminal facts belong to Workspace Kit.
 
+### role rename
+
+```text
+coordination-kit role rename FROM TO
+```
+
+Renames an app (`role rename OLD NEW`, where a bare name is the app itself, not its default role)
+or one role of an app (`role rename APP/OLD APP/NEW`) everywhere in one step:
+
+- `coordination-kit.json`: the app key, or the role in `roles` and `defaultRole`.
+- The store: a `name.renamed` event in the journal. Events keep the names they recorded and read
+  under the new one: messages, questions, holds, handoffs, sessions, work records and their
+  owners, and `FROM:WORK_ID` references in hold targets, links and transfers.
+- The registry's role keys, app operations, bus owners and transfer roles, keeping each binding.
+- `.coordination-kit/handoffs/FROM`, moved to `.coordination-kit/handoffs/TO`.
+- Each work file in an app's working tree whose `owner` names the former identity.
+
+Other kits' state folders keep their paths. Commit `coordination-kit.json` and the rewritten work
+files afterwards. Until then, a committed work file's `owner` that names the former identity
+resolves to the new one through the store's renames. The former name addresses nothing and is
+never configured again.
+
+- The operator or a session of the renamed app may rename; another session is refused with
+  `rename-not-authorized`.
+- An app with a role, two roles of different apps, `APP/*` and `FROM` equal to `TO` are usage
+  errors.
+- Refusals (exit 3): `rename-reserved`, either name is `coordination-kit/operator` or
+  `coordination-kit/watchdog`; `rename-unknown`, `FROM` is not configured, or was renamed to
+  another name; `rename-target-exists` with the name or path, `TO` or a directory it would move to
+  exists, or `TO` is a former name; `rename-handoff-open` with the role, a renamed role is in an
+  open handoff or an unfinished registry transfer.
+- `config-conflict` and `registry-conflict` (exit 1): the configuration or registry changed
+  during the command; run it again.
+
+The configuration is written first and the journal last. When the command stops in between, run
+it again: with `TO` configured and `FROM` not, it finishes the registry, the moves, the work files
+and the journal record and reports `resumed: true`. Prints `{schema, kind, from, to, roles: [{from,
+to}], config, registry: {revision} | null, moved: [{from, to}], workFiles: [{path, from, to}],
+resumed}`.
+
 ### wake pause
 
 ```text
@@ -402,10 +402,10 @@ coordination-kit wake resume
 
 Resumes workspace wakes and prints `{"schema": 1, "paused": false}`.
 
-### wake channel
+### wake serve
 
 ```text
-coordination-kit wake channel [--poll-seconds SECONDS]
+coordination-kit wake serve [--poll-seconds SECONDS]
 ```
 
 The stdio MCP server a Claude session starts from its MCP configuration. It serves the role bound
@@ -420,8 +420,8 @@ Wakes for a server whose code is no longer installed are guarded with `channel-s
 ### msg send
 
 ```text
-coordination-kit msg send --to ADDRESS [--default-role] [--from ADDRESS] [--key KEY] --body-file FILE [--link KIND=REF ...]
-coordination-kit msg send --to ADDRESS [--default-role] [--from ADDRESS] [--key KEY] --body TEXT [--link KIND=REF ...]
+coordination-kit msg send --to ADDRESS [--default-role] [--from ADDRESS] [--key KEY] --body-file FILE [--link KIND:ID ...]
+coordination-kit msg send --to ADDRESS [--default-role] [--from ADDRESS] [--key KEY] --body TEXT [--link KIND:ID ...]
 ```
 
 Stores a message for the one registered role `--to` names, then attempts one guarded wake. The
@@ -431,37 +431,36 @@ binding, the operator at a plain shell, or the address `--from` names, which nee
 or registered: a configured app's address must name one of its roles, and any other well-formed
 address except a reserved `coordination-kit` one is a declared sender label. `--key` makes a
 retry the same message. `--body-file` is read relative to the working directory and must be UTF-8.
-`--link` values are `KIND=REF`, such as `work=ck-0017`. Prints `{schema, message, duplicate, wake}`,
-and exits 0 for a stored message or a duplicate. See
+`--link` values are `KIND:ID`, such as `work:ck-0017`; the kind ends at the first `:`. Prints
+`{schema, message, duplicate, wake}`, and exits 0 for a stored message or a duplicate. See
 [send a message](messages.md#send-a-message) for keys, attribution and the refusal codes.
 
 ### msg inbox
 
 ```text
-coordination-kit msg inbox [--all]
+coordination-kit msg inbox [--all] [--peek]
 ```
 
 Collects the session role's open messages with their bodies and records delivery: it marks `sent`
 messages `delivered`, clears the role's wake state and starts a new wake failure streak. The output
-depends only on the open set. `--all` adds closed messages. Prints
-`{schema, role, count, messages}`.
+depends only on the open set. `--all` adds closed messages. `--peek` prints the same listing and
+records nothing, so it works while the role is held. Prints `{schema, role, count, messages}`.
 
-### msg peek
+### msg show
 
 ```text
-coordination-kit msg peek [ID]
+coordination-kit msg show ID
 ```
 
-Without an ID, prints the session role's open messages as `msg inbox` lists them and records
-nothing, so it works while the role is held. With an ID, prints that message with its body, its
-first wake and its latest wake diagnostics (`outcome`, `reason`, `blocker`, `nextAction`) for any
-caller, a plain shell included.
+Prints one message with its body, its first wake and its latest wake diagnostics (`outcome`,
+`reason`, `blocker`, `nextAction`) for any caller, a plain shell included, and records nothing.
 
 ### msg close
 
 ```text
 coordination-kit msg close ID [--work [APP:]WORK_ID] [--superseded-by ID] [--question SAFE_ID] [--evidence REF ...]
 coordination-kit msg close ID --superseded-by ID --also ID ... [--work [APP:]WORK_ID] [--evidence REF ...]
+coordination-kit msg close ID --continue work:[APP:]WORK_ID|question:ID|message:ID --evidence REF ... [--acceptance MESSAGE_ID]
 ```
 
 Closes a message as handled, or as superseded with `--superseded-by`, recording `--work` as
@@ -471,15 +470,10 @@ evidence. `--also` closes further originals with the same
 successor and evidence in one transaction that writes nothing if any of them fails; it prints
 `{schema, results}` in input order. Repeating the same close is a no-op.
 
-### msg transfer
-
-```text
-coordination-kit msg transfer ID --to work:[APP:]WORK_ID|question:ID|message:ID --evidence REF ... [--acceptance MESSAGE_ID]
-```
-
-Closes a collected message and records where it continues, in one write: a started work item that
-is open on the default branch, whose owner becomes the new owner, a pending question or an open
-successor message that links this one. A target that is not live is
+`--continue` closes a collected message and records where it continues, in one write: a started
+work item that is open on the default branch, whose owner becomes the new owner, a pending question
+or an open successor message that links this one. It needs `--evidence` and does not combine with
+`--work`, `--superseded-by`, `--question` or `--also`. A target that is not live is
 `message-transfer-target-not-live`. When the new owner is not the recipient, `--acceptance` names
 the owner's later message to the recipient accepting the transfer
 (`message-transfer-acceptance-required` otherwise).
@@ -514,10 +508,11 @@ must belong to the session role's app (`work-app-mismatch`). Needs a session.
 ### question answer
 
 ```text
-coordination-kit question answer SAFE_ID [--work [APP:]WORK_ID] --text TEXT [--by user|ROLE] [--supersedes D<N>]
+coordination-kit question answer SAFE_ID [--work [APP:]WORK_ID] --text TEXT [--by user|ROLE] [--supersedes D<N>] [--store-only]
+coordination-kit question answer SAFE_ID [--work [APP:]WORK_ID] [--store-only]
 ```
 
-Records the answer, closes the question and writes the decision line into the recorded work item,
+Records the answer, closes the question and writes the decision line into the answer's work item,
 if any: `<app path>/docs/work/<id>.md` in the main checkout of the question role's app, which must
 be on the default branch. The changed work file is left unstaged. The work item must belong to that
 app (`work-app-mismatch`). `--supersedes` needs `--work` when the question names no work item. On
@@ -525,15 +520,17 @@ success it attempts one guarded wake of the question's role. When an answer fail
 stays pending, a refusal line adds `pending: {question, wakeGuard}`, and any other failure adds a
 `Hint:` line naming the question and the role whose wakes it withholds.
 
-### question link
+Every step is idempotent, so the command can be repeated:
 
-```text
-coordination-kit question link SAFE_ID [--work [APP:]WORK_ID] [--store-only]
-```
-
-Writes an answered question's decision into a work item: it retries a failed or missing writeback,
-or supplies the work item an answer lacked. `--store-only` permanently keeps a linked unnumbered
-answer in the store only.
+- Repeating the same answer prints it with `duplicate: true`; a different answer is
+  `already-closed`. Without `--text` the question must already be answered
+  (`question-unanswered`), and `--by` and `--supersedes` need `--text`.
+- `--work` supplies the work item of an answer recorded without one (`work-mismatch` once it has
+  another). Until it has one, the answer's `workFile` is `pending` with the reason
+  `question-work-required`.
+- A repeat retries a failed or missing decision line; a line already written is left as is.
+- `--store-only` permanently keeps an unnumbered answer with a work item in the store only, and
+  writes no decision line (`question-already-numbered` once a line is numbered).
 
 ### question cancel
 
@@ -563,8 +560,8 @@ Sets a hold owned by the caller. `TARGET` is `APP/ROLE` for one role, `APP` for 
 app (scope `app:APP`, which also holds roles added to the app later), or `APP:WORK_ID` for one work
 item. Without `HOLD_ID` the ID is generated as `h-<owner>-<n>`, the owner's address with slashes
 and underscores as dashes. Until it is released, a hold withholds wakes of each role it holds and
-refuses `work start` of each item it covers: the item itself, or any item a held role owns. `join`
-counts a role's active holds.
+refuses `work start` of each item it covers: the item itself, or any item a held role owns.
+`role join` counts a role's active holds.
 
 ### hold release
 
@@ -594,13 +591,13 @@ records and holds.
 ### handoff open
 
 ```text
-coordination-kit handoff open claude|codex [ADDRESS...]
+coordination-kit handoff open --harness claude|codex [ADDRESS...]
 ```
 
-Opens a handoff with a generated ID `h-<n>` to the named harness for the addressed roles, where
-`APP` names every role of the app, or without an address for every registered role not yet on that
-harness. Every addressed role must be registered (`role-unregistered`), on the other harness
-(`already-on-target`) and in no other open handoff (`handoff-conflict`).
+Opens a handoff with a generated ID `ho-<n>` to the harness `--harness` names for the addressed
+roles, where `APP` names every role of the app, or without an address for every registered role not
+yet on that harness. Every addressed role must be registered (`role-unregistered`), on the other
+harness (`already-on-target`) and in no other open handoff (`handoff-conflict`).
 
 ### handoff ready
 
@@ -621,8 +618,8 @@ coordination-kit handoff send ID
 ```
 
 Marks the handoff sent once every role is ready (`handoff-not-ready` otherwise; a completed or
-cancelled handoff is `invalid-transition`). Each target session then runs [join](#join) with the
-role's address on the target harness.
+cancelled handoff is `invalid-transition`). Each target session then runs
+[role join](#role-join) with the role's address on the target harness.
 
 ### handoff complete
 
@@ -956,21 +953,19 @@ items synced. A `work-journal-conflict` refusal names in `reason` an item whose 
 local record. See
 [share work through Git](../guides/standalone.md#share-work-through-git).
 
-## Graph
-
-### graph show
+### work graph
 
 ```text
-coordination-kit graph show [WORK] [--depth N]
+coordination-kit work graph [WORK] [--depth N]
 ```
 
 Prints the decision graph over the configured apps' work files and the store, or the nodes within
 `--depth` (default 2) of `WORK`.
 
-### graph why
+### work why
 
 ```text
-coordination-kit graph why DECISION
+coordination-kit work why DECISION
 ```
 
 Prints a decision's supersedes chain with each item's approved line, if any.

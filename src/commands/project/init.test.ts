@@ -55,7 +55,7 @@ async function run(handler: Handler, root: string, ...args: string[]) {
   return { code, err, json: out === "" ? null : (JSON.parse(out) as unknown) };
 }
 
-/** `join` through the CLI from `root` as the session `env` names. */
+/** `role join` through the CLI from `root` as the session `env` names. */
 function joiner(root: string, env: NodeJS.ProcessEnv, cwd = root) {
   return (...args: string[]) =>
     run(
@@ -63,6 +63,7 @@ function joiner(root: string, env: NodeJS.ProcessEnv, cwd = root) {
       root,
       "--root",
       root,
+      "role",
       "join",
       ...args,
     );
@@ -112,14 +113,14 @@ describe("standalone init", () => {
     expect(readFileSync(path, "utf8")).toBe(overlap);
   });
 
-  it("names join and the work verbs in local instructions and preserves a tracked file", async () => {
+  it("names role join and the work verbs in local instructions and preserves a tracked file", async () => {
     const root = fixture();
     expect(await run(init, root, "--app", "sample")).toMatchObject({
       code: EXIT_OK,
       json: { scaffold: { instructions: { action: "create" } } },
     });
     const instructions = readFileSync(join(root, "AGENTS.md"), "utf8");
-    expect(instructions).toContain("run `join sample` once");
+    expect(instructions).toContain("run `role join sample` once");
     expect(instructions).toContain(`\`coordination-kit --root ${root} COMMAND\``);
     for (const verb of [
       "propose",
@@ -154,7 +155,7 @@ describe("standalone init", () => {
     expect(readFileSync(join(other, "AGENTS.md"), "utf8")).toBe("# Tracked instructions\n");
   });
 
-  it("infers the app ID and points the next steps at join and work", async () => {
+  it("infers the app ID and points the next steps at role join and work", async () => {
     const root = join(fixture(false), "sample-project");
     mkdirSync(root);
     git(root, ["init", "-q", "-b", "main"]);
@@ -167,7 +168,7 @@ describe("standalone init", () => {
         roles: [project],
         scaffold: {
           next: [
-            `coordination-kit --root ${root} join ${project}`,
+            `coordination-kit --root ${root} role join ${project}`,
             `coordination-kit --root ${root} work list`,
           ],
         },
@@ -181,7 +182,7 @@ describe("standalone init", () => {
       [],
     );
     expect(JSON.parse(out).scaffold.next).toEqual([
-      `node '/opt/kit'\\''s tools/dist/cli.js' --root ${root} join ${project}`,
+      `node '/opt/kit'\\''s tools/dist/cli.js' --root ${root} role join ${project}`,
       `node '/opt/kit'\\''s tools/dist/cli.js' --root ${root} work list`,
     ]);
     // Agent shells lose shell functions between commands, so the section names the exact prefix.
@@ -429,7 +430,7 @@ describe("standalone init", () => {
   });
 });
 
-describe("standalone join", () => {
+describe("standalone role join", () => {
   it.each([
     ["CODEX_THREAD_ID", "codex", ".agents", ".claude"],
     ["CLAUDE_CODE_SESSION_ID", "claude", ".claude", ".agents"],
@@ -531,7 +532,7 @@ describe("standalone join", () => {
       json: { harness: "claude", registry: { revision: 3 } },
     });
     expect(await joiner(root, { CODEX_THREAD_ID: OTHER })("sample/maintainer")).toMatchObject({
-      err: '{"error":"role-bound","reason":"take it over with join --replace"}\n',
+      err: '{"error":"role-bound","reason":"take it over with role join --replace"}\n',
     });
     expect(readRegistry(loadLayout(root))).toMatchObject({
       revision: 3,

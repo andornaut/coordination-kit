@@ -93,8 +93,8 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       config.review = [{ type: "pr", ...(mode === "pr-squash" ? { mergeMethod: "squash" } : {}) }];
       writeFileSync(configFile, JSON.stringify(config));
     }
-    await setup("join", "product/maintainer");
-    expect(JSON.parse(await ok(OWNER, "join", "product/implementation")).checkpoint).toBe(
+    await setup("role", "join", "product/maintainer");
+    expect(JSON.parse(await ok(OWNER, "role", "join", "product/implementation")).checkpoint).toBe(
       ".coordination-kit/handoffs/product/implementation/current.md",
     );
 
@@ -676,8 +676,8 @@ it("fences a proposed item's start like a work-file item and closes it for its o
       );
       expect(proposed).toMatchObject(ok);
     }
-    expect(await runAs(owner, "join", "sample/reviewer")).toMatchObject(ok);
-    expect(await runAs(other, "join", "sample/maintainer")).toMatchObject(ok);
+    expect(await runAs(owner, "role", "join", "sample/reviewer")).toMatchObject(ok);
+    expect(await runAs(other, "role", "join", "sample/maintainer")).toMatchObject(ok);
     const replace = ["--dependency", "sample-0001", "--replacement", "sample-0004"];
 
     // Another role neither cancels nor rewires the owner's item.
@@ -964,7 +964,7 @@ it("carries a proposal's standard work file from file --write through landing", 
     git(repo, "remote", "add", "origin", join(scratch, "remote"));
     writeFileSync(join(repo, ".gitignore"), "/.*-kit/\n.worktrees/\n");
     await ok("init", "--app", "product");
-    await ok("join", "product");
+    await ok("role", "join", "product");
     git(repo, "add", ".gitignore", "coordination-kit.json");
     git(repo, "commit", "-qm", "Set up product");
     git(repo, "push", "-q", "-u", "origin", "main");
@@ -1161,7 +1161,7 @@ it("merges a historical chat candidate under the current review policy after a p
     git("remote", "add", "origin", join(scratch, "remote"));
     writeFileSync(join(repo, ".gitignore"), "/.*-kit/\n.worktrees/\n");
     await ok("init", "--app", "product");
-    await ok("join", "product");
+    await ok("role", "join", "product");
     git("add", ".gitignore", "coordination-kit.json");
     git("commit", "-qm", "Set up product");
     git("push", "-q", "-u", "origin", "main");

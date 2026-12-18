@@ -25,14 +25,14 @@ patched `katex` without the override.
 The npm scripts name each check step. The Make targets and CI run them, so the steps are listed
 once, in `package.json`:
 
-| Script                  | Checks                                                                           |
-| ----------------------- | -------------------------------------------------------------------------------- |
-| `npm run check`         | Root and contract types.                                                         |
-| `npm run lint`          | Prettier, ESLint with the import rules, Markdown and packaged docs.              |
-| `npm run build`         | Build the CLI bundle.                                                            |
-| `npm test`              | Unit tests, using at most four workers by default; build first.                  |
-| `npm run contract`      | Build, contract types and the complete contract suite.                           |
-| `npm run package:check` | Inspect the extracted CLI, skill sync on `join` and the metadata-only `exports`. |
+| Script                  | Checks                                                                                |
+| ----------------------- | ------------------------------------------------------------------------------------- |
+| `npm run check`         | Root and contract types.                                                              |
+| `npm run lint`          | Prettier, ESLint with the import rules, Markdown and packaged docs.                   |
+| `npm run build`         | Build the CLI bundle.                                                                 |
+| `npm test`              | Unit tests, using at most four workers by default; build first.                       |
+| `npm run contract`      | Build, contract types and the complete contract suite.                                |
+| `npm run package:check` | Inspect the extracted CLI, skill sync on `role join` and the metadata-only `exports`. |
 
 `npm run contract -- --lock` regenerates the contract lockfile with npm. Ordinary Git commits run
 serial local lint-staged, with direct Prettier and ESLint fixes that preserve Git's

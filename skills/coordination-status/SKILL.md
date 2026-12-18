@@ -27,7 +27,7 @@ result unknown.
   `work list --closed --since T` for those closed at or after `T`, a date or a timestamp with a
   timezone. Check app and store availability even when the item list is empty.
 - Read `question list --state pending` and `hold list --state active` for current decisions
-  and holds, and `graph why DECISION` for a decision's history.
+  and holds, and `work why DECISION` for a decision's history.
 
 ## Report the evidence
 

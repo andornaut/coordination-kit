@@ -139,3 +139,4 @@ Reference: [work files](../reference/work-files.md),
 | ck-0212 | Coordination Kit 21 configuration: instructions, one remote, no deprecated keys | [ck-0212.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0212.md) |
 | ck-0217 | Share one CLI grammar, options and error format                                 | [ck-0217.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0217.md) |
 | ck-0218 | Report problems and warnings in one shape                                       | [ck-0218.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0218.md) |
+| ck-0219 | Rename commands to the shared grammar                                           | [ck-0219.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0219.md) |

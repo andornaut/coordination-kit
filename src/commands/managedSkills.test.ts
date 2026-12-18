@@ -222,7 +222,7 @@ describe("managed skill sync", () => {
   });
 });
 
-describe("join skill sync", () => {
+describe("role join skill sync", () => {
   it("syncs on a new binding or another recorded version, and skips a current sync", () => {
     const { io, root } = fixture();
     expect(syncJoinedSkills(io, root, "claude", false)).toMatchObject({ status: "synced" });

@@ -104,7 +104,7 @@ function checkPackage(
     writeFileSync(join(project, ".gitignore"), "/.*-kit/\n.worktrees/\n");
     const init = cli({}, "init", "--app", "pkg");
     if (init.status !== 0) throw new Error(`packaged init failed: ${init.stderr}`);
-    const joined = cli(session, "join", "pkg");
+    const joined = cli(session, "role", "join", "pkg");
     const output =
       joined.status === 0 ? (JSON.parse(joined.stdout) as Record<string, unknown>) : {};
     const sync = output.skillSync as { status?: string; skills?: { path: string }[] } | undefined;

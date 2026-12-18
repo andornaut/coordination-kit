@@ -69,7 +69,7 @@ suite("wake recovery", () => {
     ]);
     expect(inbox.messages[0]!.body).toContain(`Wakes for ${tech} keep failing`);
     const { id } = sent[1]!.message as { id: string };
-    expect(await run(ws, COORDINATOR, ["msg", "peek", id])).toMatchObject({
+    expect(await run(ws, COORDINATOR, ["msg", "show", id])).toMatchObject({
       message: { body: "Original 2.", id, state: "sent" },
       wake: { outcome: "failed" },
     });

@@ -38,7 +38,7 @@ Unknown keys, such as `briefRoot`, are refused. Each problem is reported with it
 keys `project`, `kits`, `sharedRoles`, `compaction`, `timezone`, `wakeMinutes`, `appStateRoot`,
 `coordinator`, `defaultBranch`, `remote`, `requiredChecks` and `integration` are refused with a
 message that says what to do instead; see [CI](#ci) for the last two. `renamed` is not accepted:
-[rename](commands.md#rename) records renames in the store, and Coordination Kit 20.5.0's `migrate`
+[role rename](commands.md#role-rename) records renames in the store, and Coordination Kit 20.5.0's `migrate`
 converts an existing entry.
 
 ### Remote and default branch
@@ -75,7 +75,7 @@ Its key in `apps` is the app ID.
   [role list](commands.md#role-list); it is not an address.
 - `roles`: two or more role names. Omit it for a single-role app.
 - `defaultRole`: one of `roles`, required with `roles`, so adding a role means choosing one. It is
-  the role `msg send --to APP --default-role` and `join APP --default-role` use, and the owner
+  the role `msg send --to APP --default-role` and `role join APP --default-role` use, and the owner
   [work propose](commands.md#work-propose) records without `--owner`. A single-role app takes no `defaultRole`: its one role is the default.
 - `instructionsRoot`: the directory holding this app's [instructions](#instructions), relative to
   the root. It overrides the top-level `instructionsRoot` for this app.
@@ -116,7 +116,7 @@ For example:
 - `ada/tech` of an app at `games/ada` in the root's own repository works in `games/ada`.
 
 [role list](commands.md#role-list) reports the directory as each role's `cwd`.
-[join](commands.md#join) syncs the role's skills there, and a [wake](store.md#wakes) looks for its
+[role join](commands.md#role-join) syncs the role's skills there, and a [wake](store.md#wakes) looks for its
 Codex conversation there. A session may run commands from a linked worktree with the primary
 checkout as `--root`. To keep worker worktrees untracked, add `.worktrees/` to `.gitignore`; no kit
 writes it.

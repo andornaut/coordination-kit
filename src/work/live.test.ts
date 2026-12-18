@@ -1327,7 +1327,7 @@ describe("work-file owners after a rename", () => {
       const exit = await main(io, argv);
       return { exit, ...io.output() };
     };
-    const renamed = await run("rename", ROLES.art, painter);
+    const renamed = await run("role", "rename", ROLES.art, painter);
     expect(renamed.exit, renamed.err).toBe(EXIT_OK);
     // The rewritten work file is not committed and the configuration records no former name.
     git(fixture.game, "checkout", "--", ".");

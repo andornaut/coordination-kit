@@ -21,31 +21,31 @@
   `operations` key a configured app. The reserved `coordination-kit/operator` and
   `coordination-kit/watchdog` are refused.
 - `ownership` other than `active`, or `phase` `held` or `source-held`, withholds wakes, and the
-  phase refuses `join` with `session-held`, except from a handoff's target harness. A registry
+  phase refuses `role join` with `session-held`, except from a handoff's target harness. A registry
   entry records a binding; it never proves that a session is running.
 - Every writer holds `registry.lock`, rejects a changed `revision`, validates the result, writes
   durably and increments `revision`. Coordination Kit seeds the registry (`init`, or the first
-  `join`) and otherwise writes only role entries and bindings, harness overrides and the keys
-  `rename` changes, preserving every other field.
+  `role join`) and otherwise writes only role entries and bindings, harness overrides and the keys
+  `role rename` changes, preserving every other field.
 
 ## How bindings change
 
 Configuration and events name roles, never conversation IDs. Only these write bindings:
 
-- [`join ADDRESS`](commands.md#join) binds a role with no conversation on its effective harness to
+- [`role join ADDRESS`](commands.md#role-join) binds a role with no conversation on its effective harness to
   the calling session and makes the session's harness the role's harness. A new role entry gets
   `ownership: "active"`. With no registry yet, it writes the first one, with the session's harness
   as the default.
-- `join` after a Claude `/clear` replaces the cleared role's `conversations.claude` once the
+- `role join` after a Claude `/clear` replaces the cleared role's `conversations.claude` once the
   transcript proves the lineage. See [rebind after /clear](store.md#rebind-after-clear).
-- `join ADDRESS --replace` replaces the role's conversation on its effective harness with the
+- `role join ADDRESS --replace` replaces the role's conversation on its effective harness with the
   calling session's, for a session that has ended. Its `session.started` event records the
   replaced ID.
-- `join ADDRESS` from the target harness of an open handoff records the role's conversation on
+- `role join ADDRESS` from the target harness of an open handoff records the role's conversation on
   that harness, leaving its effective harness unchanged.
 - [`handoff complete`](commands.md#handoff-complete) makes the target harness effective for every
   role of the handoff; [`handoff cancel`](commands.md#handoff-cancel) restores each source.
-- [`rename`](commands.md#rename) renames role keys, `operations` app IDs, bus owners and transfer
+- [`role rename`](commands.md#role-rename) renames role keys, `operations` app IDs, bus owners and transfer
   roles, keeping each binding.
 - In a project with one app at `.`, a wake to a Codex role whose conversation is archived rebinds
   the role to the one live Codex conversation in its working directory with the same name, when that
@@ -191,7 +191,7 @@ and exits 1; an unknown address is `address-unknown`, a missing registry
 
 ## Ownership
 
-Coordination Kit owns anything that needs a conversation ID: binding with `join`, `role list`,
+Coordination Kit owns anything that needs a conversation ID: binding with `role join`, `role list`,
 `role check` and handoffs. Workspace Kit owns anything that needs a process or a terminal pane:
 launching sessions, frontends and readiness of the running process. Neither `role list` nor
 `role check` reports process or pane facts.

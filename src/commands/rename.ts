@@ -1,5 +1,5 @@
-// `rename FROM TO`: rename an app (`rename OLD NEW`) or a role of one app (`rename APP/OLD
-// APP/NEW`). It edits coordination-kit.json, records the rename in the store's journal, renames
+// `role rename FROM TO`: rename an app (`role rename OLD NEW`) or a role of one app
+// (`role rename APP/OLD APP/NEW`). It edits coordination-kit.json, records the rename in the store's journal, renames
 // the registry's role keys and app operations, moves the role's handoff checkpoints and rewrites
 // the work files whose `owner` names it. Store history recorded under the former name reads under
 // the new one. The operator or a session of the renamed app may rename.
@@ -239,7 +239,7 @@ export interface RenameOutput {
   readonly resumed: boolean;
 }
 
-/** Apply `rename FROM TO` under the journal writer and registry locks. */
+/** Apply `role rename FROM TO` under the journal writer and registry locks. */
 export async function renameIdentity(
   context: StoreServiceContext,
   from: string,
@@ -319,9 +319,9 @@ export async function renameIdentity(
   return output;
 }
 
-/** `rename FROM TO`. */
-export const rename: Handler = storeVerb(
-  "rename",
+/** `role rename FROM TO`. */
+export const roleRename: Handler = storeVerb(
+  "role rename",
   RENAME_OPTIONS,
   (context, _values, [from, to]) => renameIdentity(context, from!, to!),
   2,

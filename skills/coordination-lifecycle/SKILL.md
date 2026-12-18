@@ -7,15 +7,15 @@ description: Handle durable inbox wakes and start or resume implementation from 
 
 Use the project's pinned Coordination Kit CLI. Run commands from the primary checkout or pass
 its path with `--root`; `COORDINATION_KIT_ROOT` sets the same root. A plain shell acts as the
-operator. A session, its Claude subagents and its Codex child threads act as the role `join` bound
-it to. Work refs are `APP:WORK_ID`; a bare ID names the app at the working directory, or the only
-app.
+operator. A session, its Claude subagents and its Codex child threads act as the role `role join`
+bound it to. Work refs are `APP:WORK_ID`; a bare ID names the app at the working directory, or the
+only app.
 
 ## Handle an inbox wake
 
 Collect the durable originals with `coordination-kit msg inbox` from the recipient's bound
 session. One notice can cover several originals. Collection records delivery only. Use
-`msg peek ID` to reread one original without recording anything.
+`msg show ID` to reread one original without recording anything.
 
 Read each original and check its linked work, questions and holds. Act now on requests
 already within your authority. Prompt the user only if an action requires their decision.
@@ -23,11 +23,11 @@ Keep existing questions and holds in force and continue independent work. A wake
 no new authority.
 
 After verifying handling or supersession, record `msg close ID` against the exact original
-with evidence, or `msg transfer ID` to its canonical home. Until then the original stays open
-and each inbox read prints it again.
+with evidence, or `msg close ID --continue KIND:ID` to its canonical home. Until then the
+original stays open and each inbox read prints it again.
 
 Record a prompt you present with `question open` and the user's explicit answer with
-`question answer`, which writes the decision into the linked work item; `question link` retries
+`question answer`, which writes the decision into the linked work item; repeating it retries
 that write. Pause a role (`APP/ROLE`), every role of an app (`APP`) or a work item (`APP:WORK_ID`)
 with `hold set [HOLD_ID] TARGET --reason TEXT` and lift your own hold with `hold release HOLD_ID`.
 

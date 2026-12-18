@@ -161,13 +161,16 @@ export async function storeInbox(
   );
 }
 
-/** The session role's open messages as `msg inbox` lists them, recording nothing. */
-export async function storePeek(context: StoreServiceContext): Promise<InboxOutput> {
+/** The session role's messages as `msg inbox` lists them, recording nothing. */
+export async function storePeek(
+  context: StoreServiceContext,
+  selection: { readonly all?: boolean } = {},
+): Promise<InboxOutput> {
   const { role } = identifySession(registry(context), context.env);
   return withStore(
     context,
     (store) => {
-      const { messages } = peekInbox(store, role);
+      const { messages } = peekInbox(store, role, selection);
       return { count: messages.length, messages, role, schema: 1 as const };
     },
     { createMissing: false },

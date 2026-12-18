@@ -22,7 +22,7 @@ import { LockBusy, withLock } from "../core/files/lock.ts";
 import { SHA256_HEX } from "../core/ids.ts";
 
 export const SKILL_DIRECTORIES = { claude: ".claude", codex: ".agents" } as const;
-/** The bundled skills `join` keeps in sync. */
+/** The bundled skills `role join` keeps in sync. */
 export const MANAGED_SKILLS = {
   cleanup: "agent-cleanup",
   lifecycle: "coordination-lifecycle",
@@ -276,7 +276,10 @@ function planSkill(
   return { bytes, current, result: { action, path, sha256, skill } };
 }
 
-/** The pending manifest names no version, so an interrupted sync runs again at the next join. */
+/**
+ * The pending manifest names no version, so an interrupted sync runs again at the next
+ * `role join`.
+ */
 function manifestBytes(updates: readonly SkillUpdate[], pending: boolean): Buffer {
   const skills = Object.fromEntries(
     updates.map(({ current, result }) => [
@@ -418,8 +421,8 @@ export type JoinSkillSync =
   SkillSyncResult | { readonly status: "unavailable"; readonly reason: string };
 
 /**
- * The managed skill sync `join` runs in the role's directory: on a new binding, or when the last
- * completed sync recorded another Coordination Kit version. Null when no sync was needed. A
+ * The managed skill sync `role join` runs in the role's directory: on a new binding, or when the
+ * last completed sync recorded another Coordination Kit version. Null when no sync was needed. A
  * failure is reported, never thrown, so the session still starts.
  */
 export function syncJoinedSkills(

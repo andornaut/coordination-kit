@@ -7,7 +7,7 @@
         "--root",
         "/absolute/path/to/workspace",
         "wake",
-        "channel"
+        "serve"
       ]
     }
   }

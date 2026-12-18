@@ -111,7 +111,7 @@ export interface RecordedAnswer {
   readonly by: string;
   readonly supersedes: string | null;
   readonly text: string;
-  /** The work item it projects into; null until `question link --work` supplies one. */
+  /** The work item it projects into; null until `question answer --work` supplies one. */
   readonly work: string | null;
   readonly projection: {
     readonly status: "pending" | "failed" | "applied" | "store-only";

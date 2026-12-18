@@ -1,7 +1,8 @@
-// `join [ADDRESS] [--replace]` and `handoff open|ready|send|complete|cancel|show`. Each prints one
+// `role join [ADDRESS] [--replace]` and `handoff open|ready|send|complete|cancel|show`. Each prints one
 // JSON object on stdout. A refusal prints one `{"error":CODE}` line on stderr and exits 3, a
 // transient failure exits 1 and a usage error exits 2.
 import { realpathSync } from "node:fs";
+import { parseArgs } from "node:util";
 
 import { parseAddress } from "../../core/address.ts";
 import type { Handler, Io } from "../../core/cli/io.ts";
@@ -25,7 +26,7 @@ export const JOIN_OPTIONS = {
   "default-role": { type: "boolean" },
   replace: { type: "boolean" },
 } as const;
-export const HANDOFF_OPEN_OPTIONS = {} as const;
+export const HANDOFF_OPEN_OPTIONS = { harness: { type: "string" } } as const;
 export const HANDOFF_READY_OPTIONS = {} as const;
 export const HANDOFF_ID_OPTIONS = { id: { type: "string" } } as const;
 
@@ -35,11 +36,11 @@ const joinVerb = verbFamily((io: Io, root: string) => ({
 }));
 
 /**
- * `join [ADDRESS]` binds or resumes the calling session, `join ADDRESS --replace` takes a role
- * over on the same harness; a plain shell is `session-required`.
+ * `role join [ADDRESS]` binds or resumes the calling session, `role join ADDRESS --replace` takes
+ * a role over on the same harness; a plain shell is `session-required`.
  */
-export const join: Handler = joinVerb(
-  "join",
+export const roleJoin: Handler = joinVerb(
+  "role join",
   JOIN_OPTIONS,
   async (context, values, [address]): Promise<JoinOutput & { skillSync?: unknown }> => {
     const replace = values.replace === true;
@@ -75,21 +76,39 @@ export const join: Handler = joinVerb(
   "optional",
 );
 
-/** `handoff open claude|codex [ADDRESS...]`: no address opens it for every role not on HARNESS. */
+/** The number of `ADDRESS...` positionals, counted leniently; the strict parse reports errors. */
+function positionalCount(args: readonly string[]): number {
+  try {
+    return parseArgs({
+      allowPositionals: true,
+      args: [...args],
+      options: HANDOFF_OPEN_OPTIONS,
+      strict: false,
+    }).positionals.length;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * `handoff open --harness claude|codex [ADDRESS...]`: no address opens it for every role not on
+ * the harness.
+ */
 export const handoffOpen: Handler = (io, root, args) =>
   storeVerb(
     "handoff open",
     HANDOFF_OPEN_OPTIONS,
-    (context, _values, [to, ...addresses]) => {
-      if (!(HARNESSES as readonly string[]).includes(to!)) {
-        throw new Usage(`HARNESS must be ${HARNESSES.join(" or ")}`);
+    (context, values, addresses) => {
+      const to = required(values, "harness");
+      if (!(HARNESSES as readonly string[]).includes(to)) {
+        throw new Usage(`--harness must be ${HARNESSES.join(" or ")}`, "option-value");
       }
       for (const address of addresses) {
         parseAddress(address);
       }
-      return storeHandoffOpen(context, { addresses, to: to as Harness });
+      return storeHandoffOpen(context, { addresses: [...addresses], to: to as Harness });
     },
-    Math.max(args.length, 1),
+    positionalCount(args),
   )(io, root, args);
 
 /** `handoff ready [ADDRESS]`: the source session's own role, or another role to recover. */

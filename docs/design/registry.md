@@ -6,11 +6,11 @@ so a rebind or handoff changes no other record. Each send resolves the recipient
 current registry, so a change applies to the next send, and an unbound role is reported, never
 taken as clearance.
 
-`join` is the one way a session binds itself. A Claude
-`/clear` gives the session a new conversation ID; `join` rebinds the role only when the transcript
+`role join` is the one way a session binds itself. A Claude
+`/clear` gives the session a new conversation ID; `role join` rebinds the role only when the transcript
 proves the lineage from exactly one role's binding (see
 [rebind after /clear](../reference/store.md#rebind-after-clear)). A handoff moves roles between
-harnesses: the target sessions join while the roles are held, and `handoff complete` switches the
+harnesses: the target sessions run `role join` while the roles are held, and `handoff complete` switches the
 effective harness. `role list` and `role check` read the registry and send nothing.
 
 Every role works in its app's primary checkout on the default branch, and changes are made in a

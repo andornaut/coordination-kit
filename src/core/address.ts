@@ -1,6 +1,6 @@
 // Apps, roles and the one address shape that names them: `APP` (every role of the app) or
-// `APP/ROLE` (one role). A single-recipient command (`msg send --to`, `join`) takes `APP` only for
-// a single-role app, or with `--default-role` for the app's default role. A single-role app's one
+// `APP/ROLE` (one role). A single-recipient command (`msg send --to`, `role join`) takes `APP` only
+// for a single-role app, or with `--default-role` for the app's default role. A single-role app's one
 // role is addressed, and stored, as `APP`. App IDs and role names are slugs.
 
 /** An app ID or role name: lowercase letters, digits, dashes and underscores, at most 64. */
@@ -150,8 +150,8 @@ export function resolveTargetList(
 }
 
 /**
- * The one recipient of `msg send --to` and `join`: `APP/ROLE`, `APP` of a single-role app, or with
- * `defaultRole` the default role of `APP`. Throws like `resolveTargets`; `APP` of an app with
+ * The one recipient of `msg send --to` and `role join`: `APP/ROLE`, `APP` of a single-role app, or
+ * with `defaultRole` the default role of `APP`. Throws like `resolveTargets`; `APP` of an app with
  * several roles without `defaultRole` is `ambiguous`, and `defaultRole` with `APP/ROLE` is
  * `malformed`.
  */

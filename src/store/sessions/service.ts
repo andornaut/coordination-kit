@@ -1,6 +1,6 @@
-// `join` binds the calling session to a role and records its session start; handoffs move roles
-// between harnesses. Identity comes only from the session binding: `join` and `handoff ready`
-// without an address need a session, while `handoff open|send|complete|cancel` and
+// `role join` binds the calling session to a role and records its session start; handoffs move
+// roles between harnesses. Identity comes only from the session binding: `role join` and
+// `handoff ready` without an address need a session, while `handoff open|send|complete|cancel` and
 // `handoff ready ADDRESS` attribute a plain shell to the operator. `handoff show` takes no caller.
 import { randomUUID } from "node:crypto";
 import { join, relative } from "node:path";
@@ -48,13 +48,16 @@ import {
 } from "./handoffs.ts";
 import { identifyCaller, identifySession, type SessionActor, sessionOf } from "./identity.ts";
 
-/** The orientation `join` prints once the session has started. */
+/** The orientation `role join` prints once the session has started. */
 export interface SessionOutput {
   readonly schema: 1;
   readonly role: string;
   readonly harness: Harness;
   readonly conversation: string;
-  /** True when this join wrote the binding: a first bind, or a rebind after /clear or --replace. */
+  /**
+   * True when this `role join` wrote the binding: a first bind, or a rebind after /clear or
+   * --replace.
+   */
   readonly bound: boolean;
   readonly registry: {
     readonly revision: number;
@@ -80,15 +83,15 @@ export interface SessionOutput {
     readonly version: string;
     readonly cwd: string;
   };
-  /** Present only when this join rebound the role after a Claude /clear. */
+  /** Present only when this `role join` rebound the role after a Claude /clear. */
   readonly rotation?: { readonly from: string; readonly revision: number };
-  /** Present only when this join took the role over with --replace. */
+  /** Present only when this `role join` took the role over with --replace. */
   readonly replaced?: { readonly from: string; readonly revision: number };
 }
 
 /**
- * What `join` prints for a session on a handoff's target harness: the conversation is registered
- * for the role, which stays on its source harness until `handoff complete`. No session starts.
+ * What `role join` prints for a session on a handoff's target harness: the conversation is
+ * registered for the role, which stays on its source harness until `handoff complete`. No session starts.
  */
 export interface HandoffTargetOutput {
   readonly schema: 1;
@@ -104,9 +107,9 @@ export type JoinOutput = SessionOutput | HandoffTargetOutput;
 
 type Session = NonNullable<ReturnType<typeof sessionOf>>;
 
-/** Point a role bound to another conversation on the session's harness at `join --replace`. */
+/** Point a role bound to another conversation on the session's harness at `role join --replace`. */
 function roleBound(): never {
-  throw new ReasonedStoreError("role-bound", "take it over with join --replace");
+  throw new ReasonedStoreError("role-bound", "take it over with role join --replace");
 }
 
 /** Point a role bound on the other harness at the handoff that moves it. */
@@ -198,7 +201,7 @@ function clearedFrom(context: StoreServiceContext, roles: Registry, session: Ses
 
 /**
  * Rebind `role`, bound on the session's harness to another conversation, to the session: after a
- * Claude /clear the transcript proves, or with `join --replace`. The role must not be held
+ * Claude /clear the transcript proves, or with `role join --replace`. The role must not be held
  * (`session-held`) or in an open handoff (`refuse`).
  */
 async function rebind(

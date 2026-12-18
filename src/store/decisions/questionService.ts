@@ -5,6 +5,7 @@
 import { readFileSync } from "node:fs";
 
 import { splitRoleKey } from "../../core/address.ts";
+import { WORK_ID } from "../../core/ids.ts";
 import { resolveHarness } from "../../registry/resolve.ts";
 import { addressedRoles } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
@@ -258,25 +259,29 @@ function skippedProjection(result: {
 /** An answer request whose work reference names its app. */
 type AnswerWorkRequest = Omit<AnswerRequest, "work"> & { readonly work?: WorkItem };
 
-function answerProjection(
+/**
+ * `question answer`: `text` records the answer (with `by` and `supersedes`), or repeats a recorded
+ * one; without it the question must already be answered. `work` supplies the answer's work item,
+ * and `storeOnly` keeps an unnumbered answer in the store only instead of projecting it.
+ */
+export interface AnswerCommand {
+  readonly answer?: Omit<AnswerWorkRequest, "work">;
+  readonly work?: WorkItem;
+  readonly storeOnly?: boolean;
+}
+
+/**
+ * Record or repeat the answer, supply its work item, then independently attempt its Markdown
+ * projection and a guarded wake of the question's owner. Every step is idempotent, so repeating
+ * the command retries a failed projection. An answer with no work item closes the question and
+ * reports its projection pending until a later `question answer ID --work` supplies one. The
+ * decision line goes to `<app path>/docs/work/<id>.md` in the main checkout of the owner's app.
+ */
+export function storeQuestionAnswer(
   context: AnswerContext,
   id: string,
-  step: { readonly request?: AnswerWorkRequest; readonly work?: WorkItem; readonly wake: true },
-): Promise<AnswerOutput>;
-function answerProjection(
-  context: AnswerContext,
-  id: string,
-  step: { readonly request?: AnswerWorkRequest; readonly work?: WorkItem; readonly wake: false },
-): Promise<AnswerProjectionOutput>;
-function answerProjection(
-  context: AnswerContext,
-  id: string,
-  step: {
-    readonly request?: AnswerWorkRequest;
-    readonly work?: WorkItem;
-    readonly wake: boolean;
-  },
-): Promise<AnswerProjectionOutput | AnswerOutput> {
+  command: AnswerCommand,
+): Promise<AnswerOutput> {
   const roles = registry(context);
   const actor = identifyCaller(roles, context.env);
   return withStore(context, async (store) => {
@@ -284,67 +289,33 @@ function answerProjection(
     const questionRole = questionOwner(store, id);
     const workOf = (work: WorkItem) =>
       questionRole === null ? work.id : ownedWork(questionRole, work);
-    let request: AnswerRequest | undefined;
-    if (step.request !== undefined) {
-      const { work, ...rest } = step.request;
-      request = { ...rest, ...(work === undefined ? {} : { work: workOf(work) }) };
-    }
-    const recorded = recordQuestionAnswer(context.hostname, store, actor, id, request);
-    const result =
-      step.work === undefined
+    const work = command.work === undefined ? undefined : workOf(command.work);
+    ensure(work === undefined || WORK_ID.test(work), "invalid-work");
+    const recorded = recordQuestionAnswer(
+      context.hostname,
+      store,
+      actor,
+      id,
+      command.answer === undefined
+        ? undefined
+        : { ...command.answer, ...(work === undefined ? {} : { work }) },
+    );
+    let result =
+      work === undefined || command.answer !== undefined
         ? recorded
-        : {
-            ...recorded,
-            question: assignAnswerWork(store, actor, id, workOf(step.work)).question,
-          };
-    const owner = result.question.role;
-    const work = result.question.answer!.work;
-    if (work === null && !step.wake) {
-      throw new StoreError("question-work-required");
+        : { ...recorded, question: assignAnswerWork(store, actor, id, work).question };
+    if (command.storeOnly === true) {
+      const kept = keepAnswerInStore(store, actor, id);
+      result = { duplicate: result.duplicate && kept.duplicate, question: kept.question };
     }
+    const owner = result.question.role;
+    const answerWork = result.question.answer!.work;
     const projected =
-      work === null || result.question.answer!.projection.status === "store-only"
+      answerWork === null || result.question.answer!.projection.status === "store-only"
         ? skippedProjection(result)
-        : projectAnswer(store, actor, result, () => context.workFile(owner, work));
-    return step.wake ? { ...projected, wake: await wakeOwner(context, store, owner) } : projected;
+        : projectAnswer(store, actor, result, () => context.workFile(owner, answerWork));
+    return { ...projected, wake: await wakeOwner(context, store, owner) };
   });
-}
-
-/**
- * Record the explicit answer, then independently attempt its Markdown projection and a wake of the
- * question's owner. An answer with no work item closes the question and waits for
- * `question link --work`. The decision line goes to `<app path>/docs/work/<id>.md` in the main
- * checkout of the owner's app.
- */
-export function storeQuestionAnswer(
-  context: AnswerContext,
-  id: string,
-  request: AnswerWorkRequest,
-): Promise<AnswerOutput> {
-  return answerProjection(context, id, { request, wake: true });
-}
-
-/**
- * Link or retry only the Markdown projection of a recorded answer. `work` supplies the work item
- * of an answer recorded without one; an answer with neither is `question-work-required`.
- * `storeOnly` keeps a linked unnumbered answer in the store only.
- */
-export function storeQuestionLink(
-  context: AnswerContext,
-  id: string,
-  work?: WorkItem,
-  storeOnly = false,
-): Promise<AnswerProjectionOutput> {
-  if (storeOnly) {
-    const actor = identifyCaller(registry(context), context.env);
-    return withStore(context, (store) => {
-      const role = questionOwner(store, id);
-      const linked =
-        work === undefined ? undefined : role === null ? work.id : ownedWork(role, work);
-      return skippedProjection(keepAnswerInStore(store, actor, id, linked));
-    });
-  }
-  return answerProjection(context, id, { wake: false, ...(work === undefined ? {} : { work }) });
 }
 
 /** The owning role of a question still pending in the store, or null; for refusal guidance. */

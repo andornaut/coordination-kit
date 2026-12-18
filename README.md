@@ -25,7 +25,7 @@ roles across one Git repository or the apps of a shared workspace.
 
 1. Install Node, Git and `flock`.
 2. Download and verify a [release](https://github.com/andornaut/coordination-kit/releases).
-3. Run `init` in a new standalone project, or `join` your role in an existing workspace.
+3. Run `init` in a new standalone project, or `role join` your role in an existing workspace.
 
 [Getting started](docs/guides/getting-started.md) walks through each step.
 

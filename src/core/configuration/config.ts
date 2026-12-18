@@ -121,7 +121,7 @@ function checkApp(issues: Issues, id: string, value: unknown): AppEntry | undefi
     if (value.defaultRole === undefined) {
       issues.add(
         `${at}/defaultRole`,
-        "is required with roles: name the role msg send and join use for APP",
+        "is required with roles: name the role msg send and role join use for APP",
       );
     } else if (
       checkSlug(issues, `${at}/defaultRole`, "role", value.defaultRole) &&

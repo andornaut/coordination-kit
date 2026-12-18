@@ -7,7 +7,7 @@ import { splitRoleKey } from "../core/address.ts";
 import type { WorkspaceConfig } from "../core/configuration/config.ts";
 
 /**
- * Where a role works, `join` syncs its skills and a wake looks for its Codex conversation: its
+ * Where a role works, `role join` syncs its skills and a wake looks for its Codex conversation: its
  * app's directory, absolute under `root`.
  */
 export function roleWorkingDirectory(

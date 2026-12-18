@@ -1,4 +1,4 @@
-// `coordination-kit wake channel`: the stdio MCP server that the recipient Claude session launches
+// `coordination-kit wake serve`: the stdio MCP server that the recipient Claude session launches
 // from the workspace's node_modules. It watches its role's wake file and emits one notification
 // per seq increase. The role is the one bound to the launching session's conversation
 // (`CLAUDE_CODE_SESSION_ID`), or to the conversation its /clear lineage reaches. The wake file and
@@ -109,10 +109,10 @@ interface ChannelOptions {
 }
 
 /**
- * The `wake channel` handler; serves until its input ends. A process without a Claude session is
+ * The `wake serve` handler; serves until its input ends. A process without a Claude session is
  * refused with `session-required`.
  */
-export async function channel(
+export async function wakeServe(
   io: Io,
   root: string,
   args: string[],
@@ -125,7 +125,7 @@ export async function channel(
   let proven: string | null = null;
   let pollSeconds: number;
   try {
-    const { values } = parseOptions(SPECS["wake channel"].options, args);
+    const { values } = parseOptions(SPECS["wake serve"].options, args);
     pollSeconds = Number(values["poll-seconds"] ?? DEFAULT_POLL_SECONDS);
     if (!Number.isFinite(pollSeconds) || pollSeconds <= 0) {
       throw new Usage("--poll-seconds must be a positive number");
@@ -136,8 +136,8 @@ export async function channel(
     }
     conversation = session.nativeId;
   } catch (error) {
-    const spec = SPECS["wake channel"];
-    return fail(io, error, (error) => usage(io, "wake channel", spec.options, error));
+    const spec = SPECS["wake serve"];
+    return fail(io, error, (error) => usage(io, "wake serve", spec.options, error));
   }
   const projectsDir =
     options.projectsDir === undefined ? claudeProjectsDir(io.env) : options.projectsDir;

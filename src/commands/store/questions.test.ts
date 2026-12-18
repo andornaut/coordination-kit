@@ -271,7 +271,7 @@ describe("question commands", () => {
       },
     });
     await coordinator("msg", "send", "--to", ART_ROLE, "--body", "Independent work.");
-    expect((await art("join")).json).toMatchObject({
+    expect((await art("role", "join")).json).toMatchObject({
       questionRecovery: { pending: [{ id: "q-codex", title }], unread: 1 },
     });
     expect((await reader("question", "list", "--state", "pending")).json).toMatchObject({
@@ -488,7 +488,7 @@ describe("question commands", () => {
     });
   });
 
-  it("closes an answer without work, wakes its owner and projects once project supplies work", async () => {
+  it("closes an answer without work, wakes its owner and projects once a repeat supplies work", async () => {
     const { base, coordinator, layout, tech } = setup();
     const repo = gameRepository(base);
     const path = join(repo, "docs", "work", "ag-0001.md");
@@ -509,11 +509,19 @@ describe("question commands", () => {
     expect(existsSync(wakeFilePath(layout, TECH_ROLE))).toBe(true);
     expect(readFileSync(path, "utf8")).toBe(WORK_FILE);
 
-    const project = (...rest: string[]) => tech("question", "link", "q-free", ...rest);
+    const project = (...rest: string[]) => tech("question", "answer", "q-free", ...rest);
     expect(await project()).toMatchObject({
-      code: EXIT_REFUSED,
-      err: '{"error":"question-work-required"}\n',
+      code: EXIT_OK,
+      json: {
+        decision: null,
+        duplicate: true,
+        workFile: { reason: "question-work-required", status: "pending", written: false },
+      },
     });
+    for (const option of ["--by", "--supersedes"]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await project(option, "x")).code, option).toBe(EXIT_USAGE);
+    }
     expect(await project("--work", `${GAME}:ag-0001`)).toMatchObject({
       code: EXIT_OK,
       json: {
@@ -548,11 +556,15 @@ describe("question commands", () => {
       code: EXIT_REFUSED,
       err: pendingRefusal("text-not-public", "q-held"),
     });
-    for (const refused of await Promise.all([answer(), answer("--text", "")])) {
-      expect(refused.code).toBe(EXIT_USAGE);
-      expect(refused.err).toMatch(/\nHint: run coordination-kit question answer --help\n$/);
-      expect(refused.err).not.toContain(hint);
-    }
+    const refused = await answer("--text", "");
+    expect(refused.code).toBe(EXIT_USAGE);
+    expect(refused.err).toMatch(/\nHint: run coordination-kit question answer --help\n$/);
+    expect(refused.err).not.toContain(hint);
+    // Without --text the question must already be answered.
+    expect(await answer()).toMatchObject({
+      code: EXIT_REFUSED,
+      err: pendingRefusal("question-unanswered", "q-held"),
+    });
     expect((await answer("--text", "Warm.")).code).toBe(EXIT_OK);
     expect(await answer("--text", "Cool.")).toMatchObject({
       code: EXIT_REFUSED,
@@ -595,7 +607,7 @@ describe("question commands", () => {
       questions: [{ answer: { text: "Use the warm palette." }, id: "q-a" }],
     });
     expect((await answer("q-a", "Change the answer.")).err).toContain("already-closed");
-    expect((await coordinator("question", "link", "q-a")).err).toContain("not-owner");
+    expect((await coordinator("question", "answer", "q-a")).err).toContain("not-owner");
 
     const repo = gameRepository(base);
     const path = join(repo, "docs", "work", "ag-0001.md");
@@ -610,7 +622,7 @@ describe("question commands", () => {
       workFile: { reason: "decision-predecessor-pending", status: "failed" },
     });
     expect((await coordinator("store", "rebuild")).code).toBe(EXIT_OK);
-    const repaired = await tech("question", "link", "q-a");
+    const repaired = await tech("question", "answer", "q-a");
     expect(repaired.json).toMatchObject({
       decision: { id: "ag-0001/D2", question: "q-a" },
       duplicate: true,
@@ -655,7 +667,7 @@ describe("question commands", () => {
     expect((await record("q-border", "Use teal.")).json).toMatchObject({
       workFile: { reason: "decision-predecessor-pending" },
     });
-    const project = (...args: string[]) => reader("question", "link", id, ...args);
+    const project = (...args: string[]) => reader("question", "answer", id, ...args);
     const kept = await project("--store-only", "--work", `${GAME}:ag-0001`);
     expect(kept.json).toMatchObject({
       decision: null,
@@ -666,7 +678,7 @@ describe("question commands", () => {
     expect(await decisions()).toEqual(numbered);
     expect(readFileSync(path, "utf8")).toBe(prior);
     expect((await coordinator("store", "rebuild")).code).toBe(EXIT_OK);
-    const later = await tech("question", "link", "q-border");
+    const later = await tech("question", "answer", "q-border");
     expect(later.json).toMatchObject({
       decision: { id: "ag-0001/D10" },
       workFile: { written: true },
@@ -681,7 +693,7 @@ describe("question commands", () => {
     expect((await tech("question", "answer", id, "--text", "Different.")).err).toContain(
       "already-closed",
     );
-    expect((await tech("question", "link", "q-border")).json).toMatchObject({
+    expect((await tech("question", "answer", "q-border")).json).toMatchObject({
       decision: { id: "ag-0001/D10" },
       workFile: { written: false },
     });
@@ -693,7 +705,7 @@ describe("question commands", () => {
 
   it("requires an owned, linked, unnumbered receipt and validates optional work before disposition", async () => {
     const { base, coordinator, reader, tech } = setup();
-    const keep = (...args: string[]) => reader("question", "link", "--store-only", ...args);
+    const keep = (...args: string[]) => reader("question", "answer", "--store-only", ...args);
     expect((await keep()).code).toBe(EXIT_USAGE);
     expect((await keep("q-test", "--work", "")).code).toBe(EXIT_USAGE);
     expect((await keep("q-test")).err).toContain("missing");
@@ -701,12 +713,10 @@ describe("question commands", () => {
     expect((await keep("q-test", "--work", `${GAME}:bad`)).err).toContain("invalid-work");
     expect((await keep("q-test")).err).toContain("question-unanswered");
     await tech("question", "answer", "q-test", "--text", "Green.");
-    expect((await keep("q-test", "--work", `${GAME}:ag-0001`)).err).toContain(
-      "question-work-required",
-    );
-    await tech("question", "link", "q-test", "--work", `${GAME}:ag-0002`);
+    expect((await keep("q-test")).err).toContain("question-work-required");
+    await tech("question", "answer", "q-test", "--work", `${GAME}:ag-0002`);
     expect((await keep("q-test", "--work", `${GAME}:ag-0001`)).err).toContain("work-mismatch");
-    expect((await coordinator("question", "link", "q-test", "--store-only")).err).toContain(
+    expect((await coordinator("question", "answer", "q-test", "--store-only")).err).toContain(
       "not-owner",
     );
     expect((await keep("q-test")).json).toMatchObject({ duplicate: false });
@@ -714,6 +724,15 @@ describe("question commands", () => {
     await tech("question", "open", "q-other", "--title", "Font?", "--work", `${GAME}:ag-0001`);
     await tech("question", "answer", "q-other", "--text", "Sans.");
     expect((await keep("q-other")).err).toContain("question-already-numbered");
+    // One call records the answer, supplies its work and keeps it in the store only.
+    await tech("question", "open", "q-once", "--title", "Size?");
+    const once = ["--text", "Large.", "--work", `${GAME}:ag-0001`, "--store-only"];
+    expect((await tech("question", "answer", "q-once", ...once)).json).toMatchObject({
+      decision: null,
+      duplicate: false,
+      question: { answer: { work: "ag-0001" }, state: "answered" },
+      workFile: { status: "store-only", written: false },
+    });
   });
 
   it("restores a missing writeback and refuses to overwrite a different line with the same number", async () => {
@@ -733,7 +752,7 @@ describe("question commands", () => {
     expect(recorded.json).toMatchObject({ workFile: { status: "applied" } });
     const written = readFileSync(path, "utf8");
     writeFileSync(path, WORK_FILE);
-    const project = () => tech("question", "link", "q-a");
+    const project = () => tech("question", "answer", "q-a");
     expect((await project()).json).toMatchObject({
       workFile: { status: "applied", written: true },
     });
@@ -768,7 +787,7 @@ describe("question commands", () => {
     git(repo, "remote", "add", "origin", join(repo, "unused-remote"));
     git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
     git(repo, "checkout", "-q", "-b", "other");
-    expect((await tech("question", "link", "q-a")).json).toMatchObject({
+    expect((await tech("question", "answer", "q-a")).json).toMatchObject({
       question: { state: "answered" },
       workFile: { reason: "main-checkout-not-main", status: "failed" },
     });
@@ -878,7 +897,7 @@ describe("hold commands", () => {
     const sent = await reader("msg", "send", "--to", TECH_ROLE, "--body", "Queued.");
     expect(sent.json).toMatchObject({ wake: { status: "guarded" } });
     const id = (sent.json?.message as { id: string }).id;
-    expect((await reader("msg", "peek", id)).json).toMatchObject({
+    expect((await reader("msg", "show", id)).json).toMatchObject({
       wake: { blocker: { id: "h-tech", kind: "hold", owner: TECH_ROLE } },
     });
     expect((await tech("hold", "release", "h-tech")).err).toBe('{"error":"not-owner"}\n');
@@ -910,7 +929,7 @@ describe("hold commands", () => {
     const sent = await coordinator("msg", "send", "--to", TECH_ROLE, "--body", "Queued.");
     expect(sent.json).toMatchObject({ wake: { status: "guarded" } });
     const id = (sent.json?.message as { id: string }).id;
-    expect((await reader("msg", "peek", id)).json).toMatchObject({
+    expect((await reader("msg", "show", id)).json).toMatchObject({
       wake: { blocker: { id: "policy-tech", kind: "hold", owner: TECH_ROLE } },
     });
     expect(
@@ -944,7 +963,7 @@ describe("app holds", () => {
     const sent = await reader("msg", "send", "--to", TECH_ROLE, "--body", "Queued.");
     expect(sent.json).toMatchObject({ wake: { status: "guarded" } });
     const id = (sent.json?.message as { id: string }).id;
-    expect((await reader("msg", "peek", id)).json).toMatchObject({
+    expect((await reader("msg", "show", id)).json).toMatchObject({
       wake: { blocker: { id: "h-app", kind: "hold", owner: TECH_ROLE } },
     });
     expect((await reader("hold", "list", ART_ROLE)).json).toMatchObject({
@@ -1017,7 +1036,7 @@ describe("app holds", () => {
     });
     const sent = await reader("msg", "send", "--to", ART_ROLE, "--body", "Queued.");
     const id = (sent.json?.message as { id: string }).id;
-    expect((await reader("msg", "peek", id)).json).toMatchObject({
+    expect((await reader("msg", "show", id)).json).toMatchObject({
       wake: { blocker: { id: "old-app", kind: "hold" } },
     });
     expect((await coordinator("hold", "release", "old-app")).json).toMatchObject({

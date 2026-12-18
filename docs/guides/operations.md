@@ -10,23 +10,22 @@ Run these from the primary checkout with the [CLI helper](getting-started.md#def
 | What is waiting on a person or a role?     | `ck status`       | Pending questions, unread messages with their wake evidence, active holds, stale channels |
 | Which work items are open?                 | `ck work list`    | Open items with their milestones                                                          |
 | What is the state of one item?             | `ck work show ID` | Owner, state, candidate and evidence                                                      |
-| What happened to one message and its wake? | `ck msg peek ID`  | The message, its first wake and its latest outcome, reason, blocker and next action       |
+| What happened to one message and its wake? | `ck msg show ID`  | The message, its first wake and its latest outcome, reason, blocker and next action       |
 
-A role collects its own messages with `ck msg inbox` and closes or transfers each one once
-handled; see [read and close messages](../reference/messages.md#read-and-close-messages).
+A role collects its own messages with `ck msg inbox` and closes each one once handled; see [read and close messages](../reference/messages.md#read-and-close-messages).
 
 ## Recover a wake
 
 A wake only prompts a recipient: the message stays in its inbox whatever the outcome, and the
-recipient can run `ck msg inbox` at any time. Read the outcome with `ck msg peek ID`.
+recipient can run `ck msg inbox` at any time. Read the outcome with `ck msg show ID`.
 
-| Reason                                                     | Action                                                                                         |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `recipient-question-pending`, `recipient-hold-active`      | None: the wake follows when the question is answered or cancelled, or the hold is released.    |
-| `recipient-unbound`                                        | Run `ck join ADDRESS` in the role's session.                                                   |
-| `workspace-wake-paused`                                    | Run `ck wake resume` when wakes should start again.                                            |
-| `channel-server-stale`                                     | Reconnect the channel with `/mcp`, or restart the Claude session.                              |
-| `codex-replacement-missing`, `codex-replacement-ambiguous` | The bound Codex thread is archived: run `ck join ADDRESS --replace` in the role's new session. |
+| Reason                                                     | Action                                                                                              |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `recipient-question-pending`, `recipient-hold-active`      | None: the wake follows when the question is answered or cancelled, or the hold is released.         |
+| `recipient-unbound`                                        | Run `ck role join ADDRESS` in the role's session.                                                   |
+| `workspace-wake-paused`                                    | Run `ck wake resume` when wakes should start again.                                                 |
+| `channel-server-stale`                                     | Reconnect the channel with `/mcp`, or restart the Claude session.                                   |
+| `codex-replacement-missing`, `codex-replacement-ambiguous` | The bound Codex thread is archived: run `ck role join ADDRESS --replace` in the role's new session. |
 
 An `accepted` wake stays outstanding until the recipient reads its inbox. Further originals from
 the senders it covers coalesce into it; an original from any other sender gets a new wake. After
@@ -45,17 +44,17 @@ Messages are still stored and inboxes stay readable. `ck wake resume` restarts w
 
 A [handoff](../reference/store.md#handoffs) moves roles from Claude to Codex or back:
 
-1. `ck handoff open HARNESS [ADDRESS...]`.
+1. `ck handoff open --harness HARNESS [ADDRESS...]`.
 2. Each role runs `ck handoff ready` from its source session, which holds the role.
-3. A new session on the target harness runs `ck join ADDRESS` for each role.
+3. A new session on the target harness runs `ck role join ADDRESS` for each role.
 4. `ck handoff send ID`, then `ck handoff complete ID` once every role has a target session.
 
 `ck handoff cancel ID` keeps every role on its source harness.
 
 ## Rename an app or a role
 
-[`rename`](../reference/commands.md#rename) renames an app, `ck rename OLD NEW`, or one role of an
-app, `ck rename APP/OLD APP/NEW`. Run it as the operator or from a session of that app, with no
+[`role rename`](../reference/commands.md#role-rename) renames an app, `ck role rename OLD NEW`, or
+one role of an app, `ck role rename APP/OLD APP/NEW`. Run it as the operator or from a session of that app, with no
 open handoff for the renamed roles. Commit `coordination-kit.json` and the work files whose `owner`
 it rewrote, then update the scripts, instructions and other kits' configuration that name the
 former ID: it no longer addresses anything. Bound sessions keep their bindings under the new name,
@@ -65,12 +64,12 @@ To rename the workspace coordinator, the app at `.`, rename its app. It keeps re
 [wake failure reports](../reference/configuration.md#wake-failure-reports):
 
 1. Finish or cancel any open handoff of the coordinator.
-2. From the coordinator's session, or a plain shell, run `ck rename game-coordinator games-workspace`.
+2. From the coordinator's session, or a plain shell, run `ck role rename game-coordinator games-workspace`.
    It renames the app in `coordination-kit.json`, records the rename in the store, renames the
    registry key with its bindings, moves `.coordination-kit/handoffs/game-coordinator/` and
    rewrites the work files owned by `game-coordinator`.
 3. Commit `coordination-kit.json` and the rewritten work files.
-4. Run `ck join` in the coordinator's session: it prints the new role. Messages, questions,
+4. Run `ck role join` in the coordinator's session: it prints the new role. Messages, questions,
    holds and work recorded as `game-coordinator` read as `games-workspace`.
 
 ## Back up and verify the store

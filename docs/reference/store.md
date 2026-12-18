@@ -1,7 +1,7 @@
 # Coordination store
 
-The append-only journal behind `join` and the `msg`, `question`, `hold`, `handoff`, `work` and
-`graph` commands: where it lives, who writes to it, its events and projections, and wakes.
+The append-only journal behind `role join` and the `msg`, `question`, `hold`, `handoff` and `work`
+commands: where it lives, who writes to it, its events and projections, and wakes.
 
 The [operations guide](../guides/operations.md) covers day-to-day tasks such as wake recovery,
 backups and pruning.
@@ -16,14 +16,14 @@ sidecar without active file authority refuses with `file-authority-legacy-state`
 channel files and Codex receipts are in the [state directory](configuration.md#state). Projections
 are rebuilt in memory from committed events whenever the store opens. Events keep the names they
 recorded. Projections and event reads map former app IDs and role keys through each later
-`name.renamed` event that [rename](commands.md#rename) records, including names inside event keys
+`name.renamed` event that [role rename](commands.md#role-rename) records, including names inside event keys
 such as `work.started:APP:WORK_ID`. An event recorded after a rename keeps the name it recorded.
 
 A checkout moved by a historical checkout rebind keeps its receipts in the state directory:
 `checkout-rebind.json` and the prepared intent `checkout-rebind-ID.json`. Store access and
 `status` verify them against the authority receipt, the checkout, its Git directory and the state
 directory, and refuse a mismatch with `rebind-binding`, or a partial pair with
-`rebind-incomplete`. The rebind does not name the app: record an app ID it changed with [rename](commands.md#rename).
+`rebind-incomplete`. The rebind does not name the app: record an app ID it changed with [role rename](commands.md#role-rename).
 
 ## Filesystem layout
 
@@ -86,8 +86,8 @@ Coordination Kit sends its own reports as the reserved `coordination-kit/watchdo
 identities are roles of the `coordination-kit` app: no configuration or registry may declare or
 bind them, and neither can receive messages.
 
-Commands that ask who the caller is refuse a plain shell with `session-required`: `join`,
-`msg inbox`, `msg peek` without an ID, `question open` and `handoff ready` without an address.
+Commands that ask who the caller is refuse a plain shell with `session-required`: `role join`,
+`msg inbox`, `question open` and `handoff ready` without an address.
 Other writes accept
 the operator. Wrong-target guards apply to session callers: `not-recipient` for another role's
 message, `not-owner` for another role's question, hold or work item, and the handoff source and
@@ -179,10 +179,10 @@ History before the marker is read as follows:
    one as `delivered` in one `inbox.read` event, which also clears the recipient's pending and
    outstanding wake. A read with nothing new writes nothing.
 4. The message stays open until its recipient closes it with `msg close` (`handled`, or
-   `superseded` with `--superseded-by`) or `msg transfer`. Closing a message that is still `sent`
+   `superseded` with `--superseded-by`) or `msg close --continue`. Closing a message that is still `sent`
    also records its collection.
 
-`msg peek` and `msg history` read without recording anything; see
+`msg inbox --peek`, `msg show` and `msg history` read without recording anything; see
 [read and close messages](messages.md#read-and-close-messages). A send with a
 [key](messages.md#message-keys) gets a derived ID, so a retry returns the stored original. Repeating
 an identical close is a no-op; any other change to a closed message is `already-closed`.
@@ -205,19 +205,19 @@ no secret.
 | `bearer-token`    | `Bearer` followed by 24 or more token characters.                                        |
 | `url-credentials` | A URL with a `user:password@` part of 6 or more password characters.                     |
 
-### Transferring an unresolved message
+### Continuing an unresolved message
 
-Use `msg transfer ID --to TARGET --evidence REF` once the recipient has collected the original
+Use `msg close ID --continue TARGET --evidence REF` once the recipient has collected the original
 (`message-collect-required` otherwise) and the remaining action has a live home:
 
 - `work:APP:WORK_ID`: started, unfinished work, whoever started it;
 - `question:ID`: a pending question;
-- `message:ID`: an open successor that links the original as `message=ID` or `reply=ID`.
+- `message:ID`: an open successor that links the original as `message:ID` or `reply:ID`.
 
 Anything else is `message-transfer-target-not-live`. The close event records the destination, its
 owner and the evidence. When the destination belongs to another role, pass `--acceptance` with a
 message from that owner to the recipient, sent after the original and collected by the recipient,
-whose links include `event-kind=message-transfer-accepted`, `message=<original ID>` and the target
+whose links include `event-kind:message-transfer-accepted`, `message:<original ID>` and the target
 (`message-transfer-acceptance-required` otherwise). An identical retry after closure is a no-op.
 
 ## Wakes
@@ -289,7 +289,7 @@ attempt one guarded wake of the affected role, since the write may clear its las
 wake is deferred and originals are still unread, the result reports their count as
 `wake.inboxPending` with the command to run. A wake never answers or clears a question or hold.
 
-`msg peek ID` reports a message's wake evidence: reason codes and safe references, never native
+`msg show ID` reports a message's wake evidence: reason codes and safe references, never native
 payloads. Historical reason codes stay readable.
 [`store prune`](commands.md#store-prune) removes leftover Codex receipts and
 locks once their completions are stored.
@@ -304,7 +304,7 @@ wait. When the streak reaches 3, the watchdog stores one message to the
 [report recipient](configuration.md#wake-failure-reports), the default role of the app at `.`. It
 names the role, its latest 20 wake IDs and up
 to 20 of its unread message IDs, and links them as `role`, `wake` and `message` with
-`event-kind=wake-failure-report`. The message ID derives from the role and its last inbox read, so
+`event-kind:wake-failure-report`. The message ID derives from the role and its last inbox read, so
 later failures in the same streak store nothing; the role's next inbox read starts a new streak.
 The store then attempts one guarded wake of the recipient.
 
@@ -337,10 +337,11 @@ pause stays in the native queue.
 - Without a work ID from `--work`, the question or an earlier answer, the answer is recorded with
   `work: null`. It still closes the question, but no decision is numbered: the output has
   `decision: null` and `workFile.reason` `question-work-required`. `--supersedes` needs a work ID.
-- `question link Q [--work W]` retries the projection of a recorded answer, or supplies the work
-  item of an answer recorded without one (`question.answer-work`). `--store-only` permanently
-  keeps an answered, linked, unnumbered question in the store: the output has `decision: null` and
-  `workFile.status: "store-only"`, and no Markdown is read.
+- Repeating `question answer Q`, with the same `--text` or none, retries the projection of the
+  recorded answer, and `--work W` supplies the work item of an answer recorded without one
+  (`question.answer-work`). `--store-only` permanently keeps an answered, linked, unnumbered
+  question in the store: the output has `decision: null` and `workFile.status: "store-only"`, and
+  no Markdown is read.
 - `question cancel Q --reason R` cancels a pending question. Repeating the recorded close is a
   no-op; anything else on a closed question is `already-closed`.
 - `--depends-on [APP:]WORK_ID` on `question open` fences that work item at start, ready and verify
@@ -372,7 +373,7 @@ with the form.
   record again. The CLI records no live native request identity; replay keeps historical Codex
   identities.
 
-`question list` and `join` report recorded questions independently of native prompt visibility.
+`question list` and `role join` report recorded questions independently of native prompt visibility.
 
 ### Decision lines
 
@@ -442,7 +443,7 @@ outcome and its decision. An absent store reads as empty.
 
 ## Sessions and handoffs
 
-`join [ADDRESS]` runs at a session's startup or resume:
+`role join [ADDRESS]` runs at a session's startup or resume:
 
 - A role with no conversation on its effective harness is bound to the session, which makes the
   session's harness the role's harness. Without a registry, this writes the first one. The record
@@ -451,7 +452,7 @@ outcome and its decision. An absent store reads as empty.
 - A session already bound to the role resumes. A session bound to another role is
   `caller-bound`; a role bound to another conversation is `role-bound`.
 - A Claude role cleared with `/clear` is rebound (below).
-- `join ADDRESS --replace` takes over a role bound to another conversation on the session's
+- `role join ADDRESS --replace` takes over a role bound to another conversation on the session's
   harness, for a session that has ended: it writes the session's ID under the registry revision it
   read and adds `replaced` with the old ID and the new `revision` to the output. The role must not
   be held (`session-held`) or in an open handoff (`role-in-handoff`); a role on the other harness
@@ -460,14 +461,14 @@ outcome and its decision. An absent store reads as empty.
 - A session on the target harness of an open handoff that moves the role is registered as the
   role's target conversation. No session starts until `handoff complete`.
 
-Without an address, `join` resumes the session's existing binding or applies the `/clear` rebind
+Without an address, `role join` resumes the session's existing binding or applies the `/clear` rebind
 (`caller-unbound` otherwise). A role whose phase is `held` or `source-held` is refused
 `session-held`. A started session appends `session.started` (role, harness, native ID and CLI
 version, plus `replaced`, the previous conversation, after a `/clear` rebind or `--replace`) and
 prints the binding, the registry revision, phase and ownership, the checkpoint path
 `handoffs/<role key>/current.md` in the state directory, counts of pending questions, active holds
-and open messages, and the role's open handoffs. `bound` is true when the join wrote the binding.
-`join` also syncs the managed skills into the app's directory in its primary checkout whenever it
+and open messages, and the role's open handoffs. `bound` is true when the command wrote the binding.
+`role join` also syncs the managed skills into the app's directory in its primary checkout whenever it
 writes the binding and whenever the last
 sync recorded another CLI version, and reports it as `skillSync`. A failed sync
 is reported and the session still starts.
@@ -475,7 +476,7 @@ is reported and the session still starts.
 ### Rebind after /clear
 
 A Claude `/clear` starts a new conversation ID, which the fence refuses as `caller-unbound`. Run
-`join` first after `/clear`. It rebinds the role only when every condition holds:
+`role join` first after `/clear`. It rebinds the role only when every condition holds:
 
 - `CLAUDE_CODE_SESSION_ID` is a canonical UUID, and exactly one transcript
   `<projects>/*/<id>.jsonl` exists, where `<projects>` is `$CLAUDE_CONFIG_DIR/projects`, else
@@ -487,7 +488,7 @@ A Claude `/clear` starts a new conversation ID, which the fence refuses as `call
   (`session-held`) and in no open handoff (`role-in-handoff` with an address, else
   `caller-unbound`).
 
-The rebind writes `roles.<role>.conversations.claude` under the registry revision `join` read; a
+The rebind writes `roles.<role>.conversations.claude` under the registry revision `role join` read; a
 changed revision is `registry-conflict`. The output adds `rotation` with the old ID (`from`) and
 the new `revision`.
 
@@ -496,18 +497,19 @@ the new `revision`.
 A handoff moves roles from their current harness to the other one. Any caller opens, sends,
 completes or cancels it; each role records its own readiness, or another caller recovers it.
 
-| Step                                | Caller                    | From state          | To state    | Effect                                                                          |
-| ----------------------------------- | ------------------------- | ------------------- | ----------- | ------------------------------------------------------------------------------- |
-| `handoff open HARNESS [ADDRESS...]` | Any                       | none                | `preparing` | No open handoff may cover any of the roles (`handoff-conflict`).                |
-| `handoff ready [ADDRESS]`           | Source session, or any    | `preparing`         | unchanged   | Sets the role hold `handoff-<id>-<role>`.                                       |
-| `join ADDRESS`                      | Each role, target session | any open            | unchanged   | Registers the target conversation.                                              |
-| `handoff send ID`                   | Any                       | `preparing`         | `sent`      | Every role ready (`handoff-not-ready`).                                         |
-| `handoff complete ID`               | Any                       | `sent`              | `completed` | Every role has a target conversation (`handoff-target-unbound`); switches them. |
-| `handoff cancel ID`                 | Any                       | `preparing`, `sent` | `cancelled` | Keeps every role on its source harness.                                         |
+| Step                                          | Caller                    | From state          | To state    | Effect                                                                          |
+| --------------------------------------------- | ------------------------- | ------------------- | ----------- | ------------------------------------------------------------------------------- |
+| `handoff open --harness HARNESS [ADDRESS...]` | Any                       | none                | `preparing` | No open handoff may cover any of the roles (`handoff-conflict`).                |
+| `handoff ready [ADDRESS]`                     | Source session, or any    | `preparing`         | unchanged   | Sets the role hold `handoff-<id>-<role>`.                                       |
+| `role join ADDRESS`                           | Each role, target session | any open            | unchanged   | Registers the target conversation.                                              |
+| `handoff send ID`                             | Any                       | `preparing`         | `sent`      | Every role ready (`handoff-not-ready`).                                         |
+| `handoff complete ID`                         | Any                       | `sent`              | `completed` | Every role has a target conversation (`handoff-target-unbound`); switches them. |
+| `handoff cancel ID`                           | Any                       | `preparing`, `sent` | `cancelled` | Keeps every role on its source harness.                                         |
 
 - `handoff open` takes addresses, `APP` for every role of an app, or none for every registered
   role not on the target. Every role must be registered (`role-unregistered`) and not already on
-  the target (`already-on-target`). IDs are `h-<n>`.
+  the target (`already-on-target`). New IDs are `ho-<n>`, numbered past every stored ID;
+  handoffs stored as `h-<n>` keep their IDs.
 - `handoff ready` marks the role's one open handoff (`not-in-handoff` without one): the calling
   session's own role, or the addressed role. With an address, any bound session or the operator
   recovers a role whose source session has ended, and the `handoff.ready` and `hold.set` events
@@ -583,7 +585,7 @@ and its `project-task.*` events stay as written; a dependent proposal reads the 
 
 ## Decision graph
 
-`graph show` and `graph why` read the work files on each app's `main` and the store on every run,
+`work graph` and `work why` read the work files on each app's `main` and the store on every run,
 and print schema 2 JSON. Nodes are work items (`work:APP:WORK_ID`), decisions
 (`decision:APP:WORK_ID/D<n>`), questions (`question:<id>`), roles (`role:<key>`) and commits
 (`commit:<sha>`).

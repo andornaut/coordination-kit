@@ -5,8 +5,8 @@ one wake that tells the recipient to collect its inbox. A wake carries no payloa
 records delivery, and the recipient closes each message once handled.
 
 ```sh
-coordination-kit msg send --to dashboard/builder --body-file note.md --link work=dashboard:dash-0017
-coordination-kit msg peek
+coordination-kit msg send --to dashboard/builder --body-file note.md --link work:dashboard:dash-0017
+coordination-kit msg inbox --peek
 coordination-kit msg inbox
 coordination-kit msg close 00000000-0000-4000-8000-000000000001 --work dashboard:dash-0017
 ```
@@ -77,9 +77,10 @@ coordination-kit --root /path/to/workspace msg send --from delivery-kit \
 - [`msg inbox`](commands.md#msg-inbox) collects the session role's open messages with their
   bodies. It marks `sent` messages `delivered`, clears the role's wake state and starts a new wake
   failure streak. A repeated read prints the same messages until the recipient closes them.
-  `--all` also lists the role's closed messages.
-- [`msg peek`](commands.md#msg-peek) prints the same listing without recording delivery.
-  `msg peek ID` prints one message with its body and wake diagnostics for any caller.
+  `--all` also lists the role's closed messages, and `--peek` prints the listing without recording
+  delivery.
+- [`msg show ID`](commands.md#msg-show) prints one message with its body and wake diagnostics for
+  any caller.
 - [`msg history [ADDRESS]`](commands.md#msg-history) prints message events in order, metadata
   only, optionally those that touch the addressed roles or a declared sender.
 
@@ -88,7 +89,7 @@ every message. Restrict filesystem access to the store instead.
 
 A message is `sent`, then `delivered` when the recipient collects it with `msg inbox` or closes
 it, then `handled` or `superseded`. It stays open until the recipient, or the operator, runs
-[`msg close`](commands.md#msg-close) or [`msg transfer`](commands.md#msg-transfer). An open
+[`msg close`](commands.md#msg-close), with `--continue` when it continues elsewhere. An open
 message the recipient has read but not acted on stays in its inbox; track a wait in the work item,
 question or hold it depends on.
 
@@ -143,7 +144,7 @@ is due. A sender the outstanding wake does not cover gets a new wake, so an acce
 never reached the conversation holds back only further originals from the senders it covers.
 A guarded wake leaves the messages in the inbox. [Wakes](store.md#wakes) gives the conditions,
 guards and outcomes, and repeated failed or guarded wakes send one
-[wake failure report](store.md#wake-failure-reports). `msg peek ID` shows the first wake and the
+[wake failure report](store.md#wake-failure-reports). `msg show ID` shows the first wake and the
 latest outcome, reason, blocker and next safe action.
 
 Historical Codex queue items keep their text format (`action-v1` or `action-v2`, which named
@@ -166,7 +167,7 @@ nothing for the channel.
 
 ## Wake channel
 
-[`wake channel`](commands.md#wake-channel) is the stdio MCP server a Claude session launches. Add it
+[`wake serve`](commands.md#wake-serve) is the stdio MCP server a Claude session launches. Add it
 to the session's MCP configuration, as in the
 [channel configuration example](https://github.com/andornaut/coordination-kit/blob/main/examples/claude-channel.mcp.json):
 
@@ -180,7 +181,7 @@ to the session's MCP configuration, as in the
         "--root",
         "/absolute/path/to/workspace",
         "wake",
-        "channel"
+        "serve"
       ]
     }
   }
@@ -196,12 +197,12 @@ The channel takes its identity from the session: the role whose effective Claude
 the launching session's `CLAUDE_CODE_SESSION_ID`. A process without a Claude session is refused with
 `session-required`. Claude keeps a channel's environment for the life of the session, so after a
 `/clear` the channel still holds the old ID. When no role is bound to it, the channel follows the
-`/clear` lineage forward, by the same proof [join](commands.md#join) uses: in every project
+`/clear` lineage forward, by the same proof [role join](commands.md#role-join) uses: in every project
 directory under `$CLAUDE_CONFIG_DIR/projects` (else `$HOME/.claude/projects`), the one transcript
 whose header records a `clear` from that ID, for at most 16 steps. No successor, several, or a
 fork or resume leaves it unresolved; it never guesses. While unresolved it checks the binding on
 every poll and scans the lineage at most once a minute. Once resolved, the role stays fixed, so the
-channel keeps announcing the role's wakes after `join` rebinds it. A role renamed in the
+channel keeps announcing the role's wakes after `role join` rebinds it. A role renamed in the
 configuration is resolved again under its new name.
 
 After `notifications/initialized` the server polls the role's wake file after every client message

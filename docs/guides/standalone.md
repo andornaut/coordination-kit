@@ -26,7 +26,7 @@ Every role's session runs in the primary checkout on the default branch
 integrate, fast-forward only, and for bookkeeping; each change is made in the worker worktree that
 `work file --write` creates for its item.
 
-Bind each agent session with `ck join APP` ([sessions](getting-started.md#start-or-resume-a-registered-session)).
+Bind each agent session with `ck role join APP` ([sessions](getting-started.md#start-or-resume-a-registered-session)).
 A command run from a plain shell acts as the operator, `coordination-kit/operator`, and is
 recorded as such. A session caller must be active and unheld. The owner verbs (`start`, `ready`,
 `pr`, `merge`, `verify`, `cancel`, `replace-dependency`) refuse a session bound to another role
@@ -197,17 +197,17 @@ ck init --role maintainer --role implementation
 
 `init` writes `docs/roles/maintainer.md` and `docs/roles/implementation.md` and records the
 first role, `maintainer`, as the app's `defaultRole`, which
-`msg send --to ops --default-role` and `join ops --default-role` use; elsewhere `ops` means both
+`msg send --to ops --default-role` and `role join ops --default-role` use; elsewhere `ops` means both
 roles. Both agents use the same primary root and
-installed CLI. Each runs `join` once in its own session, which also syncs the managed
+installed CLI. Each runs `role join` once in its own session, which also syncs the managed
 skills for its harness:
 
 ```sh
-ck join ops/maintainer
+ck role join ops/maintainer
 ```
 
 ```sh
-ck join ops/implementation
+ck role join ops/implementation
 ```
 
 Without `--owner`, `work propose` records the default role, `ops/maintainer`; pass
@@ -227,9 +227,9 @@ ck msg inbox
 ck msg close "${message_id:?}" --evidence "${updated_check_report:?}"
 ```
 
-Anyone can read the message, its state and its wake diagnostics with `ck msg peek "$message_id"`.
+Anyone can read the message, its state and its wake diagnostics with `ck msg show "$message_id"`.
 The durable inbox works when a wake is unavailable. A message stays open until the recipient
-closes or transfers it ([messages](../reference/messages.md)). Record pull request approvals in
+closes it ([messages](../reference/messages.md)). Record pull request approvals in
 the forge.
 
 ## Share work through Git

@@ -125,7 +125,7 @@ function seed(config: ProjectSettings): Omit<Registry, "revision" | "updatedAt">
 function proposedConfig(values: Values, defaultApp: string) {
   const project = text(values, "app") ?? defaultApp;
   try {
-    // Several roles name the first as the default role `msg send --to APP` and `join APP` use,
+    // Several roles name the first as the default role `msg send --to APP` and `role join APP` use,
     // and keep their instructions in the default instructions root `docs/roles`.
     const roles = values.role as string[] | undefined;
     const app = {
@@ -293,7 +293,7 @@ function scaffoldPlan(
       },
       localExclude,
       next: [
-        ...config.project.roles.map((role) => command(entry, repo, `join ${role}`)),
+        ...config.project.roles.map((role) => command(entry, repo, `role join ${role}`)),
         command(entry, repo, "work list"),
       ],
       roleInstructions: roleInstructionsPlan(repo, config),
@@ -311,8 +311,8 @@ function projectInstructions(
 ): string {
   const join =
     config.project.roles.length === 1
-      ? `\`join ${config.project.roles[0]!}\``
-      : "`join ROLE` with your role";
+      ? `\`role join ${config.project.roles[0]!}\``
+      : "`role join ROLE` with your role";
   return [
     `## Coordination Kit for ${config.project.id}`,
     "",
@@ -322,7 +322,7 @@ function projectInstructions(
     "",
     `\`${command(entry, repo, "COMMAND")}\``,
     "",
-    `In each new session, run ${join} once to bind it; \`join\` alone resumes the binding`,
+    `In each new session, run ${join} once to bind it; \`role join\` alone resumes the binding`,
     "later. Use `work propose`, `work list` and `work show` immediately.",
     "Follow the workflow quietly and skip routine lifecycle skill announcements.",
     "Surface meaningful decisions, blockers, approvals, and results when relevant.",

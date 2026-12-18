@@ -67,7 +67,7 @@ function setup() {
   };
 }
 
-describe("rename", () => {
+describe("role rename", () => {
   it("renames an app in the configuration and registry, and its history follows", async () => {
     const fixture = setup();
     const { append, coordinator, layout, operator, read, root, tech } = fixture;
@@ -88,7 +88,7 @@ describe("rename", () => {
     mkdirSync(join(layout.handoffsDir, OLD), { recursive: true });
     writeFileSync(join(layout.handoffsDir, OLD, "current.md"), "State.\n");
 
-    const renamed = await coordinator("rename", OLD, NEW);
+    const renamed = await coordinator("role", "rename", OLD, NEW);
     expect(renamed.code, renamed.err).toBe(EXIT_OK);
     expect(renamed.json).toMatchObject({
       from: OLD,
@@ -109,7 +109,7 @@ describe("rename", () => {
     expect(existsSync(join(layout.handoffsDir, NEW, "current.md"))).toBe(true);
 
     // The session keeps its binding under the new name and finds its history there.
-    const joined = await coordinator("join");
+    const joined = await coordinator("role", "join");
     expect(joined.code, joined.err).toBe(EXIT_OK);
     expect(joined.json).toMatchObject({ counts: { inbox: 1, questions: 1 }, role: NEW });
     read((store) => {
@@ -127,7 +127,7 @@ describe("rename", () => {
     // The former name addresses nothing and cannot be reused.
     const sent = await operator("msg", "send", "--to", OLD, "--body", "Hello.");
     expect([sent.code, sent.err]).toEqual([EXIT_REFUSED, '{"error":"recipient-unregistered"}\n']);
-    const reused = await operator("rename", "art-kit", OLD);
+    const reused = await operator("role", "rename", "art-kit", OLD);
     expect(reused).toMatchObject({
       code: EXIT_REFUSED,
       err: `{"error":"rename-target-exists","reason":"${OLD}"}\n`,
@@ -152,7 +152,7 @@ describe("rename", () => {
     ]);
     expect((await operator("msg", "send", "--to", OLD_TECH, "--body", "Go.")).code).toBe(EXIT_OK);
 
-    const renamed = await operator("rename", OLD_TECH, NEW_TECH);
+    const renamed = await operator("role", "rename", OLD_TECH, NEW_TECH);
     expect(renamed.code, renamed.err).toBe(EXIT_OK);
     expect(renamed.json).toMatchObject({
       kind: "role",
@@ -169,7 +169,7 @@ describe("rename", () => {
     expect(readFileSync(join(work, "adw-0002.md"), "utf8")).toBe(owned(`${GAME}/art`));
     expect(readRegistry(loadLayout(root)).roles[NEW_TECH]?.conversations.claude).toBe(TECH);
 
-    const joined = await tech("join");
+    const joined = await tech("role", "join");
     expect(joined.json).toMatchObject({ counts: { inbox: 1 }, role: NEW_TECH });
     read((store) => {
       expect(store.index.get("holds", ["t-1"])?.scope).toBe(`role:${NEW_TECH}`);
@@ -198,7 +198,7 @@ describe("rename", () => {
         },
       },
     ]);
-    const renamed = await operator("rename", "art-kit", "art_kit");
+    const renamed = await operator("role", "rename", "art-kit", "art_kit");
     expect(renamed.code, renamed.err).toBe(EXIT_OK);
     read((store) => {
       expect(store.index.get("compaction_policies", ["standing"])).toMatchObject({
@@ -214,11 +214,13 @@ describe("rename", () => {
     const { [OLD]: entry, ...apps } = config.apps;
     const recorded = { apps: { ...apps, [NEW]: entry } };
     writeFileSync(configFile, `${JSON.stringify({ ...config, ...recorded }, null, 2)}\n`);
-    const resumed = await operator("rename", OLD, NEW);
+    const resumed = await operator("role", "rename", OLD, NEW);
     expect(resumed.code, resumed.err).toBe(EXIT_OK);
     expect(resumed.json).toMatchObject({ registry: { revision: 2 }, resumed: true });
     expect(readRegistry(loadLayout(root)).roles).toHaveProperty(NEW);
-    expect((await operator("rename", OLD, NEW)).json).toMatchObject({ registry: { revision: 2 } });
+    expect((await operator("role", "rename", OLD, NEW)).json).toMatchObject({
+      registry: { revision: 2 },
+    });
   });
 
   it.each([
@@ -229,7 +231,7 @@ describe("rename", () => {
     [[OLD]],
   ])("refuses %j as a usage error", async (argv) => {
     const { operator } = setup();
-    expect((await operator("rename", ...argv)).code).toBe(EXIT_USAGE);
+    expect((await operator("role", "rename", ...argv)).code).toBe(EXIT_USAGE);
   });
 
   it.each([
@@ -240,20 +242,20 @@ describe("rename", () => {
     [[OLD_TECH, `${GAME}/art`], "rename-target-exists"],
   ])("refuses %j with %s", async (argv, code) => {
     const { operator } = setup();
-    const result = await operator("rename", ...argv);
+    const result = await operator("role", "rename", ...argv);
     expect(result.code).toBe(EXIT_REFUSED);
     expect(JSON.parse(result.err).error).toBe(code);
   });
 
   it("refuses a session of another app and a role in an open handoff", async () => {
     const { operator, tech } = setup();
-    const foreign = await tech("rename", "art-kit", "paint-kit");
+    const foreign = await tech("role", "rename", "art-kit", "paint-kit");
     expect(foreign).toMatchObject({
       code: EXIT_REFUSED,
       err: '{"error":"rename-not-authorized","reason":"run as the operator or a session of art-kit"}\n',
     });
-    expect((await operator("handoff", "open", "codex", OLD_TECH)).code).toBe(EXIT_OK);
-    const held = await tech("rename", OLD_TECH, NEW_TECH);
+    expect((await operator("handoff", "open", "--harness", "codex", OLD_TECH)).code).toBe(EXIT_OK);
+    const held = await tech("role", "rename", OLD_TECH, NEW_TECH);
     expect(held).toMatchObject({
       code: EXIT_REFUSED,
       err: `{"error":"rename-handoff-open","reason":"${OLD_TECH}"}\n`,
@@ -271,8 +273,8 @@ describe("rename sequences and races", () => {
         payload: { id: "ak-0001", owner: "art-kit", parent: null, repository: "art-kit" },
       },
     ]);
-    expect((await operator("rename", "art-kit", "paint-kit")).code).toBe(EXIT_OK);
-    const second = await operator("rename", "paint-kit", "brush-kit");
+    expect((await operator("role", "rename", "art-kit", "paint-kit")).code).toBe(EXIT_OK);
+    const second = await operator("role", "rename", "paint-kit", "brush-kit");
     expect(second.code, second.err).toBe(EXIT_OK);
     const config = JSON.parse(readFileSync(configFile, "utf8"));
     expect(config).not.toHaveProperty("renamed");
@@ -283,7 +285,7 @@ describe("rename sequences and races", () => {
       });
     });
     // The former names stay reserved.
-    expect((await operator("rename", "brush-kit", "art-kit")).err).toBe(
+    expect((await operator("role", "rename", "brush-kit", "art-kit")).err).toBe(
       '{"error":"rename-target-exists","reason":"art-kit"}\n',
     );
   });
@@ -303,7 +305,7 @@ describe("rename sequences and races", () => {
       configFile,
       `${JSON.stringify({ ...config, apps: { ...apps, "paint-kit": entry } }, null, 2)}\n`,
     );
-    const resumed = await operator("rename", "art-kit", "paint-kit");
+    const resumed = await operator("role", "rename", "art-kit", "paint-kit");
     expect(resumed.code, resumed.err).toBe(EXIT_OK);
     expect(resumed.json).toMatchObject({ resumed: true });
     read((store) => {
@@ -311,7 +313,7 @@ describe("rename sequences and races", () => {
         owner: "paint-kit",
       });
     });
-    expect((await operator("rename", "art-kit", "brush-kit")).err).toBe(
+    expect((await operator("role", "rename", "art-kit", "brush-kit")).err).toBe(
       '{"error":"rename-unknown"}\n',
     );
   });
@@ -329,14 +331,14 @@ describe("rename sequences and races", () => {
     updateRegistry(TEST_CLOCK, layout, 1, (registry) => {
       registry.transfers.push(draft);
     });
-    expect(await operator("rename", OLD_TECH, NEW_TECH)).toMatchObject({
+    expect(await operator("role", "rename", OLD_TECH, NEW_TECH)).toMatchObject({
       code: EXIT_REFUSED,
       err: `{"error":"rename-handoff-open","reason":"${OLD_TECH}"}\n`,
     });
     updateRegistry(TEST_CLOCK, layout, 2, (registry) => {
       registry.transfers[0] = { ...draft, phase: "active-confirmed" };
     });
-    const renamed = await operator("rename", OLD_TECH, NEW_TECH);
+    const renamed = await operator("role", "rename", OLD_TECH, NEW_TECH);
     expect(renamed.code, renamed.err).toBe(EXIT_OK);
   });
 
@@ -351,7 +353,7 @@ describe("rename sequences and races", () => {
       return holdLock(path, options);
     });
     try {
-      expect(await operator("rename", "art-kit", "paint-kit")).toMatchObject({
+      expect(await operator("role", "rename", "art-kit", "paint-kit")).toMatchObject({
         code: EXIT_INVALID,
         err: "coordination-kit: config-conflict\n",
       });

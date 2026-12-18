@@ -15,7 +15,7 @@ function wake(ws: Workspace, seq: number, count: number): void {
   writeFileSync(join(directory, `${role}.json`), JSON.stringify({ count, role, schema: 1, seq }));
 }
 
-suite("wake channel server", () => {
+suite("wake serve server", () => {
   const workspace = workspaces();
 
   contract("answers initialize and emits a wake only after initialization", async () => {

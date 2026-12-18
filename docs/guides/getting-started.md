@@ -115,8 +115,8 @@ Review starts disabled. For a checkout named `ops`:
 Configure [review stages](standalone.md#review-and-merge) in `coordination-kit.json`, then commit
 it and `.gitignore`. [Back up](operations.md#back-up-and-verify-the-store) the ignored
 `.coordination-kit/` directory separately. Start your
-agent session in the primary checkout, [join](#start-or-resume-a-registered-session) and follow
-the [standalone walkthrough](standalone.md#start-and-build).
+agent session in the primary checkout, [join its role](#start-or-resume-a-registered-session) and
+follow the [standalone walkthrough](standalone.md#start-and-build).
 
 ## Set up an app workspace
 
@@ -144,25 +144,25 @@ and `CODEX_THREAD_ID` for Codex. A plain shell without either is the operator. T
 identity flags.
 
 In a new agent session, bind the session to its role once with
-[`join`](../reference/commands.md#join) and the role's address: `APP/ROLE`,
+[`role join`](../reference/commands.md#role-join) and the role's address: `APP/ROLE`,
 `APP --default-role` for the app's `defaultRole`, or `APP` alone for a single-role app. A bare
 `APP` of an app with several roles is refused with `role-ambiguous`.
 
 ```sh
-ck join ops
+ck role join ops
 ```
 
 The first bind registers the session for the role, records the session start and installs the
 managed skills for the session's harness into the app's directory in its primary checkout, where
 every role works ([role directories](../reference/configuration.md#role-directories)). Later, run
-`join` alone to resume the binding. It prints the role, its counts of open messages,
+`role join` alone to resume the binding. It prints the role, its counts of open messages,
 questions and holds, and its checkpoint path, and syncs the managed skills again after a
-Coordination Kit upgrade. After Claude `/clear`, `join` rebinds the new conversation when its
+Coordination Kit upgrade. After Claude `/clear`, `role join` rebinds the new conversation when its
 transcript proves the `/clear`.
 
-`join` refuses a plain shell with `session-required`, a role bound to another conversation with
+`role join` refuses a plain shell with `session-required`, a role bound to another conversation with
 `role-bound` and a session bound to another role with `caller-bound`. When a role's session has
-ended, `join ADDRESS --replace` from a new session on the same harness takes the role over.
+ended, `role join ADDRESS --replace` from a new session on the same harness takes the role over.
 
 ### Join an existing workspace
 
@@ -170,13 +170,13 @@ Use the [CLI helper](#define-the-cli-helper) with the workspace's installed pin 
 checkout. In your agent session, run the following, with your role's address.
 
 ```sh
-ck join dashboard/builder
+ck role join dashboard/builder
 ck msg inbox
 ```
 
 `msg inbox` records collection and prints every open message with its body. After acting on a
 message, run `ck msg close ID` with its exact ID. A message stays open, and `msg inbox` keeps
-printing it, until you close or transfer it. See the [messages reference](../reference/messages.md).
+printing it, until you close it. See the [messages reference](../reference/messages.md).
 
 ## Share work through Git
 

@@ -66,7 +66,7 @@ export interface OwnerEdit {
 
 /**
  * The work files under `root` whose `owner` names a renamed app or role, each with its owner line
- * rewritten under `rename`. Other lines stay byte for byte.
+ * rewritten under `role rename`. Other lines stay byte for byte.
  */
 export function renamedOwners(root: string, rename: (key: string) => string): OwnerEdit[] {
   return readWorkFiles(root).flatMap(({ frontMatter, path, text }) => {

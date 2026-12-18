@@ -48,7 +48,7 @@ Outcome, add the index row and commit.
 
 A work reference is `APP:WORK_ID`, such as `dashboard:dash-0001`, wherever a command names an
 item: `work` verbs, `--depends-on`, `--parent`, `--dependency`, `--replacement`, `--work`, hold
-targets and `msg transfer --to work:...`. Every one of them also accepts a bare ID, which resolves
+targets and `msg close --continue work:...`. Every one of them also accepts a bare ID, which resolves
 to the app whose directory holds the working directory, else to the only configured app, except a
 hold target, where a bare slug is an address. A bare ID outside every app, with several apps, is
 `work-app-required`. A reference to an unconfigured app is `app-unknown`.
@@ -223,5 +223,5 @@ A decision is one bullet in the work file's Decisions section:
 `D<n>` numbers the item's decisions. The parenthesis names who decided (`user` or a role
 address) and the date, then optionally the question it answers and the decision it supersedes,
 in that order: `D1` within the item, or `ck-0006/D1` in another. Other bullets in the section are
-prose. The decision graph ([`graph show`](commands.md#graph-show)) reads these lines from each
+prose. The decision graph ([`work graph`](commands.md#work-graph)) reads these lines from each
 app's `main`.

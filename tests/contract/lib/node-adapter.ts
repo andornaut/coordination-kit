@@ -44,7 +44,7 @@ export const nodeImplementation: Implementation = {
     env: ws.baseEnv(),
   }),
   channel: (ws, conversation, args) => ({
-    argv: [process.execPath, CLI, "wake", "channel", ...args],
+    argv: [process.execPath, CLI, "wake", "serve", ...args],
     cwd: ws.coordinator,
     env: { ...env(ws), CLAUDE_CODE_SESSION_ID: conversation },
   }),

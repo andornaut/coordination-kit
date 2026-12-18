@@ -3,32 +3,24 @@
 
 import { errorMessage, fail, Usage, usage } from "./commands/args.ts";
 import { check } from "./commands/check.ts";
-import { graphShow, graphWhy } from "./commands/graph.ts";
-import { channel } from "./commands/harness/channel.ts";
+import { workGraph, workWhy } from "./commands/graph.ts";
+import { wakeServe } from "./commands/harness/channel.ts";
 import { init } from "./commands/project/init.ts";
 import { install } from "./commands/project/toolInstall.ts";
-import { rename } from "./commands/rename.ts";
+import { roleRename } from "./commands/rename.ts";
 import { roleCheckCommand } from "./commands/roleCheck.ts";
 import { roleListCommand, wakePause, wakeResume } from "./commands/roleList.ts";
 import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
 import { status } from "./commands/status.ts";
 import { historyPrune } from "./commands/store/historyPrune.ts";
 import { storeRebuildCommand } from "./commands/store/maintenance.ts";
-import {
-  inbox,
-  msgClose,
-  msgHistory,
-  msgPeek,
-  msgSend,
-  msgTransfer,
-} from "./commands/store/messages.ts";
+import { inbox, msgClose, msgHistory, msgSend, msgShow } from "./commands/store/messages.ts";
 import {
   holdList,
   holdRelease,
   holdSet,
   questionAnswer,
   questionCancel,
-  questionLink,
   questionList,
   questionOpen,
 } from "./commands/store/questions.ts";
@@ -39,7 +31,7 @@ import {
   handoffReady,
   handoffSend,
   handoffShow,
-  join,
+  roleJoin,
 } from "./commands/store/session.ts";
 import {
   workAiReview,
@@ -117,17 +109,17 @@ const USAGE = [
   "",
   "Examples:",
   "  coordination-kit init               Set up this Git repository as an app",
-  "  coordination-kit join ADDRESS       Bind this agent session to its role",
+  "  coordination-kit role join ADDRESS  Bind this agent session to its role",
   "  coordination-kit work list          List work items and their milestones",
   "  coordination-kit check              Validate work files and documentation",
-  "  coordination-kit msg peek           Read open messages without recording delivery",
+  "  coordination-kit msg inbox --peek   Read open messages without recording delivery",
   "  coordination-kit status             Show what needs attention",
   "",
   "Topics:",
-  "  Setup               init, install, rename",
-  "  Work                work, check, status, graph",
+  "  Setup               init, install",
+  "  Work                work, check, status",
   "  Coordination        msg, question, hold",
-  "  Sessions            join, handoff, role, wake",
+  "  Sessions            role, handoff, wake",
   "  Maintenance         store",
   "",
   "Use help TOPIC for a topic's verbs or help TOPIC VERB for one command's syntax.",
@@ -138,8 +130,6 @@ const USAGE = [
 ].join("\n");
 const HANDLERS: Readonly<Record<Command, Handler>> = {
   check,
-  "graph show": graphShow,
-  "graph why": graphWhy,
   "handoff cancel": handoffCancel,
   "handoff complete": handoffComplete,
   "handoff open": handoffOpen,
@@ -151,33 +141,32 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "hold set": holdSet,
   init,
   install,
-  join,
   "msg close": msgClose,
   "msg history": msgHistory,
   "msg inbox": inbox,
-  "msg peek": msgPeek,
   "msg send": msgSend,
-  "msg transfer": msgTransfer,
+  "msg show": msgShow,
   "question answer": questionAnswer,
   "question cancel": questionCancel,
-  "question link": questionLink,
   "question list": questionList,
   "question open": questionOpen,
-  rename,
   "role check": roleCheckCommand,
+  "role join": roleJoin,
   "role list": roleListCommand,
+  "role rename": roleRename,
   status,
   "store prune": historyPrune,
   "store rebuild": storeRebuildCommand,
-  "wake channel": channel,
   "wake pause": wakePause,
   "wake resume": wakeResume,
+  "wake serve": wakeServe,
   "work ai-review": workAiReview,
   "work block": workBlock,
   "work cancel": workCancel,
   "work commit": workCommit,
   "work compact": workCompact,
   "work file": workFile,
+  "work graph": workGraph,
   "work history": workHistory,
   "work list": workList,
   "work merge": workMerge,
@@ -190,6 +179,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "work sync": workSync,
   "work unblock": workUnblock,
   "work verify": workVerify,
+  "work why": workWhy,
 };
 /**
  * Remove `--NAME VALUE` or `--NAME=VALUE` anywhere before the terminator and return VALUE. Each

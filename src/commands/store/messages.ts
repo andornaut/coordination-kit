@@ -1,5 +1,5 @@
-// The `msg` verbs. Identity comes from the session binding: `msg inbox` and `msg peek` without an
-// ID need a session, and a plain shell writes as the operator. `msg send` alone names its sender
+// The `msg` verbs. Identity comes from the session binding: `msg inbox` needs a session, and a
+// plain shell writes as the operator. `msg send` alone names its sender
 // explicitly with `--from`; a duplicate send exits 0 like a stored one.
 import { isUtf8 } from "node:buffer";
 import { readFileSync } from "node:fs";
@@ -46,17 +46,13 @@ export const MSG_SEND_OPTIONS = {
 } as const;
 
 export const MSG_CLOSE_OPTIONS = {
+  acceptance: { type: "string" },
   also: { multiple: true, type: "string" },
+  continue: { type: "string" },
   evidence: { multiple: true, type: "string" },
   question: { type: "string" },
   "superseded-by": { type: "string" },
   work: { type: "string" },
-} as const;
-
-export const MSG_TRANSFER_OPTIONS = {
-  acceptance: { type: "string" },
-  evidence: MSG_CLOSE_OPTIONS.evidence,
-  to: { type: "string" },
 } as const;
 
 /** `id` is the optional ADDRESS positional. */
@@ -66,9 +62,9 @@ export const MSG_HISTORY_OPTIONS = {
   since: { type: "string" },
 } as const;
 
-export const INBOX_OPTIONS = { all: { type: "boolean" } } as const;
+export const INBOX_OPTIONS = { all: { type: "boolean" }, peek: { type: "boolean" } } as const;
 
-export const MSG_PEEK_OPTIONS = { id: { type: "string" } } as const;
+export const MSG_SHOW_OPTIONS = {} as const;
 
 /** A well-formed address, or a usage error. */
 export function wellFormedAddress(value: string): string {
@@ -85,9 +81,9 @@ export function wellFormedAddress(value: string): string {
 
 function links(values: Values): MessageLink[] {
   return ((values.link as string[] | undefined) ?? []).map((value) => {
-    const at = value.indexOf("=");
+    const at = value.indexOf(":");
     if (at <= 0 || at === value.length - 1) {
-      throw new Usage("--link needs KIND=REF");
+      throw new Usage("--link needs KIND:ID");
     }
     return { kind: value.slice(0, at), ref: value.slice(at + 1) };
   });
@@ -157,10 +153,56 @@ export const msgSend: Handler = async (io, root, args) => {
   }
 };
 
+/**
+ * `msg close ID --continue KIND:REF`: continue a collected original in live work, a pending
+ * question or a successor message.
+ */
+function continueMessage(
+  context: ReturnType<typeof storeContext>,
+  id: string,
+  values: Values,
+  target: string,
+) {
+  const split = target.indexOf(":");
+  const kind = target.slice(0, split);
+  const ref = target.slice(split + 1);
+  const evidence = values.evidence as string[] | undefined;
+  if (split <= 0 || ref === "" || (kind !== "work" && kind !== "question" && kind !== "message")) {
+    throw new Usage("--continue must be work:[APP:]WORK_ID, question:ID or message:ID");
+  }
+  for (const name of ["work", "superseded-by", "question", "also"]) {
+    if (values[name] !== undefined) {
+      throw new Usage(`--continue cannot be combined with --${name}`);
+    }
+  }
+  if (evidence === undefined || evidence.length === 0) {
+    throw new Usage("--continue needs --evidence", { kind: "missing", name: "evidence" });
+  }
+  const acceptance = text(values, "acceptance");
+  return storeTransfer(
+    context,
+    (work) => openWorkTransferTarget(systemGit(context.env), context.layout, work),
+    id,
+    {
+      ...(acceptance === undefined ? {} : { acceptance }),
+      evidence,
+      kind,
+      ref: kind === "work" ? workReference(context, ref) : ref,
+    },
+  );
+}
+
 export const msgClose: Handler = storeVerb(
   "msg close",
   MSG_CLOSE_OPTIONS,
   (context, values, [id]) => {
+    const target = text(values, "continue");
+    if (target !== undefined) {
+      return continueMessage(context, id!, values, target);
+    }
+    if (values.acceptance !== undefined) {
+      throw new Usage("--acceptance needs --continue", { kind: "missing", name: "continue" });
+    }
     const work = text(values, "work");
     const supersededBy = text(values, "superseded-by");
     const question = text(values, "question");
@@ -181,41 +223,6 @@ export const msgClose: Handler = storeVerb(
         ...(work === undefined ? {} : { work: workReference(context, work) }),
       },
       additional,
-    );
-  },
-  1,
-);
-
-export const msgTransfer: Handler = storeVerb(
-  "msg transfer",
-  MSG_TRANSFER_OPTIONS,
-  (context, values, [id]) => {
-    const target = required(values, "to");
-    const split = target.indexOf(":");
-    const kind = target.slice(0, split);
-    const ref = target.slice(split + 1);
-    const evidence = values.evidence as string[] | undefined;
-    if (
-      split <= 0 ||
-      ref === "" ||
-      (kind !== "work" && kind !== "question" && kind !== "message")
-    ) {
-      throw new Usage("--to must be work:[APP:]WORK_ID, question:ID or message:ID");
-    }
-    if (evidence === undefined || evidence.length === 0) {
-      throw new Usage("--evidence is required", { kind: "missing", name: "evidence" });
-    }
-    const acceptance = text(values, "acceptance");
-    return storeTransfer(
-      context,
-      (work) => openWorkTransferTarget(systemGit(context.env), context.layout, work),
-      id!,
-      {
-        ...(acceptance === undefined ? {} : { acceptance }),
-        evidence,
-        kind,
-        ref: kind === "work" ? workReference(context, ref) : ref,
-      },
     );
   },
   1,
@@ -243,11 +250,16 @@ export const msgHistory: Handler = storeVerb(
   },
 );
 
-export const inbox: Handler = storeVerb("msg inbox", INBOX_OPTIONS, (context, values) =>
-  storeInbox(context, { all: values.all === true }),
-);
-
-export const msgPeek: Handler = storeVerb("msg peek", MSG_PEEK_OPTIONS, (context, values) => {
-  const id = text(values, "id");
-  return id === undefined ? storePeek(context) : storePeekMessage(context, id);
+/** `msg inbox [--all] [--peek]`: `--peek` lists the same messages and records nothing. */
+export const inbox: Handler = storeVerb("msg inbox", INBOX_OPTIONS, (context, values) => {
+  const selection = { all: values.all === true };
+  return values.peek === true ? storePeek(context, selection) : storeInbox(context, selection);
 });
+
+/** `msg show ID`: one message with its body and wake diagnostics, recording nothing. */
+export const msgShow: Handler = storeVerb(
+  "msg show",
+  MSG_SHOW_OPTIONS,
+  (context, _values, [id]) => storePeekMessage(context, id!),
+  1,
+);

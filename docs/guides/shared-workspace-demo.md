@@ -32,7 +32,7 @@ printf 'Workspace: %s\nDashboard: %s\n' "$workspace" "$app"
 ### Operator: install the kit and configure the roles
 
 The workspace has one app with two roles. `defaultRole` names the builder as the role that
-`msg send --to dashboard --default-role` and `join dashboard --default-role` use; elsewhere
+`msg send --to dashboard --default-role` and `role join dashboard --default-role` use; elsewhere
 `dashboard` means both roles. The workspace has no app at `.`, so no role receives
 [wake failure reports](../reference/configuration.md#wake-failure-reports). Each declared role
 needs its own [instructions](../reference/configuration.md#instructions) in the default
@@ -75,9 +75,10 @@ ck() { node "$kit" --root "$workspace" "$@"; }
 cd "$app"
 ```
 
-In the planner session, run `ck join dashboard/planner`. In the builder session, run
-`ck join dashboard/builder`. The first `join` creates the registry and each binds its session to
-its role. Both roles work in the Dashboard checkout, and `join` syncs the skills there. The replies
+In the planner session, run `ck role join dashboard/planner`. In the builder session, run
+`ck role join dashboard/builder`. The first `role join` creates the registry and each binds its
+session to its role. Both roles work in the Dashboard checkout, and `role join` syncs the skills
+there. The replies
 name `dashboard/planner` and `dashboard/builder`. `ck role list` prints both roles with their
 conversations.
 
@@ -141,7 +142,7 @@ MD
 git add docs/design/help.md docs/work/dash-0001.md
 git commit -m 'Approve Dashboard README work'
 ck check dashboard
-ck msg send --to dashboard/builder --link work=dashboard:dash-0001 \
+ck msg send --to dashboard/builder --link work:dashboard:dash-0001 \
   --body 'dash-0001 is approved on Dashboard main.'
 ck work list
 ```
@@ -169,7 +170,7 @@ git show "$candidate:README.md" |
   grep -Fx 'Open the Dashboard URL provided by your workspace operator.'
 ck work commit dashboard:dash-0001 "$candidate"
 ck work ready dashboard:dash-0001
-ck msg send --to dashboard/planner --link work=dashboard:dash-0001 --link "commit=$candidate" \
+ck msg send --to dashboard/planner --link work:dashboard:dash-0001 --link "commit:$candidate" \
   --body 'Dashboard README change is ready for review.'
 ```
 

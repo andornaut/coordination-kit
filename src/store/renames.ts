@@ -1,5 +1,5 @@
 // History under a renamed app or role reads under its current name. The journal keeps the names it
-// recorded, and `rename` records each rename as a `name.renamed` event. Each read maps the
+// recorded, and `role rename` records each rename as a `name.renamed` event. Each read maps the
 // structured fields that name an app, a role or a work item through the renames recorded after the
 // event. Free text, bodies and evidence stay as recorded.
 import type { Json, JsonObject, StoredEvent } from "./types.ts";

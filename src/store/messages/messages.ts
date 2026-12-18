@@ -234,10 +234,14 @@ export function readInbox(
   });
 }
 
-/** The role's open messages with bodies, as `readInbox` lists them, recording nothing. */
-export function peekInbox(store: Reader, role: string): InboxResult {
+/** The role's messages with bodies, as `readInbox` lists them, recording nothing. */
+export function peekInbox(
+  store: Reader,
+  role: string,
+  options: { readonly all?: boolean } = {},
+): InboxResult {
   ensure(ROLE.test(role), "invalid-actor");
-  const rows = messageRows(store, role, OPEN_MESSAGE_STATES);
+  const rows = messageRows(store, role, options.all === true ? undefined : OPEN_MESSAGE_STATES);
   return { messages: rows.map((row) => rowView(store, row, true)), role };
 }
 
@@ -554,7 +558,7 @@ export interface HistoryEntry {
   readonly detail: JsonObject;
 }
 
-/** History is metadata only; `msg peek ID` reads a body. */
+/** History is metadata only; `msg show ID` reads a body. */
 function historyDetail(event: Pick<StoredEvent, "kind" | "payload">): JsonObject {
   const { payload } = event;
   if (event.kind === "msg.sent" || event.kind === "msg.imported") {

@@ -56,7 +56,7 @@ async function lifecycle(ws: Workspace, role: string, recipient: Record<string, 
     "--body-file",
     "body.txt",
     "--link",
-    "work=ck-0017",
+    "work:ck-0017",
   ];
   const sent = await run(ws, sender, send);
   const { id } = sent.message as { id: string };
@@ -65,13 +65,13 @@ async function lifecycle(ws: Workspace, role: string, recipient: Record<string, 
   const outputs = [
     sent,
     await run(ws, sender, send),
-    await run(ws, recipient, ["msg", "peek"]),
+    await run(ws, recipient, ["msg", "inbox", "--peek"]),
     await run(ws, recipient, ["msg", "inbox"]),
     await run(ws, recipient, ["msg", "inbox"]),
-    await run(ws, sender, ["msg", "peek", id]),
+    await run(ws, sender, ["msg", "show", id]),
     await run(ws, recipient, close),
     await run(ws, recipient, close),
-    await run(ws, sender, ["msg", "peek", id]),
+    await run(ws, sender, ["msg", "show", id]),
     await run(ws, sender, ["msg", "history", role]),
   ];
   return JSON.parse(
@@ -180,7 +180,7 @@ suite("store messages", () => {
     writeFileSync(join(ws.repo, ".gitignore"), "/.*-kit/\n.worktrees/\n");
     expect((await inRepo({}, ["init"])).code).toBe(0);
     const session = { CLAUDE_CODE_SESSION_ID: TECH };
-    await ok(session, ["join", ws.game]);
+    await ok(session, ["role", "join", ws.game]);
     // delivery-kit is neither configured nor registered here: a declared sender label.
     const send = [
       "msg",
@@ -201,7 +201,7 @@ suite("store messages", () => {
       message: { from: "delivery-kit", senderVerification: "declared", to: ws.game },
     });
     const { id } = first.message as { id: string };
-    expect(await ok(session, ["msg", "peek"])).toMatchObject({
+    expect(await ok(session, ["msg", "inbox", "--peek"])).toMatchObject({
       count: 1,
       messages: [{ body: BODY, from: "delivery-kit", id }],
       role: ws.game,

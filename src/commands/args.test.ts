@@ -23,7 +23,7 @@ describe("the verb wrapper", () => {
     // A repeated single-value option is refused before the verb runs; once, the verb runs.
     [["hold", "list", "--state", "active"], EXIT_OK, "hold list"],
     [["work", "start", "ck-0001", "--parent", "a"], EXIT_REFUSED, "work start"],
-    [["graph", "show", "ck-0001", "--depth", "1"], EXIT_REFUSED, "graph show"],
+    [["work", "graph", "ck-0001", "--depth", "1"], EXIT_REFUSED, "work graph"],
   ] as const)("refuses a repeated option to %j", async (argv, once, command) => {
     const { root } = makeFixture();
     const [option, value] = argv.slice(-2) as [string, string];

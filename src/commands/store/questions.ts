@@ -1,4 +1,4 @@
-// The question and hold verbs: `question open|answer|link|cancel|list` and `hold set|release|list`.
+// The question and hold verbs: `question open|answer|cancel|list` and `hold set|release|list`.
 // Writes record the caller: the session's binding, or the operator at a plain shell; `question
 // open` needs a session. Each prints one JSON object on stdout. A refused `question answer` on a
 // pending question adds `pending` to its refusal line: the question and the role whose wakes it
@@ -26,7 +26,6 @@ import {
   storePendingQuestionOwner,
   storeQuestionAnswer,
   storeQuestionCancel,
-  storeQuestionLink,
   storeQuestionList,
   storeQuestionOpen,
 } from "../../store/decisions/questionService.ts";
@@ -49,14 +48,9 @@ export const QUESTION_OPEN_OPTIONS = {
 export const QUESTION_ANSWER_OPTIONS = {
   by: { type: "string" },
   id: { type: "string" },
+  "store-only": { type: "boolean" },
   supersedes: { type: "string" },
   text: { type: "string" },
-  work: { type: "string" },
-} as const;
-
-export const QUESTION_LINK_OPTIONS = {
-  id: { type: "string" },
-  "store-only": { type: "boolean" },
   work: { type: "string" },
 } as const;
 
@@ -118,8 +112,9 @@ function answerContext(context: ReturnType<typeof storeContext>): AnswerContext 
 /**
  * Record the visible prompt and choices with `question open --title TEXT --option LABEL ...`,
  * optionally linking a collected original with `--message UUID`, then `question answer ID --text
- * TEXT` for the exact user reply and permitted scope. Only after handling within that scope,
- * reconcile the original with `msg close UUID --question ID`.
+ * TEXT` for the exact user reply and permitted scope; repeating it retries the decision line.
+ * Only after handling within that scope, reconcile the original with `msg close UUID --question
+ * ID`.
  */
 export const questionOpen: Handler = storeVerb(
   "question open",
@@ -209,16 +204,35 @@ function pendingQuestionHint(handler: Handler): Handler {
 export const questionAnswer: Handler = pendingQuestionHint(
   storeVerb("question answer", QUESTION_ANSWER_OPTIONS, async (context, values) => {
     const work = text(values, "work");
+    const answer = text(values, "text");
+    if (answer === undefined) {
+      for (const name of ["by", "supersedes"]) {
+        if (values[name] !== undefined) {
+          throw new Usage(`--${name} needs --text`, { kind: "missing", name: "text" });
+        }
+      }
+    }
     try {
       return await storeQuestionAnswer(answerContext(context), required(values, "id"), {
-        text: required(values, "text"),
-        ...optional("by", text(values, "by")),
-        ...optional("supersedes", text(values, "supersedes")),
+        ...(answer === undefined
+          ? {}
+          : {
+              answer: {
+                text: answer,
+                ...optional("by", text(values, "by")),
+                ...optional("supersedes", text(values, "supersedes")),
+              },
+            }),
+        ...(values["store-only"] === true ? { storeOnly: true } : {}),
         ...(work === undefined ? {} : { work: workItem(context, work) }),
       });
     } catch (error) {
       // Only `--supersedes` needs a work ID before one is recorded.
-      if (error instanceof StoreError && error.code === "question-work-required") {
+      if (
+        error instanceof StoreError &&
+        error.code === "question-work-required" &&
+        values.supersedes !== undefined
+      ) {
         throw new Usage("--supersedes needs --work when the question has no work item", {
           kind: "missing",
           name: "work",
@@ -227,20 +241,6 @@ export const questionAnswer: Handler = pendingQuestionHint(
       throw error;
     }
   }),
-);
-
-export const questionLink: Handler = storeVerb(
-  "question link",
-  QUESTION_LINK_OPTIONS,
-  (context, values) => {
-    const work = text(values, "work");
-    return storeQuestionLink(
-      answerContext(context),
-      required(values, "id"),
-      work === undefined ? undefined : workItem(context, work),
-      values["store-only"] === true,
-    );
-  },
 );
 
 export const questionCancel: Handler = storeVerb(

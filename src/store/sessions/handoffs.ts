@@ -66,7 +66,7 @@ export function recordSession(
     readonly key: string;
     readonly harness: Harness;
     readonly version: string;
-    /** The conversation this session's binding replaced, after /clear or `join --replace`. */
+    /** The conversation this session's binding replaced, after /clear or `role join --replace`. */
     readonly replaced?: string;
     /** @deprecated Accepted for older callers and ignored. */
     readonly cwd?: string;
@@ -144,16 +144,17 @@ export function handoffHolds(store: Store, handoff: HandoffView): HoldView[] {
   return listHolds(store).filter((hold) => ids.has(hold.id));
 }
 
+/** The next `ho-<n>`, numbered past every stored `ho-<n>` and earlier `h-<n>` handoff. */
 function nextId(store: Store): string {
   const rows = store.index.rows("handoffs");
   const highest = rows
-    .map((row) => /^h-([1-9][0-9]{0,8})$/.exec(row.id as string)?.[1])
+    .map((row) => /^ho?-([1-9][0-9]{0,8})$/.exec(row.id as string)?.[1])
     .reduce((top, n) => Math.max(top, n === undefined ? 0 : Number(n)), 0);
-  return `h-${highest + 1}`;
+  return `ho-${highest + 1}`;
 }
 
 /**
- * Open a handoff `h-<n>` for `roles`, each moving from its current harness to `to`. An open
+ * Open a handoff `ho-<n>` for `roles`, each moving from its current harness to `to`. An open
  * handoff that covers any of the roles is `handoff-conflict`.
  */
 export function openHandoff(

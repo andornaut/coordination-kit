@@ -131,7 +131,7 @@ describe("wakes behind an accepted wake", () => {
       writeFileSync(join(installed, "package.json"), JSON.stringify({ version }));
     const serve = (version: string) =>
       writeChannelStatus(layout, {
-        argv: [process.execPath, entry, "wake", "channel"],
+        argv: [process.execPath, entry, "wake", "serve"],
         conversation: TECH,
         distSha256: "0".repeat(64),
         pid: 1,
