@@ -78,3 +78,4 @@ work-file item, since a proposal's start is not a work record.
 | ck-0190 | Use one work file format for proposals                     | [ck-0190.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0190.md) |
 | ck-0193 | Group merge settings with what uses them                   | [ck-0193.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0193.md) |
 | ck-0196 | Run each AI reviewer only on the harnesses its model names | [ck-0196.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0196.md) |
+| ck-0197 | Refuse the string form of a reviewer model                 | [ck-0197.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0197.md) |
