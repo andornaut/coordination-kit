@@ -106,8 +106,18 @@ describe("role join", () => {
     // Every role works in its app's directory, which is where its skills land.
     const app = join(base, "art-kit");
     mkdirSync(app, { recursive: true });
+    // A shared workspace has no managed standalone section to refresh.
+    const managed = [
+      "<!-- BEGIN coordination-kit: standalone -->",
+      "Old section.",
+      "<!-- END coordination-kit: standalone -->",
+      "",
+    ].join("\n");
+    writeFileSync(join(root, "AGENTS.md"), managed);
     const first = await kit("role", "join");
     expect(first.code, first.err).toBe(EXIT_OK);
+    expect(first.json).toMatchObject({ instructions: { action: "skipped" } });
+    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toBe(managed);
     expect(first.json).toMatchObject({
       bound: false,
       conversation: KIT_CLAUDE,

@@ -63,7 +63,6 @@ export interface SessionOutput {
     readonly phase: string | null;
     readonly ownership: string;
   };
-  readonly instructions?: string;
   readonly counts: { readonly questions: number; readonly holds: number; readonly inbox: number };
   readonly questionRecovery?: {
     readonly pending: readonly QuestionView[];

@@ -11,7 +11,8 @@ CI and rollout procedures remain in charge. Delivery Kit is optional.
 Follow the [standalone quickstart](getting-started.md#set-up-a-standalone-project) to install
 the CLI and run `ck init`. Use the [CLI helper](getting-started.md#define-the-cli-helper) with
 the primary checkout as its root, including from an item's worktree. The linked worktrees share
-the primary checkout's runtime state.
+the primary checkout's runtime state. After a kit upgrade, the next `role join` refreshes the
+managed section `init` wrote in the untracked `AGENTS.md`; there is no need to rerun `init`.
 
 Commit `coordination-kit.json` and `.gitignore`. With several roles, also commit the role
 instructions `init` wrote in `docs/roles/` and replace each placeholder with the role's

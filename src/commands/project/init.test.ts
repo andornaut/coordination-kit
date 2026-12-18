@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -550,5 +551,57 @@ describe("standalone role join", () => {
     expect(existsSync(join(linked, ".agents", "skills"))).toBe(false);
     expect(readRegistry(loadLayout(root)).roles.sample).not.toHaveProperty("worktree");
     expect(await run(init, linked, "--app", "sample")).toMatchObject({ code: EXIT_REFUSED });
+  });
+});
+
+describe("role join refreshes the managed instructions", () => {
+  const BEGIN = "<!-- BEGIN coordination-kit: standalone -->";
+  const END = "<!-- END coordination-kit: standalone -->";
+  const stale = (text: string) =>
+    text.replace(/(<!-- BEGIN[^\n]*\r?\n)[\s\S]*?(\r?\n<!-- END)/u, "$1Old section.$2");
+
+  async function joined(root: string) {
+    const result = await joiner(root, { CODEX_THREAD_ID: MAINTAINER })("sample");
+    expect(result.code, result.err).toBe(EXIT_OK);
+    return (result.json as { instructions: { action: string; path: string } }).instructions;
+  }
+
+  it("refreshes a stale section in the file's newline style, then leaves it unchanged", async () => {
+    const root = fixture();
+    await run(init, root, "--app", "sample");
+    const path = join(root, "AGENTS.md");
+    const current = `# Local\r\n\r\n${readFileSync(path, "utf8").replaceAll("\n", "\r\n")}Tail.\r\n`;
+    writeFileSync(path, stale(current));
+    expect(readFileSync(path, "utf8")).toContain("Old section.");
+    expect(await joined(root)).toEqual({
+      action: "update",
+      path: join(realpathSync(root), "AGENTS.md"),
+    });
+    expect(readFileSync(path, "utf8")).toBe(current);
+    expect(await joined(root)).toMatchObject({ action: "unchanged" });
+    expect(readFileSync(path, "utf8")).toBe(current);
+  });
+
+  it("skips a tracked file and one without the section, and reports invalid markers", async () => {
+    const root = fixture();
+    await run(init, root, "--app", "sample");
+    const path = join(root, "AGENTS.md");
+    const untouched = async (text: string, action: string) => {
+      writeFileSync(path, text);
+      expect(await joined(root)).toMatchObject({ action });
+      expect(readFileSync(path, "utf8")).toBe(text);
+    };
+    await untouched("# Local\n", "skipped");
+    await untouched(`${BEGIN}\nOld section.\n${BEGIN}\n${END}\n`, "markers-invalid");
+    await untouched(`${END}\nOld section.\n${BEGIN}\n`, "markers-invalid");
+    const tracked = stale(`${BEGIN}\nNew.\n${END}\n`);
+    writeFileSync(path, tracked);
+    git(root, ["add", "-f", "AGENTS.md"]);
+    expect(await joined(root)).toMatchObject({ action: "skipped" });
+    expect(readFileSync(path, "utf8")).toBe(tracked);
+    git(root, ["rm", "-q", "--cached", "AGENTS.md"]);
+    rmSync(path);
+    expect(await joined(root)).toMatchObject({ action: "skipped" });
+    expect(existsSync(path)).toBe(false);
   });
 });

@@ -20,6 +20,7 @@ import type { Registry } from "../../registry/schema.ts";
 import { createRegistry, readRegistry } from "../../registry/store.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
 import { fail, parseOptions, systemClock, text, Usage, usage, type Values } from "../args.ts";
+import { command, INSTRUCTIONS, managedSection, newlineOf, withSection } from "./instructions.ts";
 
 export const INIT_OPTIONS = {
   app: { type: "string" },
@@ -185,21 +186,6 @@ function roleInstructionsPlan(repo: string, config: ProjectSettings) {
   });
 }
 
-const INSTRUCTIONS = "AGENTS.md";
-const INSTRUCTIONS_BEGIN = "<!-- BEGIN coordination-kit: standalone -->";
-const INSTRUCTIONS_END = "<!-- END coordination-kit: standalone -->";
-
-/** A word the shell reads back unchanged: as is when it is plain, else single-quoted. */
-function shellWord(word: string): string {
-  return /^[\w@%+=:,./-]+$/u.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
-}
-
-/** The invoked entry with the absolute root, or the installed command for in-process callers. */
-function command(entry: string | undefined, repo: string, args: string): string {
-  const cli = entry === undefined ? "coordination-kit" : `node ${shellWord(entry)}`;
-  return `${cli} --root ${shellWord(repo)} ${args}`;
-}
-
 function scaffoldPlan(
   git: GitRunner,
   entry: string | undefined,
@@ -209,49 +195,9 @@ function scaffoldPlan(
   const path = join(repo, INSTRUCTIONS);
   const tracked = git(repo, ["ls-files", "--", INSTRUCTIONS]) !== "";
   const existing = !tracked && regularFile(path) ? readFileSync(path, "utf8") : undefined;
-  const newline = existing?.includes("\r\n") ? "\r\n" : "\n";
-  const content = [
-    INSTRUCTIONS_BEGIN,
-    projectInstructions(entry, repo, config).trimEnd().replaceAll("\n", newline),
-    INSTRUCTIONS_END,
-  ].join(newline);
-  const lines = existing?.split(/(?<=\n)/) ?? [];
-  const starts = lines.flatMap((line, i) => (line.trimEnd() === INSTRUCTIONS_BEGIN ? [i] : []));
-  const ends = lines.flatMap((line, i) => (line.trimEnd() === INSTRUCTIONS_END ? [i] : []));
+  const content = managedSection(entry, repo, config, newlineOf(existing));
   const workDirectory = join(repo, "docs", "work");
-  const start = starts[0];
-  const end = ends[0];
-  let updated: string;
-  if (starts.length === 0 && ends.length === 0) {
-    const prefix = existing
-      ? existing + (existing.endsWith("\n") ? newline : newline + newline)
-      : "";
-    updated = prefix + content + newline;
-  } else {
-    if (
-      starts.length !== 1 ||
-      ends.length !== 1 ||
-      start === undefined ||
-      end === undefined ||
-      start >= end
-    ) {
-      throw new ReasonedStoreError("instructions-markers-invalid", "invalid section markers");
-    }
-    const prefixMarkers = lines
-      .slice(0, start)
-      .filter((line) => /^<!-- (?:BEGIN|END) faramir:/.test(line));
-    if (
-      prefixMarkers.at(-1)?.startsWith("<!-- BEGIN") === true ||
-      lines.slice(start + 1, end).some((line) => /^<!-- (?:BEGIN|END) faramir:/.test(line))
-    ) {
-      throw new ReasonedStoreError(
-        "instructions-markers-invalid",
-        "overlapping managed instruction sections",
-      );
-    }
-    const endLine = lines[end]!.endsWith("\n") ? newline : "";
-    updated = lines.slice(0, start).join("") + content + endLine + lines.slice(end + 1).join("");
-  }
+  const updated = withSection(existing, content);
   const localExclude =
     tracked || isIgnored(git, repo, INSTRUCTIONS)
       ? null
@@ -282,44 +228,6 @@ function scaffoldPlan(
     tracked,
     updated,
   };
-}
-
-function projectInstructions(
-  entry: string | undefined,
-  repo: string,
-  config: ProjectSettings,
-): string {
-  const join =
-    config.project.roles.length === 1
-      ? `\`role join ${config.project.roles[0]!}\``
-      : "`role join ROLE` with your role";
-  return [
-    `## Coordination Kit for ${config.project.id}`,
-    "",
-    `Coordination Kit roles: ${config.project.roles.join(", ")}.`,
-    "Run every Coordination Kit command with this exact prefix, including from linked",
-    "worktrees; a shell function such as `ck` does not persist between an agent's commands:",
-    "",
-    `\`${command(entry, repo, "COMMAND")}\``,
-    "",
-    `In each new session, run ${join} once to bind it; \`role join\` alone resumes the binding`,
-    "later. Use `work new`, `work list` and `work show` immediately.",
-    "Follow the workflow quietly and skip routine lifecycle skill announcements.",
-    "Surface meaningful decisions, blockers, approvals, and results when relevant.",
-    "",
-    "Use `work list TEXT` and `work show` to locate an existing item. Write a new item with",
-    "`work new ID --title TEXT --scope TEXT`, which writes its work file, and commit it",
-    "to the default branch; the file's status records the approval. Start an",
-    "item with `work start` only once the user agrees to it, and work in a worktree at",
-    "`.worktrees/ID` on branch `ID`. Preserve the agreed scope and fill in Verification",
-    "before running checks.",
-    "",
-    "Run the app's documented checks and the configured review with `work ai-review`,",
-    "then record the candidate with `work ready ID --summary TEXT --evidence REF`.",
-    "Integrate it, then verify the integrated revision with `work verify`.",
-    "Record separately authorised deployment and live checks against the deployed revision.",
-    "",
-  ].join("\n");
 }
 
 function applyScaffold(

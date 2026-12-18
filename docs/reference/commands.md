@@ -159,7 +159,8 @@ single-role app gets none. `scaffold.roleInstructions` lists each file as
 `{role, path, action}`, where `action` is `create` or `preserve`; an existing file is never
 changed. The managed section gives the exact command prefix, `node <entry> --root <root>` with the
 running CLI entry and the absolute root, because a shell function such as `ck` does not persist
-between an agent's commands.
+between an agent's commands. Each [role join](#role-join) refreshes an existing section, so it
+follows a kit upgrade without rerunning `init`.
 
 `init` never creates or edits `.gitignore`. Git must already ignore the
 [state folder](configuration.md#kit-state) `.coordination-kit/`, which the store requires;
@@ -290,6 +291,13 @@ without an address is a usage error.
 - `skillSync`, `{updated, linked}`, lists the skills the join wrote and whether it created
   `.claude/skills`, and is absent when nothing changed. Managed skills are
   kit-owned: edit them in the Coordination Kit repository, never in place.
+- In a standalone root, `role join` refreshes the managed `coordination-kit: standalone` section
+  of the root's untracked `AGENTS.md` with the content [init](#init) writes, including the
+  running CLI entry and the absolute root. Only the lines between the markers change, in the
+  file's newline style. It never creates the file or the section, never changes a tracked file
+  and never edits `.git/info/exclude`. `instructions`, `{path, action}`, reports `update`,
+  `unchanged`, `skipped` (no file, no section, a tracked file or a shared workspace) or
+  `markers-invalid` (markers that are not one valid pair, left as they are; the join proceeds).
 
 ### role list
 

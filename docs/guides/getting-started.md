@@ -79,7 +79,8 @@ ck init
 `init` writes a schema 2 `coordination-kit.json` with one app at `.`, named after the checkout
 directory unless you pass `--app ID`. For an app with several roles, pass `--role ROLE` once
 per role. It creates `docs/work/` and the local registry, and adds a managed section to an
-untracked `AGENTS.md` that gives agent sessions the exact CLI command prefix. With several roles
+untracked `AGENTS.md` that gives agent sessions the exact CLI command prefix; each `role join`
+refreshes that section, so it follows kit upgrades. With several roles
 it also writes placeholder [role instructions](../reference/configuration.md#instructions) for
 each role in the default instructions root, such as `docs/roles/maintainer.md`; a single-role
 project needs none.

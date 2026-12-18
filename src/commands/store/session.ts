@@ -7,6 +7,7 @@ import { parseArgs } from "node:util";
 import { parseAddress } from "../../core/address.ts";
 import type { Handler, Io } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
+import { systemGit } from "../../core/git.ts";
 import { roleWorkingDirectory } from "../../registry/roleDirectory.ts";
 import { type Harness, HARNESSES } from "../../registry/schema.ts";
 import type { HandoffMove } from "../../store/sessions/handoffs.ts";
@@ -20,6 +21,7 @@ import {
 } from "../../store/sessions/service.ts";
 import { required, text, Usage, verbFamily } from "../args.ts";
 import { type SkillSync, syncJoinedSkills } from "../managedSkills.ts";
+import { type InstructionsRefresh, refreshInstructions } from "../project/instructions.ts";
 import { storeContext, storeVerb } from "./context.ts";
 
 export const JOIN_OPTIONS = {
@@ -42,7 +44,11 @@ const joinVerb = verbFamily((io: Io, root: string) => ({
 export const roleJoin: Handler = joinVerb(
   "role join",
   JOIN_OPTIONS,
-  async (context, values, [address]): Promise<JoinOutput & { skillSync?: unknown }> => {
+  async (
+    context,
+    values,
+    [address],
+  ): Promise<JoinOutput & { instructions?: InstructionsRefresh; skillSync?: unknown }> => {
     const replace = values.replace === true;
     const defaultRole = values["default-role"] === true;
     if (address === undefined) {
@@ -56,7 +62,9 @@ export const roleJoin: Handler = joinVerb(
       }
     }
     // The skills install before the join writes, so a refused install leaves no binding or session.
+    // The managed instructions of a standalone root refresh at the same point.
     const sync: { value: SkillSync | null } = { value: null };
+    const refreshed: { value?: InstructionsRefresh } = {};
     const joined = await storeJoin(context, {
       cwd: context.cwd,
       ...(defaultRole ? { defaultRole } : {}),
@@ -65,14 +73,21 @@ export const roleJoin: Handler = joinVerb(
           context.io,
           roleWorkingDirectory(realpathSync(context.layout.root), context.layout.config, role),
         );
+        refreshed.value = refreshInstructions(
+          systemGit(context.env),
+          context.io.entry,
+          context.layout,
+        );
       },
       replace,
       version: VERSION,
       ...(address === undefined ? {} : { address }),
     });
+    const output =
+      refreshed.value === undefined ? joined : { ...joined, instructions: refreshed.value };
     return sync.value === null || !("session" in joined)
-      ? joined
-      : { ...joined, skillSync: sync.value };
+      ? output
+      : { ...output, skillSync: sync.value };
   },
   "optional",
 );
