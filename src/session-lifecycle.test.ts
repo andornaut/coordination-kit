@@ -760,7 +760,7 @@ test("brief CLI writes orientation only and never launches or messages", async (
     "Startup orientation. Follow the registered scope; keep pending questions, WIP and holds.",
     `Role reporting/reviewer on claude, conversation ${target}, registry revision 14.`,
     `CLI: ${command}`,
-    "Checkpoint: .coordination-kit/handoffs/reporting/reviewer/current.md",
+    "State: git worktree list, work list and status reporting/reviewer.",
     `Working directory: ${dir}/reporting`,
     "Keep the handoff hold.",
     "",

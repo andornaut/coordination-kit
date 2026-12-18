@@ -54,7 +54,6 @@ export interface RoleList {
 export interface Layout {
   root: string;
   stateDir: string;
-  handoffsDir: string;
 }
 
 /** `claude` in workspace-kit.json, resolved. */

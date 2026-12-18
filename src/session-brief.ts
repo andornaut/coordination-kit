@@ -6,10 +6,6 @@ import { ckJson, errorMessage, isObject, roleEntry } from "./coordination-cli.ts
 import { cliCommand, installedMessaging } from "./installed-kits.ts";
 import type { Brief, Layout, Orientation, Ports, RoleList, Session } from "./types.ts";
 
-export function checkpointFor({ handoffsDir }: Pick<Layout, "handoffsDir">, role: string): string {
-  return resolve(handoffsDir, role, "current.md");
-}
-
 /** A path relative to the workspace root when it lies below the root, else the path. */
 function fromRoot(root: string, path: string): string {
   const relativePath = relative(root, path);
@@ -32,7 +28,7 @@ function briefSection(root: string, kind: "App" | "Role", path: string | null): 
 
 /**
  * Write or locate a role's startup brief. It carries only live facts: the role, harness,
- * conversation, registry revision, Coordination Kit command, checkpoint, working directory and
+ * conversation, registry revision, Coordination Kit command, the sources of its state, working directory and
  * the hold or join instruction. The app brief and then the role's own brief follow
  * verbatim, each when Coordination Kit reports it.
  */
@@ -60,7 +56,7 @@ export function startupBrief(
     `Role ${session.role} on ${session.harness}, conversation ${session.id}, ` +
       `registry revision ${roleList.revision}.`,
     `CLI: ${command}`,
-    `Checkpoint: ${fromRoot(root, checkpointFor(layout, session.role))}`,
+    `State: git worktree list, work list and status ${session.role}.`,
     `Working directory: ${session.cwd}`,
     ...(held ? ["Keep the handoff hold."] : []),
     "",

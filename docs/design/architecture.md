@@ -104,8 +104,9 @@ live facts:
 
 - the role, its harness, its conversation and the registry revision;
 - the exact Coordination Kit command, `node 'CLI' --root 'ROOT'`;
-- the role's checkpoint, relative to the workspace root, and its working
-  directory;
+- where the role rebuilds its state: `git worktree list`, `work list` and
+  `status ROLE`;
+- its working directory;
 - for a held handoff target, the instruction to preserve the hold, and for a
   fresh target with no registered conversation, the `join` to run first.
 
@@ -221,11 +222,10 @@ change and refuse when its revision has changed.
 Each kit keeps its configuration in `<root>/<kit>.json` and its state in
 `<root>/.<kit>/`, where the root is the workspace root from `role list`.
 
-| Kit              | State                                                                                     |
-| ---------------- | ----------------------------------------------------------------------------------------- |
-| Workspace Kit    | Locks, briefs and frontend configurations in `.workspace-kit/`.                           |
-| Delivery Kit     | Runner locks and each app's bus in `.delivery-kit/`. Workspace Kit passes nothing for it. |
-| Coordination Kit | Role checkpoints, under the state directory that `role list` reports.                     |
+| Kit           | State                                                                                     |
+| ------------- | ----------------------------------------------------------------------------------------- |
+| Workspace Kit | Locks, briefs and frontend configurations in `.workspace-kit/`.                           |
+| Delivery Kit  | Runner locks and each app's bus in `.delivery-kit/`. Workspace Kit passes nothing for it. |
 
 Ignore the state folders in Git. Configuration stays tracked:
 `delivery-kit.json` in each app's repository, and `coordination-kit.json` and

@@ -33,8 +33,7 @@ variable over the current directory. Every command reads
 
 Pass addresses as positional `ADDRESS` arguments, as
 `coordination-kit role list` prints them: `APP` selects all of the app's
-roles and `APP/ROLE` selects one role. Use the registered role address for
-panes and checkpoints. See Coordination Kit's
+roles and `APP/ROLE` selects one role. See Coordination Kit's
 [addresses](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#addresses).
 
 ### Options

@@ -235,13 +235,11 @@ export function readRoleList(ports: Ports, root: string): RoleList {
 /**
  * Workspace paths, all taken from the role list. Each kit keeps its state in
  * `<root>/.<kit>/`, so Workspace Kit's is `<root>/.workspace-kit`.
- * Checkpoints are Coordination Kit's.
  */
 export function workspaceLayout(roleList: RoleList): Layout {
   return {
     root: roleList.root,
     stateDir: resolve(roleList.root, ".workspace-kit"),
-    handoffsDir: resolve(roleList.stateDir, "handoffs"),
   };
 }
 

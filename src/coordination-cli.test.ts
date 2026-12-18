@@ -80,7 +80,6 @@ test("role list output is keyed by address and supplies the layout", () => {
   assert.deepEqual(workspaceLayout(list), {
     root: "/games",
     stateDir: "/games/.workspace-kit",
-    handoffsDir: "/games/.coordination-kit/handoffs",
   });
   assert.deepEqual(list.apps, {
     ada: { app: "ada", short: "ada", brief: "/ada/docs/roles/ada.md" },
