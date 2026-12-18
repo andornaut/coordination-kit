@@ -261,10 +261,14 @@ Ignore the state folders in Git. Configuration stays tracked:
 `delivery-kit.json` in each app's repository, and `coordination-kit.json` and
 `workspace-kit.json` in the workspace repository.
 
-Every Boolean with a default defaults to false, so omitting it means false:
-configuration keys, CLI options, environment settings, and in code function
-parameters, option objects and optional fields. Where on is the useful
-default, the name states the opt-out, such as `skipX` or `disableX`.
+Every Boolean that can be omitted defaults to false, so omitting it means
+false: configuration keys, CLI options, environment settings, and in code
+optional parameters, option-object keys and optional fields. Where true is the
+wanted default, name the other state with a positive word (`manual` instead of
+`auto: true`) or use an enum; avoid `no`, `disable`, `skip` and `without`
+prefixes and double negatives. Required Booleans, computed values, state with
+no omission case and external schemas are out of scope. Stored data keeps its
+names or ships with a migration.
 
 ## Compatibility
 
