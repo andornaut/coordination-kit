@@ -27,8 +27,7 @@ import { cursorPath, journalBranch, reconcile, type Resolution, transport } from
 
 /**
  * The sync cursor of one app in this clone. `conflicts` lists the items that diverged and stay
- * conflicts until `work sync --resolve` settles them. A cursor written before Coordination Kit 22
- * may hold `adopted`, which is ignored: those items read as resolved to the published form.
+ * conflicts until `work sync --resolve` settles them.
  */
 interface Cursor {
   schema: 1;

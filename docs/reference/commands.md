@@ -928,8 +928,7 @@ a conflict again, and the next `--resolve` applies it again. A resolution whose 
 main does not match is not applied.
 
 The clone's cursor, `.coordination-kit/work-sync-<hash>.json`, records the tip it last saw and, as
-`conflicts`, the items that stay conflicts until resolved. A cursor written before 22.0.0 may hold
-`adopted`; it is ignored, and those items read as resolved to the published form.
+`conflicts`, the items that stay conflicts until resolved.
 
 A fresh branch's root commit records the previous tip in a `Coordination-Kit-Previous-Tip: <sha>`
 trailer. After a restart the old journal still says which published entries this clone saw. A
