@@ -65,7 +65,7 @@ export const options: Record<string, OptionSpec> = {
     type: "boolean",
     description:
       "Create each Claude conversation with its registered ID instead of resuming it. " +
-      "With --handoff, a role with no Claude conversation gets a fresh ID.",
+      "With --handoff, each Claude target gets a fresh ID instead.",
   },
   all: {
     type: "boolean",

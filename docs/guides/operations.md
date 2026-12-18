@@ -48,11 +48,11 @@ Prepare a Claude target in this order:
 
 1. `coordination-kit handoff open TARGET ADDRESS`, then `coordination-kit handoff ready`.
 2. `workspace-kit start --handoff ID --new`, after inspecting the targets with
-   `workspace-kit status --handoff ID`. A role with no
-   Claude conversation gets a fresh one, launched with `--session-id`. The start
-   report shows it as `conversation` with `registered: false`, and the held
-   startup instructions tell the session to first run the installed
-   Coordination Kit CLI as
+   `workspace-kit status --handoff ID`. Each target gets a fresh Claude
+   conversation, launched with `--session-id`, whether or not the role already
+   has one. The start report shows it as `conversation` with
+   `registered: false`, and the held startup instructions tell the session to
+   first run the installed Coordination Kit CLI as
    `node 'CLI' --root 'ROOT' join ADDRESS`, where `CLI` is the `bin` entry of
    the Coordination Kit installed at the workspace root
    (`node_modules/@andornaut/coordination-kit/dist/cli.js`), and keep the
@@ -61,9 +61,12 @@ Prepare a Claude target in this order:
 4. `coordination-kit handoff complete ID`.
 
 Workspace Kit cannot create a Codex thread. For a Codex target with no
-registered conversation, `start` reports the role as blocked with the command
-to run: launch Codex in the role's tmux window and run
-`node 'CLI' --root 'ROOT' join ADDRESS` there.
+registered conversation, `start --handoff ID --new` reports the role as
+blocked with the command to run: launch Codex in the role's tmux window and
+run `node 'CLI' --root 'ROOT' join ADDRESS` there. A Codex target with a
+registered conversation is reported as blocked with
+`--new creates only Claude conversations`; prepare it with
+`workspace-kit start --handoff ID`, which resumes that conversation.
 
 ## Stop and restart a workspace
 

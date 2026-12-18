@@ -166,7 +166,7 @@ export interface PlanOptions {
   /** The target harness of a --handoff; each role's registered harness without one. */
   harness?: Harness | undefined;
   includeUnbound?: boolean;
-  /** --handoff --new: create conversations, with a fresh ID per unregistered role. */
+  /** --handoff --new: create conversations, with a fresh ID per Claude target. */
   create?: boolean;
   fresh?: Record<string, string>;
   settings: SessionSettings;
@@ -190,9 +190,9 @@ export function plan(
     const record = roleEntry(roleList, role);
     const effective = record.harness;
     const harness = options.harness ?? effective;
-    const registered = record.conversations[harness];
-    const freshId = registered ? undefined : options.fresh?.[role];
-    const id = registered ?? freshId;
+    // A fresh ID replaces the registered conversation.
+    const freshId = options.fresh?.[role];
+    const id = freshId ?? record.conversations[harness];
     const { cwd } = record;
     const appId = appForRole(record);
     const tmuxSession = `${harness}-${namespace}`;

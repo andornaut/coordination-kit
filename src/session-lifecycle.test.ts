@@ -347,24 +347,35 @@ test("--new is limited to launching Claude sessions", async (t) => {
   );
   writeFileSync(join(kit, "dist", "cli.js"), "", { flag: "wx" });
   const launches: any[] = [];
-  await launch(
-    {
-      ck,
-      processes: () => [],
-      panes: () => [],
-      tmux: (args) => {
-        if (args[0] === "new-session") {
-          launches.push(args.at(-1));
-        }
-        return args[0] === "new-session" ? "%1" : "";
-      },
-      output: () => {},
+  let report: any;
+  const ports: Ports = {
+    ck,
+    processes: () => [],
+    panes: () => [],
+    tmux: (args) => {
+      if (args[0] === "new-session") {
+        launches.push(args.at(-1));
+      }
+      return args[0] === "new-session" ? "%1" : "";
     },
-    ["--new", "--handoff", "h-1", "--root", root, "coordinator"],
-  );
+    output: (text) => (report = JSON.parse(text)),
+    startupWait: async () => {},
+  };
+  // Without --handoff, --new creates the registered conversation.
+  await launch(ports, ["--new", "--root", root, "coordinator"]);
   assert.equal(launches.length, 1);
   assert.match(launches[0], new RegExp(`'--session-id' '${target}'`));
   assert.doesNotMatch(launches[0], /'--resume'/);
+  assert.equal(Object.hasOwn(report.sessions[0], "registered"), false);
+  // With --handoff, a role with a registered Claude conversation still gets a fresh one.
+  await launch(ports, ["--new", "--handoff", "h-1", "--root", root, "coordinator"]);
+  const [session] = report.sessions;
+  assert.notEqual(session.id, target);
+  assert.equal(session.registered, false);
+  assert.equal(launches.length, 2);
+  assert.match(launches[1], new RegExp(`'--session-id' '${session.id}'`));
+  assert.doesNotMatch(launches[1], /'--resume'/);
+  assert.match(readFileSync(session.instructions.path, "utf8"), /\nNot registered yet: first run /);
 });
 
 test("--handoff --new launches a fresh Claude handoff target that joins first", async (t) => {
@@ -420,6 +431,12 @@ test("--handoff --new launches a fresh Claude handoff target that joins first", 
         "cannot create a Codex thread. Launch Codex in the role's tmux window " +
           `and run ${ckCommand} join coordinator there`,
       ),
+  );
+  // A registered Codex target is refused too: --new creates only Claude conversations.
+  state.roles[0]!.conversations = { codex: id, claude: target };
+  await assert.rejects(
+    launch(ports, ["--new", "--handoff", "h-2", "--root", root, "coordinator"]),
+    /--new creates only Claude conversations/,
   );
   state.roles[0]!.harness = "claude";
   state.roles[0]!.conversations = { codex: id, claude: null };

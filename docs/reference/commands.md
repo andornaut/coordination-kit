@@ -38,15 +38,15 @@ roles and `APP/ROLE` selects one role. See Coordination Kit's
 
 ### Options
 
-| Option          | Commands                          | Meaning                                                                                                                                              |
-| --------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--root DIR`    | All                               | The workspace root; see [Root](#root).                                                                                                               |
-| `--format json` | All                               | The output format. JSON is the only format, so it changes nothing. Any other value is a usage error.                                                 |
-| `-h`, `--help`  | All                               | Show the command's help, or the top-level help without a command.                                                                                    |
-| `--all`         | `start`, `stop`                   | Select every registered role instead of `ADDRESS`.                                                                                                   |
-| `--handoff ID`  | `status`, `instructions`, `start` | Select the target sessions of a Coordination Kit handoff; see [Handoff targets](#handoff-targets).                                                   |
-| `--send`        | `instructions`                    | Send the startup instructions after verifying the exact live session. Not with `--handoff`.                                                          |
-| `--new`         | `start`                           | Create each Claude conversation with its registered ID instead of resuming it. With `--handoff`, a role with no Claude conversation gets a fresh ID. |
+| Option          | Commands                          | Meaning                                                                                                                                                                               |
+| --------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--root DIR`    | All                               | The workspace root; see [Root](#root).                                                                                                                                                |
+| `--format json` | All                               | The output format. JSON is the only format, so it changes nothing. Any other value is a usage error.                                                                                  |
+| `-h`, `--help`  | All                               | Show the command's help, or the top-level help without a command.                                                                                                                     |
+| `--all`         | `start`, `stop`                   | Select every registered role instead of `ADDRESS`.                                                                                                                                    |
+| `--handoff ID`  | `status`, `instructions`, `start` | Select the target sessions of a Coordination Kit handoff; see [Handoff targets](#handoff-targets).                                                                                    |
+| `--send`        | `instructions`                    | Send the startup instructions after verifying the exact live session. Not with `--handoff`.                                                                                           |
+| `--new`         | `start`                           | Create each Claude conversation with its registered ID instead of resuming it. With `--handoff`, each Claude target gets a fresh ID instead; see [Handoff targets](#handoff-targets). |
 
 `--root`, `--format`, `--help` and `--version` are global: they may come
 before or after the command, anywhere before `--`.
@@ -68,6 +68,15 @@ handoff ID on each launched pane as `@session-handoff-marker`. The startup
 instructions that `start --handoff` and `instructions --handoff` write tell
 the session to keep the handoff hold. `status --handoff` reports the sessions
 as `start --handoff` would launch them.
+
+`start --handoff ID --new` gives every Claude target a fresh conversation ID,
+whether or not the role has a registered Claude conversation. It launches the
+session with `claude --session-id NEW` and reports the role with
+`conversation` and `registered: false`. Its startup instructions tell the
+session to first run `join ADDRESS`, which registers the new conversation.
+Workspace Kit cannot create a Codex thread: `--new` reports a Codex target
+with no registered conversation as blocked with the command to run, and any
+other Codex target as blocked with `--new creates only Claude conversations`.
 
 Only a `preparing` or `sent` handoff has targets to prepare. The command
 refuses with exit 3:
@@ -349,12 +358,14 @@ a `codex-thread-name-failed` problem with the message
 `ROLE: Codex thread name not set: REASON` and exits 1.
 
 `--handoff ID` prepares the held [handoff targets](#handoff-targets) on the
-handoff's target harness. `--new` creates a Claude conversation with its
-registered ID, and with `--handoff` gives a role with no Claude conversation a
-fresh one, launched with `--session-id` and reported as `conversation` with
-`registered: false`. Without both `--handoff` and `--new`, a role with no
-conversation on the target harness is reported as blocked. For a Codex target with no registered
-conversation, the blocked report names the command to run; see
+handoff's target harness. `--new` creates each Claude conversation with its
+registered ID, launched with `--session-id`, and with `--handoff` gives each
+Claude target a fresh ID instead, reported as `conversation` with
+`registered: false`; see [Handoff targets](#handoff-targets). Without both
+`--handoff` and `--new`, a role with no conversation on the target harness is
+reported as blocked. `--new` never creates a Codex thread: it reports a Codex
+session as blocked, and a Codex handoff target with no registered
+conversation with the command to run; see
 [Prepare a handoff target](../guides/operations.md#prepare-a-handoff-target).
 
 `runner` is a single entry, `kept`, `started` or `blocked`, or `null` when

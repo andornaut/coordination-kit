@@ -354,14 +354,13 @@ async function sessionReport(
   // A handoff target is held: its startup instructions keep the handoff hold and nothing is sent
   // to it.
   const held = handoff !== null;
-  // A handoff target with no Claude conversation on the target harness gets a
-  // fresh ID; Coordination Kit registers it when that session runs join.
+  // Each Claude handoff target gets a fresh conversation ID, registered or not; Coordination Kit
+  // registers it when that session runs join.
   const create = command === "launch" && request.newConversation && held;
   const fresh: Record<string, string> = {};
   for (const role of create ? roles : []) {
     const entry = roleEntry(roleList, role);
-    const harness = handoff?.to ?? entry.harness;
-    if (harness === "claude" && entry.conversations.claude === null) {
+    if ((handoff?.to ?? entry.harness) === "claude") {
       fresh[role] = randomUUID();
     }
   }
