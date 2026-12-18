@@ -84,7 +84,7 @@ async function fixture() {
   await b.ok("init");
   return { a, b, cleanup: () => rmSync(scratch, { force: true, recursive: true }), scratch };
 }
-it("keeps offline work, syncs two clones and rejects conflicting claims", async () => {
+it("keeps offline work, syncs two clones and adopts the published side of a conflict", async () => {
   const { a, b, cleanup } = await fixture();
   try {
     const url = a.git("remote", "get-url", "origin");
@@ -113,19 +113,27 @@ it("keeps offline work, syncs two clones and rejects conflicting claims", async 
     await a.ok("work", "sync");
     b.propose("sample-0003");
     b.propose("sample-0004", "Child", ["sample-0002"]);
+    // The published claim wins; the dependent waits one sync.
     const result = await b.invoke("work", "sync");
     expect(result).toMatchObject({ code: 1, err: "" });
-    expect(JSON.parse(result.out).conflicts).toEqual(["sample-0002", "sample-0004"]);
+    expect(JSON.parse(result.out)).toMatchObject({
+      adopted: ["sample-0002"],
+      conflicts: ["sample-0004"],
+      invalid: [],
+      newJournal: null,
+    });
     await a.ok("work", "sync");
     expect((await a.ok("work", "show", "sample-0003")).proposal.title).toBe("sample-0003");
     expect((await a.ok("work", "show", "sample-0002")).proposal.title).toBe("Left");
     expect(b.git("rev-parse", "refs/coordination-kit/work-base")).toBe(JSON.parse(result.out).tip);
     b.git("update-ref", "-d", "refs/remotes/origin/coordination-kit-work");
     b.git("gc", "--prune=now");
-    expect(JSON.parse((await b.invoke("work", "sync")).out).conflicts).toEqual([
-      "sample-0002",
-      "sample-0004",
-    ]);
+    const synced = await b.ok("work", "sync");
+    expect(synced).toMatchObject({ adopted: [], conflicts: [] });
+    const published = JSON.parse(b.git("show", `${synced.tip}:sample-0002.json`));
+    expect(published.entries[0].data.title).toBe("Left");
+    expect(b.git("show", `${synced.tip}:sample-0004.json`)).toContain("Child");
+    // The local record keeps its own proposal.
     expect((await b.ok("work", "show", "sample-0002")).proposal.title).toBe("Right");
     expect(b.git("status", "--porcelain")).toBe("");
     // A rewritten branch that no longer contains the last tip a clone saw is refused.
@@ -147,7 +155,12 @@ it("keeps offline work, syncs two clones and rejects conflicting claims", async 
     expect(diverged.code).toBe(3);
     expect(diverged.err).toContain("work-journal-diverged");
     a.git("--git-dir", bare, "update-ref", "-d", "refs/heads/coordination-kit-work");
-    expect((await a.invoke("work", "sync")).err).toContain("work-journal-branch-missing");
+    // A deleted branch starts a fresh journal from the local items.
+    const fresh = await a.ok("work", "sync");
+    expect(fresh.newJournal).toEqual({ previousTip: expect.stringMatching(/^[0-9a-f]{40}$/) });
+    expect(a.git("--git-dir", bare, "rev-parse", "coordination-kit-work")).toBe(fresh.tip);
+    expect(a.git("--git-dir", bare, "rev-list", "--count", "coordination-kit-work")).toBe("1");
+    expect((await a.ok("work", "sync")).newJournal).toBeNull();
   } finally {
     cleanup();
   }
@@ -353,6 +366,68 @@ describe("work sync against the work file on main", () => {
       commit(b.kit, "Cancel", { [`docs/work/${id}.md`]: cancelled });
       expect(await work(b, "sync")).toMatchObject({ code: 0, json: { conflicts: [] } });
       expect((await work(b, "show", id)).json.record.finishedStatus).toBe("cancelled");
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("adopts a cancel published after both clones started the item", async () => {
+    const id = "sk-0001";
+    const { a, b, cleanup, work } = pair("kit", {
+      [id]: workFile(id, "Kit item", "approved", { owner: KIT }),
+    });
+    const cancelled = workFile(id, "Kit item", "cancelled", { owner: KIT });
+    try {
+      expect((await work(b, "start", id)).code).toBe(0);
+      expect((await work(a, "start", id)).code).toBe(0);
+      commit(a.kit, "Cancel", { [`docs/work/${id}.md`]: cancelled });
+      expect((await work(a, "cancel", id)).code).toBe(0);
+      expect((await work(a, "sync")).code).toBe(0);
+      commit(b.kit, "Cancel", { [`docs/work/${id}.md`]: cancelled });
+      expect(await work(b, "sync")).toMatchObject({
+        code: 1,
+        json: { adopted: [id], conflicts: [], invalid: [] },
+      });
+      expect((await work(b, "show", id)).json.record).toMatchObject({
+        finishedStatus: "cancelled",
+        state: "finished",
+      });
+      expect(await work(b, "sync")).toMatchObject({
+        code: 0,
+        json: { adopted: [], conflicts: [] },
+      });
+      expect(await work(a, "sync")).toMatchObject({
+        code: 0,
+        json: { adopted: [], conflicts: [] },
+      });
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("reports an item whose work file breaks the field rules and syncs the rest", async () => {
+    const [first, second] = ["sk-0001", "sk-0002"];
+    const { a, b, cleanup, work } = pair("kit", {
+      [first]: workFile(first, "First", "approved", { owner: KIT }),
+      [second]: workFile(second, "Second", "approved", { owner: KIT }),
+    });
+    try {
+      expect((await work(a, "start", first)).code).toBe(0);
+      expect((await work(a, "start", second)).code).toBe(0);
+      expect((await work(a, "sync")).code).toBe(0);
+      commit(b.kit, "Break the owner", {
+        [`docs/work/${first}.md`]: workFile(first, "First", "approved", {
+          owner: "Not An Address",
+        }),
+      });
+      const { code, json } = await work(b, "sync");
+      expect(code).toBe(1);
+      expect(json).toMatchObject({
+        conflicts: [first],
+        invalid: [{ code: "field-invalid", id: first }],
+      });
+      expect(json.invalid[0].message).toContain("owner");
+      expect((await work(b, "show", second)).json.record.state).toBe("started");
     } finally {
       cleanup();
     }

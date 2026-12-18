@@ -55,7 +55,7 @@ describe("journal reconcile", () => {
     expect(combine(long, item("sk-0001", ready), long)).toBeUndefined();
   });
 
-  it("merges each side, imports what the local side lacks and keeps conflicts in remote form", () => {
+  it("merges each side, imports what the local side lacks and keeps diverged items in remote form", () => {
     const base = journal(item("sk-0001", started));
     const local = journal(
       item("sk-0001", started),
@@ -71,8 +71,9 @@ describe("journal reconcile", () => {
       item("sk-0003", started),
       item("sk-0004", started, ready),
     );
-    const { conflicts, incoming, merged } = reconcile(base, local, remote);
-    expect(conflicts).toEqual(["sk-0004", "sk-0005"]);
+    const { conflicts, diverged, incoming, merged } = reconcile(base, local, remote);
+    expect(diverged).toEqual(["sk-0004"]);
+    expect(conflicts).toEqual(["sk-0005"]);
     expect([...incoming]).toEqual([
       ["sk-0001", [ready]],
       ["sk-0003", [started]],

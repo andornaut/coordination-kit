@@ -14,6 +14,7 @@ import { type App, appAt, appCheckout, appNamed, appRemote } from "../work/apps.
 import type { WorkContext } from "../work/context.ts";
 import {
   appendEntries,
+  entryKey,
   type Item,
   type Journal,
   localItems,
@@ -22,6 +23,8 @@ import {
 } from "../work/journal.ts";
 import { canonicalOwner, readMainWorkFile } from "../work/live.ts";
 import { cursorPath, journalBranch, reconcile, transport } from "../work/sync.ts";
+import { workFileFieldFindings } from "../workfiles/check.ts";
+import { parseFrontMatter } from "../workfiles/files.ts";
 import { verbFamily } from "./args.ts";
 import { workContext } from "./work.ts";
 
@@ -51,11 +54,21 @@ function selectApp(context: WorkContext, name: string | undefined): App {
   return app;
 }
 
+/**
+ * A published item this clone adopted over its own diverged entries: the local item reads as
+ * `item` followed by the local entries after the first `length`.
+ */
+interface Adopted {
+  length: number;
+  item: Item;
+}
+
 interface Cursor {
   schema: 1;
   repository: string;
   tip: string | null;
   firstPushPending?: true;
+  adopted?: Record<string, Adopted>;
 }
 /** One run over an app's journal: the store, the app, its cursor file and the saved cursor. */
 interface Run {
@@ -74,35 +87,78 @@ function readCursor(path: string, repository: string): Cursor {
   return cursor;
 }
 
-/** The local journal. */
-function readLocal(run: Run): Journal {
+/** The store's items of the app, as recorded. */
+function storeItems(run: Run): Journal {
   const { app, context, store } = run;
-  const items = localItems(store, app.id, { rootApp: rootApp(context.layout) });
+  return localItems(store, app.id, { rootApp: rootApp(context.layout) });
+}
+
+/** The local journal: the store's items, each adopted one read over its published form. */
+function readLocal(run: Run, adopted: Record<string, Adopted>): Journal {
+  const { app } = run;
+  const items = storeItems(run);
+  for (const [id, { item, length }] of Object.entries(adopted)) {
+    const local = items.get(id);
+    if (local !== undefined) {
+      items.set(id, { ...item, entries: [...item.entries, ...local.entries.slice(length)] });
+    }
+  }
   validate(items, app.id, app.roles);
   return items;
 }
 
 function saveCursor(
   run: Run,
-  items: Journal,
-  tip: string | null,
+  cursor: Pick<Cursor, "adopted" | "tip">,
   firstPushPending = run.cursor.firstPushPending === true,
 ) {
-  const repository = run.app.id;
+  const adopted = cursor.adopted ?? {};
   writeJsonDurable(run.path, {
+    ...(Object.keys(adopted).length > 0 ? { adopted } : {}),
     ...(firstPushPending ? { firstPushPending: true } : {}),
-    repository,
+    repository: run.app.id,
     schema: 1,
-    tip,
+    tip: cursor.tip,
   });
-  return { items: items.size, repository, schema: 1, tip };
 }
 
 /**
- * Whether a remote journal item may merge: a proposed item's journal is its own record, and a
- * work-file item must match its file on main in owner and status.
+ * Adopt the published form of each diverged item: import the published entries the store lacks,
+ * skipping a start or close it already records, and read the item as published from then on.
  */
-function matchesWorkFile(context: WorkContext, app: App, item: Item): boolean {
+function adopt(
+  run: Run,
+  remote: Journal,
+  ids: readonly string[],
+  adopted: Record<string, Adopted>,
+) {
+  const { store } = run;
+  for (const id of ids) {
+    const item = remote.get(id)!;
+    const missing = item.entries.filter(
+      (entry) => store.eventByKey(entryKey(item, entry)) === undefined,
+    );
+    appendEntries(store, item, missing);
+  }
+  const items = storeItems(run);
+  for (const id of ids) {
+    adopted[id] = { item: remote.get(id)!, length: items.get(id)?.entries.length ?? 0 };
+  }
+}
+
+/** A work file that breaks `check`'s field rules, which `work sync` does not share. */
+interface Invalid {
+  readonly id: string;
+  readonly code: string;
+  readonly message: string;
+}
+
+/**
+ * Whether a journal item may merge: a proposed item's journal is its own record, and a work-file
+ * item must match its file on main in owner and status. A file that breaks `check`'s field rules
+ * is recorded in `invalid`.
+ */
+function matchesWorkFile(context: WorkContext, app: App, item: Item, invalid: Invalid[]): boolean {
   if (item.entries.some((entry) => entry.kind.startsWith("project-task."))) {
     return true;
   }
@@ -112,11 +168,24 @@ function matchesWorkFile(context: WorkContext, app: App, item: Item): boolean {
   } catch (error) {
     // An unreadable work file matches no journal item: it reconciles as a conflict.
     if (error instanceof StoreError && error.code === "work-file-invalid") {
+      invalid.push({
+        code: error.code,
+        id: item.id,
+        message: error instanceof ReasonedStoreError ? error.reason : error.code,
+      });
       return false;
     }
     throw error;
   }
   if (!file) {
+    return false;
+  }
+  const findings = workFileFieldFindings(
+    { frontMatter: parseFrontMatter(file.text), path: file.path, stem: item.id, text: file.text },
+    app,
+  );
+  if (findings.length > 0) {
+    invalid.push(...findings.map(({ code, message }) => ({ code, id: item.id, message })));
     return false;
   }
   const owner = canonicalOwner(app, file);
@@ -139,40 +208,52 @@ function syncJournal(run: Run) {
   const { env, layout } = context;
   const repository = app.id;
   const git = transport(app.checkout ?? layout.root, env, appRemote(app), journalBranch(app));
-  const items = readLocal(run);
   const tip = git.fetch(cursor.tip);
+  // A branch deleted or renamed after this clone last saw it starts a fresh journal.
+  const newJournal = cursor.tip !== null && tip === null ? { previousTip: cursor.tip } : null;
+  const baseTip = newJournal === null ? cursor.tip : null;
+  const adopted = { ...cursor.adopted };
+  const items = readLocal(run, adopted);
   // Items recorded under a former app or role name read under the current one.
   const renames = store.renames();
   const current = (items: Journal) =>
     renames === undefined ? items : renameJournal(renames, items);
-  const base = current(git.read(cursor.tip));
+  const base = current(git.read(baseTip));
   const remote = current(git.read(tip));
   validate(base, repository, app.roles);
   validate(remote, repository, app.roles);
-  const { conflicts, incoming, merged } = reconcile(base, items, remote, (item) =>
-    matchesWorkFile(context, app, item),
+  const invalid: Invalid[] = [];
+  const { conflicts, diverged, incoming, merged } = reconcile(base, items, remote, (item) =>
+    matchesWorkFile(context, app, item, invalid),
   );
   validate(merged, repository, app.roles);
   store.transaction(() => {
-    ensure(canonicalJson([...items]) === canonicalJson([...readLocal(run)]), "work-local-changed");
+    ensure(
+      canonicalJson([...items]) === canonicalJson([...readLocal(run, adopted)]),
+      "work-local-changed",
+    );
     for (const [id, entries] of incoming) {
       appendEntries(store, merged.get(id)!, entries);
     }
+    adopt(run, remote, diverged, adopted);
   });
-  // A failed push still leaves a valid imported prefix. Retain the observed tip for retry.
-  const accepted = new Map(items);
-  for (const [id, item] of merged) {
-    if (!conflicts.includes(id)) {
-      accepted.set(id, item);
-    }
-  }
   if (tip) {
     git.pin(tip);
   }
-  saveCursor(run, accepted, tip, tip === null);
+  saveCursor(run, { adopted, tip }, tip === null);
   const published = git.publish(merged, tip);
   git.pin(published);
-  return { ...saveCursor(run, accepted, published, false), conflicts };
+  saveCursor(run, { adopted, tip: published }, false);
+  return {
+    adopted: diverged,
+    conflicts,
+    invalid,
+    items: readLocal(run, adopted).size,
+    newJournal,
+    repository,
+    schema: 1,
+    tip: published,
+  };
 }
 
 export const workSync = journal(
@@ -190,5 +271,8 @@ export const workSync = journal(
       );
     }),
   "optional",
-  (result) => (result.conflicts.length > 0 ? "problems" : undefined),
+  (result) =>
+    [result.adopted, result.conflicts, result.invalid].some((list) => list.length > 0)
+      ? "problems"
+      : undefined,
 );

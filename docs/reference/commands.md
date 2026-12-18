@@ -102,7 +102,7 @@ Commands whose normal result can be negative print their report and exit 1 with 
 stderr: [check](#check) and [role check](#role-check) with problems,
 [work ai-review](#work-ai-review) with findings or `needs-decision`,
 [work verify](#work-verify) with CI runs that have not passed, and
-[work sync](#work-sync) with conflicts. [status](#status) exits 0 whenever it prints a report and
+[work sync](#work-sync) with adopted, conflicting or invalid items. [status](#status) exits 0 whenever it prints a report and
 marks a partial one with `complete: false`. Retry only a transient exit 1, which prints on stderr. A refusal line may add
 `reason`, a short hint such as `{"error":"session-held","reason":"phase held"}`; `question answer`
 also adds `pending`.
@@ -743,7 +743,8 @@ coordination-kit work new WORK --title TEXT --scope TEXT [--owner ADDRESS] [--de
 Writes the work file of `WORK`, as `[APP:]PREFIX-NNNN`, at `docs/work/<id>.md` under the app's
 path, in the caller's Git worktree when it belongs to the app's checkout, else in the checkout,
 and adds its row to the design area's work index, as [work files](work-files.md#new-items)
-describes. It commits neither: the item exists once both are on the default branch. The file is
+describes. It writes both files and commits neither: commit them and land the commit, and the
+item exists once both are on the default branch. The file is
 `status: proposed`, or with `--approved REF` `status: approved` and `approved: REF`, such as
 `--approved "user, 2026-12-18"`. `--owner` takes one role of the item's app, `APP/ROLE`, or `APP`
 for a single-role app; another value is `app-owner-unconfigured`. Without `--owner` the owner
@@ -801,7 +802,9 @@ coordination-kit work ai-review WORK
 ```
 
 Runs the configured [AI review](../guides/ai-review.md) of the checkout `HEAD` against its merge
-base with the app's default branch. The review reads the policy and the item's work file on that
+base with the app's default branch. The working directory must be in a worktree of the app's
+checkout, such as `.worktrees/WORK_ID`; elsewhere it refuses with `work-checkout-mismatch`, whose
+`reason` names the expected checkout and the actual worktree and branch. The review reads the policy and the item's work file on that
 branch. Exits 0 when the review passes, is advisory, or is turned
 off by the configuration or the item (`{"status":"off"}`). With `findings` or `needs-decision` it
 prints the result and exits 1 with nothing on stderr; a provider failure is the transient
@@ -822,7 +825,9 @@ coordination-kit work ready WORK --summary TEXT --evidence REF ...
 ```
 
 Records a started item ready for integration after its required AI review, which refuses with
-`ai-review-no-reviewer` when no reviewer runs on the review's harness. `--summary` says what the
+`ai-review-no-reviewer` when no reviewer runs on the review's harness. Like
+[work ai-review](#work-ai-review), it runs in a worktree of the app's checkout
+(`work-checkout-mismatch`). `--summary` says what the
 candidate does in one line, and each `--evidence` names a check that passed by reference, such as
 `ci:run-42` or a URL, without whitespace (`invalid-ref`). The item records both on its
 `work.ready` event, which [work history](#work-history) prints. An item started with `--parent`
@@ -872,10 +877,24 @@ Exchanges an app's work journal through its checkout's only
 [remote](configuration.md#remote-and-default-branch) on the journal branch:
 `coordination-kit-work` for an app at the checkout root, else `coordination-kit-work-<app>`.
 `APP` defaults to the app holding the working directory, else the only app
-(`work-app-required`). Exit 1
-with a nonempty `conflicts` array and nothing on stderr means those IDs were isolated and the other
-items synced. A branch rewritten so it no longer contains the tip this clone last saw refuses with
-`work-journal-diverged`; an item that breaks the journal's rules refuses with
+(`work-app-required`). Prints `{schema, repository, items, tip, newJournal, adopted, conflicts,
+invalid}`:
+
+- `newJournal` is `{previousTip}` when the branch was deleted or renamed after this clone last
+  saw it: the sync starts a fresh branch from the local items. Otherwise it is null.
+- `adopted` lists the items where the published journal and this clone diverged. The published
+  side wins: the clone imports the published entries it lacks, keeps a start or close it already
+  recorded, and reads the item as published from then on.
+- `conflicts` lists the items left unsynced this time: an item whose work file on main differs
+  in owner or status, or breaks `check`'s field rules, and the items that depend on a diverged or
+  conflicting item, which sync on the next run.
+- `invalid` lists `{id, code, message}` for each work file that breaks `check`'s field rules,
+  such as an `owner` that names no role of the app.
+
+Each list exits 1 when it is nonempty, with nothing on stderr; the other items synced. The clone's
+cursor, `.coordination-kit/work-sync-<hash>.json`, records the tip it last saw and the items it
+adopted. A branch rewritten so it no longer contains that tip refuses with
+`work-journal-diverged`, and an item that breaks the journal's rules refuses with
 `work-journal-invalid`, whose `reason` names the item and the rule. See
 [share work through Git](../guides/standalone.md#share-work-through-git).
 

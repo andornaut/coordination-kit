@@ -46,8 +46,9 @@ export function combine(base: Item | undefined, left: Item, right: Item): Item |
 /**
  * Three-way reconcile of an app's journal: the last tip this clone saw (`base`), the local items
  * and the remote tip. Returns the merged journal to publish, the entries each local item lacks
- * (`incoming`) and the conflicting IDs, which keep their remote form and import nothing. A
- * conflict extends to every item that depends on it. `admit` refuses an item that changed.
+ * (`incoming`), the `diverged` IDs, where neither side continues the other and the published side
+ * wins, and the `conflicts`, items `admit` refuses. Diverged and conflicting items keep their
+ * remote form and import nothing; every item that depends on one is a conflict until the next sync.
  */
 export function reconcile(
   base: Journal,
@@ -58,6 +59,7 @@ export function reconcile(
   const merged = new Map(remote);
   const incoming = new Map<string, Entry[]>();
   const conflicts = new Set<string>();
+  const diverged = new Set<string>();
   for (const [id, b] of base) {
     const current = remote.get(id);
     ensure(current && advance(b, current), "work-journal-history-lost");
@@ -73,7 +75,7 @@ export function reconcile(
     }
     const next = combine(base.get(id), item, current);
     if (!next) {
-      conflicts.add(id);
+      diverged.add(id);
       continue;
     }
     merged.set(id, next);
@@ -104,9 +106,13 @@ export function reconcile(
       }
     }
   }
-  for (const id of conflicts) {
+  const held = new Set([...diverged, ...conflicts]);
+  for (const id of held) {
     for (const child of children.get(id) ?? []) {
-      conflicts.add(child);
+      held.add(child);
+      if (!diverged.has(child)) {
+        conflicts.add(child);
+      }
     }
     incoming.delete(id);
     const current = remote.get(id);
@@ -116,7 +122,7 @@ export function reconcile(
       merged.delete(id);
     }
   }
-  return { conflicts: [...conflicts].sort(), incoming, merged };
+  return { conflicts: [...conflicts].sort(), diverged: [...diverged].sort(), incoming, merged };
 }
 // Use plumbing so neither the source index nor a checked-out branch participates.
 export function transport(
@@ -190,6 +196,10 @@ export function transport(
     cache.set(commit, items);
     return items;
   }
+  /**
+   * Fetch the branch tip, or null when the branch is absent. An existing branch must still
+   * contain `base`, the tip the cursor recorded.
+   */
   function fetch(base: string | null) {
     const tip = git(["ls-remote", "--refs", remote, branch]).split("\t")[0] || null;
     if (tip) {
@@ -212,8 +222,6 @@ export function transport(
           );
         }
       }
-    } else {
-      ensure(!base, "work-journal-branch-missing");
     }
     return tip;
   }

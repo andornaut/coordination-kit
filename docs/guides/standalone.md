@@ -227,19 +227,28 @@ and evidence references stay local. The CLI never copies the private journal to 
 
 ### Resolve divergent work
 
-Read the JSON `conflicts` array when sync exits 1. Sync leaves each conflicting item and its
-dependents unchanged on both sides while exchanging unrelated items. A rejected push leaves the
-local journal intact. Retry `ck work sync` to fetch the winning commit.
+Read the JSON `adopted`, `conflicts` and `invalid` arrays when sync exits 1; unrelated items
+synced. A rejected push leaves the local journal intact. Retry `ck work sync` to fetch the
+winning commit.
 
-For duplicate offline claims, keep the losing clone intact. Use `work show ID` there to review
-its scope and evidence. Initialize and synchronize a clean clone to see the accepted claim.
-Recreate distinct work there under a fresh ID, carrying the source changes and dependent
-references forward explicitly. Verify the item's state and candidate before resuming. Keep the
-old checkout until all local work and holds are accounted for. Do not replace journal files,
-reset the base ref or force push. A journal branch that disappeared refuses with
-`work-journal-branch-missing`, and one rewritten so it no longer contains the last commit this
-clone saw refuses with `work-journal-diverged`: restore the accepted history before retrying. An
-item that breaks the journal's rules refuses with `work-journal-invalid`, whose `reason` names the
-item and the rule. The local `refs/coordination-kit/work-base` ref, or
-`refs/coordination-kit/work-base-APP` for an app in a subdirectory, keeps the last observed
-commit.
+When this clone and the published journal changed the same item in ways neither continues, such
+as two offline starts where the other clone then cancelled the item, the published side wins.
+Sync lists the item in `adopted`, imports the published entries this clone lacks, such as the
+cancel, and reads the item as published from then on; a start or close this clone already
+recorded stays in its local store. The next sync is clean, and the other clone never sees a
+conflict. Items that depend on an adopted item sync on the next run.
+
+An item whose work file on main differs from the journal in owner or status stays in `conflicts`
+until the default branches agree: pull the default branch and sync again. A work file that breaks
+`check`'s field rules, such as an `owner` that names no role of the app, is also listed in
+`invalid` with the rule; fix the file and sync again.
+
+The base of each sync is the tip that the clone's cursor, `.coordination-kit/work-sync-<hash>.json`,
+records; the local `refs/coordination-kit/work-base` ref, or `refs/coordination-kit/work-base-APP`
+for an app in a subdirectory, keeps it reachable. When the journal branch was deleted or renamed
+after that, sync starts a fresh branch from this clone's items and reports the old tip as
+`newJournal.previousTip`. Another clone that saw the old branch then refuses the fresh one with
+`work-journal-diverged`, as it refuses a branch rewritten so it no longer contains its tip:
+restore the accepted history, or move that clone's cursor aside, before retrying. Do not replace
+journal files or force push. An item that breaks the journal's rules refuses with
+`work-journal-invalid`, whose `reason` names the item and the rule.

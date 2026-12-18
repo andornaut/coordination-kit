@@ -145,3 +145,4 @@ Reference: [work files](../reference/work-files.md),
 | ck-0226 | Link the project skill folder                                                   | [ck-0226.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0226.md) |
 | ck-0227 | Refuse a wrong skill layout in role join                                        | [ck-0227.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0227.md) |
 | ck-0228 | Remove the empty retained list                                                  | [ck-0228.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0228.md) |
+| ck-0229 | Fix the work-sync dogfood findings                                              | [ck-0229.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0229.md) |

@@ -343,7 +343,7 @@ export const SPECS = {
     options: WORK_NEW_OPTIONS,
     summary:
       "write the work file of WORK, as [APP:]PREFIX-NNNN, and its work index row, proposed or " +
-      "approved; commit them to the default branch",
+      "approved, without committing them; the item exists once both are on the default branch",
     values: { "ai-review": "required|off", approved: "REF", design: "AREA", scope: "TEXT" },
   },
   "work start": {

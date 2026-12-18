@@ -162,6 +162,14 @@ function frontMatterFindings(file: WorkFile, app: OwnerApp | undefined): Finding
   return findings;
 }
 
+/**
+ * The front-matter and field findings of one work file, the rules `work sync` applies before it
+ * shares an item: front matter, required and known fields, `owner`, `id` and `status`.
+ */
+export function workFileFieldFindings(file: WorkFile, app: OwnerApp): Finding[] {
+  return frontMatterFindings(file, app).filter((finding) => finding.code !== "decision-invalid");
+}
+
 function privacyFindings(hostname: string, path: string, text: string): Finding[] {
   return text.split("\n").flatMap((line, index) =>
     privateText(hostname, line).map((code) => ({

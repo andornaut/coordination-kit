@@ -405,7 +405,8 @@ export function workUnblock(context: WorkContext, item: ItemRef): WorkOutput {
  * The checkout an item's AI review reads: the caller's Git worktree, which must belong to the
  * checkout holding the item's app.
  */
-function reviewCheckout(context: WorkContext, app: App): string {
+function reviewCheckout(context: WorkContext, item: ItemRef): string {
+  const { app } = item;
   let top: string;
   let checkout: string;
   try {
@@ -415,7 +416,19 @@ function reviewCheckout(context: WorkContext, app: App): string {
     throw new StoreError("work-checkout-unavailable");
   }
   if (checkout !== app.checkout) {
-    throw new StoreError("work-checkout-mismatch");
+    let branch = "a detached HEAD";
+    try {
+      branch = `branch ${context.git(context.cwd, ["symbolic-ref", "--short", "HEAD"]).trim()}`;
+    } catch {
+      // A detached HEAD has no branch.
+    }
+    throw new ReasonedStoreError(
+      "work-checkout-mismatch",
+      failureReason(
+        `expected a worktree of ${app.checkout ?? "the app's checkout"}, such as ` +
+          `.worktrees/${item.id} on branch ${item.id}; found ${top} on ${branch}`,
+      ),
+    );
   }
   return top;
 }
@@ -439,7 +452,7 @@ function reviewInput(context: WorkContext, at: Target, root: string) {
 }
 
 export function workReviewSettings(context: WorkContext, item: ItemRef) {
-  return reviewInput(context, target(context, item), reviewCheckout(context, item.app));
+  return reviewInput(context, target(context, item), reviewCheckout(context, item));
 }
 
 export function workReady(
@@ -449,7 +462,7 @@ export function workReady(
 ): WorkOutput {
   const at = target(context, item);
   const actor = callerFor(context, at);
-  const root = reviewCheckout(context, item.app);
+  const root = reviewCheckout(context, item);
   return withWorkWrite(context, at, (store, at) => {
     requireAnsweredDependencies(store, at);
     requireAiReview({

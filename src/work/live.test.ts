@@ -503,7 +503,14 @@ describe("work verbs on work-file items", () => {
     );
     workStart(kit, item);
     expect(code(() => workReady(kit, item))).toBe("ai-review-required");
-    expect(code(() => workReady(live(fixture), item))).toBe("work-checkout-mismatch");
+    expect(() => workReady(live(fixture), item)).toThrow(
+      expect.objectContaining({
+        code: "work-checkout-mismatch",
+        reason:
+          `expected a worktree of ${realpathSync(fixture.kit)}, such as .worktrees/${item.id} ` +
+          `on branch ${item.id}; found ${realpathSync(fixture.root)} on branch main`,
+      }),
+    );
     const io = liveIo(fixture, cwd);
     // A Codex caller's review runs the Codex provider.
     const withProvider = {

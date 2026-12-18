@@ -445,23 +445,29 @@ export function renameJournal(renames: Renames, items: Journal): Journal {
   return renamed;
 }
 
+/** The store key of a shared entry: one per item for its start, close and proposal steps. */
+export function entryKey({ id, repository }: Item, entry: Entry): string {
+  const { kind } = entry;
+  const base = PROJECT_TASK_KINDS.has(kind) ? `${kind}:${id}` : `${kind}:${repository}:${id}`;
+  return [
+    "project-task.proposed",
+    "project-task.started",
+    "project-task.approved",
+    "project-task.closed",
+    "work.started",
+    "work.finished",
+  ].includes(kind)
+    ? base
+    : `${base}:shared:${digest(entry)}`;
+}
+
 /** Import `entries` of `item` into the store; an entry the store already holds is a conflict. */
 export function appendEntries(store: Store, item: Item, entries: Entry[]) {
   const { id, repository } = item;
   for (const entry of entries) {
     const { at, data, kind, role } = entry;
     const task = PROJECT_TASK_KINDS.has(kind);
-    const base = task ? `${kind}:${id}` : `${kind}:${repository}:${id}`;
-    const key = [
-      "project-task.proposed",
-      "project-task.started",
-      "project-task.approved",
-      "project-task.closed",
-      "work.started",
-      "work.finished",
-    ].includes(kind)
-      ? base
-      : `${base}:shared:${digest(entry)}`;
+    const key = entryKey(item, entry);
     const payload = task
       ? { ...data, id, ...(kind === "project-task.proposed" ? { app: repository } : {}) }
       : {
