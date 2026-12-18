@@ -10,14 +10,14 @@ workspace-kit --help
 workspace-kit --version [--json]
 ```
 
-| Command                             | Does                                                | Without `ADDRESS`                                                                                                                |
-| ----------------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| [`check [ADDRESS...]`](#check)      | Checks the configuration and kit installs           | Checks the session name and working directory of every registered role. With `ADDRESS`, only those roles'.                       |
-| [`status [ADDRESS...]`](#status)    | Reports sessions, role checks, wakes and the runner | Reports every registered role, including unbound ones.                                                                           |
-| [`brief ADDRESS...`](#brief)        | Writes, and with `--send` sends, startup briefs     | Not allowed.                                                                                                                     |
-| [`start ADDRESS...\|--all`](#start) | Launches sessions                                   | A usage error. `--all` selects every registered role and the workspace-managed runner, and resumes wakes after a verified start. |
-| [`stop ADDRESS...\|--all`](#stop)   | Exits sessions                                      | A usage error. `--all` pauses wakes, stops the managed runner and exits every session.                                           |
-| [`help [COMMAND]`](#help)           | Prints help                                         | Prints the top-level help.                                                                                                       |
+| Command                             | Does                                                | Without `ADDRESS`                                                                                                                                                            |
+| ----------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`check [ADDRESS...]`](#check)      | Checks the configuration and kit installs           | Checks the session name and working directory of every registered role. With `ADDRESS`, only those roles'.                                                                   |
+| [`status [ADDRESS...]`](#status)    | Reports sessions, role checks, wakes and the runner | Reports every registered role, including unbound ones, or with `--handoff ID` the handoff's roles.                                                                           |
+| [`brief ADDRESS...`](#brief)        | Writes, and with `--send` sends, startup briefs     | A usage error. `--handoff ID` selects the handoff's roles.                                                                                                                   |
+| [`start ADDRESS...\|--all`](#start) | Launches sessions                                   | A usage error. `--all` selects every registered role and the workspace-managed runner, and resumes wakes after a verified start. `--handoff ID` selects the handoff's roles. |
+| [`stop ADDRESS...\|--all`](#stop)   | Exits sessions                                      | A usage error. `--all` pauses wakes, stops the managed runner and exits every session.                                                                                       |
+| [`help [COMMAND]`](#help)           | Prints help                                         | Prints the top-level help.                                                                                                                                                   |
 
 `workspace-kit --help` lists the commands and `workspace-kit COMMAND --help`
 lists each command's options. An unknown command or option is a usage error.

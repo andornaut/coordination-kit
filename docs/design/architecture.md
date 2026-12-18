@@ -208,7 +208,8 @@ imports no Coordination Kit modules and reads none of its files.
 | `role check [ADDRESS...]`                  | The identity part of `status`, and the guard before each launch by `start` and each `brief --send`: the role is bound, its conversation exists on its harness and the Codex socket answers |
 | `question list --state pending`            | Roles whose frontends `stop` must leave open                                                                                                                                               |
 | `wake status`, `wake pause`, `wake resume` | The wake pause in `status`, and around `stop --all` and `start --all`                                                                                                                      |
-| `status --format json`                     | Each selected role's pending questions, active holds and unread messages in `status`, and its stale wake channel in `status`                                                               |
+| `status --format json`                     | Each selected role's pending questions, active holds, unread messages and stale wake channel in `status`                                                                                   |
+| `handoff show ID`                          | For `--handoff ID`, the handoff's state, target harness and roles                                                                                                                          |
 | `msg send --key KEY`                       | Startup briefs for launched sessions and `brief --send`, keyed so a retry returns the stored original                                                                                      |
 | `wake channel`                             | The MCP channel server in each Claude frontend's launch configuration                                                                                                                      |
 

@@ -1061,15 +1061,6 @@ test("--handoff is accepted only by status, brief and start, and needs an ID", a
       new RegExp(`Unknown option --handoff for ${command}`),
     );
   }
-  for (const argv of [
-    ["start", "--held", "coordinator"],
-    ["start", "--harness", "claude", "coordinator"],
-    ["start", "--handoff-marker", "h-1", "coordinator"],
-    ["status", "--harness", "claude", "coordinator"],
-  ]) {
-    // eslint-disable-next-line no-await-in-loop
-    await assert.rejects(main({}, argv), /Unknown option/);
-  }
   await assert.rejects(main({}, ["brief", "--handoff="]), /--handoff needs an ID/);
   await assert.rejects(
     main({}, ["start", "--all", "--handoff", "h-1"]),
@@ -1082,6 +1073,10 @@ test("removed forms are usage errors without aliases", async () => {
     ["resume", "coordinator"],
     ["check", "--role", "coordinator"],
     ["brief", "coordinator", "--dispatch"],
+    ["start", "--held", "coordinator"],
+    ["start", "--harness", "claude", "coordinator"],
+    ["start", "--handoff-marker", "h-1", "coordinator"],
+    ["status", "--harness", "claude", "coordinator"],
   ]) {
     // eslint-disable-next-line no-await-in-loop
     await assert.rejects(main({}, argv), /Unknown (command|option)/);
