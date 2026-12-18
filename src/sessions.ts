@@ -37,6 +37,7 @@ import {
 } from "./coordination-cli.ts";
 import { deliveryDiagnostics } from "./delivery-runner.ts";
 import { installedMessaging } from "./installed-kits.ts";
+import { problem } from "./problems.ts";
 import { orientationId, queueOrientation, startupBrief } from "./session-brief.ts";
 import { inspectPanes, missingTmuxServer, processes, runTmux } from "./session-observation.ts";
 import { launchArgs, plan, quote, remoteMatches, verification } from "./session-plan.ts";
@@ -412,26 +413,42 @@ async function sessionReport(
   }
   const problems = sessions
     .filter((s) => s.state === "blocked")
-    .map((s) => `${s.role}: ${s.reason}`);
+    .map((s) =>
+      problem(
+        s.reason === inspection.failure ? "tmux-unavailable" : "session-blocked",
+        `${s.role}: ${s.reason}`,
+        s.role,
+      ),
+    );
   // Whether status read every source it reports for the selected roles.
   let complete = inspection.failure === undefined || sessions.every((s) => s.state === "unbound");
   for (const session of sessions) {
     if (session.state === "live" && !remoteMatches(settings, session)) {
       problems.push(
-        `${session.role}: live frontend lacks matching remote configuration; preserved`,
+        problem(
+          "remote-configuration-mismatch",
+          `${session.role}: live frontend lacks matching remote configuration; preserved`,
+          session.role,
+        ),
       );
     }
   }
   for (const session of sessions) {
     if (!existsSync(session.cwd)) {
-      problems.push(`${session.role}: working directory missing: ${session.cwd}`);
+      problems.push(
+        problem(
+          "working-directory-missing",
+          `${session.role}: working directory missing: ${session.cwd}`,
+          session.role,
+        ),
+      );
     }
   }
   for (const session of sessions.filter((s) => s.id && s.state !== "live")) {
     try {
       roleChannel(layout, false, session);
     } catch (error) {
-      problems.push(errorMessage(error));
+      problems.push(problem("wake-channel-invalid", errorMessage(error), session.role));
     }
   }
   if (command === "brief" && request.send) {
@@ -478,7 +495,7 @@ async function sessionReport(
   }
   if (command === "launch") {
     if (problems.length) {
-      throw new Error(problems.join("; "));
+      throw new Error(problems.map(({ message }) => message).join("; "));
     }
     const lockPath = resolve(layout.stateDir, "session-resume.lock");
     const tmux = ports.tmux ?? runTmux;
@@ -549,30 +566,43 @@ async function sessionReport(
       identity = roleCheck(ports, root, options.roles);
       if (!identity.passed) {
         problems.push(
-          `coordination-kit role check reported failing roles: ${failingRoles(identity.report).join(", ")}`,
+          problem(
+            "role-check-failed",
+            `coordination-kit role check reported failing roles: ${failingRoles(identity.report).join(", ")}`,
+          ),
         );
       }
     } catch (error) {
       complete = false;
-      problems.push(errorMessage(error));
+      problems.push(problem("role-check-unavailable", errorMessage(error)));
     }
     let paused: boolean | null = null;
     try {
       paused = ports.wakePaused ? ports.wakePaused() : wakeControl(ports, root).paused();
     } catch (error) {
       complete = false;
-      problems.push(errorMessage(error));
+      problems.push(problem("wakes-unavailable", errorMessage(error)));
     }
     const store = readCoordinationStore(ports, root);
     const coordination = countCoordination(roleList, options.roles, store);
     if (coordination.status === "unavailable") {
       complete = false;
-      problems.push(`coordination-kit status unavailable: ${String(coordination.reason)}`);
+      problems.push(
+        problem(
+          "coordination-unavailable",
+          `coordination-kit status unavailable: ${String(coordination.reason)}`,
+        ),
+      );
     }
     const delivery = deliveryDiagnostics(ports, root);
     if (delivery.runner.status === "unavailable") {
       complete = false;
-      problems.push(`delivery-kit status unavailable: ${String(delivery.runner.reason)}`);
+      problems.push(
+        problem(
+          "delivery-unavailable",
+          `delivery-kit status unavailable: ${String(delivery.runner.reason)}`,
+        ),
+      );
     }
     problems.push(...staleChannelProblems(store, options.roles));
     status = {
@@ -583,7 +613,7 @@ async function sessionReport(
     };
   }
   const report = {
-    schema: 1,
+    schema: 2,
     ...(command === "status" ? { complete } : {}),
     revision: roleList.revision,
     verification,
@@ -591,6 +621,7 @@ async function sessionReport(
     ...status,
     sessions,
     problems,
+    warnings: [],
   };
   return { report, sessions };
 }

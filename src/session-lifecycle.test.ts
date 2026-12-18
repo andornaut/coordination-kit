@@ -107,7 +107,8 @@ test("status reports Coordination Kit's role check and wakes beside the session 
     output: (text) => (report = JSON.parse(text)),
   };
   assert.equal(await main(ports, ["status", "--root", root, "coordinator"]), 0);
-  assert.equal(report.schema, 1);
+  assert.equal(report.schema, 2);
+  assert.deepEqual(report.warnings, []);
   assert.equal(report.codexControlSocket, "/run/codex/control.sock");
   assert.deepEqual(report.wakes, { paused: false });
   assert.deepEqual(report.coordination, {
@@ -135,9 +136,11 @@ test("status reports Coordination Kit's role check and wakes beside the session 
       ],
     },
   });
-  assert.deepEqual(report.problems, [
-    "delivery-kit status unavailable: Delivery Kit status did not describe the runner",
-  ]);
+  const deliveryUnavailable = {
+    code: "delivery-unavailable",
+    message: "delivery-kit status unavailable: Delivery Kit status did not describe the runner",
+  };
+  assert.deepEqual(report.problems, [deliveryUnavailable]);
   assert.deepEqual(
     ck.calls.slice(-3).map(({ args }) => args.slice(0, 4)),
     [
@@ -151,8 +154,11 @@ test("status reports Coordination Kit's role check and wakes beside the session 
   assert.equal(report.roleCheck.passed, false);
   assert.equal(report.sessions[0].state, "unbound");
   assert.deepEqual(report.problems, [
-    "coordination-kit role check reported failing roles: coordinator (unbound)",
-    "delivery-kit status unavailable: Delivery Kit status did not describe the runner",
+    {
+      code: "role-check-failed",
+      message: "coordination-kit role check reported failing roles: coordinator (unbound)",
+    },
+    deliveryUnavailable,
   ]);
   // An unreadable store leaves every count unknown rather than zero.
   state.coordination = { store: { status: "unavailable", reason: "store-unreadable" } };
@@ -162,10 +168,12 @@ test("status reports Coordination Kit's role check and wakes beside the session 
     reason: "store unavailable: store-unreadable",
     roles: { coordinator: { pendingQuestions: null, activeHolds: null, unread: null } },
   });
-  assert.ok(
-    report.problems.includes(
-      "coordination-kit status unavailable: store unavailable: store-unreadable",
-    ),
+  assert.deepEqual(
+    report.problems.find(({ code }: { code: string }) => code === "coordination-unavailable"),
+    {
+      code: "coordination-unavailable",
+      message: "coordination-kit status unavailable: store unavailable: store-unreadable",
+    },
   );
 });
 
@@ -197,11 +205,11 @@ test("status is complete only when it read every source for the selected roles",
         ? { status: 2, stdout: "", stderr: "fixture failure" }
         : ck(dir, args, env);
   const unavailable: [string, Partial<Ports>][] = [
-    ["role check", { ck: failCk("role check") }],
-    ["wake status", { ck: failCk("wake status") }],
-    ["delivery-kit status", { dk: () => ({ status: 1, stdout: "", stderr: "fixture failure" }) }],
+    ["role-check-unavailable", { ck: failCk("role check") }],
+    ["wakes-unavailable", { ck: failCk("wake status") }],
+    ["delivery-unavailable", { dk: () => ({ status: 1, stdout: "", stderr: "fixture failure" }) }],
     [
-      "tmux",
+      "tmux-unavailable",
       {
         panes: () => {
           throw new Error("tmux inspection unavailable");
@@ -209,17 +217,26 @@ test("status is complete only when it read every source for the selected roles",
       },
     ],
   ];
-  for (const [source, ports] of unavailable) {
+  for (const [code, ports] of unavailable) {
     // eslint-disable-next-line no-await-in-loop
     const partial = await status(ports);
-    assert.equal(partial.complete, false, source);
-    assert.notDeepEqual(partial.problems, [], source);
+    assert.equal(partial.complete, false, code);
+    assert.deepEqual(
+      partial.problems.map((entry: { code: string }) => entry.code),
+      [code],
+    );
   }
   assert.deepEqual(
     report.sessions.map((entry: Session) => [entry.state, entry.reason]),
     [["blocked", "tmux inspection unavailable"]],
   );
-  assert.deepEqual(report.problems, ["coordinator: tmux inspection unavailable"]);
+  assert.deepEqual(report.problems, [
+    {
+      code: "tmux-unavailable",
+      message: "coordinator: tmux inspection unavailable",
+      subject: "coordinator",
+    },
+  ]);
   state.coordination = { store: { status: "unavailable", reason: "store-unreadable" } };
   assert.equal((await status()).complete, false);
   // The store is absent when nothing is recorded yet, which is a complete read.
@@ -1020,7 +1037,11 @@ test("Claude brief send needs Remote Control only when claude.remoteControl is o
   assert.equal(await main(ports(true), send), 1);
   assert.equal(output.sessions[0].orientation.state, "not-sent");
   assert.deepEqual(output.problems, [
-    "coordinator: live frontend lacks matching remote configuration; preserved",
+    {
+      code: "remote-configuration-mismatch",
+      message: "coordinator: live frontend lacks matching remote configuration; preserved",
+      subject: "coordinator",
+    },
   ]);
 });
 

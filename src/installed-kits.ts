@@ -3,6 +3,7 @@ import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, resolve, sep } from "node:path";
 
 import workspacePackage from "../package.json" with { type: "json" };
+import { type Problem, problem } from "./problems.ts";
 
 const coordinationKit = "@andornaut/coordination-kit";
 const deliveryKit = "@andornaut/delivery-kit";
@@ -127,12 +128,17 @@ export function inPeerRange(range: string, version: string): boolean {
 }
 
 /** Problems with the kits installed at the workspace root. */
-export function kitProblems(kits: KitVersions): string[] {
+export function kitProblems(kits: KitVersions): Problem[] {
   const problems = [];
   if (kits.unreadable.workspaceKit !== undefined) {
-    problems.push(`Workspace Kit install unreadable: ${kits.unreadable.workspaceKit}`);
+    problems.push(
+      problem(
+        "kit-unreadable",
+        `Workspace Kit install unreadable: ${kits.unreadable.workspaceKit}`,
+      ),
+    );
   } else if (kits.installed.workspaceKit === null) {
-    problems.push("Workspace Kit is not installed at the workspace root");
+    problems.push(problem("kit-missing", "Workspace Kit is not installed at the workspace root"));
   }
   for (const [kit, label] of [
     ["coordinationKit", "Coordination Kit"],
@@ -142,11 +148,18 @@ export function kitProblems(kits: KitVersions): string[] {
     const range = kits.peerRanges[kit];
     const unreadable = kits.unreadable[kit];
     if (unreadable !== undefined) {
-      problems.push(`Workspace ${label} install unreadable: ${unreadable}`);
+      problems.push(
+        problem("kit-unreadable", `Workspace ${label} install unreadable: ${unreadable}`),
+      );
     } else if (version === null) {
-      problems.push(`Workspace ${label} missing (peer range ${range})`);
+      problems.push(problem("kit-missing", `Workspace ${label} missing (peer range ${range})`));
     } else if (!inPeerRange(range, version)) {
-      problems.push(`Workspace ${label} ${version} is outside the peer range ${range}`);
+      problems.push(
+        problem(
+          "kit-peer-range",
+          `Workspace ${label} ${version} is outside the peer range ${range}`,
+        ),
+      );
     }
   }
   return problems;

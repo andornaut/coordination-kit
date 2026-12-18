@@ -81,7 +81,7 @@ refuses with exit 3:
 
 ### Output and exit status
 
-Every command prints one JSON report with `schema: 1` on stdout. Only `help`,
+Every command prints one JSON report with `schema: 2` on stdout. Only `help`,
 `--help` and `--version` print text. A usage error prints two lines on stderr,
 the message and a hint, and never the full usage:
 
@@ -97,17 +97,17 @@ on stderr, and a refusal prints one JSON line on stderr.
 | Exit | Meaning                                                                                                                                                                                                                                                                                                    |
 | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0    | Success. `status` always exits 0 after printing its report, even with `complete: false`, and `brief` does unless `--send` reports a brief as `not-sent` or `unavailable`.                                                                                                                                  |
-| 1    | `check` lists problems, `start` or `stop` blocks an entry, `start` lists problems, `brief --send` reports a brief as `not-sent` or `unavailable`, or a command failed.                                                                                                                                     |
+| 1    | `check`, `start` or `stop` lists [problems](#problems), `brief --send` reports a brief as `not-sent` or `unavailable`, or a command failed.                                                                                                                                                                |
 | 2    | Usage error.                                                                                                                                                                                                                                                                                               |
 | 3    | Refusal: `workspace-kit.json` is missing (`{"error": "config-missing", "path": PATH}` on stderr), an `ADDRESS` is unknown (`{"error": "unknown-address", "address": ADDRESS}`) or a `--handoff` cannot be prepared ([Handoff targets](#handoff-targets)), the shape Coordination Kit and Delivery Kit use. |
 
-| Command  | Report                                                                                                                                                                     |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `check`  | `ok`, `revision`, `kits`, `coordination.check`, `delivery` (`managed` and `check`) and `problems`                                                                          |
-| `status` | `complete`, `revision`, `verification`, `codexControlSocket`, `roleCheck`, `wakes`, `coordination`, `delivery` (`managed`, `runner` and `apps`), `sessions` and `problems` |
-| `brief`  | `revision`, `verification`, `codexControlSocket`, `sessions` with each brief, and `problems`                                                                               |
-| `start`  | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`) and `problems`                                                                                        |
-| `stop`   | `sessions`, `runner` and `wakes`                                                                                                                                           |
+| Command  | Report                                                                                                                                                                                 |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check`  | `ok`, `revision`, `kits`, `coordination.check`, `delivery` (`managed` and `check`), `problems` and `warnings`                                                                          |
+| `status` | `complete`, `revision`, `verification`, `codexControlSocket`, `roleCheck`, `wakes`, `coordination`, `delivery` (`managed`, `runner` and `apps`), `sessions`, `problems` and `warnings` |
+| `brief`  | `revision`, `verification`, `codexControlSocket`, `sessions` with each brief, `problems` and `warnings`                                                                                |
+| `start`  | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`), `problems` and `warnings`                                                                                        |
+| `stop`   | `sessions`, `runner`, `wakes`, `problems` and `warnings`                                                                                                                               |
 
 `verification` in the `status` and `brief` reports is a fixed note: the native
 project, pending questions, quota, HOLD and Remote Control connection need the
@@ -118,6 +118,50 @@ includes the role's working directory, `cwd`, its tmux window, `name`, and its
 [`claude.remoteControl`](configuration.md#claude) is on, each Claude session
 carries `remoteControl: true` and its Remote Control title,
 `remoteControlTitle`, which is its title. Codex sessions carry neither.
+
+### Problems
+
+`problems` and `warnings` are lists of `{code, message, subject}` objects.
+`code` is stable, `message` is for people, and `subject` is the role address or
+app the entry concerns, absent when it concerns none:
+
+```json
+{
+  "code": "working-directory-missing",
+  "message": "example/tech: working directory missing: /workspace/tech",
+  "subject": "example/tech"
+}
+```
+
+No command reports a warning yet, so `warnings` is always empty.
+
+| Code                            | Commands                           | Meaning                                                                                    |
+| ------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------ |
+| `settings-invalid`              | `check`                            | `workspace-kit.json` is invalid.                                                           |
+| `role-list-unavailable`         | `check`                            | `coordination-kit role list` failed.                                                       |
+| `kit-missing`                   | `check`                            | A kit is not installed at the workspace root.                                              |
+| `kit-unreadable`                | `check`                            | A kit's installed `package.json` cannot be read.                                           |
+| `kit-peer-range`                | `check`                            | An installed kit is outside its peer range.                                                |
+| `session-name-collision`        | `check`                            | Two selected roles use one tmux window. The subject is the second role.                    |
+| `notify-address-unknown`        | `check`                            | A `delivery.notify` entry is neither a role address nor an app.                            |
+| `coordination-check-failed`     | `check`                            | `coordination-kit check` did not run.                                                      |
+| `coordination-check-problems`   | `check`                            | `coordination-kit check` reported problems.                                                |
+| `delivery-check-failed`         | `check`                            | `delivery-kit check` did not run.                                                          |
+| `delivery-check-problems`       | `check`                            | `delivery-kit check` reported problems.                                                    |
+| `working-directory-missing`     | `check`, `status`, `brief`         | A selected role's working directory is missing.                                            |
+| `remote-configuration-mismatch` | `status`, `brief`                  | A live frontend lacks its [remote configuration](configuration.md#remote-configuration).   |
+| `wake-channel-invalid`          | `status`, `brief`                  | A role's wake channel cannot be built for its conversation.                                |
+| `tmux-unavailable`              | `status`, `brief`                  | tmux inspection failed, so each selected session is blocked.                               |
+| `session-blocked`               | `status`, `brief`, `start`, `stop` | A session is blocked. The message gives the reason.                                        |
+| `role-check-failed`             | `status`                           | `coordination-kit role check` reported failing roles.                                      |
+| `role-check-unavailable`        | `status`                           | `coordination-kit role check` did not run.                                                 |
+| `wakes-unavailable`             | `status`                           | The wake pause could not be read.                                                          |
+| `coordination-unavailable`      | `status`                           | The Coordination Kit store could not be read.                                              |
+| `delivery-unavailable`          | `status`                           | `delivery-kit status` did not describe the runner.                                         |
+| `wake-channel-stale`            | `status`                           | A role's wake channel runs a Coordination Kit that is no longer installed.                 |
+| `runner-blocked`                | `start`, `stop`                    | Delivery Kit's runner is blocked.                                                          |
+| `codex-thread-name-failed`      | `start`                            | A Codex thread was not named.                                                              |
+| `wakes-not-resumed`             | `start`                            | `start --all` kept the wake pause because it could not verify every session or the runner. |
 
 ## check
 
@@ -298,7 +342,8 @@ launched Claude role is reported as blocked when the pane shows a
 directory-trust prompt or any other prompt, when the pane is unavailable, when
 no warning appears within 60 seconds, or when the warning is still shown at
 the timeout. A Codex thread name failure never blocks the launch: `start` adds
-`ROLE: Codex thread name not set: REASON` to its `problems` and exits 1.
+a `codex-thread-name-failed` problem with the message
+`ROLE: Codex thread name not set: REASON` and exits 1.
 
 `--handoff ID` prepares the held [handoff targets](#handoff-targets) on the
 handoff's target harness. `--new` creates a Claude conversation with its

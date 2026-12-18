@@ -11,7 +11,7 @@ import {
 import { stopCommandTimeout, stopManagedRunner, workspaceDk } from "./delivery-runner.ts";
 import { observeRegisteredSessions, runTmux } from "./session-observation.ts";
 import { CHANNEL_SERVER, resumeLock } from "./sessions.ts";
-import { classifyPane, formatReport } from "./start.ts";
+import { blockedProblems, classifyPane, formatReport } from "./start.ts";
 import type { Ports, Request, Session, Tmux } from "./types.ts";
 import { withWorkspaceLifecycle, workspaceWakeControl } from "./workspace-lifecycle.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
@@ -178,10 +178,9 @@ export async function runStop(ports: Ports, request: Request): Promise<number> {
           ),
         );
       }
-      output(formatReport(report, runner, scoped ? null : { paused: true }));
-      return report.some((item) => item.state === "blocked") || runner?.action === "blocked"
-        ? EXIT_PROBLEMS
-        : EXIT_OK;
+      const problems = blockedProblems(report, runner);
+      output(formatReport(report, runner, scoped ? null : { paused: true }, problems));
+      return problems.length ? EXIT_PROBLEMS : EXIT_OK;
     }),
   );
 }

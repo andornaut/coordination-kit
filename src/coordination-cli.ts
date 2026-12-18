@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { isAbsolute, resolve } from "node:path";
 
 import { type InstalledCli, installedMessaging } from "./installed-kits.ts";
+import { type Problem, problem } from "./problems.ts";
 import { AddressNotInHandoff, HandoffClosed, Refusal, UnknownAddress } from "./refusal.ts";
 import type {
   AppEntry,
@@ -746,13 +747,16 @@ export function readCoordinationStore(ports: Ports, root: string): CoordinationS
  * wake channel runs code that is no longer installed, so its wakes are refused until the channel
  * reconnects or the session restarts.
  */
-export function staleChannelProblems(store: CoordinationStore, roles: string[]): string[] {
+export function staleChannelProblems(store: CoordinationStore, roles: string[]): Problem[] {
   const stale = new Set(store.staleChannels.map((channel) => channel.role));
   return roles
     .filter((role) => stale.has(role))
-    .map(
-      (role) =>
+    .map((role) =>
+      problem(
+        "wake-channel-stale",
         `${role}: wake channel runs a Coordination Kit that is no longer installed; ` +
-        "reconnect /mcp or restart the session",
+          "reconnect /mcp or restart the session",
+        role,
+      ),
     );
 }

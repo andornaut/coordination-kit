@@ -1,5 +1,6 @@
 import { errorMessage, isObject, operatorEnv, processFailure, runKit } from "./coordination-cli.ts";
 import { deliveryCli, installedCli } from "./installed-kits.ts";
+import { type Problem, problem } from "./problems.ts";
 import type { DkPort, Env, Json, Ports, ProcessResult, RoleList } from "./types.ts";
 
 // Delivery Kit takes the workspace root as an argument, so the environment carries no kit root,
@@ -13,12 +14,23 @@ export function runnerEnv(base: Env): Env {
   return env;
 }
 
+/** A problem for each delivery.notify entry that is neither a role address nor an app. */
+export function notifyProblems(roleList: RoleList, notify: string[]): Problem[] {
+  return notify
+    .filter(
+      (address) =>
+        !Object.hasOwn(roleList.roles, address) && !Object.hasOwn(roleList.apps, address),
+    )
+    .map((address) =>
+      problem("notify-address-unknown", `Unknown address in delivery.notify: ${address}`, address),
+    );
+}
+
 /** Fail on a delivery.notify entry that is neither a role address nor an app. */
 export function assertNotifyAddresses(roleList: RoleList, notify: string[]): void {
-  for (const address of notify) {
-    if (!Object.hasOwn(roleList.roles, address) && !Object.hasOwn(roleList.apps, address)) {
-      throw new Error(`Unknown address in delivery.notify: ${address}`);
-    }
+  const [first] = notifyProblems(roleList, notify);
+  if (first) {
+    throw new Error(first.message);
   }
 }
 

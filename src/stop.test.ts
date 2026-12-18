@@ -112,10 +112,12 @@ test("stop fences wakes before draining exact managed apps and retries without c
     action: "already-stopped",
   };
   assert.deepEqual(JSON.parse(String(output.at(-1))), {
-    schema: 1,
+    schema: 2,
     sessions: [stopped],
     runner: { action: "already-stopped" },
     wakes: { paused: true },
+    problems: [],
+    warnings: [],
   });
 });
 
@@ -126,7 +128,7 @@ test("stop ADDRESS exits only the selected sessions and leaves wakes and the run
   assert.equal(await stop(ports, [...args, "example"]), 0);
   assert.deepEqual(calls, []);
   assert.deepEqual(JSON.parse(String(output.at(-1))), {
-    schema: 1,
+    schema: 2,
     sessions: [
       {
         role: "operator",
@@ -137,6 +139,8 @@ test("stop ADDRESS exits only the selected sessions and leaves wakes and the run
     ],
     runner: null,
     wakes: null,
+    problems: [],
+    warnings: [],
   });
   await assert.rejects(stop(ports, [...args, "missing"]), /Unknown ADDRESS missing/);
 });
@@ -207,7 +211,15 @@ test("stop preserves known prompts and reports a genuine exit failure", async (t
   state.questions = [{ id: "q-operator-1", role: "operator", state: "pending", title: "Ship?" }];
   assert.equal(await stop(resident, args), 1);
   assert.equal(calls.length, 2);
-  assert.match(JSON.parse(String(output.at(-1))).sessions[0].reason, /pending prompt/);
+  const pending = JSON.parse(String(output.at(-1)));
+  assert.match(pending.sessions[0].reason, /pending prompt/);
+  assert.deepEqual(pending.problems, [
+    {
+      code: "session-blocked",
+      message: `operator: ${pending.sessions[0].reason}`,
+      subject: "operator",
+    },
+  ]);
   assert.deepEqual(ports.ck.calls.at(-1)?.args, ["question", "list", "--state", "pending"]);
   state.questions = [];
   assert.equal(await stop(resident, args), 1);
@@ -255,8 +267,9 @@ test("stop preserves all apps when the fence fails and reports an unverified sto
     ),
     1,
   );
-  const { runner } = JSON.parse(String(output.at(-1)));
+  const { problems, runner } = JSON.parse(String(output.at(-1)));
   assert.equal(runner.action, "blocked");
+  assert.deepEqual(problems, [{ code: "runner-blocked", message: `runner: ${runner.reason}` }]);
   assert.match(runner.reason, /idle stop \(it returned no stop receipt with the locks free\)/);
   await stop({ ...ports, dk: () => ({ status: 1, stdout: "", stderr: "runner lock busy" }) }, [
     "--all",

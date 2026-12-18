@@ -249,9 +249,15 @@ test("an install whose package.json exists but cannot be read is unreadable, not
   );
   assert.equal(kits.unreadable.workspaceKit, undefined);
   assert.deepEqual(kitProblems(kits), [
-    "Workspace Kit is not installed at the workspace root",
-    `Workspace Coordination Kit install unreadable: ${kits.unreadable.coordinationKit}`,
-    `Workspace Delivery Kit install unreadable: ${kits.unreadable.deliveryKit}`,
+    { code: "kit-missing", message: "Workspace Kit is not installed at the workspace root" },
+    {
+      code: "kit-unreadable",
+      message: `Workspace Coordination Kit install unreadable: ${kits.unreadable.coordinationKit}`,
+    },
+    {
+      code: "kit-unreadable",
+      message: `Workspace Delivery Kit install unreadable: ${kits.unreadable.deliveryKit}`,
+    },
   ]);
   assert.deepEqual(installedMessaging(root), {
     status: "unreadable",
@@ -314,9 +320,13 @@ test("check validates configuration and kit installs without inspecting sessions
   write({ schema: 4, delivery: { managed: true } });
   assert.equal(check(ports, args), 1);
   assert.deepEqual(report.problems, [
-    `Workspace Delivery Kit missing (peer range ${report.kits.peerRanges.deliveryKit})`,
+    {
+      code: "kit-missing",
+      message: `Workspace Delivery Kit missing (peer range ${report.kits.peerRanges.deliveryKit})`,
+    },
   ]);
-  assert.equal(report.schema, 1);
+  assert.equal(report.schema, 2);
+  assert.deepEqual(report.warnings, []);
   assert.equal(report.ok, false);
   assert.equal(report.kits.installed.coordinationKit, "20.4.0");
   assert.equal(report.kits.installed.deliveryKit, null);
@@ -326,7 +336,10 @@ test("check validates configuration and kit installs without inspecting sessions
     installPackage(root, "@andornaut/delivery-kit", version);
     check(ports, args);
     assert.deepEqual(report.problems, [
-      `Workspace Delivery Kit ${version} is outside the peer range >=18.0.1 <19.0.0`,
+      {
+        code: "kit-peer-range",
+        message: `Workspace Delivery Kit ${version} is outside the peer range >=18.0.1 <19.0.0`,
+      },
     ]);
   }
   installPackage(root, "@andornaut/delivery-kit", "18.0.1");
@@ -334,7 +347,7 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.equal(check(ports, args), 0);
   assert.deepEqual(dkCalls, [["check", "--root", root]]);
   assert.deepEqual(report, {
-    schema: 1,
+    schema: 2,
     ok: true,
     revision: 1,
     kits: report.kits,
@@ -349,11 +362,18 @@ test("check validates configuration and kit installs without inspecting sessions
       },
     },
     problems: [],
+    warnings: [],
   });
 
   write({ schema: 4, delivery: { notify: ["nobody"] } });
   assert.equal(check(ports, args), 1);
-  assert.deepEqual(report.problems, ["Unknown address in delivery.notify: nobody"]);
+  assert.deepEqual(report.problems, [
+    {
+      code: "notify-address-unknown",
+      message: "Unknown address in delivery.notify: nobody",
+      subject: "nobody",
+    },
+  ]);
 
   // ops's short name is example/tech's session name; example/tech has no working directory.
   write({ schema: 4 });
@@ -364,8 +384,16 @@ test("check validates configuration and kit installs without inspecting sessions
   );
   check(ports, args);
   assert.deepEqual(report.problems, [
-    `example/tech and ops both use the tmux window codex-${basename(root)}:example-tech`,
-    `example/tech: working directory missing: ${missing}`,
+    {
+      code: "session-name-collision",
+      message: `example/tech and ops both use the tmux window codex-${basename(root)}:example-tech`,
+      subject: "ops",
+    },
+    {
+      code: "working-directory-missing",
+      message: `example/tech: working directory missing: ${missing}`,
+      subject: "example/tech",
+    },
   ]);
   check(ports, [...args, "ops", "operator"]);
   assert.deepEqual(report.problems, []);
@@ -373,7 +401,9 @@ test("check validates configuration and kit installs without inspecting sessions
 
   write({ deliveryStartup: "coordinator" });
   check(ports, args);
-  assert.match(String(report.problems[0]), /schema must be 4/);
+  const [invalid] = report.problems as { code: string; message: string }[];
+  assert.equal(invalid?.code, "settings-invalid");
+  assert.match(String(invalid?.message), /schema must be 4/);
   assert.equal(report.delivery.managed, null);
 
   write({ schema: 4, delivery: { managed: true } });
@@ -385,8 +415,8 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.equal(report.coordination.check.ok, false);
   assert.equal(report.delivery.check.ok, false);
   assert.deepEqual(report.problems, [
-    "coordination-kit check reported problems",
-    "delivery-kit check reported problems",
+    { code: "coordination-check-problems", message: "coordination-kit check reported problems" },
+    { code: "delivery-check-problems", message: "delivery-kit check reported problems" },
   ]);
 
   // An unmanaged runner, such as in a sessions-only workspace with no delivery app, skips
@@ -396,7 +426,9 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.equal(check(ports, args), 1);
   assert.deepEqual(dkCalls, []);
   assert.deepEqual(report.delivery, { managed: false, check: null });
-  assert.deepEqual(report.problems, ["coordination-kit check reported problems"]);
+  assert.deepEqual(report.problems, [
+    { code: "coordination-check-problems", message: "coordination-kit check reported problems" },
+  ]);
 
   // check reads no Coordination Kit store, so a stale wake channel or an unreadable store is not
   // its problem.
@@ -532,8 +564,13 @@ test("status reports the workspace's delivery runner and each app's last outcome
   };
   assert.equal(await sessions(ports, ["status", "--root", root]), 0);
   assert.deepEqual(output.problems, [
-    "operator: wake channel runs a Coordination Kit that is no longer installed; " +
-      "reconnect /mcp or restart the session",
+    {
+      code: "wake-channel-stale",
+      message:
+        "operator: wake channel runs a Coordination Kit that is no longer installed; " +
+        "reconnect /mcp or restart the session",
+      subject: "operator",
+    },
   ]);
   assert.deepEqual(output.coordination.roles, {
     operator: { pendingQuestions: 0, activeHolds: 0, unread: 0 },
@@ -547,7 +584,10 @@ test("status reports the workspace's delivery runner and each app's last outcome
     reason: "Delivery Kit status did not describe the runner",
   });
   assert.deepEqual(output.problems, [
-    "delivery-kit status unavailable: Delivery Kit status did not describe the runner",
+    {
+      code: "delivery-unavailable",
+      message: "delivery-kit status unavailable: Delivery Kit status did not describe the runner",
+    },
   ]);
 });
 
@@ -648,10 +688,11 @@ test("start passes the registered role key to the nested session command", async
   assert.equal(exit, 0);
   assert.deepEqual(calls, [["start", "workspace-coordinator", layout.root]]);
   assert.deepEqual(JSON.parse(messages[0]!), {
-    schema: 1,
+    schema: 2,
     sessions: [{ role: "workspace-coordinator", state: "live" }],
     runner: null,
     wakes: { paused: false, resumed: false },
     problems: [],
+    warnings: [],
   });
 });

@@ -161,8 +161,13 @@ test("real Coordination Kit 20.4.0 status output gives role counts and stale cha
   assert.equal(countCoordination(list, ["kit"], own).roles.kit?.activeHolds, 1);
   // Only the selected roles' stale channels are problems.
   assert.deepEqual(staleChannelProblems(store, Object.keys(list.roles)), [
-    "workspace: wake channel runs a Coordination Kit that is no longer installed; " +
-      "reconnect /mcp or restart the session",
+    {
+      code: "wake-channel-stale",
+      message:
+        "workspace: wake channel runs a Coordination Kit that is no longer installed; " +
+        "reconnect /mcp or restart the session",
+      subject: "workspace",
+    },
   ]);
   assert.deepEqual(staleChannelProblems(store, ["ada/tech"]), []);
 });

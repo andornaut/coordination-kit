@@ -13,8 +13,9 @@ import {
   resolveAddresses,
   roleEntry,
 } from "./coordination-cli.ts";
-import { assertNotifyAddresses, deliveryCheck } from "./delivery-runner.ts";
+import { deliveryCheck, notifyProblems } from "./delivery-runner.ts";
 import { kitProblems, kitVersions } from "./installed-kits.ts";
+import { type Problem, problem, type ProblemCode } from "./problems.ts";
 import { Refusal } from "./refusal.ts";
 import { sessionName } from "./session-plan.ts";
 import type { Ports, Request, RoleList, SessionSettings, WorkspaceSettings } from "./types.ts";
@@ -28,8 +29,8 @@ export function sessionProblems(
   settings: SessionSettings,
   roleList: RoleList,
   roles: string[],
-): string[] {
-  const problems: string[] = [];
+): Problem[] {
+  const problems: Problem[] = [];
   const { namespace } = settings;
   const targets = new Map<string, string>();
   for (const role of roles) {
@@ -39,13 +40,21 @@ export function sessionProblems(
     if (other === undefined) {
       targets.set(target, role);
     } else {
-      problems.push(`${other} and ${role} both use the tmux window ${target}`);
+      problems.push(
+        problem(
+          "session-name-collision",
+          `${other} and ${role} both use the tmux window ${target}`,
+          role,
+        ),
+      );
     }
   }
   for (const role of roles) {
     const { cwd } = roleEntry(roleList, role);
     if (!existsSync(cwd)) {
-      problems.push(`${role}: working directory missing: ${cwd}`);
+      problems.push(
+        problem("working-directory-missing", `${role}: working directory missing: ${cwd}`, role),
+      );
     }
   }
   return problems;
@@ -64,60 +73,70 @@ export function main(ports: Ports = {}, argv: string[] = process.argv.slice(2)):
 export function runCheck(ports: Ports, request: Request): number {
   const output = ports.output ?? console.log;
   const root = workspaceRoot(ports.env ?? process.env, request);
-  const problems: string[] = [];
+  const problems: Problem[] = [];
   // A refusal, such as a missing workspace-kit.json, stops the check; any other failure is a problem.
-  const attempt = <T>(action: () => T): T | null => {
+  const attempt = <T>(code: ProblemCode, action: () => T): T | null => {
     try {
       return action();
     } catch (error) {
       if (error instanceof Refusal) {
         throw error;
       }
-      problems.push(errorMessage(error));
+      problems.push(problem(code, errorMessage(error)));
       return null;
     }
   };
-  const settings: WorkspaceSettings | null = attempt(() =>
+  const settings: WorkspaceSettings | null = attempt("settings-invalid", () =>
     ports.readWorkspaceSettings
       ? ports.readWorkspaceSettings(root)
       : readWorkspaceSettings(root, ports.readFile),
   );
-  const roleList = attempt(() => readRoleList(ports, root));
+  const roleList = attempt("role-list-unavailable", () => readRoleList(ports, root));
   if (roleList) {
     const roles = request.addresses.length
       ? resolveAddresses(roleList, request.addresses)
       : Object.keys(roleList.roles).sort();
     if (settings) {
-      attempt(() => problems.push(...sessionProblems(settings, roleList, roles)));
-      attempt(() => assertNotifyAddresses(roleList, settings.deliveryNotify));
+      problems.push(...sessionProblems(settings, roleList, roles));
+      problems.push(...notifyProblems(roleList, settings.deliveryNotify));
     }
   }
   const kits = kitVersions(root);
   problems.push(...kitProblems(kits));
   const coordination = coordinationCheck(ports, root);
   if (coordination.error) {
-    problems.push(`coordination-kit check failed: ${String(coordination.error)}`);
+    problems.push(
+      problem(
+        "coordination-check-failed",
+        `coordination-kit check failed: ${String(coordination.error)}`,
+      ),
+    );
   } else if (!coordination.ok) {
-    problems.push("coordination-kit check reported problems");
+    problems.push(
+      problem("coordination-check-problems", "coordination-kit check reported problems"),
+    );
   }
   // A workspace that does not manage its runner may have no delivery app, which Delivery Kit
   // reports as a problem. Unreadable settings still run the check.
   const delivery = settings?.deliveryManaged === false ? null : deliveryCheck(ports, root);
   if (delivery?.error) {
-    problems.push(`delivery-kit check failed: ${String(delivery.error)}`);
+    problems.push(
+      problem("delivery-check-failed", `delivery-kit check failed: ${String(delivery.error)}`),
+    );
   } else if (delivery && !delivery.ok) {
-    problems.push("delivery-kit check reported problems");
+    problems.push(problem("delivery-check-problems", "delivery-kit check reported problems"));
   }
   output(
     JSON.stringify(
       {
-        schema: 1,
+        schema: 2,
         ok: !problems.length,
         revision: roleList?.revision ?? null,
         kits,
         coordination: { check: coordination },
         delivery: { managed: settings?.deliveryManaged ?? null, check: delivery },
         problems,
+        warnings: [],
       },
       null,
       2,

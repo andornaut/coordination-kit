@@ -23,6 +23,7 @@ import {
   startRunner,
   workspaceDk,
 } from "./delivery-runner.ts";
+import { type Problem, problem } from "./problems.ts";
 import { observeRegisteredSessions, runTmux } from "./session-observation.ts";
 import { remoteMatches } from "./session-plan.ts";
 import { CHANNEL_SERVER, launchSessions, resumeLock } from "./sessions.ts";
@@ -303,28 +304,47 @@ export function reconcileRunner(ports: RunnerPorts, root: string, notify: string
 }
 
 /**
- * The JSON report of start and stop: {schema, sessions, runner, wakes}, and `problems` for start.
- * The runner is null when the command left the workspace's Delivery Kit runner alone, and wakes
- * is null when stop left the wake pause alone.
+ * The JSON report of start and stop: {schema, sessions, runner, wakes, problems, warnings}. The
+ * runner is null when the command left the workspace's Delivery Kit runner alone, and wakes is
+ * null when stop left the wake pause alone.
  */
 export function formatReport(
   sessions: unknown[],
   runner: RunnerResult | null,
   wakes: Json | null,
-  problems?: string[],
+  problems: Problem[],
 ): string {
-  return JSON.stringify(
-    { schema: 1, sessions, runner, wakes, ...(problems ? { problems } : {}) },
-    null,
-    2,
-  );
+  return JSON.stringify({ schema: 2, sessions, runner, wakes, problems, warnings: [] }, null, 2);
 }
 
-/** start's problems that block nothing: each Codex thread it could not name. */
-function startProblems(roles: RoleResult[]): string[] {
+/** A problem for each blocked session and a blocked runner, as start and stop report them. */
+export function blockedProblems(
+  sessions: { role: string; state?: string | undefined; reason?: string | undefined }[],
+  runner: RunnerResult | null,
+): Problem[] {
+  return [
+    ...sessions
+      .filter((session) => session.state === "blocked")
+      .map((session) =>
+        problem("session-blocked", `${session.role}: ${String(session.reason)}`, session.role),
+      ),
+    ...(runner?.action === "blocked"
+      ? [problem("runner-blocked", `runner: ${String(runner.reason)}`)]
+      : []),
+  ];
+}
+
+/** Each Codex thread start could not name, which blocks nothing. */
+function threadNameProblems(roles: RoleResult[]): Problem[] {
   return roles
     .filter((result) => result.nameStatus === "failed")
-    .map((result) => `${result.role}: Codex thread name not set: ${result.nameReason}`);
+    .map((result) =>
+      problem(
+        "codex-thread-name-failed",
+        `${result.role}: Codex thread name not set: ${result.nameReason}`,
+        result.role,
+      ),
+    );
 }
 
 function mergePrompts(roles: RoleResult[], prompts: PromptItem[]): RoleResult[] {
@@ -423,13 +443,13 @@ async function startWorkspace(
   };
   const runner = manageRunner ? reconcileRunner(runnerPorts, root, deliveryNotify) : null;
   const report = mergePrompts(roleResults, prompts);
-  const problems = startProblems(report);
+  const problems = [...blockedProblems(report, runner), ...threadNameProblems(report)];
   const finish = (wakes: Json, code: number) => {
     ports.output(formatReport(report, runner, wakes, problems));
     return code;
   };
   const blocked = report.some((r) => r.state === "blocked") || runner?.action === "blocked";
-  const failed = blocked || problems.length > 0;
+  const failed = problems.length > 0;
   if (wakesWerePaused && options.all && !blocked) {
     try {
       await resumeLock(resolve(layout.stateDir, "session-resume.lock"), async () => {
@@ -460,7 +480,9 @@ async function startWorkspace(
         await wake.set!(false);
       });
     } catch (error) {
-      return finish({ paused: true, resumed: false, reason: errorMessage(error) }, 1);
+      const reason = errorMessage(error);
+      problems.push(problem("wakes-not-resumed", `wakes not resumed: ${reason}`));
+      return finish({ paused: true, resumed: false, reason }, 1);
     }
     return finish({ paused: false, resumed: true }, failed ? 1 : 0);
   }

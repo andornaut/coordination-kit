@@ -648,7 +648,12 @@ test("start names each Codex thread it launches or keeps, and a failure only add
     nameReason: "no answer from the Codex control socket within 15000 ms",
   });
   assert.deepEqual(failed.problems, [
-    "reporting/reviewer: Codex thread name not set: " +
-      "no answer from the Codex control socket within 15000 ms",
+    {
+      code: "codex-thread-name-failed",
+      message:
+        "reporting/reviewer: Codex thread name not set: " +
+        "no answer from the Codex control socket within 15000 ms",
+      subject: "reporting/reviewer",
+    },
   ]);
 });
