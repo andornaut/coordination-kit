@@ -97,6 +97,21 @@ export function launchArgs(session: LaunchTarget, socket: string | null): string
   return args;
 }
 
+/**
+ * Whether a live frontend has the remote configuration its launch would give it: a Codex frontend
+ * on the control socket, and a Claude frontend with Remote Control when `claude.remoteControl` is
+ * on.
+ */
+export function remoteMatches(
+  settings: SessionSettings | undefined,
+  session: Pick<Session, "harness" | "remoteRequested">,
+): boolean {
+  return (
+    session.remoteRequested === true ||
+    (session.harness === "claude" && settings?.claude?.remoteControl !== true)
+  );
+}
+
 export interface FrontendIdentity {
   harness: Harness;
   id: string | undefined;

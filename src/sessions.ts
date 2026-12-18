@@ -28,7 +28,7 @@ import { deliveryDiagnostics } from "./delivery-runner.ts";
 import { installedMessaging } from "./installed-kits.ts";
 import { orientationId, queueOrientation, startupBrief } from "./session-brief.ts";
 import { inspectPanes, missingTmuxServer, processes, runTmux } from "./session-observation.ts";
-import { launchArgs, plan, quote, verification } from "./session-plan.ts";
+import { launchArgs, plan, quote, remoteMatches, verification } from "./session-plan.ts";
 import type {
   Brief,
   Layout,
@@ -377,11 +377,7 @@ async function sessionReport(
     .filter((s) => s.state === "blocked")
     .map((s) => `${s.role}: ${s.reason}`);
   for (const session of sessions) {
-    if (
-      session.state === "live" &&
-      !session.remoteRequested &&
-      (session.harness === "codex" || settings.claude.remoteControl)
-    ) {
+    if (session.state === "live" && !remoteMatches(settings, session)) {
       problems.push(
         `${session.role}: live frontend lacks matching remote configuration; preserved`,
       );
@@ -424,7 +420,7 @@ async function sessionReport(
         !options.held &&
         problems.length === 0 &&
         fresh?.state === "live" &&
-        fresh.remoteRequested &&
+        remoteMatches(settings, fresh) &&
         fresh.harness === fresh.effectiveHarness &&
         fresh.id === session.id;
       sessions[index] = {
@@ -479,7 +475,7 @@ async function sessionReport(
           observed.id === fresh.id &&
           observed.harness === fresh.harness &&
           observed.harness === observed.effectiveHarness &&
-          observed.remoteRequested &&
+          remoteMatches(settings, observed) &&
           exactRoleList()
             ? queueOrientation(ports, root, observed, brief)
             : {

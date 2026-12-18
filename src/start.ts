@@ -24,6 +24,7 @@ import {
 } from "./delivery-runner.ts";
 import { ensureWorktree, systemWorktrees, type WorktreeCreation } from "./role-worktree.ts";
 import { observeRegisteredSessions, runTmux } from "./session-observation.ts";
+import { remoteMatches } from "./session-plan.ts";
 import { CHANNEL_SERVER, launchSessions, resumeLock } from "./sessions.ts";
 import type {
   CodexThreadNamePort,
@@ -497,9 +498,7 @@ async function startWorkspace(
           sessions.some(
             (session) =>
               session.state !== "unbound" &&
-              (session.state !== "live" ||
-                (!session.remoteRequested &&
-                  (session.harness === "codex" || settings.claude.remoteControl))),
+              (session.state !== "live" || !remoteMatches(settings, session)),
           )
         ) {
           throw new Error("Could not verify every registered session is live");

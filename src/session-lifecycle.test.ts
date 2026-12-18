@@ -852,6 +852,43 @@ test("Claude brief send reaches a verified live Claude session", async (t) => {
   assert.equal(output.sessions[0].orientation.state, "unavailable");
 });
 
+test("Claude brief send needs Remote Control only when claude.remoteControl is on", async (t) => {
+  const { ck, root, state } = startupFixture(t);
+  state.roles[0]!.harness = "claude";
+  const claude = { ...frontend, harness: "claude", id: target, cwd: root, remoteRequested: false };
+  let output: any;
+  const ports = (remoteControl: boolean): Ports => ({
+    ck: sendingKit(ck, () => ({
+      duplicate: false,
+      message: { state: "sent" },
+      wake: { status: "accepted" },
+    })),
+    readWorkspaceSettings: () => ({
+      tmux: { namespace: "fixture" },
+      claude: { remoteControl, remoteControlTitlePrefix: undefined },
+      deliveryManaged: false,
+      deliveryNotify: [],
+    }),
+    processes: () => [claude],
+    panes: () => [
+      { ...pane, session: "claude-fixture", harness: "claude", id: target, frontends: [claude] },
+    ],
+    tmux: () => assert.fail("brief send touched tmux"),
+    output: (text) => {
+      output = JSON.parse(text);
+    },
+  });
+  const send = ["brief", "--send", "--root", root, "coordinator"];
+  assert.equal(await main(ports(false), send), 0);
+  assert.equal(output.sessions[0].orientation.state, "sent");
+  assert.deepEqual(output.problems, []);
+  assert.equal(await main(ports(true), send), 1);
+  assert.equal(output.sessions[0].orientation.state, "not-sent");
+  assert.deepEqual(output.problems, [
+    "coordinator: live frontend lacks matching remote configuration; preserved",
+  ]);
+});
+
 test("send flag cannot add messaging to other commands", async () => {
   await assert.rejects(main({}, ["check", "--send"]), /Unknown option --send for check/);
   await assert.rejects(

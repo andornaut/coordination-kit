@@ -212,6 +212,10 @@ test("rejects other schemas, unknown keys and invalid values", () => {
   for (const old of [{}, { schema: 1, delivery: { startup: "coordinator" } }, { schema: 4 }]) {
     assert.throws(() => settings(old), /schema must be 3/);
   }
+  assert.throws(
+    () => readWorkspaceSettings("/workspace", () => "{"),
+    /\/workspace\/workspace-kit\.json: invalid JSON: /,
+  );
   // A schema 2 file, or any sessions key, names each old key's place in schema 3.
   for (const old of [
     { schema: 2 },
