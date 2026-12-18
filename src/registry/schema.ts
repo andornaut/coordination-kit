@@ -122,11 +122,10 @@ function checkConversations(issues: Issues, at: string, value: unknown): void {
   }
 }
 
-/** The edits removed role fields need, reported instead of a bare unknown key. */
+/** Role fields that are not accepted, each with the change that replaces it. */
 const REMOVED_ROLE_FIELDS: Readonly<Record<string, string>> = {
-  duties: "duties were removed in 3.0.0; remove this field and name roles explicitly",
-  worktree:
-    "role worktrees were removed in Coordination Kit 21; remove this field, a role works in its app's directory",
+  duties: "is not accepted: remove it; name roles explicitly",
+  worktree: "is not accepted: remove it; a role works in its app's directory",
 };
 
 function checkRole(issues: Issues, at: string, value: unknown): void {

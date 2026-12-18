@@ -228,8 +228,9 @@ is nothing to configure: `requiredChecks` and `integration` are `config-invalid`
 names the merge method.
 
 The forge and project come from each checkout's remote URL: GitHub for `github.com`, else GitLab,
-including self-managed hosts and subgroups. A remote that names no forge project has no CI to wait
-for, and PR steps refuse it with `project-forge-unconfigured`. `gh` or `glab` must be
+including self-managed hosts and subgroups. A checkout without a remote, or whose remote names no
+forge project, has no CI to wait for, and PR steps refuse it with `remote-missing` or
+`project-forge-unconfigured`. `gh` or `glab` must be
 authenticated by the operator.
 
 ## Tool pins

@@ -88,7 +88,7 @@ These codes are transient and exit 1 rather than 3:
 | Code                                                       | Cause                                                                  |
 | ---------------------------------------------------------- | ---------------------------------------------------------------------- |
 | `journal-busy`                                             | The store is locked by another writer.                                 |
-| `compaction-reserved` | A `store prune` holds the store until it selects its checkpoint. |
+| `compaction-reserved`                                      | A `store prune` holds the store until it selects its checkpoint.       |
 | `registry-unavailable`, `registry-conflict`                | The registry cannot be read, or changed during the command.            |
 | `app-git-failed`                                           | Git could not read an app's checkout; `reason` names the failure.      |
 | `config-conflict`                                          | `coordination-kit.json` changed during [rename](#rename).              |
@@ -212,8 +212,7 @@ top-level Markdown at `HEAD` (finished work files are records and are not checke
 marked rules to verify against code and shortening candidates: finished items and superseded
 sections. Prints `{schema, ok, apps: [{app, path, ok, revision, dirty, workItems, designAreas,
 findings, rules, candidates}], notes}` and exits 1 when any app has a finding. `notes` lists each
-deprecated configuration key, and each AI reviewer with a string-form `model`, as
-`{code: "config-deprecated", path, pointer, message}`; a note
+deprecated configuration key as `{code: "config-deprecated", path, pointer, message}`; a note
 does not fail the check. An app other than the root that has its own `coordination-kit.json` is an
 `app-root-conflict` finding; see [one root per app](configuration.md#one-root-per-app). Each role
 the app declares in `roles` needs its own [instructions](configuration.md#instructions): when its
@@ -819,8 +818,7 @@ stderr with any credentials in a URL removed. A policy that cannot be used is
 `ai-review-invalid-policy`, whose `reason` names the cause, such as invalid JSON, a configuration
 problem, or a reviewer skill that is missing, empty, too large or not a regular file. A missing or
 empty scope is `ai-review-scope-unavailable` with its cause. The result's `reviewers` lists each reviewer that ran, with its
-`harness` and `model`. A reviewer whose `model` is an object runs only on the harnesses it names; a
-reviewer with the deprecated string form runs with Codex from either harness. When no reviewer
+`harness` and `model`. A reviewer runs only on the harnesses its `model` object names. When no reviewer
 runs, it refuses with `ai-review-no-reviewer` (exit 3). See
 [reviewers per harness](../guides/ai-review.md#choose-reviewers-per-harness).
 

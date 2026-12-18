@@ -52,7 +52,7 @@ export interface DeprecatedKey {
 
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
 
-/** Top-level keys earlier schemas used, with the change that replaces each. */
+/** Top-level keys that are not accepted, each with the change that replaces it. */
 const REPLACED: Readonly<Record<string, string>> = {
   appStateRoot: "remove it; Delivery Kit keeps its own state in .delivery-kit/",
   compaction: "remove it; store prune shrinks the store",
@@ -61,14 +61,14 @@ const REPLACED: Readonly<Record<string, string>> = {
     "remove it; the default branch is the one refs/remotes/REMOTE/HEAD names " +
     "(git remote set-head REMOTE --auto)",
   integration: "remove it; work merge and work verify wait for every CI run on the commit",
-  kits: "list each kit as an app with its path",
-  project: "list the project as an app with path . (and its roles, if several)",
+  kits: "remove it; list each kit as an app with its path",
+  project: "remove it; list the project as an app with path . (and its roles, if several)",
   remote: "remove it; each app checkout uses its only Git remote",
   renamed: "remove it; run migrate with Coordination Kit 20.5.0 first",
   requiredChecks: "remove it; work merge and work verify wait for every CI run on the commit",
-  sharedRoles: "list each shared role as a single-role app",
+  sharedRoles: "remove it; list each shared role as a single-role app",
   timezone: "remove it; schedules use the system time zone",
-  wakeMinutes: "remove it; scheduled reviews were removed",
+  wakeMinutes: "remove it; roles wake on messages, not on a schedule",
 };
 
 /** Keys Coordination Kit still accepts, with the change that replaces each. */
@@ -182,12 +182,7 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
     }
   }
   const shape = {
-    optional: [
-      "instructionsRoot",
-      "review",
-      ...Object.keys(REPLACED),
-      ...Object.keys(DEPRECATED),
-    ],
+    optional: ["instructionsRoot", "review", ...Object.keys(REPLACED), ...Object.keys(DEPRECATED)],
     required: ["schema", "apps"],
   };
   const apps: Record<string, AppEntry> = {};

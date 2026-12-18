@@ -88,7 +88,9 @@ describe("createRegistry and readRegistry", () => {
     };
     writeFileSync(layout.registryFile, `${JSON.stringify(legacy)}\n`);
     expect(() => readRegistry(layout)).toThrow(ValidationError);
-    expect(() => readRegistry(layout)).toThrow(/worktree: role worktrees were removed/);
+    expect(() => readRegistry(layout)).toThrow(
+      /worktree: is not accepted: remove it; a role works in its app/,
+    );
   });
 
   it("creates revision 1 once and reads a validated snapshot", () => {

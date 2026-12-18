@@ -289,8 +289,8 @@ function forge(context: WorkContext, target: Target) {
 
 /**
  * Every CI run on `sha` once none is still running or `timeoutSeconds` pass, on GitLab only those
- * for the branch `base`. Undefined when the app's remote names no supported forge: then there is
- * no CI to wait for. A forge failure is refused with its code.
+ * for the branch `base`. Undefined when the checkout has no remote or its remote names no
+ * supported forge: then there is no CI to wait for. A forge failure is refused with its code.
  */
 async function commitCi(
   context: WorkContext,
@@ -299,9 +299,12 @@ async function commitCi(
   base: string | undefined,
   timeoutSeconds: number,
 ): Promise<ForgeCi | undefined> {
+  if (target.remote === null) {
+    return undefined;
+  }
   let found: RemoteForge;
   try {
-    found = remoteForge(context.git, target.checkout, appRemote(target.app));
+    found = remoteForge(context.git, target.checkout, target.remote);
   } catch (error) {
     if (error instanceof StoreError && error.code === "project-forge-unconfigured") {
       return undefined;

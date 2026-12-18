@@ -15,7 +15,7 @@ export class StateRootError extends Error {
   readonly code = "external-state-root";
   readonly reason =
     "move the external state root's records into .coordination-kit/ and delete " +
-    `${STATE_POINTER}; see Upgrade to Coordination Kit 20`;
+    `${STATE_POINTER}; see Clear an external state root in the operations guide`;
 
   constructor() {
     super("external-state-root");

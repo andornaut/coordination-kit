@@ -207,8 +207,7 @@ Stdout is one JSON object, `{"schema": 1, "ok", "apps", "notes"}`. Each app entr
 from it), `workItems`, `designAreas`, `findings`, the marked `rules` to verify and the shortening
 `candidates` ([plan compaction](../guides/project-documentation.md#plan-compaction)). Each finding
 has its `path`, optional `line`, `code` and `message`. A finding never echoes the matched path or
-UUID. `notes` lists each deprecated configuration key, and each AI reviewer with a string-form
-`model`, with its `path`, JSON `pointer`,
+UUID. `notes` lists each deprecated configuration key with its `path`, JSON `pointer`,
 `code` `config-deprecated` and `message`; a note does not fail the check. The command exits 0 with
 no findings, else 1 after the report, and exits 2 on a usage error.
 
