@@ -132,7 +132,7 @@ gates and coordinated delivery.
 
 Keep the existing configuration, registry and coordination state. The standalone app ID
 identifies the Delivery Kit app. Follow the
-[Delivery Kit setup guide](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/single-app.md#an-existing-coordination-kit-workspace)
+[Delivery Kit setup guide](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/getting-started.md#an-existing-coordination-kit-workspace)
 to configure its runner. Delivery Kit sends its notices with
 [`msg send`](../reference/messages.md#send-a-message), so `coordination-kit.json` needs no
 delivery settings.
@@ -189,7 +189,7 @@ run sync in a disposable copy with a local bare Git remote and inspect the resul
 
 Follow the [work-item workflow](standalone.md#start-and-build) and run the project day to day with
 the [operations guide](operations.md). To deliver each app on a schedule behind gates, continue
-with [Delivery Kit's getting started](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/single-app.md),
+with [Delivery Kit's getting started](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/getting-started.md),
 layer 2 of the stack.
 
 [release]: https://github.com/andornaut/coordination-kit/releases
