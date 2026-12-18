@@ -1,11 +1,11 @@
 # Workspace Kit documentation
 
-Start with [Getting started](guides/getting-started.md) to assemble the kits
-and run the first workspace checks.
+Start with [Getting started](guides/getting-started.md) to assemble the kits,
+run the first workspace checks and change the package set during planned
+downtime.
 
 - [Session operations](guides/session-operations.md) covers planning, startup,
   recovery, and stopping a workspace.
-- [Planned downtime](guides/upgrading.md) covers package upgrades.
 - [Workspace configuration](reference/workspace-configuration.md) covers
   session settings, delegated runner startup, and package compatibility.
 - [Work tracking](design/work-tracking.md#work-items) lists the kit's work

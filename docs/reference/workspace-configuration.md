@@ -63,8 +63,7 @@ Workspace Kit does not choose the Claude model. Set it in Claude's own settings
 or with `/model`.
 
 A schema 2 file, or any `sessions` key, is a settings error that names the
-schema 3 place of each old key; see
-[Upgrade to 0.16.0](../guides/upgrading.md#upgrade-to-0160).
+schema 3 place of each old key.
 
 The Delivery Kit runner always starts without `SSH_AUTH_SOCK`; see
 [Delegated runner startup](#delegated-runner-startup). A `delivery.sshAgent`
@@ -367,4 +366,5 @@ to its package is unreadable, not missing. `check` reports its version in
 `PATH: REASON` and adds a problem such as
 `Workspace Delivery Kit install unreadable: PATH: REASON`. Commands that run the kit,
 `status` included, fail or report it with that reason.
-Qualify the exact package set before upgrading.
+Qualify the exact package set before changing it; see
+[Change the package set](../guides/getting-started.md#change-the-package-set).

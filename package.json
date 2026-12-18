@@ -18,7 +18,6 @@
     "docs/README.md",
     "docs/guides/getting-started.md",
     "docs/guides/session-operations.md",
-    "docs/guides/upgrading.md",
     "docs/reference/workspace-configuration.md",
     "docs/design/work-tracking.md",
     "SOURCE_COMMIT"

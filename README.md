@@ -23,9 +23,9 @@ for session operations, delegated runner startup, compatibility, and work tracki
 
 [Session operations and recovery](docs/guides/session-operations.md#stop-and-restart-a-workspace).
 
-### Upgrade during planned downtime
+### Change the package set
 
-[Downtime and upgrade procedure](docs/guides/upgrading.md#upgrade-during-planned-downtime).
+[Planned downtime procedure](docs/guides/getting-started.md#change-the-package-set).
 
 ### Check the package
 

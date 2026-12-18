@@ -63,3 +63,28 @@ Use `npx --no-install workspace-kit stop --root .` to pause wakes and stop the
 workspace. A verified full start resumes wakes. See
 [Stop and restart a workspace](session-operations.md#stop-and-restart-a-workspace)
 for prerequisites and blocked exits.
+
+## Change the package set
+
+Install a new Coordination Kit, Delivery Kit or Workspace Kit release, or
+change the kit configuration, during planned downtime. Each release's notes
+list its required changes.
+
+1. Record pins, bindings, pending decisions, holds, delivery controls,
+   schedules and cursors. For an app-only change, drain that app's delivery.
+2. Park affected workspace writers. `workspace-kit stop --root .` pauses wakes
+   and stops a runner that the workspace manages; stop an external runner with
+   the installed Delivery Kit's `stop --root ROOT`. Verify that the resident
+   exited, both locks are free, and admitted gates, CI watches and reporting
+   have drained. See Delivery Kit's
+   [supervision reference](https://github.com/andornaut/delivery-kit/blob/v17.0.0/docs/reference/runner.md#supervision).
+3. For selected state, use the matching offline reader and preserve
+   verification and export access.
+4. Install the exact qualified package set at the workspace root, as in
+   [Install and register the workspace](#install-and-register-the-workspace),
+   and apply its configuration. Run `workspace-kit check` and verify the
+   versions and recorded state before restarting.
+5. Resume the recorded bindings. Use `workspace-kit start --root .` for
+   managed runners and the existing supervisor for external ones. Verify runner
+   identities, singleton locks, controls and cursors, and the next scheduled
+   receipt.
