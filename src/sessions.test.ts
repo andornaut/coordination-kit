@@ -331,7 +331,7 @@ test("check validates configuration and kit installs without inspecting sessions
   check(ports, args);
   assert.match(String(report.problems[0]), /briefs is no longer supported; delete it/);
 
-  write({ schema: 3 });
+  write({ schema: 3, delivery: { managed: true } });
   state.findings = [{ code: "broken-link" }];
   deliveryProblems = [
     "delivery-kit.json is invalid:\n  /loadLimit: must be a number above 0 and at most 30",
@@ -343,6 +343,15 @@ test("check validates configuration and kit installs without inspecting sessions
     "coordination-kit check reported problems",
     "delivery-kit check reported problems",
   ]);
+
+  // An unmanaged runner, such as in a sessions-only workspace with no delivery app, skips
+  // Delivery Kit's check.
+  write({ schema: 3 });
+  dkCalls.length = 0;
+  assert.equal(check(ports, args), 1);
+  assert.deepEqual(dkCalls, []);
+  assert.deepEqual(report.delivery, { managed: false, check: null });
+  assert.deepEqual(report.problems, ["coordination-kit check reported problems"]);
 });
 
 test("status reports the workspace's delivery runner and each app's last outcome", async (t) => {

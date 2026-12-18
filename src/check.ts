@@ -1,6 +1,6 @@
 // `check [ADDRESS...]`: read-only configuration check. It validates workspace-kit.json, the kits
 // installed at the workspace root, the selected roles' session names and worktrees, and the
-// notify addresses, then runs `coordination-kit check` and
+// notify addresses, then runs `coordination-kit check` and, unless delivery.managed is false,
 // `delivery-kit check --root ROOT`. It inspects no process, pane or conversation.
 import { existsSync } from "node:fs";
 
@@ -95,10 +95,12 @@ export function main(ports: Ports = {}, argv: string[] = process.argv.slice(2)):
   } else if (!coordination.ok) {
     problems.push("coordination-kit check reported problems");
   }
-  const delivery = deliveryCheck(ports, root);
-  if (delivery.error) {
+  // A workspace that does not manage its runner may have no delivery app, which Delivery Kit
+  // reports as a problem. Unreadable settings still run the check.
+  const delivery = settings?.deliveryManaged === false ? null : deliveryCheck(ports, root);
+  if (delivery?.error) {
     problems.push(`delivery-kit check failed: ${String(delivery.error)}`);
-  } else if (!delivery.ok) {
+  } else if (delivery && !delivery.ok) {
     problems.push("delivery-kit check reported problems");
   }
   output(

@@ -242,7 +242,7 @@ the runner's pushes use the repository's SSH configuration, such as a key or an
 
 | Command                                         | Delivery Kit call                                        |
 | ----------------------------------------------- | -------------------------------------------------------- |
-| `check`                                         | `check --root ROOT`                                      |
+| `check` unless `delivery.managed` is `false`    | `check --root ROOT`                                      |
 | `status`                                        | `status --root ROOT`                                     |
 | `start` without ADDRESS                         | `status --root ROOT`, then `start --root ROOT` if needed |
 | `stop` without ADDRESS                          | `stop --root ROOT`                                       |
@@ -265,9 +265,11 @@ Delivery Kit starts nothing while its root check reports a problem, and
 idle and waits up to 1080 seconds for the command.
 
 `check` reports `delivery` as `managed` and `check` (Delivery Kit's check
-output, or `{error}` when the call fails). A failed call or a check that is not
-ok is a problem. Delivery Kit exits 0 or 1 with a check report, or 1 without
-one on a runtime error, which is reported as `{error}`. `status` reports
+output, `{error}` when the call fails, or `null` when `delivery.managed` is
+`false`, since Delivery Kit reports a root with no delivery app as a problem).
+A failed call or a check that is not ok is a problem. Delivery Kit exits 0 or
+1 with a check report, or 1 without one on a runtime error, which is reported
+as `{error}`. `status` reports
 `delivery` as `managed`, `runner` and each app's last `outcome`. `runner` has
 `status`, `runnerLockHeld`, `loopLockHeld`, `idle`, `notify` (the runner's
 `--notify` addresses, or `null` unless its identity is current),

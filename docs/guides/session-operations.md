@@ -37,7 +37,8 @@ workspace root and inside the peer ranges, that no two selected roles share a
 [session name](../reference/workspace-configuration.md#session-names) in one
 tmux session, that each selected role's worktree exists, and that each
 `delivery.notify` entry is a registered address. It then runs
-`coordination-kit check` and `delivery-kit check --root ROOT`.
+`coordination-kit check` and, unless `delivery.managed` is `false`,
+`delivery-kit check --root ROOT`.
 
 `status` covers runtime only and changes nothing. It reports each selected
 session's tmux pane, frontend and conversation,
