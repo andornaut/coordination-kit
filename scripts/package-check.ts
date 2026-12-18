@@ -117,8 +117,8 @@ function checkPackage(
     const joined = cli(session, "role", "join", "pkg");
     const output =
       joined.status === 0 ? (JSON.parse(joined.stdout) as Record<string, unknown>) : {};
-    const sync = output.skillSync as { status?: string; updated?: string[] } | undefined;
-    if (joined.status !== 0 || sync?.status !== "synced") {
+    const sync = output.skillSync as { updated?: string[] } | undefined;
+    if (joined.status !== 0 || sync === undefined) {
       throw new Error(`packaged join did not sync skills: ${harness} ${joined.stderr}`);
     }
     for (const name of MANAGED_SKILLS) {

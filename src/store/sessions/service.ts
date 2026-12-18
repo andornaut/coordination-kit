@@ -208,6 +208,7 @@ async function rebind(
   session: Session,
   role: string,
   refuse: () => never,
+  prepare: (role: string) => void,
 ): Promise<{ readonly from: string; readonly next: Registry }> {
   held(roles.roles[role]);
   const open = await withStore(context, (store) => openHandoffsFor(store, role).length, {
@@ -216,6 +217,7 @@ async function rebind(
   if (open > 0) {
     refuse();
   }
+  prepare(role);
   const from = resolveConversation(roles, role)!;
   const next = writeRegistry(context, roles, (draft) => {
     draft.roles[role]!.conversations[session.harness] = session.nativeId;
@@ -288,6 +290,8 @@ export async function storeJoin(
     readonly replace?: boolean;
     readonly version: string;
     readonly cwd: string;
+    /** Runs once the role is known and before the join writes anything; a throw refuses it. */
+    readonly prepare?: (role: string) => void;
   },
 ): Promise<JoinOutput> {
   const session = sessionOf(context.env);
@@ -306,10 +310,13 @@ export async function storeJoin(
         });
   const roles = optionalRegistry(context);
   const current = roles === undefined ? null : sessionRole(roles, context.env);
+  const prepare = (role: string): void => request.prepare?.(role);
   if (current !== null) {
     if (target !== null && target !== current) {
       throw new StoreError("caller-bound");
     }
+    held(roles!.roles[current]!);
+    prepare(current);
     return startSession(context, roles!, current, request, {});
   }
   const unbound = (): never => {
@@ -320,7 +327,7 @@ export async function storeJoin(
     if (cleared === null) {
       unbound();
     }
-    const { from, next } = await rebind(context, roles!, session, cleared!.role, unbound);
+    const { from, next } = await rebind(context, roles!, session, cleared!.role, unbound, prepare);
     return startSession(context, next, cleared!.role, request, {
       rotation: { from, revision: next.revision },
     });
@@ -329,6 +336,7 @@ export async function storeJoin(
   const record = roles?.roles[target];
   if (record === undefined || resolveConversation(roles!, target) === null) {
     held(record);
+    prepare(target);
     const next = firstBind(context, roles, session, target);
     return startSession(context, next, target, request, { bound: true });
   }
@@ -337,7 +345,7 @@ export async function storeJoin(
     if (!sameHarness) {
       roleElsewhere("replace-other-harness");
     }
-    const { from, next } = await rebind(context, roles!, session, target, inHandoff);
+    const { from, next } = await rebind(context, roles!, session, target, inHandoff, prepare);
     return startSession(context, next, target, request, {
       replaced: { from, revision: next.revision },
     });
@@ -347,7 +355,7 @@ export async function storeJoin(
     if (cleared?.role !== target) {
       roleBound();
     }
-    const { from, next } = await rebind(context, roles!, session, target, inHandoff);
+    const { from, next } = await rebind(context, roles!, session, target, inHandoff, prepare);
     return startSession(context, next, target, request, {
       rotation: { from, revision: next.revision },
     });

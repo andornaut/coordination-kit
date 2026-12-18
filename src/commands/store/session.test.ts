@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -57,6 +57,10 @@ function setup() {
       ownership: "active",
     };
   });
+  // Every role works in its app's directory, where `role join` installs its skills.
+  for (const { path } of Object.values(fixture.layout.config.apps)) {
+    mkdirSync(resolve(fixture.root, path), { recursive: true });
+  }
   const claude = (id: string) =>
     cli(fixture.root, fixture.base, { CLAUDE_CODE_SESSION_ID: id, PATH: process.env.PATH });
   const codex = (id: string) =>
@@ -114,7 +118,7 @@ describe("role join", () => {
       role: KIT,
       schema: 1,
       session: { cwd: base, version: expect.any(String) },
-      skillSync: { status: "synced" },
+      skillSync: { linked: true },
     });
     expect(existsSync(join(app, ".claude/skills/coordination-lifecycle/SKILL.md"))).toBe(true);
     expect(existsSync(join(root, ".claude/skills"))).toBe(false);
@@ -179,6 +183,34 @@ describe("role join", () => {
     expect(existsSync(storePath(layout))).toBe(false);
   });
 
+  it("refuses a wrong skill layout before writing the registry, the store or any skill", async () => {
+    const { layout, stranger } = setup();
+    const app = join(layout.root, "..", "chibis-way-home");
+    mkdirSync(join(app, ".claude/skills/own-skill"), { recursive: true });
+    const events = () => {
+      const store = Store.forLayout(TEST_CONTEXT, layout);
+      try {
+        return store.events().length;
+      } finally {
+        store.close();
+      }
+    };
+    const registry = readRegistry(layout);
+    const recorded = events();
+    const refused = await stranger("role", "join", "chibis-way-home/tech");
+    expect(refused.code).toBe(EXIT_REFUSED);
+    expect(JSON.parse(refused.err)).toEqual({
+      error: "skills-layout-invalid",
+      reason:
+        ".claude/skills is a folder: run the Coordination Kit 21 migration or replace " +
+        ".claude/skills with a link to ../.agents/skills",
+    });
+    expect(readRegistry(layout)).toEqual(registry);
+    expect(events()).toBe(recorded);
+    expect(existsSync(join(app, ".agents"))).toBe(false);
+    expect(readdirSync(join(app, ".claude/skills"))).toEqual(["own-skill"]);
+  });
+
   it("binds a configured role on the harness it first joins from", async () => {
     const { claude, codex, layout, stranger } = setup();
     const before = readRegistry(layout);
@@ -193,7 +225,7 @@ describe("role join", () => {
       harness: "claude",
       registry: { revision: before.revision + 1 },
       role: "chibis-way-home/tech",
-      skillSync: { status: "synced" },
+      skillSync: { linked: true },
     });
     expect(existsSync(join(app, ".claude/skills/coordination-session/SKILL.md"))).toBe(true);
     const art = await codex(FRESH_CODEX)("role", "join", "chibis-way-home/art");
@@ -812,7 +844,7 @@ describe("role join from a linked worktree", () => {
       "join",
       ROLE,
     );
-    expect(joined.json).toMatchObject({ bound: true, skillSync: { status: "synced" } });
+    expect(joined.json).toMatchObject({ bound: true, skillSync: { linked: true } });
     expect(synced(repo)).toBe(true);
     expect(synced(join(repo, ".worktrees/chibis-0001"))).toBe(false);
     expect(readRegistry(layout).roles[ROLE]).not.toHaveProperty("worktree");
@@ -823,7 +855,7 @@ describe("role join from a linked worktree", () => {
     // base holds the app at chibis-way-home/ in its own repository.
     checkout(base, APP);
     const joined = await cli(root, base, env(STRANGER))("role", "join", ROLE);
-    expect(joined.json).toMatchObject({ bound: true, skillSync: { status: "synced" } });
+    expect(joined.json).toMatchObject({ bound: true, skillSync: { linked: true } });
     expect(synced(join(base, APP))).toBe(true);
     expect(readRegistry(layout).roles[ROLE]).not.toHaveProperty("worktree");
   });

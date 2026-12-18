@@ -1,8 +1,10 @@
 // `role join` installs the kit's managed skills in the role's directory: each skill once in
 // `.agents/skills/<name>/`, which most harnesses read. Claude Code reads the same folder through the
 // project's link `.claude/skills` to `../.agents/skills`, which the sync creates when it is missing.
-// The project commits both. The managed skills are kit-owned: each sync overwrites them from the
-// installed kit and removes retired ones, so edit them only in the Coordination Kit repository.
+// The project commits both. Any other layout is refused before anything is written; the
+// Coordination Kit 21 migration converts earlier layouts. The managed skills are kit-owned: each
+// sync overwrites them from the installed kit and removes retired ones, so edit them only in the
+// Coordination Kit repository.
 import {
   lstatSync,
   mkdirSync,
@@ -11,23 +13,20 @@ import {
   readlinkSync,
   realpathSync,
   rmSync,
+  type Stats,
   symlinkSync,
 } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { Io } from "../core/cli/io.ts";
 import { writeDurable } from "../core/files/durable.ts";
+import { ReasonedStoreError } from "../store/types.ts";
 
 const SKILLS = ".agents/skills";
 const CLAUDE_SKILLS = ".claude/skills";
 /** The project link Claude Code reads the shared folder through. */
 const CLAUDE_LINK = "../.agents/skills";
-/**
- * Earlier releases copied skills here. Codex reads `.agents/skills`, so a sync removes the kit's
- * copies and links to the shared skills, then the emptied folders, and writes nothing new.
- */
-const CODEX_SKILLS = ".codex/skills";
 
 /** The bundled skills `role join` keeps in sync. */
 export const MANAGED_SKILLS = ["coordination-lifecycle", "coordination-session"] as const;
@@ -41,23 +40,12 @@ export const RETIRED_SKILLS = [
   "coordination-work-review",
 ] as const;
 
-interface SkillChanges {
-  /** Duplicate links and emptied folders removed from `.codex`, and the entries left there. */
-  readonly codex: { readonly kept: readonly string[]; readonly removed: readonly string[] };
-  /** Whether this sync created the missing `.claude/skills` link. */
+/** What a sync changed: skill names, and whether it created the `.claude/skills` link. */
+export interface SkillSync {
   readonly linked: boolean;
   readonly removed: readonly string[];
   readonly updated: readonly string[];
 }
-
-/**
- * `synced` when every harness reads the managed skills. `partial` when they are installed but
- * `.claude/skills` is not the project link, so Claude Code lacks them; `reason` says why.
- */
-export type SkillSync =
-  | (SkillChanges & { readonly status: "synced" })
-  | (SkillChanges & { readonly reason: string; readonly status: "partial" })
-  | { readonly reason: string; readonly status: "unavailable" };
 
 function bundled(io: Io, name: string): string {
   return io.entry === undefined
@@ -65,13 +53,10 @@ function bundled(io: Io, name: string): string {
     : join(dirname(io.entry), "..", "skills", name);
 }
 
-/** Create `path` in an existing parent if absent; an entry must be a directory, not a symlink. */
+/** Create the directory `path` in an existing parent if absent. */
 function directory(path: string): void {
   if (lstatSync(path, { throwIfNoEntry: false }) === undefined) {
     mkdirSync(path);
-  }
-  if (!lstatSync(path).isDirectory()) {
-    throw new Error(`${path} is not a directory`);
   }
 }
 
@@ -110,15 +95,6 @@ function syncSkill(source: string, target: string): boolean {
   return changed;
 }
 
-/** Remove the real directory at `path`; anything else stays. Report whether it was removed. */
-function removeFolder(path: string): boolean {
-  if (lstatSync(path, { throwIfNoEntry: false })?.isDirectory() !== true) {
-    return false;
-  }
-  rmSync(path, { recursive: true });
-  return true;
-}
-
 /** Resolve `path`, or null when it does not resolve. */
 function resolved(path: string): string | null {
   try {
@@ -128,143 +104,92 @@ function resolved(path: string): string | null {
   }
 }
 
+/** How an entry that should be a folder or the project link differs from it. */
+function described(path: string, entry: Stats): string {
+  if (entry.isSymbolicLink()) {
+    return `links to ${readlinkSync(path)}`;
+  }
+  return entry.isDirectory() ? "is a folder" : "is not a folder";
+}
+
 /**
- * Create the project link `.claude/skills` when it is missing. `reason` says why Claude Code cannot
- * read the shared folder, and is null when the link resolves to it.
+ * Refuse a layout `role join` would not install into: each of `.agents`, `.agents/skills`, its
+ * managed skill folders and `.claude` must be a real folder or absent, and `.claude/skills` the
+ * link to the shared folder or absent.
  */
-function claudeLink(checkout: string): { linked: boolean; reason: string | null } {
+function checkLayout(checkout: string): void {
+  const refuse = (path: string, entry: Stats, fix: string): never => {
+    throw new ReasonedStoreError(
+      "skills-layout-invalid",
+      `${path} ${described(join(checkout, path), entry)}: run the Coordination Kit 21 migration ` +
+        `or ${fix}`,
+    );
+  };
+  for (const path of [
+    dirname(SKILLS),
+    SKILLS,
+    ...MANAGED_SKILLS.map((name) => `${SKILLS}/${name}`),
+    dirname(CLAUDE_SKILLS),
+  ]) {
+    const entry = lstatSync(join(checkout, path), { throwIfNoEntry: false });
+    if (entry !== undefined && !entry.isDirectory()) {
+      refuse(path, entry, `make ${path} a folder`);
+    }
+  }
   const path = join(checkout, CLAUDE_SKILLS);
   const entry = lstatSync(path, { throwIfNoEntry: false });
   if (entry === undefined) {
-    directory(dirname(path));
-    symlinkSync(CLAUDE_LINK, path);
-    return { linked: true, reason: null };
+    return;
   }
-  const lacking = "so Claude Code lacks the managed skills";
-  if (!entry.isSymbolicLink()) {
-    const kind = entry.isDirectory() ? "a folder" : "not a link";
-    return {
-      linked: false,
-      reason:
-        `${CLAUDE_SKILLS} is ${kind}, ${lacking}: move its skills into ${SKILLS}, delete it and ` +
-        `link ${CLAUDE_SKILLS} to ${CLAUDE_LINK}`,
-    };
+  const shared = join(checkout, SKILLS);
+  const target = entry.isSymbolicLink() ? resolved(path) : undefined;
+  if (
+    !entry.isSymbolicLink() ||
+    (resolve(dirname(path), readlinkSync(path)) !== shared &&
+      (target === null || target !== resolved(shared)))
+  ) {
+    refuse(CLAUDE_SKILLS, entry, `replace ${CLAUDE_SKILLS} with a link to ${CLAUDE_LINK}`);
   }
-  if (resolved(path) === resolved(join(checkout, SKILLS))) {
-    return { linked: false, reason: null };
-  }
-  return {
-    linked: false,
-    reason: `${CLAUDE_SKILLS} links to ${readlinkSync(path)}, not ${CLAUDE_LINK}, ${lacking}`,
-  };
-}
-
-/** Whether `path` is `base` or inside it. */
-function within(base: string, path: string): boolean {
-  return path === base || path.startsWith(base + sep);
-}
-
-/** Whether the link at `path` points into the checkout's skill folders, by its text or target. */
-function duplicate(checkout: string, path: string): boolean {
-  const folders = [SKILLS, CLAUDE_SKILLS].map((folder) => join(checkout, folder));
-  const target = resolved(path);
-  return (
-    folders.some((folder) => within(folder, resolve(dirname(path), readlinkSync(path)))) ||
-    (target !== null &&
-      folders.some((folder) => {
-        const real = resolved(folder);
-        return real !== null && within(real, target);
-      }))
-  );
-}
-
-/** Remove the directory at `path` if it is empty. */
-function removeEmpty(path: string): boolean {
-  const entry = lstatSync(path, { throwIfNoEntry: false });
-  if (entry?.isDirectory() !== true || readdirSync(path).length > 0) {
-    return false;
-  }
-  rmSync(path, { recursive: true });
-  return true;
 }
 
 /**
- * Remove links in `.codex/skills` (or the folder itself as a link) that point to the shared skills,
- * then `.codex/skills` and `.codex` once empty. Other entries stay and are reported as kept.
- */
-function clearCodex(checkout: string): { kept: string[]; removed: string[] } {
-  const folder = join(checkout, CODEX_SKILLS);
-  const entry = lstatSync(folder, { throwIfNoEntry: false });
-  const removed: string[] = [];
-  if (entry?.isSymbolicLink() === true) {
-    if (!duplicate(checkout, folder)) {
-      return { kept: [CODEX_SKILLS], removed };
-    }
-    rmSync(folder);
-    removed.push(CODEX_SKILLS);
-  } else if (entry?.isDirectory() === true) {
-    for (const name of readdirSync(folder).sort()) {
-      const path = join(folder, name);
-      if (lstatSync(path).isSymbolicLink() && duplicate(checkout, path)) {
-        rmSync(path);
-        removed.push(`${CODEX_SKILLS}/${name}`);
-      }
-    }
-    if (removeEmpty(folder)) {
-      removed.push(CODEX_SKILLS);
-    }
-  }
-  if (removeEmpty(dirname(folder))) {
-    removed.push(dirname(CODEX_SKILLS));
-  }
-  const left = lstatSync(folder, { throwIfNoEntry: false })?.isDirectory() === true;
-  const kept = left
-    ? readdirSync(folder)
-        .sort()
-        .map((name) => `${CODEX_SKILLS}/${name}`)
-    : [];
-  return { kept, removed };
-}
-
-/**
- * Overwrite every managed skill in `checkout` from the installed kit, remove retired skills and
- * duplicate Codex copies, and create the Claude Code link when it is missing. Null when nothing changed and
- * every harness reads the skills. A failure is reported, never thrown, so the session still starts.
+ * Check the skill layout of `checkout`, then overwrite every managed skill from the installed kit,
+ * remove retired skills and create the Claude Code link when it is missing. Null when nothing
+ * changed. Refuses with `skills-layout-invalid` before writing anything, and with
+ * `skills-install-failed` when the install itself fails.
  */
 export function syncJoinedSkills(io: Io, checkout: string): SkillSync | null {
+  if (lstatSync(checkout, { throwIfNoEntry: false })?.isDirectory() !== true) {
+    throw new ReasonedStoreError("skills-install-failed", `${checkout} is not a directory`);
+  }
+  checkLayout(checkout);
   try {
-    if (!lstatSync(checkout).isDirectory()) {
-      throw new Error(`${checkout} is not a directory`);
-    }
     directory(join(checkout, dirname(SKILLS)));
     directory(join(checkout, SKILLS));
-    // Only real directories in real folders go: a project's links and its own skills stay.
-    const copies = [CODEX_SKILLS, CLAUDE_SKILLS].filter((folder) =>
-      lstatSync(join(checkout, folder), { throwIfNoEntry: false })?.isDirectory(),
-    );
     const updated = MANAGED_SKILLS.filter((name) =>
-      [
-        syncSkill(bundled(io, name), join(checkout, SKILLS, name)),
-        ...copies.map((folder) => removeFolder(join(checkout, folder, name))),
-      ].includes(true),
+      syncSkill(bundled(io, name), join(checkout, SKILLS, name)),
     );
-    const removed = RETIRED_SKILLS.filter((name) =>
-      [SKILLS, ...copies]
-        .map((folder) => removeFolder(join(checkout, folder, name)))
-        .includes(true),
-    );
-    const codex = clearCodex(checkout);
-    const { linked, reason } = claudeLink(checkout);
-    const changes = { codex, linked, removed, updated };
-    if (reason !== null) {
-      return { ...changes, reason, status: "partial" };
+    const removed = RETIRED_SKILLS.filter((name) => {
+      const folder = join(checkout, SKILLS, name);
+      if (lstatSync(folder, { throwIfNoEntry: false })?.isDirectory() !== true) {
+        return false;
+      }
+      rmSync(folder, { recursive: true });
+      return true;
+    });
+    const link = join(checkout, CLAUDE_SKILLS);
+    const linked = lstatSync(link, { throwIfNoEntry: false }) === undefined;
+    if (linked) {
+      directory(dirname(link));
+      symlinkSync(CLAUDE_LINK, link);
     }
-    const quiet = [updated, removed, codex.kept, codex.removed].every((list) => list.length === 0);
-    return quiet && !linked ? null : { ...changes, status: "synced" };
+    return updated.length === 0 && removed.length === 0 && !linked
+      ? null
+      : { linked, removed, updated };
   } catch (error) {
-    return {
-      reason: error instanceof Error ? error.message : String(error),
-      status: "unavailable",
-    };
+    throw new ReasonedStoreError(
+      "skills-install-failed",
+      error instanceof Error ? error.message : String(error),
+    );
   }
 }

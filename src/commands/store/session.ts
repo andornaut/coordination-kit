@@ -19,7 +19,7 @@ import {
   storeJoin,
 } from "../../store/sessions/service.ts";
 import { required, text, Usage, verbFamily } from "../args.ts";
-import { syncJoinedSkills } from "../managedSkills.ts";
+import { type SkillSync, syncJoinedSkills } from "../managedSkills.ts";
 import { storeContext, storeVerb } from "./context.ts";
 
 export const JOIN_OPTIONS = {
@@ -55,21 +55,24 @@ export const roleJoin: Handler = joinVerb(
         throw new Usage("--default-role needs APP, not APP/ROLE");
       }
     }
+    // The skills install before the join writes, so a refused install leaves no binding or session.
+    const sync: { value: SkillSync | null } = { value: null };
     const joined = await storeJoin(context, {
       cwd: context.cwd,
       ...(defaultRole ? { defaultRole } : {}),
+      prepare: (role) => {
+        sync.value = syncJoinedSkills(
+          context.io,
+          roleWorkingDirectory(realpathSync(context.layout.root), context.layout.config, role),
+        );
+      },
       replace,
       version: VERSION,
       ...(address === undefined ? {} : { address }),
     });
-    if (!("session" in joined)) {
-      return joined;
-    }
-    const skillSync = syncJoinedSkills(
-      context.io,
-      roleWorkingDirectory(realpathSync(context.layout.root), context.layout.config, joined.role),
-    );
-    return skillSync === null ? joined : { ...joined, skillSync };
+    return sync.value === null || !("session" in joined)
+      ? joined
+      : { ...joined, skillSync: sync.value };
   },
   "optional",
 );

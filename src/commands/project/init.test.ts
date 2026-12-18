@@ -435,7 +435,7 @@ describe("standalone role join", () => {
           conversation: MAINTAINER,
           harness,
           role: "sample",
-          skillSync: { status: "synced" },
+          skillSync: { linked: true },
         },
       });
       for (const skill of ["coordination-lifecycle", "coordination-session"]) {
@@ -459,7 +459,7 @@ describe("standalone role join", () => {
     const result = await joiner(root, { CODEX_THREAD_ID: MAINTAINER })("sample");
     expect(result).toMatchObject({
       code: EXIT_OK,
-      json: { conversation: MAINTAINER, skillSync: { status: "synced" } },
+      json: { conversation: MAINTAINER, skillSync: { linked: true } },
     });
     expect(readFileSync(join(path, "SKILL.md"), "utf8")).not.toBe("Local lifecycle.\n");
   });
@@ -551,7 +551,7 @@ describe("standalone role join", () => {
     git(root, ["worktree", "add", "-q", "--detach", linked, "HEAD"]);
     expect(await joiner(root, { CODEX_THREAD_ID: MAINTAINER }, linked)("sample")).toMatchObject({
       code: EXIT_OK,
-      json: { role: "sample", session: { cwd: linked }, skillSync: { status: "synced" } },
+      json: { role: "sample", session: { cwd: linked }, skillSync: { linked: true } },
     });
     expect(existsSync(join(root, ".agents", "skills", "coordination-session", "SKILL.md"))).toBe(
       true,

@@ -76,6 +76,16 @@ To rename the workspace coordinator, the app at `.`, rename its app. It keeps re
 4. Run `ck role join` in the coordinator's session: it prints the new role. Messages, questions,
    holds and work recorded as `game-coordinator` read as `games-workspace`.
 
+## Fix the skill layout
+
+`role join` installs the managed skills only into the
+[project skill layout](getting-started.md#link-the-project-skills): `.agents/skills/` with the
+link `.claude/skills` to `../.agents/skills`. It refuses any other layout with
+`skills-layout-invalid` and leaves the role unjoined. The Coordination Kit 21 migration, a
+one-off script run in the upgrade's offline window, converts each checkout: it moves skills from a
+`.claude/skills` folder into `.agents/skills`, creates the link, and removes `.codex/skills` copies
+and links of the shared skills. Commit the result, then run `role join` again.
+
 ## Back up and verify the store
 
 The state directory `.coordination-kit/` is ignored by Git, so back it up separately from the

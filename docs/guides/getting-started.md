@@ -107,11 +107,12 @@ follow the [standalone walkthrough](standalone.md#start-and-build).
 Every harness reads project skills from `.agents/skills/`; Claude Code reads them through one
 committed relative link, `.claude/skills` to `../.agents/skills`. The first `role join` creates
 the link when `.claude/skills` is missing. Commit it with the installed and the project's own
-skills. Projects keep no `.codex/skills`: `role join` removes the kit's skills and links to the
-shared skills there and reports anything else left, which you move into `.agents/skills`.
+skills. Projects keep no `.codex/skills`.
 
-A project with an existing `.claude/skills` folder converts it once, after `role join` has removed
-the kit's skills from it:
+`role join` refuses with `skills-layout-invalid` and writes nothing while `.claude/skills` is a
+folder, a file or a link to anywhere else. The Coordination Kit 21 migration converts earlier
+layouts. To convert one by hand, move the project's own skills into `.agents/skills`, then replace
+the folder with the link:
 
 ```sh
 mkdir -p .agents/skills
@@ -120,8 +121,6 @@ rmdir .claude/skills
 ln -s ../.agents/skills .claude/skills
 git add .claude/skills .agents/skills
 ```
-
-Until then, `role join` reports `skillSync` as `partial` and Claude Code lacks the managed skills.
 
 ## Set up an app workspace
 
