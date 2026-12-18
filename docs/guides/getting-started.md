@@ -93,4 +93,8 @@ list its required changes.
    reconnect its `coordination-kit` MCP server with `/mcp`, then read its
    inbox. A running frontend keeps its `coordination-kit wake channel` server
    on the code it started with, which can accept wakes that never surface and
-   hold later wakes behind them.
+   hold later wakes behind them. `workspace-kit status` and `check` report
+   each such role as
+   `ROLE: wake channel predates the installed Coordination Kit; reconnect /mcp or restart the session`,
+   comparing the channel's start time with the change time of the installed
+   Coordination Kit CLI. Neither restarts anything.

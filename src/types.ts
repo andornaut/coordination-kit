@@ -93,6 +93,10 @@ export interface ProcessInfo {
   remoteRequested?: boolean;
   unreadable?: string;
   cwd?: string;
+  /** A `coordination-kit wake channel` below a Claude frontend. */
+  channel?: true;
+  /** A wake channel's start time in epoch milliseconds, when it can be read. */
+  startedAt?: number;
 }
 
 export interface Pane {

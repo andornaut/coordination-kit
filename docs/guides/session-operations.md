@@ -29,8 +29,10 @@ caller's own native verification. In both reports, a `sessions` entry
 includes the role's working directory, `cwd`, only when it differs from its
 `worktree`.
 
-`check` covers configuration only and inspects no process, pane or
-conversation. It validates `workspace-kit.json` with its
+`check` covers configuration and inspects no pane or conversation. It reads
+processes only for
+[stale wake channels](getting-started.md#change-the-package-set). It validates
+`workspace-kit.json` with its
 [tmux names](../reference/workspace-configuration.md#workspace-kit-settings),
 checks that Coordination Kit, Delivery Kit and Workspace Kit are installed and readable at the
 workspace root and inside the peer ranges, that no two selected roles share a
@@ -50,7 +52,7 @@ last outcome. When the Delivery Kit status call fails, `delivery.runner` is
 `{"status": "unavailable", "reason": REASON}` and `problems` adds
 `delivery-kit status unavailable: REASON`. A live frontend without its
 [remote configuration](../reference/workspace-configuration.md#remote-configuration)
-adds a problem.
+adds a problem, as does a [stale wake channel](getting-started.md#change-the-package-set).
 `status ADDRESS... --harness claude|codex` reports the selected sessions as
 they would launch on that harness, which handoff preparation uses to inspect
 the target. A role without a conversation on its harness is reported as

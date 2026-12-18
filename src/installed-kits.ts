@@ -245,3 +245,20 @@ export function coordinationCommand(root: string): string {
   }
   return cliCommand(cli, root);
 }
+
+/**
+ * When the installed Coordination Kit CLI was written, as its change time in epoch milliseconds,
+ * or null when it is not installed. Archive extraction keeps a package's file modification times,
+ * so only the change time marks the install.
+ */
+export function coordinationInstalledAt(root: string): number | null {
+  const { cli } = installedMessaging(root);
+  if (cli === undefined) {
+    return null;
+  }
+  try {
+    return statSync(cli).ctimeMs;
+  } catch {
+    return null;
+  }
+}
