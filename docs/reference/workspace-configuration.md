@@ -193,7 +193,7 @@ section. `check` fails with Coordination Kit's `brief-root-missing`,
 `brief-missing` or `brief-name-conflict` finding for a declared role without
 its brief. An app without declared roles needs no brief. A reported file that
 cannot be read fails the brief. See Coordination Kit's
-[role briefs](https://github.com/andornaut/coordination-kit/blob/v20.3.2/docs/reference/configuration.md#role-briefs).
+[role briefs](https://github.com/andornaut/coordination-kit/blob/v20.3.3/docs/reference/configuration.md#role-briefs).
 
 The text of a brief identifies it: a changed fact produces a new brief and a
 new orientation message.
@@ -212,15 +212,15 @@ in the app's primary checkout, the app's `path` in `role list`. The branch is
 named after the role, `default` for a single-role app:
 
 - When the local branch exists, `git -C APP worktree add PATH BRANCH`.
-- Otherwise, a new branch from `main`:
-  `git -C APP worktree add -b BRANCH PATH main`.
+- Otherwise, a new branch from the app's default branch, its `branch` in
+  `role list`: `git -C APP worktree add -b BRANCH PATH BASE`.
 
 `start` never moves, resets or modifies an existing worktree or branch. It
 reports the role as blocked, without launching it, when the path exists but is
 not a registered worktree of that repository, when the branch is checked out in
 another worktree, or when Git fails. A role whose worktree `start` created
 reports `worktree` as `{"action": "created", "path", "branch"}`, with
-`"from": "main"` when it also created the branch. `check` and `status` only
+`"from": BASE` when it also created the branch. `check` and `status` only
 report a missing worktree.
 
 ## Delegated runner startup
@@ -302,16 +302,16 @@ Workspace Kit runs the workspace's installed Coordination Kit CLI with
 Coordination Kit treats it as the reserved `operator` identity. Workspace Kit
 imports no Coordination Kit modules and reads none of its files.
 
-| Command                                    | Workspace Kit uses                                                                                                                                                                                              |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `role list`                                | Revision, workspace root, state directory, Codex control socket, each app's path, short name and brief, and each role's app, short name, role, harness, conversations, worktree, `cwd` and brief                |
-| `check`                                    | Part of `check`: each app's work files and documentation                                                                                                                                                        |
-| `role check [ADDRESS...]`                  | The identity part of `status`, and the guard before each launch by `start` and each `brief --send`: the role is bound, its conversation exists on its harness, the Codex socket answers and the worktree exists |
-| `question list --state pending`            | Roles whose frontends `stop` must leave open                                                                                                                                                                    |
-| `wake status`, `wake pause`, `wake resume` | The wake pause in `status`, and around `stop` and a full `start`                                                                                                                                                |
-| `status --format json --since NOW`         | Each selected role's pending questions, active holds and unread messages in `status`                                                                                                                            |
-| `msg send --key KEY`                       | Startup briefs for launched sessions and `brief --send`, keyed so a retry returns the stored original                                                                                                           |
-| `wake channel`                             | The MCP channel server in each Claude frontend's launch configuration                                                                                                                                           |
+| Command                                    | Workspace Kit uses                                                                                                                                                                                               |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `role list`                                | Revision, workspace root, state directory, Codex control socket, each app's path, default branch, short name and brief, and each role's app, short name, role, harness, conversations, worktree, `cwd` and brief |
+| `check`                                    | Part of `check`: each app's work files and documentation                                                                                                                                                         |
+| `role check [ADDRESS...]`                  | The identity part of `status`, and the guard before each launch by `start` and each `brief --send`: the role is bound, its conversation exists on its harness, the Codex socket answers and the worktree exists  |
+| `question list --state pending`            | Roles whose frontends `stop` must leave open                                                                                                                                                                     |
+| `wake status`, `wake pause`, `wake resume` | The wake pause in `status`, and around `stop` and a full `start`                                                                                                                                                 |
+| `status --format json --store-only`        | Each selected role's pending questions, active holds and unread messages in `status`                                                                                                                             |
+| `msg send --key KEY`                       | Startup briefs for launched sessions and `brief --send`, keyed so a retry returns the stored original                                                                                                            |
+| `wake channel`                             | The MCP channel server in each Claude frontend's launch configuration                                                                                                                                            |
 
 `start`, `stop`, `status` and `brief` read `role list` again before each
 change and refuse when its revision has changed. Checkpoints live under the
@@ -322,9 +322,8 @@ reported state directory, and Workspace Kit locks and briefs under
 
 ### Coordination counts
 
-`status` runs `coordination-kit status --format json --since NOW` once for the
-workspace. `--since` drops closed work items and history, which Workspace Kit
-does not read; it does not limit the store sections below. The report's
+`status` runs `coordination-kit status --format json --store-only` once for the
+workspace. It reads only Coordination Kit's store and runs no Git command. The report's
 `coordination` field has `status`, Coordination Kit's store status, and
 `roles`, three counts for each selected role:
 
@@ -352,14 +351,14 @@ its owner. A work hold holds no role and is not counted.
 `status` is `absent`, with every count `0`, when the workspace has no store
 yet. When the call fails, its output is unexpected or the store is
 unavailable, `status` is `unavailable` with a `reason`, every count is `null`, and the
-report adds the problem `coordination-kit status unavailable: REASON`. A
-partial report, which Coordination Kit prints with exit 1 when an app is
-unavailable, still counts the store. The counts come from Coordination Kit's
+report adds the problem `coordination-kit status unavailable: REASON`. An
+unavailable store's reason is its refusal code, such as `store-unreadable` or
+`journal-corrupt`. The counts come from Coordination Kit's
 records; Workspace Kit does not read prompts from panes.
 
 ## Compatibility
 
-Package peers are Coordination Kit `>=20.3.2 <21.0.0` and Delivery Kit
+Package peers are Coordination Kit `>=20.3.3 <21.0.0` and Delivery Kit
 `>=18.0.0 <19.0.0`. Workspace Kit finds each kit's CLI through the `bin` entry
 of the package installed at the workspace root. It runs Coordination Kit only
 inside the peer range, so commands and briefs fail with a missing or

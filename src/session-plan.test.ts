@@ -26,8 +26,14 @@ const roleList = normaliseRoleList({
   stateDir: "/fixture/.coordination-kit",
   codexControlSocket: socket,
   apps: [
-    ...Object.entries(paths).map(([app, path]) => ({ app, path, short: shorts[app], brief: null })),
-    { app: "ops", path: root, short: "ops", brief: null },
+    ...Object.entries(paths).map(([app, path]) => ({
+      app,
+      path,
+      branch: "main",
+      short: shorts[app],
+      brief: null,
+    })),
+    { app: "ops", path: root, branch: "main", short: "ops", brief: null },
   ],
   roles: roles.map((role, index) =>
     roleEntry(role, {
@@ -109,6 +115,7 @@ test("a single-role app's session is its short name and a named role's is short-
       app: "delivery-kit",
       name: "delivery-kit",
       path: "/games",
+      branch: "main",
       short: "delivery-kit",
       brief: null,
     },
@@ -116,6 +123,7 @@ test("a single-role app's session is its short name and a named role's is short-
       app: "games-workspace",
       name: "games-workspace",
       path: "/games",
+      branch: "main",
       short: "games-workspace",
       brief: null,
     },
@@ -123,6 +131,7 @@ test("a single-role app's session is its short name and a named role's is short-
       app: "archies-dog-walks",
       name: "archies-dog-walks",
       path: "/archies-dog-walks",
+      branch: "main",
       short: "archie",
       brief: null,
     },

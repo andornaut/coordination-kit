@@ -28,6 +28,14 @@ const absolute = (value: unknown): value is string => text(value) && isAbsolute(
 /** Coordination Kit's slug rule, which app IDs, role names and short names follow. */
 const SLUG = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const slug = (value: unknown): value is string => typeof value === "string" && SLUG.test(value);
+/**
+ * A Git branch name as Git's ref rules allow it, so it can never read as an option: no leading
+ * `-`, `.` or `/`, no `..`, `//`, `@{`, whitespace, control character or `~^:?*[\`, and no
+ * trailing `/`, `.` or `.lock`.
+ */
+const BRANCH = /^(?![-./])(?!.*(?:\.\.|\/\/|@\{|\/\.))[^\s\p{Cc}~^:?*[\\]+(?<![/.]|\.lock)$/u;
+const branchName = (value: unknown): value is string =>
+  typeof value === "string" && value !== "@" && BRANCH.test(value);
 export const isHarness = (value: unknown): value is Harness =>
   typeof value === "string" && HARNESSES.includes(value);
 
@@ -106,19 +114,20 @@ export function briefPath(entry: Record<string, unknown>): string | null {
 }
 
 /**
- * Normalise `role list` output (Coordination Kit 20.3.2):
+ * Normalise `role list` output (Coordination Kit 20.3.3):
  *
- *   {"revision": N, "root": ABS, "stateDir": ABS, "codexControlSocket": ABS|null,
- *    "apps": [{"app", "name", "path": ABS|null, "short", "brief": ABS|null}],
+ *   {"revision": N, "root": ABS, "stateDir": ABS, "codexControlSocket": ABS|null, "remote",
+ *    "apps": [{"app", "name", "path": ABS|null, "branch", "short", "brief": ABS|null}],
  *    "roles": [{"address", "app", "short", "role", "default", "harness",
  *      "conversations": {"claude", "codex"}, "worktree": ABS, "cwd": ABS, "brief": ABS|null}]}
  *
- * `short` is the app's short name, a slug that is unique among the apps; a role
- * reports its app's. `worktree` and `cwd` are derived and may not exist yet. An app's `brief` is
- * its app brief, for every role of the app, and a role's `brief` is the declared role's own brief,
- * null for the role of an app without declared roles; see briefPath. Workspace Kit ignores `name`
- * and `default`. Delivery apps resolve their checkout through `apps`. Returns the fields with
- * `apps` keyed by app and `roles` keyed by address.
+ * `short` is the app's short name, a slug that is unique among the apps; a role reports its
+ * app's. An app's `branch` is its checkout's default branch, from the remote's HEAD or else the
+ * checkout's current branch. `worktree` and `cwd` are derived and may not exist yet. An app's
+ * `brief` is its app brief, for every role of the app, and a role's `brief` is the declared
+ * role's own brief, null for the role of an app without declared roles; see briefPath. Workspace
+ * Kit ignores `name`, `default` and `remote`. Delivery apps resolve their checkout through
+ * `apps`. Returns the fields with `apps` keyed by app and `roles` keyed by address.
  */
 export function normaliseRoleList(raw: unknown): RoleList {
   const invalid = (detail: string) =>
@@ -152,6 +161,7 @@ export function normaliseRoleList(raw: unknown): RoleList {
       !text(entry.app) ||
       Object.hasOwn(apps, entry.app) ||
       !(entry.path === null || absolute(entry.path)) ||
+      !branchName(entry.branch) ||
       !slug(entry.short) ||
       shortNames.has(entry.short)
     ) {
@@ -164,7 +174,13 @@ export function normaliseRoleList(raw: unknown): RoleList {
       throw invalid(`app ${entry.app}: ${errorMessage(error)}`);
     }
     shortNames.add(entry.short);
-    apps[entry.app] = { app: entry.app, path: entry.path, short: entry.short, brief };
+    apps[entry.app] = {
+      app: entry.app,
+      path: entry.path,
+      branch: entry.branch,
+      short: entry.short,
+      brief,
+    };
   }
   if (!Array.isArray(raw.roles)) {
     throw invalid("roles");
@@ -457,10 +473,11 @@ export interface CoordinationStore {
 const STORE_STATES: readonly unknown[] = ["available", "absent", "unavailable"];
 
 /**
- * Normalise `status --format json` output (Coordination Kit 20.3.2, schema 3). Workspace Kit reads
- * only the store sections:
+ * Normalise `status --format json --store-only` output (Coordination Kit 20.3.3, schema 3), which
+ * holds only the store sections:
  *
- *   {"schema": 3, "store": {"status": "available"|"absent"|"unavailable", "reason"?},
+ *   {"schema": 3, "storeOnly": true, "root", "filters",
+ *    "store": {"status": "available"|"absent"|"unavailable", "reason"?},
  *    "pendingQuestions": [{"id", "role", "state": "pending", ...}],
  *    "activeHolds": [{"id", "role": ADDRESS|null, "scope", ...}],
  *    "unread": [{"id", "from", "to", "wake"}], ...}
@@ -472,7 +489,7 @@ const STORE_STATES: readonly unknown[] = ["available", "absent", "unavailable"];
 export function normaliseCoordinationStatus(raw: unknown): CoordinationStore {
   const invalid = (detail: string) =>
     new Error(`Unexpected coordination-kit status output: ${detail}`);
-  if (!isObject(raw) || raw.schema !== 3) {
+  if (!isObject(raw) || raw.schema !== 3 || raw.storeOnly !== true) {
     throw invalid("schema");
   }
   const { store } = raw;
@@ -573,12 +590,11 @@ export function countCoordination(
 }
 
 /**
- * Read the selected roles' coordination counts with one `status --format json` for the workspace.
- * `--since NOW` drops closed items and history, which Workspace Kit does not read; pending
- * questions, active holds and unread originals are not limited by it. Coordination Kit exits 1
- * with a partial report when the store or an app is unavailable, so a report on exit 0 or 1 is
- * read. A failed call, unexpected output or an unavailable store reports `unavailable` with its
- * reason and every count as null, never as zero.
+ * Read the selected roles' coordination counts with one `status --format json --store-only` for
+ * the workspace, which reads the store and runs no Git command. Coordination Kit prints its report
+ * and exits 1 when the store is unavailable, or 3 when a retry cannot help, so a report on exit 0,
+ * 1 or 3 is read. A failed call, unexpected output or an unavailable store reports `unavailable`
+ * with its reason, such as the store's refusal code, and every count as null, never as zero.
  */
 export function coordinationStatus(
   ports: Ports,
@@ -594,14 +610,13 @@ export function coordinationStatus(
       activeHolds: [],
       unread: [],
     });
-  const since = new Date((ports.now ?? Date.now)()).toISOString();
   let result: ProcessResult;
   try {
-    result = runCk(ports, root, ["status", "--format", "json", "--since", since]);
+    result = runCk(ports, root, ["status", "--format", "json", "--store-only"]);
   } catch (error) {
     return unknown(errorMessage(error));
   }
-  if (result.error || (result.status !== 0 && result.status !== 1)) {
+  if (result.error || ![0, 1, 3].includes(result.status ?? -1)) {
     return unknown(processFailure(result));
   }
   let output: unknown;

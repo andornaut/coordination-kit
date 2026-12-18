@@ -22,6 +22,8 @@ export interface AppEntry {
   path: string | null;
   /** The app's short name, which names its sessions. */
   short: string;
+  /** The app's default branch, the base of a new role branch. */
+  branch: string;
   /** The absolute path of the app brief, `null` when the file is missing or no brief root applies. */
   brief: string | null;
 }

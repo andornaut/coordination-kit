@@ -1,4 +1,4 @@
-// A Coordination Kit 20.3.2 CLI port that serves its JSON output from a mutable state.
+// A Coordination Kit 20.3.3 CLI port that serves its JSON output from a mutable state.
 import { join } from "node:path";
 
 import type { CkPort, ProcessResult } from "../types.ts";
@@ -49,11 +49,16 @@ export interface FixtureState {
   apps?: unknown[];
   /** Each listed app's brief by app ID; an app without an entry has none. */
   appBriefs?: Record<string, string | null>;
+  /** Each listed app's default branch by app ID; an app without an entry reports `main`. */
+  appBranches?: Record<string, string>;
   questions?: unknown[];
   paused?: boolean;
   /** Findings `check` reports; it exits 1 when there are any. */
   findings?: unknown[];
-  /** The store sections `status` prints; defaults to an available store with nothing recorded. */
+  /**
+   * The store sections `status --store-only` prints; defaults to an available store with nothing
+   * recorded.
+   */
   coordination?: {
     store?: unknown;
     pendingQuestions?: unknown[];
@@ -70,9 +75,10 @@ export type FixturePort = CkPort & {
 
 /**
  * state: {revision, roles: [entries], codexControlSocket?, stateDir?, root?, appBriefs?,
- * questions?: [], paused?: boolean, findings?: [], coordination?}. Like Coordination Kit, the port reports the
- * --root it was given, a state directory beneath it, and every app of the listed roles with its
- * ID as its name, its short name and its brief from appBriefs, else null. An app's path is the
+ * appBranches?, questions?: [], paused?: boolean, findings?: [], coordination?}. Like Coordination
+ * Kit, the port reports the --root it was given, a state directory beneath it, the remote
+ * `origin`, and every app of the listed roles with its ID as its name, its short name, its
+ * branch from appBranches, else `main`, and its brief from appBriefs, else null. An app's path is the
  * directory above its first role's `.worktrees/`, else that role's cwd for a named role and the
  * root for a single-role app.
  * Tests mutate state between calls to simulate concurrent writes.
@@ -90,6 +96,7 @@ export function coordinationKit(state: FixtureState): FixturePort {
         root: state.root ?? root,
         stateDir: state.stateDir ?? join(root, ".coordination-kit"),
         codexControlSocket: state.codexControlSocket ?? null,
+        remote: "origin",
         apps:
           state.apps ??
           [...new Set(listed.map((entry) => entry.app))].map((app) => {
@@ -98,7 +105,8 @@ export function coordinationKit(state: FixtureState): FixturePort {
             const path =
               worktree >= 0 ? first.cwd.slice(0, worktree) : first.role === null ? root : first.cwd;
             const brief = state.appBriefs?.[app] ?? null;
-            return { app, name: app, path, short: first.short, brief };
+            const branch = state.appBranches?.[app] ?? "main";
+            return { app, name: app, path, branch, short: first.short, brief };
           }),
         roles: state.roles,
       };
@@ -130,14 +138,10 @@ export function coordinationKit(state: FixtureState): FixturePort {
         root: state.root ?? root,
         store: { status: "available" },
         filters: { address: null, audit: false, since: null, states: [] },
-        apps: [],
-        items: [],
+        storeOnly: true,
         pendingQuestions: [],
         activeHolds: [],
         unread: [],
-        unmatchedRequests: [],
-        recentActivity: [],
-        recentCompletions: [],
         ...state.coordination,
       };
     } else if (command === "question list") {

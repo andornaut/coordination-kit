@@ -142,7 +142,7 @@ test("status reports Coordination Kit's role check and wakes beside the session 
     [
       ["role", "check", "coordinator"],
       ["wake", "status"],
-      ["status", "--format", "json", "--since"],
+      ["status", "--format", "json", "--store-only"],
     ],
   );
   state.roles[0]!.conversations = { claude: target, codex: null };

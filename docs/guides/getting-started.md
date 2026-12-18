@@ -10,19 +10,19 @@ harnesses. Run the setup from the workspace's primary Git checkout.
    checkout and configure each app's path and roles there.
 2. Install the exact Coordination Kit, Delivery Kit and Workspace Kit
    releases at the workspace root. Workspace Kit requires Delivery Kit. This
-   example uses Coordination Kit 20.3.2, Delivery Kit 18.0.0 and Workspace Kit
+   example uses Coordination Kit 20.3.3, Delivery Kit 18.0.0 and Workspace Kit
    0.18.0. Use the existing pins when joining a configured workspace.
 
    ```sh
    npm install --save-dev --strict-peer-deps \
-     https://github.com/andornaut/coordination-kit/releases/download/v20.3.2/coordination-kit-20.3.2.tgz \
+     https://github.com/andornaut/coordination-kit/releases/download/v20.3.3/coordination-kit-20.3.3.tgz \
      https://github.com/andornaut/delivery-kit/releases/download/v18.0.0/delivery-kit-18.0.0.tgz \
      https://github.com/andornaut/workspace-kit/releases/download/v0.18.0/workspace-kit-0.18.0.tgz
    ```
 
-3. Follow [Coordination Kit's app workspace setup](https://github.com/andornaut/coordination-kit/blob/v20.3.2/docs/guides/getting-started.md#set-up-an-app-workspace)
+3. Follow [Coordination Kit's app workspace setup](https://github.com/andornaut/coordination-kit/blob/v20.3.3/docs/guides/getting-started.md#set-up-an-app-workspace)
    for app configuration and registry bindings. Use its
-   [work-file guide](https://github.com/andornaut/coordination-kit/blob/v20.3.2/docs/reference/work-files.md)
+   [work-file guide](https://github.com/andornaut/coordination-kit/blob/v20.3.3/docs/reference/work-files.md)
    for work records. Give each app whose ID should not name its sessions a
    `short` name in `coordination-kit.json`; see
    [Session names](../reference/workspace-configuration.md#session-names).

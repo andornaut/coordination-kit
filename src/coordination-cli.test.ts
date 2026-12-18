@@ -27,11 +27,13 @@ const output = (fields = {}) => ({
   root: "/games",
   stateDir: "/games/.coordination-kit",
   codexControlSocket: "/run/codex.sock",
+  remote: "origin",
   apps: [
     {
       app: "ada",
       name: "Ada the Navigator",
       path: "/ada",
+      branch: "trunk",
       short: "ada",
       brief: "/ada/docs/roles/ada.md",
     },
@@ -39,6 +41,7 @@ const output = (fields = {}) => ({
       app: "games-workspace",
       name: "games-workspace",
       path: "/games",
+      branch: "main",
       short: "games-workspace",
       brief: null,
     },
@@ -78,10 +81,17 @@ test("role list output is keyed by address and supplies the layout", () => {
     handoffsDir: "/games/.coordination-kit/handoffs",
   });
   assert.deepEqual(list.apps, {
-    ada: { app: "ada", path: "/ada", short: "ada", brief: "/ada/docs/roles/ada.md" },
+    ada: {
+      app: "ada",
+      path: "/ada",
+      branch: "trunk",
+      short: "ada",
+      brief: "/ada/docs/roles/ada.md",
+    },
     "games-workspace": {
       app: "games-workspace",
       path: "/games",
+      branch: "main",
       short: "games-workspace",
       brief: null,
     },
@@ -91,20 +101,25 @@ test("role list output is keyed by address and supplies the layout", () => {
   assert.equal(list.roles["ada/tech"]?.roleBrief, "/ada/docs/roles/tech.md");
 });
 
-test("real Coordination Kit 20.3.2 role list output is accepted with app and role briefs", () => {
-  // Captured from a throwaway root with briefRoot "docs/roles" holding the app briefs ada.md and
-  // workspace.md and the role briefs art.md and tech.md, with the root path replaced by /workspace.
-  // kit and workspace declare no roles.
-  const captured = JSON.parse(
-    readFileSync(new URL("testing/coordination-kit-20.3.2.json", import.meta.url), "utf8"),
-  ) as { "role-list": unknown };
-  const list = normaliseRoleList(captured["role-list"]);
+// Real Coordination Kit 20.3.3 output from a throwaway root at /workspace with briefRoot
+// "docs/roles" holding the app briefs ada.md and workspace.md and the role briefs art.md and
+// tech.md. ada and workspace share the root's checkout on main, which has no remote; kit is its own
+// checkout whose origin HEAD names trunk. kit and workspace declare no roles. ada/tech opened a
+// pending question and set a hold on ada/art, the operator set an app hold on kit and sent ada/tech
+// a message. The store failures come from an unreadable store and a corrupt journal batch.
+const captured = JSON.parse(
+  readFileSync(new URL("testing/coordination-kit-20.3.3.json", import.meta.url), "utf8"),
+) as Record<string, { status: number; stdout: string; stderr: string }>;
+const capturedJson = (name: string): unknown => JSON.parse(captured[name]!.stdout);
+
+test("real Coordination Kit 20.3.3 role list output is accepted with branches and briefs", () => {
+  const list = normaliseRoleList(capturedJson("role-list"));
   assert.deepEqual(
-    Object.values(list.apps).map(({ app, brief }) => [app, brief]),
+    Object.values(list.apps).map(({ app, branch, brief }) => [app, branch, brief]),
     [
-      ["ada", "/workspace/docs/roles/ada.md"],
-      ["kit", null],
-      ["workspace", "/workspace/docs/roles/workspace.md"],
+      ["ada", "main", "/workspace/docs/roles/ada.md"],
+      ["kit", "trunk", null],
+      ["workspace", "main", "/workspace/docs/roles/workspace.md"],
     ],
   );
   assert.deepEqual(
@@ -118,14 +133,9 @@ test("real Coordination Kit 20.3.2 role list output is accepted with app and rol
   );
 });
 
-test("real Coordination Kit 20.3.2 status output is counted per role", () => {
-  // Captured with --since from the same kind of throwaway root: ada/tech opened a pending question
-  // and set a hold on ada/art, the operator set an app hold on kit and sent ada/tech a message.
-  const captured = JSON.parse(
-    readFileSync(new URL("testing/coordination-kit-20.3.2.json", import.meta.url), "utf8"),
-  ) as { "role-list": unknown; status: unknown };
-  const list = normaliseRoleList(captured["role-list"]);
-  const store = normaliseCoordinationStatus(captured.status);
+test("real Coordination Kit 20.3.3 store-only status output is counted per role", () => {
+  const list = normaliseRoleList(capturedJson("role-list"));
+  const store = normaliseCoordinationStatus(capturedJson("status"));
   assert.deepEqual(store, {
     status: "available",
     pendingQuestions: [{ id: "q-ada-tech-1", role: "ada/tech" }],
@@ -133,7 +143,7 @@ test("real Coordination Kit 20.3.2 status output is counted per role", () => {
       { id: "h-ada-tech-1", role: "ada/tech", scope: "role:ada/art" },
       { id: "h-coordination-kit-operator-1", role: "coordination-kit/operator", scope: "app:kit" },
     ],
-    unread: [{ id: "6fe2bacc-cc79-4b3f-8c24-14a051e38a98", to: "ada/tech" }],
+    unread: [{ id: "c15fc005-a53f-419e-84b7-82c33d772550", to: "ada/tech" }],
   });
   assert.deepEqual(countCoordination(list, Object.keys(list.roles), store), {
     status: "available",
@@ -156,6 +166,7 @@ test("an unavailable or unexpected Coordination Kit status leaves the counts unk
   const status = (store: unknown, fields: Record<string, unknown> = {}) =>
     JSON.stringify({
       schema: 3,
+      storeOnly: true,
       store,
       pendingQuestions: [],
       activeHolds: [],
@@ -171,7 +182,6 @@ test("an unavailable or unexpected Coordination Kit status leaves the counts unk
           return reply;
         },
         env: {},
-        now: () => Date.parse("2026-12-18T01:00:00.000Z"),
       },
       "/games",
       roleList,
@@ -181,14 +191,14 @@ test("an unavailable or unexpected Coordination Kit status leaves the counts unk
     status: "absent",
     roles: { "ada/tech": { pendingQuestions: 0, activeHolds: 0, unread: 0 } },
   });
-  assert.deepEqual(calls[0], ["status", "--format", "json", "--since", "2026-12-18T01:00:00.000Z"]);
-  // Exit 1 with a report: an app is unavailable, but the store was read.
-  const partial = status({ status: "available" }, { unread: [{ id: "m", to: "ada/tech" }] });
-  assert.equal(read({ status: 1, stdout: partial }).roles["ada/tech"]?.unread, 1);
+  assert.deepEqual(calls[0], ["status", "--format", "json", "--store-only"]);
   for (const [reply, reason] of [
+    // The store reports its failure, also when a retry cannot help (exit 3).
+    [captured["status-store-unreadable"]!, "store unavailable: store-unreadable"],
+    [captured["status-journal-corrupt"]!, "store unavailable: journal-corrupt"],
     [
-      { status: 1, stdout: status({ status: "unavailable", reason: "store-unreadable" }) },
-      "store unavailable: store-unreadable",
+      { status: 3, stdout: "", stderr: '{"error":"external-state-root"}\n' },
+      '{"error":"external-state-root"}',
     ],
     [
       { status: 1, stdout: "", stderr: "coordination-kit: journal-busy\n" },
@@ -198,6 +208,10 @@ test("an unavailable or unexpected Coordination Kit status leaves the counts unk
     [{ status: 0, stdout: "{" }, "printed invalid JSON"],
     [
       { status: 0, stdout: status({ status: "available" }, { schema: 2 }) },
+      "Unexpected coordination-kit status output: schema",
+    ],
+    [
+      { status: 0, stdout: status({ status: "available" }, { storeOnly: undefined }) },
       "Unexpected coordination-kit status output: schema",
     ],
     [
@@ -239,19 +253,28 @@ test("role list output that breaks the contract is refused", () => {
     [output({ stateDir: undefined }), /stateDir/],
     [output({ codexControlSocket: undefined }), /codexControlSocket/],
     [output({ roles: {} }), /roles/],
-    [output({ apps: [{ app: "ada", path: "ada", short: "ada" }] }), /app ada/],
-    [output({ apps: [{ app: "ada", path: "/ada" }] }), /app ada/],
-    [output({ apps: [{ app: "ada", path: "/ada", short: "Ada" }] }), /app ada/],
-    [output({ apps: [{ app: "ada", path: "/ada", short: "ada" }] }), /app ada: invalid brief/],
+    [output({ apps: [{ app: "ada", path: "ada", branch: "main", short: "ada" }] }), /app ada/],
+    [output({ apps: [{ app: "ada", path: "/ada", branch: "main" }] }), /app ada/],
+    [output({ apps: [{ app: "ada", path: "/ada", branch: "main", short: "Ada" }] }), /app ada/],
+    ...[undefined, "", "-main", "a..b", "a b", "@"].map((branch) => [
+      output({ apps: [{ app: "ada", path: "/ada", branch, short: "ada", brief: null }] }),
+      /app ada/,
+    ]),
     [
-      output({ apps: [{ app: "ada", path: "/ada", short: "ada", brief: "docs/roles/ada.md" }] }),
+      output({ apps: [{ app: "ada", path: "/ada", branch: "main", short: "ada" }] }),
+      /app ada: invalid brief/,
+    ],
+    [
+      output({
+        apps: [{ app: "ada", path: "/ada", branch: "main", short: "ada", brief: "docs/ada.md" }],
+      }),
       /app ada: invalid brief/,
     ],
     [
       output({
         apps: [
-          { app: "ada", path: "/ada", short: "games", brief: null },
-          { app: "games-workspace", path: "/games", short: "games", brief: null },
+          { app: "ada", path: "/ada", branch: "main", short: "games", brief: null },
+          { app: "games-workspace", path: "/games", branch: "main", short: "games", brief: null },
         ],
       }),
       /app games-workspace/,

@@ -18,16 +18,16 @@ export const systemWorktrees: WorktreePort = {
     }),
 };
 
-/** A worktree `start` created: its path, its branch, and `from` when it also created the branch. */
+/**
+ * A worktree `start` created: its path, its branch, and `from`, the app's default branch, when it
+ * also created the branch.
+ */
 export interface WorktreeCreation {
   action: "created";
   path: string;
   branch: string;
-  from?: "main";
+  from?: string;
 }
-
-/** The base of a new role branch. */
-const BASE = "main";
 
 /** The branch of a role's worktree: the role's name, or `default` for a single-role app. */
 export function worktreeBranch(entry: RoleEntry): string {
@@ -64,20 +64,22 @@ function canonical(path: string): string {
  * Make sure a role's derived worktree exists before its launch. An existing path must be a
  * registered worktree of the app's repository, and is left as it is. A missing one is created
  * with Git in the app's primary checkout: on the local branch named after the role when there is
- * one, else on a new branch of that name from `main`. Never moves, resets or modifies an existing
- * worktree or branch. Returns the creation, or null when the worktree already existed. Throws
- * when the path is not a worktree of the repository, the branch is checked out elsewhere, or Git
- * fails; the caller reports the role as blocked.
+ * one, else on a new branch of that name from the app's default branch in `role list`. Never
+ * moves, resets or modifies an existing worktree or branch. Returns the creation, or null when the
+ * worktree already existed. Throws when the path is not a worktree of the repository, the branch
+ * is checked out elsewhere, or Git fails; the caller reports the role as blocked.
  */
 export function ensureWorktree(
   port: WorktreePort,
   roleList: RoleList,
   entry: RoleEntry,
 ): WorktreeCreation | null {
-  const app = roleList.apps[entry.app]?.path;
-  if (!app) {
+  const listing = roleList.apps[entry.app];
+  const app = listing?.path;
+  if (!listing || !app) {
     throw new Error(`app ${entry.app} has no checkout path`);
   }
+  const base = listing.branch;
   const path = entry.worktree;
   const git = (args: string[]) => port.git(["-C", app, ...args]);
   const listed = git(["worktree", "list", "--porcelain", "-z"]);
@@ -102,10 +104,10 @@ export function ensureWorktree(
   }
   const existing = ref.status === 0;
   const added = git(
-    existing ? ["worktree", "add", path, branch] : ["worktree", "add", "-b", branch, path, BASE],
+    existing ? ["worktree", "add", path, branch] : ["worktree", "add", "-b", branch, path, base],
   );
   if (added.error || added.status !== 0) {
     throw new Error(`git worktree add failed in ${app}: ${processFailure(added)}`);
   }
-  return { action: "created", path, branch, ...(existing ? {} : { from: BASE }) };
+  return { action: "created", path, branch, ...(existing ? {} : { from: base }) };
 }

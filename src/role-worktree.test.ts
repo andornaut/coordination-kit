@@ -12,15 +12,21 @@ import { roleEntry } from "./testing/coordination-kit.ts";
 import { gitRepository } from "./testing/git.ts";
 
 const app = "/ada";
-const roleList = (path = app) =>
+const roleList = (path = app, branch = "main") =>
   normaliseRoleList({
     revision: 1,
     root: "/games",
     stateDir: "/games/.coordination-kit",
     codexControlSocket: null,
     apps: [
-      { app: "ada", path, short: "ada", brief: null },
-      { app: "games-workspace", path: "/games", short: "games-workspace", brief: null },
+      { app: "ada", path, branch, short: "ada", brief: null },
+      {
+        app: "games-workspace",
+        path: "/games",
+        branch: "main",
+        short: "games-workspace",
+        brief: null,
+      },
     ],
     roles: [
       ...["art", "tech"].map((role) =>
@@ -145,11 +151,12 @@ test("creates worktrees with real Git and leaves existing ones and their branche
     assert.equal(result.status, 0, result.stderr);
     return result.stdout.trim();
   };
-  git("-c", "init.defaultBranch=main", "init", "--quiet");
+  // The app's default branch is trunk, so a new role branch starts there.
+  git("-c", "init.defaultBranch=trunk", "init", "--quiet");
   git("commit", "--quiet", "--allow-empty", "-m", "first");
   git("branch", "tech");
   git("commit", "--quiet", "--allow-empty", "-m", "second");
-  const list = roleList(repo);
+  const list = roleList(repo, "trunk");
   const art = list.roles["ada/art"]!;
   const tech = list.roles["ada/tech"]!;
 
@@ -162,7 +169,7 @@ test("creates worktrees with real Git and leaves existing ones and their branche
     action: "created",
     path: art.worktree,
     branch: "art",
-    from: "main",
+    from: "trunk",
   });
   const head = (path: string) =>
     spawnSync("git", ["-C", path, "log", "-1", "--format=%s %D"], { encoding: "utf8" }).stdout;
