@@ -42,6 +42,7 @@ import { launchArgs, plan, quote, remoteMatches, verification } from "./session-
 import type {
   Brief,
   Layout,
+  Pane,
   Ports,
   Request,
   RoleCheckResult,
@@ -318,6 +319,16 @@ export async function launchSessions(
 
 type SessionMode = "status" | "brief" | "launch";
 
+/**
+ * The sessions status reports when tmux inspection failed, planned without panes: each bound
+ * session is blocked with the failure as its reason, since its pane and state are unknown.
+ */
+function unreadablePanes(sessions: Session[], failure: string): Session[] {
+  return sessions.map((session) =>
+    session.state === "unbound" ? session : { ...session, state: "blocked", reason: failure },
+  );
+}
+
 async function sessionReport(
   ports: Ports,
   request: Request,
@@ -365,9 +376,20 @@ async function sessionReport(
     const current = readRoleList(ports, root);
     return current.revision === roleList.revision ? current : null;
   };
+  // status reports a failed tmux inspection instead of failing; see unreadablePanes.
+  const inspection: { failure?: string } = {};
   const snapshot = () => {
     const all = (ports.processes ?? (() => processes("/proc", socketPath)))();
-    const panes = (ports.panes ?? inspectPanes)(all);
+    let panes: Pane[];
+    try {
+      panes = (ports.panes ?? inspectPanes)(all);
+    } catch (error) {
+      if (command !== "status") {
+        throw error;
+      }
+      inspection.failure = errorMessage(error);
+      panes = [];
+    }
     const current = exactRoleList();
     return current ? plan(current, options, panes, all) : null;
   };
@@ -376,7 +398,8 @@ async function sessionReport(
   if (!planned) {
     throw new Error("Registry changed; re-plan");
   }
-  let sessions: Session[] = planned;
+  let sessions: Session[] =
+    inspection.failure === undefined ? planned : unreadablePanes(planned, inspection.failure);
   if (request.newConversation && sessions.some((session) => session.harness !== "claude")) {
     throw new Error("--new creates only Claude conversations");
   }
@@ -389,6 +412,8 @@ async function sessionReport(
   const problems = sessions
     .filter((s) => s.state === "blocked")
     .map((s) => `${s.role}: ${s.reason}`);
+  // Whether status read every source it reports for the selected roles.
+  let complete = inspection.failure === undefined || sessions.every((s) => s.state === "unbound");
   for (const session of sessions) {
     if (session.state === "live" && !remoteMatches(settings, session)) {
       problems.push(
@@ -527,21 +552,25 @@ async function sessionReport(
         );
       }
     } catch (error) {
+      complete = false;
       problems.push(errorMessage(error));
     }
     let paused: boolean | null = null;
     try {
       paused = ports.wakePaused ? ports.wakePaused() : wakeControl(ports, root).paused();
     } catch (error) {
+      complete = false;
       problems.push(errorMessage(error));
     }
     const store = readCoordinationStore(ports, root);
     const coordination = countCoordination(roleList, options.roles, store);
     if (coordination.status === "unavailable") {
+      complete = false;
       problems.push(`coordination-kit status unavailable: ${String(coordination.reason)}`);
     }
     const delivery = deliveryDiagnostics(ports, root);
     if (delivery.runner.status === "unavailable") {
+      complete = false;
       problems.push(`delivery-kit status unavailable: ${String(delivery.runner.reason)}`);
     }
     problems.push(...staleChannelProblems(store, options.roles));
@@ -554,6 +583,7 @@ async function sessionReport(
   }
   const report = {
     schema: 1,
+    ...(command === "status" ? { complete } : {}),
     revision: roleList.revision,
     verification,
     codexControlSocket: socketPath,

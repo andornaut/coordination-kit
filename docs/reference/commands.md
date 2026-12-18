@@ -73,18 +73,18 @@ on stderr, and a refusal prints one JSON line on stderr.
 
 | Exit | Meaning                                                                                                                                                                                                                            |
 | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | Success. `status` always exits 0 after printing its report, and `brief` does unless `--send` reports a brief as `not-sent` or `unavailable`.                                                                                       |
+| 0    | Success. `status` always exits 0 after printing its report, even with `complete: false`, and `brief` does unless `--send` reports a brief as `not-sent` or `unavailable`.                                                          |
 | 1    | `check` lists problems, `start` or `stop` blocks an entry, `start` lists problems, `brief --send` reports a brief as `not-sent` or `unavailable`, or a command failed.                                                             |
 | 2    | Usage error.                                                                                                                                                                                                                       |
 | 3    | Refusal: `workspace-kit.json` is missing (`{"error": "config-missing", "path": PATH}` on stderr) or an `ADDRESS` is unknown (`{"error": "unknown-address", "address": ADDRESS}`), the shape Coordination Kit and Delivery Kit use. |
 
-| Command  | Report                                                                                                                                                         |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `check`  | `ok`, `revision`, `kits`, `coordination.check`, `delivery` (`managed` and `check`) and `problems`                                                              |
-| `status` | `revision`, `verification`, `codexControlSocket`, `roleCheck`, `wakes`, `coordination`, `delivery` (`managed`, `runner` and `apps`), `sessions` and `problems` |
-| `brief`  | `revision`, `verification`, `codexControlSocket`, `sessions` with each brief, and `problems`                                                                   |
-| `start`  | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`) and `problems`                                                                            |
-| `stop`   | `sessions`, `runner` and `wakes`                                                                                                                               |
+| Command  | Report                                                                                                                                                                     |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check`  | `ok`, `revision`, `kits`, `coordination.check`, `delivery` (`managed` and `check`) and `problems`                                                                          |
+| `status` | `complete`, `revision`, `verification`, `codexControlSocket`, `roleCheck`, `wakes`, `coordination`, `delivery` (`managed`, `runner` and `apps`), `sessions` and `problems` |
+| `brief`  | `revision`, `verification`, `codexControlSocket`, `sessions` with each brief, and `problems`                                                                               |
+| `start`  | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`) and `problems`                                                                                        |
+| `stop`   | `sessions`, `runner` and `wakes`                                                                                                                                           |
 
 `verification` in the `status` and `brief` reports is a fixed note: the native
 project, pending questions, quota, HOLD and Remote Control connection need the
@@ -156,6 +156,27 @@ current), `identityStatus` and `deliveryKitVersion` (the attested resident
 version, or `null`). When the Delivery Kit status call fails, `runner` is
 `{"status": "unavailable", "reason": REASON}` and `problems` adds
 `delivery-kit status unavailable: REASON`.
+
+`complete` is `false` when `status` could not read a source for the selected
+roles, and `true` otherwise:
+
+- `coordination-kit role check` fails or prints unexpected output, so
+  `roleCheck` is `null`. A role check that runs and reports failing roles is
+  a complete read;
+- `coordination-kit wake status` fails or prints unexpected output, so
+  `wakes.paused` is `null`;
+- `coordination-kit status` fails, prints unexpected output or reports an
+  unavailable store, so `coordination.status` is `unavailable`. An `absent`
+  store is a complete read;
+- `delivery-kit status` fails or does not describe the runner, so
+  `delivery.runner.status` is `unavailable`;
+- tmux pane inspection fails, other than finding no tmux server, while a
+  selected role is bound. Each bound session is then reported as `blocked`
+  with the failure as its `reason`, such as `tmux inspection unavailable`.
+
+Each of these also adds a problem. When `workspace-kit.json` or
+`coordination-kit role list` cannot be read, `status` prints no report and
+exits 1, or 3 when `workspace-kit.json` is missing.
 
 These add a problem:
 

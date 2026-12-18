@@ -26,7 +26,7 @@ import {
   roleEntry,
   sendingKit,
 } from "./testing/coordination-kit.ts";
-import type { Pane, Ports, ProcessInfo, Session, SessionSettings } from "./types.ts";
+import type { CkPort, Pane, Ports, ProcessInfo, Session, SessionSettings } from "./types.ts";
 
 // The launch that start runs for each selected role, with its sessions sent to ports.output.
 const launch = async (ports: Ports, args: string[]) => {
@@ -163,6 +163,64 @@ test("status reports Coordination Kit's role check and wakes beside the session 
       "coordination-kit status unavailable: store unavailable: store-unreadable",
     ),
   );
+});
+
+test("status is complete only when it read every source for the selected roles", async (t) => {
+  const { ck, root, state } = startupFixture(t);
+  const runner = { status: "not running", runner_lock_held: false, loop_lock_held: false };
+  let report: any;
+  const base: Ports = {
+    ck,
+    processes: () => [],
+    panes: () => [],
+    dk: () => ({ status: 0, stdout: JSON.stringify({ schema: 1, runner, apps: [] }) }),
+    output: (text) => (report = JSON.parse(text)),
+  };
+  const status = async (ports: Partial<Ports> = {}) => {
+    assert.equal(await main({ ...base, ...ports }, ["status", "--root", root, "coordinator"]), 0);
+    return report;
+  };
+  assert.equal((await status()).complete, true);
+  assert.deepEqual(report.problems, []);
+  // A role check that runs and reports a failing role is a complete read.
+  const failing = await status({ ck: failingRoleCheck(ck, ["coordinator"]) });
+  assert.equal(failing.roleCheck.passed, false);
+  assert.equal(failing.complete, true);
+  const failCk =
+    (command: string): CkPort =>
+    (dir, args, env) =>
+      args.slice(0, 2).join(" ") === command
+        ? { status: 2, stdout: "", stderr: "fixture failure" }
+        : ck(dir, args, env);
+  const unavailable: [string, Partial<Ports>][] = [
+    ["role check", { ck: failCk("role check") }],
+    ["wake status", { ck: failCk("wake status") }],
+    ["delivery-kit status", { dk: () => ({ status: 1, stdout: "", stderr: "fixture failure" }) }],
+    [
+      "tmux",
+      {
+        panes: () => {
+          throw new Error("tmux inspection unavailable");
+        },
+      },
+    ],
+  ];
+  for (const [source, ports] of unavailable) {
+    // eslint-disable-next-line no-await-in-loop
+    const partial = await status(ports);
+    assert.equal(partial.complete, false, source);
+    assert.notDeepEqual(partial.problems, [], source);
+  }
+  assert.deepEqual(
+    report.sessions.map((entry: Session) => [entry.state, entry.reason]),
+    [["blocked", "tmux inspection unavailable"]],
+  );
+  assert.deepEqual(report.problems, ["coordinator: tmux inspection unavailable"]);
+  state.coordination = { store: { status: "unavailable", reason: "store-unreadable" } };
+  assert.equal((await status()).complete, false);
+  // The store is absent when nothing is recorded yet, which is a complete read.
+  state.coordination = { store: { status: "absent" } };
+  assert.equal((await status()).complete, true);
 });
 
 test("Claude channel refuses a symlink config without changing its target", (t) => {
