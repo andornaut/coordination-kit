@@ -1,6 +1,7 @@
 // Messages, the per-role wake state and the wake attempts.
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { payloadJson as json, payloadText as text } from "../eventCodec.ts";
+import { isOpenMessageState } from "../messages/states.ts";
 import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
 import { ensure, type Projection, type StoredEvent } from "../types.ts";
 
@@ -62,7 +63,7 @@ function updateMessage(
 
 function collect(index: ProjectionIndex, event: StoredEvent, id: string, role: string): void {
   const row = index.get("messages", [id]);
-  if (row?.to_role === role && (row.state === "sent" || row.state === "delivered")) {
+  if (row?.to_role === role && isOpenMessageState(row.state)) {
     updateMessage(index, event, id, row, {
       collected_seq: event.seq,
       delivered_at: row.state === "sent" ? event.at : (row.delivered_at ?? event.at),

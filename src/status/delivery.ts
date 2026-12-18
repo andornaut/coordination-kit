@@ -2,8 +2,9 @@
 // `main` and `origin/main`, and the first release tag that contains a commit. Pure functions over
 // the parsed history; nothing here runs git.
 import type { Commit, CommitRef, History } from "../core/git.ts";
+import { WORK_ID_SOURCE } from "../core/ids.ts";
 
-const ID_TOKEN = /(?<![\w-])([a-z][a-z0-9]*-\d{4,})(?!\w)/g;
+const ID_TOKEN = new RegExp(`(?<![\\w-])(${WORK_ID_SOURCE})(?!\\w)`, "g");
 
 type LandingRule = "recorded-merge" | "done-flip" | "id" | "title";
 

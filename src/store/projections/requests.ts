@@ -1,6 +1,6 @@
 // Requests imported from the retired request ledger and their closes.
 import { payloadText as text } from "../eventCodec.ts";
-import type { ProjectionIndex } from "../projectionIndex.ts";
+import { type ProjectionIndex, updateRow } from "../projectionIndex.ts";
 import type { JsonObject, Projection, StoredEvent } from "../types.ts";
 
 const imported = (index: ProjectionIndex, event: StoredEvent): void => {
@@ -32,16 +32,11 @@ const imported = (index: ProjectionIndex, event: StoredEvent): void => {
 
 const closed = (index: ProjectionIndex, event: StoredEvent): void => {
   const p = event.payload;
-  const key = [text(p, "id")];
-  const previous = index.get("requests", key);
-  if (previous !== undefined) {
-    index.put("requests", key, {
-      ...previous,
-      close_reason: text(p, "reason"),
-      close_work: text(p, "work"),
-      closed_at: event.at,
-    });
-  }
+  updateRow(index, "requests", [text(p, "id")], {
+    close_reason: text(p, "reason"),
+    close_work: text(p, "work"),
+    closed_at: event.at,
+  });
 };
 
 export const REQUESTS_PROJECTION: Projection = {

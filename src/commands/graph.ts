@@ -20,12 +20,8 @@ import { Usage, verbFamily } from "./args.ts";
 export const GRAPH_SHOW_OPTIONS = { depth: { type: "string" } } as const;
 export const GRAPH_WHY_OPTIONS = {} as const;
 
-/** The graph verbs' wrapper: Git over the real environment and the root's apps. */
-const graphVerb = verbFamily((io, root) => ({
-  env: io.env,
-  git: systemGit(io.env),
-  root,
-}));
+/** The graph verbs' wrapper over the real environment and the root. */
+const graphVerb = verbFamily((io, root) => ({ env: io.env, root }));
 
 function load(context: { readonly env: NodeJS.ProcessEnv; readonly root: string }): Graph {
   const git = systemGit(context.env);

@@ -26,11 +26,11 @@ import {
 import { checkRef } from "../work-records/work.ts";
 import { collectionEvent } from "./collection.ts";
 import { messageDecision, verifiedSender } from "./decisions.ts";
+import { isClosedMessageState, isOpenMessageState, OPEN_MESSAGE_STATES } from "./states.ts";
 
 /** Legacy message IDs keep their exact form; new sends use canonical UUIDs. */
 export const MESSAGE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 export const MAX_BODY_BYTES = 1024 * 1024;
-const OPEN: readonly MessageState[] = ["sent", "delivered"];
 
 type Row = ProjectionRow;
 
@@ -63,7 +63,7 @@ function originalOf(row: Row) {
     bodySha256: row.body_sha256 as string,
     from: row.from_role as string,
     id: row.id as string,
-    open: OPEN.includes(row.state as MessageState),
+    open: isOpenMessageState(row.state),
     sentSeq: Number(row.sent_seq),
     to: row.to_role as string,
   };
@@ -193,7 +193,7 @@ export function readInbox(
   const role = actor.role;
   ensure(role !== null && ROLE.test(role), "invalid-actor");
   return store.transaction(() => {
-    const rows = messageRows(store, role, options.all === true ? undefined : OPEN);
+    const rows = messageRows(store, role, options.all === true ? undefined : OPEN_MESSAGE_STATES);
     const undelivered = rows.filter((row) => row.state === "sent").map((row) => row.id as string);
     const collected = rows
       .filter(
@@ -237,7 +237,8 @@ export function readInbox(
 /** The role's open messages with bodies, as `readInbox` lists them, recording nothing. */
 export function peekInbox(store: Reader, role: string): InboxResult {
   ensure(ROLE.test(role), "invalid-actor");
-  return { messages: messageRows(store, role, OPEN).map((row) => rowView(store, row, true)), role };
+  const rows = messageRows(store, role, OPEN_MESSAGE_STATES);
+  return { messages: rows.map((row) => rowView(store, row, true)), role };
 }
 
 /** The message addressed to the caller; the operator may act on any recipient's message. */
@@ -298,7 +299,7 @@ export function closeMessage(
       supersededBy: input.supersededBy ?? null,
       work: input.work ?? null,
     };
-    if (row.state === "handled" || row.state === "superseded") {
+    if (isClosedMessageState(row.state)) {
       ensure(messageDecision(store, originalOf(row))?.status !== "declined", "message-declined");
       ensure(
         row.transfer == null &&
@@ -375,7 +376,7 @@ function transferOwner(
     const row = messageRow(store, target.ref);
     ensure(
       row !== undefined &&
-        OPEN.includes(row.state as MessageState) &&
+        isOpenMessageState(row.state) &&
         parse<MessageLink[]>(row.links).some(
           (link) => (link.kind === "reply" || link.kind === "message") && link.ref === id,
         ),
@@ -404,7 +405,7 @@ export function transferMessage(
   const target = { acceptance: input.acceptance ?? null, kind: input.kind, ref: input.ref };
   return store.transaction(() => {
     const row = recipientRow(store, actor, id);
-    if (!OPEN.includes(row.state as MessageState)) {
+    if (!isOpenMessageState(row.state)) {
       const previous = row.transfer == null ? null : parse<MessageTransfer>(row.transfer);
       ensure(
         previous !== null &&

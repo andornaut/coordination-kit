@@ -139,11 +139,21 @@ export function usage(
 }
 
 /** A blank option value; `id` names the positional ID. */
-export function blankOption(name: string): Usage {
+function blankOption(name: string): Usage {
   return new Usage(name === "id" ? "the ID is blank" : `--${name} is blank`, {
     kind: "blank",
     name,
   });
+}
+
+/** Refuse a blank string option value, including any entry of a repeated option. */
+export function refuseBlankValues(values: Values): void {
+  for (const [name, value] of Object.entries(values)) {
+    const entries = Array.isArray(value) ? value : [value];
+    if (entries.some((entry) => typeof entry === "string" && entry.trim() === "")) {
+      throw blankOption(name);
+    }
+  }
 }
 
 /** The wall clock the command layer passes down to library code. */
@@ -256,12 +266,7 @@ export function verbFamily<C>(
         } else {
           parsed = parseOptions(options, args, positionals);
         }
-        for (const [name, value] of Object.entries(parsed.values as Values)) {
-          const entries = Array.isArray(value) ? value : [value];
-          if (entries.some((entry) => typeof entry === "string" && entry.trim() === "")) {
-            throw blankOption(name);
-          }
-        }
+        refuseBlankValues(parsed.values as Values);
         if (parsed.positionals.some((value) => value.trim() === "")) {
           throw new Usage("a positional argument is blank", "blank-positional");
         }
@@ -446,7 +451,7 @@ export function fail(io: Io, error: unknown, printUsage?: (error: unknown) => nu
 /** An ISO 8601 instant, normalized to the store's `toISOString` form for ordered comparison. */
 export function isoInstant(value: string): string {
   if (!/^\d{4}-\d{2}-\d{2}T/.test(value) || !Number.isFinite(Date.parse(value))) {
-    throw new Usage();
+    throw new Usage("--since needs an ISO 8601 timestamp");
   }
   return new Date(value).toISOString();
 }

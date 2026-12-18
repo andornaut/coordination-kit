@@ -22,11 +22,11 @@ import {
 import { type MessageLink, StoreError } from "../../store/types.ts";
 import { openWorkTransferTarget } from "../../work/live.ts";
 import {
-  blankOption,
   errorMessage,
   fail,
   isoInstant,
   parseOptions,
+  refuseBlankValues,
   required,
   text,
   Usage,
@@ -87,7 +87,7 @@ function links(values: Values): MessageLink[] {
   return ((values.link as string[] | undefined) ?? []).map((value) => {
     const at = value.indexOf("=");
     if (at <= 0 || at === value.length - 1) {
-      throw new Usage(undefined, "option-value");
+      throw new Usage("--link needs KIND=REF");
     }
     return { kind: value.slice(0, at), ref: value.slice(at + 1) };
   });
@@ -95,12 +95,7 @@ function links(values: Values): MessageLink[] {
 
 function sendRequest(args: readonly string[]) {
   const { values } = parseOptions(MSG_SEND_OPTIONS, args);
-  for (const [name, value] of Object.entries(values as Values)) {
-    const entries = Array.isArray(value) ? value : [value];
-    if (entries.some((entry) => typeof entry === "string" && entry.trim() === "")) {
-      throw blankOption(name);
-    }
-  }
+  refuseBlankValues(values as Values);
   const file = text(values, "body-file");
   const body = text(values, "body");
   if ((file === undefined) === (body === undefined)) {
@@ -108,7 +103,7 @@ function sendRequest(args: readonly string[]) {
   }
   const key = text(values, "key");
   if (key !== undefined && !MESSAGE_KEY.test(key)) {
-    throw new Usage(undefined, "option-value");
+    throw new Usage("--key takes 1 to 256 letters, digits, '.', '_', ':' or '-'");
   }
   const from = text(values, "from");
   const to = wellFormedAddress(required(values, "to"));
@@ -171,10 +166,10 @@ export const msgClose: Handler = storeVerb(
     const question = text(values, "question");
     const additional = (values.also as string[] | undefined) ?? [];
     if (additional.length > 0 && question !== undefined) {
-      throw new Usage();
+      throw new Usage("--also cannot be combined with --question");
     }
     if (additional.length > 0 && supersededBy === undefined) {
-      throw new Usage(undefined, { kind: "missing", name: "superseded-by" });
+      throw new Usage("--also needs --superseded-by", { kind: "missing", name: "superseded-by" });
     }
     return storeClose(
       context,
@@ -205,10 +200,10 @@ export const msgTransfer: Handler = storeVerb(
       ref === "" ||
       (kind !== "work" && kind !== "question" && kind !== "message")
     ) {
-      throw new Usage();
+      throw new Usage("--to must be work:[APP:]WORK_ID, question:ID or message:ID");
     }
     if (evidence === undefined || evidence.length === 0) {
-      throw new Usage(undefined, { kind: "missing", name: "evidence" });
+      throw new Usage("--evidence is required", { kind: "missing", name: "evidence" });
     }
     const acceptance = text(values, "acceptance");
     return storeTransfer(
@@ -234,7 +229,7 @@ export const msgHistory: Handler = storeVerb(
     const since = text(values, "since");
     const limit = text(values, "limit");
     if (limit !== undefined && !/^[1-9][0-9]{0,5}$/.test(limit)) {
-      throw new Usage();
+      throw new Usage("--limit takes 1 to 999999");
     }
     return storeHistory(context, {
       ...(limit === undefined ? {} : { limit: Number(limit) }),

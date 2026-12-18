@@ -4,9 +4,9 @@ import { join, relative } from "node:path";
 import { isRecord } from "../../../core/encoding/pyjson.ts";
 import { readJson } from "../../../core/files/durable.ts";
 import { isCanonicalUuid, SHA256_HEX } from "../../../core/ids.ts";
-import { canonicalJson, sha256 } from "../../eventCodec.ts";
+import { canonicalJson } from "../../eventCodec.ts";
 import type { FileProjection } from "../../fileProjection.ts";
-import { GENESIS, StoreError } from "../../types.ts";
+import { StoreError } from "../../types.ts";
 import {
   assertFileJournalFence,
   type FileJournal,
@@ -21,13 +21,14 @@ import {
   type CheckpointReceipt,
   type CheckpointSelection,
   type CompactionCheckpoint,
+  digest,
+  INITIAL_HEAD,
   isGenerationResetCheckpoint,
   verifyCompactionCheckpoint,
 } from "./checkpoint.ts";
 import type { RetiredGeneration } from "./retirement.ts";
 
 export const ACTIVE = "active-checkpoint.json";
-export const INITIAL_HEAD: CheckpointHead = { hash: GENESIS, seq: 0 };
 
 type JournalSnapshot = ReturnType<FileJournal["snapshot"]>;
 
@@ -80,10 +81,6 @@ export function selector(value: unknown): CheckpointSelection {
     head: { hash: value.head.hash, seq: value.head.seq },
     id: value.id,
   };
-}
-
-export function digest(value: unknown): string {
-  return sha256(canonicalJson(value));
 }
 
 export function activeSelection(root: string): CheckpointSelection | undefined {
@@ -283,10 +280,6 @@ export function retirementGenerations(
     snapshot = retiredFileJournalSnapshot(path, fence, baseline);
   }
   return generations;
-}
-
-export function sameHead(left: CheckpointHead, right: CheckpointHead): boolean {
-  return left.seq === right.seq && left.hash === right.hash;
 }
 
 export function sameSelection(left?: CheckpointSelection, right?: CheckpointSelection): boolean {

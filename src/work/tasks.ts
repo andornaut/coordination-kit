@@ -63,10 +63,9 @@ interface Target {
   readonly ref: string;
 }
 
-function targetOf(context: WorkContext, app: App): Target {
+function targetOf(app: App): Target {
   const checkout = appCheckout(app);
-  const branch = context.layout.config.defaultBranch ?? "main";
-  const remote = context.layout.config.remote ?? "origin";
+  const { branch, remote } = app;
   return { app, branch, checkout, ref: `refs/remotes/${remote}/${branch}`, remote };
 }
 
@@ -183,7 +182,7 @@ async function mutate<T>(
   action: (store: Store, actor: ProjectTaskActor, target: Target) => T | Promise<T>,
   proposed?: string,
 ): Promise<T> {
-  const target = targetOf(context, item.app);
+  const target = targetOf(item.app);
   try {
     // Keep a task update and its external action ordered. The store itself still uses short
     // transactions. Closing the command releases the process-owned lock.
@@ -382,7 +381,7 @@ export async function taskWorkFile(
   | string
   | { readonly path: string; readonly index: string; readonly app: string; readonly id: string }
 > {
-  const target = targetOf(context, item.app);
+  const target = targetOf(item.app);
   const record = await readTask(context, item);
   const design = taskDesign(record, input.design);
   const content = taskFile(item.app, record, design);
@@ -563,7 +562,7 @@ export async function taskAiReview(
   item: ItemRef,
   input: { readonly head: string; readonly base?: string },
 ) {
-  const target = targetOf(context, item.app);
+  const target = targetOf(item.app);
   const record = await readTask(context, item);
   const base = input.base ?? projectBase(context.git, target.checkout, target.ref);
   projectCandidate(context.git, target.checkout, {
@@ -870,7 +869,7 @@ export function requiredChecksState(context: WorkContext, app: App, sha: string)
   if (requiredChecks(context.layout).length === 0) {
     return "passed" as const;
   }
-  const target = targetOf(context, app);
+  const target = targetOf(app);
   try {
     return forge(context, target).verifyCi(sha, target.branch).state;
   } catch (error) {

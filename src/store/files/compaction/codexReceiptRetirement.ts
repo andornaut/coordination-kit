@@ -18,13 +18,9 @@ import { Store, type StoreContext, storeRoot } from "../../db.ts";
 import { sha256 } from "../../eventCodec.ts";
 import { codexWakeProof } from "../../messages/codexWakeProof.ts";
 import { ensure, StoreError } from "../../types.ts";
+import { digest } from "./checkpoint.ts";
 import { generationResetScope } from "./generationResetScope.ts";
-import {
-  activeSelection,
-  digest,
-  readCommittedFileCheckpoint,
-  sameSelection,
-} from "./generationSource.ts";
+import { activeSelection, readCommittedFileCheckpoint, sameSelection } from "./generationSource.ts";
 
 function fileDigest(path: string): string | undefined {
   const before = lstatSync(path, { bigint: true, throwIfNoEntry: false });

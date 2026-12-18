@@ -11,7 +11,7 @@ import {
   ROLE,
   type StoredEvent,
 } from "../../types.ts";
-import type { FileJournal } from "../journal.ts";
+import { BATCH_FILE, type FileJournal, SAFE_SEGMENT } from "../journal.ts";
 import { fileRecordId } from "../records.ts";
 import type { CheckpointSelection, CompactionCheckpoint } from "./checkpoint.ts";
 
@@ -31,9 +31,6 @@ export interface RetiredFenceRange {
   readonly after: number;
   readonly through: number;
 }
-
-const SEGMENT = /^(?:[A-Za-z0-9_~.-]|%[0-9A-F]{2})+$/;
-const BATCH = /^\d{16}\.json$/;
 
 const ROLE_PROJECTIONS = new Set([
   "artifacts",
@@ -75,7 +72,7 @@ function* projectionFiles(root: string, path: string): Generator<string> {
     return;
   }
   for (const name of readdirSync(dir, { withFileTypes: true })) {
-    if (!SEGMENT.test(name.name) || name.name.startsWith(".")) {
+    if (!SAFE_SEGMENT.test(name.name) || name.name.startsWith(".")) {
       continue;
     }
     const child = join(path, name.name);
@@ -220,7 +217,7 @@ function duplicatesCheckpointEvent(
 function retirementLeaf(root: string, path: string, optional = false) {
   const parts = path.split("/");
   ensure(
-    parts.every((part) => SEGMENT.test(part) && !part.startsWith(".")),
+    parts.every((part) => SAFE_SEGMENT.test(part) && !part.startsWith(".")),
     "history-retirement-path-invalid",
   );
   let next = root;
@@ -355,7 +352,8 @@ export function historyRetirementManifest(
     if (snapshot.events.length > 0) {
       const batches = join(prefix, "journal", "batches");
       const sequences = new Set(snapshot.events.map(({ seq }) => seq));
-      for (const name of readdirSync(join(restored, batches)).filter((name) => BATCH.test(name))) {
+      const names = readdirSync(join(restored, batches)).filter((name) => BATCH_FILE.test(name));
+      for (const name of names) {
         const path = join(batches, name);
         const first = Number(name.slice(0, 16));
         if (!sequences.has(first)) {

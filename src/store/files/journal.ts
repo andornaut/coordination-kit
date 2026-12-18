@@ -73,8 +73,8 @@ export interface JournalBaseline {
 }
 
 const ROOTS = new Set(["roles", "coordinator", "legacy"]);
-const SAFE_SEGMENT = /^(?:[A-Za-z0-9_~.-]|%[0-9A-F]{2})+$/;
-const BATCH_FILE = /^\d{16}\.json$/;
+export const SAFE_SEGMENT = /^(?:[A-Za-z0-9_~.-]|%[0-9A-F]{2})+$/;
+export const BATCH_FILE = /^\d{16}\.json$/;
 const CHECKPOINT_FENCE = "checkpoint-fence.json";
 const RESERVATION = "compaction-reservation.json";
 const EMPTY_BASELINE: JournalBaseline = { head: { hash: GENESIS, seq: 0 }, keys: new Set() };

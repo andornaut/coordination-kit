@@ -4,6 +4,7 @@
 // the same item (`D1`) or of another item (`ck-0006/D1`). Other bullets in the section are prose.
 
 import { ROLE_KEY } from "../core/address.ts";
+import { WORK_ID_SOURCE } from "../core/ids.ts";
 
 interface DecisionLine {
   /** `D<n>`. */
@@ -35,7 +36,7 @@ const DECISION = new RegExp(
     `(user|${ROLE_KEY}), ` +
     "(\\d{4}-\\d{2}-\\d{2})" +
     "(?:; answers ([a-z0-9][a-z0-9/-]*))?" +
-    "(?:; supersedes ((?:[a-z][a-z0-9]*-\\d{4,}/)?D[1-9][0-9]*))?" +
+    `(?:; supersedes ((?:${WORK_ID_SOURCE}/)?D[1-9][0-9]*))?` +
     "\\): (\\S.*)$",
 );
 /** A bullet that starts like a decision: `- D` and a digit. */

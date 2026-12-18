@@ -1,6 +1,7 @@
 import { canonicalJson, sha256 } from "../../eventCodec.ts";
 import { buildLegacyArchiveMetadata, legacyArchiveCloses } from "../../legacyArchive.ts";
 import { codexWakeProof } from "../../messages/codexWakeProof.ts";
+import { isClosedMessageState } from "../../messages/states.ts";
 import { type Json, type StoredEvent, StoreError } from "../../types.ts";
 import {
   type CheckpointEntry,
@@ -93,7 +94,7 @@ export function prepareGenerationResetCheckpoint(
 
     if (message) {
       const state = states.get(id);
-      if (wake || reduced.has(event.seq) || (state !== "handled" && state !== "superseded")) {
+      if (wake || reduced.has(event.seq) || !isClosedMessageState(state)) {
         throw new StoreError("checkpoint-reset-selection-unqualified");
       }
       messages++;

@@ -4,13 +4,13 @@ import type { Store } from "../../db.ts";
 import { canonicalJson, sha256 } from "../../eventCodec.ts";
 import { codexWakeProof } from "../../messages/codexWakeProof.ts";
 import { messageDecision } from "../../messages/decisions.ts";
+import { isClosedMessageState, isOpenMessageState } from "../../messages/states.ts";
 import type { ProjectionIndex, ProjectionRow } from "../../projectionIndex.ts";
 import type { StoredEvent } from "../../types.ts";
 import { messageReferenceTokens } from "./closedHistoryRequestReferences.ts";
 
 type Reader = Pick<Store, "events" | "head" | "index">;
 
-const TERMINAL_MESSAGES = new Set(["handled", "superseded"]);
 const TERMINAL_REQUESTS = new Set(["answered", "cancelled", "closed", "declined", "superseded"]);
 const TERMINAL_HANDOFFS = new Set(["cancelled", "completed"]);
 const TERMINAL_TASKS = new Set(["cancelled", "declined", "landed"]);
@@ -109,7 +109,7 @@ export function generationResetActiveState(
   // Historical routes stay active while their original is open; retention itself ended in CK 20.
   const routes = index.rows("review_retention_routes").filter((row) => {
     const state = index.get("messages", [row.id!])?.state;
-    return state === "sent" || state === "delivered";
+    return isOpenMessageState(state);
   });
   return {
     activeRetentionRoutes: digest(routes),
@@ -345,7 +345,7 @@ export function generationResetScope(store: Reader): GenerationResetScope {
     if (
       id !== undefined &&
       (row.unconfirmed === 1 ||
-        !TERMINAL_MESSAGES.has(String(row.state)) ||
+        !isClosedMessageState(row.state) ||
         (original !== undefined && pendingMessageDecision(row, original, byKey)))
     ) {
       add(id);

@@ -1,12 +1,7 @@
 // Requests imported from the retired request ledger. Nothing imports or closes them any more; replay
 // projects each historical `request.imported` and `request.closed` event and `status` lists the open
 // ones as `requested`.
-import { isRecord } from "../../core/encoding/pyjson.ts";
-import { isCanonicalUuid } from "../../core/ids.ts";
-import { sha256 } from "../eventCodec.ts";
-import { MESSAGE_ID } from "../messages/messages.ts";
 import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
-import type { StoredEvent } from "../types.ts";
 
 export interface RequestRecord {
   readonly id: string;
@@ -30,43 +25,6 @@ export interface RequestRecord {
     readonly reason: string;
     readonly work: string | null;
   } | null;
-}
-
-/** Only an exact message reference identifies a source original. */
-export function requestSourceMessageId(reference: unknown): string | null {
-  if (typeof reference !== "string" || reference.trim() !== reference) {
-    return null;
-  }
-  if (isCanonicalUuid(reference)) {
-    return reference;
-  }
-  const id = /^(?:message|msg):(.+)$/.exec(reference)?.[1];
-  return id !== undefined && MESSAGE_ID.test(id) ? id : null;
-}
-
-/** Check the identity against an intact original, including the actual body digest. */
-export function verifiedRequestSourceMessage(
-  original: StoredEvent | undefined,
-  proof: unknown,
-): boolean {
-  if (
-    !isRecord(proof) ||
-    Object.keys(proof).length !== 3 ||
-    (original?.kind !== "msg.sent" && original?.kind !== "msg.imported")
-  ) {
-    return false;
-  }
-  const { body, bodySha256, id } = original.payload;
-  return (
-    typeof id === "string" &&
-    MESSAGE_ID.test(id) &&
-    id === proof.id &&
-    original.seq === proof.originalSeq &&
-    typeof body === "string" &&
-    typeof bodySha256 === "string" &&
-    bodySha256 === proof.bodySha256 &&
-    sha256(body) === bodySha256
-  );
 }
 
 type Row = ProjectionRow;

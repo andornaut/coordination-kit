@@ -54,7 +54,7 @@ export interface CheckpointPredecessor {
   readonly selection: CheckpointSelection;
 }
 
-const INITIAL_HEAD: CheckpointHead = { hash: GENESIS, seq: 0 };
+export const INITIAL_HEAD: CheckpointHead = { hash: GENESIS, seq: 0 };
 const MESSAGE_FIELDS = ["bodySha256", "createdAt", "from", "id", "intent", "links", "to", "worker"];
 const RETIRABLE_TRANSPORT = new Set([
   "notice.consumed",
@@ -99,15 +99,16 @@ const REDUCTIONS: Readonly<Record<string, { field: string; keep: readonly string
   "session.started": { field: "cwd", keep: ["harness", "nativeId", "role", "version"] },
 };
 
-function digest(value: unknown): string {
+/** The sha256 of the canonical JSON of `value`. */
+export function digest(value: unknown): string {
   return sha256(canonicalJson(value));
 }
 
-function headOf(event: CheckpointHead): CheckpointHead {
+export function headOf(event: CheckpointHead): CheckpointHead {
   return { hash: event.hash, seq: event.seq };
 }
 
-function sameHead(left: CheckpointHead, right: CheckpointHead): boolean {
+export function sameHead(left: CheckpointHead, right: CheckpointHead): boolean {
   return left.seq === right.seq && left.hash === right.hash;
 }
 

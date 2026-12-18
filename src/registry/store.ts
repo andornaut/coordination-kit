@@ -24,8 +24,8 @@ export interface UpdateOptions {
   /** Test hook passed to the durable write. */
   readonly onStage?: (stage: DurableStage, tempPath: string) => void;
   /**
-   * the workspace registry lock as the caller already holds it. The write runs under that lock instead of
-   * taking a second descriptor, which would wait on the caller's own lock.
+   * The registry lock the caller already holds. The write runs under it instead of taking a second
+   * descriptor, which would wait on the caller's own lock.
    */
   readonly held?: LockHandle;
 }
@@ -164,8 +164,11 @@ function lockAndWrite<T>(layout: Layout, options: UpdateOptions, write: () => T)
   });
 }
 
-/** Both registry backends call this inside their writer lock. */
-export function reviseRegistry(
+/**
+ * Check the revision, apply `mutate` to a private copy and set revision and updatedAt. Callers
+ * hold the registry lock.
+ */
+function reviseRegistry(
   clock: Clock,
   layout: Layout,
   current: Registry,

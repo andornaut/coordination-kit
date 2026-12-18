@@ -17,6 +17,7 @@ import {
   type WorkStage,
   workText,
 } from "../store/work-records/work.ts";
+import { ITEM_ID } from "./apps.ts";
 
 export interface Entry {
   at: string;
@@ -56,7 +57,6 @@ const fields: Record<string, string[]> = {
   "work.started": ["owner", "parent"],
   "work.unblocked": [],
 };
-export const validId = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const invalid = "work-journal-invalid";
 const digest = (value: unknown) => sha256(canonicalJson(value));
 const localPath = /\bfile:\/|(?:^|[\s:(])\/(?:home|Users|tmp|run|var|root)\//;
@@ -209,7 +209,7 @@ export function validate(items: Journal, repository: string, roles: readonly str
   const graph = new Map<string, string[]>();
   for (const [id, item] of items) {
     ensure(
-      validId.test(id) &&
+      ITEM_ID.test(id) &&
         item.schema === 1 &&
         item.repository === repository &&
         item.id === id &&
@@ -332,7 +332,7 @@ export function validate(items: Journal, repository: string, roles: readonly str
           );
           if (p.successors !== undefined) {
             ensure(
-              Array.isArray(p.successors) && p.successors.every((s) => validId.test(s as string)),
+              Array.isArray(p.successors) && p.successors.every((s) => ITEM_ID.test(s as string)),
               invalid,
             );
           }
@@ -407,7 +407,7 @@ export function validate(items: Journal, repository: string, roles: readonly str
               (d) =>
                 typeof d === "string" &&
                 ((QUALIFIED_TASK.test(d) && !d.startsWith(`${repository}:`)) ||
-                  (validId.test(d) && items.has(d))),
+                  (ITEM_ID.test(d) && items.has(d))),
             ),
           invalid,
         );

@@ -8,7 +8,7 @@ import type { FileProjection } from "./fileProjection.ts";
 import { proposeProjectTask } from "./projects/tasks.ts";
 import type { Renames } from "./renames.ts";
 import type { StoredEvent } from "./types.ts";
-import { legacyProposalApp, predatesUpgrade, upgradePayload } from "./upgrade.ts";
+import { legacyProposalApp, upgradeHistory, upgradePayload } from "./upgrade.ts";
 
 const OWNER = { nativeId: "00000000-0000-4000-8000-000000000001", role: "maintainer" };
 const BEFORE = "2026-11-25T11:00:00.000Z";
@@ -70,7 +70,7 @@ describe("upgrade marker", () => {
   it("is recorded once, ahead of the first write, and never alone", () => {
     const { committed, store } = journal(legacyEvents());
     try {
-      expect(predatesUpgrade(store, "2099-01-01T00:00:00.000Z")).toBe(true);
+      expect(upgradeHistory(store)("2099-01-01T00:00:00.000Z")).toBe(true);
       store.transaction(() => undefined);
       expect(committed).toHaveLength(1);
       expect(store.head().seq).toBe(1);
@@ -96,8 +96,8 @@ describe("upgrade marker", () => {
         }),
       );
       expect(committed).toHaveLength(3);
-      expect(predatesUpgrade(store, BEFORE)).toBe(true);
-      expect(predatesUpgrade(store, "2026-11-25T12:00:00.000Z")).toBe(false);
+      expect(upgradeHistory(store)(BEFORE)).toBe(true);
+      expect(upgradeHistory(store)("2026-11-25T12:00:00.000Z")).toBe(false);
     } finally {
       store.close();
     }
@@ -106,7 +106,7 @@ describe("upgrade marker", () => {
   it("leaves no history in a store Coordination Kit 20 created", () => {
     const { committed, store } = journal([]);
     try {
-      expect(predatesUpgrade(store, BEFORE)).toBe(false);
+      expect(upgradeHistory(store)(BEFORE)).toBe(false);
       proposeProjectTask(store, OWNER, {
         app: "product",
         id: "current",
@@ -115,7 +115,7 @@ describe("upgrade marker", () => {
         title: "Current",
       });
       expect(committed[0]).toMatchObject({ kind: "store.upgraded", seq: 1 });
-      expect(predatesUpgrade(store, BEFORE)).toBe(false);
+      expect(upgradeHistory(store)(BEFORE)).toBe(false);
     } finally {
       store.close();
     }

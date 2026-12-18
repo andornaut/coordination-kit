@@ -1,5 +1,6 @@
 import { isCanonicalUuid } from "../core/ids.ts";
 import { sha256 } from "./eventCodec.ts";
+import { isClosedMessageState } from "./messages/states.ts";
 import { type StoredEvent, StoreError } from "./types.ts";
 
 export interface LegacyArchiveMetadata {
@@ -49,10 +50,6 @@ export function legacyArchiveCloses(
   return closes;
 }
 
-function terminal(value: unknown): boolean {
-  return value === "handled" || value === "superseded";
-}
-
 /** Archive provenance describes the evidence that exists. It does not rewrite lifecycle events. */
 export function buildLegacyArchiveMetadata(
   event: StoredEvent,
@@ -77,8 +74,8 @@ export function buildLegacyArchiveMetadata(
     close.actor.role === to &&
     isCanonicalUuid(close.actor.nativeId) &&
     close.actor.worker === undefined &&
-    terminal(close.payload.state);
-  if (!authenticated && (close !== undefined || !imported || !terminal(state))) {
+    isClosedMessageState(close.payload.state);
+  if (!authenticated && (close !== undefined || !imported || !isClosedMessageState(state))) {
     throw new StoreError("checkpoint-legacy-archive-unqualified");
   }
   return {

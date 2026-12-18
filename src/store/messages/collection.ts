@@ -3,6 +3,7 @@ import type { Store } from "../db.ts";
 import { sha256 } from "../eventCodec.ts";
 import type { ProjectionRow } from "../projectionIndex.ts";
 import { ensure, type StoredEvent } from "../types.ts";
+import { isOpenMessageState } from "./states.ts";
 
 /** Resolve the exact collection referenced by the live projection, for either receipt key. */
 export function collectionEvent(
@@ -33,7 +34,7 @@ export function collectedMessage(store: Store, role: string, id: string) {
   const row = store.index.get("messages", [id]);
   ensure(row !== undefined, "missing");
   ensure(row.to_role === role, "not-recipient");
-  ensure(row.state === "delivered" || row.state === "sent", "already-closed");
+  ensure(isOpenMessageState(row.state), "already-closed");
   ensure(collectionEvent(store, row, role), "message-collect-required");
   ensure(
     typeof row.body === "string" && row.body_sha256 === sha256(row.body),

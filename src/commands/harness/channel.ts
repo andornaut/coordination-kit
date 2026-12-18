@@ -20,7 +20,7 @@ import type { Registry } from "../../registry/schema.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { sessionOf } from "../../store/sessions/identity.ts";
 import { StoreError } from "../../store/types.ts";
-import { fail, parseOptions, Usage } from "../args.ts";
+import { fail, parseOptions, Usage, usage } from "../args.ts";
 import { SPECS } from "../spec.ts";
 
 const DEFAULT_POLL_SECONDS = 5;
@@ -136,7 +136,8 @@ export async function channel(
     }
     conversation = session.nativeId;
   } catch (error) {
-    return fail(io, error);
+    const spec = SPECS["wake channel"];
+    return fail(io, error, (error) => usage(io, "wake channel", spec.options, error));
   }
   const projectsDir =
     options.projectsDir === undefined ? claudeProjectsDir(io.env) : options.projectsDir;

@@ -3,7 +3,7 @@
 // transient failure exits 1 and a usage error exits 2.
 import { realpathSync } from "node:fs";
 
-import { AddressError, parseAddress } from "../../core/address.ts";
+import { parseAddress } from "../../core/address.ts";
 import type { Handler, Io } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
 import { systemGit } from "../../core/git.ts";
@@ -18,7 +18,7 @@ import {
   storeHandoffShow,
   storeJoin,
 } from "../../store/sessions/service.ts";
-import { errorMessage, required, text, Usage, verbFamily } from "../args.ts";
+import { required, text, Usage, verbFamily } from "../args.ts";
 import { syncJoinedSkills } from "../managedSkills.ts";
 import { storeContext, storeVerb } from "./context.ts";
 
@@ -29,18 +29,6 @@ export const JOIN_OPTIONS = {
 export const HANDOFF_OPEN_OPTIONS = {} as const;
 export const HANDOFF_READY_OPTIONS = {} as const;
 export const HANDOFF_ID_OPTIONS = { id: { type: "string" } } as const;
-
-/** Reject a malformed address as a usage error; resolution refusals come from the service. */
-function checkAddress(value: string): void {
-  try {
-    parseAddress(value);
-  } catch (error) {
-    if (error instanceof AddressError) {
-      throw new Usage(errorMessage(error));
-    }
-    throw error;
-  }
-}
 
 const joinVerb = verbFamily((io: Io, root: string) => ({
   ...storeContext(io, root),
@@ -62,8 +50,8 @@ export const join: Handler = joinVerb(
         throw new Usage(`--${replace ? "replace" : "default-role"} needs ADDRESS`);
       }
     } else {
-      checkAddress(address);
-      if (defaultRole && parseAddress(address).role !== null) {
+      const { role } = parseAddress(address);
+      if (defaultRole && role !== null) {
         throw new Usage("--default-role needs APP, not APP/ROLE");
       }
     }
@@ -100,10 +88,10 @@ export const handoffOpen: Handler = (io, root, args) =>
     HANDOFF_OPEN_OPTIONS,
     (context, _values, [to, ...addresses]) => {
       if (!(HARNESSES as readonly string[]).includes(to!)) {
-        throw new Usage();
+        throw new Usage(`HARNESS must be ${HARNESSES.join(" or ")}`);
       }
       for (const address of addresses) {
-        checkAddress(address);
+        parseAddress(address);
       }
       return storeHandoffOpen(context, { addresses, to: to as Harness });
     },
@@ -116,7 +104,7 @@ export const handoffReady: Handler = storeVerb(
   HANDOFF_READY_OPTIONS,
   (context, _values, [address]) => {
     if (address !== undefined) {
-      checkAddress(address);
+      parseAddress(address);
     }
     return storeHandoffReady(context, address === undefined ? {} : { address });
   },

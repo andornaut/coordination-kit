@@ -18,7 +18,7 @@ import { isIgnored, systemGit } from "../../core/git.ts";
 import { SHA_PATTERN, SHA256_HEX } from "../../core/ids.ts";
 import { isObject } from "../../core/validate.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
-import { fail, parseOptions, required, Usage } from "../args.ts";
+import { fail, parseOptions, required, Usage, usage } from "../args.ts";
 import { ensureProjectDirectory, projectRoot } from "./init.ts";
 import { type ArchiveFile, archiveFiles, digest, regularBytes } from "./toolArchive.ts";
 
@@ -332,6 +332,6 @@ export const install: Handler = (io, root, args) => {
     io.out(`${JSON.stringify({ installation, schema: 1 })}\n`);
     return EXIT_OK;
   } catch (error) {
-    return fail(io, error);
+    return fail(io, error, (error) => usage(io, "install", INSTALL_OPTIONS, error));
   }
 };

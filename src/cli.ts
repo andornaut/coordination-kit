@@ -114,6 +114,8 @@ const USAGE = [
   "usage: coordination-kit COMMAND [options] [--root DIR]",
   "",
   "Examples:",
+  "  coordination-kit init               Set up this Git repository as a project",
+  "  coordination-kit join ADDRESS       Bind this agent session to its role",
   "  coordination-kit work list          List work items and their milestones",
   "  coordination-kit check              Validate work files and documentation",
   "  coordination-kit msg peek           Read open messages without recording delivery",
@@ -187,39 +189,35 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "work unblock": workUnblock,
   "work verify": workVerify,
 };
-const ROOT_FLAGS = ["--root"] as const;
-type Roots = Partial<Record<(typeof ROOT_FLAGS)[number], string>>;
-
-/** Remove root options anywhere before the terminator, preserving all other arguments. */
-function extractRoots(args: string[]): Roots {
-  const roots: Roots = {};
+/** Remove `--root DIR` or `--root=DIR` anywhere before the terminator and return DIR. */
+function extractRoot(args: string[]): string | undefined {
+  let root: string | undefined;
   for (let at = 0; at < args.length; at++) {
     const token = args[at]!;
     if (token === "--") {
       break;
     }
-    const flag = ROOT_FLAGS.find((name) => token === name || token.startsWith(`${name}=`));
-    if (flag === undefined) {
+    if (token !== "--root" && !token.startsWith("--root=")) {
       continue;
     }
-    if (roots[flag] !== undefined) {
-      throw new Error(`${flag} is given more than once`);
+    if (root !== undefined) {
+      throw new Usage("--root is given more than once");
     }
-    const separate = token === flag;
-    const value = separate ? args[at + 1] : token.slice(flag.length + 1);
+    const separate = token === "--root";
+    const value = separate ? args[at + 1] : token.slice("--root=".length);
     if (!value || (separate && value.startsWith("--"))) {
-      throw new Error(`${flag} needs a directory`);
+      throw new Usage("--root needs a directory");
     }
-    roots[flag] = value;
+    root = value;
     args.splice(at, separate ? 2 : 1);
     at--;
   }
-  return roots;
+  return root;
 }
 
 /** The root: `--root`, then a nonempty COORDINATION_KIT_ROOT, then the working directory. */
-function resolveRoot(io: Io, roots: Roots): string {
-  return roots["--root"] ?? (io.env.COORDINATION_KIT_ROOT || io.cwd);
+function resolveRoot(io: Io, root: string | undefined): string {
+  return root ?? (io.env.COORDINATION_KIT_ROOT || io.cwd);
 }
 
 function commandOf(args: readonly string[]) {
@@ -277,11 +275,11 @@ function helpAnywhere(io: Io, args: readonly string[]): number | undefined {
 
 export async function main(io: Io, argv: readonly string[]): Promise<number> {
   const args = [...argv];
-  let roots;
+  let root;
   try {
-    roots = extractRoots(args);
+    root = extractRoot(args);
   } catch (error) {
-    return usage(io, null, {}, new Usage(errorMessage(error)));
+    return usage(io, null, {}, error);
   }
   const [word] = args;
   const help = word === "help" ? undefined : helpAnywhere(io, args);
@@ -343,7 +341,7 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
   }
   const { options } = SPECS[found.command];
   try {
-    return await HANDLERS[found.command](io, resolveRoot(io, roots), found.rest);
+    return await HANDLERS[found.command](io, resolveRoot(io, root), found.rest);
   } catch (error) {
     return fail(io, error, (error) => usage(io, found.command, options, error));
   }

@@ -1,6 +1,6 @@
 // The Codex thread, dependencies and native identity of each Codex-scoped question. Historical
 // native links and reasks still rebuild the same native identity and attempt.
-import type { ProjectionIndex } from "../projectionIndex.ts";
+import { type ProjectionIndex, updateRow } from "../projectionIndex.ts";
 import {
   type CodexQuestionInput,
   ensure,
@@ -8,11 +8,10 @@ import {
   type Projection,
   type StoredEvent,
 } from "../types.ts";
-import { updateQuestionRow } from "./questions.ts";
 
 function resolution(index: ProjectionIndex, event: StoredEvent): void {
   if (event.payload.nativeResolution !== undefined) {
-    updateQuestionRow(index, "question_codex", event.payload.id as string, {
+    updateRow(index, "question_codex", [event.payload.id as string], {
       resolution: JSON.stringify(event.payload.nativeResolution),
     });
   }
@@ -31,7 +30,7 @@ export const QUESTION_CODEX_PROJECTION: Projection = {
         "duplicate-native-question-link",
       );
       index.put("question_native_links", key, { idx, item, thread: thread as string, turn });
-      updateQuestionRow(index, "question_codex", id as string, { native: JSON.stringify(native) });
+      updateRow(index, "question_codex", [id as string], { native: JSON.stringify(native) });
     },
     "question.native-reasked": (index, event) => {
       const id = event.payload.id as string;

@@ -16,6 +16,7 @@ import {
 import {
   fieldIds,
   githubBlobPrefix,
+  OPEN_STATUSES,
   parseFrontMatter,
   STATUSES,
   tableCells,
@@ -25,7 +26,9 @@ import {
 const DESIGN_PATH = /^docs\/design\/([A-Za-z0-9_-]+)\.md$/;
 const AREA = /^[A-Za-z0-9_-]+$/;
 const MARKER = new RegExp(`^ {0,3}<!-- compact: superseded by (${WORK_ID_SOURCE}) -->[ \\t]*$`);
-const TERMINAL = new Set(["cancelled", "declined", "done", "superseded"]);
+const TERMINAL = new Set<string>(
+  STATUSES.filter((status) => !(OPEN_STATUSES as readonly string[]).includes(status)),
+);
 
 interface Heading {
   readonly anchor: string;

@@ -7,6 +7,7 @@ import { GIT_OBJECT_ID } from "../core/ids.ts";
 import type { Store } from "../store/db.ts";
 import { canonicalJson, sha256 } from "../store/eventCodec.ts";
 import { ensure, ReasonedStoreError } from "../store/types.ts";
+import { ITEM_ID } from "./apps.ts";
 import {
   compact,
   type Entry,
@@ -15,7 +16,6 @@ import {
   localItems,
   retained,
   terminal,
-  validId,
 } from "./journal.ts";
 
 /**
@@ -212,7 +212,7 @@ export function transport(
       for (const line of lines.split("\n")) {
         const match = /^100644 blob ([a-f0-9]+)\t([a-z0-9-]+)\.json$/.exec(line);
         ensure(
-          match && validId.test(match[2]!) && !items.has(match[2]!),
+          match && ITEM_ID.test(match[2]!) && !items.has(match[2]!),
           "work-journal-tree-invalid",
         );
         const raw = git(["cat-file", "blob", match[1]!]);

@@ -27,6 +27,7 @@ import {
   type QuestionView,
 } from "../decisions/questions.ts";
 import { wakeOwner } from "../decisions/questionService.ts";
+import { isOpenMessageState } from "../messages/states.ts";
 import type { WakeStatus } from "../messages/wake.ts";
 import { type Actor, ReasonedStoreError, StoreError } from "../types.ts";
 import {
@@ -416,10 +417,7 @@ function startSession(
     });
     const inbox = store.index
       .rows("messages")
-      .filter(
-        (message) =>
-          message.to_role === role && (message.state === "sent" || message.state === "delivered"),
-      );
+      .filter((message) => message.to_role === role && isOpenMessageState(message.state));
     const pending =
       harness === "codex"
         ? listQuestions(store, { role, states: ["pending"] }).filter(

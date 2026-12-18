@@ -21,7 +21,16 @@ import { ValidationError } from "../../core/validate.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { createRegistry, readRegistry } from "../../registry/store.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
-import { fail, parseOptions, required, systemClock, text, Usage, type Values } from "../args.ts";
+import {
+  fail,
+  parseOptions,
+  required,
+  systemClock,
+  text,
+  Usage,
+  usage,
+  type Values,
+} from "../args.ts";
 
 export const INIT_OPTIONS = {
   project: { type: "string" },
@@ -463,6 +472,6 @@ export const init: Handler = (io, root, args) => {
       { timeoutSeconds: 30 },
     );
   } catch (error) {
-    return fail(io, error);
+    return fail(io, error, (error) => usage(io, "init", INIT_OPTIONS, error));
   }
 };

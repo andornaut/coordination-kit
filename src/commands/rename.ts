@@ -6,7 +6,7 @@
 import { lstatSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-import { AddressError, OPERATOR, parseAddress, RESERVED_ROLES } from "../core/address.ts";
+import { OPERATOR, parseAddress, RESERVED_ROLES } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { currentName, validateConfig, type WorkspaceConfig } from "../core/configuration/config.ts";
 import type { Layout } from "../core/configuration/layout.ts";
@@ -14,13 +14,13 @@ import { readJsonIfExists, writeDurable } from "../core/files/durable.ts";
 import { holdLock } from "../core/files/lock.ts";
 import { isObject } from "../core/validate.ts";
 import { type Registry, validateRegistry } from "../registry/schema.ts";
-import { renameRegistry, RevisionConflict } from "../registry/store.ts";
+import { renameRegistry } from "../registry/store.ts";
 import { optionalRegistry, type StoreServiceContext, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
 import { openHandoffsFor } from "../store/sessions/handoffs.ts";
 import { identifyCaller, sessionOf } from "../store/sessions/identity.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
-import { errorMessage, Usage } from "./args.ts";
+import { Usage } from "./args.ts";
 import { storeVerb } from "./store/context.ts";
 
 export const RENAME_OPTIONS = {} as const;
@@ -37,15 +37,13 @@ interface Plan {
   readonly resumed: boolean;
 }
 
-function address(value: string) {
-  try {
-    return parseAddress(value);
-  } catch (error) {
-    if (error instanceof AddressError) {
-      throw new Usage(errorMessage(error));
-    }
-    throw error;
+/** KEY under the rename: a role maps only itself; an app maps itself and its `APP/ROLE` keys. */
+function renamedKey(step: Pick<Plan, "kind" | "from" | "to">, key: string): string {
+  const { from, kind, to } = step;
+  if (kind === "role") {
+    return key === from ? to : key;
   }
+  return key === from || key.startsWith(`${from}/`) ? `${to}${key.slice(from.length)}` : key;
 }
 
 /** A former name: an entry of `renamed`, or, for an app, the app of one. */
@@ -57,8 +55,8 @@ function former(config: WorkspaceConfig, name: string): boolean {
 
 /** Check the two names and work out what the rename changes. */
 function plan(config: WorkspaceConfig, from: string, to: string): Plan {
-  const source = address(from);
-  const target = address(to);
+  const source = parseAddress(from);
+  const target = parseAddress(to);
   if ((source.role === null) !== (target.role === null)) {
     throw new Usage("rename an app to an app, or APP/ROLE to APP/ROLE");
   }
@@ -92,14 +90,7 @@ function plan(config: WorkspaceConfig, from: string, to: string): Plan {
   if (configured(to) || former(config, to)) {
     throw new ReasonedStoreError("rename-target-exists", to);
   }
-  const rename = (key: string) =>
-    kind === "role"
-      ? key === from
-        ? to
-        : key
-      : key === from || key.startsWith(`${from}/`)
-        ? `${to}${key.slice(from.length)}`
-        : key;
+  const rename = (key: string) => renamedKey({ from, kind, to }, key);
   const roles = config.apps[app]!.roles.filter((key) => rename(key) !== key);
   return {
     app,
@@ -116,14 +107,6 @@ function renamedConfig(raw: Record<string, unknown>, step: Plan): Record<string,
   const { from, kind, to } = step;
   const apps = raw.apps as Record<string, unknown>;
   const next: Record<string, unknown> = { ...raw };
-  const renameKey = (value: string) =>
-    kind === "role"
-      ? value === from
-        ? to
-        : value
-      : value === from || value.startsWith(`${from}/`)
-        ? `${to}${value.slice(from.length)}`
-        : value;
   if (kind === "app") {
     next.apps = Object.fromEntries(
       Object.entries(apps).map(([id, entry]) => [id === from ? to : id, entry]),
@@ -140,7 +123,9 @@ function renamedConfig(raw: Record<string, unknown>, step: Plan): Record<string,
   }
   const renamed = isObject(raw.renamed) ? (raw.renamed as Record<string, string>) : {};
   next.renamed = {
-    ...Object.fromEntries(Object.entries(renamed).map(([key, value]) => [key, renameKey(value)])),
+    ...Object.fromEntries(
+      Object.entries(renamed).map(([key, value]) => [key, renamedKey(step, value)]),
+    ),
     [from]: to,
   };
   return next;
@@ -244,24 +229,16 @@ export async function renameIdentity(
           });
         }
         const renamedLayout: Layout = { ...layout, config };
-        let written;
-        try {
-          written = renameRegistry(
-            context.clock,
-            renamedLayout,
-            step.resumed ? undefined : registry?.revision,
-            {
-              app: (name) => currentName(config, name, "app"),
-              role: (name) => currentName(config, name),
-            },
-            { held: lock },
-          );
-        } catch (error) {
-          if (error instanceof RevisionConflict) {
-            throw new StoreError("registry-conflict");
-          }
-          throw error;
-        }
+        const written = renameRegistry(
+          context.clock,
+          renamedLayout,
+          step.resumed ? undefined : registry?.revision,
+          {
+            app: (name) => currentName(config, name, "app"),
+            role: (name) => currentName(config, name),
+          },
+          { held: lock },
+        );
         for (const move of moves) {
           mkdirSync(dirname(move.to), { mode: 0o700, recursive: true });
           renameSync(move.from, move.to);

@@ -87,7 +87,7 @@ function state<T extends string>(values: Values, states: readonly T[]): T[] | un
     return undefined;
   }
   if (!(states as readonly string[]).includes(value)) {
-    throw new Usage();
+    throw new Usage(`--state must be one of ${states.join(", ")}`);
   }
   return [value as T];
 }
@@ -129,14 +129,14 @@ export const questionOpen: Handler = storeVerb(
     const descriptions = values["option-json"];
     const dependencies = values["depends-on"];
     if (labels !== undefined && descriptions !== undefined) {
-      throw new Usage();
+      throw new Usage("give --option or --option-json, not both");
     }
     let entries: unknown = labels;
     if (Array.isArray(descriptions)) {
       try {
         entries = descriptions.map((entry) => JSON.parse(entry) as unknown);
       } catch {
-        throw new Usage();
+        throw new Usage("--option-json takes a JSON value");
       }
     }
     const options = entries === undefined ? undefined : normalizeOptions(entries);
@@ -218,7 +218,10 @@ export const questionAnswer: Handler = pendingQuestionHint(
     } catch (error) {
       // Only `--supersedes` needs a work ID before one is recorded.
       if (error instanceof StoreError && error.code === "question-work-required") {
-        throw new Usage(undefined, { kind: "missing", name: "work" });
+        throw new Usage("--supersedes needs --work when the question has no work item", {
+          kind: "missing",
+          name: "work",
+        });
       }
       throw error;
     }

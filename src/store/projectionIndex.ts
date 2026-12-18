@@ -80,3 +80,16 @@ export class ProjectionIndex {
     }
   }
 }
+
+/** Merge `changes` into the row at `key`; an absent row stays absent. */
+export function updateRow(
+  index: ProjectionIndex,
+  table: string,
+  key: readonly Cell[],
+  changes: ProjectionRow,
+): void {
+  const previous = index.get(table, key);
+  if (previous !== undefined) {
+    index.put(table, key, { ...previous, ...changes });
+  }
+}

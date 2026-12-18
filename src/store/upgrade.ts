@@ -18,16 +18,11 @@ export function upgradePayload(rootApp: string | null): JsonObject {
 type Journal = Pick<Store, "eventByKey" | "head">;
 
 /**
- * Whether a landing or close at `at` predates Coordination Kit 20 on this store. A store that holds
- * events but no marker has not been written by Coordination Kit 20, so all of it does. A store
- * Coordination Kit 20 created (its marker is the first event), and an empty store, have no such
- * history.
+ * Whether a landing or close at `at` predates Coordination Kit 20 on this store, read now so the
+ * result outlives the store. A store that holds events but no marker has not been written by
+ * Coordination Kit 20, so all of it does. A store Coordination Kit 20 created (its marker is the
+ * first event), and an empty store, have no such history.
  */
-export function predatesUpgrade(store: Journal, at: string): boolean {
-  return upgradeHistory(store)(at);
-}
-
-/** `predatesUpgrade` for this store, read now so it outlives the store. */
 export function upgradeHistory(store: Journal): (at: string) => boolean {
   const marker = store.eventByKey(UPGRADE_KEY);
   if (marker === undefined) {

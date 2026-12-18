@@ -1,7 +1,7 @@
 // Questions, their decisions and holds, and the recorded answers awaiting work-file writeback.
 // An answer recorded without a work item is linked to one by a later `question.answer-work`.
 import { payloadText as text } from "../eventCodec.ts";
-import type { Cell, ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
+import { type ProjectionIndex, updateRow } from "../projectionIndex.ts";
 import { ensure, type JsonObject, type Projection, type StoredEvent } from "../types.ts";
 import { policyHoldReleased, policyHoldSet } from "./policyHolds.ts";
 
@@ -18,18 +18,6 @@ const CLOSED_HOLD_STATES: readonly string[] = [
 /** An imported hold is open unless its recorded state is a closed one. */
 function holdOpen(state: string | null): boolean {
   return state === null || !CLOSED_HOLD_STATES.includes(state);
-}
-
-export function updateQuestionRow(
-  index: ProjectionIndex,
-  table: string,
-  id: Cell,
-  changes: ProjectionRow,
-): void {
-  const previous = index.get(table, [id]);
-  if (previous !== undefined) {
-    index.put(table, [id], { ...previous, ...changes });
-  }
 }
 
 const opened = (index: ProjectionIndex, event: StoredEvent): void => {
@@ -58,7 +46,7 @@ const answered = (index: ProjectionIndex, event: StoredEvent): void => {
   const decision = `${text(p, "work")}/D${Number(p.n)}`;
   const answeredAt = text(p, "answeredAt") ?? event.at;
   ensure(index.get("decisions", [decision]) === undefined, "duplicate-decision");
-  updateQuestionRow(index, "questions", text(p, "id"), {
+  updateRow(index, "questions", [text(p, "id")], {
     closed_at: answeredAt,
     decision,
     state: "answered",
@@ -78,7 +66,7 @@ const answered = (index: ProjectionIndex, event: StoredEvent): void => {
 };
 
 const cancelled = (index: ProjectionIndex, event: StoredEvent): void => {
-  updateQuestionRow(index, "questions", text(event.payload, "id"), {
+  updateRow(index, "questions", [text(event.payload, "id")], {
     closed_at: event.at,
     reason: text(event.payload, "reason"),
     state: "cancelled",
@@ -146,7 +134,7 @@ export const QUESTIONS_PROJECTION: Projection = {
     "hold.policy-released": policyHoldReleased,
     "hold.policy-set": policyHoldSet,
     "hold.released": (index, event) => {
-      updateQuestionRow(index, "holds", text(event.payload, "id"), {
+      updateRow(index, "holds", [text(event.payload, "id")], {
         released_at: event.at,
         state: "released",
       });
@@ -178,7 +166,7 @@ export const QUESTION_ANSWERS_PROJECTION: Projection = {
         work: text(p, "work"),
         work_seq: text(p, "work") === null ? null : event.seq,
       });
-      updateQuestionRow(index, "questions", id, { closed_at: answeredAt, state: "answered" });
+      updateRow(index, "questions", [id], { closed_at: answeredAt, state: "answered" });
     },
     // An answer recorded without work gets its work item later, once.
     "question.answer-work": (index, event) => {
@@ -194,7 +182,7 @@ export const QUESTION_ANSWERS_PROJECTION: Projection = {
       if (index.get("question_answers", [text(p, "id")])?.status === "store-only") {
         return;
       }
-      updateQuestionRow(index, "question_answers", text(p, "id"), {
+      updateRow(index, "question_answers", [text(p, "id")], {
         reason: text(p, "reason"),
         status: text(p, "status"),
       });

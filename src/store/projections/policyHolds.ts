@@ -1,6 +1,6 @@
 // Replay historical user policy holds as ordinary holds. Nothing writes these events any more.
 import { payloadText as text } from "../eventCodec.ts";
-import type { ProjectionIndex } from "../projectionIndex.ts";
+import { type ProjectionIndex, updateRow } from "../projectionIndex.ts";
 import { isRecordedOperator } from "../sessions/identity.ts";
 import { ensure, type JsonObject, ROLE, type StoredEvent } from "../types.ts";
 
@@ -61,8 +61,5 @@ export function policyHoldSet(index: ProjectionIndex, event: StoredEvent): void 
 export function policyHoldReleased(index: ProjectionIndex, event: StoredEvent): void {
   const id = text(event.payload, "id");
   ensure(hasRecordedPolicyIssuer(event), "policy-issuer-unverified");
-  const previous = index.get("holds", [id]);
-  if (previous !== undefined) {
-    index.put("holds", [id], { ...previous, released_at: event.at, state: "released" });
-  }
+  updateRow(index, "holds", [id], { released_at: event.at, state: "released" });
 }
