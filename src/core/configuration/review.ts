@@ -10,8 +10,10 @@ import {
 
 export interface AiReviewStage {
   readonly type: "ai";
+  /** Review every item unless it opts out; false reviews only items that opt in. Default false. */
   readonly runByDefault: boolean;
   readonly maxRounds: number;
+  /** Refuse ready while findings remain after the last round. Default false. */
   readonly blockOnFail: boolean;
   readonly reviewers: readonly {
     readonly name: string;
@@ -67,13 +69,17 @@ function checkAiStage(issues: Issues, at: string, stage: Record<string, unknown>
     issues,
     at,
     {
-      required: ["type", "runByDefault", "blockOnFail", "maxRounds", "reviewers"],
+      optional: ["runByDefault", "blockOnFail"],
+      required: ["type", "maxRounds", "reviewers"],
     },
     stage,
   );
   checkInteger(issues, `${at}/maxRounds`, { max: 5, min: 1 }, stage.maxRounds);
-  checkBoolean(issues, `${at}/runByDefault`, stage.runByDefault);
-  checkBoolean(issues, `${at}/blockOnFail`, stage.blockOnFail);
+  for (const key of ["runByDefault", "blockOnFail"]) {
+    if (stage[key] !== undefined) {
+      checkBoolean(issues, `${at}/${key}`, stage[key]);
+    }
+  }
   const reviewers = `${at}/reviewers`;
   if (!checkArray(issues, reviewers, { nonEmpty: true }, stage.reviewers)) {
     return;
@@ -111,6 +117,18 @@ function checkAiStage(issues: Issues, at: string, stage: Record<string, unknown>
     }
     checkSkill(issues, `${path}/skill`, reviewer.skill);
   }
+}
+
+/** Validated review stages with every omitted Boolean setting false. */
+export function reviewStages(value: readonly Record<string, unknown>[]): readonly ReviewStage[] {
+  return value.map(
+    (stage) =>
+      ({
+        ...stage,
+        blockOnFail: stage.blockOnFail === true,
+        runByDefault: stage.runByDefault === true,
+      }) as unknown as ReviewStage,
+  );
 }
 
 export function checkReviewStages(issues: Issues, value: unknown): void {

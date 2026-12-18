@@ -200,7 +200,8 @@ disables review. [AI review](../guides/ai-review.md#configure-a-review) has an e
 project merges by its own procedure, and [work verify](commands.md#work-verify) closes an item once
 its commit is on the default branch and every CI run passed.
 
-The AI stage, `{"type": "ai", ...}`, runs before an item is ready. Every key is required.
+The AI stage, `{"type": "ai", ...}`, runs before an item is ready. `type`, `maxRounds` and
+`reviewers` are required; the Boolean keys are optional and default to `false`.
 
 | Key            | Value                                                                                                                     |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------- |

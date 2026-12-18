@@ -148,3 +148,4 @@ Reference: [work files](../reference/work-files.md),
 | ck-0229 | Fix the work-sync dogfood findings                                              | [ck-0229.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0229.md) |
 | ck-0230 | Follow a restarted work journal                                                 | [ck-0230.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0230.md) |
 | ck-0231 | Make work sync opt-in                                                           | [ck-0231.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0231.md) |
+| ck-0233 | Boolean settings default to false                                               | [ck-0233.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0233.md) |

@@ -47,6 +47,14 @@ describe("validateConfig", () => {
     ).toMatchObject({
       instructionsRoot: "../dogs/docs/roles",
     });
+    const stage = {
+      maxRounds: 1,
+      reviewers: [{ model: { codex: "fixture" }, name: "correctness", skill: "review.md" }],
+      type: "ai",
+    };
+    expect(validateConfig({ ...GAMES, review: [stage] }).review).toEqual([
+      { ...stage, blockOnFail: false, runByDefault: false },
+    ]);
     const synced = { ...GAMES.apps.dogs, workSync: true };
     expect(
       validateConfig({ ...GAMES, apps: { ...GAMES.apps, dogs: synced } }).apps.dogs?.workSync,
@@ -82,14 +90,14 @@ describe("validateConfig", () => {
         ...GAMES,
         review: [
           {
-            blockOnFail: true,
+            blockOnFail: "yes",
             maxRounds: 1,
             reviewers: [{ model: { codex: "fixture" }, name: "correctness", skill: "review.md" }],
             type: "ai",
           },
         ],
       },
-      "/review/0/runByDefault: is required",
+      "/review/0/blockOnFail: must be a boolean",
     ],
     [{ ...GAMES, defaultBranch: "trunk" }, "/defaultBranch: is not accepted: remove it"],
     [{ ...GAMES, remote: "upstream" }, "/remote: is not accepted: remove it"],

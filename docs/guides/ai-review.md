@@ -25,7 +25,8 @@ rules.
 ## Configure a review
 
 Add an AI stage to the top-level `review` array in `coordination-kit.json`.
-[Review](../reference/configuration.md#review) defines each key. This example reviews every item, blocks ready while findings remain after two
+[Review](../reference/configuration.md#review) defines each key. `runByDefault` and `blockOnFail`
+default to `false`. This example reviews every item, blocks ready while findings remain after two
 rounds and names three reviewers:
 
 ```json
@@ -143,7 +144,7 @@ Read the structured review result before continuing. `work ai-review` exits 0 fo
 - `needs-decision` means the round limit was reached with unresolved findings.
   Decide whether to revise the scope, change the review policy, or stop the work.
   Record that decision with the question workflow.
-- `advisory` means `blockOnFail: false` allows ready at the
+- `advisory` means `blockOnFail: false`, the default, allows ready at the
   round limit. The result still lists the unresolved findings. Provider failures
   always require a retry.
 

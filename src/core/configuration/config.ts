@@ -13,7 +13,7 @@ import {
   Issues,
   type Json,
 } from "../validate.ts";
-import { checkReviewStages, type ReviewStage } from "./review.ts";
+import { checkReviewStages, type ReviewStage, reviewStages } from "./review.ts";
 
 export const CONFIG_FILE_NAME = "coordination-kit.json";
 export const STATE_DIR_NAME = ".coordination-kit";
@@ -230,7 +230,7 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
       : { instructionsRoot: config.instructionsRoot as string }),
     ...(config.review === undefined
       ? {}
-      : { review: config.review as unknown as readonly ReviewStage[] }),
+      : { review: reviewStages(config.review as Record<string, unknown>[]) }),
     schema: 2,
   };
 }
