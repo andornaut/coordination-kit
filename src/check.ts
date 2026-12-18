@@ -1,22 +1,23 @@
 // `check [ADDRESS...]`: read-only configuration check. It validates workspace-kit.json, the kits
 // installed at the workspace root, the selected roles' session names and working directories, and
-// the notify addresses, then runs `coordination-kit check` and, unless delivery.managed is false,
-// `delivery-kit check --root ROOT`. It reads processes only to find wake channels older than the
-// installed Coordination Kit, and inspects no pane or conversation.
+// the notify addresses, then runs `coordination-kit check`, `coordination-kit status` for stale
+// wake channels and, unless delivery.managed is false, `delivery-kit check --root ROOT`. It
+// inspects no process, pane or conversation.
 import { existsSync } from "node:fs";
 
 import { EXIT_OK, EXIT_PROBLEMS, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
 import {
   coordinationCheck,
   errorMessage,
+  readCoordinationStore,
   readRoleList,
   resolveAddresses,
   roleEntry,
+  staleChannelProblems,
 } from "./coordination-cli.ts";
 import { assertNotifyAddresses, deliveryCheck } from "./delivery-runner.ts";
-import { coordinationInstalledAt, kitProblems, kitVersions } from "./installed-kits.ts";
+import { kitProblems, kitVersions } from "./installed-kits.ts";
 import { Refusal } from "./refusal.ts";
-import { processes, staleChannelProblems } from "./session-observation.ts";
 import { sessionName } from "./session-plan.ts";
 import type { Ports, RoleList, SessionSettings, WorkspaceSettings } from "./types.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
@@ -87,13 +88,11 @@ export function main(ports: Ports = {}, argv: string[] = process.argv.slice(2)):
       attempt(() => problems.push(...sessionProblems(settings, roleList, roles)));
       attempt(() => assertNotifyAddresses(roleList, settings.deliveryNotify));
     }
-    attempt(() => {
-      const installedAt = coordinationInstalledAt(root);
-      if (installedAt !== null) {
-        const all = (ports.processes ?? (() => processes("/proc", roleList.codexControlSocket)))();
-        problems.push(...staleChannelProblems(roleList, roles, all, installedAt));
-      }
-    });
+    const store = readCoordinationStore(ports, root);
+    if (store.status === "unavailable") {
+      problems.push(`coordination-kit status unavailable: ${String(store.reason)}`);
+    }
+    problems.push(...staleChannelProblems(store, roles));
   }
   const kits = kitVersions(root);
   problems.push(...kitProblems(kits));

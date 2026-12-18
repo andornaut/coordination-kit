@@ -6,15 +6,16 @@ import { test } from "vitest";
 import {
   ckJson,
   coordinationCheck,
-  coordinationStatus,
   countCoordination,
   failingRoles,
   normaliseCoordinationStatus,
   normaliseQuestionList,
   normaliseRoleList,
   pendingQuestionRoles,
+  readCoordinationStore,
   readRoleList,
   roleCheck,
+  staleChannelProblems,
   wakeControl,
   workspaceLayout,
 } from "./coordination-cli.ts";
@@ -131,7 +132,7 @@ test("real Coordination Kit 20.4.0 role list output is accepted with briefs", ()
   );
 });
 
-test("real Coordination Kit 20.4.0 status output is counted per role", () => {
+test("real Coordination Kit 20.4.0 status output gives role counts and stale channels", () => {
   const list = normaliseRoleList(capturedJson("role-list"));
   const store = normaliseCoordinationStatus(capturedJson("status"));
   assert.deepEqual(store, {
@@ -144,6 +145,13 @@ test("real Coordination Kit 20.4.0 status output is counted per role", () => {
     unread: [
       { id: "c1686c42-3eb0-44f6-a4de-a0edbab0ab5e", to: "ada/tech" },
       { id: "b4c1424b-9e6e-4613-b8de-349045968326", to: "workspace" },
+    ],
+    staleChannels: [
+      {
+        role: "workspace",
+        wake: "9c345d1b-476a-4d5b-a7aa-c9b6a692b58c",
+        at: "2026-12-18T03:06:37.097Z",
+      },
     ],
   });
   assert.deepEqual(countCoordination(list, Object.keys(list.roles), store), {
@@ -158,15 +166,23 @@ test("real Coordination Kit 20.4.0 status output is counted per role", () => {
   // A hold with scope "role" holds its owner.
   const own = { ...store, activeHolds: [{ id: "h", role: "kit", scope: "role" }] };
   assert.equal(countCoordination(list, ["kit"], own).roles.kit?.activeHolds, 1);
+  // Only the selected roles' stale channels are problems.
+  assert.deepEqual(staleChannelProblems(store, Object.keys(list.roles)), [
+    "workspace: wake channel predates the installed Coordination Kit; " +
+      "reconnect /mcp or restart the session",
+  ]);
+  assert.deepEqual(staleChannelProblems(store, ["ada/tech"]), []);
 });
 
-test("an unavailable or unexpected Coordination Kit status leaves the counts unknown", () => {
+test("an unavailable or unexpected Coordination Kit status leaves the store unknown", () => {
   const roleList = normaliseRoleList(output());
   const roles = ["ada/tech"];
   const unknown = { "ada/tech": { pendingQuestions: null, activeHolds: null, unread: null } };
   const status = (store: unknown, fields: Record<string, unknown> = {}) =>
     JSON.stringify({
       schema: 3,
+      root: "/games",
+      filters: { address: null },
       store,
       pendingQuestions: [],
       activeHolds: [],
@@ -176,23 +192,25 @@ test("an unavailable or unexpected Coordination Kit status leaves the counts unk
     });
   const calls: string[][] = [];
   const read = (reply: { status: number; stdout?: string; stderr?: string }) =>
-    coordinationStatus(
-      {
-        ck: (_root, args) => {
-          calls.push(args);
-          return reply;
-        },
-        env: {},
-      },
-      "/games",
+    countCoordination(
       roleList,
       roles,
+      readCoordinationStore(
+        {
+          ck: (_root, args) => {
+            calls.push(args);
+            return reply;
+          },
+          env: {},
+        },
+        "/games",
+      ),
     );
   assert.deepEqual(read({ status: 0, stdout: status({ status: "absent" }) }), {
     status: "absent",
     roles: { "ada/tech": { pendingQuestions: 0, activeHolds: 0, unread: 0 } },
   });
-  assert.deepEqual(calls[0], ["status", "--format", "json", "--store-only"]);
+  assert.deepEqual(calls[0], ["status", "--format", "json"]);
   for (const [reply, reason] of [
     // The store reports its failure, also when a retry cannot help (exit 3).
     [captured["status-store-unreadable"]!, "store unavailable: store-unreadable"],
@@ -235,6 +253,25 @@ test("an unavailable or unexpected Coordination Kit status leaves the counts unk
         stdout: status({ status: "available" }, { activeHolds: [{ id: "h", role: null }] }),
       },
       "Unexpected coordination-kit status output: activeHolds",
+    ],
+    [
+      { status: 0, stdout: status({ status: "available" }, { root: "games" }) },
+      "Unexpected coordination-kit status output: root",
+    ],
+    [
+      { status: 0, stdout: status({ status: "available" }, { filters: { address: 1 } }) },
+      "Unexpected coordination-kit status output: filters",
+    ],
+    [
+      { status: 0, stdout: status({ status: "available" }, { staleChannels: undefined }) },
+      "Unexpected coordination-kit status output: staleChannels",
+    ],
+    [
+      {
+        status: 0,
+        stdout: status({ status: "available" }, { staleChannels: [{ role: "ada/tech" }] }),
+      },
+      "Unexpected coordination-kit status output: staleChannels",
     ],
   ] as const) {
     assert.deepEqual(read(reply), { status: "unavailable", reason, roles: unknown }, reason);

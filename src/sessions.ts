@@ -14,33 +14,28 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { EXIT_OK, EXIT_PROBLEMS, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
 import {
-  coordinationStatus,
+  countCoordination,
   errorMessage,
   failingRoles,
+  readCoordinationStore,
   readRoleList,
   resolveAddresses,
   roleCheck,
   roleCheckBlock,
   roleEntry,
+  staleChannelProblems,
   wakeControl,
   workspaceLayout,
 } from "./coordination-cli.ts";
 import { deliveryDiagnostics } from "./delivery-runner.ts";
-import { coordinationInstalledAt, installedMessaging } from "./installed-kits.ts";
+import { installedMessaging } from "./installed-kits.ts";
 import { orientationId, queueOrientation, startupBrief } from "./session-brief.ts";
-import {
-  inspectPanes,
-  missingTmuxServer,
-  processes,
-  runTmux,
-  staleChannelProblems,
-} from "./session-observation.ts";
+import { inspectPanes, missingTmuxServer, processes, runTmux } from "./session-observation.ts";
 import { launchArgs, plan, quote, remoteMatches, verification } from "./session-plan.ts";
 import type {
   Brief,
   Layout,
   Ports,
-  ProcessInfo,
   Request,
   RoleCheckResult,
   Session,
@@ -360,10 +355,8 @@ async function sessionReport(
     const current = readRoleList(ports, root);
     return current.revision === roleList.revision ? current : null;
   };
-  let observed: ProcessInfo[] = [];
   const snapshot = () => {
     const all = (ports.processes ?? (() => processes("/proc", socketPath)))();
-    observed = all;
     const panes = (ports.panes ?? inspectPanes)(all);
     const current = exactRoleList();
     return current ? plan(current, options, panes, all) : null;
@@ -532,7 +525,8 @@ async function sessionReport(
     } catch (error) {
       problems.push(errorMessage(error));
     }
-    const coordination = coordinationStatus(ports, root, roleList, options.roles);
+    const store = readCoordinationStore(ports, root);
+    const coordination = countCoordination(roleList, options.roles, store);
     if (coordination.status === "unavailable") {
       problems.push(`coordination-kit status unavailable: ${String(coordination.reason)}`);
     }
@@ -540,10 +534,7 @@ async function sessionReport(
     if (delivery.runner.status === "unavailable") {
       problems.push(`delivery-kit status unavailable: ${String(delivery.runner.reason)}`);
     }
-    const installedAt = coordinationInstalledAt(root);
-    if (installedAt !== null) {
-      problems.push(...staleChannelProblems(roleList, options.roles, observed, installedAt));
-    }
+    problems.push(...staleChannelProblems(store, options.roles));
     status = {
       roleCheck: identity,
       wakes: { paused },

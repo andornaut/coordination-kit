@@ -28,9 +28,7 @@ project, pending questions, quota, HOLD and Remote Control connection need the
 caller's own native verification. In both reports, each `sessions` entry
 includes the role's working directory, `cwd`.
 
-`check` covers configuration and inspects no pane or conversation. It reads
-processes only for
-[stale wake channels](getting-started.md#change-the-package-set). It validates
+`check` covers configuration and inspects no process, pane or conversation. It validates
 `workspace-kit.json` with its
 [tmux names](../reference/workspace-configuration.md#workspace-kit-settings),
 checks that Coordination Kit, Delivery Kit and Workspace Kit are installed and readable at the
@@ -38,8 +36,11 @@ workspace root and inside the peer ranges, that no two selected roles share a
 [session name](../reference/workspace-configuration.md#session-names) in one
 tmux session, that each selected role's working directory exists, and that each
 `delivery.notify` entry is a registered address. It then runs
-`coordination-kit check` and, unless `delivery.managed` is `false`,
-`delivery-kit check --root ROOT`.
+`coordination-kit check`, `coordination-kit status` for each selected role's
+[stale wake channel](getting-started.md#change-the-package-set) and, unless
+`delivery.managed` is `false`, `delivery-kit check --root ROOT`. An
+unavailable Coordination Kit store adds the problem
+`coordination-kit status unavailable: REASON`.
 
 `status` covers runtime only and changes nothing. It reports each selected
 session's tmux pane, frontend and conversation,

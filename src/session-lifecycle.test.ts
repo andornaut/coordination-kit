@@ -7,10 +7,9 @@ import { fileURLToPath } from "node:url";
 import { test, type TestContext } from "vitest";
 
 import { parseCommand } from "./command-line.ts";
-import { normaliseRoleList } from "./coordination-cli.ts";
 import { cliCommand, installedMessaging } from "./installed-kits.ts";
 import { operatorMessageId, queueOrientation } from "./session-brief.ts";
-import { inspectPanes, processes, staleChannelProblems } from "./session-observation.ts";
+import { inspectPanes, processes } from "./session-observation.ts";
 import {
   launchSession,
   launchSessions,
@@ -140,7 +139,7 @@ test("status reports Coordination Kit's role check and wakes beside the session 
     [
       ["role", "check", "coordinator"],
       ["wake", "status"],
-      ["status", "--format", "json", "--store-only"],
+      ["status", "--format", "json"],
     ],
   );
   state.roles[0]!.conversations = { claude: target, codex: null };
@@ -395,77 +394,6 @@ test("process snapshot follows exact argv identity and CWD only", (t) => {
   mkdirSync(join(dir, "43"));
   writeFileSync(join(dir, "43/stat"), "43 (unrelated name) S 1 0");
   assert.deepEqual(processes(dir, "/socket"), [frontend, { pid: 43, ppid: 1 }]);
-});
-
-test("process snapshot marks wake channels below Claude frontends with their start time", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "session-proc-"));
-  t.onTestFinished(() => rmSync(dir, { recursive: true }));
-  const fakeProcess = (pid: number, stat: string, cmdline: string[]) => {
-    mkdirSync(join(dir, String(pid)));
-    writeFileSync(join(dir, `${pid}/stat`), stat);
-    writeFileSync(join(dir, `${pid}/cmdline`), [...cmdline, ""].join("\0"));
-    symlinkSync("/repo", join(dir, `${pid}/cwd`));
-  };
-  // starttime is field 22 of stat, in clock ticks since the boot time btime.
-  const started = (pid: number, ppid: number, ticks: number) =>
-    `${pid} (node) S ${ppid} ${pid} ${pid} 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 ${ticks} 0 0`;
-  const channel = ["node", "/ck/dist/cli.js", "--root", "/repo", "wake", "channel"];
-  writeFileSync(join(dir, "stat"), "cpu 1 2 3\nbtime 1797000000\nprocesses 9\n");
-  fakeProcess(50, "50 (claude) S 1 0", ["claude", "--resume", target]);
-  fakeProcess(51, started(51, 50, 250), channel);
-  fakeProcess(52, started(52, 50, 300), ["node", "/other/server.js"]);
-  // A wake channel that no Claude frontend runs is not one of its channels.
-  fakeProcess(53, started(53, 1, 300), channel);
-  let asked = 0;
-  const all = processes(dir, null, () => (asked++, 100));
-  assert.deepEqual(
-    all.filter((p) => !p.harness),
-    [
-      { pid: 51, ppid: 50, channel: true, startedAt: 1797000002500 },
-      { pid: 52, ppid: 50 },
-      { pid: 53, ppid: 1 },
-    ],
-  );
-  assert.equal(asked, 1);
-});
-
-test("a Claude frontend's wake channel older than the installed Coordination Kit is reported", () => {
-  const list = normaliseRoleList({
-    revision: 1,
-    root: "/repo",
-    stateDir: "/repo/.coordination-kit",
-    codexControlSocket: null,
-    remote: "origin",
-    apps: [
-      { app: "coordinator", path: "/repo", branch: "main", short: "coordinator", brief: null },
-    ],
-    roles: [roleEntry("coordinator", { harness: "claude", conversations: { claude: target } })],
-  });
-  const installedAt = Date.parse("2026-12-18T02:00:00Z");
-  const all = (startedAt: number): ProcessInfo[] => [
-    { pid: 50, ppid: 1, harness: "claude", id: target, cwd: "/repo" },
-    { pid: 51, ppid: 50, channel: true, startedAt },
-  ];
-  assert.deepEqual(
-    staleChannelProblems(list, ["coordinator"], all(installedAt - 60_000), installedAt),
-    [
-      "coordinator: wake channel predates the installed Coordination Kit; " +
-        "reconnect /mcp or restart the session",
-    ],
-  );
-  // A channel started after the install, or within the clock tolerance of it, is current.
-  for (const startedAt of [installedAt + 1000, installedAt - 1000]) {
-    assert.deepEqual(staleChannelProblems(list, ["coordinator"], all(startedAt), installedAt), []);
-  }
-  // Another conversation's channel and a channel without a start time are not reported.
-  const other = all(0).map((p) => (p.harness ? { ...p, id: "other" } : p));
-  assert.deepEqual(staleChannelProblems(list, ["coordinator"], other, installedAt), []);
-  const unknown = { ...all(0)[1]! };
-  delete unknown.startedAt;
-  assert.deepEqual(
-    staleChannelProblems(list, ["coordinator"], [all(0)[0]!, unknown], installedAt),
-    [],
-  );
 });
 
 test("dead resume uses new quoted command and exact markers, never kill or send-keys", () => {

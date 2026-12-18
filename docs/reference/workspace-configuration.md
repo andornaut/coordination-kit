@@ -293,7 +293,7 @@ imports no Coordination Kit modules and reads none of its files.
 | `role check [ADDRESS...]`                  | The identity part of `status`, and the guard before each launch by `start` and each `brief --send`: the role is bound, its conversation exists on its harness and the Codex socket answers |
 | `question list --state pending`            | Roles whose frontends `stop` must leave open                                                                                                                                               |
 | `wake status`, `wake pause`, `wake resume` | The wake pause in `status`, and around `stop` and a full `start`                                                                                                                           |
-| `status --format json --store-only`        | Each selected role's pending questions, active holds and unread messages in `status`                                                                                                       |
+| `status --format json`                     | Each selected role's pending questions, active holds and unread messages in `status`, and its stale wake channel in `status` and `check`                                                   |
 | `msg send --key KEY`                       | Startup briefs for launched sessions and `brief --send`, keyed so a retry returns the stored original                                                                                      |
 | `wake channel`                             | The MCP channel server in each Claude frontend's launch configuration                                                                                                                      |
 
@@ -306,7 +306,7 @@ reported state directory, and Workspace Kit locks and briefs under
 
 ### Coordination counts
 
-`status` runs `coordination-kit status --format json --store-only` once for the
+`status` runs `coordination-kit status --format json` once for the
 workspace. It reads only Coordination Kit's store and runs no Git command. The report's
 `coordination` field has `status`, Coordination Kit's store status, and
 `roles`, three counts for each selected role:
@@ -339,6 +339,12 @@ report adds the problem `coordination-kit status unavailable: REASON`. An
 unavailable store's reason is its refusal code, such as `store-unreadable` or
 `journal-corrupt`. The counts come from Coordination Kit's
 records; Workspace Kit does not read prompts from panes.
+
+Each selected role that the store lists under `staleChannels`, because
+Coordination Kit refused its latest wake to a wake channel running code that
+is no longer installed, adds the problem
+`ROLE: wake channel predates the installed Coordination Kit; reconnect /mcp or restart the session`
+to `status` and `check`. The counts do not change.
 
 ## Compatibility
 

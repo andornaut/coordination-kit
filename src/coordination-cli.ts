@@ -448,7 +448,7 @@ export function roleCheckBlock(ports: Ports, root: string, role: string): RoleCh
   }
 }
 
-/** The store sections of `status` that Workspace Kit counts per role. */
+/** The store sections of `status` that Workspace Kit reads. */
 export interface CoordinationStore {
   /** Coordination Kit's store status: `absent` means nothing is recorded. */
   status: "available" | "absent" | "unavailable";
@@ -456,29 +456,37 @@ export interface CoordinationStore {
   pendingQuestions: { id: string; role: string }[];
   activeHolds: { id: string; role: string | null; scope: string }[];
   unread: { id: string; to: string }[];
+  staleChannels: { role: string; wake: string; at: string }[];
 }
 
 const STORE_STATES: readonly unknown[] = ["available", "absent", "unavailable"];
 
 /**
- * Normalise `status --format json` output (Coordination Kit 20.4.0, schema 3), which holds only
- * the store sections:
+ * Normalise `status --format json` output (Coordination Kit 20.4.0, schema 3):
  *
- *   {"schema": 3, "root", "filters",
+ *   {"schema": 3, "root": ABS, "filters": {"address": ADDRESS|null},
  *    "store": {"status": "available"|"absent"|"unavailable", "reason"?},
  *    "pendingQuestions": [{"id", "role", "state": "pending", ...}],
  *    "activeHolds": [{"id", "role": ADDRESS|null, "scope", ...}],
- *    "unread": [{"id", "from", "to", "wake"}], ...}
+ *    "unread": [{"id", "from", "to", "wake"}],
+ *    "staleChannels": [{"role", "wake", "at"}]}
  *
  * A question's `role` is the role that opened it. A hold's `role` is its owner, and its `scope` is
  * `role` (the owner itself), `role:ADDRESS`, `app:APP` or a work scope. An unread original's `to`
- * is its recipient.
+ * is its recipient. A stale channel's `role` is a role whose latest wake Coordination Kit refused
+ * because the role's Claude wake channel runs code that is no longer installed.
  */
 export function normaliseCoordinationStatus(raw: unknown): CoordinationStore {
   const invalid = (detail: string) =>
     new Error(`Unexpected coordination-kit status output: ${detail}`);
   if (!isObject(raw) || raw.schema !== 3) {
     throw invalid("schema");
+  }
+  if (!absolute(raw.root)) {
+    throw invalid("root");
+  }
+  if (!isObject(raw.filters) || !(raw.filters.address === null || text(raw.filters.address))) {
+    throw invalid("filters");
   }
   const { store } = raw;
   if (
@@ -510,12 +518,17 @@ export function normaliseCoordinationStatus(raw: unknown): CoordinationStore {
   const unread = list("unread", (message) => text(message.id) && text(message.to)).map(
     ({ id, to }) => ({ id: id as string, to: to as string }),
   );
+  const staleChannels = list(
+    "staleChannels",
+    (channel) => text(channel.role) && text(channel.wake) && text(channel.at),
+  ).map(({ at, role, wake }) => ({ role: role as string, wake: wake as string, at: at as string }));
   return {
     status: store.status as CoordinationStore["status"],
     ...(store.reason === undefined ? {} : { reason: store.reason }),
     pendingQuestions,
     activeHolds,
     unread,
+    staleChannels,
   };
 }
 
@@ -578,29 +591,24 @@ export function countCoordination(
 }
 
 /**
- * Read the selected roles' coordination counts with one `status --format json --store-only` for
- * the workspace, which reads the store and runs no Git command. Coordination Kit prints its report
- * and exits 1 when the store is unavailable, or 3 when a retry cannot help, so a report on exit 0,
- * 1 or 3 is read. A failed call, unexpected output or an unavailable store reports `unavailable`
- * with its reason, such as the store's refusal code, and every count as null, never as zero.
+ * Read the workspace's store with one `status --format json`, which reads only the store and runs
+ * no Git command. Coordination Kit prints its report and exits 1 when the store is unavailable, or
+ * 3 when a retry cannot help, so a report on exit 0, 1 or 3 is read. A failed call, unexpected
+ * output or an unavailable store is `unavailable` with its reason, such as the store's refusal
+ * code, and no entries.
  */
-export function coordinationStatus(
-  ports: Ports,
-  root: string,
-  roleList: RoleList,
-  roles: string[],
-): CoordinationReport {
-  const unknown = (reason: string): CoordinationReport =>
-    countCoordination(roleList, roles, {
-      status: "unavailable",
-      reason,
-      pendingQuestions: [],
-      activeHolds: [],
-      unread: [],
-    });
+export function readCoordinationStore(ports: Ports, root: string): CoordinationStore {
+  const unknown = (reason: string): CoordinationStore => ({
+    status: "unavailable",
+    reason,
+    pendingQuestions: [],
+    activeHolds: [],
+    unread: [],
+    staleChannels: [],
+  });
   let result: ProcessResult;
   try {
-    result = runCk(ports, root, ["status", "--format", "json", "--store-only"]);
+    result = runCk(ports, root, ["status", "--format", "json"]);
   } catch (error) {
     return unknown(errorMessage(error));
   }
@@ -621,5 +629,21 @@ export function coordinationStatus(
   }
   return store.status === "unavailable"
     ? unknown(`store unavailable: ${store.reason ?? "no reason given"}`)
-    : countCoordination(roleList, roles, store);
+    : store;
+}
+
+/**
+ * A problem for each selected role that Coordination Kit lists under `staleChannels`: its Claude
+ * wake channel runs code that is no longer installed, so its wakes are refused until the channel
+ * reconnects or the session restarts.
+ */
+export function staleChannelProblems(store: CoordinationStore, roles: string[]): string[] {
+  const stale = new Set(store.staleChannels.map((channel) => channel.role));
+  return roles
+    .filter((role) => stale.has(role))
+    .map(
+      (role) =>
+        `${role}: wake channel predates the installed Coordination Kit; ` +
+        "reconnect /mcp or restart the session",
+    );
 }

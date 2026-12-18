@@ -52,7 +52,7 @@ export interface FixtureState {
   /** Findings `check` reports; it exits 1 when there are any. */
   findings?: unknown[];
   /**
-   * The store sections `status --store-only` prints; defaults to an available store with nothing
+   * The store sections `status` prints; defaults to an available store with nothing
    * recorded.
    */
   coordination?: {
@@ -60,6 +60,7 @@ export interface FixtureState {
     pendingQuestions?: unknown[];
     activeHolds?: unknown[];
     unread?: unknown[];
+    staleChannels?: unknown[];
   };
   [field: string]: unknown;
 }

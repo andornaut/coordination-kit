@@ -26,8 +26,8 @@ import {
 } from "./session-brief.ts";
 import { main as sessions, roleChannel } from "./sessions.ts";
 import { main as start } from "./start.ts";
-import { coordinationKit, roleEntry } from "./testing/coordination-kit.ts";
-import type { Harness, Layout, Ports, ProcessInfo, Request, Session } from "./types.ts";
+import { coordinationKit, type FixtureState, roleEntry } from "./testing/coordination-kit.ts";
+import type { Harness, Layout, Ports, Request, Session } from "./types.ts";
 import { ConfigMissing } from "./workspace-settings.ts";
 
 function workspace(test: TestContext) {
@@ -235,12 +235,11 @@ test("check validates configuration and kit installs without inspecting sessions
     revision: 1,
     roles: [roleEntry("operator", { app: "example", cwd: root })],
     findings: [] as unknown[],
+    coordination: {} as { store?: unknown; staleChannels?: unknown[] },
   };
-  // check reads processes only for wake channels below Claude frontends.
-  let running: ProcessInfo[] = [];
   const ports: Ports = {
     ck: coordinationKit(state),
-    processes: () => running,
+    processes: () => assert.fail("check inspects no process"),
     panes: () => assert.fail("check inspects no pane"),
     output: (text) => (report = JSON.parse(text)),
     dk: (args) => {
@@ -355,17 +354,23 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.deepEqual(report.delivery, { managed: false, check: null });
   assert.deepEqual(report.problems, ["coordination-kit check reported problems"]);
 
-  // A Claude frontend whose wake channel started before the Coordination Kit install.
+  // Coordination Kit refused the role's latest wake because its wake channel runs old code. A
+  // stale channel of an unselected role is not reported.
   state.findings = [];
-  state.roles[0]!.conversations = { claude: "operator-conversation", codex: null };
-  running = [
-    { pid: 50, ppid: 1, harness: "claude", id: "operator-conversation", cwd: root },
-    { pid: 51, ppid: 50, channel: true, startedAt: 0 },
+  state.coordination.staleChannels = [
+    { role: "operator", wake: "w1", at: "2026-12-18T03:06:37.097Z" },
+    { role: "other", wake: "w2", at: "2026-12-18T03:06:37.097Z" },
   ];
   assert.equal(check(ports, args), 1);
   assert.deepEqual(report.problems, [
     "operator: wake channel predates the installed Coordination Kit; " +
       "reconnect /mcp or restart the session",
+  ]);
+  // A store that cannot be read is a problem.
+  state.coordination = { store: { status: "unavailable", reason: "store-unreadable" } };
+  assert.equal(check(ports, args), 1);
+  assert.deepEqual(report.problems, [
+    "coordination-kit status unavailable: store unavailable: store-unreadable",
   ]);
 });
 
@@ -385,23 +390,20 @@ test("status reports the workspace's delivery runner and each app's last outcome
   const pushSha = "a".repeat(40);
   const lastDeployedSha = "b".repeat(40);
   const calls: string[][] = [];
-  let running: ProcessInfo[] = [];
+  const ckState: FixtureState = {
+    revision: 1,
+    codexControlSocket: "/run/codex.sock",
+    roles: [
+      roleEntry("operator", {
+        app: "example",
+        conversations: { codex: "12345678-1234-1234-1234-123456789abc" },
+        cwd: root,
+      }),
+    ],
+  };
   const ports: Ports = {
-    ck: coordinationKit({
-      revision: 1,
-      codexControlSocket: "/run/codex.sock",
-      roles: [
-        roleEntry("operator", {
-          app: "example",
-          conversations: {
-            codex: "12345678-1234-1234-1234-123456789abc",
-            claude: "operator-claude",
-          },
-          cwd: root,
-        }),
-      ],
-    }),
-    processes: () => running,
+    ck: coordinationKit(ckState),
+    processes: () => [],
     panes: () => [],
     output: (text) => (output = JSON.parse(text)),
     dk: (args) => {
@@ -485,17 +487,19 @@ test("status reports the workspace's delivery runner and each app's last outcome
     assert.equal(output.delivery.runner.notify, null);
   }
 
-  // The role's Claude frontend runs a wake channel from before the Coordination Kit install.
-  running = [
-    { pid: 50, ppid: 1, harness: "claude", id: "operator-claude", cwd: root },
-    { pid: 51, ppid: 50, channel: true, startedAt: 0 },
-  ];
+  // Coordination Kit lists the role's wake channel as stale; the counts are unchanged.
+  ckState.coordination = {
+    staleChannels: [{ role: "operator", wake: "w1", at: "2026-12-18T03:06:37.097Z" }],
+  };
   assert.equal(await sessions(ports, ["status", "--root", root]), 0);
   assert.deepEqual(output.problems, [
     "operator: wake channel predates the installed Coordination Kit; " +
       "reconnect /mcp or restart the session",
   ]);
-  running = [];
+  assert.deepEqual(output.coordination.roles, {
+    operator: { pendingQuestions: 0, activeHolds: 0, unread: 0 },
+  });
+  delete ckState.coordination;
 
   runnerFields = false;
   assert.equal(await sessions(ports, ["status", "--root", root]), 0);
