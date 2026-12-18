@@ -25,7 +25,7 @@ evidence. It lists the open items, and with `--closed --since` the closed histor
 prints one item's store record. `status` reads only the store: the pending questions, unread
 messages, active holds and stale channel servers that need attention.
 
-Reference: [libraries](../reference/libraries.md), [work files](../reference/work-files.md),
+Reference: [work files](../reference/work-files.md),
 [work list](../reference/commands.md#work-list), [status](../reference/commands.md#status).
 
 ## Work items

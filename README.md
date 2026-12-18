@@ -33,11 +33,11 @@ roles across one Git repository or the apps of a shared workspace.
 
 ## Documentation
 
-| Section                               | Covers                                                                               |
-| ------------------------------------- | ------------------------------------------------------------------------------------ |
-| [Guides](docs/guides/README.md)       | Getting started, the work-item workflow, operations, AI review and development       |
-| [Reference](docs/reference/README.md) | Commands, configuration, the store, messages, the registry, work files and libraries |
-| [Design](docs/design/README.md)       | The architecture and the rules and rationale of each area                            |
+| Section                               | Covers                                                                         |
+| ------------------------------------- | ------------------------------------------------------------------------------ |
+| [Guides](docs/guides/README.md)       | Getting started, the work-item workflow, operations, AI review and development |
+| [Reference](docs/reference/README.md) | Commands, configuration, the store, messages, the registry and work files      |
+| [Design](docs/design/README.md)       | The architecture and the rules and rationale of each area                      |
 
 The [documentation map](docs/README.md) lists every page.
 

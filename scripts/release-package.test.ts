@@ -47,7 +47,7 @@ function fixture(missingGuide?: string) {
 }
 
 describe("actual release package", () => {
-  it("ships the README-linked guides and public API from the real staging and npm pack helper", () => {
+  it("ships the README-linked guides and the CLI from the real staging and npm pack helper", () => {
     const test = fixture();
     execFileSync(process.execPath, [helper, test.staging, test.output], {
       cwd: test.source,
@@ -67,18 +67,9 @@ describe("actual release package", () => {
     expect(existsSync(join(pkg, "docs", "design", "simplification.md"))).toBe(false);
     expect(readFileSync(join(pkg, "SOURCE_COMMIT"), "utf8")).toBe(fixtureCommit);
     execFileSync("sha256sum", ["--check", "SHA256SUMS"], { cwd: test.output, stdio: "pipe" });
-    execFileSync(
-      process.execPath,
-      [
-        "--input-type=module",
-        "-e",
-        `
-      const store = await import('@andornaut/coordination-kit/build/store');
-      if (!['Store', 'setHold', 'readRequests'].every(name => typeof store[name] === 'function')) process.exit(1);
-    `,
-      ],
-      { cwd: pkg, stdio: "pipe" },
-    );
+    expect(
+      execFileSync(process.execPath, [join(pkg, "dist/cli.js"), "--version"], { encoding: "utf8" }),
+    ).toBe(`${test.version}\n`);
   });
 
   it("refuses a missing required guide before emitting any release artifact", () => {

@@ -6,7 +6,7 @@ Start with [Getting started](guides/getting-started.md), then read the
 | Section                                                                             | Covers                                                                          |
 | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | [Guides](guides/README.md)                                                          | Setup and first use, the work-item workflow, operations, AI review, development |
-| [Reference](reference/README.md)                                                    | Commands, configuration, the store, messages, registry, work files, libraries   |
+| [Reference](reference/README.md)                                                    | Commands, configuration, the store, messages, registry and work files           |
 | [Design](design/README.md)                                                          | The architecture, then the rules and rationale of each area                     |
 | [Work](https://github.com/andornaut/coordination-kit/blob/main/docs/work/README.md) | Requests, decisions and outcomes, in the source repository                      |
 

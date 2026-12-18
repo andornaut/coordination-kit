@@ -1,8 +1,7 @@
 # Coordination store
 
 The append-only journal behind `join` and the `msg`, `question`, `hold`, `handoff`, `work` and
-`graph` commands: where it lives, who writes to it, its events and projections, wakes, and the
-library API.
+`graph` commands: where it lives, who writes to it, its events and projections, and wakes.
 
 The [operations guide](../guides/operations.md) covers day-to-day tasks such as wake recovery,
 backups and pruning.
@@ -608,50 +607,3 @@ Historical `request.imported` and `request.closed` events record requests import
 ledger. `work list` lists an open imported request that no work file names under `requests` and
 as a `requested` item of its owner's app, and `work list --closed` lists a closed one. A request a
 work file names is one of that item's linked requests.
-
-## Library API
-
-`@andornaut/coordination-kit/build/store` exports the store, its services and their types. The CLI
-remains the operator entry point; the library serves kits that embed the same lifecycle.
-
-- `Store.open(clock, path)` opens a bare journal directory or a disposable `:memory:` view.
-  `Store.fromEvents(clock, events)` verifies and replays a detached snapshot.
-  `Store.forLayout({clock, env}, layout)` opens a root's journal, creating it on the first write.
-  `Store.readLayout({env}, layout)` opens it read-only: null when absent, and an append refuses
-  `store-read-only`. `storePath(layout)` and `storeRoot(layout)` give the journal and the state
-  directory.
-- A store has `append({key, kind, actor, payload, at?})`, which returns `{event, duplicate}`,
-  `transaction(body)`, `events({afterSeq, kinds})`, `head()`, `eventByKey(key)`, `verify()`,
-  `rebuild()` and `index`. `canonicalJson` and `eventHash` reproduce the chain.
-- Identity: `identifyCaller(registry, env)` returns the session's bound role or `OPERATOR_ACTOR`;
-  `identifySession(registry, env)` refuses a plain shell with `session-required`; `isOperator`
-  and `NATIVE_ID_VARIABLES`.
-- CLI services, which identify the caller themselves: `storeSend`, `storeInbox`, `storePeek`,
-  `storePeekMessage`, `storeClose`, `storeHistory`, `keyedMessageId`, `storeQuestionOpen`,
-  `storeQuestionAnswer`, `storeQuestionLink`, `storeQuestionCancel`, `storeQuestionList`,
-  `storeHoldSet`, `storeHoldRelease`, `storeHoldList`, `storeJoin`, `storeHandoffOpen`,
-  `storeHandoffReady`, `storeHandoffMove`, `storeHandoffShow` and `storeRebuild`, with
-  `StoreError` and its `code`. The answer services take an `AnswerContext`, whose
-  `workFile(owner, work)` returns the decision line's target, such as from `mainWorkFile`.
-- Lower-level writers, which trust the `Actor` they are given: `sendMessage`, `readInbox`,
-  `closeMessage`, `messageStatus`, `messageWithBody`, `messageHistory`, `storeNotice` and
-  `derivedId`; `openQuestion`, `answerQuestion`, `cancelQuestion`, `setHold`, `releaseHold`,
-  `listQuestions`, `listHolds`, `listDecisions`, `holdScope`, `normalizeOptions` and
-  `publicText`; `recordSession`, `openHandoff`, `readyHandoff`, `moveHandoff`, `requireHandoff`,
-  `readHandoff`, `latestHandoff`, `openHandoffsFor`, `handoffHolds` and `handoffHoldId`;
-  `startWork`, `recordEvidence`, `blockWork`, `unblockWork`, `readyWork`, `finishWork`,
-  `readWorkRecord`, `readWorkRecords` and `workHistory`; the decision-line helpers
-  `mainWorkFile(git, app, work)`, `fileDecisionNumbers`, `decisionLine` and `appendDecisionLine`.
-- Wakes: `wakeRecipient(context, role)` after a committed send, `wakeState`, `NO_STORE_GUARD`,
-  `questionHoldGuard`, `storeHolds` (the default work `HoldLookup`), and the
-  [wake failure report](#wake-failure-reports) helpers `reportWakeFailures`,
-  `wakeFailureReportId`, `workspaceCoordinator`, `WAKE_FAILURE_THRESHOLD` and
-  `WAKE_FAILURE_REPORT`.
-- Projections: `PROJECTIONS`, `MESSAGES_PROJECTION`, `QUESTIONS_PROJECTION`,
-  `HANDOFFS_PROJECTION`, `WORK_PROJECTION` and `REQUESTS_PROJECTION`. A
-  projection is a `Projection` with its table names and one applier per event kind.
-  `readRequests` reads imported requests.
-- Constants: `MESSAGE_STATES`, `MESSAGE_KINDS`, `MAX_BODY_BYTES`, `QUESTION_STATES`,
-  `HOLD_STATES`, `HANDOFF_STATES`, `OPEN_HANDOFF_STATES`, `HANDOFF_TRANSITIONS`, `WORK_STAGES`,
-  `WORK_KINDS`, `FINISH_STATUSES`, `RECORD_ID`, `SECRET_SHAPES`, `secretShape`, `STORE_SCHEMA` and
-  `GENESIS`.

@@ -56,10 +56,6 @@ equal to the default is removed. The other harness's conversation IDs stay in pl
 revision during any of these writes is `registry-conflict`. See
 [sessions and handoffs](store.md#sessions-and-handoffs).
 
-Tools that seed or edit a registry directly use the [registry library](libraries.md#registry-library):
-`createRegistry` writes revision 1 and refuses an existing file, and `updateRegistry` applies a
-revision-checked change.
-
 ## Send-time resolution
 
 Each send, wake and check reads the current registry; nothing is cached. The role's effective

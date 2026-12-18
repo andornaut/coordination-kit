@@ -1,20 +1,12 @@
 // Inspect a built package without claiming that its source snapshot is an immutable commit.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  existsSync,
-  mkdtempSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { isMain, node, run } from "./run.ts";
+import { isMain, run } from "./run.ts";
 import { packagedDocs } from "./docs-check.ts";
 
 export interface CheckContext {
@@ -83,7 +75,7 @@ function checkPackage(
   const pkg = join(extracted, "package");
   const manifest = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8")) as {
     version: string;
-    exports: Record<string, string | { types: string; import: string }>;
+    exports: Record<string, unknown>;
   };
   if (manifest.version !== readFileSync(join(root, "VERSION"), "utf8").trim())
     throw new Error("package version differs from VERSION");
@@ -137,112 +129,10 @@ function checkPackage(
       throw new Error(`package skill ${name} is missing`);
     }
   }
-  const modules = ["registry", "shared", "store"];
-  const expectedExports = ["./package.json", ...modules.map((name) => `./build/${name}`)].sort();
-  if (JSON.stringify(Object.keys(manifest.exports).sort()) !== JSON.stringify(expectedExports))
-    throw new Error("package must export only explicit build APIs and metadata");
-  if (manifest.exports["./package.json"] !== "./package.json")
-    throw new Error("package metadata export differs");
-  for (const name of modules) {
-    const path = `./build/${name}`;
-    const entry = manifest.exports[path];
-    if (
-      entry === undefined ||
-      typeof entry === "string" ||
-      entry.types !== `./dist/${name}.d.ts` ||
-      entry.import !== `./dist/${name}.js` ||
-      JSON.stringify(Object.keys(entry).sort()) !== JSON.stringify(["import", "types"]) ||
-      !existsSync(join(pkg, entry.types)) ||
-      !existsSync(join(pkg, entry.import))
-    ) {
-      throw new Error("package build API target differs: " + path);
-    }
-  }
-  node(pkg, "--input-type=module", [
-    "-e",
-    "import { readRegistry, resolveConversation, updateRegistry, LockBusy } from '@andornaut/coordination-kit/build/registry'; " +
-      "import * as shared from '@andornaut/coordination-kit/build/shared'; " +
-      "if (![readRegistry, resolveConversation, updateRegistry].every(value => typeof value === 'function')) process.exit(1); " +
-      "if (shared.LockBusy !== LockBusy) throw new Error('API subpaths must share module instances'); " +
-      "if (['withClosedAdmission','closeRoleAdmissionV1','roleAdmissionLockIdV1','withRoleAdmissionV1']" +
-      ".some(name => name in shared)) throw new Error('retired admission API');" +
-      "if (['addressedRoles', 'gameRecipients', 'loadReportsConfig', 'validateReportsConfig'," +
-      "'loadProjectConfig', 'validateProjectConfig'].some(name => name in shared))" +
-      " throw new Error('delivery configuration is exported from shared');",
-  ]);
-  node(pkg, "--input-type=module", [
-    "-e",
-    "import * as api from '@andornaut/coordination-kit/build/store'; " +
-      "if (['serveRoleClaudeChannelV1','inspectRoleWorkerV1','openRoleSuccessorV1','readRoleSuccessorRegistryV1'," +
-      "'runRoleSuccessorV1','openRoleContinuation','selectRoleCutover','runRoleCutoverV1'," +
-      "'recoverRoleIdentity','runCheckoutRebindV1','exportSince','storeExport','storeRetire'," +
-      "'closeRequest','importRequest','setPolicyHold','releasePolicyHold'].some(name => name in api))" +
-      " throw new Error('retired or internal API'); " +
-      "import { Store, setHold, readRequests } from '@andornaut/coordination-kit/build/store'; " +
-      "if (![Store, setHold, readRequests]" +
-      ".every(value => typeof value === 'function')) process.exit(1);",
-  ]);
-  const consumer = join(scratch, "consumer");
-  const scope = join(consumer, "node_modules", "@andornaut");
-  mkdirSync(scope, { recursive: true });
-  symlinkSync(pkg, join(scope, "coordination-kit"), "dir");
-  const source = join(consumer, "consumer.mts");
-  const consumerSource = `import {
-  readRegistry, updateRegistry, RevisionConflict, type Registry,
-} from "@andornaut/coordination-kit/build/registry";
-import {
-  holdLock, writeJsonDurable, type Clock, type LockHandle,
-} from "@andornaut/coordination-kit/build/shared";
-// @ts-expect-error Delivery Kit owns the full project configuration type.
-import type { ProjectConfig } from "@andornaut/coordination-kit/build/shared";
-// @ts-expect-error Delivery Kit owns the deploy mode.
-import type { DeployMode } from "@andornaut/coordination-kit/build/shared";
-// @ts-expect-error Delivery Kit owns gate steps.
-import type { GateStep } from "@andornaut/coordination-kit/build/shared";
-import { Store, setHold, type HoldResult } from "@andornaut/coordination-kit/build/store";
-// @ts-expect-error Retired selected interface.
-import type { RoleAdmissionV1 } from "@andornaut/coordination-kit/build/shared";
-// @ts-expect-error Retired selected interface.
-import type { RoleClosureV1 } from "@andornaut/coordination-kit/build/shared";
-// @ts-expect-error Retired selected interface.
-import type { RoleSuccessorProviderV1 } from "@andornaut/coordination-kit/build/store";
-// @ts-expect-error Retired selected interface.
-import type { RoleSuccessorRegistryV1 } from "@andornaut/coordination-kit/build/store";
-// @ts-expect-error Retired selected interface.
-import type { RoleSuccessorRequestV1 } from "@andornaut/coordination-kit/build/store";
-// @ts-expect-error Retired selected interface.
-import type { RoleClaudeStreamV1 } from "@andornaut/coordination-kit/build/store";
-// @ts-expect-error Retired selected interface.
-import type { RoleNativeProviderV1 } from "@andornaut/coordination-kit/build/store";
-const revision: (registry: Registry) => number = registry => registry.revision;
-// @ts-expect-error Registry declarations must preserve the numeric revision type.
-const wrongRevision: (registry: Registry) => string = registry => registry.revision;
-const clock: Clock = () => new Date(0);
-const lock: (path: string) => LockHandle = (path) => holdLock(path);
-const durable = (path: string) => writeJsonDurable(path, {});
-const duplicate = (output: HoldResult): boolean => output.duplicate;
-const set = setHold;
-const open = (path: string): Store => Store.open(clock, path);
-export { revision, wrongRevision, readRegistry, updateRegistry, RevisionConflict,
-  lock, durable, duplicate, set, open };
-`;
-  writeFileSync(source, consumerSource);
-
-  node(consumer, join(root, "node_modules/typescript-7/bin/tsc"), [
-    "--noEmit",
-    "--strict",
-    "--module",
-    "NodeNext",
-    "--moduleResolution",
-    "NodeNext",
-    "--target",
-    "ES2024",
-    "--types",
-    "node",
-    "--typeRoots",
-    join(root, "node_modules/@types"),
-    source,
-  ]);
+  if (JSON.stringify(manifest.exports) !== JSON.stringify({ "./package.json": "./package.json" }))
+    throw new Error("package must export only its metadata");
+  if (existsSync(join(pkg, "dist", "chunks")) || existsSync(join(pkg, "dist", "types")))
+    throw new Error("package must contain no API bundles or declarations");
   return {
     version: 1,
     ...context,
@@ -250,12 +140,6 @@ export { revision, wrongRevision, readRegistry, updateRegistry, RevisionConflict
     archive: metadata.filename,
     archiveSha256: createHash("sha256").update(readFileSync(archive)).digest("hex"),
     cliVersion: version.stdout.trim(),
-    nodeNextExports: {
-      source: "extracted-package",
-      canonicalSpecifiers: modules.map((name) => `@andornaut/coordination-kit/build/${name}`),
-      classification: "node-build-operations-only",
-      status: "passed",
-    },
     SOURCE_DATE_EPOCH: env.SOURCE_DATE_EPOCH ?? null,
   };
 }

@@ -49,7 +49,7 @@ function pack(
   const dir = join(base, `${name}-${version}`);
   const files = ["dist/cli.js", "package.json", "SOURCE_COMMIT"];
   mkdirSync(join(dir, "dist"), { recursive: true });
-  const exports = name === "coordination-kit" ? { "./build/registry": "./dist/registry.js" } : {};
+  const exports = name === "coordination-kit" ? { "./package.json": "./package.json" } : {};
   writeFileSync(
     join(dir, "package.json"),
     JSON.stringify({ exports, name: `@andornaut/${name}`, type: "module", version }),
@@ -57,8 +57,6 @@ function pack(
   writeFileSync(join(dir, "SOURCE_COMMIT"), `${SOURCE}\n`);
   copyFileSync(join(projectRoot, "dist", "cli.js"), join(dir, "dist", "cli.js"));
   if (name === "coordination-kit") {
-    writeFileSync(join(dir, "dist", "registry.js"), "export const loadLayout = () => 'fixture';\n");
-    files.push("dist/registry.js");
     for (const skill of ["lifecycle", "session", "status"]) {
       const file = `skills/coordination-${skill}/SKILL.md`;
       mkdirSync(dirname(join(dir, file)), { recursive: true });
@@ -71,7 +69,8 @@ function pack(
     mkdirSync(dirname(join(dir, file)));
     writeFileSync(
       join(dir, file),
-      'export { loadLayout } from "@andornaut/coordination-kit/build/registry";\n',
+      'import ck from "@andornaut/coordination-kit/package.json" with { type: "json" };\n' +
+        "export const version = ck.version;\n",
     );
     files.push(file);
   }
@@ -125,10 +124,10 @@ it("installs CK without npm, adds DK, verifies files, and safely repeats or roll
   expect(
     execFileSync(
       process.execPath,
-      ["--input-type=module", "-e", `console.log((await import('./${adapter}')).loadLayout());`],
+      ["--input-type=module", "-e", `console.log((await import('./${adapter}')).version);`],
       { cwd: app.root, encoding: "utf8" },
     ),
-  ).toBe("fixture\n");
+  ).toBe("12.5.0\n");
   const previous = readlinkSync(root);
   pins(app.root, { [ck]: next, [dk]: { ...delivery, sha256: "b".repeat(64) } });
   expect(await install()).toMatchObject({

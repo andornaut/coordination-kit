@@ -25,14 +25,14 @@ patched `katex` without the override.
 The npm scripts name each check step. The Make targets and CI run them, so the steps are listed
 once, in `package.json`:
 
-| Script                  | Checks                                                                                                |
-| ----------------------- | ----------------------------------------------------------------------------------------------------- |
-| `npm run check`         | Root and contract types.                                                                              |
-| `npm run lint`          | Prettier, ESLint with the import rules, Markdown and packaged docs.                                   |
-| `npm run build`         | Build the CLI and public build API bundles and declarations.                                          |
-| `npm test`              | Unit tests, using at most four workers by default; build first.                                       |
-| `npm run contract`      | Build, contract types and the complete contract suite.                                                |
-| `npm run package:check` | Inspect the extracted CLI, skill sync on `join`, build API subpaths and strict NodeNext declarations. |
+| Script                  | Checks                                                                           |
+| ----------------------- | -------------------------------------------------------------------------------- |
+| `npm run check`         | Root and contract types.                                                         |
+| `npm run lint`          | Prettier, ESLint with the import rules, Markdown and packaged docs.              |
+| `npm run build`         | Build the CLI bundle.                                                            |
+| `npm test`              | Unit tests, using at most four workers by default; build first.                  |
+| `npm run contract`      | Build, contract types and the complete contract suite.                           |
+| `npm run package:check` | Inspect the extracted CLI, skill sync on `join` and the metadata-only `exports`. |
 
 `npm run contract -- --lock` regenerates the contract lockfile with npm. Ordinary Git commits run
 serial local lint-staged, with direct Prettier and ESLint fixes that preserve Git's
@@ -97,12 +97,12 @@ so `@typescript-eslint/no-import-type-side-effects` requires it as `import type`
 | 5     | `store/`           | The event store, its projections and file authority, the records over it, wakes and the store services                         |
 | 6     | `status/`, `work/` | `status`, apps and work references, the work verbs, Git work sync and the decision graph                                       |
 | 7     | `commands/`        | Each command's options, parsing and output                                                                                     |
-| 8     | `src/*.ts`         | `bin.ts`, `cli.ts` and the public build barrels `store.ts` and `shared.ts`                                                     |
+| 8     | `src/*.ts`         | `bin.ts` and `cli.ts`                                                                                                          |
 
 Only `bin.ts`, `cli.ts` and `commands/` read the process environment, the wall clock and the
 host name; the layers below take them as explicit leading parameters or context fields.
 
-`registry/index.ts` is the `build/registry` barrel. Within `store/`, `types.ts`, `eventCodec.ts`
+`registry/index.ts` is the registry module's interface. Within `store/`, `types.ts`, `eventCodec.ts`
 and the projections in `projections/` sit below `db.ts`, so every record module can take a `Store`.
 The store opens through `context.ts`. Its record families live under `messages/`, `decisions/`,
 `sessions/`, `projects/`, and `work-records/`. `files/` owns file-backed authority, including
@@ -117,9 +117,9 @@ contract. Within `commands/`, `harness/` holds the wake channel, `project/` hold
 
 ## Compatibility and releases
 
-`VERSION` and `package.json` carry the version, and `pack` refuses a mismatch. The CLI, the build
-API subpaths, `coordination-kit.json`, the registry schema and on-disk formats follow
-semver. An incompatible change needs a major version.
+`VERSION` and `package.json` carry the version, and `pack` refuses a mismatch. The CLI and its
+JSON output, `coordination-kit.json`, the registry schema and on-disk formats follow semver. The
+package exports only `./package.json`; other kits run `dist/cli.js`. An incompatible change needs a major version.
 
 A release is three files from `pack`:
 

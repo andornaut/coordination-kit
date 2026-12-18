@@ -7,31 +7,19 @@ import { collectStatus, incomplete, statusStoreFailure } from "../status/collect
 import { renderMarkdown } from "../status/markdown.ts";
 import { fail, incompleteFailure, optionalPositional, Usage, usage } from "./args.ts";
 
-// CLEANUP (added 2026-12-17): `--store-only`, `--state`, `--since` and `--audit` are accepted and
-// ignored; Coordination Kit 21 removes them from `status`.
 const STATUS_OPTIONS = {
-  audit: { type: "boolean" },
   format: { type: "string" },
-  since: { type: "string" },
-  state: { multiple: true, type: "string" },
-  "store-only": { type: "boolean" },
 } as const;
 
 export const STATUS_SPEC = {
-  forms: [
-    ["[ADDRESS]", "format?"],
-    ["[ADDRESS]", "store-only?", "since?", "state?", "audit?", "format?"],
-  ],
+  forms: [["[ADDRESS]", "format?"]],
   group: "status",
   options: STATUS_OPTIONS,
   summary:
     "pending questions, unread messages, active holds and stale channel servers of every app, or " +
-    "of one app (APP) or role (APP/ROLE), as JSON by default; --store-only, --since, --state and " +
-    "--audit are deprecated and ignored",
+    "of one app (APP) or role (APP/ROLE), as JSON by default",
   values: {
     format: "json|markdown",
-    since: "ISO_TIMESTAMP",
-    state: "STATE",
   },
 } as const satisfies CommandSpec & { group: "status" };
 

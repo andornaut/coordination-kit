@@ -279,9 +279,6 @@ channel servers. It reads the store and the configuration once, runs no Git comm
 network. An absent store reports `absent`. [work list](#work-list) lists the work items and
 [work show](#work-show) prints one.
 
-`--store-only`, `--state STATE`, `--since ISO_TIMESTAMP` and `--audit` are deprecated: they are
-accepted and ignored.
-
 Stdout is one JSON object, schema 3; field order is not significant.
 
 ```text

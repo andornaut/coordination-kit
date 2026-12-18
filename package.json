@@ -11,19 +11,7 @@
     "coordination-kit": "dist/cli.js"
   },
   "exports": {
-    "./package.json": "./package.json",
-    "./build/registry": {
-      "types": "./dist/registry.d.ts",
-      "import": "./dist/registry.js"
-    },
-    "./build/shared": {
-      "types": "./dist/shared.d.ts",
-      "import": "./dist/shared.js"
-    },
-    "./build/store": {
-      "types": "./dist/store.d.ts",
-      "import": "./dist/store.js"
-    }
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
@@ -38,7 +26,6 @@
     "docs/guides/getting-started.md",
     "docs/guides/operations.md",
     "docs/guides/project-documentation.md",
-    "docs/reference/libraries.md",
     "docs/reference/messages.md",
     "docs/reference/registry.md",
     "docs/guides/shared-workspace-demo.md",

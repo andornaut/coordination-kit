@@ -175,20 +175,6 @@ describe("status", () => {
     expect(() => run(fixture, "No/where")).toThrow(StatusUsageError);
   });
 
-  it("accepts and ignores the deprecated --store-only, --state, --since and --audit", async () => {
-    const plain = await cli(fixture, TECH_ROLE);
-    for (const extra of [
-      ["--store-only"],
-      ["--since", "2026-01-01"],
-      ["--since", "yesterday"],
-      ["--state", "done", "--state", "shipped"],
-      ["--audit"],
-    ]) {
-      // eslint-disable-next-line no-await-in-loop
-      expect(await cli(fixture, TECH_ROLE, ...extra), extra.join(" ")).toEqual(plain);
-    }
-  });
-
   it("refuses with a store refusal a retry cannot clear, after the partial report", async () => {
     const pointed = buildFixture();
     writeFileSync(join(pointed, ".coordination-kit", "work-protocol.json"), "{}\n");
@@ -213,6 +199,10 @@ describe("status", () => {
       ["--workspace", "other"],
       ["--scope", "all"],
       ["--verify-since", AT],
+      ["--store-only"],
+      ["--since", "2026-01-01"],
+      ["--state", "done"],
+      ["--audit"],
       ["--json"],
       ["--format", "yaml"],
       ["Missing"],

@@ -186,17 +186,10 @@ export class Store {
     return store;
   }
 
-  static forLayout(
-    context: StoreContext,
-    layout: Layout,
-    options: { readonly createMissing?: boolean } = {},
-  ): Store {
-    const selected = fileAuthority(systemGit(context.env), layout, {
-      create: options.createMissing !== false,
-    });
-    return selected === null
-      ? Store.open(context.clock, MEMORY)
-      : Store.#openSelectedFiles(context.clock, layout, selected);
+  static forLayout(context: StoreContext, layout: Layout): Store {
+    // Creating the store always selects its files.
+    const selected = fileAuthority(systemGit(context.env), layout, { create: true })!;
+    return Store.#openSelectedFiles(context.clock, layout, selected);
   }
 
   static readLayout(

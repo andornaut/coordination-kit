@@ -2,9 +2,8 @@
 
 The package is `@andornaut/coordination-kit`. Public interfaces and on-disk formats follow semver.
 
-- **One runtime entry point.** `dist/cli.js` imports only `node:` builtins. The public build APIs
-  are explicit `build/` subpaths whose bundles share their common modules through `dist/chunks/`,
-  so every subpath sees one instance of each module.
+- **One runtime entry point.** `dist/cli.js` imports only `node:` builtins, and the CLI with its
+  JSON output is the only interface. The package exports only `./package.json`.
 - **Packaged contents.** The npm package ships `dist/`, the README, the guides and reference docs,
   the design summaries, the bundled skills, `LICENSE` and `SOURCE_COMMIT`. Work files are not
   packaged, so packaged docs link to them by their repository URL, and lint checks the packaged
@@ -15,8 +14,7 @@ The package is `@andornaut/coordination-kit`. Public interfaces and on-disk form
 - **Exact releases.** Releases are cut from `main` only after every required CI workflow passes
   on the exact commit, and a published tag is never moved.
 
-Reference: [libraries](../reference/libraries.md),
-[developing](../guides/development.md#developing),
+Reference: [developing](../guides/development.md#developing),
 [compatibility and releases](../guides/development.md#compatibility-and-releases).
 
 ## Work items
