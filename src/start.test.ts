@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { test, type TestContext } from "vitest";
 
+import { helpText, parseCommand } from "./command-line.ts";
 import { normaliseRoleList } from "./coordination-cli.ts";
 import { assertNotifyAddresses, workspaceDk } from "./delivery-runner.ts";
 import {
@@ -12,10 +13,8 @@ import {
   classifyPane,
   confirmChannelPrompts,
   main,
-  parseStartArgs,
   reconcileRunner,
   selectRoles,
-  usage,
 } from "./start.ts";
 import {
   coordinationKit,
@@ -231,11 +230,11 @@ test(
 );
 
 test("start takes positional addresses and rejects removed forms", () => {
-  assert.deepEqual(parseStartArgs(["a", "b", "a", "--held"]).roles, ["a", "b"]);
+  assert.deepEqual(parseCommand(["start", "a", "b", "a", "--held"]).addresses, ["a", "b"]);
   for (const flag of ["--force-rebind", "--role"]) {
-    assert.throws(() => parseStartArgs([flag]), /Unknown option/);
+    assert.throws(() => parseCommand(["start", flag]), /Unknown option/);
   }
-  assert.doesNotMatch(usage, /--force-rebind|--role|--no-brief/);
+  assert.doesNotMatch(helpText("start"), /--force-rebind|--role|--no-brief/);
 });
 
 const claudeId = "12345678-1234-1234-1234-123456789abc";

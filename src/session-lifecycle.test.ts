@@ -78,7 +78,7 @@ const pane: Pane = {
 };
 const settings: SessionSettings = {
   tmux: { namespace: "fixture" },
-  claude: { remoteControl: true },
+  claude: { remoteControl: true, remoteControlTitlePrefix: undefined },
 };
 const session = (): Session => ({
   role: "coordinator",

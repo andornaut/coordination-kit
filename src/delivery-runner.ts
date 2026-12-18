@@ -1,4 +1,4 @@
-import { errorMessage, isObject, operatorEnv, runKit } from "./coordination-cli.ts";
+import { errorMessage, isObject, operatorEnv, processFailure, runKit } from "./coordination-cli.ts";
 import { deliveryCli, installedCli } from "./installed-kits.ts";
 import type { DkPort, Env, Json, Ports, ProcessResult, RoleList } from "./types.ts";
 
@@ -71,10 +71,7 @@ export function deliveryCheck(ports: Ports, root: string): Json {
     }
   }
   return {
-    error:
-      result.stderr?.trim() ||
-      result.error?.message ||
-      `unexpected delivery-kit check output (exit ${result.status})`,
+    error: processFailure(result, `unexpected delivery-kit check output (exit ${result.status})`),
   };
 }
 
@@ -140,10 +137,9 @@ export function startRunner(
   const args = dkCommand.start(root, notify);
   const result = ports.dk(args, env);
   if (!result.error && result.status === startRefused) {
+    const detail = processFailure(result);
     throw new Error(
-      `Delivery Kit refused to start: a root runner holds the root's locks (${
-        result.stderr?.trim() || `exit ${result.status}`
-      })`,
+      `Delivery Kit refused to start: a root runner holds the root's locks (${detail})`,
     );
   }
   const pid = startReceiptPid(parseDkResult(args, result));
@@ -197,11 +193,7 @@ export function workspaceDk(root: string, timeout = 300000): DkPort {
 
 function parseDkResult(args: string[], result: ProcessResult): unknown {
   if (result.error || result.status !== 0) {
-    throw new Error(
-      `delivery-kit ${args[0]} failed: ${
-        result.stderr?.trim() || result.error?.message || `exit ${result.status}`
-      }`,
-    );
+    throw new Error(`delivery-kit ${args[0]} failed: ${processFailure(result)}`);
   }
   try {
     return JSON.parse(result.stdout ?? "");

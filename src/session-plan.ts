@@ -28,10 +28,6 @@ function tmuxName(value: unknown, label: string): string {
   return value;
 }
 
-export function sessionNamespace(settings: SessionSettings | undefined): string {
-  return tmuxName(settings?.tmux?.namespace ?? "workspace", "workspace namespace");
-}
-
 /** The app of a named role, or null for a single-role app (kits, the workspace role). */
 export function appForRole(entry: RoleEntry): string | null {
   return entry.role === null ? null : entry.app;
@@ -103,12 +99,12 @@ export function launchArgs(session: LaunchTarget, socket: string | null): string
  * on.
  */
 export function remoteMatches(
-  settings: SessionSettings | undefined,
+  settings: SessionSettings,
   session: Pick<Session, "harness" | "remoteRequested">,
 ): boolean {
   return (
     session.remoteRequested === true ||
-    (session.harness === "claude" && settings?.claude?.remoteControl !== true)
+    (session.harness === "claude" && !settings.claude.remoteControl)
   );
 }
 
@@ -165,7 +161,7 @@ export interface PlanOptions {
   /** --held --new: create conversations, with a fresh ID per unregistered role. */
   create?: boolean;
   fresh?: Record<string, string>;
-  settings?: SessionSettings | undefined;
+  settings: SessionSettings;
   previousSession?: Session | undefined;
 }
 
@@ -182,7 +178,7 @@ export function plan(
     throw new Error("Invalid harness");
   }
   const { settings } = options;
-  const namespace = sessionNamespace(settings);
+  const namespace = settings.tmux.namespace;
   const roles = resolveAddresses(roleList, options.roles);
   const targets = new Set<string>();
   return roles.map((role): Session => {
@@ -199,9 +195,9 @@ export function plan(
     const appId = appForRole(record);
     const tmuxSession = `${harness}-${namespace}`;
     const name = sessionName(record);
-    const titlePrefix = settings?.claude?.remoteControlTitlePrefix;
+    const titlePrefix = settings.claude.remoteControlTitlePrefix;
     // Remote Control is a Claude launch option. Codex attaches to the control socket instead.
-    const remoteControl = harness === "claude" && settings?.claude?.remoteControl === true;
+    const remoteControl = harness === "claude" && settings.claude.remoteControl;
     const target = `${tmuxSession}:${name}`;
     if (targets.has(target)) {
       throw new Error(`Duplicate launch target ${target}`);

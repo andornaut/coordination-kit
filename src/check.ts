@@ -15,7 +15,7 @@ import {
 import { assertNotifyAddresses, deliveryCheck } from "./delivery-runner.ts";
 import { kitProblems, kitVersions } from "./installed-kits.ts";
 import { Refusal } from "./refusal.ts";
-import { sessionName, sessionNamespace } from "./session-plan.ts";
+import { sessionName } from "./session-plan.ts";
 import type { Ports, RoleList, SessionSettings, WorkspaceSettings } from "./types.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
@@ -30,7 +30,7 @@ export function sessionProblems(
   roles: string[],
 ): string[] {
   const problems: string[] = [];
-  const namespace = sessionNamespace(settings);
+  const namespace = settings.tmux.namespace;
   const targets = new Map<string, string>();
   for (const role of roles) {
     const entry = roleEntry(roleList, role);

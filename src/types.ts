@@ -58,27 +58,25 @@ export interface Layout {
   handoffsDir: string;
 }
 
-/** `tmux` in workspace-kit.json. */
+/** `tmux` in workspace-kit.json, resolved: the namespace is a valid tmux name. */
 export interface TmuxSettings {
-  namespace?: string;
+  namespace: string;
 }
 
-/** `claude` in workspace-kit.json. */
+/** `claude` in workspace-kit.json, resolved. */
 export interface ClaudeSettings {
-  remoteControl?: boolean;
-  remoteControlTitlePrefix?: string | undefined;
+  remoteControl: boolean;
+  remoteControlTitlePrefix: string | undefined;
 }
 
-/** The tmux and Claude settings that shape sessions. A plan treats a missing key as unset. */
+/** The resolved tmux and Claude settings that shape sessions; see readWorkspaceSettings. */
 export interface SessionSettings {
-  tmux?: TmuxSettings;
-  claude?: ClaudeSettings;
+  tmux: TmuxSettings;
+  claude: ClaudeSettings;
 }
 
 /** workspace-kit.json with every default applied. */
 export interface WorkspaceSettings extends SessionSettings {
-  tmux: Required<TmuxSettings>;
-  claude: { remoteControl: boolean; remoteControlTitlePrefix: string | undefined };
   /** Whether Workspace Kit starts and stops the workspace's Delivery Kit runner. */
   deliveryManaged: boolean;
   deliveryNotify: string[];

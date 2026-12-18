@@ -3,14 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { normaliseRoleList, readRoleList } from "./coordination-cli.ts";
-import {
-  appForRole,
-  launchArgs,
-  marker,
-  plan,
-  sessionName,
-  sessionNamespace,
-} from "./session-plan.ts";
+import { appForRole, launchArgs, marker, plan, sessionName } from "./session-plan.ts";
 import { launchSession, markPane } from "./sessions.ts";
 import { coordinationKit, roleEntry } from "./testing/coordination-kit.ts";
 import type { Pane, ProcessInfo, Session, SessionSettings } from "./types.ts";
@@ -18,6 +11,11 @@ import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 const root = "/fixture";
 const socket = "/tmp/control.sock";
+// Resolved settings, as readWorkspaceSettings returns them for a root named "workspace".
+const workspaceDefaults: SessionSettings = {
+  tmux: { namespace: "workspace" },
+  claude: { remoteControl: true, remoteControlTitlePrefix: undefined },
+};
 const roles = ["maintainer", "other/editor", "ops"];
 const apps: Record<string, string> = { maintainer: "first", "other/editor": "second" };
 const paths: Record<string, string> = { first: "/fixture/project-a", second: "/fixture/project-b" };
@@ -46,7 +44,7 @@ const roleList = normaliseRoleList({
 });
 
 test("uses exact app membership and names sessions after app short names", () => {
-  const settings = { tmux: { namespace: "team" } };
+  const settings = { ...workspaceDefaults, tmux: { namespace: "team" } };
   const sessions = plan(roleList, { roles, settings }, [], []);
   assert.deepEqual(
     sessions.map(({ appId, cwd, name, role, tmuxSession, worktree }) => ({
@@ -137,9 +135,9 @@ test("a single-role app's session is its short name and a named role's is short-
 });
 
 test("requires an exact registered role while preserving the existing pane binding", () => {
-  const settings = {};
+  const settings = workspaceDefaults;
   assert.throws(
-    () => plan(roleList, { roles: ["former-operator"] }, [], []),
+    () => plan(roleList, { roles: ["former-operator"], settings }, [], []),
     /Unknown ADDRESS former-operator/,
   );
 
@@ -285,7 +283,6 @@ test("settings apply the tmux name rule to the namespace", () => {
   );
   const inferred = settings("/srv/my.app");
   assert.equal(inferred.namespace, "my-app");
-  assert.equal(sessionNamespace({ tmux: inferred }), "my-app");
   assert.equal(settings("/srv/.app").namespace, "workspace");
 });
 
@@ -294,13 +291,13 @@ test("rejects duplicate launch targets", () => {
   colliding.apps.ops!.short = "ada-maintainer";
   colliding.roles.ops!.short = "ada-maintainer";
   assert.throws(
-    () => plan(colliding, { roles }, [], []),
+    () => plan(colliding, { roles, settings: workspaceDefaults }, [], []),
     /Duplicate launch target codex-workspace:ada-maintainer/,
   );
 });
 
 test("ignores role names in other namespaces but preserves exact or ambiguous frontends", () => {
-  const options = { roles: ["maintainer"] };
+  const options = { roles: ["maintainer"], settings: workspaceDefaults };
   const nativeId = roleList.roles.maintainer!.conversations.codex;
   const other = {
     pane: "%1",

@@ -72,15 +72,19 @@ function runCk(ports: Ports, root: string, args: string[]): ProcessResult {
   return (ports.ck ?? installedCk())(root, args, operatorEnv(ports.env ?? process.env));
 }
 
-function failure(result: ProcessResult): string {
-  return result.stderr?.trim() || result.error?.message || `exit ${result.status}`;
+/**
+ * Why a child process failed: its stderr, else its spawn error, else FALLBACK, which defaults to
+ * `exit STATUS`.
+ */
+export function processFailure(result: ProcessResult, fallback = `exit ${result.status}`): string {
+  return result.stderr?.trim() || result.error?.message || fallback;
 }
 
 export function ckJson(ports: Ports, root: string, args: string[]): unknown {
   const command = `coordination-kit ${args.slice(0, 2).join(" ")}`;
   const result = runCk(ports, root, args);
   if (result.error || result.status !== 0) {
-    throw new Error(`${command} failed: ${failure(result)}`);
+    throw new Error(`${command} failed: ${processFailure(result)}`);
   }
   try {
     return JSON.parse(result.stdout ?? "");
@@ -365,7 +369,7 @@ function normaliseRoleCheck(raw: unknown, passed: boolean): RoleCheckReport {
 export function roleCheck(ports: Ports, root: string, addresses: string[]): RoleCheckResult {
   const result = runCk(ports, root, ["role", "check", ...addresses]);
   if (result.error || (result.status !== 0 && result.status !== 1)) {
-    throw new Error(`coordination-kit role check failed: ${failure(result)}`);
+    throw new Error(`coordination-kit role check failed: ${processFailure(result)}`);
   }
   let output: unknown;
   try {
@@ -412,10 +416,10 @@ export function coordinationCheck(ports: Ports, root: string): Record<string, un
     }
   }
   return {
-    error:
-      result.stderr?.trim() ||
-      result.error?.message ||
+    error: processFailure(
+      result,
       `unexpected coordination-kit check output (exit ${result.status})`,
+    ),
   };
 }
 

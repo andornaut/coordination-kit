@@ -47,18 +47,6 @@ import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 const OPTION = "1. I am using this for local development";
 
-export interface StartRequest extends Request {
-  roles: string[];
-}
-
-/** Parse `start [ADDRESS...] [options]` arguments, without the command name. */
-export function parseStartArgs(argv: string[]): StartRequest {
-  const request = parseCommand(["start", ...argv]);
-  return { ...request, roles: request.addresses };
-}
-
-export const usage = helpText("start");
-
 export function selectRoles(roleList: RoleList, requested: string[]): string[] {
   if (!requested.length) {
     return Object.keys(roleList.roles).sort();
@@ -422,9 +410,9 @@ export async function main(
   argv: string[] = process.argv.slice(2),
 ): Promise<number> {
   const ports: StartPorts = { ...defaultPorts(), ...overrides } as StartPorts;
-  const options = parseStartArgs(argv);
+  const options = parseCommand(["start", ...argv]);
   if (options.help) {
-    ports.output(usage);
+    ports.output(helpText("start"));
     return EXIT_OK;
   }
   const root = workspaceRoot(ports.env, options);
@@ -441,24 +429,24 @@ async function startWorkspace(
   ports: StartPorts,
   root: string,
   layout: Layout,
-  options: StartRequest,
+  options: Request,
   wake: WakeControl,
   roleList: RoleList,
   settings: WorkspaceSettings,
 ): Promise<number> {
   const { deliveryManaged, deliveryNotify } = settings;
-  const roles = selectRoles(roleList, options.roles);
+  const roles = selectRoles(roleList, options.addresses);
   assertHarness(roleList, options.harness, roles, options.held);
   assertNotifyAddresses(roleList, deliveryNotify);
   const wakesWerePaused = wake.paused?.() === true;
   // Only an unscoped start manages the runner. Held preparation starts sessions only.
-  const manageRunner = deliveryManaged && !options.roles.length && !options.held;
+  const manageRunner = deliveryManaged && !options.addresses.length && !options.held;
   const roleResults: RoleResult[] = [];
   for (const role of roles) {
     const entry = roleEntry(roleList, role);
     const harness = (options.harness ?? entry.harness) as keyof typeof entry.conversations;
     // An unscoped start skips roles that Coordination Kit has not bound.
-    if (!options.roles.length && entry.conversations[harness] === null) {
+    if (!options.addresses.length && entry.conversations[harness] === null) {
       roleResults.push({ role, harness, state: "unbound", action: "none" });
     } else {
       // eslint-disable-next-line no-await-in-loop
@@ -486,7 +474,7 @@ async function startWorkspace(
   };
   const blocked = report.some((r) => r.state === "blocked") || runner?.action === "blocked";
   const failed = blocked || problems.length > 0;
-  if (wakesWerePaused && !options.roles.length && !options.held && !blocked) {
+  if (wakesWerePaused && !options.addresses.length && !options.held && !blocked) {
     try {
       await resumeLock(resolve(layout.stateDir, "session-resume.lock"), async () => {
         const current = readRoleList(ports, root);

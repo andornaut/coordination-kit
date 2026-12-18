@@ -5,7 +5,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 
-import type { ProcessResult, RoleEntry, RoleList, WorktreePort } from "./types.ts";
+import { processFailure } from "./coordination-cli.ts";
+import type { RoleEntry, RoleList, WorktreePort } from "./types.ts";
 
 export const systemWorktrees: WorktreePort = {
   exists: existsSync,
@@ -36,10 +37,6 @@ export function worktreeBranch(entry: RoleEntry): string {
 interface ListedWorktree {
   path: string;
   branch: string | null;
-}
-
-function failure(result: ProcessResult): string {
-  return result.stderr?.trim() || result.error?.message || `exit ${result.status}`;
 }
 
 /** Parse `git worktree list --porcelain -z`: NUL-terminated attribute lines, one record each. */
@@ -85,7 +82,7 @@ export function ensureWorktree(
   const git = (args: string[]) => port.git(["-C", app, ...args]);
   const listed = git(["worktree", "list", "--porcelain", "-z"]);
   if (listed.error || listed.status !== 0) {
-    throw new Error(`git worktree list failed in ${app}: ${failure(listed)}`);
+    throw new Error(`git worktree list failed in ${app}: ${processFailure(listed)}`);
   }
   const worktrees = parseWorktreeList(listed.stdout ?? "");
   if (port.exists(path)) {
@@ -101,14 +98,14 @@ export function ensureWorktree(
   }
   const ref = git(["show-ref", "--verify", "--quiet", `refs/heads/${branch}`]);
   if (ref.error || (ref.status !== 0 && ref.status !== 1)) {
-    throw new Error(`git show-ref failed in ${app}: ${failure(ref)}`);
+    throw new Error(`git show-ref failed in ${app}: ${processFailure(ref)}`);
   }
   const existing = ref.status === 0;
   const added = git(
     existing ? ["worktree", "add", path, branch] : ["worktree", "add", "-b", branch, path, BASE],
   );
   if (added.error || added.status !== 0) {
-    throw new Error(`git worktree add failed in ${app}: ${failure(added)}`);
+    throw new Error(`git worktree add failed in ${app}: ${processFailure(added)}`);
   }
   return { action: "created", path, branch, ...(existing ? {} : { from: BASE }) };
 }
