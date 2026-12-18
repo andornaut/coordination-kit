@@ -104,14 +104,15 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Inspect the package
         run: npm run build && npm run package:check
-      # The exact-commit host controller starts its own offline release container, which
-      # reads the npm cache volume filled here from the lockfile.
+      # The release container builds the archived exact commit offline from the npm cache volume
+      # filled here from the lockfile; docker cp copies the three release files out.
       - name: Build the npm release asset offline
         run: |
+          image="node:$(sed 's/^v//' .nvmrc)"
           docker run --rm --memory 4g --user 19001:19001 --env HOME=/tmp \
             --mount type=volume,src=workspace-kit-npm-check,dst=/var/tmp \
             --mount type=bind,src="$PWD",dst=/source,readonly \
-            "node:$(sed 's/^v//' .nvmrc)" sh -ec \
+            "$image" sh -ec \
             'limit=/sys/fs/cgroup/memory.max
               if [ ! -r "$limit" ]; then limit=/sys/fs/cgroup/memory/memory.limit_in_bytes; fi
               bytes=$(cat "$limit")
@@ -120,7 +121,28 @@ jobs:
               cp /source/package.json /source/package-lock.json /tmp
               cd /tmp
               npm ci --ignore-scripts --no-audit --no-fund --cache /var/tmp/npm'
-          npm run pack -- "$GITHUB_SHA" "$RUNNER_TEMP/release"
+          git archive -o "$RUNNER_TEMP/source.tar" "$GITHUB_SHA"
+          chmod 0644 "$RUNNER_TEMP/source.tar"
+          docker create --name workspace-kit-release --network none --cpus 4 --memory 4g \
+            --user 19001:19001 --env HOME=/tmp --env npm_config_cache=/tmp/npm-cache \
+            --env SOURCE_DATE_EPOCH="$(git show -s --format=%ct "$GITHUB_SHA")" \
+            --env SOURCE_REVISION="$GITHUB_SHA" \
+            --mount type=bind,src="$RUNNER_TEMP/source.tar",dst=/source.tar,readonly \
+            --mount type=volume,src=workspace-kit-npm-check,dst=/var/tmp,readonly \
+            --workdir /tmp "$image" sh -ec \
+            'umask 022
+              mkdir /tmp/package /tmp/out
+              tar -x -f /source.tar -C /tmp/package
+              cd /tmp/package
+              printf "%s\n" "$SOURCE_REVISION" >SOURCE_COMMIT
+              cp -R /var/tmp/npm /tmp/npm-cache
+              npm ci --offline --ignore-scripts --no-audit --no-fund
+              node scripts/build.mjs
+              node scripts/release-package.mjs /tmp/release /tmp/out'
+          docker start --attach workspace-kit-release
+          mkdir "$RUNNER_TEMP/release"
+          docker cp --quiet workspace-kit-release:/tmp/out/. "$RUNNER_TEMP/release/"
+          docker rm workspace-kit-release
       - name: Retain the exact package for release
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -35,7 +35,6 @@
     "lint": "npm run lint:node && npm run lint:markdown",
     "lint:markdown": "markdownlint-cli2",
     "lint:node": "prettier --check . && eslint --max-warnings 0 .",
-    "pack": "node scripts/pack.ts",
     "prepare": "husky",
     "test": "vitest run --maxWorkers=4",
     "verify": "make check",

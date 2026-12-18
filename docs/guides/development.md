@@ -39,42 +39,25 @@ The package ships `LICENSE`, `README.md`, `dist/cli.js` and the docs that
 
 ## Release asset
 
-Build the release asset from an exact commit. The pack runs offline in a node
-container as uid 19001 and installs dependencies from the read-only
-`workspace-kit-npm-check` Docker volume (`WORKSPACE_KIT_NPM_VOLUME` names
-another). It writes `workspace-kit-VERSION.tgz`, which ships the built
-`dist/cli.js`, with `SOURCE_COMMIT` and `SHA256SUMS` to a new directory. A
-missing volume or dependency fails without fallback.
-
-Fill the volume from the lockfile first. The seed container reads a copy of
-`package.json` and the lockfile in a scratch directory, so it works whatever
-the checkout's permissions.
-
-```sh
-seed=$(mktemp -d)
-cp package.json package-lock.json "$seed"
-chmod a+rx "$seed" && chmod a+r "$seed"/*
-docker run --rm --user 19001:19001 --env HOME=/tmp \
-  --mount type=volume,src=workspace-kit-npm-check,dst=/var/tmp \
-  --mount type=bind,src="$seed",dst=/source,readonly \
-  "node:$(sed 's/^v//' .nvmrc)" sh -ec \
-  'cp /source/package.json /source/package-lock.json /tmp && cd /tmp &&
-    npm ci --ignore-scripts --no-audit --no-fund --cache /var/tmp/npm'
-rm -r "$seed"
-npm run pack -- COMMIT_SHA /absolute/new/directory
-```
+The CI `package` job builds the release from `git archive` of the exact
+commit in an offline container with the pinned Node image and the read-only
+`workspace-kit-npm-check` cache volume, which it fills from the lockfile
+first; a missing dependency fails without fallback. The build keeps the
+commit's source epoch and writes `workspace-kit-VERSION.tgz`, which ships the
+built `dist/cli.js`, with the commit's `SOURCE_COMMIT` and `SHA256SUMS`. No
+host command builds a release.
 
 ## CI
 
 The CI workflow runs on pushes to `main` and `release-*` branches and on pull
 requests, natively with the pinned Node version.
 
-| Job       | Runs                                                                                                                                                                                  |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lint`    | The type check, Prettier, ESLint and Markdown lint, then ShellCheck with `make shellcheck`                                                                                            |
-| `build`   | `npm run build`                                                                                                                                                                       |
-| `test`    | The build and the unit tests                                                                                                                                                          |
-| `package` | The build and the package check, then fills the cache volume and runs `npm run pack` for the exact commit. On `main`, retains the three files as `workspace-kit-release-SHA-ATTEMPT`. |
+| Job       | Runs                                                                                                                                                                                                         |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `lint`    | The type check, Prettier, ESLint and Markdown lint, then ShellCheck with `make shellcheck`                                                                                                                   |
+| `build`   | `npm run build`                                                                                                                                                                                              |
+| `test`    | The build and the unit tests                                                                                                                                                                                 |
+| `package` | The build and the package check, then fills the cache volume and builds the [release asset](#release-asset) for the exact commit. On `main`, retains the three files as `workspace-kit-release-SHA-ATTEMPT`. |
 
 `build`, `test` and `package` run alongside `lint`, independent of its result,
 unless a push or pull request changes only `docs/`. The AI attributions
@@ -84,7 +67,7 @@ workflow checks every push and pull request with
 ## Release
 
 1. Set the new version in `VERSION`, `package.json` and `package-lock.json`.
-   The package check and the release script refuse a `package.json` version
+   The package check and the release build refuse a `package.json` version
    that differs from `VERSION`.
 2. Update the example pins in
    [Install and register the workspace](getting-started.md#install-and-register-the-workspace).
