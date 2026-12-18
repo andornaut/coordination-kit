@@ -13,9 +13,9 @@
 3. For selected state, use the matching offline reader and preserve historical
    verification and export access. Clear retired pins only during a qualified
    migration.
-4. Apply the exact qualified package set and configuration. Declare `apps` or a
-   standalone `project` in `coordination-kit.json`, with a `short` name for
-   each app whose ID should not name its sessions. Verify versions and
+4. Apply the exact qualified package set and configuration. Declare each app
+   under `apps` in `coordination-kit.json` (a standalone project is one app at
+   `.`), with a `short` name for each app whose ID should not name its sessions. Verify versions and
    recorded state before restarting.
 5. Resume the recorded bindings. Use `workspace-kit start` for managed runners
    and the existing supervisor for external ones. Verify runner identities,

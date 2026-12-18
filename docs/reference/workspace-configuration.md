@@ -1,7 +1,7 @@
 # Workspace configuration
 
-Declare `apps` or a standalone `project` in `coordination-kit.json`.
-Workspace Kit takes roles from `coordination-kit role list`. Command arguments
+Declare each app under `apps` in `coordination-kit.json`; a standalone project
+is one app at `.`. Workspace Kit takes roles from `coordination-kit role list`. Command arguments
 take an `APP` address for all of the app's roles or an `APP/ROLE` address for
 one role. Use the registered role address for panes and checkpoints.
 
@@ -49,7 +49,8 @@ Session names come from `coordination-kit.json`; see
 [Session names](#session-names).
 
 `claude.remoteControl` adds `--remote-control NAME` to each Claude launch, with
-the title described under [Session names](#session-names).
+the title described under [Session names](#session-names). A live Claude
+frontend must match it; see [Remote configuration](#remote-configuration).
 `claude.remoteControlTitlePrefix` starts with a letter or digit and contains
 only letters, digits, dots, hyphens and underscores.
 Codex Remote Control is a property of the Codex app-server daemon, which serves
@@ -77,6 +78,28 @@ Workspace Kit writes its launch configuration under `.workspace-kit/`.
 
 Workspace Kit is a CLI only: the package exports no modules.
 
+### Remote configuration
+
+A live frontend matches its remote configuration when its command line has the
+remote option its launch would give it:
+
+| Harness | Matches when                                                                                                          |
+| ------- | --------------------------------------------------------------------------------------------------------------------- |
+| Claude  | `claude.remoteControl` is `false`, or it is `true` and the frontend runs with `--remote-control`.                     |
+| Codex   | The frontend runs with `--remote unix://SOCKET`, where `SOCKET` is the Codex control socket that `role list` reports. |
+
+Workspace Kit keeps a live frontend that does not match and never restarts it:
+
+- `status` and `brief` add the problem
+  `ROLE: live frontend lacks matching remote configuration; preserved`.
+- `start` reports the role as blocked with that reason, and a full `start`
+  keeps the wake pause.
+- `brief --send` reports the brief as `not-sent`.
+
+To apply the setting, exit the session with `workspace-kit stop ADDRESS`, then
+run `workspace-kit start ADDRESS`. The match covers the command line only; the
+Remote Control connection itself needs the caller's own verification.
+
 ## Session names
 
 A role's session name comes from its app's short name, the `short` of the app
@@ -89,6 +112,7 @@ whose ID should not name its sessions:
 ```json
 {
   "schema": 2,
+  "briefRoot": "docs/roles",
   "apps": {
     "ada-the-navigator": {
       "path": "../ada-the-navigator",
@@ -122,7 +146,10 @@ or `failed` with `nameReason`. A failure never blocks the launch: `start` adds
 
 `start` writes a startup brief for each role it launches and sends it to the
 new session after verifying the exact live binding; `brief` writes it, and
-`brief --send` sends it to a verified live session. Workspace Kit writes each
+`brief --send` sends it to a verified live session. Both send only to a
+frontend that matches its [remote configuration](#remote-configuration), so a
+Claude session launched while `claude.remoteControl` is `false` receives its
+brief without Remote Control. Workspace Kit writes each
 brief to `.workspace-kit/session-briefs/<conversation>-<hash>.md`. A brief
 carries only live facts:
 

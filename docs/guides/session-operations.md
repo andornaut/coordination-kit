@@ -43,7 +43,9 @@ session's tmux pane, frontend and conversation,
 `delivery-kit status --root ROOT` for the runner with each delivery app's last
 outcome. When the Delivery Kit status call fails, `delivery.runner` is
 `{"status": "unavailable", "reason": REASON}` and `problems` adds
-`delivery-kit status unavailable: REASON`.
+`delivery-kit status unavailable: REASON`. A live frontend without its
+[remote configuration](../reference/workspace-configuration.md#remote-configuration)
+adds a problem.
 `status ADDRESS... --harness claude|codex` reports the selected sessions as
 they would launch on that harness, which handoff preparation uses to inspect
 the target. A role without a conversation on its harness is reported as
@@ -72,7 +74,9 @@ where `distSha256` is the SHA-256 of the running CLI file, like
 
 Use `workspace-kit start` to launch registered sessions. Without addresses
 it also starts the workspace's Delivery Kit runner when the workspace manages
-it and it is missing. Live sessions are kept. A missing or
+it and it is missing. Live sessions are kept, and one whose frontend lacks its
+[remote configuration](../reference/workspace-configuration.md#remote-configuration)
+is reported as blocked. A missing or
 exited session is launched in its tmux window, named after the role's
 [session name](../reference/workspace-configuration.md#session-names), with
 `claude --resume` or `codex resume`, and receives its startup brief. Pass addresses to limit the
