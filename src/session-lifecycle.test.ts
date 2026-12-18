@@ -339,7 +339,7 @@ test("a new window takes its alphabetical place and existing windows stay put", 
 
 test("--new is limited to launching Claude sessions", async (t) => {
   await assert.rejects(main({}, ["check", "--new"]), /Unknown option --new for check/);
-  const { ck, root, state } = startupFixture(t, { linkDependencies: false });
+  const { ck, root, state } = startupFixture(t, { skipDependencyLinks: true });
   await assert.rejects(
     launch(
       {
@@ -563,14 +563,14 @@ function writeWorkspace(root: string) {
   );
 }
 
-function startupFixture(t: TestContext, { linkDependencies = true } = {}) {
+function startupFixture(t: TestContext, { skipDependencyLinks = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "session-startup-"));
   t.onTestFinished(() => rmSync(dir, { recursive: true }));
   const root = join(dir, "repo");
   mkdirSync(join(root, ".coordination-kit"), { recursive: true });
   mkdirSync(join(dir, "reporting"));
   writeWorkspace(root);
-  if (linkDependencies) {
+  if (!skipDependencyLinks) {
     symlinkSync(
       fileURLToPath(new URL("../node_modules", import.meta.url)),
       join(root, "node_modules"),

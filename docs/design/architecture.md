@@ -261,8 +261,10 @@ Ignore the state folders in Git. Configuration stays tracked:
 `delivery-kit.json` in each app's repository, and `coordination-kit.json` and
 `workspace-kit.json` in the workspace repository.
 
-Every Boolean setting, whether a configuration key, a CLI option or an
-environment setting, defaults to false, so omitting it means false.
+Every Boolean with a default defaults to false, so omitting it means false:
+configuration keys, CLI options, environment settings, and in code function
+parameters, option objects and optional fields. Where on is the useful
+default, the name states the opt-out, such as `skipX` or `disableX`.
 
 ## Compatibility
 
