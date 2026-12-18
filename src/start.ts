@@ -22,7 +22,6 @@ import {
   startRunner,
   workspaceDk,
 } from "./delivery-runner.ts";
-import { ensureWorktree, systemWorktrees, type WorktreeCreation } from "./role-worktree.ts";
 import { observeRegisteredSessions, runTmux } from "./session-observation.ts";
 import { remoteMatches } from "./session-plan.ts";
 import { CHANNEL_SERVER, launchSessions, resumeLock } from "./sessions.ts";
@@ -210,7 +209,6 @@ export interface RoleResult {
   prompt?: string | undefined;
   conversation?: string | null;
   registered?: false;
-  worktree?: WorktreeCreation;
   /** The Codex thread name outcome: `set`, `unchanged` or `failed` with `nameReason`. */
   nameStatus?: NameStatus | "failed";
   nameReason?: string;
@@ -253,8 +251,8 @@ interface LaunchOptions {
   handoffMarker: string | undefined;
 }
 
-// Launch one role's session with every start port. A missing role worktree is created first.
-// Without --held, Coordination Kit's role check must then pass before the launch.
+// Launch one role's session in its working directory with every start port. Without --held,
+// Coordination Kit's role check must pass first.
 export async function launchRole(
   ports: Ports & { launchSessions: NonNullable<Ports["launchSessions"]> },
   roleList: RoleList,
@@ -262,21 +260,10 @@ export async function launchRole(
   role: string,
 ): Promise<RoleResult> {
   const { revision, root } = roleList;
-  let worktree: WorktreeCreation | null;
-  try {
-    worktree = ensureWorktree(
-      ports.worktrees ?? systemWorktrees,
-      roleList,
-      roleEntry(roleList, role),
-    );
-  } catch (error) {
-    return { role, state: "blocked", reason: errorMessage(error) };
-  }
-  const created = worktree ? { worktree } : {};
   if (!options.held) {
     const block = roleCheckBlock(ports, root, role);
     if (block) {
-      return { role, state: "blocked", ...block, ...created };
+      return { role, state: "blocked", ...block };
     }
   }
   let session: Session | undefined;
@@ -300,7 +287,7 @@ export async function launchRole(
       throw new Error(`${role}: no session launched`);
     }
   } catch (error) {
-    return { role, state: "blocked", reason: errorMessage(error), ...created };
+    return { role, state: "blocked", reason: errorMessage(error) };
   }
   return {
     role,
@@ -309,7 +296,6 @@ export async function launchRole(
     action: session.action,
     pane: session.pane,
     ...(session.registered === false ? { conversation: session.id, registered: false } : {}),
-    ...created,
     ...(await nameThread(
       ports.codexThreadName ?? codexThreadName,
       roleList.codexControlSocket,

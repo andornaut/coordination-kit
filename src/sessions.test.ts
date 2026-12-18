@@ -27,7 +27,6 @@ import {
 import { main as sessions, roleChannel } from "./sessions.ts";
 import { main as start } from "./start.ts";
 import { coordinationKit, roleEntry } from "./testing/coordination-kit.ts";
-import { gitRepository } from "./testing/git.ts";
 import type { Harness, Layout, Ports, ProcessInfo, Request, Session } from "./types.ts";
 import { ConfigMissing } from "./workspace-settings.ts";
 
@@ -110,7 +109,7 @@ test("the CLI refuses an unknown ADDRESS with exit 3", (t) => {
     codexControlSocket: null,
     remote: "origin",
     apps: [{ app: "example", path: root, branch: "main", short: "example", brief: null }],
-    roles: [roleEntry("operator", { app: "example", worktree: root, cwd: root })],
+    roles: [roleEntry("operator", { app: "example", cwd: root })],
   };
   writeFileSync(entry, `console.log(${JSON.stringify(JSON.stringify(roleList))});\n`);
   writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 3 }));
@@ -234,7 +233,7 @@ test("check validates configuration and kit installs without inspecting sessions
   let deliveryProblems: string[] = [];
   const state = {
     revision: 1,
-    roles: [roleEntry("operator", { app: "example", worktree: root, cwd: root })],
+    roles: [roleEntry("operator", { app: "example", cwd: root })],
     findings: [] as unknown[],
   };
   // check reads processes only for wake channels below Claude frontends.
@@ -309,17 +308,17 @@ test("check validates configuration and kit installs without inspecting sessions
   check(ports, args);
   assert.match(String(report.problems[0]), /schema 2 and sessions are no longer supported/);
 
-  // ops's short name is the session name of example/tech, and example/tech has no worktree.
+  // ops's short name is example/tech's session name; example/tech has no working directory.
   write({ schema: 3 });
-  const missing = join(root, ".worktrees/tech");
+  const missing = join(root, "tech");
   state.roles.push(
-    roleEntry("example/tech", { app: "example", role: "tech", worktree: missing, cwd: missing }),
-    roleEntry("ops", { app: "ops", short: "example-tech", worktree: root, cwd: root }),
+    roleEntry("example/tech", { app: "example", role: "tech", cwd: missing }),
+    roleEntry("ops", { app: "ops", short: "example-tech", cwd: root }),
   );
   check(ports, args);
   assert.deepEqual(report.problems, [
     `example/tech and ops both use the tmux window codex-${basename(root)}:example-tech`,
-    `example/tech: worktree missing: ${missing}; start creates it`,
+    `example/tech: working directory missing: ${missing}`,
   ]);
   check(ports, [...args, "ops", "operator"]);
   assert.deepEqual(report.problems, []);
@@ -398,7 +397,6 @@ test("status reports the workspace's delivery runner and each app's last outcome
             codex: "12345678-1234-1234-1234-123456789abc",
             claude: "operator-claude",
           },
-          worktree: root,
           cwd: root,
         }),
       ],
@@ -594,7 +592,6 @@ test("start passes the registered role key to the nested session command", async
   const exit = await start(
     {
       ck: coordinationKit(roles),
-      worktrees: gitRepository({ worktrees: { "/workspace": null } }),
       readFile: () => JSON.stringify({ schema: 3 }),
       launchSessions: async (_ports: Ports, request: Request, revision?: number) => {
         assert.equal(revision, roles.revision);

@@ -14,7 +14,6 @@ import {
   type FixtureState,
   roleEntry,
 } from "./testing/coordination-kit.ts";
-import { gitRepository } from "./testing/git.ts";
 import type { Env, Pane, Ports, ProcessInfo, Session, Tmux } from "./types.ts";
 
 const id = "12345678-1234-1234-1234-123456789abc";
@@ -39,7 +38,6 @@ function workspace(t: TestContext) {
       roleEntry("operator", {
         app: "example",
         conversations: { codex: id },
-        worktree: root,
         cwd: root,
       }),
     ],
@@ -50,7 +48,6 @@ function workspace(t: TestContext) {
   const ck = coordinationKit(state);
   const ports = {
     ck,
-    worktrees: gitRepository({ worktrees: { [root]: null } }),
     env: {
       CODEX_THREAD_ID: id,
       CLAUDE_CODE_SESSION_ID: "unrelated",
@@ -124,9 +121,7 @@ test("stop fences wakes before draining exact managed apps and retries without c
 
 test("stop ADDRESS exits only the selected sessions and leaves wakes and the runner alone", async (t) => {
   const { calls, output, ports, root, state } = workspace(t);
-  state.roles.push(
-    roleEntry("other", { app: "other", conversations: { codex: null }, worktree: root, cwd: root }),
-  );
+  state.roles.push(roleEntry("other", { app: "other", conversations: { codex: null }, cwd: root }));
   const args = ["--root", root];
   assert.equal(await stop(ports, [...args, "example"]), 0);
   assert.deepEqual(calls, []);

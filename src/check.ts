@@ -1,6 +1,6 @@
 // `check [ADDRESS...]`: read-only configuration check. It validates workspace-kit.json, the kits
-// installed at the workspace root, the selected roles' session names and worktrees, and the
-// notify addresses, then runs `coordination-kit check` and, unless delivery.managed is false,
+// installed at the workspace root, the selected roles' session names and working directories, and
+// the notify addresses, then runs `coordination-kit check` and, unless delivery.managed is false,
 // `delivery-kit check --root ROOT`. It reads processes only to find wake channels older than the
 // installed Coordination Kit, and inspects no pane or conversation.
 import { existsSync } from "node:fs";
@@ -23,8 +23,7 @@ import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 /**
  * Problems with the selected roles' sessions: two roles whose derived session names collide in
- * one tmux session, and a role whose worktree is missing. `start` creates a missing worktree;
- * `check` only reports it.
+ * one tmux session, and a role whose working directory is missing.
  */
 export function sessionProblems(
   settings: SessionSettings,
@@ -45,9 +44,9 @@ export function sessionProblems(
     }
   }
   for (const role of roles) {
-    const { worktree } = roleEntry(roleList, role);
-    if (!existsSync(worktree)) {
-      problems.push(`${role}: worktree missing: ${worktree}; start creates it`);
+    const { cwd } = roleEntry(roleList, role);
+    if (!existsSync(cwd)) {
+      problems.push(`${role}: working directory missing: ${cwd}`);
     }
   }
   return problems;

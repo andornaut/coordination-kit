@@ -48,9 +48,9 @@ prints one report and exits 1 if it finds problems.
 npx --no-install workspace-kit check --root .
 ```
 
-Start the registered sessions and, when delegated, the missing runner. `start`
-creates each missing
-[role worktree](../reference/workspace-configuration.md#role-worktrees) first.
+Start the registered sessions and, when delegated, the missing runner. Each
+session runs in its app's primary checkout; see
+[Working directories](../reference/workspace-configuration.md#working-directories).
 
 ```sh
 npx --no-install workspace-kit start --root .

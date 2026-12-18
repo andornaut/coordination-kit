@@ -106,7 +106,7 @@ const thread = (name: string | null) => ({
     name,
     preview: "",
     ephemeral: false,
-    cwd: "/ada/.worktrees/tech",
+    cwd: "/ada",
     turns: [],
   },
 });

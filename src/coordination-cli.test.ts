@@ -49,15 +49,13 @@ const output = (fields = {}) => ({
   roles: [
     roleEntry("games-workspace", {
       conversations: { claude: id },
-      worktree: "/games/.worktrees/default",
-      cwd: "/games/.worktrees/default",
+      cwd: "/games",
     }),
     roleEntry("ada/tech", {
       app: "ada",
       role: "tech",
       conversations: { codex: id },
-      worktree: "/ada/.worktrees/tech",
-      cwd: "/ada/.worktrees/tech",
+      cwd: "/ada",
       brief: "/ada/docs/roles/tech.md",
     }),
   ],
@@ -84,18 +82,17 @@ test("role list output is keyed by address and supplies the layout", () => {
     ada: {
       app: "ada",
       path: "/ada",
-      branch: "trunk",
       short: "ada",
       brief: "/ada/docs/roles/ada.md",
     },
     "games-workspace": {
       app: "games-workspace",
       path: "/games",
-      branch: "main",
       short: "games-workspace",
       brief: null,
     },
   });
+  assert.equal(list.roles["ada/tech"]?.cwd, "/ada");
   assert.equal(list.roles["ada/tech"]?.short, "ada");
   assert.equal(list.roles["games-workspace"]?.roleBrief, null);
   assert.equal(list.roles["ada/tech"]?.roleBrief, "/ada/docs/roles/tech.md");
@@ -103,23 +100,24 @@ test("role list output is keyed by address and supplies the layout", () => {
 
 // Real Coordination Kit 20.3.3 output from a throwaway root at /workspace with briefRoot
 // "docs/roles" holding the app briefs ada.md and workspace.md and the role briefs art.md and
-// tech.md. ada and workspace share the root's checkout on main, which has no remote; kit is its own
-// checkout whose origin HEAD names trunk. kit and workspace declare no roles. ada/tech opened a
-// pending question and set a hold on ada/art, the operator set an app hold on kit and sent ada/tech
-// a message. The store failures come from an unreadable store and a corrupt journal batch.
+// tech.md. ada and workspace share the root's checkout; kit is its own checkout. kit and workspace
+// declare no roles. ada/tech opened a pending question and set a hold on ada/art, the operator set
+// an app hold on kit and sent ada/tech a message. The store failures come from an unreadable store
+// and a corrupt journal batch. Its role list still reports each role's worktree, which Workspace
+// Kit ignores.
 const captured = JSON.parse(
   readFileSync(new URL("testing/coordination-kit-20.3.3.json", import.meta.url), "utf8"),
 ) as Record<string, { status: number; stdout: string; stderr: string }>;
 const capturedJson = (name: string): unknown => JSON.parse(captured[name]!.stdout);
 
-test("real Coordination Kit 20.3.3 role list output is accepted with branches and briefs", () => {
+test("real Coordination Kit 20.3.3 role list output is accepted with briefs", () => {
   const list = normaliseRoleList(capturedJson("role-list"));
   assert.deepEqual(
-    Object.values(list.apps).map(({ app, branch, brief }) => [app, branch, brief]),
+    Object.values(list.apps).map(({ app, brief }) => [app, brief]),
     [
-      ["ada", "main", "/workspace/docs/roles/ada.md"],
-      ["kit", "trunk", null],
-      ["workspace", "main", "/workspace/docs/roles/workspace.md"],
+      ["ada", "/workspace/docs/roles/ada.md"],
+      ["kit", null],
+      ["workspace", "/workspace/docs/roles/workspace.md"],
     ],
   );
   assert.deepEqual(
@@ -256,10 +254,6 @@ test("role list output that breaks the contract is refused", () => {
     [output({ apps: [{ app: "ada", path: "ada", branch: "main", short: "ada" }] }), /app ada/],
     [output({ apps: [{ app: "ada", path: "/ada", branch: "main" }] }), /app ada/],
     [output({ apps: [{ app: "ada", path: "/ada", branch: "main", short: "Ada" }] }), /app ada/],
-    ...[undefined, "", "-main", "a..b", "a b", "@"].map((branch) => [
-      output({ apps: [{ app: "ada", path: "/ada", branch, short: "ada", brief: null }] }),
-      /app ada/,
-    ]),
     [
       output({ apps: [{ app: "ada", path: "/ada", branch: "main", short: "ada" }] }),
       /app ada: invalid brief/,
@@ -286,7 +280,7 @@ test("role list output that breaks the contract is refused", () => {
     [roles({ ...kit, harness: "other" }), /games-workspace/],
     [roles({ ...kit, conversations: { claude: id } }), /games-workspace/],
     [roles({ ...kit, cwd: "." }), /games-workspace/],
-    [roles({ ...kit, worktree: "edits" }), /games-workspace/],
+    [roles({ ...kit, cwd: undefined }), /games-workspace/],
     [roles({ ...kit, brief: "docs/roles/games-workspace.md" }), /games-workspace: invalid brief/],
     [roles({ ...kit, brief: undefined }), /games-workspace: invalid brief/],
   ] as [unknown, RegExp][]) {

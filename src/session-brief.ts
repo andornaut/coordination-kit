@@ -32,8 +32,8 @@ function briefSection(root: string, kind: "App" | "Role", path: string | null): 
 
 /**
  * Write or locate a role's startup brief. It carries only live facts: the role, harness,
- * conversation, registry revision, Coordination Kit command, checkpoint, worktree and working
- * directory and the hold or join instruction. The app brief and then the role's own brief follow
+ * conversation, registry revision, Coordination Kit command, checkpoint, working directory and
+ * the hold or join instruction. The app brief and then the role's own brief follow
  * verbatim, each when Coordination Kit reports it.
  */
 export function startupBrief(
@@ -64,7 +64,7 @@ export function startupBrief(
       `Registry revision ${roleList.revision}.`,
     `Use ${command}`,
     `Checkpoint ${fromRoot(root, checkpointFor(layout, session.role))}.`,
-    `Native directory ${session.cwd}. Role worktree ${session.worktree}.`,
+    `Working directory ${session.cwd}.`,
     held ? "Preserve the handoff hold." : "No handoff hold asserted by startup.",
     "Follow the registered scope and preserve active holds and pending decisions.",
     "",

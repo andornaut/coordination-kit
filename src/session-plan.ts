@@ -56,8 +56,8 @@ export function quote(value: unknown): string {
   return `'${String(value).replaceAll("'", "'\\''")}'`;
 }
 
-// Both harnesses start in the native root without --add-dir: a role worktree in another repository
-// raises a Claude directory-trust prompt, and Codex resume rejects the flag.
+// Both harnesses start in the role's working directory without --add-dir: an added directory in
+// another repository raises a Claude directory-trust prompt, and Codex resume rejects the flag.
 export type LaunchTarget = Pick<Session, "cwd" | "harness" | "id" | "role"> & Partial<Session>;
 
 export function launchArgs(session: LaunchTarget, socket: string | null): string[] {
@@ -191,7 +191,7 @@ export function plan(
     const registered = record.conversations[harness];
     const freshId = registered ? undefined : options.fresh?.[role];
     const id = registered ?? freshId;
-    const { cwd, worktree } = record;
+    const { cwd } = record;
     const appId = appForRole(record);
     const tmuxSession = `${harness}-${namespace}`;
     const name = sessionName(record);
@@ -210,7 +210,6 @@ export function plan(
       harness,
       id: id ?? null,
       cwd,
-      worktree,
       tmuxSession,
       name,
       ...(freshId ? { registered: false as const } : {}),

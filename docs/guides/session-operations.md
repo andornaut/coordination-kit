@@ -25,9 +25,8 @@ and `--version` print text. Usage errors and failures print
 
 `verification` in the `status` and `brief` reports is a fixed note: the native
 project, pending questions, quota, HOLD and Remote Control connection need the
-caller's own native verification. In both reports, a `sessions` entry
-includes the role's working directory, `cwd`, only when it differs from its
-`worktree`.
+caller's own native verification. In both reports, each `sessions` entry
+includes the role's working directory, `cwd`.
 
 `check` covers configuration and inspects no pane or conversation. It reads
 processes only for
@@ -37,7 +36,7 @@ processes only for
 checks that Coordination Kit, Delivery Kit and Workspace Kit are installed and readable at the
 workspace root and inside the peer ranges, that no two selected roles share a
 [session name](../reference/workspace-configuration.md#session-names) in one
-tmux session, that each selected role's worktree exists, and that each
+tmux session, that each selected role's working directory exists, and that each
 `delivery.notify` entry is a registered address. It then runs
 `coordination-kit check` and, unless `delivery.managed` is `false`,
 `delivery-kit check --root ROOT`.
@@ -69,13 +68,13 @@ commands, `workspace-kit COMMAND --help` lists each command's options, and
 where `distSha256` is the SHA-256 of the running CLI file, like
 `coordination-kit --version --json`.
 
-| Command               | Without `ADDRESS`                                                                                       |
-| --------------------- | ------------------------------------------------------------------------------------------------------- |
-| `check [ADDRESS...]`  | Check the session name and worktree of every registered role. With `ADDRESS`, only those roles'.        |
-| `status [ADDRESS...]` | Report every registered role, including unbound ones.                                                   |
-| `start [ADDRESS...]`  | Select every registered role and the workspace-managed runner, and resume wakes after a verified start. |
-| `brief ADDRESS...`    | Not allowed.                                                                                            |
-| `stop [ADDRESS...]`   | Pause wakes, stop the managed runner and exit every session. With `ADDRESS`, exit only those sessions.  |
+| Command               | Without `ADDRESS`                                                                                         |
+| --------------------- | --------------------------------------------------------------------------------------------------------- |
+| `check [ADDRESS...]`  | Check the session name and working directory of every registered role. With `ADDRESS`, only those roles'. |
+| `status [ADDRESS...]` | Report every registered role, including unbound ones.                                                     |
+| `start [ADDRESS...]`  | Select every registered role and the workspace-managed runner, and resume wakes after a verified start.   |
+| `brief ADDRESS...`    | Not allowed.                                                                                              |
+| `stop [ADDRESS...]`   | Pause wakes, stop the managed runner and exit every session. With `ADDRESS`, exit only those sessions.    |
 
 ## Start and recover sessions
 
@@ -84,7 +83,9 @@ it also starts the workspace's Delivery Kit runner when the workspace manages
 it and it is missing. Live sessions are kept, and one whose frontend lacks its
 [remote configuration](../reference/workspace-configuration.md#remote-configuration)
 is reported as blocked. A missing or
-exited session is launched in its tmux window, named after the role's
+exited session is launched in its
+[working directory](../reference/workspace-configuration.md#working-directories),
+in its tmux window named after the role's
 [session name](../reference/workspace-configuration.md#session-names), with
 `claude --resume` or `codex resume`, and receives its startup brief. Pass addresses to limit the
 scope, for example `workspace-kit start ADDRESS` for one session, and
@@ -97,15 +98,13 @@ whose name sorts after it, or after the last window. `start` never moves,
 renumbers or restarts existing windows, so an unsorted session stays as it is
 apart from the new window.
 
-Before each launch, `start` creates the role's worktree when it is missing, as
-[Role worktrees](../reference/workspace-configuration.md#role-worktrees)
-describes, and reports the role as blocked without launching it when it cannot.
-It then runs `coordination-kit role check ADDRESS` and reports a role that
-fails it as blocked without launching it. `brief --send`
+Before each launch, `start` runs `coordination-kit role check ADDRESS` and
+reports a role that fails it, or whose working directory is missing, as blocked
+without launching it. `brief --send`
 applies the same guard, reports the brief as `not-sent` and exits 1. It also
 exits 1 when the send fails and reports the orientation as `unavailable`, since
 its outcome is then unverified. Any other problem in its report, such as
-another selected role's missing worktree, stops every send; see
+another selected role's missing working directory, stops every send; see
 [Startup briefs](../reference/workspace-configuration.md#startup-briefs).
 
 After launching Claude sessions, `start` watches each launched pane for up to

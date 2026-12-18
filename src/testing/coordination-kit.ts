@@ -1,4 +1,4 @@
-// A Coordination Kit 20.3.3 CLI port that serves its JSON output from a mutable state.
+// A Coordination Kit 20.4.0 CLI port that serves its JSON output from a mutable state.
 import { join } from "node:path";
 
 import type { CkPort, ProcessResult } from "../types.ts";
@@ -13,7 +13,6 @@ export interface FixtureRole {
   short: string;
   role: string | null;
   harness: string;
-  worktree: string;
   cwd: string;
   brief: string | null;
   conversations: Record<string, string | null>;
@@ -31,7 +30,6 @@ export function roleEntry(
     app: address,
     role: null,
     harness: "codex",
-    worktree: "/workspace",
     cwd: "/workspace",
     brief: null,
     ...fields,
@@ -49,8 +47,6 @@ export interface FixtureState {
   apps?: unknown[];
   /** Each listed app's brief by app ID; an app without an entry has none. */
   appBriefs?: Record<string, string | null>;
-  /** Each listed app's default branch by app ID; an app without an entry reports `main`. */
-  appBranches?: Record<string, string>;
   questions?: unknown[];
   paused?: boolean;
   /** Findings `check` reports; it exits 1 when there are any. */
@@ -75,12 +71,10 @@ export type FixturePort = CkPort & {
 
 /**
  * state: {revision, roles: [entries], codexControlSocket?, stateDir?, root?, appBriefs?,
- * appBranches?, questions?: [], paused?: boolean, findings?: [], coordination?}. Like Coordination
- * Kit, the port reports the --root it was given, a state directory beneath it, the remote
- * `origin`, and every app of the listed roles with its ID as its name, its short name, its
- * branch from appBranches, else `main`, and its brief from appBriefs, else null. An app's path is the
- * directory above its first role's `.worktrees/`, else that role's cwd for a named role and the
- * root for a single-role app.
+ * questions?: [], paused?: boolean, findings?: [], coordination?}. Like Coordination Kit, the port
+ * reports the --root it was given, a state directory beneath it, the remote `origin`, and every
+ * app of the listed roles with its ID as its name, its first role's cwd as its path, the branch
+ * `main`, its short name, and its brief from appBriefs, else null.
  * Tests mutate state between calls to simulate concurrent writes.
  */
 export function coordinationKit(state: FixtureState): FixturePort {
@@ -101,12 +95,8 @@ export function coordinationKit(state: FixtureState): FixturePort {
           state.apps ??
           [...new Set(listed.map((entry) => entry.app))].map((app) => {
             const first = listed.find((entry) => entry.app === app)!;
-            const worktree = first.cwd.indexOf("/.worktrees/");
-            const path =
-              worktree >= 0 ? first.cwd.slice(0, worktree) : first.role === null ? root : first.cwd;
             const brief = state.appBriefs?.[app] ?? null;
-            const branch = state.appBranches?.[app] ?? "main";
-            return { app, name: app, path, branch, short: first.short, brief };
+            return { app, name: app, path: first.cwd, branch: "main", short: first.short, brief };
           }),
         roles: state.roles,
       };

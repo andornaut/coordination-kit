@@ -28,14 +28,6 @@ const absolute = (value: unknown): value is string => text(value) && isAbsolute(
 /** Coordination Kit's slug rule, which app IDs, role names and short names follow. */
 const SLUG = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const slug = (value: unknown): value is string => typeof value === "string" && SLUG.test(value);
-/**
- * A Git branch name as Git's ref rules allow it, so it can never read as an option: no leading
- * `-`, `.` or `/`, no `..`, `//`, `@{`, whitespace, control character or `~^:?*[\`, and no
- * trailing `/`, `.` or `.lock`.
- */
-const BRANCH = /^(?![-./])(?!.*(?:\.\.|\/\/|@\{|\/\.))[^\s\p{Cc}~^:?*[\\]+(?<![/.]|\.lock)$/u;
-const branchName = (value: unknown): value is string =>
-  typeof value === "string" && value !== "@" && BRANCH.test(value);
 export const isHarness = (value: unknown): value is Harness =>
   typeof value === "string" && HARNESSES.includes(value);
 
@@ -114,20 +106,20 @@ export function briefPath(entry: Record<string, unknown>): string | null {
 }
 
 /**
- * Normalise `role list` output (Coordination Kit 20.3.3):
+ * Normalise `role list` output (Coordination Kit 20.4.0):
  *
  *   {"revision": N, "root": ABS, "stateDir": ABS, "codexControlSocket": ABS|null, "remote",
  *    "apps": [{"app", "name", "path": ABS|null, "branch", "short", "brief": ABS|null}],
  *    "roles": [{"address", "app", "short", "role", "default", "harness",
- *      "conversations": {"claude", "codex"}, "worktree": ABS, "cwd": ABS, "brief": ABS|null}]}
+ *      "conversations": {"claude", "codex"}, "cwd": ABS, "brief": ABS|null}]}
  *
  * `short` is the app's short name, a slug that is unique among the apps; a role reports its
- * app's. An app's `branch` is its checkout's default branch, from the remote's HEAD or else the
- * checkout's current branch. `worktree` and `cwd` are derived and may not exist yet. An app's
- * `brief` is its app brief, for every role of the app, and a role's `brief` is the declared
- * role's own brief, null for the role of an app without declared roles; see briefPath. Workspace
- * Kit ignores `name`, `default` and `remote`. Delivery apps resolve their checkout through
- * `apps`. Returns the fields with `apps` keyed by app and `roles` keyed by address.
+ * app's. A role's `cwd` is its working directory in the app's primary checkout, where its
+ * session runs; it is derived and may not exist. An app's `brief` is its app brief, for every
+ * role of the app, and a role's `brief` is the declared role's own brief, null for the role of an
+ * app without declared roles; see briefPath. Workspace Kit ignores `name`, `branch`, `default`
+ * and `remote`. Delivery apps resolve their checkout through `apps`. Returns the fields with
+ * `apps` keyed by app and `roles` keyed by address.
  */
 export function normaliseRoleList(raw: unknown): RoleList {
   const invalid = (detail: string) =>
@@ -161,7 +153,6 @@ export function normaliseRoleList(raw: unknown): RoleList {
       !text(entry.app) ||
       Object.hasOwn(apps, entry.app) ||
       !(entry.path === null || absolute(entry.path)) ||
-      !branchName(entry.branch) ||
       !slug(entry.short) ||
       shortNames.has(entry.short)
     ) {
@@ -177,7 +168,6 @@ export function normaliseRoleList(raw: unknown): RoleList {
     apps[entry.app] = {
       app: entry.app,
       path: entry.path,
-      branch: entry.branch,
       short: entry.short,
       brief,
     };
@@ -204,7 +194,6 @@ export function normaliseRoleList(raw: unknown): RoleList {
       !HARNESSES.every(
         (harness) => conversations[harness] === null || text(conversations[harness]),
       ) ||
-      !absolute(entry.worktree) ||
       !absolute(entry.cwd)
     ) {
       throw invalid(address);
@@ -225,7 +214,6 @@ export function normaliseRoleList(raw: unknown): RoleList {
         claude: conversations.claude as string | null,
         codex: conversations.codex as string | null,
       },
-      worktree: entry.worktree,
       cwd: entry.cwd,
       roleBrief,
     };

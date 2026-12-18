@@ -40,7 +40,6 @@ const roleList = normaliseRoleList({
       ...(apps[role]
         ? { app: apps[role], short: shorts[apps[role]], role: role.split("/").at(-1) }
         : {}),
-      worktree: `/fixture/edits/${index}`,
       cwd: paths[apps[role] ?? ""] ?? root,
       conversations: {
         codex: `10000000-0000-4000-8000-00000000000${index}`,
@@ -53,11 +52,10 @@ test("uses exact app membership and names sessions after app short names", () =>
   const settings = { ...workspaceDefaults, tmux: { namespace: "team" } };
   const sessions = plan(roleList, { roles, settings }, [], []);
   assert.deepEqual(
-    sessions.map(({ appId, cwd, name, role, tmuxSession, worktree }) => ({
+    sessions.map(({ appId, cwd, name, role, tmuxSession }) => ({
       role,
       appId,
       cwd,
-      worktree,
       tmuxSession,
       name,
     })),
@@ -66,7 +64,6 @@ test("uses exact app membership and names sessions after app short names", () =>
         role: "maintainer",
         appId: "first",
         cwd: "/fixture/project-a",
-        worktree: "/fixture/edits/0",
         tmuxSession: "codex-team",
         name: "ada-maintainer",
       },
@@ -74,7 +71,6 @@ test("uses exact app membership and names sessions after app short names", () =>
         role: "ops",
         appId: null,
         cwd: "/fixture",
-        worktree: "/fixture/edits/2",
         tmuxSession: "codex-team",
         name: "ops",
       },
@@ -82,7 +78,6 @@ test("uses exact app membership and names sessions after app short names", () =>
         role: "other/editor",
         appId: "second",
         cwd: "/fixture/project-b",
-        worktree: "/fixture/edits/1",
         tmuxSession: "codex-team",
         name: "second-editor",
       },
@@ -99,13 +94,13 @@ test("a single-role app's session is its short name and a named role's is short-
   const ck = coordinationKit({
     revision: 1,
     roles: [
-      roleEntry("delivery-kit", { cwd: "/games/.worktrees/default" }),
-      roleEntry("games-workspace", { cwd: "/games/.worktrees/default" }),
+      roleEntry("delivery-kit", { cwd: "/games/delivery-kit" }),
+      roleEntry("games-workspace", { cwd: "/games" }),
       roleEntry("archies-dog-walks/tech", {
         app: "archies-dog-walks",
         short: "archie",
         role: "tech",
-        cwd: "/archies-dog-walks/.worktrees/tech",
+        cwd: "/archies-dog-walks",
       }),
     ],
   });
@@ -114,7 +109,7 @@ test("a single-role app's session is its short name and a named role's is short-
     {
       app: "delivery-kit",
       name: "delivery-kit",
-      path: "/games",
+      path: "/games/delivery-kit",
       branch: "main",
       short: "delivery-kit",
       brief: null,

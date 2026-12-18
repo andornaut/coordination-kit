@@ -46,7 +46,6 @@ const roleState = (
   roles: [
     roleEntry("coordinator", {
       conversations: { codex: id, claude: target },
-      worktree: join(dir, "repo"),
       cwd: join(dir, "repo"),
     }),
     roleEntry("reporting/reviewer", {
@@ -54,7 +53,6 @@ const roleState = (
       role: "reviewer",
       harness: "claude",
       conversations: { claude: target, codex: id },
-      worktree: join(dir, "reporting/.worktrees/reviewer"),
       cwd: join(dir, "reporting"),
     }),
   ],
@@ -87,7 +85,6 @@ const session = (): Session => ({
   state: "missing",
   id,
   cwd: "/repo",
-  worktree: "/repo",
   name: "coordinator",
   tmuxSession: "codex-fixture",
   marker: "fixture-marker",
@@ -346,6 +343,25 @@ test("--held --new launches a fresh Claude handoff target that joins first", asy
   );
 });
 
+test("a launch refuses a role whose working directory is missing", async (t) => {
+  const { ck, root } = startupFixture(t);
+  const cwd = join(dirname(root), "reporting");
+  rmSync(cwd, { recursive: true });
+  await assert.rejects(
+    launch(
+      {
+        ck,
+        processes: () => [],
+        panes: () => [],
+        tmux: () => assert.fail("a missing working directory touched tmux"),
+        output: () => {},
+      },
+      ["--held", "--root", root, "reporting/reviewer"],
+    ),
+    new RegExp(`reporting/reviewer: working directory missing: ${cwd}`),
+  );
+});
+
 test("Bash wrapper descendants are inspected without pane_start_command or terminal contents", () => {
   const all = [
     { pid: 40, ppid: 1 },
@@ -499,7 +515,7 @@ function startupFixture(t: TestContext, { linkDependencies = true } = {}) {
   t.onTestFinished(() => rmSync(dir, { recursive: true }));
   const root = join(dir, "repo");
   mkdirSync(join(root, ".coordination-kit"), { recursive: true });
-  mkdirSync(join(dir, "reporting/.worktrees/reviewer"), { recursive: true });
+  mkdirSync(join(dir, "reporting"));
   writeWorkspace(root);
   if (linkDependencies) {
     symlinkSync(
@@ -688,9 +704,9 @@ test("brief CLI writes orientation only and never launches or messages", async (
     output.sessions.map(({ state }: Session) => state),
     ["missing", "missing"],
   );
-  // The report prints cwd only where it differs from the worktree.
-  assert.equal(Object.hasOwn(output.sessions[0], "cwd"), false);
+  assert.equal(output.sessions[0].cwd, root);
   assert.equal(output.sessions[1].cwd, join(dirname(root), "reporting"));
+  assert.equal(Object.hasOwn(output.sessions[1], "worktree"), false);
   const read = (session: Session) => readFileSync(session.brief!.path, "utf8");
   const [coordinator, reviewer] = output.sessions.map(read);
   assert.match(coordinator, /^Role coordinator on codex\./m);
@@ -701,7 +717,7 @@ test("brief CLI writes orientation only and never launches or messages", async (
     `Role reporting/reviewer on claude. Conversation ${target}. Registry revision 14.`,
     `Use ${command}`,
     "Checkpoint .coordination-kit/handoffs/reporting/reviewer/current.md.",
-    `Native directory ${dir}/reporting. Role worktree ${dir}/reporting/.worktrees/reviewer.`,
+    `Working directory ${dir}/reporting.`,
     "Preserve the handoff hold.",
     "Follow the registered scope and preserve active holds and pending decisions.",
     "",

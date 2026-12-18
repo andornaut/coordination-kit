@@ -22,7 +22,6 @@ import {
   type FixtureState,
   roleEntry,
 } from "./testing/coordination-kit.ts";
-import { gitRepository, type RepositoryState } from "./testing/git.ts";
 import type { Env, Ports, Request, Session, Tmux } from "./types.ts";
 
 const root = "/workspace";
@@ -50,19 +49,11 @@ const runner = {
 const running = { runner };
 const receipt = { schema: 1, started: true, method: "spawn", pid: 5151 };
 
-// A workspace at a scratch root, which also holds the Coordination Kit state. Every role's
-// worktree exists unless `worktrees` says otherwise.
-function workspacePorts(t: TestContext, state: FixtureState, worktrees?: RepositoryState) {
+// A workspace at a scratch root, which also holds the Coordination Kit state.
+function workspacePorts(t: TestContext, state: FixtureState) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "workspace-kit-start-")));
   t.onTestFinished(() => rmSync(root, { recursive: true }));
-  const registered = Object.fromEntries(
-    (state.roles ?? []).map(({ worktree }) => [worktree, null] as const),
-  );
-  return {
-    root,
-    ck: coordinationKit({ ...state, stateDir: root }),
-    worktrees: gitRepository(worktrees ?? { worktrees: registered }),
-  };
+  return { root, ck: coordinationKit({ ...state, stateDir: root }) };
 }
 
 function runnerPorts(replies: unknown[]) {
@@ -245,7 +236,6 @@ const reportingRole = (role: string, harness: string) =>
     role,
     harness,
     conversations: { claude: claudeId, codex: codexId },
-    worktree: `/reporting/.worktrees/${role}`,
     cwd: "/reporting",
   });
 const roleState = {
@@ -615,100 +605,6 @@ test("start passes the role list revision on and a scoped start leaves the runne
       [ports.root, "wake", "status"],
       [ports.root, "role", "check", "coordinator"],
     ],
-  );
-});
-
-test("start creates a missing role worktree before the role check and the launch", async (t) => {
-  const log: string[] = [];
-  const ports = workspacePorts(t, roleState, {
-    worktrees: { "/workspace": null, "/reporting/.worktrees/reviewer": "refs/heads/reviewer" },
-    branches: ["main", "reviewer", "operator"],
-  });
-  const git = ports.worktrees.git;
-  const ck = ports.ck;
-  const output: string[] = [];
-  const code = await main(
-    {
-      ...ports,
-      ck: (root, args, env) => {
-        log.push(`ck ${args.join(" ")}`);
-        return ck(root, args, env);
-      },
-      worktrees: {
-        ...ports.worktrees,
-        git: (args) => {
-          log.push(`git ${args.slice(2).join(" ")}`);
-          return git(args);
-        },
-      },
-      readFile: () => JSON.stringify({ schema: 3 }),
-      launchSessions: async (_ports, request) => {
-        log.push(`launch ${request.addresses[0]}`);
-        return [{ role: request.addresses[0], state: "live" }] as Session[];
-      },
-      output: (text) => output.push(text),
-    },
-    ["--root", ports.root, "reporting/operator"],
-  );
-  assert.equal(code, 0);
-  assert.deepEqual(log.slice(1), [
-    "ck wake status",
-    "git worktree list --porcelain -z",
-    "git show-ref --verify --quiet refs/heads/operator",
-    "git worktree add /reporting/.worktrees/operator operator",
-    "ck role check reporting/operator",
-    "launch reporting/operator",
-  ]);
-  assert.deepEqual(JSON.parse(output[0]!).sessions, [
-    {
-      role: "reporting/operator",
-      state: "live",
-      worktree: {
-        action: "created",
-        path: "/reporting/.worktrees/operator",
-        branch: "operator",
-      },
-    },
-  ]);
-});
-
-test("start blocks a role whose worktree it cannot create and launches the others", async (t) => {
-  const launched: (string | undefined)[] = [];
-  const output: string[] = [];
-  const ports = workspacePorts(t, roleState, {
-    worktrees: { "/workspace": null, "/elsewhere": "refs/heads/operator" },
-    branches: ["main", "operator"],
-    paths: ["/reporting/.worktrees/reviewer"],
-  });
-  const code = await main(
-    {
-      ...ports,
-      readFile: () => JSON.stringify({ schema: 3 }),
-      launchSessions: async (_ports, request) => {
-        launched.push(request.addresses[0]);
-        return [{ role: request.addresses[0], state: "live" }] as Session[];
-      },
-      output: (text) => output.push(text),
-    },
-    ["--root", ports.root],
-  );
-  assert.equal(code, 1);
-  assert.deepEqual(launched, ["coordinator"]);
-  assert.deepEqual(JSON.parse(output[0]!).sessions.slice(1), [
-    {
-      role: "reporting/operator",
-      state: "blocked",
-      reason: "branch operator is checked out at /elsewhere",
-    },
-    {
-      role: "reporting/reviewer",
-      state: "blocked",
-      reason: "/reporting/.worktrees/reviewer exists but is not a worktree of /reporting",
-    },
-  ]);
-  assert.equal(
-    ports.ck.calls.some(({ args }) => args.join(" ") === "role check reporting/operator"),
-    false,
   );
 });
 

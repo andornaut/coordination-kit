@@ -22,8 +22,6 @@ export interface AppEntry {
   path: string | null;
   /** The app's short name, which names its sessions. */
   short: string;
-  /** The app's default branch, the base of a new role branch. */
-  branch: string;
   /** The absolute path of the app brief, `null` when the file is missing or no brief root applies. */
   brief: string | null;
 }
@@ -36,7 +34,7 @@ export interface RoleEntry {
   role: string | null;
   harness: Harness;
   conversations: Record<Harness, string | null>;
-  worktree: string;
+  /** The role's working directory, in its app's primary checkout. */
   cwd: string;
   /**
    * The absolute path of the declared role's own brief, `null` when the file is missing or the
@@ -136,7 +134,6 @@ export interface Session {
   harness: Harness;
   id: string | null;
   cwd: string;
-  worktree: string;
   tmuxSession?: string;
   name?: string;
   /** Claude only: launch with `--remote-control`. Codex sessions omit it. */
@@ -195,13 +192,6 @@ export interface WakeControl {
   set: ((paused: boolean) => void | Promise<void>) | undefined;
 }
 
-/** The file system and Git facts role worktree creation needs. */
-export interface WorktreePort {
-  exists: (path: string) => boolean;
-  /** Run `git ARGS`. */
-  git: (args: string[]) => ProcessResult;
-}
-
 /** `set` when Workspace Kit set a Codex thread's name, `unchanged` when the thread had it. */
 export type NameStatus = "set" | "unchanged";
 
@@ -235,8 +225,6 @@ export interface Ports {
   startupWait?: Sleep;
   sleep?: Sleep;
   now?: () => number;
-  /** Create missing role worktrees in `start`; see ensureWorktree. */
-  worktrees?: WorktreePort;
   /** Name the Codex threads `start` launches or keeps; see nameCodexThread. */
   codexThreadName?: CodexThreadNamePort;
   /** Launch the sessions `start` selected; see launchSessions. */

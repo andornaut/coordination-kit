@@ -313,15 +313,6 @@ export async function launchSessions(
 
 type SessionMode = "status" | "brief" | "launch";
 
-/** A session as a report prints it: `cwd` only when it differs from `worktree`. */
-function reportedSession(session: Session): Partial<Session> {
-  const reported: Partial<Session> = { ...session };
-  if (reported.cwd === reported.worktree) {
-    delete reported.cwd;
-  }
-  return reported;
-}
-
 async function sessionReport(
   ports: Ports,
   request: Request,
@@ -402,11 +393,8 @@ async function sessionReport(
       );
     }
   }
-  // `start` creates a missing worktree before it launches the role; status and brief only report it.
   for (const session of sessions) {
-    if (!existsSync(session.worktree)) {
-      problems.push(`${session.role}: worktree missing: ${session.worktree}`);
-    } else if (!existsSync(session.cwd)) {
+    if (!existsSync(session.cwd)) {
       problems.push(`${session.role}: working directory missing: ${session.cwd}`);
     }
   }
@@ -569,7 +557,7 @@ async function sessionReport(
     verification,
     codexControlSocket: socketPath,
     ...status,
-    sessions: sessions.map(reportedSession),
+    sessions,
     problems,
   };
   return { report, sessions };
