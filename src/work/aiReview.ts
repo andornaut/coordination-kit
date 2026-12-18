@@ -105,8 +105,8 @@ function policyRequire(condition: unknown, reason: string): asserts condition {
 
 /**
  * The global skill a reviewer's `skill` names: a slug with no `/` or `.`, or `global:NAME`.
- * CLEANUP (added 2026-12-18): Coordination Kit 21 reads only the slug; `migrate` converts
- * `global:NAME`. Remove that form once no configuration has it.
+ * CLEANUP (added 2026-12-18): Coordination Kit 21 reads only the slug. Remove `global:NAME` once
+ * no configuration has it.
  */
 export function globalSkillName(skill: string): string | undefined {
   if (skill.startsWith("global:")) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { currentName, validateConfig } from "./config.ts";
+import { validateConfig } from "./config.ts";
 
 const GAMES = {
   apps: {
@@ -226,10 +226,10 @@ describe("validateConfig", () => {
       { ...GAMES, apps: { ...GAMES.apps, dogs: { ...GAMES.apps.dogs, briefRoot: "" } } },
       "/apps/dogs/briefRoot: must be a non-empty string",
     ],
-    [{ ...GAMES, renamed: { dogs: "cats" } }, "/renamed/dogs: is configured"],
-    [{ ...GAMES, renamed: { cats: "nobody" } }, "/renamed/cats: must name a configured app"],
-    [{ ...GAMES, renamed: { "cats/x": "dogs/y" } }, "must name a configured role"],
-    [{ ...GAMES, renamed: { cats: "dogs/tech" } }, "must name an app for an app"],
+    [
+      { ...GAMES, renamed: { cats: "dogs" } },
+      "/renamed: is not accepted: remove it; run migrate with Coordination Kit 20.5.0 first",
+    ],
     [
       { ...GAMES, apps: { ...GAMES.apps, cats: { path: "../cats", short: "Cats" } } },
       'short name "Cats" contains an uppercase letter',
@@ -248,20 +248,5 @@ describe("validateConfig", () => {
     ],
   ])("refuses %j", (value, message) => {
     expect(() => validateConfig(value)).toThrow(message);
-  });
-});
-
-describe("currentName", () => {
-  const config = validateConfig({
-    ...GAMES,
-    renamed: { "cats/tech": "dogs/tech", "game-coordinator": "games-workspace" },
-  });
-
-  it("maps a former app, its roles and a former role, and keeps current names", () => {
-    expect(currentName(config, "game-coordinator")).toBe("games-workspace");
-    expect(currentName(config, "game-coordinator/x")).toBe("games-workspace/x");
-    expect(currentName(config, "cats/tech")).toBe("dogs/tech");
-    expect(currentName(config, "cats", "app")).toBe("cats");
-    expect(currentName(config, "dogs/art")).toBe("dogs/art");
   });
 });

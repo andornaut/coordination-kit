@@ -6,12 +6,28 @@ import { describe, expect, it } from "vitest";
 
 import { TEST_CLOCK } from "../core/testFixtures.ts";
 import { Store } from "./db.ts";
-import { configRenames, RENAME_KIND, renameEvent, renameEventKey } from "./renames.ts";
+import {
+  NameHistory,
+  RENAME_KIND,
+  renameEvent,
+  renameEventKey,
+  type RenameStep,
+} from "./renames.ts";
 import type { StoredEvent } from "./types.ts";
 
-const renames = configRenames({
-  renamed: { "game-coordinator": "games-workspace", "dogs/tech": "dogs/eng" },
-})!;
+/** The renames events recorded before `steps` read under. */
+function recorded(...steps: RenameStep[]) {
+  const history = new NameHistory();
+  for (const [offset, step] of steps.entries()) {
+    history.add(100 + offset, step);
+  }
+  return history.at(0)!;
+}
+
+const renames = recorded(
+  { from: "game-coordinator", kind: "app", to: "games-workspace" },
+  { from: "dogs/tech", kind: "role", to: "dogs/eng" },
+);
 
 function event(kind: string, key: string, payload: StoredEvent["payload"], role = "dogs/tech") {
   return {
@@ -95,7 +111,7 @@ describe("renameEvent", () => {
   });
 
   it("maps a role of a renamed app", () => {
-    const appRenames = configRenames({ renamed: { dogs: "hounds" } })!;
+    const appRenames = recorded({ from: "dogs", kind: "app", to: "hounds" });
     expect(appRenames.role("dogs/art")).toBe("hounds/art");
     expect(appRenames.app("dogs")).toBe("hounds");
     expect(appRenames.app("dogs/art")).toBe("dogs/art");

@@ -1,14 +1,11 @@
 import { join } from "node:path";
 
 import { AddressError, type AppRoles, resolveSingleRole } from "../core/address.ts";
-import { currentName } from "../core/configuration/config.ts";
 import { type FrontMatterValue, readWorkFiles } from "./files.ts";
 
 /** An app as owner resolution reads it. */
 export interface OwnerApp extends AppRoles {
   readonly id: string;
-  /** The configuration's former app IDs and role keys with their current names. */
-  readonly renamed?: Readonly<Record<string, string>>;
   /** The renames the store's journal records, read only when a name does not resolve. */
   readonly renames?: () => { readonly role: (name: string) => string } | undefined;
 }
@@ -29,13 +26,12 @@ export function ownerAddress(app: OwnerApp, value: string): string | null {
       throw error;
     }
   };
-  const name = currentName(app, value);
-  const found = resolved(name);
+  const found = resolved(value);
   if (found !== null) {
     return found;
   }
-  const renamed = app.renames?.()?.role(name) ?? name;
-  return renamed === name ? null : resolved(renamed);
+  const renamed = app.renames?.()?.role(value) ?? value;
+  return renamed === value ? null : resolved(renamed);
 }
 
 /**

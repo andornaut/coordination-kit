@@ -6,7 +6,7 @@ import { storedTask } from "../work/tasks.ts";
 import { MEMORY, Store } from "./db.ts";
 import type { FileProjection } from "./fileProjection.ts";
 import { proposeProjectTask } from "./projects/tasks.ts";
-import type { Renames } from "./renames.ts";
+import { RENAME_KIND, renameEventKey } from "./renames.ts";
 import type { StoredEvent } from "./types.ts";
 import { legacyProposalApp, upgradeHistory, upgradePayload } from "./upgrade.ts";
 
@@ -16,7 +16,7 @@ const BEFORE = "2026-11-25T11:00:00.000Z";
 /** A store over an in-memory journal holding `prior`, as a layout opens it. */
 function journal(
   prior: readonly StoredEvent[],
-  options: { readonly app?: string | null; readonly renames?: Renames; readonly at?: string } = {},
+  options: { readonly app?: string | null; readonly at?: string } = {},
 ) {
   const committed = [...prior];
   const files: FileProjection = {
@@ -31,7 +31,6 @@ function journal(
         }),
     },
     records: () => [],
-    ...(options.renames === undefined ? {} : { renames: options.renames }),
     upgrade: upgradePayload(options.app === undefined ? "product" : options.app),
   };
   const store = Store.openFileProjection(
@@ -140,12 +139,15 @@ describe("upgrade marker", () => {
     const recorded = before.committed;
     // A later configuration moves the root; the recorded binding holds and reads renamed.
     const moved = layout({ other: ".", renamed: "../renamed" });
-    const renames: Renames = {
-      app: (name) => (name === "product" ? "renamed" : name),
-      role: (name) => name,
-    };
-    const replayed = journal(recorded, { app: "other", renames });
+    const replayed = journal(recorded, { app: "other" });
     try {
+      const step = { from: "product", kind: "app", to: "renamed" } as const;
+      replayed.store.append({
+        actor: OWNER,
+        key: renameEventKey(step),
+        kind: RENAME_KIND,
+        payload: { ...step },
+      });
       expect(legacyProposalApp(replayed.store, "other")).toBe("renamed");
       expect(
         storedTask({ layout: moved as Layout }, replayed.store, item("renamed")),

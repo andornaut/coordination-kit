@@ -13,7 +13,6 @@ import { validateConfig, type WorkspaceConfig } from "../core/configuration/conf
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { readJsonIfExists, writeDurable } from "../core/files/durable.ts";
 import { holdLock, type LockHandle } from "../core/files/lock.ts";
-import { isObject } from "../core/validate.ts";
 import { type Registry, validateRegistry } from "../registry/schema.ts";
 import { renameRegistry } from "../registry/store.ts";
 import { optionalRegistry, type StoreServiceContext, withStore } from "../store/context.ts";
@@ -37,10 +36,10 @@ interface Plan extends RenameStep {
   readonly resumed: boolean;
 }
 
-/** A former name: one the journal or the configuration's `renamed` records, or its app. */
-function former(config: WorkspaceConfig, steps: readonly RenameStep[], name: string): boolean {
-  return [...Object.keys(config.renamed ?? {}), ...steps.map((step) => step.from)].some(
-    (key) => key === name || (!name.includes("/") && key.startsWith(`${name}/`)),
+/** A former name: one the journal records, or its app. */
+function former(steps: readonly RenameStep[], name: string): boolean {
+  return steps.some(
+    ({ from: key }) => key === name || (!name.includes("/") && key.startsWith(`${name}/`)),
   );
 }
 
@@ -71,10 +70,7 @@ function plan(
     kind === "app" ? Object.hasOwn(config.apps, name) : config.apps[app]?.roles.includes(name);
   if (!configured(from)) {
     // An interrupted rename leaves the configuration naming TO; FROM is renamed to nothing else.
-    const legacy = config.renamed ?? {};
-    const elsewhere =
-      steps.some((step) => step.from === from && step.to !== to) ||
-      (Object.hasOwn(legacy, from) && legacy[from] !== to);
+    const elsewhere = steps.some((step) => step.from === from && step.to !== to);
     if (configured(to) && !elsewhere) {
       const roles =
         kind === "app"
@@ -87,7 +83,7 @@ function plan(
     }
     throw new StoreError("rename-unknown");
   }
-  if (configured(to) || former(config, steps, to)) {
+  if (configured(to) || former(steps, to)) {
     throw new ReasonedStoreError("rename-target-exists", to);
   }
   const roles = config.apps[app]!.roles.filter(
@@ -122,23 +118,13 @@ function renamedConfig(raw: Record<string, unknown>, step: RenameStep): Record<s
     }
     next.apps = { ...apps, [app]: entry };
   }
-  // CLEANUP (added 2026-12-18): Coordination Kit 21 refuses `renamed`; until `migrate` removes
-  // it, an entry that names the renamed identity follows it.
-  if (isObject(raw.renamed)) {
-    next.renamed = Object.fromEntries(
-      Object.entries(raw.renamed as Record<string, string>).map(([key, value]) => [
-        key,
-        renamedKey(step, value),
-      ]),
-    );
-  }
   return next;
 }
 
 const exists = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 
 /** The handoff checkpoint directory of a renamed app or role, when it still has its old path. */
-export function handoffMove(layout: Layout, step: RenameStep) {
+function handoffMove(layout: Layout, step: RenameStep) {
   const move = { from: join(layout.handoffsDir, step.from), to: join(layout.handoffsDir, step.to) };
   if (!exists(move.from)) {
     return [];
@@ -150,7 +136,7 @@ export function handoffMove(layout: Layout, step: RenameStep) {
 }
 
 /** Every app directory once, for the work files whose owner a rename changes. */
-export function ownerEdits(layout: Layout, rename: (key: string) => string) {
+function ownerEdits(layout: Layout, rename: (key: string) => string) {
   const roots = new Set(
     Object.values(layout.config.apps).map((entry) => resolve(layout.root, entry.path)),
   );
@@ -158,14 +144,14 @@ export function ownerEdits(layout: Layout, rename: (key: string) => string) {
 }
 
 /** Write each rewritten work file, keeping its mode. */
-export function writeOwnerEdits(edits: ReturnType<typeof ownerEdits>): void {
+function writeOwnerEdits(edits: ReturnType<typeof ownerEdits>): void {
   for (const { path, text } of edits) {
     writeDurable(path, text, { mode: lstatSync(path).mode & 0o777 });
   }
 }
 
 /** Record the rename in the journal once; a repeated rename finds it recorded. */
-export function recordRename(store: Store, actor: Actor, step: RenameStep): void {
+function recordRename(store: Store, actor: Actor, step: RenameStep): void {
   store.append({
     actor,
     key: renameEventKey(step),
@@ -175,7 +161,7 @@ export function recordRename(store: Store, actor: Actor, step: RenameStep): void
 }
 
 /** Rename the registry's keys for one step under the held registry lock. */
-export function renameRegistryKeys(
+function renameRegistryKeys(
   clock: Clock,
   layout: Layout,
   revision: number | undefined,

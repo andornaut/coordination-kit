@@ -4,7 +4,7 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
-import { currentName, type Layout } from "../core/configuration/layout.ts";
+import type { Layout } from "../core/configuration/layout.ts";
 import { type GitRunner, outsideRepository, repositoryRoot } from "../core/git.ts";
 import type { WorkFileTarget } from "../store/decisions/decisionLine.ts";
 import type { Renames } from "../store/renames.ts";
@@ -32,8 +32,6 @@ export interface App {
   readonly roles: readonly string[];
   /** The role key `--default-role` resolves `APP` to, and a proposal's owner without `--owner`. */
   readonly defaultRole: string;
-  /** The configuration's former app IDs and role keys with their current names. */
-  readonly renamed?: Readonly<Record<string, string>>;
   /** The renames the store's journal records, read only when a name does not resolve. */
   readonly renames?: () => Renames | undefined;
   /** Why the app cannot be read, or null. */
@@ -166,7 +164,6 @@ export function listApps(
   layout: Layout,
   renames?: () => Renames | undefined,
 ): App[] {
-  const { renamed } = layout.config;
   const branches = new Map<string, ReturnType<typeof defaultBranch>>();
   const branchOf = (checkout: string | null) => {
     if (checkout === null) {
@@ -191,7 +188,6 @@ export function listApps(
         path,
         remote: remoteName(layout),
         roles: entry.roles,
-        ...(renamed === undefined ? {} : { renamed }),
         ...(renames === undefined ? {} : { renames }),
       };
       let checkout: string | null = null;
@@ -227,14 +223,13 @@ export function listApps(
 }
 
 /** The app with this ID, or the app a former ID was renamed to. */
-export function appNamed<T extends Pick<App, "id" | "renamed" | "renames">>(
+export function appNamed<T extends Pick<App, "id" | "renames">>(
   apps: readonly T[],
   name: string,
 ): T {
   const found =
     apps.find((app) => app.id === name) ??
-    apps.find((app) => currentName(app, name, "app") === app.id) ??
-    apps.find((app) => app.renames?.()?.app(currentName(app, name, "app")) === app.id);
+    apps.find((app) => app.renames?.()?.app(name) === app.id);
   if (found === undefined) {
     throw new StoreError("app-unknown");
   }

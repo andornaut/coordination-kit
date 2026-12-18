@@ -208,11 +208,11 @@ describe("rename", () => {
     });
   });
 
-  it("finishes a rename the configuration already records", async () => {
+  it("finishes the registry of a rename the configuration already names", async () => {
     const { configFile, operator, root } = setup();
     const config = JSON.parse(readFileSync(configFile, "utf8"));
     const { [OLD]: entry, ...apps } = config.apps;
-    const recorded = { apps: { ...apps, [NEW]: entry }, renamed: { [OLD]: NEW } };
+    const recorded = { apps: { ...apps, [NEW]: entry } };
     writeFileSync(configFile, `${JSON.stringify({ ...config, ...recorded }, null, 2)}\n`);
     const resumed = await operator("rename", OLD, NEW);
     expect(resumed.code, resumed.err).toBe(EXIT_OK);

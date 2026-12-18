@@ -1,7 +1,7 @@
 // The one committed configuration, coordination-kit.json schema 2: apps and their roles, review
 // policy, and the project's Git and forge settings. A project
 // with one app at `.` and a workspace of many apps use the same file.
-import { type AppRoles, RESERVED_ROLES, ROLE_KEY_PATTERN, slugProblem } from "../address.ts";
+import { type AppRoles, RESERVED_ROLES, slugProblem } from "../address.ts";
 import {
   checkArray,
   checkEnum,
@@ -45,11 +45,6 @@ export interface WorkspaceConfig {
   readonly briefRoot?: string;
   /** Deprecated keys the file still has, each still accepted; omitted when none. */
   readonly deprecated?: readonly DeprecatedKey[];
-  /**
-   * Former app IDs and role keys, each with the current name `rename` gave it. History recorded
-   * under a former name reads under the current one.
-   */
-  readonly renamed?: Readonly<Record<string, string>>;
   /** Review stages; the PR stage carries GitHub's merge method. */
   readonly review?: readonly ReviewStage[];
   /** Deprecated: overrides the default branch derived from each app's checkout. */
@@ -78,6 +73,11 @@ const REPLACED: Readonly<Record<string, string>> = {
   sharedRoles: "list each shared role as a single-role app",
   timezone: "remove it; schedules use the system time zone",
   wakeMinutes: "remove it; scheduled reviews were removed",
+};
+
+/** Keys Coordination Kit 21 refuses, with the change that replaces each. */
+const NOT_ACCEPTED: Readonly<Record<string, string>> = {
+  renamed: "remove it; run migrate with Coordination Kit 20.5.0 first",
 };
 
 /**
@@ -280,61 +280,6 @@ function checkShorts(issues: Issues, apps: Readonly<Record<string, AppEntry>>): 
 }
 
 /**
- * Each former name maps to a current one of the same form: a former app ID to a configured app,
- * a former role key `APP/ROLE` to a configured role key. A former name is never configured again.
- */
-function checkRenamed(issues: Issues, apps: Readonly<Record<string, AppEntry>>, value: unknown) {
-  if (!checkMap(issues, "/renamed", value)) {
-    return;
-  }
-  const configured = new Set(Object.values(apps).flatMap((app) => app.roles));
-  for (const [former, current] of Object.entries(value)) {
-    const at = `/renamed/${former}`;
-    if (!ROLE_KEY_PATTERN.test(former) || RESERVED_ROLES.includes(former)) {
-      issues.add(at, "must be a former app ID or APP/ROLE");
-      continue;
-    }
-    if (typeof current !== "string" || former.includes("/") !== current.includes("/")) {
-      issues.add(at, "must name an app for an app, or APP/ROLE for a role");
-      continue;
-    }
-    if (Object.hasOwn(apps, former) || configured.has(former)) {
-      issues.add(at, "is configured; a former name cannot be reused");
-      continue;
-    }
-    if (current.includes("/") ? !configured.has(current) : !Object.hasOwn(apps, current)) {
-      issues.add(at, `must name a configured ${current.includes("/") ? "role" : "app"}`);
-    }
-  }
-}
-
-/**
- * The current name of an app ID or role key: its own entry in `renamed`, else, for a role key,
- * the current name of its app. An app-valued name (`app`) maps only through app entries.
- */
-export function currentName(
-  config: Pick<WorkspaceConfig, "renamed">,
-  name: string,
-  kind: "app" | "role" = "role",
-): string {
-  const renamed = config.renamed;
-  if (renamed === undefined) {
-    return name;
-  }
-  if (kind === "app") {
-    return name.includes("/") || !Object.hasOwn(renamed, name) ? name : renamed[name]!;
-  }
-  if (Object.hasOwn(renamed, name)) {
-    return renamed[name]!;
-  }
-  const at = name.indexOf("/");
-  const app = at < 0 ? undefined : name.slice(0, at);
-  return app !== undefined && Object.hasOwn(renamed, app)
-    ? `${renamed[app]!}${name.slice(at)}`
-    : name;
-}
-
-/**
  * Validate coordination-kit.json and return it with each app's roles as stored role keys and the
  * deprecated keys it has. Every problem is reported with its JSON pointer.
  */
@@ -346,16 +291,21 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
         issues.add(`/${key}`, `was removed in Coordination Kit 20: ${change}`);
       }
     }
+    for (const [key, change] of Object.entries(NOT_ACCEPTED)) {
+      if (Object.hasOwn(value, key)) {
+        issues.add(`/${key}`, `is not accepted: ${change}`);
+      }
+    }
   }
   const shape = {
     optional: [
       "briefRoot",
       "defaultBranch",
       "remote",
-      "renamed",
       "requiredChecks",
       "review",
       ...Object.keys(REPLACED),
+      ...Object.keys(NOT_ACCEPTED),
       ...Object.keys(DEPRECATED),
     ],
     required: ["schema", "apps"],
@@ -404,9 +354,6 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
       checkIntegration(issues, config);
     }
   }
-  if (isObject(value) && value.renamed !== undefined) {
-    checkRenamed(issues, apps, value.renamed);
-  }
   issues.throwIfAny(configFile);
   const config = value as Json;
   const requiredChecks = (config.requiredChecks ??
@@ -431,9 +378,6 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
       ? {}
       : { defaultBranch: config.defaultBranch as string }),
     ...(config.remote === undefined ? {} : { remote: config.remote as string }),
-    ...(config.renamed === undefined
-      ? {}
-      : { renamed: config.renamed as Readonly<Record<string, string>> }),
     ...(requiredChecks === undefined ? {} : { requiredChecks }),
     ...(config.review === undefined ? {} : { review: reviewStages(config)! }),
     schema: 2,

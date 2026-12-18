@@ -627,7 +627,7 @@ function selectScope<T extends ScopeApp>(
   return { apps: new Set([app]), role: whole ? null : keys[0]! };
 }
 
-type ScopeApp = Pick<App, "id" | "roles" | "renamed" | "renames">;
+type ScopeApp = Pick<App, "id" | "roles" | "renames">;
 
 /** Which apps, roles and store records the address selects. */
 interface Scope<T extends ScopeApp> {
@@ -773,14 +773,9 @@ export function collectStatus(
   address: string | null,
 ): StatusReport {
   const layout = loadLayout(root);
-  const { renamed } = layout.config;
   const apps = Object.entries(layout.config.apps)
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-    .map(([id, entry]) => ({
-      id,
-      roles: entry.roles,
-      ...(renamed === undefined ? {} : { renamed }),
-    }));
+    .map(([id, entry]) => ({ id, roles: entry.roles }));
   const storeWork = readStoreWork(context.io.env, layout);
   return {
     ...storeViews(scopeOf(layout, apps, address), storeWork),

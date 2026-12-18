@@ -1,9 +1,7 @@
 // History under a renamed app or role reads under its current name. The journal keeps the names it
 // recorded, and `rename` records each rename as a `name.renamed` event. Each read maps the
 // structured fields that name an app, a role or a work item through the renames recorded after the
-// event, and through a configuration's legacy `renamed` map. Free text, bodies and evidence stay as
-// recorded.
-import { currentName, type WorkspaceConfig } from "../core/configuration/config.ts";
+// event. Free text, bodies and evidence stay as recorded.
 import type { Json, JsonObject, StoredEvent } from "./types.ts";
 
 /** The journal event kind of one rename. */
@@ -41,18 +39,10 @@ export function renameEventKey(step: RenameStep): string {
   return `${RENAME_KIND}:${step.kind}:${step.from}:${step.to}`;
 }
 
-/**
- * The renames a store reads its events under: the configuration's legacy map for every event,
- * then each recorded step, in journal order, for the events recorded before it.
- */
+/** The renames a store reads its events under: each recorded step, for the events before it. */
 export class NameHistory {
-  readonly #base: Renames | undefined;
   readonly #steps: { readonly seq: number; readonly step: RenameStep }[] = [];
   readonly #cache = new Map<number, Renames | undefined>();
-
-  constructor(base?: Renames) {
-    this.#base = base;
-  }
 
   get size(): number {
     return this.#steps.length;
@@ -89,19 +79,18 @@ export class NameHistory {
       return this.#cache.get(from);
     }
     const later = this.#steps.slice(from).map(({ step }) => step);
-    const base = this.#base;
     const renames =
       later.length === 0
-        ? base
+        ? undefined
         : {
             app: (name: string) =>
               later.reduce(
                 (current, step) =>
                   step.kind === "app" && current === step.from ? step.to : current,
-                base?.app(name) ?? name,
+                name,
               ),
             role: (name: string) =>
-              later.reduce((current, step) => renamedKey(step, current), base?.role(name) ?? name),
+              later.reduce((current, step) => renamedKey(step, current), name),
           };
     this.#cache.set(from, renames);
     return renames;
@@ -112,17 +101,6 @@ export class NameHistory {
 export interface Renames {
   readonly app: (name: string) => string;
   readonly role: (name: string) => string;
-}
-
-/** The renames a configuration records, or undefined when it records none. */
-export function configRenames(config: Pick<WorkspaceConfig, "renamed">): Renames | undefined {
-  if (config.renamed === undefined || Object.keys(config.renamed).length === 0) {
-    return undefined;
-  }
-  return {
-    app: (name) => currentName(config, name, "app"),
-    role: (name) => currentName(config, name),
-  };
 }
 
 /** Fields whose string value is a role key. */

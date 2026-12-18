@@ -17,9 +17,8 @@ sidecar without active file authority refuses with `file-authority-legacy-state`
 channel files and Codex receipts are in the [state directory](configuration.md#state). Projections
 are rebuilt in memory from committed events whenever the store opens. Events keep the names they
 recorded. Projections and event reads map former app IDs and role keys through each later
-`name.renamed` event that [rename](commands.md#rename) records, and through the configuration's
-[renamed](configuration.md#renamed) map, including names inside event keys such as
-`work.started:APP:WORK_ID`. An event recorded after a rename keeps the name it recorded.
+`name.renamed` event that [rename](commands.md#rename) records, including names inside event keys
+such as `work.started:APP:WORK_ID`. An event recorded after a rename keeps the name it recorded.
 
 A checkout moved by a historical checkout rebind keeps its receipts in the state directory:
 `checkout-rebind.json` and the prepared intent `checkout-rebind-ID.json`. Store access and

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { main } from "../cli.ts";
 import { MEMORY, Store } from "../store/db.ts";
-import { configRenames } from "../store/renames.ts";
+import { RENAME_KIND, renameEventKey } from "../store/renames.ts";
 import { recordEvidence, startWork } from "../store/work-records/work.ts";
 import { localItems, validate } from "../work/journal.ts";
 import { commit, GAME, git, IDS, KIT, liveFixture, liveIo, workFile } from "../work/testLive.ts";
@@ -214,8 +214,9 @@ it("exports one lifecycle for work recorded under a former and the current app I
         payload: { ...ref, owner: KIT, pairedRepository: paired.repository },
       });
     }
-    const renames = configRenames({ renamed: { "old-kit": KIT } })!;
-    const renamed = Store.fromEvents(() => new Date(), store.events(), renames);
+    const renamed = Store.fromEvents(() => new Date(), store.events());
+    const step = { from: "old-kit", kind: "app", to: KIT } as const;
+    renamed.append({ actor, key: renameEventKey(step), kind: RENAME_KIND, payload: { ...step } });
     const items = localItems(renamed, KIT, { rootApp: null });
     validate(items, KIT, [KIT]);
     expect(items.get(current.id)?.entries.map(({ data, kind }) => [kind, data.sha])).toEqual([

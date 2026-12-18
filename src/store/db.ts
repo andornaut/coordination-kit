@@ -78,7 +78,7 @@ export class Store {
   readonly #events: StoredEvent[] = [];
   /** Each event as it reads under current names; the same object when no name changed. */
   #views: StoredEvent[] = [];
-  /** The renames recorded in the journal, over the configuration's legacy map. */
+  /** The renames recorded in the journal. */
   readonly #names: NameHistory;
   readonly #keys = new Map<string, StoredEvent>();
   /** Renamed keys of views whose key embeds a renamed app or role. */
@@ -107,12 +107,11 @@ export class Store {
     path: string,
     files?: FileProjection,
     checkpoint?: CompactionCheckpoint,
-    renames?: Renames,
   ) {
     this.path = path;
     this.#clock = clock;
     this.#files = files;
-    this.#names = new NameHistory(renames ?? files?.renames);
+    this.#names = new NameHistory();
     this.#checkpointHead = checkpoint?.head;
     const generationReset = checkpoint?.generationReset;
     this.#generationReset =
@@ -180,12 +179,9 @@ export class Store {
         });
   }
 
-  /**
-   * Independently validate and replay detached events, without writing a local journal, reading
-   * them under `renames` when given.
-   */
-  static fromEvents(clock: Clock, events: readonly StoredEvent[], renames?: Renames): Store {
-    const store = new Store(clock, MEMORY, undefined, undefined, renames);
+  /** Independently validate and replay detached events, without writing a local journal. */
+  static fromEvents(clock: Clock, events: readonly StoredEvent[]): Store {
+    const store = new Store(clock, MEMORY);
     store.#replay(events);
     return store;
   }
@@ -575,7 +571,7 @@ export class Store {
     return this.#names.steps();
   }
 
-  /** The current name of every app ID and role key the journal or configuration renamed. */
+  /** The current name of every app ID and role key the journal renamed. */
   renames(): Renames | undefined {
     this.#ensureOpen();
     return this.#names.at(0);

@@ -263,35 +263,6 @@ and the journal record and reports `resumed: true`. Prints `{schema, kind, from,
 to}], config, registry: {revision} | null, moved: [{from, to}], workFiles: [{path, from, to}],
 resumed}`.
 
-### migrate
-
-```text
-coordination-kit migrate
-```
-
-Converts the configuration to the form Coordination Kit 21 reads:
-
-- Each [renamed](configuration.md#renamed) entry goes through the same rewrite as
-  [rename](#rename): its journal record, the registry keys, the handoff checkpoints and the work
-  files' `owner`. Then `renamed` is removed.
-- Each AI reviewer `skill` of the form `global:NAME` becomes `NAME`, in `coordination-kit.json`
-  and in the configuration file at the top of each app checkout. Other text in those files is
-  kept as written.
-
-Every change is checked before anything is written. The journal records come first, so a run
-that stops leaves `renamed` in place; run it again. A second run changes nothing. Commit the
-changed configuration and work files afterwards.
-
-- The operator or a session of the app at `.` may migrate; another session is refused with
-  `migrate-not-authorized`.
-- Refusal (exit 3): `migrate-unresolved` with the reason, when a change cannot be made: handoff
-  checkpoints under both the former and the current name, several former names moving to one
-  directory, a global skill name with a `.`, or a configuration file that is not valid JSON.
-- `config-conflict` (exit 1): the configuration changed during the command; run it again.
-
-Prints `{schema, config, changed, renamed: [{from, kind, to}], registry: {revision} | null, moved:
-[{from, to}], workFiles: [{path, from, to}], skills: [{file, from, to}]}`.
-
 ## Status
 
 ### status

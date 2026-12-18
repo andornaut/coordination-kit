@@ -73,19 +73,6 @@ To rename the workspace coordinator, the app at `.`, rename its app. It keeps re
 4. Run `ck join` in the coordinator's session: it prints the new role. Messages, questions,
    holds and work recorded as `game-coordinator` read as `games-workspace`.
 
-## Migrate before Coordination Kit 21
-
-Coordination Kit 21 refuses `renamed` and reads a global reviewer skill only by its name. Before
-adopting it, run [`migrate`](../reference/commands.md#migrate) once on the current release:
-
-1. Back up the state directory and finish or cancel open handoffs.
-2. Run `ck migrate` as the operator or from the coordinator's session. It applies each
-   [renamed](../reference/configuration.md#renamed) entry through the same rewrite as `rename`,
-   removes `renamed` and turns each `"skill": "global:NAME"` into `"skill": "NAME"`.
-3. Review and commit the changed `coordination-kit.json` files and work files, in the workspace and
-   in each app checkout the output lists.
-4. Run `ck migrate` again: it reports `changed: false`.
-
 ## Back up and verify the store
 
 The state directory `.coordination-kit/` is ignored by Git, so back it up separately from the
