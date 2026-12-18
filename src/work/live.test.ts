@@ -606,10 +606,10 @@ describe("work verbs on work-file items", () => {
     expect(git(fixture.kit, "rev-parse", "main")).toBe(sha);
 
     const io = liveIo(fixture, fixture.root);
-    const exit = await main(io, ["status", KIT, "--state", "done"]);
+    const exit = await main(io, ["work", "list", "--closed", "--since", "2000-01-01"]);
     expect(exit, io.output().err).toBe(EXIT_OK);
     expect(JSON.parse(io.output().out).items).toContainEqual(
-      expect.objectContaining({ app: KIT, id: item.id, status: "done" }),
+      expect.objectContaining({ app: KIT, id: item.id, milestone: "done" }),
     );
     expect(code(() => workBlock(kit, item, { reason: "Late" }))).toBe("work-finished");
     // Acceptance stages continue after the item closes.
@@ -992,7 +992,7 @@ describe("work commands", () => {
     expect(await show()).toMatchObject(unavailable);
   });
 
-  it("lists every item with its milestone, or those matching a description", async () => {
+  it("lists the open items with their milestones, or every item matching a description", async () => {
     const fixture = kitFixture();
     const run = async (...argv: string[]) => {
       const io = liveIo(fixture, fixture.root);
@@ -1012,13 +1012,10 @@ describe("work commands", () => {
       `${GAME}:sg-0003`,
       `${KIT}:sk-0001`,
       `${KIT}:sk-0002`,
-      `${KIT}:sk-0003`,
     ]);
-    expect(listed.items.find(({ id }) => id === "sk-0003")).toMatchObject({
-      kind: "file",
-      milestone: "done",
-      owner: KIT,
-    });
+    expect(JSON.parse((await run("work", "list", "sk-0003")).out).items).toMatchObject([
+      { kind: "file", milestone: "done", owner: KIT },
+    ]);
     expect(listed.items.find(({ id }) => id === "sg-0003")).toMatchObject({ owner: ROLES.art });
     const found = JSON.parse((await run("work", "list", "Owned item")).out);
     expect(found).toMatchObject({ match: "title", query: "Owned item", status: "match" });
@@ -1111,11 +1108,13 @@ describe("closed work history", () => {
     expect(ids(later.items)).toEqual(["sk-0004"]);
     const future = JSON.parse((await run("--closed", "--since", "2100-01-01")).out);
     expect([future.items, future.requests]).toEqual([[], []]);
-    // Without --closed, the list still names every item with its closing time.
-    const everything = JSON.parse((await run()).out);
-    expect(everything.items.find(({ id }: { id: string }) => id === "sk-0001")).toMatchObject({
+    // Without --closed, the list holds the open items and open requests.
+    const open = JSON.parse((await run()).out);
+    expect(ids(open.items)).not.toContain("sk-0003");
+    expect(open.items.find(({ id }: { id: string }) => id === "sk-0001")).toMatchObject({
       closedAt: null,
     });
+    expect(ids(open.requests)).toEqual(["request-open"]);
     for (const argv of [
       ["--closed"],
       ["--since", "2026-11-01"],
@@ -1194,17 +1193,19 @@ describe("apps sharing one checkout", () => {
     workCommit(alpha, itemOf(alpha, "alpha", "al-0001"), { sha, stage: "merged" });
     const closed = await workVerify(alpha, itemOf(alpha, "alpha", "al-0001"), PASSED);
     expect(closed.record).toMatchObject({ repository: "alpha", state: "finished" });
-    const status = liveIo(fixture, fixture.root);
-    expect(
-      await main(status, ["status", "--state", "done", "--state", "in-progress"]),
-      status.output().err,
-    ).toBe(EXIT_OK);
-    const report = JSON.parse(status.output().out) as {
-      items: { app: string; id: string; status: string }[];
+    const listed = async (...argv: string[]) => {
+      const io = liveIo(fixture, fixture.root);
+      expect(await main(io, ["work", "list", ...argv]), io.output().err).toBe(EXIT_OK);
+      const { items } = JSON.parse(io.output().out) as {
+        items: { app: string; id: string; milestone: string }[];
+      };
+      return items.filter(({ app }) => app !== KIT && app !== GAME);
     };
-    expect(report.items.filter(({ app }) => app !== KIT && app !== GAME)).toEqual([
-      expect.objectContaining({ app: "alpha", id: "al-0001", status: "done" }),
-      expect.objectContaining({ app: "beta", id: "be-0001", status: "in-progress" }),
+    expect(await listed()).toEqual([
+      expect.objectContaining({ app: "beta", id: "be-0001", milestone: "in-progress" }),
+    ]);
+    expect(await listed("--closed", "--since", "2026-01-01")).toEqual([
+      expect.objectContaining({ app: "alpha", id: "al-0001", milestone: "done" }),
     ]);
   });
 

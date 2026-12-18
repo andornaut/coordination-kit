@@ -172,7 +172,7 @@ no single app is there. Its companion record is under `coordinator/upgrades/`.
 History before the marker is read as follows:
 
 - A declared `deployment` or `release` that landed or closed as done before the marker's time
-  counts as deployed in [status](commands.md#status) and [work verify](commands.md#work-verify).
+  counts as deployed in [work list](commands.md#work-list) and [work verify](commands.md#work-verify).
   In a store that holds events and no marker, all of its history counts. A store whose first event
   is the marker, and an absent or empty store, have none.
 - A proposal recorded without an `app` belongs to the marker's `app`, read through
@@ -617,9 +617,9 @@ could not be read.
 ## Requests
 
 Historical `request.imported` and `request.closed` events record requests imported from a retired
-ledger. `status` lists an open imported request as a `requested` item of its owner's app until a
-work file names it, and as one of the `requests` of each work item it names. `work list --closed`
-lists a closed request that no work file names.
+ledger. `work list` lists an open imported request that no work file names under `requests` and
+as a `requested` item of its owner's app, and `work list --closed` lists a closed one. A request a
+work file names is one of that item's linked requests.
 
 ## Temporary artifacts
 

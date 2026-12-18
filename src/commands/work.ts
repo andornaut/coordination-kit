@@ -475,6 +475,7 @@ interface Listed {
   readonly blocked: boolean;
   /** When a closed item closed; null for open items and unknown times. */
   readonly closedAt: string | null;
+  readonly closed: boolean;
   readonly userOriginated: boolean;
 }
 
@@ -485,12 +486,13 @@ async function listed(context: WorkContext): Promise<{
   /** The error that made the store unavailable, if one did. */
   readonly failure: unknown;
 }> {
-  const inventory = collectInventory({ git: context.git, io: context }, context.layout.root, null);
+  const inventory = collectInventory({ git: context.git, io: context }, context.layout.root);
   const items = new Map<string, Listed>();
   for (const item of inventory.items) {
     items.set(`${item.app}:${item.id}`, {
       app: item.app,
       blocked: item.blocked,
+      closed: CLOSED.has(item.status),
       closedAt: CLOSED.has(item.status) ? item.completedAt : null,
       id: item.id,
       kind: "file",
@@ -510,6 +512,7 @@ async function listed(context: WorkContext): Promise<{
             items.set(`${task.appId}:${task.id}`, {
               app: task.appId,
               blocked: false,
+              closed: isClosedProjectTask(task.state),
               closedAt: isClosedProjectTask(task.state) ? (task.closure?.at ?? null) : null,
               id: task.id,
               kind: "proposed",
@@ -557,14 +560,15 @@ function closedSince(
   };
 }
 
-/** The listed fields of an item: `userOriginated` serves `--audit` only. */
-function shown(item: Listed): Omit<Listed, "userOriginated"> {
+/** The listed fields of an item: `closed` and `userOriginated` serve the selection only. */
+function shown(item: Listed): Omit<Listed, "closed" | "userOriginated"> {
   const { app, blocked, closedAt, id, kind, milestone, owner, title } = item;
   return { app, blocked, closedAt, id, kind, milestone, owner, title };
 }
 
 /**
- * `work list [TEXT]`: every item, or those whose ID or title matches TEXT, with its milestone.
+ * `work list [TEXT]`: the open items and open requests without a work file, or every item whose ID
+ * or title matches TEXT, with its milestone.
  * `work list --closed --since T [--audit]`: the items and unmatched requests closed at or after T,
  * newest first; `--audit` keeps the user-originated ones.
  */
@@ -602,10 +606,17 @@ export const workList = work(
         status: complete ? "listed" : "unavailable",
       };
     }
-    const found =
-      query === null
-        ? { match: null, matches: items, status: complete ? "listed" : "unavailable" }
-        : findNamedWork(query, items, complete);
+    if (query === null) {
+      return {
+        ...common,
+        items: items.filter((item) => !item.closed).map(shown),
+        match: null,
+        query,
+        requests: inventory.unmatchedRequests.filter((request) => request.closedAt === null),
+        status: complete ? "listed" : "unavailable",
+      };
+    }
+    const found = findNamedWork(query, items, complete);
     return {
       ...common,
       items: found.matches.map(shown),

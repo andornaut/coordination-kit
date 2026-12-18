@@ -31,14 +31,15 @@ runner sends notices with `msg send --from delivery-kit --key KEY` and records d
 configuration or runner state. Project maintainers own configuration and pins. Each kit supports
 standalone installation.
 
-`check` applies the work-file and documentation conventions to every configured app. `status`
-reads every app's checkout through local Git refs only and derives one status per item from
+`check` applies the work-file and documentation conventions to every configured app. `work list`
+reads every app's checkout through local Git refs only and derives one milestone per item from
 front matter, store records, the landing commit on `main` and recorded or tagged delivery
-evidence. It reports the open items with a summary of each store record; `work show` prints the
-full record and `work list --closed --since` the closed history.
+evidence. It lists the open items, and with `--closed --since` the closed history; `work show`
+prints one item's store record. `status` reads only the store: the pending questions, unread
+messages, active holds and stale channel servers that need attention.
 
 Reference: [libraries](../reference/libraries.md), [work files](../reference/work-files.md),
-[status](../reference/commands.md#status).
+[work list](../reference/commands.md#work-list), [status](../reference/commands.md#status).
 
 ## Work items
 
@@ -143,6 +144,6 @@ Reference: [libraries](../reference/libraries.md), [work files](../reference/wor
 | ck-0198 | Prune the store in one locked pass without a preview                    | [ck-0198.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0198.md) |
 | ck-0200 | Report the cause of status, wake and configuration errors               | [ck-0200.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0200.md) |
 | ck-0201 | Verify store history once per open                                      | [ck-0201.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0201.md) |
-| ck-0203 | Report only open work in status                                         | [ck-0203.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0203.md) |
+| ck-0203 | Report only store state in status and list work in work list            | [ck-0203.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0203.md) |
 | ck-0204 | Check store companion files with one hash each                          | [ck-0204.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0204.md) |
 | ck-0205 | Move harness lineage parsing to the adapters                            | [ck-0205.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0205.md) |

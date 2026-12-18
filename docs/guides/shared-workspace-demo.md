@@ -144,10 +144,10 @@ git commit -m 'Approve Dashboard README work'
 ck check dashboard
 ck msg send --to dashboard/builder --link work=dashboard:dash-0001 \
   --body 'dash-0001 is approved on Dashboard main.'
-ck status dashboard --format markdown
+ck work list
 ```
 
-`check` reports `"ok": true`. The status report lists `dash-0001` under Outstanding as approved.
+`check` reports `"ok": true`. The work list shows `dash-0001` with milestone `approved`.
 The work file supplies the approved scope and owner. The message tells the builder it is ready
 to start.
 
@@ -206,17 +206,12 @@ test "$(git rev-parse origin/main)" = "$candidate"
 ck work commit dashboard:dash-0001 "$candidate" --stage merged
 ck work verify dashboard:dash-0001
 ck work show dashboard:dash-0001
-ck status dashboard --format markdown
+ck work list dash-0001
 ```
 
 `work verify` checks that the merge is on the default branch, records it as `verified` and,
 because the item declares `shipment: source`, confirms that the remote default branch contains it
-before recording the item done. `work show` reports the finished store record. In the status
-report, the Dashboard **Done** section contains a line like this, with the actual abbreviated
-landing SHA in place of `SHA`:
-
-```text
-- dash-0001: Document how to open Dashboard (done; landed SHA; source published and verified)
-```
+before recording the item done. `work show` reports the finished store record with its `merged`,
+`verified` and `published` evidence, and `work list` shows `dash-0001` with milestone `done`.
 
 You can inspect either view again without changing the inbox or work state.

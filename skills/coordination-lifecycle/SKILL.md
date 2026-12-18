@@ -35,8 +35,8 @@ with `hold set [HOLD_ID] TARGET --reason TEXT` and lift your own hold with `hold
 
 Search the user's description or supplied exact ID with `work list "description"`. It reports
 `match`, `ambiguous`, `no-match` or `unavailable` with each item's app, kind, owner and
-milestone. Use `work show WORK` for exact detail and `status [ADDRESS]` for an app or role's
-inventory. Read `question list --state pending` and `hold list --state active` before starting
+milestone. Use `work show WORK` for exact detail, `work list` for the open items and
+`status [ADDRESS]` for an app or role's pending questions, unread messages and holds. Read `question list --state pending` and `hold list --state active` before starting
 or resuming.
 
 For a `match`, confirm the exact ID, app, kind, owner, approved scope, and current stage. If

@@ -136,7 +136,6 @@ export function createShipmentMatcher(
         onOrigin: land === null || onOrigin === null ? null : onOrigin.has(land.sha),
       },
       deployed: storeDeployed || deployed !== null,
-      deployedAt: deployed?.at ?? null,
       landed: merged !== undefined || confirmedLanding,
       landedAt: confirmedLanding ? land.at : null,
       publishedSource,

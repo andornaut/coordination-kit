@@ -264,67 +264,17 @@ reports `resumed: true`. Prints `{schema, kind, from, to, roles: [{from, to}], c
 ### status
 
 ```text
-coordination-kit status [ADDRESS] [--since ISO_TIMESTAMP] [--state STATE ...] [--audit] [--format json|markdown]
-coordination-kit status [ADDRESS] --store-only [--format json|markdown]
+coordination-kit status [ADDRESS] [--format json|markdown]
 ```
 
-Read-only status of every configured app's open work items, or of one app (`APP`) or role
-(`APP/ROLE`). It writes nothing and uses no network: each checkout is read through its local
-default branch and, when present, that branch on the remote, with no fetch, and the store is read
-once. Each app's [default branch](configuration.md#default-branch) is derived from its checkout,
-and the [configuration](configuration.md) names the remote (`remote`, `origin` unless set); this
-section writes `main` and the remote default branch.
+Read-only report of what needs attention in every configured app, or in one app (`APP`) or role
+(`APP/ROLE`): pending questions, unread originals with their wake evidence, active holds and stale
+channel servers. It reads the store and the configuration once, runs no Git command and uses no
+network. An absent store reports `absent`. [work list](#work-list) lists the work items and
+[work show](#work-show) prints one.
 
-- **Apps:** every configured app with its checkout, roles, availability and the `main` and
-  the remote default branch commits. Several apps may share a checkout.
-- **Items:** each open item: a `<app path>/docs/work/<id>.md` on the default branch that is not
-  `done`, `declined`, `cancelled` or `superseded`, joined with a summary of its
-  [store work record](store.md) and any imported requests that name it. A store record without a
-  work file keeps its item with `workFile: null`. [work show](#work-show) prints an item's full
-  record, and [work list --closed](#work-list) lists closed items.
-- **Store:** pending questions, unread originals with their wake evidence, active holds and open
-  imported requests. An absent store reports `absent`.
-- **Filters:** `--state` selects items by status in place of the open items, closed statuses
-  included, and `unverified` selects done items whose declared shipment lacks evidence.
-- **Deprecated:** `--since` limits the closed items `--state` selects to those with evidence at or
-  after its time, and `--audit` keeps user-originated items and requests. Use
-  `work list --closed --since T [--audit]` instead.
-- **Store only:** `--store-only` reads the store and the configuration and runs no Git command for
-  the apps. It prints `{schema, root, store, filters, storeOnly: true, pendingQuestions, unread,
-activeHolds, staleChannels}`: `apps`, `items` and `unmatchedRequests` need the apps' work files
-  and are omitted. It takes no `--since`, `--state` or `--audit`.
-
-#### Delivery evidence
-
-- **Landing:** the latest `merged` stage evidence when it resolves in the history of the default
-  branch or its remote branch, else the first commit on the default branch that sets the work file
-  to `done`, else the oldest non-bookkeeping commit whose message names the ID or whose subject is
-  the title. Bookkeeping commits change only the app's `docs/work/` and `docs/design/` or add the
-  item.
-- **Deployment:** `deployed` or `published` stage evidence recorded with
-  [work commit](#work-commit), or, for `shipment: release`, the first release tag
-  (`vMAJOR.MINOR.PATCH`) containing the landing. Store evidence is preferred to Git, and
-  `deliverySource` names which one applied. A declared `deployment` or `release` that landed or
-  closed as done before the store's [upgrade marker](store.md#upgrade-marker) counts as deployed,
-  with `deliverySource.deployment: "history"`.
-- **Verification:** `deliveryVerified` is true with deployment or verified source evidence, false
-  for a `done` item whose declared [shipment](work-files.md#close-on-shipment) lacks it, else null.
-
-#### Status precedence
-
-A work-file item takes the first status that applies:
-
-1. `superseded`: front matter `superseded`, or an active work file on the default branch names it in
-   `supersedes`.
-2. `cancelled`, `declined` or `done`: the front-matter status.
-3. `deployed`, then `landed`: deployment or landing evidence.
-4. `in-progress`: front matter `approved` and started in the store.
-5. `approved`, then `proposed` for `proposed` or any other value.
-
-An item is `blocked` when its store record has an open block, with its reason and the role that can
-clear it. `waitingOnUser` is true for proposed items and for items with a pending linked question.
-
-#### Output
+`--store-only`, `--state STATE`, `--since ISO_TIMESTAMP` and `--audit` are deprecated: they are
+accepted and ignored.
 
 Stdout is one JSON object, schema 3; field order is not significant.
 
@@ -332,31 +282,21 @@ Stdout is one JSON object, schema 3; field order is not significant.
 schema            3
 root, store       {status: available | absent | unavailable, reason?}; reason is the store's
                   refusal code, or store-unreadable for any other failure
-filters           {address, since, states, audit}
-apps              [{app, name, path, checkout, roles, status, reason, main, originMain}]
+filters           {address}
 pendingQuestions  [{id, role, title, work, options, state, openedAt, decision, ...}]
 unread            [{id, from, to, wake}]
 activeHolds       [{id, role, scope, source, reason, state, setAt, releasedAt}]
 staleChannels     [{role, wake, at}]: roles whose latest wake was guarded with
                   channel-server-stale; reconnect the channel (/mcp) or restart the session
-unmatchedRequests [{id, app, owner, state, summary, work, closedAt, ...}]; open requests no work
-                  file names
-items             [{app, id, title, status, replacement, blocked, blocker, owner, waitingOnUser,
-                    userOriginated, deliveryVerified, deliveryEvidence, latestEvidenceAt,
-                    completedAt, workFile, requests, store, deliverySource, delivery}]
-store (an item's) {state, latestEvidence: {stage, sha, ref, at} | null}, or null without a record
 ```
 
-Items are ordered by app, then ID. `--format markdown` prints, per app, Done (deployed items
-awaiting closure, and closed items `--state` selects), In progress, New, Outstanding and Waiting on
-the user, each item once, with pending questions, active holds and requests without a work file
-(`unmatchedRequests`).
+`--format markdown` prints the pending questions, unread originals, active holds and any stale
+channel servers.
 
-When the store or a selected app is unavailable the command prints its output and exits 1 with
-`status-incomplete`, unless the store refused with a code a retry cannot clear, such as
-`external-state-root` or `journal-corrupt`: it then refuses with that code (exit 3) after the
-output. An unknown app or role is `unknown-address`. A usage error, including a
-malformed address or `--state`, exits 2.
+When the store is unavailable the command prints its output and exits 1 with `status-incomplete`,
+unless the store refused with a code a retry cannot clear, such as `external-state-root` or
+`journal-corrupt`: it then refuses with that code (exit 3) after the output. An unknown app or
+role is `unknown-address`. A malformed address or `--format` value is a usage error (exit 2).
 
 ## Roles and wakes
 
@@ -705,12 +645,16 @@ coordination-kit work list [TEXT]
 coordination-kit work list --closed --since ISO_TIMESTAMP [--audit]
 ```
 
-Lists every item, open and closed, with its app, kind, owner, milestone, block and `closedAt`, or
-the items whose ID or title matches `TEXT`: an exact ID first, then a normalized title, then all
-query tokens. Prints `{schema, status, match, query, items, apps, store, complete}`, where `status`
-is `listed`, `match`, `ambiguous`, `no-match` or `unavailable`. Reads local records only and exits
-1 with `status-incomplete` when a source is unavailable, or, after the output, refuses with the
-store's own code when a retry cannot clear it, as [status](#status) does.
+Lists the open work of every configured app: each item with its app, kind, owner, milestone, block
+and `closedAt`, and the open imported requests no work file names. An open item is a proposed item
+that is not `declined` or `cancelled`, or a work file on the default branch, joined with its
+[store work record](store.md) and any imported requests that name it, whose milestone is not
+`done`, `declined`, `cancelled` or `superseded`. A store record without a work file keeps its item.
+Prints `{schema, status, match: null, query: null, items, requests, apps, store, complete}`.
+
+With `TEXT`, lists the items, open or closed, whose ID or title matches it: an exact ID first, then
+a normalized title, then all query tokens. Prints `{schema, status, match, query, items, apps,
+store, complete}`, where `status` is `listed`, `match`, `ambiguous`, `no-match` or `unavailable`.
 
 `--closed --since` lists the closed history: the items that closed at or after the time, and the
 imported requests without a work file that closed then. A work-file item closes as `done`,
@@ -719,10 +663,51 @@ store, whichever is later; a proposed item closes as `declined` or `cancelled`. 
 date, read as midnight UTC, or a timestamp with a timezone, such as `2026-12-17` or
 `2026-12-17T09:00-05:00`; a time without a timezone is a usage error. `--audit` keeps
 user-originated work-file items (an `approved` reference that starts with `user`, or a linked
-request from the user) and requests from the user. Prints `{schema, status, since, audit, items, requests, apps, store, complete}`,
-with `since` normalized to UTC, each list newest first, and `requests` in the form of
-[status](#output) `unmatchedRequests`. `--closed` takes no `TEXT`, and `--since` and `--audit`
-need `--closed`.
+request from the user) and requests from the user. Prints `{schema, status, since, audit, items,
+requests, apps, store, complete}`, with `since` normalized to UTC and each list newest first.
+`--closed` takes no `TEXT`, and `--since` and `--audit` need `--closed`.
+
+`apps` lists every configured app as `{app, name, path, checkout, roles, status, reason, main,
+originMain}`. Several apps may share a checkout. `requests` lists
+`{id, app, owner, state, summary, work, closedAt, ...}`. Each checkout is read through its local
+[default branch](configuration.md#default-branch) and, when present, that branch on the
+configured remote, with no fetch; this section writes `main` for the default branch. The command
+writes nothing, exits 1 with `status-incomplete` when the store or an app is unavailable, or,
+after the output, refuses with the store's own code when a retry cannot clear it, as
+[status](#status) does.
+
+#### Milestones
+
+A work-file item takes the first milestone that applies:
+
+1. `superseded`: front matter `superseded`, or an active work file on the default branch names it in
+   `supersedes`.
+2. `cancelled`, `declined` or `done`: the front-matter status.
+3. `deployed`, then `landed`: deployment or landing evidence.
+4. `in-progress`: front matter `approved` and started in the store.
+5. `approved`, then `proposed` for `proposed` or any other value.
+
+An item is `blocked` when its store record has an open block, or a linked imported request is
+blocked or waiting.
+
+#### Delivery evidence
+
+An open item, and a closed item without store evidence or a store close, takes its delivery
+evidence as follows. A closed item with either reports its recorded evidence and reads no Git
+history for it: `merged` lands it at that commit, and `deployed` or `published` deploys it.
+
+- **Landing:** the latest `merged` stage evidence when it resolves in the history of the default
+  branch or its remote branch, else the first commit on the default branch that sets the work file
+  to `done`, else the oldest non-bookkeeping commit whose message names the ID or whose subject is
+  the title. Bookkeeping commits change only the app's `docs/work/` and `docs/design/` or add the
+  item.
+- **Deployment:** `deployed` or `published` stage evidence recorded with
+  [work commit](#work-commit), or, for `shipment: release`, the first release tag
+  (`vMAJOR.MINOR.PATCH`) containing the landing. Store evidence is preferred to Git. A declared
+  `deployment` or `release` that landed or closed as done before the store's
+  [upgrade marker](store.md#upgrade-marker) counts as deployed.
+- **Verification:** deployment or verified source evidence verifies a declared
+  [shipment](work-files.md#close-on-shipment), as [work verify](#work-verify) requires.
 
 ### work show
 
@@ -788,7 +773,7 @@ coordination-kit work commit WORK SHA [--stage implemented|merged|verified|publi
 ```
 
 Records a stage commit of a work-file item; the stage defaults to `implemented`. Delivery tools
-record deployment with `--stage deployed` or `--stage published`, which [status](#status) reads.
+record deployment with `--stage deployed` or `--stage published`, which [work list](#work-list) reads.
 
 ### work block
 

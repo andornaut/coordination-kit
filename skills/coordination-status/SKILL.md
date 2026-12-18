@@ -20,11 +20,12 @@ result unknown.
 - Use `work show WORK` for the item's owner, recorded stage, store record and covering holds.
   A proposed item also shows its candidate and dependencies: follow `dependsOn` and any
   `dependencyReplacements` to find prerequisites that still need to land.
-- Run `status [ADDRESS]`, with an app (`APP`) or role (`APP/ROLE`) when requested, for the open
-  work. Read `items`, `pendingQuestions`, `activeHolds`, `unread` and `unmatchedRequests`
-  together. Check app and store availability even when the item list is empty.
-- Run `work list --closed --since T` for the items and requests closed at or after `T`, a date
-  or a timestamp with a timezone.
+- Run `status [ADDRESS]`, with an app (`APP`) or role (`APP/ROLE`) when requested, for what
+  needs attention: `pendingQuestions`, `unread`, `activeHolds` and `staleChannels`. Check store
+  availability even when every list is empty.
+- Run `work list` for the open items and the open `requests` without a work file, and
+  `work list --closed --since T` for those closed at or after `T`, a date or a timestamp with a
+  timezone. Check app and store availability even when the item list is empty.
 - Read `question list --state pending` and `hold list --state active` for current decisions
   and holds, and `graph why DECISION` for a decision's history.
 

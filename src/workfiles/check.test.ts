@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { collectStatus } from "../status/collect.ts";
+import { collectInventory } from "../status/collect.ts";
 import { buildGraph } from "../work/graph.ts";
 import { workStart } from "../work/live.ts";
 import { commit, IDS, itemOf, KIT, live, liveFixture, workFile } from "../work/testLive.ts";
@@ -541,13 +541,8 @@ describe("nested index compatibility", () => {
       [`docs/work/index/${decoy}.md`]: workFile(decoy, "Index metadata", "approved"),
     });
     const context = live(fixture, IDS.kit);
-    const status = collectStatus({ git: context.git, io: { env: context.env } }, fixture.root, {
-      address: KIT,
-      audit: false,
-      since: null,
-      states: [],
-    });
-    expect(status.items.map(({ id }) => id)).toEqual(["sk-0001"]);
+    const status = collectInventory({ git: context.git, io: { env: context.env } }, fixture.root);
+    expect(status.items.filter(({ app }) => app === KIT).map(({ id }) => id)).toEqual(["sk-0001"]);
     const graph = buildGraph(context.git, context.apps, null);
     expect(
       [...graph.nodes.values()].filter(({ type }) => type === "work").map(({ id }) => id),

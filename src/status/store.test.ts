@@ -30,9 +30,11 @@ import { collectInventory, type StatusItem } from "./collect.ts";
 
 const PASSED = () => Promise.resolve("passed" as const);
 
-function status(root: string, address = KIT) {
+/** The inventory, its items limited to the app. */
+function status(root: string, app = KIT) {
   const env = { PATH: process.env.PATH };
-  return collectInventory({ git: systemGit(env), io: { env } }, root, address);
+  const inventory = collectInventory({ git: systemGit(env), io: { env } }, root);
+  return { ...inventory, items: inventory.items.filter((item) => item.app === app) };
 }
 
 function item(root: string, id: string): StatusItem {

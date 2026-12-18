@@ -361,8 +361,8 @@ export const SPECS = {
     group: "work",
     options: WORK_LIST_OPTIONS,
     summary:
-      "list work items with their milestones, those whose ID or title matches TEXT, or those " +
-      "closed since a date or timestamp",
+      "list the open work items and requests with their milestones, the items whose ID or title " +
+      "matches TEXT, or those closed since a date or timestamp",
   },
   "work show": {
     forms: [["WORK"]],

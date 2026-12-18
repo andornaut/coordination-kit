@@ -14,7 +14,7 @@ import {
 } from "../../core/configuration/workspaceWake.ts";
 import { TEST_CLOCK, TEST_CONTEXT, TEST_NOW } from "../../core/testFixtures.ts";
 import { updateRegistry } from "../../registry/store.ts";
-import { collectStoreStatus } from "../../status/collect.ts";
+import { collectStatus } from "../../status/collect.ts";
 import { Store, storeRoot } from "../db.ts";
 import { openQuestion, setHold } from "../decisions/questions.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture, TECH } from "../testStore.ts";
@@ -155,7 +155,7 @@ describe("wakes behind an accepted wake", () => {
     ]);
     expect(await send(TECH_ROLE)).toMatchObject({ status: "guarded" });
     // status reports the role, with or without the apps' Git.
-    const reported = collectStoreStatus({ io: { env: {} } }, layout.root, null).staleChannels;
+    const reported = collectStatus({ io: { env: {} } }, layout.root, null).staleChannels;
     expect(reported.map(({ role }) => role)).toEqual([TECH_ROLE]);
     // A restarted server records the installed version, and the next send wakes it.
     serve("20.3.4");

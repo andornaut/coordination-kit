@@ -44,8 +44,6 @@ import {
 } from "./collect.ts";
 import { storeUnavailableReason } from "./sources.ts";
 
-type StatusOptions = Parameters<typeof collectStatus>[2];
-
 const GAME = "sample-game";
 const KIT = "sample-kit";
 const TECH_ROLE = `${GAME}/tech`;
@@ -71,8 +69,6 @@ function request(
     ...fields,
   };
 }
-
-const ALL: StatusOptions = { address: null, audit: false, since: null, states: [] };
 
 let clock = Date.parse("2026-11-01T00:00:00Z");
 
@@ -380,16 +376,25 @@ function countingGit(calls: { cwd: string; command: string }[]): GitRunner {
   };
 }
 
-function run(fixture: Fixture, options: Partial<StatusOptions> = {}): StatusReport {
-  return collectStatus({ git: systemGit({}), io: { env: {} } }, fixture.root, {
-    ...ALL,
-    ...options,
-  });
+function run(fixture: Fixture, address: string | null = null): StatusReport {
+  return collectStatus({ io: { env: {} } }, fixture.root, address);
 }
 
-/** Every item, open and closed, with its full store record. */
-function all(fixture: Pick<Fixture, "root">, address: string | null = null): WorkInventory {
-  return collectInventory({ git: systemGit({}), io: { env: {} } }, fixture.root, address);
+/**
+ * Every item, open and closed, with its full store record; only the app's items when named.
+ * `deriveClosed` derives closed items from Git history, as `work verify` does.
+ */
+function all(
+  fixture: Pick<Fixture, "root">,
+  app: string | null = null,
+  deriveClosed = false,
+): WorkInventory {
+  const inventory = collectInventory({ git: systemGit({}), io: { env: {} } }, fixture.root, {
+    deriveClosed,
+  });
+  return app === null
+    ? inventory
+    : { ...inventory, items: inventory.items.filter((entry) => entry.app === app) };
 }
 
 function item<T extends { readonly id: string }>(
@@ -403,14 +408,26 @@ function item<T extends { readonly id: string }>(
   return found;
 }
 
-async function cli(fixture: Fixture, ...args: string[]) {
+async function command(fixture: Fixture, args: readonly string[]) {
   let out = "";
   let err = "";
   const code = await main(
     { cwd: "/nonexistent", env: {}, err: (text) => (err += text), out: (text) => (out += text) },
-    ["--root", fixture.root, "status", ...args],
+    ["--root", fixture.root, ...args],
   );
   return { code, err, out };
+}
+
+function ids(entries: readonly { readonly id: string }[]): string[] {
+  return entries.map(({ id }) => id);
+}
+
+function cli(fixture: Fixture, ...args: string[]) {
+  return command(fixture, ["status", ...args]);
+}
+
+function workList(fixture: Fixture, ...args: string[]) {
+  return command(fixture, ["work", "list", ...args]);
 }
 
 describe("status", () => {
@@ -444,15 +461,17 @@ describe("status", () => {
     const missing = await buildFixture("different-checkout-name");
     renameSync(missing.game, join(missing.base, "moved-checkout"));
 
-    const result = await cli(missing, GAME);
+    const result = await workList(missing);
 
     expect(result).toMatchObject({
       code: EXIT_INVALID,
       err: "coordination-kit: status-incomplete\n",
     });
-    expect(JSON.parse(result.out).apps).toMatchObject([
-      { app: GAME, path: missing.game, status: "unavailable" },
-    ]);
+    expect(JSON.parse(result.out).apps).toContainEqual(
+      expect.objectContaining({ app: GAME, path: missing.game, status: "unavailable" }),
+    );
+    // Status reads no app checkout, so the missing one leaves it complete.
+    expect((await cli(missing)).code).toBe(EXIT_OK);
   });
 
   it("reads configured apps whether or not their roles are registered", async () => {
@@ -462,12 +481,17 @@ describe("status", () => {
       delete draft.roles[TECH_ROLE];
       delete draft.roles[KIT];
     });
-    const result = await cli(unregistered, KIT);
+    const result = await workList(unregistered);
     expect(result.code, result.err).toBe(EXIT_OK);
-    expect(JSON.parse(result.out)).toMatchObject({
-      apps: [{ app: KIT, roles: [KIT], status: "available" }],
-      items: [{ id: "sk-0002" }, { id: "sk-0003" }],
-    });
+    const listed = JSON.parse(result.out);
+    expect(listed.apps).toContainEqual(
+      expect.objectContaining({ app: KIT, roles: [KIT], status: "available" }),
+    );
+    expect(
+      listed.items
+        .filter(({ app }: { app: string }) => app === KIT)
+        .map(({ id }: { id: string }) => id),
+    ).toEqual(["sk-0002", "sk-0003"]);
   });
 
   it("attributes each shipment path to the exact merged revision, even when closure comes later", async () => {
@@ -535,7 +559,7 @@ describe("status", () => {
     } finally {
       store.close();
     }
-    const result = all(shipped, KIT);
+    const result = all(shipped, KIT, true);
     expect(item(result, "sk-0010")).toMatchObject({
       delivery: {
         deployed: { sha: release, tag: "v2.0.0" },
@@ -604,7 +628,7 @@ describe("status", () => {
     } finally {
       store.close();
     }
-    const status = all(shipped, GAME);
+    const status = all(shipped, GAME, true);
     expect(item(status, "sg-0020")).toMatchObject({
       deliveryEvidence: "deployed",
       deliverySource: { deployment: "store" },
@@ -708,20 +732,19 @@ describe("status", () => {
         status: "done",
       });
     }
-    expect(run(fixture, { states: ["unverified"] }).items).toEqual([]);
+    expect(report.items.filter((entry) => entry.deliveryVerified === false)).toEqual([]);
   });
 
-  it("joins imported requests, blockers and pending questions", () => {
+  it("joins imported requests and blockers", () => {
     const sg6 = item(report, "sg-0006");
     expect(sg6).not.toHaveProperty("protocol");
     expect(sg6.requests).toMatchObject([{ id: "request-sg6", question: "pending", state: "open" }]);
-    expect(sg6).toMatchObject({ blocked: false, waitingOnUser: true });
+    expect(sg6).toMatchObject({ blocked: false });
     expect(item(report, "sg-0012")).toMatchObject({
       blocked: true,
       blocker: "Waiting on the sidecar art",
       owner: `${GAME}/art`,
       status: "in-progress",
-      waitingOnUser: false,
     });
     expect(item(report, "sg-0001")).toMatchObject({
       blocked: false,
@@ -735,8 +758,6 @@ describe("status", () => {
       requests: [{ id: "request-new", owner: TECH_ROLE, state: "open", userSource: true }],
       status: "requested",
     });
-    expect(item(report, "sg-0002").waitingOnUser).toBe(true);
-    expect(item(report, "sg-0001").waitingOnUser).toBe(true);
     expect(report.unmatchedRequests).toContainEqual(
       expect.objectContaining({
         id: "legacy-unmatched",
@@ -747,41 +768,48 @@ describe("status", () => {
     );
   });
 
-  it("lists only open items, each with a summary of its store record", async () => {
-    const open = run(fixture);
-    expect(open.items.map((entry) => entry.id)).toEqual(
-      report.items
-        .filter(({ status }) => !["cancelled", "declined", "done", "superseded"].includes(status))
-        .map(({ id }) => id),
-    );
-    expect(open.items.map((entry) => entry.id)).not.toContain("sg-0008");
-    const record = item(report, "sg-0016").store!;
-    expect(record.evidence.length).toBeGreaterThan(1);
-    const last = record.evidence.at(-1)!;
-    expect(item(open, "sg-0016").store).toEqual({
-      latestEvidence: { at: last.at, ref: last.ref, sha: fixture.sha.sg15, stage: "deployed" },
-      state: record.state,
-    });
-    expect(item(open, "sg-0001").store).toBeNull();
-    const json = JSON.parse((await cli(fixture)).out) as StatusReport;
-    expect(Object.keys(json).sort()).toEqual([
+  it("reports only the store sections, and work list the open items and requests", async () => {
+    const json = await cli(fixture);
+    expect(json.code, json.err).toBe(EXIT_OK);
+    const status = JSON.parse(json.out) as StatusReport;
+    expect(Object.keys(status).sort()).toEqual([
       "activeHolds",
-      "apps",
       "filters",
-      "items",
       "pendingQuestions",
       "root",
       "schema",
+      "staleChannels",
       "store",
-      "unmatchedRequests",
       "unread",
     ]);
-    expect(json.unmatchedRequests.every(({ closedAt }) => closedAt === null)).toBe(true);
+    expect(status).toMatchObject({
+      filters: { address: null },
+      schema: 3,
+      staleChannels: [],
+      store: { status: "available" },
+    });
+    const listed = JSON.parse((await workList(fixture)).out);
+    expect(ids(listed.items)).toEqual(
+      ids(
+        report.items.filter(
+          ({ status }) => !["cancelled", "declined", "done", "superseded"].includes(status),
+        ),
+      ),
+    );
+    expect(ids(listed.requests)).toEqual(
+      ids(report.unmatchedRequests.filter(({ closedAt }) => closedAt === null)),
+    );
+    expect(ids(listed.requests)).toContain("legacy-unmatched");
+    // A search still reaches closed items.
+    expect(ids(JSON.parse((await workList(fixture, "sg-0008")).out).items)).toEqual(["sg-0008"]);
   });
 
-  it("lists only open user-originated items under the deprecated --audit", () => {
-    const audit = run(fixture, { audit: true });
-    expect(audit.items.map((entry) => entry.id)).toEqual(["request-new", "sg-0002"]);
+  it("keeps the approval evidence of user-originated items", () => {
+    expect(ids(report.items.filter((entry) => entry.userOriginated))).toEqual([
+      "request-new",
+      "sg-0002",
+      "sg-0008",
+    ]);
     expect(item(report, "sg-0008")).toMatchObject({
       delivery: {
         deployed: null,
@@ -796,73 +824,31 @@ describe("status", () => {
     });
   });
 
-  it("filters by address, repeated state and since", () => {
-    expect(run(fixture, { address: KIT }).items.map((entry) => entry.id)).toEqual([
-      "sk-0002",
-      "sk-0003",
-    ]);
-    expect(run(fixture, { address: KIT }).apps.map(({ app }) => app)).toEqual([KIT]);
-    expect(run(fixture, { address: `${GAME}/art` }).items.map((entry) => entry.id)).toEqual([
-      "sg-0012",
-    ]);
-    expect(run(fixture, { states: ["landed", "deployed"] }).items.map((entry) => entry.id)).toEqual(
-      ["sg-0016"],
-    );
-    // The deprecated --since limits only the closed items --state selects.
-    const since = item(report, "sg-0014").delivery.landing!.at;
-    const recent = run(fixture, { address: GAME, since });
-    expect(recent.items.map((entry) => entry.id)).toContain("sg-0015");
-    expect(recent.items.map((entry) => entry.id)).not.toContain("sg-0013");
-    expect(
-      run(fixture, { address: GAME, since, states: ["done"] }).items.map(({ id }) => id),
-    ).toEqual(["sg-0014"]);
-    const future = run(fixture, { address: TECH_ROLE, since: "2100-01-01" });
-    expect(future.pendingQuestions).toMatchObject([{ id: "exact-question", work: "sg-0001" }]);
-    expect(future.unread).toMatchObject([
+  it("scopes the store sections by address", () => {
+    const tech = run(fixture, TECH_ROLE);
+    expect(tech.filters).toEqual({ address: TECH_ROLE });
+    expect(tech.pendingQuestions).toMatchObject([{ id: "exact-question", work: "sg-0001" }]);
+    expect(tech.unread).toMatchObject([
       { id: UNREAD, to: TECH_ROLE, wake: { outcome: "unknown" } },
     ]);
-    expect(future.activeHolds).toMatchObject([{ id: "exact-hold", scope: "role" }]);
-    const kit = run(fixture, { address: KIT });
+    expect(tech.activeHolds).toMatchObject([{ id: "exact-hold", scope: "role" }]);
+    const kit = run(fixture, KIT);
     expect([kit.pendingQuestions, kit.unread, kit.activeHolds]).toEqual([[], [], []]);
-    expect(() => run(fixture, { address: "nowhere" })).toThrow("unknown app: nowhere");
-    expect(() => run(fixture, { address: "No/where" })).toThrow(StatusUsageError);
+    expect(() => run(fixture, "nowhere")).toThrow("unknown app: nowhere");
+    expect(() => run(fixture, "No/where")).toThrow(StatusUsageError);
   });
 
-  it("reads only the store with --store-only, without the apps' Git", async () => {
-    const full = run(fixture, { address: TECH_ROLE });
-    const stored = await cli(fixture, TECH_ROLE, "--store-only");
-    expect(stored.code, stored.err).toBe(EXIT_OK);
-    const json = JSON.parse(stored.out);
-    expect(Object.keys(json).sort()).toEqual([
-      "activeHolds",
-      "filters",
-      "pendingQuestions",
-      "root",
-      "schema",
-      "staleChannels",
-      "store",
-      "storeOnly",
-      "unread",
-    ]);
-    expect(json).toMatchObject({
-      staleChannels: [],
-      activeHolds: JSON.parse(JSON.stringify(full.activeHolds)),
-      pendingQuestions: JSON.parse(JSON.stringify(full.pendingQuestions)),
-      store: { status: "available" },
-      storeOnly: true,
-      unread: JSON.parse(JSON.stringify(full.unread)),
-    });
-    // No app checkout is read: a missing one leaves the store-only report complete.
-    const moved = await buildFixture();
-    renameSync(moved.game, join(moved.base, "moved-game"));
-    expect((await cli(moved, "--store-only")).code).toBe(EXIT_OK);
-    const markdown = await cli(moved, "--store-only", "--format", "markdown");
-    expect(markdown.out).toContain("## Active holds");
-    expect(markdown.out).not.toContain("## Requests without a work file");
-    expect(markdown.out).not.toContain(`## ${GAME}`);
-    for (const extra of [["--since", "2026-01-01"], ["--state", "done"], ["--audit"]]) {
+  it("accepts and ignores the deprecated --store-only, --state, --since and --audit", async () => {
+    const plain = await cli(fixture, TECH_ROLE);
+    for (const extra of [
+      ["--store-only"],
+      ["--since", "2026-01-01"],
+      ["--since", "yesterday"],
+      ["--state", "done", "--state", "shipped"],
+      ["--audit"],
+    ]) {
       // eslint-disable-next-line no-await-in-loop
-      expect((await cli(fixture, "--store-only", ...extra)).code).toBe(EXIT_USAGE);
+      expect(await cli(fixture, TECH_ROLE, ...extra), extra.join(" ")).toEqual(plain);
     }
   });
 
@@ -882,7 +868,7 @@ describe("status", () => {
   });
 
   it("takes one optional address and none of the removed scope options", async () => {
-    expect(() => run(fixture, { address: `${GAME}/*` })).toThrow(StatusUsageError);
+    expect(() => run(fixture, `${GAME}/*`)).toThrow(StatusUsageError);
     const removed = [
       ["--app", GAME],
       ["--kit", KIT],
@@ -891,6 +877,7 @@ describe("status", () => {
       ["--scope", "all"],
       ["--verify-since", AT],
       ["--json"],
+      ["--format", "yaml"],
       ["Missing"],
       [GAME, KIT],
     ];
@@ -901,7 +888,7 @@ describe("status", () => {
     expect(unknown.err).toBe('{"error":"unknown-address"}\n');
   });
 
-  it("scopes approved work by its owner, then by its design area", async () => {
+  it("assigns approved work to its owner, then to its design area", async () => {
     const scoped = await buildFixture();
     const art = `${GAME}/art`;
     commit(scoped.game, "Assign approved work", {
@@ -911,100 +898,46 @@ describe("status", () => {
         owner: `${GAME}/gameplay`,
       }),
     });
-
-    const artItems = run(scoped, { address: art, states: ["approved"] });
-    const techItems = run(scoped, { address: TECH_ROLE, states: ["approved"] });
-
-    expect(item(artItems, "sg-0017")).toMatchObject({ status: "approved", store: null });
-    expect(item(techItems, "sg-0018")).toMatchObject({ status: "approved", store: null });
-    expect(artItems.items.map(({ id }) => id)).not.toContain("sg-0018");
-    expect(techItems.items.map(({ id }) => id)).not.toContain("sg-0017");
-    expect(techItems.items.map(({ id }) => id)).not.toContain("sg-0019");
+    const listed = JSON.parse((await workList(scoped)).out) as {
+      items: { id: string; owner: string | null }[];
+    };
+    const owners = Object.fromEntries(listed.items.map(({ id, owner }) => [id, owner]));
+    expect([owners["sg-0017"], owners["sg-0018"], owners["sg-0019"]]).toEqual([
+      art,
+      TECH_ROLE,
+      `${GAME}/gameplay`,
+    ]);
   });
 
-  it("prints JSON by default and a digest per app with --format markdown", async () => {
-    const json = await cli(fixture);
-    expect(json.code).toBe(EXIT_OK);
-    expect(JSON.parse(json.out)).toMatchObject({ schema: 3 });
+  it("prints the store sections as a digest with --format markdown", async () => {
     const digest = await cli(fixture, "--format", "markdown");
     expect(digest.code).toBe(EXIT_OK);
+    expect(digest.out).toContain("Scope: all.");
     expect(digest.out).toContain(`Codex thread ${CODEX_TECH}`);
     expect(digest.out).toContain("Option 1. First (First candidate.)\n  - Option 2. Second");
     expect(digest.out).toContain("## Unread originals (1)");
     expect(digest.out).toContain(`- ${UNREAD} (${TECH_ROLE}) unknown`);
-    const section = digest.out.split(`## ${GAME}\n`)[1]!.split("\n## ")[0]!;
-    expect(section.match(/^### .*$/gm)).toEqual([
-      "### Done",
-      "### In progress",
-      "### New",
-      "### Outstanding",
-      "### Waiting on the user",
+    expect(digest.out.match(/^## .*$/gm)).toEqual([
+      "## Recorded pending questions",
+      "## Unread originals (1)",
+      "## Active holds",
     ]);
-    const under = (heading: string) =>
-      section
-        .split(`### ${heading}\n`)[1]!
-        .split("\n### ")[0]!
-        .match(/^- (\S+?)[:\s]/gm);
-    // Closed items are left out; Done holds deployed items awaiting closure.
-    expect(under("Done")).toEqual(["- sg-0016:"]);
-    expect(under("In progress")).toEqual(["- sg-0012:"]);
-    expect(under("New")).toEqual(["- request-new:"]);
-    expect(under("Outstanding")).toEqual([
-      "- sg-0007:",
-      "- sg-0009:",
-      "- sg-0010:",
-      "- sg-0011:",
-      "- sg-0015:",
-    ]);
-    expect(digest.out).not.toContain("(unverified)");
-    const compactFixture = await buildFixture();
-    const gapPath = "docs/work/sg-0014.md";
-    const gapFile = readFileSync(join(compactFixture.game, gapPath), "utf8");
-    commit(compactFixture.game, "Declare the historical delivery boundary", {
-      [gapPath]: gapFile.replace("status: done", "status: done\nshipment: deployment"),
-    });
-    const compact = await cli(compactFixture, GAME, "--format", "markdown");
-    expect(compact.code, compact.err).toBe(EXIT_OK);
-    expect(compact.out).not.toContain("sg-0014:");
-    expect(compact.out).toContain("sg-0012:");
-    const gaps = await cli(compactFixture, GAME, "--format", "markdown", "--state", "unverified");
-    expect(gaps.out.match(/^- .*\(unverified\).*$/gm)).toEqual([
-      expect.stringMatching(/^- sg-0014: Done after the cutoff \(unverified\) \(done; /),
-    ]);
-    expect(under("Waiting on the user")).toEqual(["- sg-0001:", "- sg-0002:", "- sg-0006:"]);
-    expect(digest.out).toContain("## Recorded pending questions");
-    expect(digest.out).toContain("## Active holds");
-    expect(digest.out).toContain("## Requests without a work file");
-    expect(await cli(fixture, "--state", "shipped")).toMatchObject({
-      code: EXIT_USAGE,
-      err: expect.stringContaining("--state must be one of"),
-      out: "",
-    });
-    expect((await cli(fixture, "--since", "yesterday")).code).toBe(EXIT_USAGE);
     expect((await cli(fixture, "nowhere")).code).toBe(EXIT_REFUSED);
     expect((await cli(fixture, "No/where")).code).toBe(EXIT_USAGE);
-  });
-
-  it("still accepts the deprecated --since and --audit", async () => {
-    const since = await cli(fixture, "--since", "2026-01-01", "--format", "markdown");
-    expect(since.code, since.err).toBe(EXIT_OK);
-    expect(since.out).toContain("Filters: scope all; since 2026-01-01.");
-    const audit = await cli(fixture, "--audit");
-    expect(audit.code, audit.err).toBe(EXIT_OK);
-    expect(JSON.parse(audit.out).filters).toMatchObject({ audit: true });
   });
 
   it("writes nothing: trees, refs and coordinator state are unchanged", async () => {
     const before = fingerprint(fixture.base);
     await cli(fixture, "--format", "markdown");
-    await cli(fixture, "--audit");
+    await workList(fixture);
+    await workList(fixture, "--closed", "--since", "2026-01-01", "--audit");
     expect(fingerprint(fixture.base)).toEqual(before);
   });
 
   it("reads each repository in a fixed number of git calls", () => {
     const measure = () => {
       const calls: { cwd: string; command: string }[] = [];
-      collectStatus({ git: countingGit(calls), io: { env: {} } }, fixture.root, ALL);
+      collectInventory({ git: countingGit(calls), io: { env: {} } }, fixture.root);
       return { calls };
     };
     const first = measure();
@@ -1025,7 +958,7 @@ describe("status", () => {
     expect(second.calls.map((call) => call.command)).toEqual(
       first.calls.map((call) => call.command),
     );
-    const bulk = run(fixture, { address: GAME }).items.filter(
+    const bulk = all(fixture, GAME).items.filter(
       (entry) => entry.id.startsWith("sg-01") && entry.delivery.landing?.rule === "id",
     );
     expect(bulk.map(({ id }) => id).sort()).toEqual(["sg-0100", "sg-0110", "sg-0120"]);
@@ -1053,7 +986,7 @@ describe("status with a configured default branch and remote", () => {
     git(root, "branch", "main", landed);
     git(root, "update-ref", "refs/remotes/origin/main", landed);
 
-    const report = collectStatus({ git: systemGit({}), io: { env: {} } }, root, ALL);
+    const report = collectInventory({ git: systemGit({}), io: { env: {} } }, root);
     expect(report.apps).toMatchObject([
       { app: "project", main: local, originMain: landed, status: "available" },
     ]);

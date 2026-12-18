@@ -1,21 +1,19 @@
 // One derived status per item, by documented precedence over front matter, store records,
-// imported request state and delivery evidence. Pure; see docs/reference/commands.md#status.
+// imported request state and delivery evidence. Pure; see docs/reference/commands.md#milestones.
 
 import type { ShipmentPath } from "../workfiles/files.ts";
 
-const DERIVED_STATUSES = [
-  "requested",
-  "proposed",
-  "approved",
-  "in-progress",
-  "landed",
-  "deployed",
-  "done",
-  "declined",
-  "cancelled",
-  "superseded",
-] as const;
-export type DerivedStatus = (typeof DERIVED_STATUSES)[number];
+export type DerivedStatus =
+  | "requested"
+  | "proposed"
+  | "approved"
+  | "in-progress"
+  | "landed"
+  | "deployed"
+  | "done"
+  | "declined"
+  | "cancelled"
+  | "superseded";
 
 interface WorkFileEvidence {
   /** The front-matter `status` on `main`. */
@@ -86,10 +84,6 @@ export function deriveWorkFile(evidence: WorkFileEvidence): Derived {
   })();
   return { ...verification(evidence, status), replacement: null, status };
 }
-
-/** `--state` values: every derived status, and `unverified` for done items without evidence. */
-export const STATE_FILTERS = [...DERIVED_STATUSES, "unverified"] as const;
-export type StateFilter = (typeof STATE_FILTERS)[number];
 
 /** Statuses after which an item needs nothing more. */
 export const CLOSED: ReadonlySet<DerivedStatus> = new Set([

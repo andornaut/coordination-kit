@@ -39,12 +39,12 @@ with `not-owner`.
 
 ## Find an existing item
 
-Use `ck work list` for every item with its milestone, and `ck work show ID` for the exact owner,
-state, candidate and evidence. If you only know the title or scope, use
+Use `ck work list` for the open items with their milestones, and `ck work show ID` for the exact
+owner, state, candidate and evidence. If you only know the title or scope, use
 `ck work list "Validate input"`: it matches an exact ID first, then a normalized title, then
-every query word in the ID or title. Resolve several matches to an exact ID before acting. The
-workspace-wide `ck status` reports tracked work files. See
-[`work list`](../reference/commands.md#work-list).
+every query word in the ID or title, among open and closed items. Resolve several matches to an
+exact ID before acting. `ck status` reports the pending questions, unread messages and holds that
+need attention. See [`work list`](../reference/commands.md#work-list).
 
 ## Start and build
 
