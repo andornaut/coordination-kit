@@ -1,16 +1,19 @@
 # Packaging
 
-The package is `@andornaut/coordination-kit`. `dist/cli.js` is the only runtime entry point and
-imports only `node:` builtins; the public build APIs are explicit `build/` subpaths whose bundles
-share their common modules through `dist/chunks/`, so every subpath sees one instance of each
-module. The npm package ships `dist/`, the README, the topic docs, the design summaries, the
-bundled skills, `LICENSE` and `SOURCE_COMMIT`; work files are not packaged, so packaged docs link
-to them by their repository URL, and lint checks the packaged docs against `package.json`
-`files`. The `make` targets run every check in stock containers with a Git-selected snapshot of
-the checkout mounted read-only, and CI runs the same npm commands natively, with docs-only changes
-limited to lint. Releases are cut from `main` only after every required CI workflow passes on the
-exact commit, and a published tag is never moved. Public interfaces and on-disk formats follow
-semver.
+The package is `@andornaut/coordination-kit`. Public interfaces and on-disk formats follow semver.
+
+- **One runtime entry point.** `dist/cli.js` imports only `node:` builtins. The public build APIs
+  are explicit `build/` subpaths whose bundles share their common modules through `dist/chunks/`,
+  so every subpath sees one instance of each module.
+- **Packaged contents.** The npm package ships `dist/`, the README, the guides and reference docs,
+  the design summaries, the bundled skills, `LICENSE` and `SOURCE_COMMIT`. Work files are not
+  packaged, so packaged docs link to them by their repository URL, and lint checks the packaged
+  docs against `package.json` `files`.
+- **Isolated checks.** The `make` targets run the checks in stock containers with a Git-selected
+  snapshot of the checkout mounted read-only. CI runs the same npm commands natively, and a
+  docs-only change runs lint alone.
+- **Exact releases.** Releases are cut from `main` only after every required CI workflow passes
+  on the exact commit, and a published tag is never moved.
 
 Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgrading.md),
 [developing](../guides/development.md#developing),

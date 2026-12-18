@@ -128,7 +128,8 @@ facts as one JSON object. It needs no session and runs while roles are held.
   `<root>/.<kit>/`; see [kit state](configuration.md#kit-state).
 - `apps` lists every configured app with its absolute `path`, its
   [short name](configuration.md#apps-and-roles) `short`, its display `name`, and `brief`, the
-  absolute path of its app [brief](configuration.md#role-briefs), or null when the file is missing.
+  absolute path of its app [brief](configuration.md#role-briefs), or null when the file is missing
+  or no brief root applies.
 - Each role has its `address` (the role key: `APP/ROLE`, or `APP` for a single-role app), `app`,
   its app's `short`, `role` (null for a single-role app), `default` (true for the app's default role, and for the
   role of a single-role app), effective `harness`, both `conversations`
@@ -137,8 +138,9 @@ facts as one JSON object. It needs no session and runs while roles are held.
   `<app dir>/.worktrees/<role>`, `default` for a single-role app, and `cwd` is the app's directory
   inside it, which differs only for an app below its checkout's root. Both are reported whether or
   not they exist. `brief` is the absolute path of the declared role's own
-  [brief](configuration.md#role-briefs), or null when the file is missing or the role is the one
-  role of an app without `roles`. A session's brief is its app's `brief` followed by this one.
+  [brief](configuration.md#role-briefs), or null when the file is missing, no brief root applies
+  or the role is the one role of an app without `roles`. A session's brief is its app's `brief`
+  followed by this one.
 - `codexControlSocket` is the [Codex control socket](#codex-control-socket) path when any role is
   on Codex or has a Codex conversation, else null.
 

@@ -194,17 +194,20 @@ the `repository` field of the app's `package.json`. A URL of another location do
 | `supersedes-missing`                                                | Every `supersedes` target is an existing work item.                                                                                                                                                                        |
 | `home-path`, `session-uuid`, `host-name`                            | No work file, design file or the convention document contains a home-directory absolute path, a UUID or this machine's host name as a whole word.                                                                          |
 | `app-root-conflict`                                                 | An app other than the root has no `coordination-kit.json` of its own, in its directory or at the top of its checkout.                                                                                                      |
+| `brief-root-missing`, `brief-missing`, `brief-name-conflict`        | Each role an app declares in `roles` has a brief root and its own `<role>.md` in it, which is not an app's brief; see [role briefs](configuration.md#role-briefs).                                                         |
 | `work-dir-missing`                                                  | `docs/work/` exists.                                                                                                                                                                                                       |
 | `broken-link`, `broken-anchor`, `broken-work-ref`, `duplicate-rule` | Local links, anchors and work references in the documentation resolve, and each rule anchor is defined once. Links in finished work files are not checked.                                                                 |
 | `app-unavailable`, `docs-unavailable`                               | The app's checkout or its committed documentation could not be read.                                                                                                                                                       |
 
-Stdout is one JSON object, `{"schema": 1, "ok", "apps"}`. Each app entry has `app`, `path`, `ok`,
-`revision` (the `HEAD` the documentation was read at), `dirty` (tracked files differ from it),
-`workItems`, `designAreas`, `findings`, the marked `rules` to verify and the shortening
+Stdout is one JSON object, `{"schema": 1, "ok", "apps", "notes"}`. Each app entry has `app`,
+`path`, `ok`, `revision` (the `HEAD` the documentation was read at), `dirty` (tracked files differ
+from it), `workItems`, `designAreas`, `findings`, the marked `rules` to verify and the shortening
 `candidates` ([plan compaction](../guides/project-documentation.md#plan-compaction)). Each finding
 has its `path`, optional `line`, `code` and `message`. A finding never echoes the matched path or
-UUID. The command exits 0 with no findings, else 1 after the report, and exits 2 on a usage
-error.
+UUID. `notes` lists each deprecated configuration key, and each AI reviewer with a string-form
+`model`, with its `path`, JSON `pointer`,
+`code` `config-deprecated` and `message`; a note does not fail the check. The command exits 0 with
+no findings, else 1 after the report, and exits 2 on a usage error.
 
 ## Decision lines
 

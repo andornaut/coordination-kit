@@ -125,8 +125,13 @@ coordination-kit init [--project ID] [--role ROLE ...]
 Sets up the primary checkout as a single-app project: writes `coordination-kit.json` with one app at
 `.` (its ID from `--project`, else the checkout directory name; several roles from `--role`, the
 first as `defaultRole`, else a single-role app), creates the registry and `docs/work/`, and prints
-the `defaultRole` and the `join` command for each role, spelled with the running CLI entry and the
-absolute root. With several roles it also sets `"briefRoot": "docs/roles"` and writes a placeholder
+the `defaultRole`, the `join` command for each role and a `work list` command in `scaffold.next`,
+spelled with the running CLI entry and the absolute root. Unless the root `AGENTS.md` is tracked,
+it writes a managed `coordination-kit: standalone` section there and, when Git does not already
+ignore the file, appends `/AGENTS.md` to `.git/info/exclude`. `scaffold.instructions` reports
+`{action, content, path}`, where `action` is `create`, `update`, `preserve` or
+`preserve-tracked`, and `scaffold.localExclude` is the exclude file it appended to, or `null`.
+With several roles it also sets `"briefRoot": "docs/roles"` and writes a placeholder
 [brief](configuration.md#role-briefs) `docs/roles/<role>.md` for each role that has none; a
 single-role project gets no brief and no `briefRoot`. `scaffold.briefs` lists each brief as
 `{role, path, action}`, where `action` is `create` or `preserve`; an existing brief is never
@@ -200,7 +205,8 @@ top-level Markdown at `HEAD` (finished work files are records and are not checke
 marked rules to verify against code and shortening candidates: finished items and superseded
 sections. Prints `{schema, ok, apps: [{app, path, ok, revision, dirty, workItems, designAreas,
 findings, rules, candidates}], notes}` and exits 1 when any app has a finding. `notes` lists each
-deprecated configuration key as `{code: "config-deprecated", path, pointer, message}`; a note
+deprecated configuration key, and each AI reviewer with a string-form `model`, as
+`{code: "config-deprecated", path, pointer, message}`; a note
 does not fail the check. An app other than the root that has its own `coordination-kit.json` is an
 `app-root-conflict` finding; see [one root per app](configuration.md#one-root-per-app). Each role
 the app declares in `roles` needs its own [brief](configuration.md#role-briefs): without a brief
@@ -764,8 +770,9 @@ item, or of a proposed item's candidate. Exits 0 when the review passes, is advi
 off by the configuration or the item (`{"status":"off"}`). With `findings` or `needs-decision` it
 prints the result and exits 1 with nothing on stderr; a provider failure is the transient
 `ai-review-provider-failure`. The result's `reviewers` lists each reviewer that ran, with its
-`harness` and `model`. Only reviewers whose `model` names the review's harness run; when none does,
-it refuses with `ai-review-no-reviewer` (exit 3). See
+`harness` and `model`. A reviewer whose `model` is an object runs only on the harnesses it names; a
+reviewer with the deprecated string form runs with Codex from either harness. When no reviewer
+runs, it refuses with `ai-review-no-reviewer` (exit 3). See
 [reviewers per harness](../guides/ai-review.md#choose-reviewers-per-harness).
 
 ### work ready
@@ -776,7 +783,7 @@ coordination-kit work ready WORK --branch BRANCH --head SHA [--base SHA] --summa
 ```
 
 Records a started item ready for integration after its required AI review, which refuses with
-`ai-review-no-reviewer` when no reviewer names the review's harness. A work-file item started
+`ai-review-no-reviewer` when no reviewer runs on the review's harness. A work-file item started
 with `--parent` notifies the parent item's owner. A proposed item records its candidate branch and
 commits. Its work file at the head must be a valid work file for the item: `check`'s rules for one
 file (`project-work-file-invalid`, with the finding codes as its reason), status `approved` or
@@ -903,7 +910,8 @@ of closed history, without a copy, and its peak storage use. `--retire-projectio
 obsolete projections, `--target-bytes` reports cleanup progress and `--account-path` adds a
 location to the storage check. `--apply --plan-sha256` applies the reviewed preview with the same
 options; the plan digest, custody digest, registry lock, storage budget and intent and receipt files
-guard it. A plan that changed since the preview is `history-prune-plan-changed`. The preview counts,
+guard it. A write during the preview's read refuses it with `checkpoint-source-head-changed`; run
+it again. A plan that changed since the preview is `history-prune-plan-changed`. The preview counts,
 and the apply removes, the Codex wake receipts and locks that stored completions make redundant,
 reported as `wakeReceipts: {receipts, locks, kept}`. `--retire-wake-receipt` handles one
 checkpointed Codex receipt as a separate plan, and is a successful no-op when the receipt is

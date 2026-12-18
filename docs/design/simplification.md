@@ -11,7 +11,9 @@ that operation. Routine commands need no separate role grants, agent identity
 proof or confirmation. A role identifies who acted, where a message goes or who
 owns a work item. The acting role comes from the session binding, and a plain
 shell is the operator. Each thing has one way of doing it: no compatibility
-aliases, deprecated flags or second paths.
+aliases or second paths. A flag or configuration key deprecated in a minor
+release stays accepted, listed by `check` where it is configuration, until the
+next major release removes it.
 
 Validate metadata at the command boundary and before committing state. Required
 fields must be present, valid and unambiguous. Missing required metadata is a

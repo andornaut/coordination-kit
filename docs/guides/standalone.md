@@ -46,8 +46,8 @@ workspace-wide `ck status` reports tracked work files. See
 
 ## Start and build
 
-Propose a small Ansible change. The owner defaults to the app's only role. In an app with several
-roles, pass `--owner APP/ROLE`. To override the AI stage for one item,
+Propose a small Ansible change. The owner defaults to the app's default role: its only role, or
+its `defaultRole`. Pass `--owner APP/ROLE` for another role. To override the AI stage for one item,
 pass `--ai-review required` or `--ai-review off`. The PR stage still applies.
 
 ```sh
@@ -215,8 +215,9 @@ ck join ops/maintainer
 ck join ops/implementation
 ```
 
-With several roles, `work propose` needs `--owner APP/ROLE`. After reviewing the
-candidate evidence, the maintainer can send a follow-up to implementation.
+Without `--owner`, `work propose` records the default role, `ops/maintainer`; pass
+`--owner ops/implementation` for the other role. After reviewing the candidate evidence, the
+maintainer can send a follow-up to implementation.
 
 ```sh
 ck msg send --to ops/implementation \

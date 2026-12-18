@@ -26,9 +26,8 @@ coordination-kit msg close 00000000-0000-4000-8000-000000000001 --work dashboard
   sender.
 - **Verification:** each message reports `senderVerification`. It is `verified` when the sending
   session is bound to the sender role, and for the watchdog's own reports. It is `declared` for a
-  `--from` sender without that session and for the operator. The recipient decides how much a
-  declared sender may ask for; work approval and owner acceptance still come from work and
-  decision records.
+  `--from` sender without that session and for the operator. See
+  [declared senders](../design/messages.md) for how a recipient weighs it.
 - **Body:** exactly one of `--body TEXT` or `--body-file FILE`, valid UTF-8, nonempty, at most
   1 MiB, and matching no [secret shape](store.md#message-lifecycle).
 - **Links:** repeated `--link KIND=REF`, such as `work=dashboard:dash-0017`.
@@ -146,23 +145,12 @@ format `action-v3`:
 Coordination Kit notice. Collect your durable inbox with `coordination-kit msg inbox`. Act now on requests already within your authority. Prompt the user only if an action requires their decision.
 ```
 
-- One outstanding wake covers every message sent before the recipient's next inbox read. A send
-  while a wake is outstanding reports `coalesced`.
-- A [guard](store.md#wakes) withholds the wake (`guarded`) while
-  [wakes are paused](commands.md#wake-pause), while the role is unregistered, held, unbound or has
-  a pending question or active hold, or for Codex while the thread cannot take input now or its
-  queue already holds the notice or cannot be verified (the `native-notice-*` reasons). The
-  messages stay in the inbox.
-- A wake that fails before anything reaches the harness is `failed`, and the send's wake
-  evidence gives the cause as its `reason`. Only a Codex wake whose queue request may have gone
-  out is `ambiguous`, which stays outstanding like an accepted one.
-- A wake claimed by a process that stopped before completing it stops covering later sends after
-  10 minutes: the next send records it as `failed` (`wake-claim-abandoned`) and wakes again.
-- A guarded or failed wake leaves nothing outstanding, so the next send attempts a new one.
-  Repeated failed or guarded wakes send one
-  [wake failure report](store.md#wake-failure-reports) to the
-  [default role of the app at `.`](configuration.md#wake-failure-reports).
-- `msg peek ID` shows the first wake and the latest outcome, reason, blocker and next safe action.
+The send reports its attempt as `wake.status`: `accepted`, `guarded`, `failed` or `ambiguous`;
+`coalesced` when an outstanding wake already covers the recipient; or `none` when no wake is due.
+A guarded wake leaves the messages in the inbox. [Wakes](store.md#wakes) gives the conditions,
+guards and outcomes, and repeated failed or guarded wakes send one
+[wake failure report](store.md#wake-failure-reports). `msg peek ID` shows the first wake and the
+latest outcome, reason, blocker and next safe action.
 
 Codex queue items claimed by earlier releases keep their text format (`action-v1` or `action-v2`,
 which named `--role`) and still replay.

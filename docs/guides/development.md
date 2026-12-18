@@ -46,7 +46,7 @@ confined to `docs/` against an ancestor base. Forced pushes and new branches run
 The packaged-docs check (`npm run lint:docs`) verifies the `package.json` `files` list. Each Markdown
 file at the docs root and in `docs/guides/`, `docs/reference/` and `docs/design/` must be listed
 or excluded with a `!` entry. Packaged docs use relative links for files in the package and repository
-URLs for work history under `docs/work/`.
+URLs for files it omits, such as work history under `docs/work/`.
 
 Package inspection always reports `immutableCommitClaim: false`. Snapshot metadata retains
 `CHECK_REVISION`, `CHECK_SOURCE_SHA256` and `CHECK_SOURCE_DIRTY` when supplied; native inspection
@@ -123,7 +123,7 @@ semver. An incompatible change needs a major version.
 
 A release is three files from `pack`:
 
-- `coordination-kit-VERSION.tgz`, the npm package (`dist/`, `README.md`, the topic docs and `docs/design/`, `skills/`, `LICENSE`, `SOURCE_COMMIT`; not `docs/work/`);
+- `coordination-kit-VERSION.tgz`, the npm package (`dist/`, `README.md`, the docs `package.json` `files` lists, `skills/`, `LICENSE`, `SOURCE_COMMIT`; not `docs/work/` or `docs/design/simplification.md`);
 - `SOURCE_COMMIT`, the exact commit it was built from, also inside the archive;
 - `SHA256SUMS`, covering the archive and `SOURCE_COMMIT`.
 

@@ -96,8 +96,9 @@ ck init
 
 `init` writes a schema 2 `coordination-kit.json` with one app at `.`, named after the checkout
 directory unless you pass `--project ID`. For an app with several roles, pass `--role ROLE` once
-per role. Unless kit state folders are already ignored, `init` adds `/.*-kit/` to `.gitignore`,
-which keeps every kit's state folder, including `.coordination-kit/`, untracked. It creates
+per role. Unless they are already ignored, `init` adds `/.*-kit/` and `.worktrees/` to
+`.gitignore`, which keep every kit's state folder, including `.coordination-kit/`, and every
+role and item worktree untracked. It creates
 `docs/work/` and the local registry, and adds a managed section to an untracked `AGENTS.md`. With
 several roles it also sets `"briefRoot": "docs/roles"` and writes a placeholder
 [brief](../reference/configuration.md#role-briefs) for each role there, such as

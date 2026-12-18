@@ -77,14 +77,15 @@ effective harness. In the example, a review from a Claude session runs `correctn
 refuse with `ai-review-no-reviewer` instead of passing with no review. The result's `reviewers`
 lists each reviewer that ran with its harness and model.
 
-The review policy digest covers the reviewers that ran, with their harness, model and skill
-content, so it is the same for every review from one harness. A result recorded under one harness
-does not satisfy a review required under the other, whose reviewer set and models differ: run the
-review from the session that runs `work ready`.
+The review policy digest covers the reviewers that ran, with their model, skill content and, for
+a `model` object, harness, so it is the same for every review from one harness. A result recorded
+under one harness does not satisfy a review required under the other: run the review from the
+session that runs `work ready`. Only a stage whose reviewers all use the string form has one
+digest for both harnesses.
 
 A `model` given as one name, such as `"model": "gpt-6.3-astra"`, is deprecated. Coordination Kit
-20 runs it with Codex from either harness, as before, and [`check`](../reference/commands.md#check)
-lists it in `notes` as `config-deprecated`. Coordination Kit 21 refuses it: replace it with
+20 runs it with Codex from either harness, and [`check`](../reference/commands.md#check)
+lists it in `notes` as `config-deprecated`. Coordination Kit 21 will refuse it: replace it with
 `{"codex": "gpt-6.3-astra"}` to run the reviewer only in Codex sessions, or add a `claude` model to
 run it in both.
 

@@ -3,7 +3,9 @@
 This directory records the kit boundaries, design rationale and current requirements. Its
 Markdown files are organized by topic. Each area keeps its work table or links to it.
 See the [documentation index](../README.md) for operating guides. Work records and conventions are in
-[docs/work/](https://github.com/andornaut/coordination-kit/blob/main/docs/work/README.md).
+[docs/work/](https://github.com/andornaut/coordination-kit/blob/main/docs/work/README.md). The
+[simplification policy](https://github.com/andornaut/coordination-kit/blob/main/docs/design/simplification.md)
+sets the trust and upgrade rules every area follows; it is in the source repository only.
 
 | Area                              | Covers                                                                                 | Topic docs                                                                                                           |
 | --------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |

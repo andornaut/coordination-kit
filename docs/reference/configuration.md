@@ -44,7 +44,7 @@ Unknown keys are refused. Each problem is reported with its JSON pointer. Keys o
 the `provider`, `repository` and `hostname` of `integration`) are refused with the change that
 replaces them; see the [upgrade guide](../guides/upgrading.md#upgrade-to-coordination-kit-20).
 The deprecated `coordinator` is accepted with any value and ignored, and
-[check](commands.md#check) notes it; Coordination Kit 21 removes it. See
+[check](commands.md#check) notes it; Coordination Kit 21 will remove it. See
 [wake failure reports](#wake-failure-reports). The deprecated `integration` is mapped to the keys
 that replace it and noted the same way; see [required checks](#required-checks).
 
@@ -209,25 +209,15 @@ The optional `review` array lists work item review stages in execution order. An
   GitHub's merge method for the pull request: `merge`, `squash` or `rebase`. A GitLab project
   refuses it.
 
-A reviewer's `model` object names a model for `codex`, `claude` or both, at least one, and the
-reviewer runs only when the review's harness is one it names:
+A reviewer's `model` object names a model for `codex`, `claude` or both, at least one. The
+reviewer runs only when the review's harness is one it names, and a review whose harness no
+reviewer names is refused with `ai-review-no-reviewer`. See
+[reviewers per harness](../guides/ai-review.md#choose-reviewers-per-harness) for an example.
 
-```json
-"reviewers": [
-  {"name": "correctness", "model": {"codex": "gpt-6.3-astra", "claude": "opus"}, "skill": "global:coordination-work-review"},
-  {"name": "security", "model": {"claude": "opus"}, "skill": "skills/security-review/SKILL.md"},
-  {"name": "tests", "model": {"codex": "gpt-6.3-astra"}, "skill": "skills/test-review/SKILL.md"}
-]
-```
-
-A review from a Claude session runs `correctness` and `security` with `opus`; one from a Codex
-session runs `correctness` and `tests` with `gpt-6.3-astra`. A review whose harness no reviewer
-names is refused with `ai-review-no-reviewer`. See
-[reviewers per harness](../guides/ai-review.md#choose-reviewers-per-harness).
-
-The string form, `"model": "gpt-6.3-astra"`, is deprecated. Coordination Kit 20 runs it with Codex
-from either harness, and [check](commands.md#check) lists it in its `notes` as
-`config-deprecated`. Coordination Kit 21 refuses it; use `{"codex": "gpt-6.3-astra"}` instead.
+The string form, `"model": "NAME"`, is deprecated. Coordination Kit 20 runs it with Codex from
+either harness, and [check](commands.md#check) lists it in its `notes` as `config-deprecated`.
+Coordination Kit 21 will refuse it; the guide describes its
+[replacement](../guides/ai-review.md#choose-reviewers-per-harness).
 
 ## Required checks
 
@@ -244,7 +234,7 @@ The `integration` object of earlier releases is deprecated. Coordination Kit 20 
 `integration.requiredChecks` becomes `requiredChecks`, and `integration.mergeMethod` becomes the
 `mergeMethod` of the `{"type": "pr"}` [review](#review) stage, or nothing without one. A value
 set in both places is `config-invalid`. [check](commands.md#check) lists `integration` in its
-`notes` as `config-deprecated`, and Coordination Kit 21 refuses it. See the
+`notes` as `config-deprecated`, and Coordination Kit 21 will refuse it. See the
 [upgrade guide](../guides/upgrading.md#upgrade-to-coordination-kit-203).
 
 ## State

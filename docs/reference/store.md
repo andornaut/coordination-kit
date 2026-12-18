@@ -262,7 +262,8 @@ The guard is checked when claiming a wake and again before native delivery. For 
 path also checks that the binding has not changed (`recipient-binding-changed`), that the thread
 takes direct input (`input-unavailable`) and waits on no question or approval
 (`state-unavailable`), and that no earlier notice for the role is still queued
-(`native-notice-already-queued`). A refusal is logged as `guarded` and leaves nothing outstanding.
+(`native-notice-already-queued`, or `native-notice-queue-*` when the queue cannot be read). A
+refusal is logged as `guarded` and leaves nothing outstanding.
 
 In a standalone project, whose one app is at `.`, a Codex wake first reads the bound thread. When
 that thread is archived, the wake looks for exactly one live root thread in the role's working
@@ -290,12 +291,8 @@ wake is deferred and originals are still unread, the result reports their count 
 
 `msg peek ID` reports a message's wake evidence: reason codes and safe references, never native
 payloads. Reason codes recorded by earlier releases stay readable.
-
-[`store prune`](#prune-closed-message-history-without-a-copy) removes the receipts and locks that
-earlier releases left behind once their completions were stored. The deprecated
-`store prune --retire-wake-receipt UUID` (removed in Coordination Kit 21) still previews and, with
-`--apply --plan-sha256 SHA256` and the same UUID, retires one inactive, checkpointed receipt and
-its lock; a receipt already gone is a successful no-op.
+[`store prune`](#prune-closed-message-history-without-a-copy) removes the Codex receipts and locks
+that earlier releases left behind once their completions were stored.
 
 ### Wake failure reports
 
@@ -356,9 +353,9 @@ A question title keeps its line breaks, up to 4096 UTF-8 bytes (`invalid-title`)
 take a one-line label of at most 200 characters and an optional one-line description of at most
 1000 (`invalid-options`). Hold and cancellation reasons are one line of at most 1000 characters
 (`invalid-reason`). None may match a secret shape (`secret-shaped-body`). Decision text goes into a
-public work file, so it is one line of at most 1000 characters with no secret shape,
-home-directory path, UUID or this machine's host name as a whole word (`text-not-public`). The host name is read
-at run time and never stored.
+public work file, so it is one line of at most 1000 characters (`invalid-text`) with no secret
+shape and no home-directory path, UUID or this machine's host name as a whole word
+(`text-not-public`). The host name is read at run time and never stored.
 
 ### Native prompt presentation and recovery
 
@@ -638,9 +635,10 @@ with its owner, reason and release boundary.
 replays the reduced checkpoint in memory and reports the head, active-state verification, eligible
 counts, the proposed retirement digest and the peak storage estimate. It creates no files.
 
-- The storage check counts allocated blocks across the state directory, the app runtime state and
-  the journal. Add `--account-path ABSOLUTE_PATH` for each other bookkeeping location. Staging
-  must fit below the 10 GB ceiling and on the journal's filesystem (`history-prune-storage-limit`).
+- The storage check counts allocated blocks across the state directory, a legacy `var/` directory
+  at the root and the journal. Add `--account-path ABSOLUTE_PATH` for each other bookkeeping
+  location. Staging must fit below the 10 GB ceiling and on the journal's filesystem
+  (`history-prune-storage-limit`).
 - `--target-bytes BYTES` reports progress toward a one-time target for the same roots (for 1 GB,
   `1000000000`). It is informational.
 - `--retire-projections` adds recognized role and coordinator projection files that match the
@@ -651,15 +649,20 @@ counts, the proposed retirement digest and the peak storage estimate. It creates
   stored completion, an `ambiguous` outcome or bytes that do not match the journal proof). The
   apply removes them in the same pass, outside the plan digest, since each removal rests on its
   own stored completion.
+- The deprecated `--retire-wake-receipt UUID` (removed in Coordination Kit 21) excludes the options
+  above. It previews and, with `--apply --plan-sha256 SHA256` and the same UUID, retires one
+  inactive, checkpointed Codex receipt and its lock; a receipt already gone is a successful no-op.
 
 At a quiet boundary, run the preview, review its scope and storage figures, then run
-`store prune --apply --plan-sha256 SHA256` with the same options. The plan digest, a custody
-digest, the registry lock, the storage budget and intent and receipt files guard the apply. A
-digest that no longer matches the current plan, or a recorded intent for another plan, is
-`history-prune-plan-changed`; a batch written after the preview makes it stale. Apply fences the
-old writer, writes the selected checkpoint and a compact receipt, and removes verified eligible
-history files. If interrupted, rerun the same apply; once selection is committed, retirement can
-resume after new writes. Pending questions and holds, current deduplication keys, open originals
+`store prune --apply --plan-sha256 SHA256` with the same options. A write that lands while the
+preview reads the journal refuses it with `checkpoint-source-head-changed`; run it again. The plan
+digest, a custody digest, the registry lock, the storage budget and intent and receipt files guard
+the apply. A digest that no longer matches the current plan, or a recorded intent for another
+plan, is `history-prune-plan-changed`; a batch written after the preview makes it stale. Apply
+fences the old writer, writes the selected checkpoint and a compact receipt, and removes verified
+eligible history files. If interrupted, rerun the same apply; until it finishes, the preview
+reports the interrupted plan. Once selection is committed, retirement can resume after new
+writes. Pending questions and holds, current deduplication keys, open originals
 and the bodies that live work references stay in the selected journal.
 
 ## Library API

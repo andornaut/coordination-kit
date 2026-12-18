@@ -28,7 +28,8 @@ its inbox rather than receiving a payload.
   superseded, or transfers it to live work, a pending question or a successor. There is no
   deferral state: a wait belongs to the work item, question or hold it depends on. An inbox read
   prints every open message, so its output depends only on the open set.
-- **No read access control.** Anyone who can run the CLI against the store can read every message.
+- **No read access control.** The journal is plain files, so a CLI check would not stop a reader
+  with filesystem access; filesystem access to the store is the boundary.
 
 Reference: [messages](../reference/messages.md), [store](../reference/store.md#message-lifecycle),
 [commands](../reference/commands.md#msg-send).
