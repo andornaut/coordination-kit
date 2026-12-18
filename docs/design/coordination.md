@@ -144,3 +144,4 @@ Reference: [libraries](../reference/libraries.md), [work files](../reference/wor
 | ck-0200 | Report the cause of status, wake and configuration errors               | [ck-0200.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0200.md) |
 | ck-0201 | Verify store history once per open                                      | [ck-0201.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0201.md) |
 | ck-0203 | Report only open work in status                                         | [ck-0203.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0203.md) |
+| ck-0204 | Check store companion files with one hash each                          | [ck-0204.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0204.md) |

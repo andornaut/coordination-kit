@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -23,6 +23,7 @@ vi.mock("./eventCodec.ts", async (original) => {
     ...codec,
     canonicalJson: vi.fn(codec.canonicalJson),
     eventHash: vi.fn(codec.eventHash),
+    sha256: vi.fn(codec.sha256),
   };
 });
 
@@ -154,5 +155,43 @@ describe("store open verification", () => {
     batch.events[2] = { ...batch.events[2]!, payload: { edited: true } };
     writeFileSync(file, `${canonicalJson(batch)}\n`);
     expect(() => open(root)).toThrow("journal-chain-broken: at seq 4");
+  });
+
+  it("checks each companion with one hash and refuses a tampered companion", () => {
+    const root = join(mkdtempSync(join(tmpdir(), "store-open-verification-")), "coordination");
+    const record = "roles/tester/records/first.json";
+    const writer = Store.openFileProjection(TEST_CLOCK, root, {
+      journal: openFileJournal(root),
+      records: (_index, _previous, events) =>
+        events.some(({ key }) => key === "first") ? [{ data: { key: "first" }, path: record }] : [],
+    });
+    for (const keys of [["first", "second"], ["third"]]) {
+      writer.transaction(() => {
+        for (const key of keys) {
+          writer.append({ actor: ACTOR, key, kind: "fixture.event", payload: {} });
+        }
+      });
+    }
+    writer.close();
+    vi.clearAllMocks();
+
+    // One hash names each key file and one checks the record; key file bytes compare directly.
+    open(root).close();
+    expect(vi.mocked(sha256).mock.calls.map(([value]) => value)).toEqual([
+      "first",
+      "second",
+      expect.any(Buffer),
+      "third",
+    ]);
+
+    const keyFile = join(root, "journal", "keys", `${sha256("second")}.json`);
+    for (const file of [keyFile, join(root, record)]) {
+      expect(existsSync(file)).toBe(true);
+      const original = readFileSync(file);
+      writeFileSync(file, Buffer.concat([original, Buffer.from(" ")]));
+      expect(() => open(root)).toThrow("journal-record-mismatch");
+      writeFileSync(file, original);
+    }
+    open(root).close();
   });
 });

@@ -179,9 +179,17 @@ function readFile(file: string): Buffer | undefined {
   return isFile(file) ? readFileSync(file) : undefined;
 }
 
-function readRecord(paths: Paths, path: string): Buffer | undefined {
+/** Read a companion. `scoped` holds directories already checked in the same locked pass. */
+function readRecord(paths: Paths, path: string, scoped?: Set<string>): Buffer | undefined {
   const file = join(paths.root, path);
-  return scopedDirectory(paths.root, dirname(file)) ? readFile(file) : undefined;
+  const directory = dirname(file);
+  if (!scoped?.has(directory)) {
+    if (!scopedDirectory(paths.root, directory)) {
+      return undefined;
+    }
+    scoped?.add(directory);
+  }
+  return readFile(file);
 }
 
 function isFile(path: string): boolean {
@@ -311,24 +319,34 @@ function readBatch(paths: Paths, filename: string): Batch {
   return parseBatch(bytes, filename);
 }
 
-function batchCompanions(batch: Batch): Companion[] {
+interface ExpectedCompanion {
+  readonly path: string;
+  readonly matches: (bytes: Buffer) => boolean;
+}
+
+/** A record matches its manifest digest. A key file matches its exact bytes, without a hash. */
+function batchCompanions(batch: Batch): ExpectedCompanion[] {
+  const first = batch.events[0]!.seq;
   return [
-    ...batch.records,
-    ...batch.events.map((event) => ({
-      path: keyPath(event),
-      sha256: sha256(keyBytes(batch.events[0]!.seq, event)),
+    ...batch.records.map(({ path, sha256: digest }) => ({
+      matches: (bytes: Buffer) => sha256(bytes) === digest,
+      path,
     })),
+    ...batch.events.map((event) => {
+      const expected = Buffer.from(keyBytes(first, event));
+      return { matches: (bytes: Buffer) => bytes.equals(expected), path: keyPath(event) };
+    }),
   ];
 }
 
-function verifyCompanions(paths: Paths, batch: Batch): void {
+function verifyCompanions(paths: Paths, batch: Batch, scoped = new Set<string>()): void {
   ensure(
     batch.events.every((event) => !paths.baseline.keys.has(event.key)),
     "journal-key-conflict",
   );
   for (const record of batchCompanions(batch)) {
-    const bytes = readRecord(paths, record.path);
-    ensure(bytes !== undefined && sha256(bytes) === record.sha256, "journal-record-mismatch");
+    const bytes = readRecord(paths, record.path, scoped);
+    ensure(bytes !== undefined && record.matches(bytes), "journal-record-mismatch");
   }
 }
 
@@ -348,11 +366,12 @@ function readEvents(paths: Paths, files: readonly string[], afterSeq: number): S
   const start = firstFor(files, afterSeq);
   let head = batchHead(paths, start === 0 ? undefined : readBatch(paths, files[start - 1]!));
   const events: StoredEvent[] = [];
+  const scoped = new Set<string>();
   for (const filename of files.slice(start)) {
     const batch = readBatch(paths, filename);
     const first = batch.events[0]!;
     ensure(first.seq === head.seq + 1 && first.prevHash === head.hash, "journal-chain-broken");
-    verifyCompanions(paths, batch);
+    verifyCompanions(paths, batch, scoped);
     for (const event of batch.events) {
       if (event.seq > afterSeq) {
         events.push(event);
@@ -414,7 +433,7 @@ function recover(paths: Paths): void {
     // A mismatched file may be unrelated data. Verify ownership of every orphan before removing any.
     const orphans = records.filter((record) => {
       const bytes = readRecord(paths, record.path);
-      ensure(bytes === undefined || sha256(bytes) === record.sha256, "journal-record-mismatch");
+      ensure(bytes === undefined || record.matches(bytes), "journal-record-mismatch");
       return bytes !== undefined;
     });
     for (const { path } of orphans) {
