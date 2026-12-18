@@ -23,11 +23,12 @@ make check
 
 ## Package check
 
-The package ships `LICENSE`, `README.md`, `dist/cli.js` and the docs that
-`package.json` `files` lists, but not `docs/work/`. Add each new shipped doc to
+The package ships `LICENSE`, `README.md`, `dist/cli.js`, the managed skills
+under `skills/` and the docs that `package.json` `files` lists, but not
+`docs/work/`. Add each new shipped doc to
 `files`. The package check packs the build and fails when:
 
-- the shipped files differ from that list;
+- the shipped files differ from that list and the files under `skills/`;
 - the package version differs from `VERSION`;
 - `bin` is not `workspace-kit` pointing at `dist/cli.js`, or the licence is
   not MIT;

@@ -11,7 +11,7 @@ only: the package exports no modules.
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Coordination Kit | Identity, the [registry](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/registry.md), messages, questions, holds, wake delivery and [work records](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/store.md#work-records). |
 | Delivery Kit     | The [resident runner](https://github.com/andornaut/delivery-kit/blob/main/docs/reference/runner.md) and the delivery of each app.                                                                                                                                         |
-| Workspace Kit    | Processes: tmux, launching and stopping frontends, startup instructions and Delivery Kit runner startup.                                                                                                                                                                  |
+| Workspace Kit    | Processes: tmux, launching and stopping frontends, startup instructions, Delivery Kit runner startup and the [managed skills](#managed-skills).                                                                                                                           |
 
 A question that needs a conversation ID is Coordination Kit's, and one that
 needs a process or pane is Workspace Kit's.
@@ -199,6 +199,31 @@ the runner's pushes use the repository's SSH configuration, such as a key or an
 
 The runner reports are described under [status](../reference/commands.md#status),
 [start](../reference/commands.md#start) and [stop](../reference/commands.md#stop).
+
+## Managed skills
+
+Workspace Kit ships agent skills in its package under `skills/`, and every
+`start` installs them in the workspace root before launching sessions:
+
+| Skill               | Covers                                                                                                                                                           |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workspace-handoff` | Moving roles between Claude and Codex in the phases prepare, send, complete and cancel, with Coordination Kit, Delivery Kit and Workspace Kit commands together. |
+
+Recovering a role on its current harness is not part of it; see
+[Recover a role](../guides/operations.md#recover-a-role) and Coordination
+Kit's `coordination-session` skill.
+
+The layout is Coordination Kit's: each skill once in `.agents/skills/NAME/`,
+which most harnesses read, and `.claude/skills` as a link to
+`../.agents/skills`, through which Claude Code reads the same folder. The sync
+creates the link when it is missing. Each of `.agents`, `.agents/skills`, a
+managed skill's folder and `.claude` must be a real folder or absent, and
+`.claude/skills` that link or absent; any other layout is refused before
+anything is written. The managed skills are kit-owned: each sync overwrites
+them from the installed package and removes the folders of retired skills.
+Commit `.agents/skills` and the link, and edit a managed skill only in the
+Workspace Kit repository.
+See [start](../reference/commands.md#managed-skills) for the report.
 
 ## Coordination Kit interface
 

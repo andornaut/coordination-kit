@@ -115,7 +115,7 @@ on stderr, and a refusal prints one JSON line on stderr.
 | `check`        | `ok`, `revision`, `kits`, `coordination.check`, `delivery` (`managed` and `check`), `problems` and `warnings`                                                                          |
 | `status`       | `complete`, `revision`, `verification`, `codexControlSocket`, `roleCheck`, `wakes`, `coordination`, `delivery` (`managed`, `runner` and `apps`), `sessions`, `problems` and `warnings` |
 | `instructions` | `revision`, `verification`, `codexControlSocket`, `sessions` with each role's `instructions` (`path` and `hash`) and, with `--send`, its `orientation`, `problems` and `warnings`      |
-| `start`        | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`), `problems` and `warnings`                                                                                        |
+| `start`        | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`), `skillSync`, `problems` and `warnings`                                                                           |
 | `stop`         | `sessions`, `runner`, `wakes`, `problems` and `warnings`                                                                                                                               |
 
 `verification` in the `status` and `instructions` reports is a fixed note:
@@ -172,6 +172,8 @@ lists Workspace Kit's own codes.
 | `delivery-unavailable`          | `status`                                  | `delivery-kit status` did not describe the runner.                                         |
 | `wake-channel-stale`            | `status`                                  | A role's wake channel runs a Coordination Kit that is no longer installed.                 |
 | `runner-blocked`                | `start`, `stop`                           | Delivery Kit's runner is blocked.                                                          |
+| `skills-layout-invalid`         | `start`                                   | A skill layout the [skill sync](#managed-skills) refuses. The message names the path.      |
+| `skills-install-failed`         | `start`                                   | The [skill sync](#managed-skills) failed. The message gives the reason.                    |
 | `codex-thread-name-failed`      | `start`                                   | A Codex thread was not named.                                                              |
 | `wakes-not-resumed`             | `start`                                   | `start --all` kept the wake pause because it could not verify every session or the runner. |
 
@@ -377,6 +379,24 @@ conversation with the command to run; see
 `start` left the runner alone; see
 [Runner lifecycle](../design/architecture.md#runner-lifecycle). `wakes`
 reports `paused`, `resumed` and any `reason`.
+
+### Managed skills
+
+Before launching anything, every `start` syncs Workspace Kit's
+[managed skills](../design/architecture.md#managed-skills) into the workspace
+root and reports the result as `skillSync`:
+
+| Field     | Meaning                                                 |
+| --------- | ------------------------------------------------------- |
+| `updated` | The managed skills whose files changed.                 |
+| `removed` | The retired skills whose folders were removed.          |
+| `linked`  | `true` when the sync created the `.claude/skills` link. |
+
+A layout the sync does not install into is refused before anything is
+written: `start` reports `skillSync: null`, no sessions, a
+`skills-layout-invalid` problem naming the path, launches nothing and exits 1.
+A failed write is reported the same way as `skills-install-failed`. `check`
+does not sync or inspect the skills.
 
 ## stop
 

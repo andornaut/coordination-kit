@@ -61,6 +61,9 @@ which conversation is bound, and replacing one that is gone with
 Coordination Kit registers a handoff target only when `coordination-kit role
 join ADDRESS` runs inside the target session; see Coordination Kit's
 [handoffs](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#handoffs).
+The `workspace-handoff` skill, which `start` installs in the workspace
+root, orders these steps with each source's parking and delivery; see
+[Managed skills](../design/architecture.md#managed-skills).
 Prepare a Claude target in this order:
 
 1. `coordination-kit handoff open --harness HARNESS ADDRESS...`, then
