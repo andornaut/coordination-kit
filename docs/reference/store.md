@@ -315,7 +315,7 @@ The recipient's own failed wakes are never reported to itself.
 
 `wake pause` waits for in-flight automatic wakes, then writes the marker
 `workspace-wakes-paused.json` in the state directory. `wake resume` removes it and `wake status`
-reads it. Each prints `{"paused": BOOL}`. While paused, messages still commit and recipients can
+reads it. Each prints `{"schema": 1, "paused": BOOL}`. While paused, messages still commit and recipients can
 read their inbox, but new wakes are withheld as `workspace-wake-paused` and the
 [wake channel](messages.md#wake-channel) announces nothing until `wake resume`. The pause preserves
 registry bindings and holds. An unreadable marker reads as paused. Codex input accepted before the
@@ -408,7 +408,7 @@ until numbering succeeds.
 - `APP:WORK_ID` holds one work item of a configured app, scope `work:APP:WORK_ID`. A work target
   always names its app, because a bare slug is an address.
 
-An unknown app or role in an address, or an unknown app in a work target, is `unknown-address`.
+An unknown app or role in an address, or an unknown app in a work target, is `address-unknown`.
 Without an ID the hold gets the next
 `h-<owner>-<n>`, with `/` and `_` written as `-` (`h-archies-dog-walks-tech-1`). Setting the same
 ID again with the same owner, scope and reason while it is active is a no-op; any other reuse,
@@ -417,7 +417,7 @@ the operator (`not-owner` otherwise); a repeat is a no-op.
 
 A role or app hold withholds wakes to each role it holds, refuses `work start` of an item of either
 kind that a held role owns (`work-held`), and refuses a held role's own transitions of a proposed
-item (`project-role-held`). The operator may still cancel or rewire such an item. A work hold
+item (`app-role-held`). The operator may still cancel or rewire such an item. A work hold
 covers its item. Releasing a hold attempts one guarded wake of each role it held.
 
 Historical holds replay with whatever effect still maps onto current apps and roles, and are

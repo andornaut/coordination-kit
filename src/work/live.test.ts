@@ -414,7 +414,7 @@ describe("work verbs on work-file items", () => {
     const fixture = kitFixture();
     const io = liveIo(fixture, fixture.kit);
     expect(await main(io, ["work", "ai-review", "sk-0001"]), io.output().err).toBe(EXIT_OK);
-    expect(JSON.parse(io.output().out)).toEqual({ status: "off" });
+    expect(JSON.parse(io.output().out)).toEqual({ schema: 1, status: "off" });
   });
 
   it("exits 1 after an AI review with blocking findings, with nothing on stderr", async () => {

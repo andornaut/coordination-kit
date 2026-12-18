@@ -50,7 +50,7 @@ and `handoff ready` refuse it with `role-ambiguous`, and `msg send --from` with 
 `--default-role` with `APP/ROLE` is a usage error. App IDs and role names are slugs; see
 [apps and roles](configuration.md#apps-and-roles). A malformed address, including `APP/*`, is a
 usage error (exit 2); a well-formed one that names no configured role is a refusal (exit 3,
-`unknown-address` where the command has no more specific code). The exceptions are `msg send --from`
+`address-unknown` where the command has no more specific code). The exceptions are `msg send --from`
 and `msg history`, which take the address of an app the configuration does not declare as a
 declared sender label.
 
@@ -62,10 +62,14 @@ addresses of the item's app.
 
 ### Output and exit status
 
-Commands print one JSON object on stdout, with three exceptions: `status --format markdown`, the
+Commands print one JSON object on stdout, whose first key is `schema`, with three exceptions: `status --format markdown`, the
 one human form; [work file](#work-file) without `--write`, which prints a proposed item's work
 file as Markdown or a work-file item's path; and `--version` without `--json`, which prints the
-version. Every command follows one exit status rule:
+version. Validation results, from [check](#check) and [role check](#role-check), report
+`{schema, ok, problems, warnings}` plus their own facts. `problems` and `warnings` are lists of
+`{code, message, path?, line?, subject?}`: `subject` is the app or address concerned, `path` is
+relative to that app's directory, or to the root without a subject, and `line` is 1-based. A
+problem fails the result and a warning does not. Every command follows one exit status rule:
 
 | Exit | Meaning                                                                                      | Stderr                                                                    |
 | ---- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
@@ -76,7 +80,7 @@ version. Every command follows one exit status rule:
 | 3    | A refusal: the command will not do this as asked.                                            | Exactly one line, a JSON object `{"error":CODE}`.                         |
 
 Commands whose normal result can be negative print their report and exit 1 with nothing on
-stderr: [check](#check) with findings, [role check](#role-check) with a failing role,
+stderr: [check](#check) and [role check](#role-check) with problems,
 [work ai-review](#work-ai-review) with findings or `needs-decision`,
 [work verify](#work-verify) with CI runs that have not passed, and
 [work sync](#work-sync) with conflicts. Retry only a transient exit 1, which prints on stderr. A refusal line may add
@@ -85,26 +89,26 @@ also adds `pending`.
 
 These codes are transient and exit 1 rather than 3:
 
-| Code                                                       | Cause                                                                  |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `journal-busy`                                             | The store is locked by another writer.                                 |
-| `compaction-reserved`                                      | A `store prune` holds the store until it selects its checkpoint.       |
-| `registry-unavailable`, `registry-conflict`                | The registry cannot be read, or changed during the command.            |
-| `app-git-failed`                                           | Git could not read an app's checkout; `reason` names the failure.      |
-| `config-conflict`                                          | `coordination-kit.json` changed during [rename](#rename).              |
-| `project-operation-in-progress`, `codex-receipt-lock-busy` | Another process holds the operation's lock.                            |
-| `forge-cli-unavailable`, `forge-request-failed`            | The forge CLI is missing or its request failed.                        |
-| `forge-create-unconfirmed`, `forge-merge-unconfirmed`      | The forge did not confirm the result; read it again before retrying.   |
-| `work-git-failed`, `work-push-unconfirmed`                 | A Git step of `work sync` failed or its push was not confirmed.        |
-| `status-incomplete`                                        | A source was unavailable; the report on stdout is partial.             |
-| `ai-review-provider-failure`                               | The reviewer could not be run.                                         |
-| `project-candidate-checks-pending`                         | A CI run on the candidate still ran when `work merge` stopped waiting. |
+| Code                                                   | Cause                                                                  |
+| ------------------------------------------------------ | ---------------------------------------------------------------------- |
+| `journal-busy`                                         | The store is locked by another writer.                                 |
+| `compaction-reserved`                                  | A `store prune` holds the store until it selects its checkpoint.       |
+| `registry-unavailable`, `registry-conflict`            | The registry cannot be read, or changed during the command.            |
+| `app-git-failed`                                       | Git could not read an app's checkout; `reason` names the failure.      |
+| `config-conflict`                                      | `coordination-kit.json` changed during [rename](#rename).              |
+| `app-operation-in-progress`, `codex-receipt-lock-busy` | Another process holds the operation's lock.                            |
+| `forge-cli-unavailable`, `forge-request-failed`        | The forge CLI is missing or its request failed.                        |
+| `forge-create-unconfirmed`, `forge-merge-unconfirmed`  | The forge did not confirm the result; read it again before retrying.   |
+| `work-git-failed`, `work-push-unconfirmed`             | A Git step of `work sync` failed or its push was not confirmed.        |
+| `status-incomplete`                                    | A source was unavailable; the report on stdout is partial.             |
+| `ai-review-provider-failure`                           | The reviewer could not be run.                                         |
+| `app-candidate-checks-pending`                         | A CI run on the candidate still ran when `work merge` stopped waiting. |
 
 Every other refusal code exits 3. Besides each command's own codes, any command may refuse with
 `config-missing` (the root has no `coordination-kit.json`; `reason` is its expected path),
 `config-invalid` (it does not parse or validate), `registry-missing`, `registry-invalid`, `registry-role-unconfigured`, `app-unavailable`
-(an app's directory is missing or outside its checkout), `unknown-address`, `app-unknown`,
-`role-unregistered`, `project-primary-root-required`, `workspace-state-conflict` (an unfinished
+(an app's directory is missing or outside its checkout), `address-unknown`, `app-unknown`,
+`role-unregistered`, `app-primary-root-required`, `workspace-state-conflict` (an unfinished
 layout migration left state in `var/`) or `external-state-root` (the state directory holds a pointer
 to an external state root; see [kit state](configuration.md#kit-state)). The `reason` of `config-invalid`
 and `registry-invalid` lists each problem, such as `/apps/sample/path: is required`, separated by
@@ -122,11 +126,11 @@ or 64 zeros from source.
 ### init
 
 ```text
-coordination-kit init [--project ID] [--role ROLE ...]
+coordination-kit init [--app ID] [--role ROLE ...]
 ```
 
-Sets up the primary checkout as a single-app project: writes `coordination-kit.json` with one app at
-`.` (its ID from `--project`, else the checkout directory name; several roles from `--role`, the
+Sets up the primary checkout as a standalone root with one app: writes `coordination-kit.json` with one app at
+`.` (its ID from `--app`, else the checkout directory name; several roles from `--role`, the
 first as `defaultRole`, else a single-role app), creates the registry and `docs/work/`, and prints
 the `defaultRole`, the `join` command for each role and a `work list` command in `scaffold.next`,
 spelled with the running CLI entry and the absolute root. Unless the root `AGENTS.md` is tracked,
@@ -136,7 +140,7 @@ ignore the file, appends `/AGENTS.md` to `.git/info/exclude`. `scaffold.instruct
 `preserve-tracked`, and `scaffold.localExclude` is the exclude file it appended to, or `null`.
 With several roles it also writes placeholder [role instructions](configuration.md#instructions)
 `docs/roles/<role>.md`, in the default instructions root, for each role that has none; a
-single-role project gets none. `scaffold.roleInstructions` lists each file as
+single-role app gets none. `scaffold.roleInstructions` lists each file as
 `{role, path, action}`, where `action` is `create` or `preserve`; an existing file is never
 changed. The managed section gives the exact command prefix, `node <entry> --root <root>` with the
 running CLI entry and the absolute root, because a shell function such as `ck` does not persist
@@ -210,20 +214,28 @@ Read-only validation of every configured app, or one. For each app it checks wor
 matter and design index tables in the working tree, and local links in the app's `docs/` and
 top-level Markdown at `HEAD` (finished work files are records and are not checked). It also lists
 marked rules to verify against code and shortening candidates: finished items and superseded
-sections. Prints `{schema, ok, apps: [{app, path, ok, revision, dirty, workItems, designAreas,
-findings, rules, candidates}], notes}` and exits 1 when any app has a finding. `notes` lists each
-deprecated configuration key as `{code: "config-deprecated", path, pointer, message}`; a note
-does not fail the check. An app other than the root that has its own `coordination-kit.json` is an
-`app-root-conflict` finding; see [one root per app](configuration.md#one-root-per-app). Each role
-the app declares in `roles` needs its own [instructions](configuration.md#instructions): when its
-file or the root directory is missing, an `instructions-missing` finding; when its file is also an
-app's instructions, an `instructions-name-conflict` finding. Their `path` is the file, and each
-message names the role. An app without declared roles needs no role instructions, and app
-instructions are never a finding. An app checkout without a Git remote is a `remote-missing`
-finding, one with several is `remote-ambiguous`, naming the remotes but never their URLs, and one
-whose remote has no HEAD ref is `branch-unresolved`; see
-[remote and default branch](configuration.md#remote-and-default-branch). Each message says how to
-fix it. Each `path` is relative to the app. See
+sections. Prints
+
+```text
+{schema, ok,
+ apps:     [{app, path, revision, dirty, workItems, designAreas, rules, candidates}],
+ problems: [{code, message, path, line?, subject}],
+ warnings: [{code, message, path}]}
+```
+
+and exits 1 when there is any problem. Each problem's `subject` is its app ID and its `path` is
+relative to that app. `warnings` lists each deprecated configuration key as
+`{code: "config-deprecated", message, path: "coordination-kit.json"}`. An app other than the root
+that has its own `coordination-kit.json` is an `app-root-conflict` problem; see
+[one root per app](configuration.md#one-root-per-app). Each role the app declares in `roles` needs
+its own [instructions](configuration.md#instructions): when its file or the root directory is
+missing, an `instructions-missing` problem; when its file is also an app's instructions, an
+`instructions-name-conflict` problem. Their `path` is the file, and each message names the role.
+An app without declared roles needs no role instructions, and app instructions are never a
+problem. An app checkout without a Git remote is a `remote-missing` problem, one with several is
+`remote-ambiguous`, naming the remotes but never their URLs, and one whose remote has no HEAD ref
+is `branch-unresolved`; see [remote and default branch](configuration.md#remote-and-default-branch).
+Each message says how to fix it. See
 [work files](work-files.md) and [project documentation](../guides/project-documentation.md).
 
 ### rename
@@ -300,7 +312,7 @@ channel servers.
 When the store is unavailable the command prints its output and exits 1 with `status-incomplete`,
 unless the store refused with a code a retry cannot clear, such as `external-state-root` or
 `journal-corrupt`: it then refuses with that code (exit 3) after the output. An unknown app or
-role is `unknown-address`. A malformed address or `--format` value is a usage error (exit 2).
+role is `address-unknown`. A malformed address or `--format` value is a usage error (exit 2).
 
 ## Roles and wakes
 
@@ -312,12 +324,12 @@ coordination-kit role list [ADDRESS...]
 
 Prints the registered roles, or those the addresses select, with their launch
 facts. Needs no session and works while roles are held. An unknown app or role is
-`unknown-address`; an address none of whose roles is registered is `role-unregistered`; a malformed
+`address-unknown`; an address none of whose roles is registered is `role-unregistered`; a malformed
 address exits 2. `stateDir` is Coordination Kit's own state
 folder; other kits derive theirs from `root`. See [role list](registry.md#role-list).
 
 ```text
-{revision, root, stateDir, codexControlSocket,
+{schema, revision, root, stateDir, codexControlSocket,
  apps:  [{app, path, branch, short, name, instructions}],
  roles: [{address, app, short, role, default, harness, conversations: {claude, codex}, cwd, instructions}]}
 ```
@@ -342,10 +354,18 @@ coordination-kit role check [ADDRESS...]
 Checks each registered role, or each addressed role: is it bound, does its harness have that
 conversation (a Claude transcript, or a Codex thread read through the control socket), and does
 the Codex control socket answer. Sends nothing and needs no session. Prints
-`{ok, revision, roles: [{address, harness, conversation, bound, exists, socket, ok, problem}]}`,
-where `problem` is `unregistered`, `unbound`, `conversation-missing`, `conversation-unknown`,
-`socket-unavailable` or null. Exits 0 when every role passes, else 1 after the report. An unknown
-app or role is `unknown-address`. Process and
+
+```text
+{schema, ok, revision,
+ roles:    [{address, harness, conversation, bound, exists, socket}],
+ problems: [{code, message, subject}],
+ warnings: []}
+```
+
+with at most one problem per role, its address as `subject`. The codes are `role-unregistered`,
+`role-unbound`, `conversation-missing`, `conversation-unknown` (the harness could not be read) and
+`codex-socket-unavailable`. Exits 0 when there is no problem, else 1 after the report. An unknown
+app or role is `address-unknown`. Process and
 terminal facts belong to Workspace Kit.
 
 ### wake status
@@ -354,7 +374,7 @@ terminal facts belong to Workspace Kit.
 coordination-kit wake status
 ```
 
-Prints `{"paused": BOOL}`: whether workspace wakes are paused.
+Prints `{"schema": 1, "paused": BOOL}`: whether workspace wakes are paused.
 
 ### wake pause
 
@@ -363,7 +383,7 @@ coordination-kit wake pause
 ```
 
 Waits for every wake in progress to finish, then pauses workspace wakes and prints
-`{"paused": true}`. Messages are still stored while wakes are paused.
+`{"schema": 1, "paused": true}`. Messages are still stored while wakes are paused.
 
 ### wake resume
 
@@ -371,7 +391,7 @@ Waits for every wake in progress to finish, then pauses workspace wakes and prin
 coordination-kit wake resume
 ```
 
-Resumes workspace wakes and prints `{"paused": false}`.
+Resumes workspace wakes and prints `{"schema": 1, "paused": false}`.
 
 ### wake channel
 
@@ -740,7 +760,7 @@ coordination-kit work propose WORK [--owner ADDRESS] --title TEXT --description 
 ```
 
 Proposes `WORK`, as `[APP:]PREFIX-NNNN`, in the store. `--owner` takes one role of the item's app,
-`APP/ROLE`, or `APP` for a single-role app; another value is `project-owner-unconfigured`.
+`APP/ROLE`, or `APP` for a single-role app; another value is `app-owner-unconfigured`.
 Without `--owner` the item's owner is the app's default role: its configured `defaultRole`, or the
 only role of a single-role app.
 `--ai-review` overrides the configured [AI review](configuration.md#review) for this item. An ID
@@ -833,8 +853,8 @@ Records a started item ready for integration after its required AI review, which
 `ai-review-no-reviewer` when no reviewer runs on the review's harness. A work-file item started
 with `--parent` notifies the parent item's owner. A proposed item records its candidate branch and
 commits. Its work file at the head must be a valid work file for the item: `check`'s rules for one
-file (`project-work-file-invalid`, with the finding codes as its reason), status `approved` or
-`done` and the proposal's owner (`project-work-file-mismatch`).
+file (`app-work-file-invalid`, with the problem codes as its reason), status `approved` or
+`done` and the proposal's owner (`app-work-file-mismatch`).
 
 ### work pr
 
@@ -861,10 +881,10 @@ GitHub run passes with `success` or `skipped`, a status with `success`, and a Gi
 `success` or `skipped`; a `manual` pipeline fails. A head without runs stays pending until 120
 seconds of the wait have passed, so the forge can register its runs, and then passes; with
 `--ci-timeout` 0 it passes at once, and with a timeout under 120 it stays pending. A remote that
-names no forge has nothing to wait for. A failed run refuses with `project-candidate-checks-failed`, and a
-run still running at the end refuses with the transient `project-candidate-checks-pending`; the
+names no forge has nothing to wait for. A failed run refuses with `app-candidate-checks-failed`, and a
+run still running at the end refuses with the transient `app-candidate-checks-pending`; the
 `reason` names the runs. A candidate that changed during the wait refuses with
-`project-operation-in-progress`.
+`app-operation-in-progress`.
 
 ### work verify
 

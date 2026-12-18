@@ -74,13 +74,13 @@ describe("standalone project task dispositions", () => {
     propose("original");
     const cancel = { ...CLOSE, state: "cancelled" } as const;
     expect(() => closeProjectTask(store, MAINTAINER, "original", cancel)).toThrow(
-      "project-task-not-cancellable",
+      "app-task-not-cancellable",
     );
     expect(() =>
       closeProjectTask(store, { nativeId: null, role: null }, "original", CLOSE),
-    ).toThrow("invalid-project-task-actor");
+    ).toThrow("invalid-app-task-actor");
     expect(() => closeProjectTask(store, MAINTAINER, "original", { ...CLOSE, reason: "" })).toThrow(
-      "invalid-project-task-closure-reason",
+      "invalid-app-task-closure-reason",
     );
     const closed = closeProjectTask(store, MAINTAINER, "original", CLOSE);
     expect(closed).toMatchObject({
@@ -100,8 +100,8 @@ describe("standalone project task dispositions", () => {
     });
     expect(() =>
       closeProjectTask(store, OWNER, "original", { ...CLOSE, reason: "Changed" }),
-    ).toThrow("project-task-closure-conflict");
-    expect(() => startProjectTask(store, OWNER, "original")).toThrow("project-task-closed");
+    ).toThrow("app-task-closure-conflict");
+    expect(() => startProjectTask(store, OWNER, "original")).toThrow("app-task-closed");
   });
 
   it.each(["in-progress", "ready"] as const)(
@@ -114,16 +114,14 @@ describe("standalone project task dispositions", () => {
         startProjectTask(store, OWNER, "change");
       }
       expect(() => closeProjectTask(store, MAINTAINER, "change", CLOSE)).toThrow(
-        "project-task-not-proposed",
+        "app-task-not-proposed",
       );
       expect(
         closeProjectTask(store, MAINTAINER, "change", { ...CLOSE, state: "cancelled" }).task.state,
       ).toBe("cancelled");
-      expect(() => startProjectTask(store, OWNER, "change")).toThrow("project-task-closed");
-      expect(() => readyProjectTask(store, OWNER, "change", CANDIDATE)).toThrow(
-        "project-task-closed",
-      );
-      expect(() => merge("change")).toThrow("project-task-closed");
+      expect(() => startProjectTask(store, OWNER, "change")).toThrow("app-task-closed");
+      expect(() => readyProjectTask(store, OWNER, "change", CANDIDATE)).toThrow("app-task-closed");
+      expect(() => merge("change")).toThrow("app-task-closed");
     },
   );
 
@@ -133,11 +131,11 @@ describe("standalone project task dispositions", () => {
     merge("change");
     const cancel = { ...CLOSE, state: "cancelled" } as const;
     expect(() => closeProjectTask(store, MAINTAINER, "change", cancel)).toThrow(
-      "project-task-not-cancellable",
+      "app-task-not-cancellable",
     );
     land("change");
     expect(() => closeProjectTask(store, MAINTAINER, "change", cancel)).toThrow(
-      "project-task-not-cancellable",
+      "app-task-not-cancellable",
     );
   });
 
@@ -147,12 +145,10 @@ describe("standalone project task dispositions", () => {
     propose("other");
     propose("change", ["original"]);
     expect(() => replaceProjectDependency(store, MAINTAINER, "change", REPLACE)).toThrow(
-      "project-task-dependency-not-closed",
+      "app-task-dependency-not-closed",
     );
     closeProjectTask(store, MAINTAINER, "original", CLOSE);
-    expect(() => startProjectTask(store, OWNER, "change")).toThrow(
-      "project-task-dependency-unlanded",
-    );
+    expect(() => startProjectTask(store, OWNER, "change")).toThrow("app-task-dependency-unlanded");
     const replaced = replaceProjectDependency(store, MAINTAINER, "change", REPLACE).task;
     expect(replaced).toMatchObject({
       dependencyReplacements: [
@@ -166,13 +162,11 @@ describe("standalone project task dispositions", () => {
       state: "proposed",
     });
     expect(propose("change", ["original"]).duplicate).toBe(true);
-    expect(() => propose("change", ["replacement"])).toThrow("project-task-id-conflict");
+    expect(() => propose("change", ["replacement"])).toThrow("app-task-id-conflict");
     expect(() =>
       replaceProjectDependency(store, MAINTAINER, "change", { ...REPLACE, replacement: "other" }),
-    ).toThrow("project-task-dependency-replacement-conflict");
-    expect(() => startProjectTask(store, OWNER, "change")).toThrow(
-      "project-task-dependency-unlanded",
-    );
+    ).toThrow("app-task-dependency-replacement-conflict");
+    expect(() => startProjectTask(store, OWNER, "change")).toThrow("app-task-dependency-unlanded");
     ready("replacement");
     merge("replacement");
     land("replacement");
@@ -184,7 +178,7 @@ describe("standalone project task dispositions", () => {
         dependency: "replacement",
         replacement: "other",
       }),
-    ).toThrow("project-task-dependencies-immutable");
+    ).toThrow("app-task-dependencies-immutable");
   });
 
   it("rejects a duplicate, closed, missing, self, and transitively cyclic replacement", () => {
@@ -198,14 +192,14 @@ describe("standalone project task dispositions", () => {
     propose("cycle", ["middle"]);
     const replace = (replacement: string) =>
       replaceProjectDependency(store, MAINTAINER, "change", { ...REPLACE, replacement });
-    expect(() => replace("already")).toThrow("duplicate-project-task-dependency");
-    expect(() => replace("closed")).toThrow("project-task-replacement-closed");
-    expect(() => replace("missing")).toThrow("project-task-missing");
-    expect(() => replace("change")).toThrow("project-task-dependency-cycle");
-    expect(() => replace("cycle")).toThrow("project-task-dependency-cycle");
+    expect(() => replace("already")).toThrow("duplicate-app-task-dependency");
+    expect(() => replace("closed")).toThrow("app-task-replacement-closed");
+    expect(() => replace("missing")).toThrow("app-task-missing");
+    expect(() => replace("change")).toThrow("app-task-dependency-cycle");
+    expect(() => replace("cycle")).toThrow("app-task-dependency-cycle");
     expect(() =>
       replaceProjectDependency(store, MAINTAINER, "change", { ...REPLACE, dependency: "closed" }),
-    ).toThrow("project-task-dependency-not-declared");
+    ).toThrow("app-task-dependency-not-declared");
     expect(readProjectTask(store.index, "change")?.dependsOn).toEqual(["already", "original"]);
   });
 

@@ -71,7 +71,7 @@ describe("standalone project Git proofs", () => {
     const tree = run(root, "rev-parse", "HEAD^{tree}");
     for (const headSha of ["HEAD", candidate.headSha.slice(0, 12), tree]) {
       expect(() => projectCandidate(git, root, { ...candidate, headSha })).toThrow(
-        "project-candidate-invalid",
+        "app-candidate-invalid",
       );
     }
     for (const ref of [
@@ -79,14 +79,14 @@ describe("standalone project Git proofs", () => {
       "refs/remotes/upstream/HEAD",
       "refs/remotes/upstream/../branch",
     ]) {
-      expect(() => projectBase(git, root, ref)).toThrow("project-target-ref-invalid");
+      expect(() => projectBase(git, root, ref)).toThrow("app-target-ref-invalid");
     }
     expect(() => projectBase(git, root, "refs/remotes/upstream/missing")).toThrow(
-      "project-target-unavailable",
+      "app-target-unavailable",
     );
     const alias = "refs/remotes/upstream/alias";
     run(root, "symbolic-ref", alias, TARGET);
-    expect(() => projectBase(git, root, alias)).toThrow("project-target-unavailable");
+    expect(() => projectBase(git, root, alias)).toThrow("app-target-unavailable");
   });
 
   it("distinguishes a later target from a rewritten or unapproved base", () => {
@@ -96,28 +96,28 @@ describe("standalone project Git proofs", () => {
     run(root, "update-ref", TARGET, targetSha);
     expect(projectCandidate(git, root, candidate)).toMatchObject({ targetSha });
     expect(() => projectCandidate(git, root, { ...candidate, baseSha: targetSha })).toThrow(
-      "project-candidate-base-mismatch",
+      "app-candidate-base-mismatch",
     );
 
     run(root, "switch", "--orphan", "unrelated");
     const rewritten = commit(root, "Other history", "unrelated.txt");
     run(root, "update-ref", TARGET, rewritten);
-    expect(() => projectCandidate(git, root, candidate)).toThrow("project-target-base-changed");
+    expect(() => projectCandidate(git, root, candidate)).toThrow("app-target-base-changed");
   });
 
   it("refuses unsafe display paths and promisor reads", () => {
     const { candidate, root } = fixture();
     const headSha = commit(root, "Path contains a line break", "line\nbreak.txt");
     expect(() => projectCandidate(git, root, { ...candidate, headSha })).toThrow(
-      "project-review-path-unavailable",
+      "app-review-path-unavailable",
     );
     run(root, "config", "remote.upstream.promisor", "true");
-    expect(() => projectBase(git, root, TARGET)).toThrow("project-partial-clone-unavailable");
+    expect(() => projectBase(git, root, TARGET)).toThrow("app-partial-clone-unavailable");
   });
 
   it("proves exact landing when the reviewed head is reachable from the tracking branch", () => {
     const { candidate, root } = fixture();
-    expect(() => projectLanding(git, root, candidate)).toThrow("project-candidate-not-landed");
+    expect(() => projectLanding(git, root, candidate)).toThrow("app-candidate-not-landed");
     const targetSha = commit(root, "Later target commit", "later.txt");
     run(root, "update-ref", TARGET, targetSha);
     expect(projectLanding(git, root, candidate)).toEqual({
@@ -133,23 +133,21 @@ describe("standalone project Git proofs", () => {
     run(root, "switch", BRANCH);
     const mergeSha = commit(root, "Provider squash of the reviewed change", "changed path.txt");
     const verified = { headSha: candidate.headSha, mergeSha, remoteRef: TARGET };
-    expect(() => projectLanding(git, root, candidate, verified)).toThrow(
-      "project-merge-not-landed",
-    );
+    expect(() => projectLanding(git, root, candidate, verified)).toThrow("app-merge-not-landed");
     const targetSha = commit(root, "Later target commit", "later.txt");
     run(root, "update-ref", TARGET, targetSha);
     expect(() => projectLanding(git, root, candidate, { ...verified, headSha: targetSha })).toThrow(
-      "project-merge-binding-mismatch",
+      "app-merge-binding-mismatch",
     );
     expect(() =>
       projectLanding(git, root, candidate, {
         ...verified,
         remoteRef: "refs/remotes/upstream/other",
       }),
-    ).toThrow("project-merge-binding-mismatch");
+    ).toThrow("app-merge-binding-mismatch");
     expect(() =>
       projectLanding(git, root, candidate, { ...verified, mergeSha: candidate.baseSha }),
-    ).toThrow("project-merge-not-landed");
+    ).toThrow("app-merge-not-landed");
     expect(projectLanding(git, root, candidate, verified)).toEqual({
       headSha: candidate.headSha,
       kind: "provider-merge",
@@ -171,13 +169,13 @@ describe("standalone project Git proofs", () => {
     });
     expect(() =>
       projectLanding(git, root, candidate, { ...verified, headSha: candidate.baseSha }),
-    ).toThrow("project-merge-binding-mismatch");
+    ).toThrow("app-merge-binding-mismatch");
     expect(() => projectLanding(git, root, candidate, { ...verified, mergeSha: "HEAD" })).toThrow(
-      "project-merge-invalid",
+      "app-merge-invalid",
     );
     const unpushed = commit(root, "Unpushed merge evidence", "local.txt");
     expect(() => projectLanding(git, root, candidate, { ...verified, mergeSha: unpushed })).toThrow(
-      "project-merge-not-landed",
+      "app-merge-not-landed",
     );
   });
 });

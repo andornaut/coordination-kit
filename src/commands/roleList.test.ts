@@ -53,7 +53,8 @@ describe("role list", () => {
     const { base, root } = fixture();
     const result = await run(roleListCommand, root);
     expect(result).toMatchObject({ code: 0, err: "" });
-    expect(Object.keys(result.json).sort()).toEqual([
+    expect(Object.keys(result.json)).toEqual([
+      "schema",
       "apps",
       "codexControlSocket",
       "revision",
@@ -251,7 +252,7 @@ describe("role list", () => {
     expect((await run(roleListCommand, root, "game-coordinator")).json.roles).toHaveLength(1);
     expect(await run(roleListCommand, root, "nobody")).toMatchObject({
       code: 3,
-      err: '{"error":"unknown-address"}\n',
+      err: '{"error":"address-unknown"}\n',
       json: null,
     });
     // A configured app none of whose roles is registered names no session.
@@ -266,7 +267,7 @@ describe("role list", () => {
     });
     expect(await run(roleListCommand, root, "game-coordinator/tech")).toMatchObject({
       code: 3,
-      err: '{"error":"unknown-address"}\n',
+      err: '{"error":"address-unknown"}\n',
     });
     for (const malformed of ["Archie/Tech", "a/b/c", "archies-dog-walks/*"]) {
       // eslint-disable-next-line no-await-in-loop
@@ -303,11 +304,12 @@ describe("role list default branch", () => {
 describe("wake", () => {
   it("pauses, reports and resumes workspace wakes", async () => {
     const { root } = fixture();
-    expect(await run(wakeStatus, root)).toEqual({ code: 0, err: "", json: { paused: false } });
-    expect(await run(wakePause, root)).toEqual({ code: 0, err: "", json: { paused: true } });
-    expect(await run(wakePause, root)).toEqual({ code: 0, err: "", json: { paused: true } });
-    expect(await run(wakeStatus, root)).toEqual({ code: 0, err: "", json: { paused: true } });
-    expect(await run(wakeResume, root)).toEqual({ code: 0, err: "", json: { paused: false } });
+    const paused = (value: boolean) => ({ code: 0, err: "", json: { paused: value, schema: 1 } });
+    expect(await run(wakeStatus, root)).toEqual(paused(false));
+    expect(await run(wakePause, root)).toEqual(paused(true));
+    expect(await run(wakePause, root)).toEqual(paused(true));
+    expect(await run(wakeStatus, root)).toEqual(paused(true));
+    expect(await run(wakeResume, root)).toEqual(paused(false));
     expect((await run(wakeStatus, root, "--extra")).code).toBe(2);
   });
 });

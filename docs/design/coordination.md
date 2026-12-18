@@ -137,3 +137,4 @@ Reference: [work files](../reference/work-files.md),
 | ck-0208 | Audit the test suite                                                            | [ck-0208.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0208.md) |
 | ck-0209 | Apply the test audit follow-ups                                                 | [ck-0209.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0209.md) |
 | ck-0212 | Coordination Kit 21 configuration: instructions, one remote, no deprecated keys | [ck-0212.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0212.md) |
+| ck-0218 | Report problems and warnings in one shape                                       | [ck-0218.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0218.md) |

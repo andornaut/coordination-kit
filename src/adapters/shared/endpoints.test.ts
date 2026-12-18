@@ -16,7 +16,8 @@ const MANAGED = `${HOME}/.codex/app-server-control/app-server-control.sock`;
 const ROLES = ["archies-dog-walks/tech"];
 const UNAVAILABLE = {
   ok: false,
-  roles: [{ exists: null, problem: "socket-unavailable", socket: false }],
+  problems: [{ code: "codex-socket-unavailable", subject: "archies-dog-walks/tech" }],
+  roles: [{ exists: null, socket: false }],
 };
 const BASE = mkdtempSync(join(tmpdir(), "coordination-kit-"));
 mkdirSync(join(BASE, "archies-dog-walks"));

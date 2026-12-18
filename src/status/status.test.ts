@@ -213,7 +213,7 @@ describe("status", () => {
     expect(invalid.map(({ code }) => code)).toEqual(removed.map(() => EXIT_USAGE));
     const unknown = await cli(fixture, "missing");
     expect(unknown).toMatchObject({ code: EXIT_REFUSED, out: "" });
-    expect(unknown.err).toBe('{"error":"unknown-address"}\n');
+    expect(unknown.err).toBe('{"error":"address-unknown"}\n');
   });
 
   it("prints the store sections as a digest with --format markdown", async () => {

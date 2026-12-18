@@ -446,7 +446,7 @@ describe("store message commands", () => {
     // configured app is refused.
     expect((await tech("msg", "history", "nobody")).json).toEqual({ events: [], schema: 1 });
     expect((await tech("msg", "history", "archies-dog-walks/unknown")).err).toBe(
-      '{"error":"unknown-address"}\n',
+      '{"error":"address-unknown"}\n',
     );
     const rebuilt = await tech("store", "rebuild");
     expect(rebuilt.json).toMatchObject({ events: expect.any(Number), schema: 1, verified: true });

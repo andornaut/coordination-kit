@@ -6,13 +6,13 @@
 // own coordination-kit.json is a finding: an app belongs to exactly one root. So is a role the app
 // declares in `roles` without its instructions file, or whose file is also an app's instructions.
 // So is a checkout without exactly one Git remote, and one whose remote has no HEAD ref. Each
-// deprecated key of the configuration is a note, which does not fail the check.
-// Prints one JSON object; exits 0 when no app has a finding, else 1 after printing it.
+// deprecated key of the configuration is a warning, which does not fail the check.
+// Prints one JSON object; exits 0 when there is no problem, else 1 after printing it.
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { hostname } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 
-import { EXIT_INVALID, EXIT_OK, type Handler } from "../core/cli/io.ts";
+import { EXIT_INVALID, EXIT_OK, type Handler, jsonLine, type Problem } from "../core/cli/io.ts";
 import {
   appInstructionsPath,
   declaredRole,
@@ -37,24 +37,14 @@ interface Finding {
   readonly message: string;
 }
 
-/** A deprecated configuration key: accepted, ignored and removed in the next major release. */
-interface Note {
-  readonly path: string;
-  readonly pointer: string;
-  readonly code: "config-deprecated";
-  readonly message: string;
-}
-
 interface AppCheck {
   readonly app: string;
   readonly path: string;
-  readonly ok: boolean;
   /** The HEAD commit documentation was read at, and whether tracked files differ from it. */
   readonly revision: string | null;
   readonly dirty: boolean | null;
   readonly workItems: number;
   readonly designAreas: number;
-  readonly findings: readonly Finding[];
   readonly rules: DocsAudit["rules"];
   readonly candidates: DocsCompactionPlan["proposals"];
 }
@@ -167,7 +157,11 @@ function remoteFindings(app: App): Finding[] {
   ];
 }
 
-function checkApp(git: GitRunner, layout: Layout, app: App): AppCheck {
+function checkApp(
+  git: GitRunner,
+  layout: Layout,
+  app: App,
+): { readonly report: AppCheck; readonly findings: readonly Finding[] } {
   const layoutFindings = [
     ...rootConflicts(layout, app),
     ...instructionsFindings(layout, app),
@@ -186,7 +180,7 @@ function checkApp(git: GitRunner, layout: Layout, app: App): AppCheck {
       { code: "app-unavailable", message: app.reason ?? "no checkout", path: "." },
       ...layoutFindings,
     ];
-    return { ...empty, app: app.id, findings, ok: false, path: app.path };
+    return { findings, report: { ...empty, app: app.id, path: app.path } };
   }
   const work = checkWork(hostname(), app.path, app);
   const findings: Finding[] = [...layoutFindings, ...work.findings];
@@ -207,16 +201,17 @@ function checkApp(git: GitRunner, layout: Layout, app: App): AppCheck {
     ...(audit?.findings ?? []).filter(({ path }) => documentation(path) && !finished.has(path)),
   );
   return {
-    app: app.id,
-    candidates: (plan?.proposals ?? []).filter(({ path }) => documentation(path)),
-    designAreas: work.designAreas,
-    dirty: audit?.dirty ?? null,
     findings,
-    ok: findings.length === 0,
-    path: app.path,
-    revision: audit?.head ?? null,
-    rules: (audit?.rules ?? []).filter(({ path }) => documentation(path)),
-    workItems: work.workItems,
+    report: {
+      app: app.id,
+      candidates: (plan?.proposals ?? []).filter(({ path }) => documentation(path)),
+      designAreas: work.designAreas,
+      dirty: audit?.dirty ?? null,
+      path: app.path,
+      revision: audit?.head ?? null,
+      rules: (audit?.rules ?? []).filter(({ path }) => documentation(path)),
+      workItems: work.workItems,
+    },
   };
 }
 
@@ -238,14 +233,24 @@ export const check: Handler = (io, root, args) => {
   } catch (error) {
     return fail(io, error, printUsage);
   }
-  const checked = apps.map((app) => checkApp(git, layout, app));
-  const ok = checked.every((app) => app.ok);
-  const notes: Note[] = (layout.config.deprecated ?? []).map(({ message, pointer }) => ({
+  const checked = apps.map((app) => ({ app: app.id, ...checkApp(git, layout, app) }));
+  // Each problem names its app as `subject`, with `path` relative to the app's directory.
+  const problems: Problem[] = checked.flatMap(({ app, findings }) =>
+    findings.map(({ code, line, message, path }) => ({
+      code,
+      ...(line === undefined ? {} : { line }),
+      message,
+      path,
+      subject: app,
+    })),
+  );
+  // A deprecated configuration key: accepted and removed in the next major release.
+  const warnings: Problem[] = (layout.config.deprecated ?? []).map(({ message, pointer }) => ({
     code: "config-deprecated",
     message: `${pointer.slice(1)} ${message}`,
     path: CONFIG_FILE_NAME,
-    pointer,
   }));
-  io.out(`${JSON.stringify({ apps: checked, notes, ok, schema: 1 })}\n`);
+  const ok = problems.length === 0;
+  io.out(jsonLine({ apps: checked.map(({ report }) => report), ok, problems, warnings }));
   return ok ? EXIT_OK : EXIT_INVALID;
 };

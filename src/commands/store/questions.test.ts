@@ -824,7 +824,7 @@ describe("hold commands", () => {
     expect((await set(reader, ART_ROLE)).json).toMatchObject({
       hold: { id: "h-coordination-kit-operator-1", role: OPERATOR, scope: `role:${ART_ROLE}` },
     });
-    expect((await set(tech, "nobody")).err).toBe('{"error":"unknown-address"}\n');
+    expect((await set(tech, "nobody")).err).toBe('{"error":"address-unknown"}\n');
     expect((await set(tech, "nobody:ag-0001")).err).toBe('{"error":"app-unknown"}\n');
     expect((await set(tech, `${GAME}:bad`)).err).toBe('{"error":"invalid-scope"}\n');
     const store = Store.forLayout(TEST_CONTEXT, layout);

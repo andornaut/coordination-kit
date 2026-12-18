@@ -56,18 +56,18 @@ export function parseRemote(url: string): RemoteForge | null {
 
 /**
  * The forge of `remote` in `checkout`, from its configured URL before any `insteadOf` rewrite;
- * `project-forge-unconfigured` when it names none.
+ * `app-forge-unconfigured` when it names none.
  */
 export function remoteForge(git: GitRunner, checkout: string, remote: string): RemoteForge {
   let url: string;
   try {
     url = git(checkout, ["config", "--get", `remote.${remote}.url`]).trim();
   } catch {
-    throw new StoreError("project-forge-unconfigured");
+    throw new StoreError("app-forge-unconfigured");
   }
   const forge = parseRemote(url);
   if (forge === null) {
-    throw new StoreError("project-forge-unconfigured");
+    throw new StoreError("app-forge-unconfigured");
   }
   return forge;
 }

@@ -8,7 +8,7 @@ import { claudeProjectsDir, transcriptPath } from "../adapters/claude/lineage.ts
 import { connectControl, type RpcClient } from "../adapters/codex/rpc.ts";
 import { resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import { resolveTargetList } from "../core/address.ts";
-import { EXIT_INVALID, EXIT_OK, type Handler } from "../core/cli/io.ts";
+import { EXIT_INVALID, EXIT_OK, type Handler, jsonLine, type Problem } from "../core/cli/io.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { isRecord } from "../core/encoding/pyjson.ts";
 import { resolveConversation, resolveHarness } from "../registry/resolve.ts";
@@ -21,13 +21,21 @@ export const ROLE_CHECK_OPTIONS = {} as const;
 
 const PROBE_MS = 5000;
 
-/** Why a role fails its check, or null when every check passes. */
+/** Why a role fails its check. */
 type RoleProblem =
-  | "unregistered"
-  | "unbound"
+  | "role-unregistered"
+  | "role-unbound"
   | "conversation-missing"
   | "conversation-unknown"
-  | "socket-unavailable";
+  | "codex-socket-unavailable";
+
+const MESSAGES: Readonly<Record<RoleProblem, string>> = {
+  "codex-socket-unavailable": "the Codex control socket does not answer",
+  "conversation-missing": "its harness has no such conversation",
+  "conversation-unknown": "whether its harness has the conversation cannot be read",
+  "role-unbound": "the role has no conversation on its harness",
+  "role-unregistered": "the registry has no entry for the role",
+};
 
 export interface RoleCheckEntry {
   readonly address: string;
@@ -39,14 +47,21 @@ export interface RoleCheckEntry {
   readonly exists: boolean | null;
   /** Codex only: the control socket answered. Null for Claude. */
   readonly socket: boolean | null;
-  readonly ok: boolean;
-  readonly problem: RoleProblem | null;
 }
 
 export interface RoleCheck {
   readonly ok: boolean;
   readonly revision: number;
   readonly roles: readonly RoleCheckEntry[];
+  /** One problem per failing role, its address as `subject`. */
+  readonly problems: readonly Problem[];
+  readonly warnings: readonly Problem[];
+}
+
+interface Facts {
+  readonly exists: boolean | null;
+  readonly socket: boolean | null;
+  readonly problem: RoleProblem | null;
 }
 
 /** Every registered role, or the configured roles the addresses name. */
@@ -58,14 +73,14 @@ function selectedRoles(layout: Layout, registry: Registry, addresses: readonly s
 
 function entry(
   role: { address: string; harness: Harness | null; conversation: string | null },
-  facts: { exists: boolean | null; socket: boolean | null; problem: RoleProblem | null },
+  facts: Facts,
 ): RoleCheckEntry {
   return {
-    ...role,
+    address: role.address,
     bound: role.conversation !== null,
+    conversation: role.conversation,
     exists: facts.exists,
-    ok: facts.problem === null,
-    problem: facts.problem,
+    harness: role.harness,
     socket: facts.socket,
   };
 }
@@ -94,7 +109,7 @@ async function codexClient(env: NodeJS.ProcessEnv): Promise<RpcClient | null> {
 
 async function codexFacts(client: RpcClient | null, conversation: string) {
   if (client === null) {
-    return { exists: null, problem: "socket-unavailable" as const, socket: false };
+    return { exists: null, problem: "codex-socket-unavailable" as const, socket: false };
   }
   try {
     const result = await client.call("thread/read", {
@@ -133,30 +148,46 @@ export async function roleCheck(
     ? await codexClient(env)
     : null;
   const entries: RoleCheckEntry[] = [];
+  const problems: Problem[] = [];
+  const add = (role: (typeof roles)[number], facts: Facts) => {
+    entries.push(entry(role, facts));
+    if (facts.problem !== null) {
+      problems.push({
+        code: facts.problem,
+        message: `${role.address}: ${MESSAGES[facts.problem]}`,
+        subject: role.address,
+      });
+    }
+  };
   try {
-    for (const { registered, ...role } of roles) {
-      const { conversation } = role;
+    for (const role of roles) {
+      const { conversation, registered } = role;
       if (!registered || conversation === null) {
-        const problem = registered ? "unbound" : "unregistered";
-        entries.push(entry(role, { exists: null, problem, socket: null }));
+        const problem = registered ? "role-unbound" : "role-unregistered";
+        add(role, { exists: null, problem, socket: null });
       } else if (role.harness === "codex") {
         // One serial call per role over the shared connection.
         // eslint-disable-next-line no-await-in-loop
-        const facts = await codexFacts(codex, conversation);
-        entries.push(entry(role, facts));
+        add(role, await codexFacts(codex, conversation));
       } else {
-        entries.push(entry(role, claudeFacts(env, conversation)));
+        add(role, claudeFacts(env, conversation));
       }
     }
   } finally {
     codex?.close();
   }
-  return { ok: entries.every((item) => item.ok), revision: registry.revision, roles: entries };
+  return {
+    ok: problems.length === 0,
+    problems,
+    revision: registry.revision,
+    roles: entries,
+    warnings: [],
+  };
 }
 
 /**
  * Exit 0 when every selected role passes, else 1 after the report. An unknown app or role refuses
- * with `unknown-address`; a malformed address is usage.
+ * with `address-unknown`; a malformed address is usage.
  */
 export const roleCheckCommand: Handler = async (io, root, args) => {
   let positionals: string[];
@@ -172,6 +203,6 @@ export const roleCheckCommand: Handler = async (io, root, args) => {
   } catch (error) {
     return roleFailure("role check", io, error);
   }
-  io.out(`${JSON.stringify(result)}\n`);
+  io.out(jsonLine(result));
   return result.ok ? EXIT_OK : EXIT_INVALID;
 };

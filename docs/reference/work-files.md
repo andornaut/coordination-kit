@@ -37,9 +37,9 @@ area's work index: `docs/work/index/<area>.md` when it exists, else the index ta
 page when it is missing. The file and its row pass [`check`](#check) as written.
 
 `work ready` reads the work file at the candidate head. Edit it like any work file. The file must
-pass `check`'s rules for a single file (`project-work-file-invalid`, with the finding codes as
+pass `check`'s rules for a single file (`app-work-file-invalid`, with the problem codes as
 its reason), its status must be `approved` or `done`, and its owner must resolve to the
-proposal's owner (`project-work-file-mismatch`). A generated work file without front matter stays
+proposal's owner (`app-work-file-mismatch`). A generated work file without front matter stays
 readable, and a candidate recorded for it merges and verifies unchanged. To record a new
 candidate, replace the file with the output of `work file ID`, keeping its Verification and
 Outcome, add the index row and commit.
@@ -141,7 +141,7 @@ separate journals. The remote is the checkout's only Git remote; see
 reach the forge named by the remote's URL: GitHub on `github.com` through `gh`, otherwise GitLab,
 including a self-managed host, through `glab`. The URL also names the project, with GitLab
 subgroups kept. A remote URL that names no forge project has no CI to wait for, and PR steps
-refuse it with `project-forge-unconfigured`. Configure only the GitHub merge method of the PR
+refuse it with `app-forge-unconfigured`. Configure only the GitHub merge method of the PR
 [review](configuration.md#review) stage.
 
 ## Close on shipment
@@ -202,14 +202,15 @@ the `repository` field of the app's `package.json`. A URL of another location do
 | `broken-link`, `broken-anchor`, `broken-work-ref`, `duplicate-rule` | Local links, anchors and work references in the documentation resolve, and each rule anchor is defined once. Links in finished work files are not checked.                                                                 |
 | `app-unavailable`, `docs-unavailable`                               | The app's checkout or its committed documentation could not be read.                                                                                                                                                       |
 
-Stdout is one JSON object, `{"schema": 1, "ok", "apps", "notes"}`. Each app entry has `app`,
-`path`, `ok`, `revision` (the `HEAD` the documentation was read at), `dirty` (tracked files differ
-from it), `workItems`, `designAreas`, `findings`, the marked `rules` to verify and the shortening
-`candidates` ([plan compaction](../guides/project-documentation.md#plan-compaction)). Each finding
-has its `path`, optional `line`, `code` and `message`. A finding never echoes the matched path or
-UUID. `notes` lists each deprecated configuration key with its `path`, JSON `pointer`,
-`code` `config-deprecated` and `message`; a note does not fail the check. The command exits 0 with
-no findings, else 1 after the report, and exits 2 on a usage error.
+Stdout is one JSON object, `{"schema": 1, "ok", "apps", "problems", "warnings"}`. Each app entry
+has `app`, `path`, `revision` (the `HEAD` the documentation was read at), `dirty` (tracked files
+differ from it), `workItems`, `designAreas`, the marked `rules` to verify and the shortening
+`candidates` ([plan compaction](../guides/project-documentation.md#plan-compaction)). Each problem
+has its `code`, `message`, `path` relative to the app, optional `line` and the app ID as
+`subject`. A problem never echoes the matched path or UUID. `warnings` lists each deprecated
+configuration key with its `code` `config-deprecated`, `message` and `path`; a warning does not
+fail the check. The command exits 0 without problems, else 1 after the report, and exits 2 on a
+usage error.
 
 ## Decision lines
 

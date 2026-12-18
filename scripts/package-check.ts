@@ -102,7 +102,7 @@ function checkPackage(
         env: { HOME: scratch, PATH: process.env.PATH, ...env },
       });
     writeFileSync(join(project, ".gitignore"), "/.*-kit/\n.worktrees/\n");
-    const init = cli({}, "init", "--project", "pkg");
+    const init = cli({}, "init", "--app", "pkg");
     if (init.status !== 0) throw new Error(`packaged init failed: ${init.stderr}`);
     const joined = cli(session, "join", "pkg");
     const output =

@@ -71,23 +71,21 @@ describe("standalone project tasks", () => {
     proposeProjectTask(store, MAINTAINER, proposal("first"));
     expect(() =>
       proposeProjectTask(store, { nativeId: null, role: null }, proposal("unattributed")),
-    ).toThrow("invalid-project-task-actor");
+    ).toThrow("invalid-app-task-actor");
     expect(() => proposeProjectTask(store, MAINTAINER, proposal("cycle", ["cycle"]))).toThrow(
-      "invalid-project-task-dependency",
+      "invalid-app-task-dependency",
     );
     const input = proposal("second", ["first"]);
     expect(proposeProjectTask(store, MAINTAINER, input).task.state).toBe("proposed");
     expect(proposeProjectTask(store, MAINTAINER, input).duplicate).toBe(true);
     expect(() =>
       proposeProjectTask(store, MAINTAINER, { ...input, scope: "Changed scope" }),
-    ).toThrow("project-task-id-conflict");
+    ).toThrow("app-task-id-conflict");
     expect(approved(store, "second")).toMatchObject({
       approval: { ...APPROVAL, actor: MAINTAINER },
       state: "approved",
     });
-    expect(() => startProjectTask(store, OWNER, "second")).toThrow(
-      "project-task-dependency-unlanded",
-    );
+    expect(() => startProjectTask(store, OWNER, "second")).toThrow("app-task-dependency-unlanded");
     expect(startProjectTask(store, OWNER, "first").task).toMatchObject({
       approval: null,
       start: { actor: OWNER },
@@ -109,12 +107,12 @@ describe("standalone project tasks", () => {
     begin(store, "change");
     expect(() =>
       readyProjectTask(store, OWNER, "change", { ...candidate(), policySha: "short" }),
-    ).toThrow("invalid-project-policy-sha");
+    ).toThrow("invalid-app-policy-sha");
     readyProjectTask(store, OWNER, "change", candidate());
     expect(readyProjectTask(store, OWNER, "change", candidate()).duplicate).toBe(true);
     expect(() =>
       readyProjectTask(store, OWNER, "change", { ...candidate(), policySha: "f".repeat(64) }),
-    ).toThrow("project-candidate-conflict");
+    ).toThrow("app-candidate-conflict");
     expect(approved(store, "change", FIRST).reviewApproval).toMatchObject({ headSha: FIRST });
     mergeProjectTask(store, OWNER, "change", FIRST, MERGED);
     expect(readyProjectTask(store, OWNER, "change", candidate(SECOND)).task).toMatchObject({
@@ -125,12 +123,12 @@ describe("standalone project tasks", () => {
       state: "ready",
     });
     expect(() => landProjectTask(store, OWNER, "change", FIRST, MERGED, EVIDENCE)).toThrow(
-      "project-candidate-stale",
+      "app-candidate-stale",
     );
     // Approvals are no longer recorded, so the chat policy no longer gates the merge.
     mergeProjectTask(store, OWNER, "change", SECOND, MERGED);
     expect(() => landProjectTask(store, OWNER, "change", SECOND, BASE, EVIDENCE)).toThrow(
-      "project-merge-stale",
+      "app-merge-stale",
     );
     const landed = landProjectTask(store, OWNER, "change", SECOND, MERGED, EVIDENCE).task;
     expect(landed).toMatchObject({
@@ -150,7 +148,7 @@ describe("standalone project tasks", () => {
     readyProjectTask(store, OWNER, "change", candidate(FIRST, "pr"));
     const link = { number: 7, url: "https://example.invalid/project/pull/7" };
     expect(() => mergeProjectTask(store, OWNER, "change", FIRST, MERGED)).toThrow(
-      "project-review-not-linked",
+      "app-review-not-linked",
     );
     const linked = linkProjectReview(store, OWNER, "change", FIRST, link);
     expect(linked.task.reviewRequest).toMatchObject({ ...link, headSha: FIRST });
@@ -168,20 +166,20 @@ describe("standalone project tasks", () => {
     const initial = readyProjectTask(store, OWNER, "change", policyA).task;
     approved(store, "change", FIRST);
     expect(() => readyProjectTask(store, OWNER, "change", policyB)).toThrow(
-      "project-candidate-conflict",
+      "app-candidate-conflict",
     );
     expect(() =>
       readyProjectTask(store, OWNER, "change", { ...policyB, baseSha: SECOND }, true),
-    ).toThrow("project-candidate-conflict");
+    ).toThrow("app-candidate-conflict");
     expect(() =>
       readyProjectTask(store, OWNER, "change", { ...policyB, branch: "changed/branch" }, true),
-    ).toThrow("project-candidate-conflict");
+    ).toThrow("app-candidate-conflict");
     expect(() =>
       readyProjectTask(store, OWNER, "change", { ...policyB, headSha: SECOND }, true),
-    ).toThrow("project-policy-refresh-head-mismatch");
+    ).toThrow("app-policy-refresh-head-mismatch");
     expect(() =>
       readyProjectTask(store, OWNER, "change", { ...policyB, targetPolicySha: "short" }, true),
-    ).toThrow("invalid-project-target-policy-sha");
+    ).toThrow("invalid-app-target-policy-sha");
 
     const refreshed = readyProjectTask(store, MAINTAINER, "change", policyB, true).task;
     expect(refreshed).toMatchObject({
@@ -214,7 +212,7 @@ describe("standalone project tasks", () => {
     ).task;
     expect(changed.reviewRequest).toBeNull();
     expect(() => mergeProjectTask(store, OWNER, "change", FIRST, MERGED)).toThrow(
-      "project-review-not-linked",
+      "app-review-not-linked",
     );
     const current = linkProjectReview(store, OWNER, "change", FIRST, {
       number: 8,

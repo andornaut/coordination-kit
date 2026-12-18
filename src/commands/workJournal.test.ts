@@ -64,7 +64,7 @@ async function fixture() {
   };
   const a = clone("first");
   writeFileSync(join(a.cwd, ".gitignore"), "/.*-kit/\n.worktrees/\n");
-  await a.ok("init", "--project", "sample");
+  await a.ok("init", "--app", "sample");
   a.git("add", "coordination-kit.json", ".gitignore");
   a.git("commit", "-m", "Set up");
   a.git("push", "origin", "main");

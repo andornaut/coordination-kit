@@ -16,7 +16,7 @@ import {
   TEST_CLOCK,
 } from "../core/testFixtures.ts";
 import { createRegistry, type Registry } from "../registry/index.ts";
-import { roleCheck, roleCheckCommand } from "./roleCheck.ts";
+import { type RoleCheck, roleCheck, roleCheckCommand } from "./roleCheck.ts";
 
 vi.mock("../adapters/codex/rpc.ts", async (original) => ({
   ...(await original<typeof import("../adapters/codex/rpc.ts")>()),
@@ -74,6 +74,14 @@ function client(threads: Record<string, unknown>): RpcClient & { close: () => vo
   };
 }
 
+/** Each role's address and the code of its problem, or null. */
+function problemCodes(result: RoleCheck) {
+  return result.roles.map(({ address }) => [
+    address,
+    result.problems.find(({ subject }) => subject === address)?.code ?? null,
+  ]);
+}
+
 describe("role check", () => {
   it("reports Claude roles from their transcripts and never contacts Codex", async () => {
     const layout = loadLayout(makeFixture().root);
@@ -84,6 +92,18 @@ describe("role check", () => {
 
     expect(await roleCheck(env, layout, input, [GAME])).toEqual({
       ok: false,
+      problems: [
+        {
+          code: "role-unbound",
+          message: `${GAME}/art: the role has no conversation on its harness`,
+          subject: `${GAME}/art`,
+        },
+        {
+          code: "role-unregistered",
+          message: `${GAME}/gameplay: the registry has no entry for the role`,
+          subject: `${GAME}/gameplay`,
+        },
+      ],
       revision: 7,
       roles: [
         {
@@ -92,8 +112,6 @@ describe("role check", () => {
           conversation: null,
           exists: null,
           harness: "claude",
-          ok: false,
-          problem: "unbound",
           socket: null,
         },
         {
@@ -102,8 +120,6 @@ describe("role check", () => {
           conversation: null,
           exists: null,
           harness: null,
-          ok: false,
-          problem: "unregistered",
           socket: null,
         },
         {
@@ -112,11 +128,10 @@ describe("role check", () => {
           conversation: CLAUDE_TECH,
           exists: true,
           harness: "claude",
-          ok: true,
-          problem: null,
           socket: null,
         },
       ],
+      warnings: [],
     });
     expect(connectControl).not.toHaveBeenCalled();
   });
@@ -125,10 +140,7 @@ describe("role check", () => {
     const layout = loadLayout(makeFixture().root);
     const input = registry(() => {});
     const problems = async (env: NodeJS.ProcessEnv) =>
-      (await roleCheck(env, layout, input, [])).roles.map(({ address, problem }) => [
-        address,
-        problem,
-      ]);
+      problemCodes(await roleCheck(env, layout, input, []));
 
     expect(await problems({ HOME: home(CLAUDE_COORDINATOR) })).toEqual([
       [`${GAME}/tech`, "conversation-missing"],
@@ -170,30 +182,18 @@ describe("role check", () => {
 
     expect(result.ok).toBe(false);
     expect(
-      result.roles.map(({ address, bound, exists, problem, socket }) => ({
-        address,
-        bound,
-        exists,
-        problem,
-        socket,
-      })),
+      result.roles.map(({ address, bound, exists, socket }) => [address, bound, exists, socket]),
     ).toEqual([
-      { address: `${GAME}/art`, bound: true, exists: true, problem: null, socket: true },
-      {
-        address: `${GAME}/gameplay`,
-        bound: true,
-        exists: null,
-        problem: "conversation-unknown",
-        socket: true,
-      },
-      {
-        address: `${GAME}/tech`,
-        bound: true,
-        exists: false,
-        problem: "conversation-missing",
-        socket: true,
-      },
-      { address: "game-coordinator", bound: false, exists: null, problem: "unbound", socket: null },
+      [`${GAME}/art`, true, true, true],
+      [`${GAME}/gameplay`, true, null, true],
+      [`${GAME}/tech`, true, false, true],
+      ["game-coordinator", false, null, null],
+    ]);
+    expect(problemCodes(result)).toEqual([
+      [`${GAME}/art`, null],
+      [`${GAME}/gameplay`, "conversation-unknown"],
+      [`${GAME}/tech`, "conversation-missing"],
+      ["game-coordinator", "role-unbound"],
     ]);
     expect(connectControl).toHaveBeenCalledExactlyOnceWith(expect.any(Number), path);
     expect(native.call).toHaveBeenCalledTimes(3);
@@ -213,17 +213,20 @@ describe("role check", () => {
     const file = join(scratch, "control.sock");
     writeFileSync(file, "");
     const tech = async (path: string) =>
-      (await roleCheck({ CODEX_CONTROL_SOCKET: path }, layout, input, [`${GAME}/tech`])).roles;
+      await roleCheck({ CODEX_CONTROL_SOCKET: path }, layout, input, [`${GAME}/tech`]);
+    const unavailable = {
+      ok: false,
+      problems: [{ code: "codex-socket-unavailable", subject: `${GAME}/tech` }],
+      roles: [{ exists: null, socket: false }],
+    };
 
     for (const path of [join(scratch, "missing.sock"), file]) {
       // eslint-disable-next-line no-await-in-loop
-      expect(await tech(path)).toMatchObject([
-        { exists: null, ok: false, problem: "socket-unavailable", socket: false },
-      ]);
+      expect(await tech(path)).toMatchObject(unavailable);
     }
     expect(connectControl).not.toHaveBeenCalled();
     const path = await socket();
-    expect(await tech(path)).toMatchObject([{ problem: "socket-unavailable", socket: false }]);
+    expect(await tech(path)).toMatchObject(unavailable);
     expect(connectControl).toHaveBeenCalledExactlyOnceWith(expect.any(Number), path);
   });
 
@@ -248,10 +251,12 @@ describe("role check", () => {
         },
       };
       const code = await roleCheckCommand(io, root, args);
-      return { code, err, ok: (JSON.parse(out) as { ok: boolean }).ok };
+      const printed = JSON.parse(out) as { ok: boolean };
+      return { code, err, keys: Object.keys(printed).slice(0, 2), ok: printed.ok };
     };
 
-    expect(await run("game-coordinator")).toEqual({ code: 0, err: "", ok: true });
-    expect(await run()).toEqual({ code: 1, err: "", ok: false });
+    const keys = ["schema", "ok"];
+    expect(await run("game-coordinator")).toEqual({ code: 0, err: "", keys, ok: true });
+    expect(await run()).toEqual({ code: 1, err: "", keys, ok: false });
   });
 });

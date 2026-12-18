@@ -297,9 +297,9 @@ describe("role check", () => {
     const { root } = makeFixture();
     withRegistry(root);
     const unknown = await run(root, "role", "check", "nobody");
-    expect(unknown).toEqual({ code: EXIT_REFUSED, err: '{"error":"unknown-address"}\n', out: "" });
+    expect(unknown).toEqual({ code: EXIT_REFUSED, err: '{"error":"address-unknown"}\n', out: "" });
     const role = await run(root, "role", "check", "archies-dog-walks/nobody");
-    expect(role).toEqual({ code: EXIT_REFUSED, err: '{"error":"unknown-address"}\n', out: "" });
+    expect(role).toEqual({ code: EXIT_REFUSED, err: '{"error":"address-unknown"}\n', out: "" });
     const malformed = await run(root, "role", "check", "a/b/c");
     expect(malformed).toMatchObject({ code: EXIT_USAGE, out: "" });
     expect(malformed.err).toContain("must be APP or APP/ROLE");

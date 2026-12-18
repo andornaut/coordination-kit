@@ -27,7 +27,7 @@ beforeAll(async () => {
   writeFileSync(join(template, ".gitignore"), "/.*-kit/\n.worktrees/\n");
   const io = { cwd: template, env: {}, err: () => {}, out: () => {} };
   expect(
-    await init(io, template, ["--project", "sample", "--role", "builder", "--role", "reviewer"]),
+    await init(io, template, ["--app", "sample", "--role", "builder", "--role", "reviewer"]),
   ).toBe(0);
   updateRegistry(TEST_CLOCK, loadLayout(template), 1, (draft) => {
     draft.roles[role]!.conversations.codex = TECH;

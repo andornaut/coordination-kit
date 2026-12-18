@@ -26,27 +26,27 @@ interface DependencyReplacement {
 /** The command verifies that a ready candidate is unmerged. */
 export function closeProjectTask(store: Store, actor: Actor, id: string, input: TaskClosure) {
   assertProjectTaskActor(actor);
-  const reason = workText(input.reason, "invalid-project-task-closure-reason");
-  ensure(isClosedProjectTask(input.state), "invalid-project-task-closure-state");
+  const reason = workText(input.reason, "invalid-app-task-closure-reason");
+  ensure(isClosedProjectTask(input.state), "invalid-app-task-closure-state");
   return store.transaction(() => {
     const task = requireProjectTask(store.index, id);
     if (task.closure !== undefined) {
       ensure(
         task.state === input.state && task.closure.reason === reason,
-        "project-task-closure-conflict",
+        "app-task-closure-conflict",
       );
       return duplicateProjectTask(task);
     }
     if (input.state === "declined") {
-      ensure(task.state === "proposed", "project-task-not-proposed");
+      ensure(task.state === "proposed", "app-task-not-proposed");
     } else {
       if (task.state === "proposed") {
-        throw new ReasonedStoreError("project-task-not-cancellable", "use --as declined");
+        throw new ReasonedStoreError("app-task-not-cancellable", "use --as declined");
       }
       ensure(
         task.mergedSha === null &&
           (task.state === "approved" || task.state === "in-progress" || task.state === "ready"),
-        "project-task-not-cancellable",
+        "app-task-not-cancellable",
       );
     }
     return appendProjectTaskTransition(store, actor, PROJECT_TASK_DISPOSITIONS.closed, task, {
@@ -60,7 +60,7 @@ function assertAcyclicReplacement(store: Store, id: string, replacement: string)
   // A Set visits newly added dependencies once, including when stored edges converge.
   const pending = new Set([replacement]);
   for (const dependency of pending) {
-    ensure(dependency !== id, "project-task-dependency-cycle");
+    ensure(dependency !== id, "app-task-dependency-cycle");
     if (QUALIFIED_TASK.test(dependency)) {
       continue;
     }
@@ -83,24 +83,24 @@ export function replaceProjectDependency(
   const target = (ref: string) => {
     const found =
       lookup?.(ref) ?? (QUALIFIED_TASK.test(ref) ? null : requireProjectTask(store.index, ref));
-    ensure(found, "project-task-dependency-unavailable");
+    ensure(found, "app-task-dependency-unavailable");
     return found;
   };
   return store.transaction(() => {
     const task = requireProjectTask(store.index, id);
     const previous = task.dependencyReplacements?.find((entry) => entry.dependency === dependency);
     if (previous !== undefined) {
-      ensure(previous.replacement === replacement, "project-task-dependency-replacement-conflict");
+      ensure(previous.replacement === replacement, "app-task-dependency-replacement-conflict");
       return duplicateProjectTask(task);
     }
     ensure(
       task.start === null && (task.state === "proposed" || task.state === "approved"),
-      "project-task-dependencies-immutable",
+      "app-task-dependencies-immutable",
     );
-    ensure(task.dependsOn.includes(dependency), "project-task-dependency-not-declared");
-    ensure(isClosedProjectTask(target(dependency).state), "project-task-dependency-not-closed");
-    ensure(!task.dependsOn.includes(replacement), "duplicate-project-task-dependency");
-    ensure(!isClosedProjectTask(target(replacement).state), "project-task-replacement-closed");
+    ensure(task.dependsOn.includes(dependency), "app-task-dependency-not-declared");
+    ensure(isClosedProjectTask(target(dependency).state), "app-task-dependency-not-closed");
+    ensure(!task.dependsOn.includes(replacement), "duplicate-app-task-dependency");
+    ensure(!isClosedProjectTask(target(replacement).state), "app-task-replacement-closed");
     assertAcyclicReplacement(store, id, replacement);
     const dependsOn = task.dependsOn
       .map((current) => (current === dependency ? replacement : current))

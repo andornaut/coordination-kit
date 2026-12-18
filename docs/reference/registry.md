@@ -70,6 +70,7 @@ facts as one JSON object. It needs no session and runs while roles are held.
 
 ```json
 {
+  "schema": 1,
   "revision": 3,
   "root": "/srv/workspace",
   "stateDir": "/srv/workspace/.coordination-kit",
@@ -140,7 +141,7 @@ facts as one JSON object. It needs no session and runs while roles are held.
   on Codex or has a Codex conversation, else null.
 
 Addresses select roles; `APP` selects every role of the app. Without one, every registered role
-is listed. An unknown app or role is refused with `unknown-address`, and an address none of whose
+is listed. An unknown app or role is refused with `address-unknown`, and an address none of whose
 roles is registered with `role-unregistered`.
 
 ## role check
@@ -150,34 +151,41 @@ role, without sending anything or needing a session:
 
 ```json
 {
+  "schema": 1,
   "ok": false,
+  "problems": [
+    {
+      "code": "codex-socket-unavailable",
+      "message": "dashboard/tech: the Codex control socket does not answer",
+      "subject": "dashboard/tech"
+    }
+  ],
   "revision": 3,
   "roles": [
     {
       "address": "dashboard/tech",
-      "harness": "codex",
-      "conversation": "00000000-0000-4000-8000-000000000001",
       "bound": true,
+      "conversation": "00000000-0000-4000-8000-000000000001",
       "exists": null,
-      "socket": false,
-      "ok": false,
-      "problem": "socket-unavailable"
+      "harness": "codex",
+      "socket": false
     }
-  ]
+  ],
+  "warnings": []
 }
 ```
 
-| Field     | Meaning                                                                                                      |
-| --------- | ------------------------------------------------------------------------------------------------------------ |
-| `bound`   | The role has a conversation on its effective harness.                                                        |
-| `exists`  | The harness has that conversation: one Claude transcript, or a Codex `thread/read` match. Null when unknown. |
-| `socket`  | Codex only: the control socket answered. Null for Claude.                                                    |
-| `problem` | `unregistered`, `unbound`, `conversation-missing`, `conversation-unknown`, `socket-unavailable` or null.     |
+| Field      | Meaning                                                                                                                                                                    |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bound`    | The role has a conversation on its effective harness.                                                                                                                      |
+| `exists`   | The harness has that conversation: one Claude transcript, or a Codex `thread/read` match. Null when unknown.                                                               |
+| `socket`   | Codex only: the control socket answered. Null for Claude.                                                                                                                  |
+| `problems` | At most one per failing role, its address as `subject`: `role-unregistered`, `role-unbound`, `conversation-missing`, `conversation-unknown` or `codex-socket-unavailable`. |
 
 Claude roles are checked against the transcripts under `$CLAUDE_CONFIG_DIR/projects`, else
 `$HOME/.claude/projects`. Codex roles share one control connection, opened only when a selected
 bound role is on Codex. The command exits 0 when every role passes. Otherwise it prints the report
-and exits 1; an unknown address is `unknown-address`, a missing registry
+and exits 1; an unknown address is `address-unknown`, a missing registry
 `registry-missing`, and a malformed address a usage error. See
 [exit status](commands.md#output-and-exit-status).
 

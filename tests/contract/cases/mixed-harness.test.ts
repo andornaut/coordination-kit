@@ -129,11 +129,17 @@ suite("mixed harness CLI", () => {
       expect(archie).toMatchObject({ code: 1, stderr: "" });
       expect(JSON.parse(archie.stdout)).toMatchObject({
         ok: false,
-        roles: [
-          { address: `${ARCHIE}/art`, exists: true, harness: "claude", ok: true },
-          { address: `${ARCHIE}/gameplay`, harness: "claude", problem: "conversation-missing" },
-          { address: `${ARCHIE}/tech`, harness: "claude", problem: "conversation-missing" },
+        problems: [
+          { code: "conversation-missing", subject: `${ARCHIE}/gameplay` },
+          { code: "conversation-missing", subject: `${ARCHIE}/tech` },
         ],
+        roles: [
+          { address: `${ARCHIE}/art`, exists: true, harness: "claude" },
+          { address: `${ARCHIE}/gameplay`, exists: false, harness: "claude" },
+          { address: `${ARCHIE}/tech`, exists: false, harness: "claude" },
+        ],
+        schema: 1,
+        warnings: [],
       });
       // Claude roles never reach the Codex socket.
       expect(socket.methods()).toEqual([]);
@@ -144,9 +150,10 @@ suite("mixed harness CLI", () => {
       const all = await run(ws, ["role", "check"]);
       expect(all).toMatchObject({ code: 1, stderr: "" });
       expect(
-        JSON.parse(all.stdout)
-          .roles.filter((row: { ok: boolean }) => !row.ok)
-          .map((row: { address: string; problem: string }) => [row.address, row.problem]),
+        JSON.parse(all.stdout).problems.map((row: { code: string; subject: string }) => [
+          row.subject,
+          row.code,
+        ]),
       ).toEqual([
         [`${ARCHIE}/gameplay`, "conversation-missing"],
         [`${ARCHIE}/tech`, "conversation-missing"],
@@ -158,7 +165,7 @@ suite("mixed harness CLI", () => {
     }
     delete ws.env.CODEX_CONTROL_SOCKET;
     expect((await run(ws, ["role", "check", `${ADA}/art`])).stdout).toContain(
-      '"problem":"socket-unavailable"',
+      '"code":"codex-socket-unavailable"',
     );
   });
 });

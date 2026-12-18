@@ -33,9 +33,9 @@ function scalar(value: string): string {
 
 /** The standard work file of a started proposal. */
 export function taskFile(app: App, record: ProjectTask, design: string): string {
-  ensure(record.state !== "declined" && record.state !== "cancelled", "project-task-closed");
+  ensure(record.state !== "declined" && record.state !== "cancelled", "app-task-closed");
   const admission = record.approval ?? record.start;
-  ensure(admission !== null, "project-task-not-started");
+  ensure(admission !== null, "app-task-not-started");
   // A recorded approval was the user's; otherwise starting the proposal approved it.
   const approver = record.approval === null ? admission.actor.role : "user";
   const dependencies = record.dependsOn.map((id) => (id.includes(":") ? id : `[${id}](${id}.md)`));
@@ -101,13 +101,13 @@ function regularText(path: string): string | null {
   if (!existsSync(path)) {
     return null;
   }
-  ensure(lstatSync(path).isFile(), "project-work-file-unavailable");
+  ensure(lstatSync(path).isFile(), "app-work-file-unavailable");
   return readFileSync(path, "utf8");
 }
 
 export function ensureDirectory(path: string): void {
   if (existsSync(path)) {
-    ensure(lstatSync(path).isDirectory(), "project-work-file-unavailable");
+    ensure(lstatSync(path).isDirectory(), "app-work-file-unavailable");
     return;
   }
   mkdirSync(path, { mode: 0o755 });
@@ -151,7 +151,7 @@ export function addIndexRow(appDir: string, design: string, record: ProjectTask)
     return write(designPath, inPage, pageMode);
   }
   if (index === null && existsSync(join(appDir, indexDir))) {
-    ensure(lstatSync(join(appDir, indexDir)).isDirectory(), "project-work-file-unavailable");
+    ensure(lstatSync(join(appDir, indexDir)).isDirectory(), "app-work-file-unavailable");
     if (page === null) {
       write(designPath, `# ${areaTitle(design)}\n`);
     }
@@ -168,9 +168,9 @@ export function addIndexRow(appDir: string, design: string, record: ProjectTask)
 }
 
 /**
- * Refuse a candidate's work file that `check` would report on its own (`project-work-file-invalid`,
+ * Refuse a candidate's work file that `check` would report on its own (`app-work-file-invalid`,
  * naming the finding codes), or that does not describe the proposal: its status must be `approved`
- * or `done` and its owner must resolve to the proposal's owner (`project-work-file-mismatch`). The
+ * or `done` and its owner must resolve to the proposal's owner (`app-work-file-mismatch`). The
  * file's `id` must equal the item's ID, which `check` requires of the file name.
  */
 export function checkTaskFile(app: App, record: ProjectTask, text: string): void {
@@ -183,13 +183,13 @@ export function checkTaskFile(app: App, record: ProjectTask, text: string): void
   const findings = workFileFindings(hostname(), file, app);
   if (findings.length > 0) {
     const codes = [...new Set(findings.map(({ code }) => code))].sort();
-    throw new ReasonedStoreError("project-work-file-invalid", codes.join(", "));
+    throw new ReasonedStoreError("app-work-file-invalid", codes.join(", "));
   }
   const status = field(file, "status");
   if (
     (status !== "approved" && status !== "done") ||
     workOwner(app, file.frontMatter!.fields) !== record.owner
   ) {
-    throw new StoreError("project-work-file-mismatch");
+    throw new StoreError("app-work-file-mismatch");
   }
 }

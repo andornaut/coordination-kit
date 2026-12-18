@@ -13,6 +13,7 @@ import {
   EXIT_USAGE,
   type Handler,
   type Io,
+  jsonLine,
 } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
 import type { Clock } from "../core/clock.ts";
@@ -279,7 +280,7 @@ export function verbFamily<C>(
           parsed.values as Values,
           parsed.positionals,
         );
-        io.out(typeof result === "string" ? result : `${JSON.stringify(result)}\n`);
+        io.out(typeof result === "string" ? result : jsonLine(result));
         const after = outcome?.(result);
         if (after === undefined) {
           return EXIT_OK;
@@ -327,8 +328,8 @@ export const TRANSIENT_CODES: ReadonlySet<string> = new Set([
   "forge-merge-unconfirmed",
   "forge-request-failed",
   "journal-busy",
-  "project-candidate-checks-pending",
-  "project-operation-in-progress",
+  "app-candidate-checks-pending",
+  "app-operation-in-progress",
   "registry-conflict",
   "registry-unavailable",
   "status-incomplete",
@@ -354,7 +355,7 @@ function refusalOf(
     return REASON.test(reason) ? { code: error.code, reason } : { code: error.code };
   }
   if (error instanceof AddressError) {
-    return { code: "unknown-address" };
+    return { code: "address-unknown" };
   }
   if (error instanceof ConfigMissing) {
     return { code: "config-missing", reason: reasonLine(error.path) };

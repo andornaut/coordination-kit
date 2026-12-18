@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 
 import { resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import { parseAddress, resolveTargetList, splitRoleKey } from "../core/address.ts";
-import { EXIT_OK, type Handler } from "../core/cli/io.ts";
+import { EXIT_OK, type Handler, jsonLine } from "../core/cli/io.ts";
 import { appInstructions, roleInstructions } from "../core/configuration/instructions.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import {
@@ -153,7 +153,7 @@ export const roleListCommand: Handler = (io, root, args) => {
   try {
     const layout = loadLayout(root);
     const result = roleList(layout, readRegistry(layout), io.env, positionals);
-    io.out(`${JSON.stringify(result)}\n`);
+    io.out(jsonLine(result));
     return EXIT_OK;
   } catch (error) {
     return roleFailure("role list", io, error);
@@ -172,7 +172,7 @@ function wakeCommand(command: string, paused?: boolean): Handler {
       if (paused !== undefined) {
         await setWorkspaceWakePaused(layout, paused);
       }
-      io.out(`${JSON.stringify({ paused: workspaceWakePaused(layout) })}\n`);
+      io.out(jsonLine({ paused: workspaceWakePaused(layout) }));
       return EXIT_OK;
     } catch (error) {
       return roleFailure(command, io, error);

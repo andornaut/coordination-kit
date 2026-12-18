@@ -43,7 +43,7 @@ function requireLocalObjects(git: GitRunner, repository: string): void {
     // Git exits 1 when these settings are absent. Exact object reads still must succeed.
   }
   if (partial !== "") {
-    throw new StoreError("project-partial-clone-unavailable");
+    throw new StoreError("app-partial-clone-unavailable");
   }
 }
 
@@ -59,12 +59,12 @@ function requireCommit(git: GitRunner, repository: string, sha: string, reason: 
 }
 
 function refCommit(git: GitRunner, repository: string, ref: string): string {
-  read(git, repository, ["check-ref-format", ref], "project-target-ref-invalid");
+  read(git, repository, ["check-ref-format", ref], "app-target-ref-invalid");
   const output = read(
     git,
     repository,
     ["for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)", ref],
-    "project-target-unavailable",
+    "app-target-unavailable",
   );
   const match = output
     .split("\n")
@@ -72,15 +72,15 @@ function refCommit(git: GitRunner, repository: string, ref: string): string {
     .find(([name]) => name === ref);
   const [, sha, symbolic] = match ?? [];
   if (sha === undefined || symbolic !== "") {
-    throw new StoreError("project-target-unavailable");
+    throw new StoreError("app-target-unavailable");
   }
-  return requireCommit(git, repository, sha, "project-target-unavailable");
+  return requireCommit(git, repository, sha, "app-target-unavailable");
 }
 
 /** Resolve one explicit local remote-tracking branch without fetching or resolving remote HEAD. */
 export function projectBase(git: GitRunner, repository: string, remoteRef: string): string {
   if (!TRACKING_BRANCH.test(remoteRef)) {
-    throw new StoreError("project-target-ref-invalid");
+    throw new StoreError("app-target-ref-invalid");
   }
   requireLocalObjects(git, repository);
   return refCommit(git, repository, remoteRef);
@@ -89,7 +89,7 @@ export function projectBase(git: GitRunner, repository: string, remoteRef: strin
 /** Resolve the exact local branch, even when another branch is checked out. */
 export function projectLocalTarget(git: GitRunner, repository: string, branch: string): string {
   if (branch === "" || branch === "HEAD" || branch.startsWith("-")) {
-    throw new StoreError("project-target-ref-invalid");
+    throw new StoreError("app-target-ref-invalid");
   }
   requireLocalObjects(git, repository);
   return refCommit(git, repository, `refs/heads/${branch}`);
@@ -107,13 +107,13 @@ function ancestor(git: GitRunner, repository: string, base: string, head: string
 function checkedTarget(git: GitRunner, repository: string, candidate: ProjectGitCandidate): string {
   const { baseSha, headSha, remoteRef } = candidate;
   const targetSha = projectBase(git, repository, remoteRef);
-  requireCommit(git, repository, baseSha, "project-base-invalid");
-  requireCommit(git, repository, headSha, "project-candidate-invalid");
+  requireCommit(git, repository, baseSha, "app-base-invalid");
+  requireCommit(git, repository, headSha, "app-candidate-invalid");
   if (!ancestor(git, repository, baseSha, targetSha)) {
-    throw new StoreError("project-target-base-changed");
+    throw new StoreError("app-target-base-changed");
   }
   if (!ancestor(git, repository, baseSha, headSha)) {
-    throw new StoreError("project-candidate-base-mismatch");
+    throw new StoreError("app-candidate-base-mismatch");
   }
   return targetSha;
 }
@@ -141,14 +141,14 @@ export function projectCandidate(
       headSha,
       "--",
     ],
-    "project-diff-unavailable",
+    "app-diff-unavailable",
   );
   const changedPaths = raw.split("\0").slice(0, -1);
   if (
     (raw !== "" && !raw.endsWith("\0")) ||
     changedPaths.some((path) => path === "" || UNSAFE_PATH.test(path) || secretShape(path) !== null)
   ) {
-    throw new StoreError("project-review-path-unavailable");
+    throw new StoreError("app-review-path-unavailable");
   }
   return { baseSha, changedPaths, headSha, remoteRef, targetSha };
 }
@@ -169,20 +169,20 @@ export function projectLanding(
   const targetSha = checkedTarget(git, repository, candidate);
   if (verifiedMerge === undefined) {
     if (!ancestor(git, repository, headSha, targetSha)) {
-      throw new StoreError("project-candidate-not-landed");
+      throw new StoreError("app-candidate-not-landed");
     }
     return { headSha, kind: "exact", landedSha: headSha, targetSha };
   }
   if (verifiedMerge.headSha !== headSha || verifiedMerge.remoteRef !== remoteRef) {
-    throw new StoreError("project-merge-binding-mismatch");
+    throw new StoreError("app-merge-binding-mismatch");
   }
-  const landedSha = requireCommit(git, repository, verifiedMerge.mergeSha, "project-merge-invalid");
+  const landedSha = requireCommit(git, repository, verifiedMerge.mergeSha, "app-merge-invalid");
   if (
     landedSha === baseSha ||
     !ancestor(git, repository, baseSha, landedSha) ||
     !ancestor(git, repository, landedSha, targetSha)
   ) {
-    throw new StoreError("project-merge-not-landed");
+    throw new StoreError("app-merge-not-landed");
   }
   return { headSha, kind: "provider-merge", landedSha, targetSha };
 }

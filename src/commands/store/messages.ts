@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { AddressError, parseAddress } from "../../core/address.ts";
-import { EXIT_OK, type Handler } from "../../core/cli/io.ts";
+import { EXIT_OK, type Handler, jsonLine } from "../../core/cli/io.ts";
 import { systemGit } from "../../core/git.ts";
 import { historyRoles } from "../../store/addresses.ts";
 import {
@@ -150,7 +150,7 @@ export const msgSend: Handler = async (io, root, args) => {
       text = bytes.toString("utf8");
     }
     const result = await storeSend(context, { ...request.send, body: text! });
-    io.out(`${JSON.stringify(result)}\n`);
+    io.out(jsonLine(result));
     return EXIT_OK;
   } catch (error) {
     return fail(io, error, (error) => usage(io, "msg send", MSG_SEND_OPTIONS, error));
@@ -236,7 +236,7 @@ export const msgHistory: Handler = storeVerb(
       ...(selected === undefined
         ? {}
         : {
-            roles: historyRoles(context.layout, wellFormedAddress(selected), "unknown-address"),
+            roles: historyRoles(context.layout, wellFormedAddress(selected), "address-unknown"),
           }),
       ...(since === undefined ? {} : { since: isoInstant(since) }),
     });

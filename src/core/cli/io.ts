@@ -17,4 +17,29 @@ export interface Io {
   readonly entry?: string;
 }
 
+/**
+ * One problem or warning of a validation result. `subject` is the app or address it concerns;
+ * `path` is relative to that app's directory, or to the root without a subject, and `line` is its
+ * 1-based line when known.
+ */
+export interface Problem {
+  readonly code: string;
+  readonly message: string;
+  readonly path?: string;
+  readonly line?: number;
+  readonly subject?: string;
+}
+
 export type Handler = (io: Io, root: string, args: string[]) => number | Promise<number>;
+
+/**
+ * One line of JSON for stdout. An object starts with `schema`: its own value, else 1. Other values
+ * print as they are.
+ */
+export function jsonLine(value: unknown): string {
+  const body =
+    value !== null && typeof value === "object" && !Array.isArray(value)
+      ? { schema: 1, ...value }
+      : value;
+  return `${JSON.stringify(body)}\n`;
+}

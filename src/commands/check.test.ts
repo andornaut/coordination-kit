@@ -80,6 +80,22 @@ function fixture(files: Record<string, string> = {}): string {
   return root;
 }
 
+interface Printed {
+  readonly apps: { readonly app: string }[];
+  readonly problems: { readonly subject: string; readonly code: string; readonly path: string }[];
+}
+
+function withoutSubject(problem: object) {
+  return Object.fromEntries(Object.entries(problem).filter(([key]) => key !== "subject"));
+}
+
+/** Each checked app's problems, in app order, without the `subject` that names the app. */
+function byApp(json: Printed) {
+  return json.apps.map(({ app }) =>
+    json.problems.filter(({ subject }) => subject === app).map(withoutSubject),
+  );
+}
+
 async function check(cwd: string, ...args: string[]) {
   let out = "";
   let err = "";
@@ -105,13 +121,15 @@ it("checks every app in a shared checkout and skips links in finished work files
   expect(result).toMatchObject({ code: EXIT_OK, err: "" });
   expect(result.json).toMatchObject({
     apps: [
-      { app: "alpha", dirty: false, findings: [], ok: true, path: root, workItems: 2 },
-      { app: "beta", findings: [], ok: true, path: join(root, "apps/beta"), workItems: 1 },
+      { app: "alpha", dirty: false, path: root, workItems: 2 },
+      { app: "beta", path: join(root, "apps/beta"), workItems: 1 },
     ],
-    notes: [],
     ok: true,
+    problems: [],
     schema: 1,
+    warnings: [],
   });
+  expect(Object.keys(result.json)[0]).toBe("schema");
   expect(result.json.apps[0].revision).toMatch(/^[0-9a-f]{40}$/);
 });
 
@@ -154,10 +172,7 @@ it("reports a remote without a HEAD ref until set-head names the default branch"
     message: expect.stringContaining("run git remote set-head origin --auto") as string,
     path: ".",
   };
-  expect(unresolved.json.apps.map(({ findings }: { findings: unknown[] }) => findings)).toEqual([
-    [finding],
-    [finding],
-  ]);
+  expect(byApp(unresolved.json)).toEqual([[finding], [finding]]);
   git("remote", "set-head", "origin", "main");
   expect(await check(root)).toMatchObject({ code: EXIT_OK, json: { ok: true } });
 });
@@ -168,7 +183,7 @@ it("reports a checkout without a remote, or with several named without their URL
   git("remote", "add", "upstream", "https://example.test/secret-path.git");
   const several = await check(root, "alpha");
   expect(several).toMatchObject({ code: EXIT_INVALID });
-  expect(several.json.apps[0].findings).toEqual([
+  expect(byApp(several.json)[0]).toEqual([
     {
       code: "remote-ambiguous",
       message: expect.stringContaining("several Git remotes (origin, upstream)") as string,
@@ -179,7 +194,7 @@ it("reports a checkout without a remote, or with several named without their URL
   git("remote", "remove", "origin");
   git("remote", "remove", "upstream");
   const none = await check(root, "alpha");
-  expect(none.json.apps[0].findings).toEqual([
+  expect(byApp(none.json)[0]).toEqual([
     {
       code: "remote-missing",
       message: expect.stringContaining("no Git remote") as string,
@@ -204,10 +219,8 @@ it("reports each declared role without its instructions file in its instructions
       schema: 2,
     })}\n`;
   const root = fixture({ "coordination-kit.json": config() });
-  const instructions = (json: { apps: { findings: { code: string; path: string }[] }[] }) =>
-    json.apps.map(({ findings }) =>
-      findings.filter(({ code }) => code.startsWith("instructions-")),
-    );
+  const instructions = (json: Printed) =>
+    byApp(json).map((problems) => problems.filter(({ code }) => code.startsWith("instructions-")));
 
   // Without either key the root is docs/roles: each declared role without its file is a finding,
   // even when the directory is missing; the single-role app needs none.
@@ -280,7 +293,7 @@ it("reports a declared role whose instructions are also an app's", async () => {
   const checked = await check(root, "beta");
   const shared = join(root, "docs/roles/alpha.md");
   expect(checked.code).toBe(EXIT_INVALID);
-  expect(checked.json.apps[0].findings).toEqual([
+  expect(byApp(checked.json)[0]).toEqual([
     {
       code: "instructions-name-conflict",
       message: `role beta/alpha and app alpha share the instructions ${shared}: give one its own instructionsRoot`,
@@ -291,7 +304,7 @@ it("reports a declared role whose instructions are also an app's", async () => {
   expect((await check(root, "alpha")).code).toBe(EXIT_OK);
 });
 
-it("reports work-file and documentation findings per app, by app ID or for all", async () => {
+it("reports work-file and documentation problems per app, by app ID or for all", async () => {
   const root = fixture({
     "apps/beta/docs/guide.md": "# Guide\n\nSee [missing](missing.md).\n",
     "docs/work/al-0001.md": work("al-0001", "shipped"),
@@ -299,10 +312,10 @@ it("reports work-file and documentation findings per app, by app ID or for all",
   const all = await check(root);
   expect(all).toMatchObject({ code: EXIT_INVALID, err: "" });
   expect(all.json.ok).toBe(false);
-  expect(all.json.apps[0].findings).toContainEqual(
+  expect(byApp(all.json)[0]).toContainEqual(
     expect.objectContaining({ code: "status-invalid", path: "docs/work/al-0001.md" }),
   );
-  expect(all.json.apps[1].findings).toContainEqual(
+  expect(byApp(all.json)[1]).toContainEqual(
     expect.objectContaining({ line: 3, path: "docs/guide.md" }),
   );
   const beta = await check(root, "beta");
@@ -349,9 +362,9 @@ it("reports an app other than the root that has its own coordination-kit.json", 
     path,
   });
   const found = (app: string) =>
-    result.json.apps
-      .find((entry: { app: string }) => entry.app === app)
-      .findings.filter(({ code }: { code: string }) => code === "app-root-conflict");
+    (result.json as Printed).problems
+      .filter(({ code, subject }) => subject === app && code === "app-root-conflict")
+      .map(withoutSubject);
   expect(found("alpha")).toEqual([]);
   expect(found("beta")).toEqual([conflict("beta", "coordination-kit.json")]);
   expect(found("gamma")).toEqual([conflict("gamma", "../coordination-kit.json")]);

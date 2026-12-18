@@ -1,7 +1,7 @@
 // `coordination-kit status [ADDRESS]`: what needs attention, read from the store and the
 // configuration alone with no Git: pending questions, unread originals, active holds and stale
 // channel servers, as JSON or, for people, a Markdown digest. Work items are `work list`.
-import { EXIT_OK, type Handler, type Io } from "../core/cli/io.ts";
+import { EXIT_OK, type Handler, type Io, jsonLine } from "../core/cli/io.ts";
 import type { CommandSpec } from "../core/cli/usage.ts";
 import { collectStatus, incomplete, statusStoreFailure } from "../status/collect.ts";
 import { renderMarkdown } from "../status/markdown.ts";
@@ -45,6 +45,6 @@ export const status: Handler = (io, root, args) => {
   } catch (error) {
     return fail(io, error, (error) => statusUsage(io, error));
   }
-  io.out(format === "markdown" ? renderMarkdown(report) : `${JSON.stringify(report)}\n`);
+  io.out(format === "markdown" ? renderMarkdown(report) : jsonLine(report));
   return incomplete(report) ? fail(io, incompleteFailure(report[statusStoreFailure])) : EXIT_OK;
 };

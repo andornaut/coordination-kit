@@ -1,7 +1,7 @@
 import { appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-import { EXIT_OK, type Handler } from "../../core/cli/io.ts";
+import { EXIT_OK, type Handler, jsonLine } from "../../core/cli/io.ts";
 import { declaredRole, roleInstructionsPath } from "../../core/configuration/instructions.ts";
 import {
   assertNoAlternateWorkspaceState,
@@ -33,7 +33,7 @@ import {
 } from "../args.ts";
 
 export const INIT_OPTIONS = {
-  project: { type: "string" },
+  app: { type: "string" },
   role: { multiple: true, type: "string" },
 } as const;
 
@@ -51,7 +51,7 @@ export function projectRoot(git: GitRunner, root: string): string {
     .split("\n");
   if (realpathSync(top!) !== canonical || realpathSync(gitDir!) !== realpathSync(common!)) {
     throw new ReasonedStoreError(
-      "project-primary-root-required",
+      "app-primary-root-required",
       "use --root with the primary checkout",
     );
   }
@@ -122,8 +122,8 @@ function seed(config: ProjectSettings): Omit<Registry, "revision" | "updatedAt">
   };
 }
 
-function proposedConfig(values: Values, defaultProject: string) {
-  const project = text(values, "project") ?? defaultProject;
+function proposedConfig(values: Values, defaultApp: string) {
+  const project = text(values, "app") ?? defaultApp;
   try {
     // Several roles name the first as the default role `msg send --to APP` and `join APP` use,
     // and keep their instructions in the default instructions root `docs/roles`.
@@ -152,7 +152,7 @@ function sameInit(
 ): boolean {
   const { config, values } = requested;
   return (
-    (values.project === undefined || existing.project.id === config.project.id) &&
+    (values.app === undefined || existing.project.id === config.project.id) &&
     (values.role === undefined ||
       (existing.project.roles.length === config.project.roles.length &&
         existing.project.roles.every((role, index) => config.project.roles[index] === role)))
@@ -333,7 +333,7 @@ function projectInstructions(
     "worktree. Preserve the agreed scope, fill in Verification before running checks, and",
     "commit the work file and index with the implementation.",
     "",
-    "Run the project's documented checks, record the candidate with `work ready`, and",
+    "Run the app's documented checks, record the candidate with `work ready`, and",
     "follow the configured review policy with `work ai-review` and `work pr`.",
     "Integrate with `work merge`, then verify the integrated revision with `work verify`.",
     "Record separately authorised deployment and live checks against the deployed revision.",
@@ -432,17 +432,16 @@ export const init: Handler = (io, root, args) => {
         const registry = current ?? createRegistry(systemClock, layout, seed(project));
         const scaffold = applyScaffold(git, io.entry, repo, project);
         io.out(
-          `${JSON.stringify({
+          jsonLine({
+            app: project.project.id,
             configFile,
             defaultRole: project.apps[project.project.id]!.defaultRole,
             duplicate: existing !== undefined && registryExists,
-            project: project.project.id,
             registryFile: layout.registryFile,
             revision: registry.revision,
             roles: project.project.roles,
             scaffold,
-            schema: 1,
-          })}\n`,
+          }),
         );
         return EXIT_OK;
       },

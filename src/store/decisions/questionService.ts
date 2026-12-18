@@ -381,7 +381,7 @@ export async function storeQuestionCancel(
 function selection(context: StoreServiceContext, addresses: readonly string[]) {
   return addresses.length === 0
     ? {}
-    : { roles: addressedRoles(context.layout, addresses, "unknown-address") };
+    : { roles: addressedRoles(context.layout, addresses, "address-unknown") };
 }
 
 /** Questions in opening order, optionally owned by the addressed roles. */
@@ -411,14 +411,14 @@ export async function storeQuestionList(
 function holdTargetScope(context: StoreServiceContext, owner: string, target: string): string {
   const at = target.indexOf(":");
   if (at < 0) {
-    const [role] = addressedRoles(context.layout, [target], "unknown-address");
+    const [role] = addressedRoles(context.layout, [target], "address-unknown");
     if (splitRoleKey(target).role === null) {
       return `app:${target}`;
     }
     return role === owner ? "role" : `role:${role!}`;
   }
   const app = target.slice(0, at);
-  ensure(Object.hasOwn(context.layout.config.apps, app), "unknown-address");
+  ensure(Object.hasOwn(context.layout.config.apps, app), "address-unknown");
   return `work:${app}:${target.slice(at + 1)}`;
 }
 

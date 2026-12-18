@@ -63,7 +63,7 @@ coordination-kit check gameplay-app
 
 `check` reads the app's committed documentation at `HEAD` (`docs/` and its top-level Markdown
 files) and reports its revision and whether tracked files differ from it (`dirty`). It reports
-broken local links, anchors and work references and duplicate rules as findings, and lists each
+broken local links, anchors and work references and duplicate rules as problems, and lists each
 marked rule as unverified in `rules`. Links in finished work files are records and are not
 checked. Inspect the implementation and run a focused check or observe the actual interaction.
 Record the same Git revision, rule ID, evidence and one result for each rule.

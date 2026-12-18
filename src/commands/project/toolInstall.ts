@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-import { EXIT_OK, type Handler } from "../../core/cli/io.ts";
+import { EXIT_OK, type Handler, jsonLine } from "../../core/cli/io.ts";
 import { fsyncDirectory, writeDurable } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { isIgnored, systemGit } from "../../core/git.ts";
@@ -329,7 +329,7 @@ export const install: Handler = (io, root, args) => {
       },
       { nonBlocking: true, readOnly: true },
     );
-    io.out(`${JSON.stringify({ installation, schema: 1 })}\n`);
+    io.out(jsonLine({ installation }));
     return EXIT_OK;
   } catch (error) {
     return fail(io, error, (error) => usage(io, "install", INSTALL_OPTIONS, error));

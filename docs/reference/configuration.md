@@ -47,7 +47,7 @@ Each app's checkout has exactly one Git remote. It publishes the default branch,
 [forge](#ci) project and carries the [work journal](work-files.md#journal-branch).
 The default branch, the branch work items land on, is the one `refs/remotes/<remote>/HEAD` names.
 
-| Checkout                      | Default branch | [check](commands.md#check) finding                             |
+| Checkout                      | Default branch | [check](commands.md#check) problem                             |
 | ----------------------------- | -------------- | -------------------------------------------------------------- |
 | One remote with a HEAD ref    | Its target     | None                                                           |
 | One remote without a HEAD ref | `main`         | `branch-unresolved`: run `git remote set-head <remote> --auto` |
@@ -179,7 +179,7 @@ placeholder instructions for each role in `docs/roles`.
 An app belongs to exactly one root. An app whose directory is not the root itself must not have
 its own `coordination-kit.json`, either in its directory or at the top of its checkout: that would
 make it a second root with its own journal and registry. [check](commands.md#check) reports such an
-app with an `app-root-conflict` finding naming it and exits 1. Remove the
+app with an `app-root-conflict` problem naming it and exits 1. Remove the
 app's own file, or remove the app from one of the two configurations.
 
 ## Wake failure reports
@@ -230,7 +230,7 @@ names the merge method.
 The forge and project come from each checkout's remote URL: GitHub for `github.com`, else GitLab,
 including self-managed hosts and subgroups. A checkout without a remote, or whose remote names no
 forge project, has no CI to wait for, and PR steps refuse it with `remote-missing` or
-`project-forge-unconfigured`. `gh` or `glab` must be
+`app-forge-unconfigured`. `gh` or `glab` must be
 authenticated by the operator.
 
 ## Tool pins

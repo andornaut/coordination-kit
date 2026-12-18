@@ -159,7 +159,7 @@ function policy(input: ReviewInput, gating: boolean) {
     if (input.override === "required") {
       throw new ReasonedStoreError(
         "ai-review-policy-missing",
-        "configure the project reviewers before requiring ai review",
+        "configure the reviewers before requiring ai review",
       );
     }
     return null;

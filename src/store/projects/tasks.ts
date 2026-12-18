@@ -140,9 +140,9 @@ export function listProjectTasks(index: ProjectionIndex): ProjectTask[] {
 }
 
 function requiredTask(index: ProjectionIndex, id: string): ProjectTask {
-  ensure(TASK_ID.test(id), "invalid-project-task-id");
+  ensure(TASK_ID.test(id), "invalid-app-task-id");
   const task = readProjectTask(index, id);
-  ensure(task !== null, "project-task-missing");
+  ensure(task !== null, "app-task-missing");
   return task;
 }
 
@@ -152,7 +152,7 @@ function checkActor(actor: Actor): asserts actor is ProjectTaskActor {
       ROLE.test(actor.role) &&
       actor.nativeId !== "" &&
       actor.worker === undefined,
-    "invalid-project-task-actor",
+    "invalid-app-task-actor",
   );
 }
 
@@ -162,7 +162,7 @@ function applyTask(index: ProjectionIndex, event: StoredEvent): void {
   const id = event.payload.id as string;
   const payload = event.payload;
   if (event.kind === EVENT.proposed) {
-    ensure(index.get(TASKS, [id]) === undefined, "project-task-id-conflict");
+    ensure(index.get(TASKS, [id]) === undefined, "app-task-id-conflict");
     const task: ProjectTask = {
       ...(typeof payload.app === "string" ? { app: payload.app } : {}),
       ...(payload.aiReview === undefined
@@ -298,7 +298,7 @@ function change(
   keySuffix?: string,
 ): TaskWrite {
   const key = `${kind}:${task.id}${keySuffix === undefined ? "" : `:${keySuffix}`}`;
-  ensure(store.event(key) === undefined, "project-task-transition-conflict");
+  ensure(store.event(key) === undefined, "app-task-transition-conflict");
   store.append({ actor, key, kind, payload: { ...payload, id: task.id, owner: task.owner } });
   return { duplicate: false, task: requiredTask(store.index, task.id) };
 }
@@ -318,13 +318,13 @@ export function proposeProjectTask(
     input.aiReview === undefined || input.aiReview === "required" || input.aiReview === "off",
     "ai-review-invalid-override",
   );
-  ensure(TASK_ID.test(input.id), "invalid-project-task-id");
-  ensure(ROLE.test(input.owner), "invalid-project-task-owner");
-  const title = workText(input.title, "invalid-project-task-title");
-  const scope = workText(input.scope, "invalid-project-task-scope");
+  ensure(TASK_ID.test(input.id), "invalid-app-task-id");
+  ensure(ROLE.test(input.owner), "invalid-app-task-owner");
+  const title = workText(input.title, "invalid-app-task-title");
+  const scope = workText(input.scope, "invalid-app-task-scope");
   const dependsOn = [...(input.dependsOn ?? [])].sort();
-  ensure(new Set(dependsOn).size === dependsOn.length, "duplicate-project-task-dependency");
-  ensure(!dependsOn.includes(input.id), "invalid-project-task-dependency");
+  ensure(new Set(dependsOn).size === dependsOn.length, "duplicate-app-task-dependency");
+  ensure(!dependsOn.includes(input.id), "invalid-app-task-dependency");
   return store.transaction(() => {
     const task = readProjectTask(store.index, input.id);
     if (task !== null) {
@@ -336,7 +336,7 @@ export function proposeProjectTask(
           task.scope === scope &&
           task.owner === input.owner &&
           canonicalJson(original ?? task.dependsOn) === canonicalJson(dependsOn),
-        "project-task-id-conflict",
+        "app-task-id-conflict",
       );
       return duplicate(task);
     }
@@ -375,11 +375,11 @@ export function startProjectTask(
   checkActor(actor);
   return store.transaction(() => {
     const task = requiredTask(store.index, id);
-    ensure(!isClosedProjectTask(task.state), "project-task-closed");
+    ensure(!isClosedProjectTask(task.state), "app-task-closed");
     if (task.start !== null) {
       return duplicate(task);
     }
-    ensure(task.state === "proposed" || task.state === "approved", "project-task-not-startable");
+    ensure(task.state === "proposed" || task.state === "approved", "app-task-not-startable");
     ensure(
       task.dependsOn.every(
         (dependency) =>
@@ -388,7 +388,7 @@ export function startProjectTask(
             (QUALIFIED_TASK.test(dependency) ? null : requiredTask(store.index, dependency))
           )?.state === "landed",
       ),
-      "project-task-dependency-unlanded",
+      "app-task-dependency-unlanded",
     );
     return change(store, actor, EVENT.started, task);
   });
@@ -398,22 +398,22 @@ function checkedCandidate(candidate: ProjectTaskCandidate): JsonObject {
   const { baseSha, headSha, policySha, review, targetPolicySha } = candidate;
   ensure(
     GIT_OBJECT_ID.test(baseSha) && GIT_OBJECT_ID.test(headSha) && baseSha !== headSha,
-    "invalid-project-task-sha",
+    "invalid-app-task-sha",
   );
-  ensure(SHA256_HEX.test(policySha), "invalid-project-policy-sha");
+  ensure(SHA256_HEX.test(policySha), "invalid-app-policy-sha");
   ensure(
     targetPolicySha === undefined || SHA256_HEX.test(targetPolicySha),
-    "invalid-project-target-policy-sha",
+    "invalid-app-target-policy-sha",
   );
-  ensure(review === "off" || review === "chat" || review === "pr", "invalid-project-review-policy");
+  ensure(review === "off" || review === "chat" || review === "pr", "invalid-app-review-policy");
   return {
     baseSha,
-    branch: workText(candidate.branch, "invalid-project-task-branch"),
-    evidence: workText(candidate.evidence, "invalid-project-task-evidence"),
+    branch: workText(candidate.branch, "invalid-app-task-branch"),
+    evidence: workText(candidate.evidence, "invalid-app-task-evidence"),
     headSha,
     policySha,
     review,
-    summary: workText(candidate.summary, "invalid-project-task-summary"),
+    summary: workText(candidate.summary, "invalid-app-task-summary"),
     ...(targetPolicySha === undefined ? {} : { targetPolicySha }),
   };
 }
@@ -429,7 +429,7 @@ export function readyProjectTask(
   const candidate = checkedCandidate(input);
   return store.transaction(() => {
     const task = requiredTask(store.index, id);
-    ensure(!isClosedProjectTask(task.state), "project-task-closed");
+    ensure(!isClosedProjectTask(task.state), "app-task-closed");
     const previous = task.candidate;
     if (previous?.headSha === input.headSha) {
       if (canonicalJson(previous) === canonicalJson(candidate)) {
@@ -440,9 +440,9 @@ export function readyProjectTask(
           previous.policySha !== input.policySha &&
           previous.baseSha === input.baseSha &&
           previous.branch === input.branch,
-        "project-candidate-conflict",
+        "app-candidate-conflict",
       );
-      ensure(task.state === "ready", "project-task-not-ready");
+      ensure(task.state === "ready", "app-task-not-ready");
       // A policy can recur for the same head, so its digest is not an attempt identity.
       return change(
         store,
@@ -453,24 +453,24 @@ export function readyProjectTask(
         `${input.headSha}:${store.head().seq + 1}`,
       );
     }
-    ensure(!refreshPolicy, "project-policy-refresh-head-mismatch");
+    ensure(!refreshPolicy, "app-policy-refresh-head-mismatch");
     ensure(
       task.state === "in-progress" || task.state === "ready" || task.state === "merged",
-      "project-task-not-started",
+      "app-task-not-started",
     );
     return change(store, actor, EVENT.ready, task, { candidate }, input.headSha);
   });
 }
 
 function candidateFor(task: ProjectTask, headSha: string): ProjectTaskCandidate {
-  ensure(!isClosedProjectTask(task.state), "project-task-closed");
-  ensure(GIT_OBJECT_ID.test(headSha), "invalid-project-task-sha");
-  ensure(task.candidate?.headSha === headSha, "project-candidate-stale");
+  ensure(!isClosedProjectTask(task.state), "app-task-closed");
+  ensure(GIT_OBJECT_ID.test(headSha), "invalid-app-task-sha");
+  ensure(task.candidate?.headSha === headSha, "app-candidate-stale");
   return task.candidate;
 }
 
 function revisionOf(task: ProjectTask): string {
-  ensure(task.candidateRevision !== null, "project-candidate-revision-missing");
+  ensure(task.candidateRevision !== null, "app-candidate-revision-missing");
   return task.candidateRevision;
 }
 
@@ -486,19 +486,19 @@ export function linkProjectReview(
   input: ProjectReviewLink,
 ): TaskWrite {
   checkActor(actor);
-  ensure(Number.isSafeInteger(input.number) && input.number > 0, "invalid-project-review-number");
-  const url = workText(input.url, "invalid-project-review-url");
+  ensure(Number.isSafeInteger(input.number) && input.number > 0, "invalid-app-review-number");
+  const url = workText(input.url, "invalid-app-review-url");
   return store.transaction(() => {
     const task = requiredTask(store.index, id);
-    ensure(candidateFor(task, headSha).review === "pr", "project-review-not-pr");
+    ensure(candidateFor(task, headSha).review === "pr", "app-review-not-pr");
     if (task.reviewRequest !== null) {
       ensure(
         task.reviewRequest.number === input.number && task.reviewRequest.url === url,
-        "project-review-link-conflict",
+        "app-review-link-conflict",
       );
       return duplicate(task);
     }
-    ensure(task.state === "ready", "project-task-not-ready");
+    ensure(task.state === "ready", "app-task-not-ready");
     return change(
       store,
       actor,
@@ -518,22 +518,19 @@ export function mergeProjectTask(
   landedSha: string,
 ): TaskWrite {
   checkActor(actor);
-  ensure(GIT_OBJECT_ID.test(landedSha), "invalid-project-task-sha");
+  ensure(GIT_OBJECT_ID.test(landedSha), "invalid-app-task-sha");
   return store.transaction(() => {
     const task = requiredTask(store.index, id);
     const { review } = candidateFor(task, headSha);
     if (task.mergedSha !== null) {
-      ensure(task.mergedSha === landedSha, "project-merge-conflict");
+      ensure(task.mergedSha === landedSha, "app-merge-conflict");
       return duplicate(task);
     }
-    ensure(task.state === "ready", "project-task-not-ready");
+    ensure(task.state === "ready", "app-task-not-ready");
     // A historical `chat` candidate needs no approval: approvals are no longer recorded, and
     // `work merge` refuses it until `work ready --refresh-policy` applies the current policy.
     if (review === "pr") {
-      ensure(
-        task.reviewRequest?.candidateRevision === revisionOf(task),
-        "project-review-not-linked",
-      );
+      ensure(task.reviewRequest?.candidateRevision === revisionOf(task), "app-review-not-linked");
     }
     return change(
       store,
@@ -555,16 +552,16 @@ export function landProjectTask(
   evidenceRef: string,
 ): TaskWrite {
   checkActor(actor);
-  const evidence = workText(evidenceRef, "invalid-project-landing-evidence");
+  const evidence = workText(evidenceRef, "invalid-app-landing-evidence");
   return store.transaction(() => {
     const task = requiredTask(store.index, id);
     candidateFor(task, headSha);
-    ensure(task.mergedSha !== null && task.mergedSha === landedSha, "project-merge-stale");
+    ensure(task.mergedSha !== null && task.mergedSha === landedSha, "app-merge-stale");
     if (task.landingEvidence !== null) {
-      ensure(task.landingEvidence === evidence, "project-landing-conflict");
+      ensure(task.landingEvidence === evidence, "app-landing-conflict");
       return duplicate(task);
     }
-    ensure(task.state === "merged", "project-task-not-merged");
+    ensure(task.state === "merged", "app-task-not-merged");
     return change(
       store,
       actor,

@@ -140,12 +140,12 @@ export function findTask(
 
 function exactTask(context: WorkContext, store: Store, item: ItemRef): ProjectTask {
   const record = findTask(context, store, item);
-  ensure(record !== null, "project-task-missing");
+  ensure(record !== null, "app-task-missing");
   return record;
 }
 
 function candidateOf(record: ProjectTask): Candidate {
-  ensure(record.candidate !== null && record.candidate !== undefined, "project-task-not-ready");
+  ensure(record.candidate !== null && record.candidate !== undefined, "app-task-not-ready");
   return record.candidate;
 }
 
@@ -170,11 +170,11 @@ function checkRole(roles: Registry, store: Store, app: App, role: string, holds 
       : binding.ownership === "active" &&
           binding.phase !== "held" &&
           binding.phase !== "source-held",
-    "project-actor-inactive",
+    "app-actor-inactive",
   );
   if (holds) {
     const harness = binding === undefined ? null : resolveHarness(roles, role);
-    ensure(holdGuard(store, role, harness).status === "clear", "project-role-held");
+    ensure(holdGuard(store, role, harness).status === "clear", "app-role-held");
   }
 }
 
@@ -254,7 +254,7 @@ async function mutate<T>(
     );
   } catch (error) {
     if (error instanceof LockBusy) {
-      throw new StoreError("project-operation-in-progress");
+      throw new StoreError("app-operation-in-progress");
     }
     throw error;
   }
@@ -306,7 +306,7 @@ async function commitCi(
   try {
     found = remoteForge(context.git, target.checkout, target.remote);
   } catch (error) {
-    if (error instanceof StoreError && error.code === "project-forge-unconfigured") {
+    if (error instanceof StoreError && error.code === "app-forge-unconfigured") {
       return undefined;
     }
     throw error;
@@ -353,7 +353,7 @@ function refresh(context: WorkContext, target: Target, branch = target.branch) {
       appRemote(target.app),
       `refs/heads/${branch}:refs/remotes/${appRemote(target.app)}/${branch}`,
     ],
-    "project-fetch-failed",
+    "app-fetch-failed",
   );
 }
 
@@ -362,9 +362,9 @@ const BRANCH = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
 function checkBranch(context: WorkContext, target: Target, branch: string): string {
   ensure(
     BRANCH.test(branch) && branch !== target.branch && branch !== "coordination-kit-work",
-    "invalid-project-branch",
+    "invalid-app-branch",
   );
-  git(context, target, ["check-ref-format", `refs/heads/${branch}`], "invalid-project-branch");
+  git(context, target, ["check-ref-format", `refs/heads/${branch}`], "invalid-app-branch");
   return branch;
 }
 
@@ -375,7 +375,7 @@ function checkReview(target: Target, candidate: Candidate, review: Review): void
     review.base === target.branch &&
       review.head === candidate.branch &&
       review.headSha === candidate.headSha,
-    "project-review-head-mismatch",
+    "app-review-head-mismatch",
   );
 }
 
@@ -401,8 +401,8 @@ function originalTarget(context: WorkContext, target: Target, candidate: Candida
     return;
   }
   const recorded = candidate.targetPolicySha;
-  ensure(recorded !== undefined, "project-original-policy-unverified");
-  ensure(recorded === hashPolicy(targetFields(context, target)), "project-merge-target-changed");
+  ensure(recorded !== undefined, "app-original-policy-unverified");
+  ensure(recorded === hashPolicy(targetFields(context, target)), "app-merge-target-changed");
 }
 
 export async function readTask(context: WorkContext, item: ItemRef): Promise<ProjectTask> {
@@ -434,14 +434,14 @@ function taskWorktree(context: WorkContext, target: Target, id: string): string 
       context,
       target,
       ["worktree", "add", "--quiet", "-b", id, "--", path, base],
-      "project-worktree-unavailable",
+      "app-worktree-unavailable",
     );
   }
   const common = git(
     context,
     target,
     ["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    "project-worktree-unavailable",
+    "app-worktree-unavailable",
   );
   let ok: boolean;
   try {
@@ -452,7 +452,7 @@ function taskWorktree(context: WorkContext, target: Target, id: string): string 
   } catch {
     ok = false;
   }
-  ensure(ok, "project-worktree-unavailable");
+  ensure(ok, "app-worktree-unavailable");
   return path;
 }
 
@@ -506,7 +506,7 @@ function dependencyIds(context: WorkContext, app: App, values: readonly string[]
       context.apps,
       context.cwd,
       value,
-      "invalid-project-task-dependency",
+      "invalid-app-task-dependency",
     );
     return ref.app.id === app.id ? ref.id : `${ref.app.id}:${ref.id}`;
   });
@@ -523,7 +523,7 @@ function dependencyLookup(context: WorkContext, store: Store, owner: App): Depen
     try {
       app = at < 0 ? owner : appNamed(context.apps, ref.slice(0, at));
     } catch {
-      throw new StoreError("project-task-dependency-unknown");
+      throw new StoreError("app-task-dependency-unknown");
     }
     const id = ref.slice(at + 1);
     const task = findTask(context, store, { app, id });
@@ -556,7 +556,7 @@ export function taskPropose(
   if (fileOnMain(context, item)) {
     throw new ReasonedStoreError("work-file-exists", "the item has a work file on main");
   }
-  ensure(item.app.roles.includes(input.owner), "project-owner-unconfigured");
+  ensure(item.app.roles.includes(input.owner), "app-owner-unconfigured");
   const dependsOn = dependencyIds(context, item.app, input.dependsOn);
   const aiReview = aiReviewOverride(input.aiReview);
   return mutate(
@@ -565,10 +565,7 @@ export function taskPropose(
     "any",
     (store, actor) => {
       for (const dependency of dependsOn.filter((id) => id.includes(":"))) {
-        ensure(
-          dependencyLookup(context, store, item.app)(dependency) !== null,
-          "project-task-missing",
-        );
+        ensure(dependencyLookup(context, store, item.app)(dependency) !== null, "app-task-missing");
       }
       return proposeProjectTask(store, actor, {
         ...(aiReview === undefined ? {} : { aiReview }),
@@ -678,7 +675,7 @@ function requireTaskReview(
 
 function candidateWorkFile(context: WorkContext, target: Target, id: string, head: string) {
   const path = workFilePath(target.app, id);
-  return git(context, target, ["show", `${head}:${path}`], "project-work-file-required");
+  return git(context, target, ["show", `${head}:${path}`], "app-work-file-required");
 }
 
 export function taskReady(
@@ -705,12 +702,12 @@ export function taskReady(
     if (refreshPolicy) {
       ensure(
         record.state === "ready" && previous?.headSha === headSha && previous.policySha !== policy,
-        "project-policy-refresh-unavailable",
+        "app-policy-refresh-unavailable",
       );
       ensure(
         previous.branch === branch &&
           (requestedBase === undefined || requestedBase === previous.baseSha),
-        "project-candidate-conflict",
+        "app-candidate-conflict",
       );
       await verifyUnmerged(context, target, record, previous);
     }
@@ -757,9 +754,9 @@ export function taskPr(context: WorkContext, item: ItemRef, number?: number) {
     const record = exactTask(context, store, item);
     const candidate = candidateOf(record);
     if (number === undefined) {
-      ensure(record.state === "ready" && candidate.review === "pr", "project-pr-review-required");
+      ensure(record.state === "ready" && candidate.review === "pr", "app-pr-review-required");
     } else {
-      ensure(candidate.review === "pr", "project-pr-review-required");
+      ensure(candidate.review === "pr", "app-pr-review-required");
     }
     changedPolicy(context, target, candidate);
     if (number === undefined && record.reviewRequest !== null) {
@@ -773,13 +770,13 @@ export function taskPr(context: WorkContext, item: ItemRef, number?: number) {
         target.checkout,
         `refs/remotes/${appRemote(target.app)}/${candidate.branch}`,
       );
-      ensure(pushed === candidate.headSha, "project-review-head-mismatch");
+      ensure(pushed === candidate.headSha, "app-review-head-mismatch");
     }
     requireTaskReview(context, target, record, candidate.baseSha, candidate.headSha);
     if (number !== undefined) {
       const review = await forge(context, target).read(number);
       checkReview(target, candidate, review);
-      ensure(review.state !== "closed", "project-review-closed");
+      ensure(review.state !== "closed", "app-review-closed");
       return linkProjectReview(store, actor, record.id, candidate.headSha, review);
     }
     checkSharedCandidate(context, target, store, record.id);
@@ -821,7 +818,7 @@ async function readLinkedReview(
   ensure(
     record.reviewRequest !== null &&
       record.reviewRequest.candidateRevision === record.candidateRevision,
-    "project-review-link-required",
+    "app-review-link-required",
   );
   const review = await forge(context, target).read(record.reviewRequest.number);
   checkReview(target, candidate, review);
@@ -832,7 +829,7 @@ function changedPolicy(context: WorkContext, target: Target, candidate: Candidat
   ensure(
     candidate.review === landingMode(context.layout) &&
       candidate.policySha === policySha(context, target),
-    "project-review-policy-changed",
+    "app-review-policy-changed",
   );
 }
 
@@ -845,18 +842,18 @@ async function verifyUnmerged(
   originalTarget(context, target, candidate);
   if (candidate.review === "pr" && record.reviewRequest !== null) {
     const review = await readLinkedReview(context, target, record, candidate);
-    ensure(review.state !== "merged", "project-merge-already-observed");
+    ensure(review.state !== "merged", "app-merge-already-observed");
   }
   refresh(context, target);
   try {
     landing(target, context.git, candidate);
   } catch (error) {
-    if (error instanceof StoreError && error.code === "project-candidate-not-landed") {
+    if (error instanceof StoreError && error.code === "app-candidate-not-landed") {
       return;
     }
     throw error;
   }
-  throw new StoreError("project-merge-already-observed");
+  throw new StoreError("app-merge-already-observed");
 }
 
 /**
@@ -880,11 +877,11 @@ export async function taskMerge(
   return mutate(context, item, "owner", async (store, _actor, target) => {
     const record = exactTask(context, store, item);
     const candidate = candidateOf(record);
-    ensure(record.state === "ready", "project-task-not-ready");
+    ensure(record.state === "ready", "app-task-not-ready");
     changedPolicy(context, target, candidate);
     if (candidate.review === "pr") {
       const review = await readLinkedReview(context, target, record, candidate);
-      ensure(review.state === "open", "project-review-not-open");
+      ensure(review.state === "open", "app-review-not-open");
       refresh(context, target);
       requireTaskReview(context, target, record, candidate.baseSha, candidate.headSha);
       checkSharedCandidate(context, target, store, record.id);
@@ -898,15 +895,15 @@ export async function taskMerge(
     }
     if (candidate.headSha !== pushed) {
       throw new ReasonedStoreError(
-        "project-operation-in-progress",
+        "app-operation-in-progress",
         "the candidate changed while its CI ran; run work merge again",
       );
     }
     if (ci?.state === "failed") {
-      throw new ReasonedStoreError("project-candidate-checks-failed", runsIn(ci, "failed"));
+      throw new ReasonedStoreError("app-candidate-checks-failed", runsIn(ci, "failed"));
     }
     if (ci?.state === "pending") {
-      throw new ReasonedStoreError("project-candidate-checks-pending", runsIn(ci, "pending"));
+      throw new ReasonedStoreError("app-candidate-checks-pending", runsIn(ci, "pending"));
     }
     refresh(context, target);
     projectCandidate(context.git, target.checkout, {
@@ -920,7 +917,7 @@ export async function taskMerge(
       context,
       target,
       ["push", "--", appRemote(target.app), `${candidate.headSha}:refs/heads/${target.branch}`],
-      "project-push-unverified",
+      "app-push-unverified",
     );
     return { submitted: true, task: record };
   });
@@ -936,7 +933,7 @@ async function landedProof(
   let review: Review | undefined;
   if (candidate.review === "pr") {
     review = await readLinkedReview(context, target, record, candidate);
-    ensure(review.state === "merged" && review.mergeSha !== null, "project-review-not-merged");
+    ensure(review.state === "merged" && review.mergeSha !== null, "app-review-not-merged");
   }
   refresh(context, target);
   return landing(target, context.git, candidate, review);
@@ -981,7 +978,7 @@ export async function taskVerify(
     const proof = await landedProof(context, target, record, candidate);
     if (ci !== undefined && ci.sha !== proof.landedSha) {
       throw new ReasonedStoreError(
-        "project-operation-in-progress",
+        "app-operation-in-progress",
         "the merge changed while its CI ran; run work verify again",
       );
     }

@@ -142,7 +142,7 @@ function primaryRoot(git: GitRunner, root: string): void {
   }
   if (linked) {
     throw new ReasonedStoreError(
-      "project-primary-root-required",
+      "app-primary-root-required",
       "use --root with the primary checkout",
     );
   }
@@ -238,7 +238,7 @@ function ownerOf(app: App, value: string | undefined): string {
   }
   parseAddress(value);
   const owner = ownerAddress(app, value);
-  ensure(owner !== null, "project-owner-unconfigured");
+  ensure(owner !== null, "app-owner-unconfigured");
   return owner;
 }
 
