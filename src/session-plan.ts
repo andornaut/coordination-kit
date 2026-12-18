@@ -200,6 +200,8 @@ export function plan(
     const tmuxSession = `${harness}-${namespace}`;
     const name = sessionName(record);
     const titlePrefix = settings?.claude?.remoteControlTitlePrefix;
+    // Remote Control is a Claude launch option. Codex attaches to the control socket instead.
+    const remoteControl = harness === "claude" && settings?.claude?.remoteControl === true;
     const target = `${tmuxSession}:${name}`;
     if (targets.has(target)) {
       throw new Error(`Duplicate launch target ${target}`);
@@ -216,10 +218,8 @@ export function plan(
       tmuxSession,
       name,
       ...(freshId ? { registered: false as const } : {}),
-      ...(settings?.claude?.remoteControl === true ? { remoteControl: true } : {}),
-      ...(harness === "claude" && settings?.claude?.remoteControl === true && titlePrefix
-        ? { remoteControlTitle: `${titlePrefix}: ${name}` }
-        : {}),
+      ...(remoteControl ? { remoteControl: true } : {}),
+      ...(remoteControl && titlePrefix ? { remoteControlTitle: `${titlePrefix}: ${name}` } : {}),
     };
     // Coordination Kit owns bindings: an unbound role has no session to inspect.
     if (!id) {

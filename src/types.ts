@@ -135,7 +135,9 @@ export interface Session {
   worktree: string;
   tmuxSession?: string;
   name?: string;
+  /** Claude only: launch with `--remote-control`. Codex sessions omit it. */
   remoteControl?: boolean;
+  /** Claude only: the Remote Control title when a prefix is set. */
   remoteControlTitle?: string;
   state?: SessionState;
   reason?: string;

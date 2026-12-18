@@ -408,13 +408,19 @@ test("a workspace prefix changes only the explicit Claude Remote Control title",
     "ada-maintainer",
   ]);
   assert.equal(claude.marker, plainClaude.marker);
+  assert.equal(claude.remoteControl, true);
+  assert.equal(claude.remoteControlTitle, "games-workspace: ada-maintainer");
+  // Codex attaches to the control socket; Remote Control is not part of its session.
+  assert.equal(codex.harness, "codex");
+  assert.equal(Object.hasOwn(codex, "remoteControl"), false);
+  assert.equal(Object.hasOwn(codex, "remoteControlTitle"), false);
   assert.deepEqual(codex, plainCodex);
   const [localClaude, localCodex] = select(readSettings({ remoteControl: false })) as [
     Session,
     Session,
   ];
   assert.deepEqual(launchArgs(localClaude, socket), localArgs);
-  assert.deepEqual(launchArgs(localCodex, socket), launchArgs(codex, socket));
+  assert.deepEqual(localCodex, codex);
   assert.throws(
     () => readSettings({ remoteControlTitlePrefix: "--resume" }),
     /invalid claude\.remoteControlTitlePrefix: start with a letter or digit/,

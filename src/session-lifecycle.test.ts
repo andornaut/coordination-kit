@@ -89,7 +89,6 @@ const session = (): Session => ({
   worktree: "/repo",
   name: "coordinator",
   tmuxSession: "codex-fixture",
-  remoteControl: true,
   marker: "fixture-marker",
 });
 

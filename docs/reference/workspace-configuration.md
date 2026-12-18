@@ -51,6 +51,9 @@ Session names come from `coordination-kit.json`; see
 `claude.remoteControl` adds `--remote-control NAME` to each Claude launch, with
 the title described under [Session names](#session-names). A live Claude
 frontend must match it; see [Remote configuration](#remote-configuration).
+While it is on, each Claude session in the `status` and `brief` reports
+carries `remoteControl: true`, and `remoteControlTitle` when a title prefix is
+set. Codex sessions carry neither.
 `claude.remoteControlTitlePrefix` starts with a letter or digit and contains
 only letters, digits, dots, hyphens and underscores.
 Codex Remote Control is a property of the Codex app-server daemon, which serves
