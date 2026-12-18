@@ -1,0 +1,243 @@
+# Architecture
+
+Workspace Kit runs each registered role of a Coordination Kit workspace as an
+agent session in tmux, sends it a startup brief and, when the workspace
+manages it, starts and stops the Delivery Kit runner. It is a CLI only: the
+package exports no modules.
+
+## Ownership
+
+| Owner            | Owns                                                                                                                                                                                                                                                                            |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Coordination Kit | Identity, the [registry](https://github.com/andornaut/coordination-kit/blob/v20.4.0/docs/reference/registry.md), messages, questions, holds, wake delivery and [work records](https://github.com/andornaut/coordination-kit/blob/v20.4.0/docs/reference/store.md#work-records). |
+| Delivery Kit     | The [resident runner](https://github.com/andornaut/delivery-kit/blob/v18.2.0/docs/reference/runner.md) and the delivery of each app.                                                                                                                                            |
+| Workspace Kit    | Processes: tmux, launching and stopping frontends, startup briefs and Delivery Kit runner startup.                                                                                                                                                                              |
+
+A question that needs a conversation ID is Coordination Kit's, and one that
+needs a process or pane is Workspace Kit's.
+
+Each app is declared under `apps` in `coordination-kit.json`; a standalone
+project is one app at `.`. Workspace Kit takes the roles, their harnesses,
+conversations, working directories and briefs from Coordination Kit's
+[`role list`](https://github.com/andornaut/coordination-kit/blob/v20.4.0/docs/reference/commands.md#role-list),
+and commands select them by [address](../reference/commands.md#addresses).
+
+## Sessions
+
+Each role runs one frontend, Claude or Codex as its registered harness, in a
+tmux window.
+
+### Session names
+
+A role's session name comes from its app's short name, the `short` of the app
+in `coordination-kit.json`, which defaults to the app ID and which `role list`
+reports. A role of an app with named roles is named `<short>-<role>`, such as
+`ada-tech`, and the role of a single-role app, such as a kit or the workspace
+role, is named `<short>`, such as `workspace-kit`. Set `short` for an app
+whose ID should not name its sessions:
+
+```json
+{
+  "schema": 2,
+  "briefRoot": "docs/roles",
+  "apps": {
+    "ada-the-navigator": {
+      "path": "../ada-the-navigator",
+      "short": "ada",
+      "roles": ["art", "gameplay", "tech"],
+      "defaultRole": "tech"
+    }
+  }
+}
+```
+
+The session name is:
+
+- the role's tmux window in `claude-NAMESPACE` or `codex-NAMESPACE`, with the
+  namespace from [`tmux.namespace`](../reference/configuration.md#tmux);
+- its Claude `--name`;
+- its Claude Remote Control title: `PREFIX: NAME` with
+  `claude.remoteControlTitlePrefix`, else the name;
+- its Codex thread name.
+
+`check` reports two selected roles whose names collide in one tmux session.
+`start` places a new window at its alphabetical place; see
+[start](../reference/commands.md#start).
+
+### Codex thread names
+
+`start` gives the thread of each selected Codex role that it launches or keeps
+live the role's session name. It runs `codex app-server proxy --sock SOCKET`
+with the control socket that `role list` reports, upgrades the connection to a
+WebSocket, sends `initialize` and the `initialized` notification, reads the
+thread with `thread/read` and sends `thread/name/set` only when the thread has
+another name. Workspace Kit cannot create a Codex thread.
+
+### Working directories
+
+Every role session, in a single-role or multi-role app, runs in its app's
+directory in the app's primary checkout: the app's `path`, which `role list`
+reports as each role's `cwd`. Roles of one app share that directory. Changes
+happen in worker worktrees, which the roles create for their workers;
+Workspace Kit creates no worktree or branch.
+
+`start` reports a role whose working directory is missing as blocked without
+launching it. `check`, `status` and `brief` report it as a problem.
+
+## Startup briefs
+
+`start` writes a startup brief for each role it launches and sends it to the
+new session after verifying the exact live binding. `brief` writes it, and
+`brief --send` sends it to a verified live session; see
+[brief](../reference/commands.md#brief). Both send only to a frontend that
+matches its [remote configuration](../reference/configuration.md#remote-configuration).
+
+Workspace Kit writes each brief to
+`.workspace-kit/session-briefs/<conversation>-<hash>.md`. A brief carries only
+live facts:
+
+- the role, its harness, its conversation and the registry revision;
+- the exact Coordination Kit command, `node 'CLI' --root 'ROOT'`;
+- the role's checkpoint, relative to the workspace root, and its working
+  directory;
+- for a held handoff target, the instruction to preserve the hold, and for a
+  fresh target with no registered conversation, the `join` to run first.
+
+A brief lists no other roles; a session reads them from
+`coordination-kit role list`.
+
+After these facts, the brief adds the app brief verbatim under the heading
+`## App brief: PATH`, then the role's own brief verbatim under
+`## Role brief: PATH`, with `PATH` relative to the workspace root when it lies
+below it. Each section appears only when `role list` reports its file.
+Coordination Kit resolves both from the app's brief root: `<app id>.md` for
+the optional app brief and `<role>.md` for each declared role; see its
+[role briefs](https://github.com/andornaut/coordination-kit/blob/v20.4.0/docs/reference/configuration.md#role-briefs).
+
+- A missing file is reported as `null`, and the brief omits that section.
+- `check` fails with Coordination Kit's `brief-root-missing`, `brief-missing`
+  or `brief-name-conflict` finding for a declared role without its brief. An
+  app without declared roles needs no brief.
+- A reported file that cannot be read fails the brief.
+
+The text of a brief identifies it: a changed fact produces a new brief and a
+new orientation message.
+
+## Wakes
+
+Each Claude frontend receives wakes through an MCP server named
+`coordination-kit`, which runs Coordination Kit's
+[`wake channel`](https://github.com/andornaut/coordination-kit/blob/v20.4.0/docs/reference/commands.md#wake-channel).
+The channel takes its role from the Claude session that starts it. Workspace
+Kit writes the launch configuration under `.workspace-kit/`.
+
+`stop` without an address pauses automatic wakes with
+`coordination-kit wake pause`, which wake publishers and Claude channels of
+the same workspace observe. A verified full `start` resumes them. Selected-role
+starts, `--held` starts and failed starts keep the pause.
+
+### Stale wake channels
+
+A running Claude frontend keeps its wake channel server on the code it
+started with. After the installed Coordination Kit changes, Coordination Kit
+refuses that server's wakes and, once it has refused one, lists the role under
+`staleChannels` in its `status`. Workspace Kit's `status` and `check` report
+each such role as a problem. Neither restarts anything; the
+[package set change](../guides/operations.md#change-the-package-set) restarts
+or reconnects the frontend.
+
+## Runner lifecycle
+
+A workspace has one Delivery Kit runner, which schedules every delivery app.
+Delivery Kit decides which apps deliver: the `role list` apps whose checkout
+has a `delivery-kit.json`. With [`delivery.managed`](../reference/configuration.md#delivery)
+`true`, Workspace Kit starts and stops the runner; otherwise it is managed
+elsewhere.
+
+Workspace Kit requires Delivery Kit, and Delivery Kit requires Coordination
+Kit. Install the exact Delivery Kit archive at the workspace root, beside
+Coordination Kit. App checkouts do not need it. Workspace Kit runs that install
+with `--root ROOT` and removes `DELIVERY_KIT_ROOT`, `COORDINATION_KIT_ROOT`,
+`SSH_AUTH_SOCK` and the caller's native session IDs from its environment, so
+the runner's pushes use the repository's SSH configuration, such as a key or an
+`IdentityAgent` in the SSH config. A missing install fails each call, and
+`check` reports it as a problem.
+
+| Command                                         | Delivery Kit call                                        |
+| ----------------------------------------------- | -------------------------------------------------------- |
+| `check` unless `delivery.managed` is `false`    | `check --root ROOT`                                      |
+| `status`                                        | `status --root ROOT`                                     |
+| `start` without ADDRESS                         | `status --root ROOT`, then `start --root ROOT` if needed |
+| `stop` without ADDRESS                          | `stop --root ROOT`                                       |
+| `start ADDRESS`, `start --held`, `stop ADDRESS` | None                                                     |
+
+`ROOT` is the workspace root. `start` and `stop` manage the runner only when
+`delivery.managed` is `true`.
+
+- `start` adds one `--notify ADDRESS` for each `delivery.notify` entry. The
+  runner always messages each app's default role; without entries it has no
+  other recipients. `status` reports the running runner's addresses.
+- `start` keeps a verified running runner. When Delivery Kit refuses `start`
+  (exit 3) because a runner already holds the root's locks, `start` reports
+  `blocked` with that reason. Delivery Kit starts nothing while its root check
+  reports a problem, and `start` reports `blocked` with the problems Delivery
+  Kit prints.
+- `stop` keeps Delivery Kit's default 900-second wait for every app to be idle
+  and waits up to 1080 seconds for the command.
+
+The runner reports are described under [status](../reference/commands.md#status),
+[start](../reference/commands.md#start) and [stop](../reference/commands.md#stop).
+
+## Coordination Kit interface
+
+Workspace Kit runs the workspace's installed Coordination Kit CLI with
+`--root` set to the workspace and without the caller's native session IDs, so
+Coordination Kit treats it as the reserved `operator` identity. Workspace Kit
+imports no Coordination Kit modules and reads none of its files.
+
+| Command                                    | Workspace Kit uses                                                                                                                                                                         |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `role list`                                | Revision, workspace root, state directory, Codex control socket, each app's short name and brief, and each role's app, short name, role, harness, conversations, `cwd` and brief           |
+| `check`                                    | Part of `check`: each app's work files and documentation                                                                                                                                   |
+| `role check [ADDRESS...]`                  | The identity part of `status`, and the guard before each launch by `start` and each `brief --send`: the role is bound, its conversation exists on its harness and the Codex socket answers |
+| `question list --state pending`            | Roles whose frontends `stop` must leave open                                                                                                                                               |
+| `wake status`, `wake pause`, `wake resume` | The wake pause in `status`, and around `stop` and a full `start`                                                                                                                           |
+| `status --format json`                     | Each selected role's pending questions, active holds and unread messages in `status`, and its stale wake channel in `status` and `check`                                                   |
+| `msg send --key KEY`                       | Startup briefs for launched sessions and `brief --send`, keyed so a retry returns the stored original                                                                                      |
+| `wake channel`                             | The MCP channel server in each Claude frontend's launch configuration                                                                                                                      |
+
+`start`, `stop`, `status` and `brief` read `role list` again before each
+change and refuse when its revision has changed.
+
+## State and configuration
+
+Each kit keeps its configuration in `<root>/<kit>.json` and its state in
+`<root>/.<kit>/`, where the root is the workspace root from `role list`.
+
+| Kit              | State                                                                                     |
+| ---------------- | ----------------------------------------------------------------------------------------- |
+| Workspace Kit    | Locks, briefs and frontend configurations in `.workspace-kit/`.                           |
+| Delivery Kit     | Runner locks and each app's bus in `.delivery-kit/`. Workspace Kit passes nothing for it. |
+| Coordination Kit | Role checkpoints, under the state directory that `role list` reports.                     |
+
+Ignore the state folders in Git. Configuration stays tracked:
+`delivery-kit.json` in each app's repository, and `coordination-kit.json` and
+`workspace-kit.json` in the workspace repository.
+
+## Compatibility
+
+Package peers are Coordination Kit `>=20.4.0 <21.0.0` and Delivery Kit
+`>=18.0.1 <19.0.0`. Workspace Kit finds each kit's CLI through the `bin` entry
+of the package installed at the workspace root. It runs Coordination Kit only
+inside the peer range, so commands and briefs fail with a missing or
+out-of-range install. `check` reports a kit that is missing at the workspace
+root, outside its peer range or unreadable; see
+[check](../reference/commands.md#check). Commands that run an unreadable kit,
+`status` included, fail or report it with that reason. Qualify the exact
+package set before changing it; see
+[Change the package set](../guides/operations.md#change-the-package-set).
+
+## Topics
+
+- [Work tracking](work-tracking.md) records where the kit's approved work and
+  its progress live.

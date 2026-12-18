@@ -1,0 +1,284 @@
+# Commands
+
+## Usage
+
+```text
+workspace-kit COMMAND [ADDRESS...] [options] [--root DIR]
+workspace-kit COMMAND --help
+workspace-kit --help
+workspace-kit --version [--json]
+```
+
+| Command                          | Does                                                | Without `ADDRESS`                                                                                                              |
+| -------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| [`check [ADDRESS...]`](#check)   | Checks the configuration and kit installs           | Checks the session name, working directory and stale wake channel of every registered role. With `ADDRESS`, only those roles'. |
+| [`status [ADDRESS...]`](#status) | Reports sessions, role checks, wakes and the runner | Reports every registered role, including unbound ones.                                                                         |
+| [`brief ADDRESS...`](#brief)     | Writes, and with `--send` sends, startup briefs     | Not allowed.                                                                                                                   |
+| [`start [ADDRESS...]`](#start)   | Launches sessions                                   | Selects every registered role and the workspace-managed runner, and resumes wakes after a verified start.                      |
+| [`stop [ADDRESS...]`](#stop)     | Exits sessions                                      | Pauses wakes, stops the managed runner and exits every session. With `ADDRESS`, exits only those sessions.                     |
+
+`workspace-kit --help` lists the commands and `workspace-kit COMMAND --help`
+lists each command's options. An unknown command or option is a usage error.
+
+### Root
+
+Run Workspace Kit from the workspace root, set `COORDINATION_KIT_ROOT`, or
+pass `--root DIR`. `--root` takes precedence over the variable, and the
+variable over the current directory. Every command reads
+[`workspace-kit.json`](configuration.md) at the root.
+
+### Addresses
+
+Pass addresses as positional `ADDRESS` arguments, as
+`coordination-kit role list` prints them: `APP` selects all of the app's
+roles and `APP/ROLE` selects one role. Use the registered role address for
+panes and checkpoints. See Coordination Kit's
+[addresses](https://github.com/andornaut/coordination-kit/blob/v20.4.0/docs/reference/commands.md#addresses).
+
+### Options
+
+| Option                  | Commands                   | Meaning                                                                                                                                           |
+| ----------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--root DIR`            | All                        | The workspace root; see [Root](#root).                                                                                                            |
+| `--harness HARNESS`     | `status`, `brief`, `start` | Require `claude` or `codex`. `status --harness` needs `ADDRESS`. For `brief` and `start`, a harness other than the registered one needs `--held`. |
+| `--held`                | `brief`, `start`           | Prepare a held handoff target; see [start](#start).                                                                                               |
+| `--send`                | `brief`                    | Send each brief after verifying the exact live session. Not with `--held`.                                                                        |
+| `--new`                 | `start`                    | Create each Claude conversation with its registered ID instead of resuming it. With `--held`, a role with no Claude conversation gets a fresh ID. |
+| `--handoff-marker TEXT` | `start`                    | Record the original handoff marker on each launched pane.                                                                                         |
+| `-h`, `--help`          | All                        | Show the command's help.                                                                                                                          |
+
+### Output and exit status
+
+Every command prints one JSON report with `schema: 1` on stdout. Only `--help`
+and `--version` print text. Usage errors and failures print
+`workspace-kit: MESSAGE` on stderr.
+
+| Exit | Meaning                                                                                                                                                                                                                            |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Success. `status` always exits 0 after printing its report, and `brief` does unless `--send` reports a brief as `not-sent` or `unavailable`.                                                                                       |
+| 1    | `check` lists problems, `start` or `stop` blocks an entry, `start` lists problems, `brief --send` reports a brief as `not-sent` or `unavailable`, or a command failed.                                                             |
+| 2    | Usage error.                                                                                                                                                                                                                       |
+| 3    | Refusal: `workspace-kit.json` is missing (`{"error": "config-missing", "path": PATH}` on stderr) or an `ADDRESS` is unknown (`{"error": "unknown-address", "address": ADDRESS}`), the shape Coordination Kit and Delivery Kit use. |
+
+| Command  | Report                                                                                                                                                         |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check`  | `ok`, `revision`, `kits`, `coordination.check`, `delivery` (`managed` and `check`) and `problems`                                                              |
+| `status` | `revision`, `verification`, `codexControlSocket`, `roleCheck`, `wakes`, `coordination`, `delivery` (`managed`, `runner` and `apps`), `sessions` and `problems` |
+| `brief`  | `revision`, `verification`, `codexControlSocket`, `sessions` with each brief, and `problems`                                                                   |
+| `start`  | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`) and `problems`                                                                            |
+| `stop`   | `sessions`, `runner` and `wakes`                                                                                                                               |
+
+`verification` in the `status` and `brief` reports is a fixed note: the native
+project, pending questions, quota, HOLD and Remote Control connection need the
+caller's own native verification. In both reports, each `sessions` entry
+includes the role's working directory, `cwd`. While
+[`claude.remoteControl`](configuration.md#claude) is on, each Claude session
+carries `remoteControl: true`, and `remoteControlTitle` when a title prefix is
+set. Codex sessions carry neither.
+
+## check
+
+```text
+workspace-kit check [ADDRESS...] [--root DIR]
+```
+
+Checks configuration and inspects no process, pane or conversation. It
+validates `workspace-kit.json`, including its [tmux names](configuration.md#tmux),
+and checks that:
+
+- Coordination Kit, Delivery Kit and Workspace Kit are installed and readable
+  at the workspace root and inside the
+  [peer ranges](../design/architecture.md#compatibility);
+- no two selected roles share a
+  [session name](../design/architecture.md#session-names) in one tmux session;
+- each selected role's working directory exists;
+- each `delivery.notify` entry is a registered address.
+
+It then runs `coordination-kit check`, `coordination-kit status` for each
+selected role's [stale wake channel](../design/architecture.md#stale-wake-channels)
+and, unless `delivery.managed` is `false`, `delivery-kit check --root ROOT`.
+An unavailable Coordination Kit store adds the problem
+`coordination-kit status unavailable: REASON`.
+
+| Field      | Value                                                                                                                                                                                                              |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `kits`     | `installed`, each kit's version, and `unreadable`. An install whose `package.json` exists but cannot be read, parsed or matched to its package has version `null` and is listed in `unreadable` as `PATH: REASON`. |
+| `delivery` | `managed`, and `check`: Delivery Kit's check output, `{error}` when the call fails, or `null` when `delivery.managed` is `false`, since Delivery Kit reports a root with no delivery app as a problem.             |
+
+A kit that is missing at the workspace root or outside its peer range is a
+problem, as is an unreadable install, such as
+`Workspace Delivery Kit install unreadable: PATH: REASON`. A failed Delivery
+Kit call or a Delivery Kit check that is not ok is a problem. Delivery Kit
+exits 0 or 1 with a check report, or 1 without one on a runtime error, which
+is reported as `{error}`. Each selected role with a stale wake channel adds
+`ROLE: wake channel runs a Coordination Kit that is no longer installed; reconnect /mcp or restart the session`.
+
+## status
+
+```text
+workspace-kit status [ADDRESS...] [--harness HARNESS] [--root DIR]
+```
+
+Reports runtime only and changes nothing: each selected session's tmux pane,
+frontend and conversation, `coordination-kit role check`, the workspace wake
+pause, each role's [coordination counts](#coordination-counts), and
+`delivery-kit status --root ROOT` for the runner with each delivery app's last
+`outcome`.
+
+`status ADDRESS... --harness claude|codex` reports the selected sessions as
+they would launch on that harness, which handoff preparation uses to inspect
+the target. A role without a conversation on its harness is reported as
+`unbound`. An unscoped `start` skips it and `stop` leaves it alone.
+
+`delivery.runner` has `status`, `runnerLockHeld`, `loopLockHeld`, `idle`,
+`notify` (the runner's `--notify` addresses, or `null` unless its identity is
+current), `identityStatus` and `deliveryKitVersion` (the attested resident
+version, or `null`). When the Delivery Kit status call fails, `runner` is
+`{"status": "unavailable", "reason": REASON}` and `problems` adds
+`delivery-kit status unavailable: REASON`.
+
+These add a problem:
+
+- a live frontend without its
+  [remote configuration](configuration.md#remote-configuration):
+  `ROLE: live frontend lacks matching remote configuration; preserved`;
+- a [stale wake channel](../design/architecture.md#stale-wake-channels):
+  `ROLE: wake channel runs a Coordination Kit that is no longer installed; reconnect /mcp or restart the session`;
+- an unavailable Coordination Kit store or Delivery Kit status call.
+
+### Coordination counts
+
+`status` runs `coordination-kit status --format json` once for the
+workspace. It reads only Coordination Kit's store and runs no Git command. The
+report's `coordination` field has `status`, Coordination Kit's store status,
+and `roles`, three counts for each selected role:
+
+| Count              | Coordination Kit entries                                                                                                                                        |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pendingQuestions` | `pendingQuestions` whose `role`, the role that opened the question, is the role                                                                                 |
+| `activeHolds`      | `activeHolds` that hold the role, as Coordination Kit's wake guard decides: scope `role` owned by the role, `role:ADDRESS` of the role, or `app:APP` of its app |
+| `unread`           | `unread` originals whose `to` is the role                                                                                                                       |
+
+A hold that the role set on another role counts for the held role, not for
+its owner. A work hold holds no role and is not counted.
+
+```json
+{
+  "coordination": {
+    "status": "available",
+    "roles": {
+      "ada/art": { "pendingQuestions": 0, "activeHolds": 1, "unread": 0 },
+      "ada/tech": { "pendingQuestions": 1, "activeHolds": 0, "unread": 1 }
+    }
+  }
+}
+```
+
+`status` is `absent`, with every count `0`, when the workspace has no store
+yet. When the call fails, its output is unexpected or the store is
+unavailable, `status` is `unavailable` with a `reason`, every count is `null`,
+and the report adds the problem `coordination-kit status unavailable: REASON`.
+An unavailable store's reason is its refusal code, such as `store-unreadable`
+or `journal-corrupt`. The counts come from Coordination Kit's records;
+Workspace Kit does not read prompts from panes. A stale wake channel does not
+change the counts.
+
+## brief
+
+```text
+workspace-kit brief ADDRESS... [--send | --held] [--harness HARNESS] [--root DIR]
+```
+
+Writes the [startup brief](../design/architecture.md#startup-briefs) of each
+selected role and reports it. `--held` writes the brief of a held handoff
+target, as `start --held` does.
+
+`--send` sends each brief to a verified live session whose frontend matches
+its [remote configuration](configuration.md#remote-configuration). It is all
+or nothing across the selected roles. When the report lists any problem, such
+as a blocked session, a missing working directory, or a live frontend without
+its remote configuration, it sends no brief: every selected role reports its
+orientation as `not-sent`, and the command exits 1. Fix the problem, or select
+only the ready roles, and run it again.
+
+Before each send, `brief --send` runs `coordination-kit role check ADDRESS`.
+A role that fails it blocks only itself: its brief is reported as `not-sent`
+and the command exits 1. When the send itself fails, the orientation is reported as `unavailable` and the
+command exits 1, since its outcome is unverified.
+
+## start
+
+```text
+workspace-kit start [ADDRESS...] [--harness HARNESS] [--held] [--new] [--handoff-marker TEXT] [--root DIR]
+```
+
+Keeps live sessions and launches missing or exited ones. Without `ADDRESS` it
+selects every registered role, starts the workspace's Delivery Kit runner when
+the workspace [manages it](../design/architecture.md#runner-lifecycle) and it
+is missing, and resumes wakes after verifying every session. With `ADDRESS` it
+leaves the runner alone and keeps the wake pause.
+
+| Step              | Behaviour                                                                                                                                                                                                                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Live session      | Kept. One whose frontend lacks its [remote configuration](configuration.md#remote-configuration) is reported as blocked, and a full `start` keeps the wake pause.                                                                                                                                |
+| Guard             | Runs `coordination-kit role check ADDRESS` before each launch. A role that fails it, or whose working directory is missing, is reported as blocked without launching it.                                                                                                                         |
+| Launch            | In the role's [working directory](../design/architecture.md#working-directories) and its tmux window named after its [session name](../design/architecture.md#session-names), with `claude --resume` or `codex resume`. Codex uses the control socket that `coordination-kit role list` reports. |
+| Window placement  | A session missing from an existing tmux session gets a new window at its alphabetical place by window name: before the first window, in index order, whose name sorts after it, or after the last window. Existing windows are never moved, renumbered or restarted.                             |
+| Claude prompt     | Watches each launched Claude pane for up to 60 seconds for Claude's development-channels warning ("Loading development channels"). When the warning names exactly the `coordination-kit` server and has the local-development option selected, sends Enter to confirm it.                        |
+| Codex thread name | Names the thread of each launched or kept Codex session after its [session name](../design/architecture.md#codex-thread-names). Each such role reports `nameStatus`: `set`, `unchanged`, or `failed` with `nameReason`.                                                                          |
+| Brief             | Sends each launched session its [startup brief](../design/architecture.md#startup-briefs) after verifying the exact live binding.                                                                                                                                                                |
+
+The development-channels warning is the only prompt Workspace Kit answers. A
+launched Claude role is reported as blocked when the pane shows a
+directory-trust prompt or any other prompt, when the pane is unavailable, when
+no warning appears within 60 seconds, or when the warning is still shown at
+the timeout. A Codex thread name failure never blocks the launch: `start` adds
+`ROLE: Codex thread name not set: REASON` to its `problems` and exits 1.
+
+`--harness claude|codex` requires the registered harness. `--held` prepares a
+held handoff target: it skips the role check, sends no brief, leaves the
+runner alone, leaves wakes paused and writes a brief that preserves the
+handoff hold. With `--held`, `--harness` may name the other harness. `--new`
+creates a Claude conversation with its registered ID, and with `--held` gives
+a role with no Claude conversation a fresh one, launched with `--session-id`
+and reported as `conversation` with `registered: false`.
+`--handoff-marker TEXT` records the original handoff marker on the pane.
+Without both `--held` and `--new`, a role with no conversation on the target
+harness is reported as blocked. For a Codex target with no registered
+conversation, the blocked report names the command to run; see
+[Prepare a handoff target](../guides/operations.md#prepare-a-handoff-target).
+
+`runner` is a single entry, `kept`, `started` or `blocked`, or `null` when
+`start` left the runner alone; see
+[Runner lifecycle](../design/architecture.md#runner-lifecycle). `wakes`
+reports `paused`, `resumed` and any `reason`.
+
+## stop
+
+```text
+workspace-kit stop [ADDRESS...] [--root DIR]
+```
+
+Without `ADDRESS`, pauses automatic wakes, asks Delivery Kit to stop the
+runner once every app is idle when the workspace manages it, and exits every
+registered session. With `ADDRESS`, exits only the selected sessions, with the
+same pending-prompt guard, and leaves wakes and the runner alone; the report
+then has `runner` and `wakes` set to `null`.
+
+`stop` requests a normal exit from each verified frontend on the role's
+effective harness. A verified exit is reported as stopped. Registered IDs,
+queued input, recorded questions and delivery controls are preserved. Known
+pending prompts stay open: frontends of roles with a question in
+`coordination-kit question list --state pending`, and panes that show a
+prompt. `runner` is `stopped`, `already-stopped` or `blocked`, and a blocked
+`stop` names the Delivery Kit failure in its `reason`.
+
+## version
+
+```text
+workspace-kit --version [--json]
+```
+
+Prints the package version and exits 0. `--json` prints
+`{"schema": 1, "version", "distSha256"}`, where `distSha256` is the SHA-256 of
+the running CLI file, like `coordination-kit --version --json`.

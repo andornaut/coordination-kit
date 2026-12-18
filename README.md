@@ -1,35 +1,40 @@
 # Workspace Kit
 
-Workspace Kit checks, starts, stops, and recovers registered agent sessions for
-one or more apps. It can also start the workspace's Delivery Kit
-runner. [Games Workspace](https://github.com/andornaut/games-workspace) is one instance.
+Workspace Kit runs the registered agent sessions of a Coordination Kit workspace in tmux, sends each its startup brief and can start and stop the workspace's Delivery Kit runner.
 
-## Install in a workspace
+## Stack
 
-Use the [getting-started guide](docs/guides/getting-started.md)
-to set up registered sessions for one app or a shared workspace, with optional
-delegated delivery.
+| Layer | Project                                                           | Builds on                                     | Provides                                                    |
+| ----- | ----------------------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------- |
+| 4     | [Games Workspace](https://github.com/andornaut/games-workspace)   | Workspace Kit, Delivery Kit, Coordination Kit | The games workspace: roles, shared policies and operations  |
+| **3** | **[Workspace Kit](https://github.com/andornaut/workspace-kit)**   | **Delivery Kit, Coordination Kit**            | **Agent sessions in tmux, briefs and the runner lifecycle** |
+| 2     | [Delivery Kit](https://github.com/andornaut/delivery-kit)         | Coordination Kit                              | Scheduled, gated delivery of each app                       |
+| 1     | [Coordination Kit](https://github.com/andornaut/coordination-kit) | None                                          | Roles, registry, messages, wakes and work records           |
+
+## Get started
+
+Install Coordination Kit, Delivery Kit and Workspace Kit at the workspace root, create `workspace-kit.json`, then check and start the registered sessions:
+
+```sh
+npx --no-install workspace-kit check --root .
+npx --no-install workspace-kit start --root .
+```
+
+[Getting started](docs/guides/getting-started.md) lists the prerequisites and the full setup.
 
 ## Documentation
 
-See the [documentation index](docs/README.md)
-for session operations, delegated runner startup, compatibility, and work tracking.
+| Section                               | Covers                                                                      |
+| ------------------------------------- | --------------------------------------------------------------------------- |
+| [Guides](docs/guides/README.md)       | Setup, day-to-day operation and development                                 |
+| [Reference](docs/reference/README.md) | Command syntax and reports, and `workspace-kit.json` keys                   |
+| [Design](docs/design/README.md)       | Ownership across the kits, sessions, briefs, wakes and the runner lifecycle |
 
-### Workspace configuration
+The [documentation map](docs/README.md) links every page.
 
-[`workspace-kit.json` settings, startup briefs, supported versions, and delegated runners](docs/reference/workspace-configuration.md).
+## Contribute
 
-### Stop and restart a workspace
-
-[Session operations and recovery](docs/guides/session-operations.md#stop-and-restart-a-workspace).
-
-### Change the package set
-
-[Planned downtime procedure](docs/guides/getting-started.md#change-the-package-set).
-
-### Check the package
-
-[Source and archive checks](docs/README.md#check-the-package).
+See the [development guide](docs/guides/development.md) for the container checks, CI and the release procedure.
 
 ## Licence
 
