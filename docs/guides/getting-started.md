@@ -83,7 +83,7 @@ Installation starts no sessions.
 ## Set up a standalone project
 
 No kit writes `.gitignore`. In the primary checkout of an existing Git repository, ignore every
-kit's state folder, including `.coordination-kit/`, which the store requires; `init` refuses with
+kit's state folder, including `.coordination-kit/`, which the store requires ([why](../design/architecture.md#where-records-live)); `init` refuses with
 `state-not-ignored` otherwise. To keep worker worktrees untracked, also ignore `.worktrees/`. Then use the helper with the verified archive and run
 [`init`](../reference/commands.md#init).
 

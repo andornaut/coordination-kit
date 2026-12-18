@@ -17,9 +17,14 @@ is, what it was asked and what it delivered, and builds on Git alone. The design
 | Wake      | A notice without a payload that prompts a recipient to collect its inbox.                                                                                               | [messages](messages.md)                                    |
 | Work item | `APP:WORK_ID`, proposed in the store or described by a tracked work file. One `work` command family covers both.                                                        | [work protocol](work-protocol.md)                          |
 
-Git holds `coordination-kit.json` and the work files. The store and the registry live in the
-ignored state directory of the primary checkout; see [state](../reference/configuration.md#state)
-for the layout.
+## Where records live
+
+| Record                                                                                  | Location                                                                                     | Why                                                                                                                                                                                                        |
+| --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `coordination-kit.json`, work files and their decisions                                 | Tracked in Git                                                                               | They are the durable record of settled decisions and ideas. Most work is done by agents, so the knowledge a developer would carry in their head lives where a future agent can read the project's history. |
+| Messages, wakes, questions, holds, sessions, the registry and transactional work states | The store and registry in the ignored `.coordination-kit/` directory of the primary checkout | This state is transactional and has no value once the work ships.                                                                                                                                          |
+
+See [state](../reference/configuration.md#state) for the directory layout.
 
 ## Kits in the stack
 
