@@ -10,16 +10,10 @@ import {
   TEST_CLOCK,
   writeFixtureJson,
 } from "../core/testFixtures.ts";
-import {
-  createRegistry,
-  readRegistry,
-  type Registry,
-  type RegistryDraft,
-  resolveHarness,
-  RevisionConflict,
-  switchHarness,
-  updateRegistry,
-} from "./index.ts";
+import { resolveHarness } from "./resolve.ts";
+import type { Registry, RegistryDraft } from "./schema.ts";
+import { switchHarness } from "./selection.ts";
+import { createRegistry, readRegistry, RevisionConflict, updateRegistry } from "./store.ts";
 
 function setup() {
   const fixture = makeFixture();

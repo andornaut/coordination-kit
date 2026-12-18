@@ -40,18 +40,14 @@ When one checkout holds several apps, each app keeps this layout under its confi
 
 ## Audit a requirement
 
-Give consequential requirements explicit stable anchors with the `rule-` prefix.
-An optional `Evidence:` line links the implementation, authored data or tests. A
-backticked work ID or decision ID on that line links the source of the decision.
+Give consequential requirements explicit stable anchors, so links to them survive heading edits.
 
 ```markdown
-<a id="rule-jump-input"></a>
+<a id="jump-input"></a>
 
 ### Jump input
 
 The game accepts a buffered jump on the first grounded frame.
-
-Evidence: [Jump input tests](../../tests/input.test.ts), `game-0010/D1`.
 ```
 
 Run [`check`](../reference/commands.md#check) for every configured app, or name one.
@@ -63,26 +59,13 @@ coordination-kit check gameplay-app
 
 `check` reads the app's committed documentation at `HEAD` (`docs/` and its top-level Markdown
 files) and reports its revision and whether tracked files differ from it (`dirty`). It reports
-broken local links, anchors and work references and duplicate rules as problems, and lists each
-marked rule as unverified in `rules`. Links in finished work files are records and are not
-checked. Inspect the implementation and run a focused check or observe the actual interaction.
-Record the same Git revision, rule ID, evidence and one result for each rule.
+broken local links and anchors as problems. Links in finished work files are records and are not
+checked. To audit a requirement, inspect the implementation and run a focused check or observe
+the actual interaction. Record the Git revision, the requirement's anchor, the evidence and one
+result.
 
 | Result     | Meaning                                                                         |
 | ---------- | ------------------------------------------------------------------------------- |
 | Verified   | Evidence shows the behaviour matches the requirement.                           |
 | Mismatch   | Evidence shows a difference between the behaviour and the approved requirement. |
 | Unverified | Evidence is unavailable or insufficient. Record the next check.                 |
-
-## Plan compaction
-
-`check` also lists shortening candidates in each app's `candidates`: finished work items for
-owner review, design index tables that could move to `docs/work/index/<area>.md`, and passages
-marked as retired. It changes nothing. To mark a retired passage, put
-`<!-- compact: superseded by game-0010 -->` immediately before its heading and cite the replacement
-work item. The marker counts only when that item is `done` and has an `approved` field. Check live
-work, acceptance, retained evidence and inbound links before shortening a finished record.
-
-Summarize eligible scope and outcomes in place. Preserve front matter, decision lines,
-referenced headings and a link to the full original record at its Git revision. Apply the
-approved edits through the project's normal review path and run `check` again.

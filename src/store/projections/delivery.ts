@@ -1,6 +1,6 @@
 // Runner events, COMPLETE records, recorded work IDs and stored review briefs.
-import { isRecord } from "../../core/encoding/pyjson.ts";
 import { SHA256_HEX } from "../../core/ids.ts";
+import { isRecord } from "../../core/validate.ts";
 import { payloadJson as json, payloadText as text } from "../eventCodec.ts";
 import type { ProjectionIndex } from "../projectionIndex.ts";
 import { type Projection, ROLE, type StoredEvent } from "../types.ts";

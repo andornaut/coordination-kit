@@ -2,10 +2,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { execute, impl } from "../lib/adapter.ts";
-import { contract, suite, workspaces } from "../lib/cases.ts";
+import { bare, execute } from "../lib/adapter.ts";
+import { workspaces } from "../lib/cases.ts";
 import { CodexSocket } from "../lib/codex-socket.ts";
 import { NativeWorld } from "../lib/unblock-native.ts";
 import type { Workspace } from "../lib/workspace.ts";
@@ -31,7 +31,7 @@ function configure(ws: Workspace): void {
 }
 
 async function attempt(ws: Workspace, env: Record<string, string>, words: string[]) {
-  const command = impl.bare(ws, words);
+  const command = bare(ws, words);
   command.env = { ...command.env, ...env };
   return execute(command);
 }
@@ -84,10 +84,10 @@ async function lifecycle(ws: Workspace, role: string, recipient: Record<string, 
   ) as unknown;
 }
 
-suite("store messages", () => {
+describe("store messages", () => {
   const workspace = workspaces();
 
-  contract("the same lifecycle and output on the Claude and Codex adapters", async () => {
+  it("the same lifecycle and output on the Claude and Codex adapters", async () => {
     const ws = workspace();
     configure(ws);
     const world = new NativeWorld();
@@ -162,14 +162,14 @@ suite("store messages", () => {
     }
   });
 
-  contract("stores a declared sender's message in a single-app root after init", async () => {
+  it("stores a declared sender's message in a single-app root after init", async () => {
     const ws = workspace();
     execFileSync("git", ["init", "--quiet", ws.repo], {
       env: { HOME: ws.home, PATH: process.env.PATH },
     });
     writeFileSync(join(ws.repo, "report.md"), BODY);
     const inRepo = async (env: Record<string, string>, words: string[]) => {
-      const command = impl.bare(ws, ["--root", ws.repo, ...words]);
+      const command = bare(ws, ["--root", ws.repo, ...words]);
       return execute({ ...command, cwd: ws.repo, env: { ...command.env, ...env } });
     };
     const ok = async (env: Record<string, string>, words: string[]) => {

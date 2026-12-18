@@ -288,15 +288,14 @@ function forge(context: WorkContext, target: Target) {
 }
 
 /**
- * Every CI run on `sha` once none is still running or `timeoutSeconds` pass, on GitLab only those
- * for the branch `base`. Undefined when the checkout has no remote or its remote names no
- * supported forge: then there is no CI to wait for. A forge failure is refused with its code.
+ * Every CI run on `sha` once none is still running or `timeoutSeconds` pass. Undefined when the
+ * checkout has no remote or its remote names no supported forge: then there is no CI to wait for.
+ * A forge failure is refused with its code.
  */
 async function commitCi(
   context: WorkContext,
   target: Target,
   sha: string,
-  base: string | undefined,
   timeoutSeconds: number,
 ): Promise<ForgeCi | undefined> {
   if (target.remote === null) {
@@ -313,7 +312,7 @@ async function commitCi(
   }
   const adapter = forgeOf(context, found);
   return forgeRefusal(() =>
-    waitForCi(context.ciClock ?? SYSTEM_CI_CLOCK, timeoutSeconds, () => adapter.readCi(sha, base)),
+    waitForCi(context.ciClock ?? SYSTEM_CI_CLOCK, timeoutSeconds, () => adapter.readCi(sha)),
   );
 }
 
@@ -385,7 +384,8 @@ function hashPolicy(fields: readonly unknown[]): string {
 
 function targetFields(context: WorkContext, target: Target): readonly unknown[] {
   const found = policyForge(context, target);
-  return [target.remote, target.branch, found?.provider, found?.repository, found?.hostname];
+  // The last slot held a forge hostname; it stays null so recorded policy digests still match.
+  return [target.remote, target.branch, found?.provider, found?.repository, null];
 }
 
 function policySha(context: WorkContext, target: Target): string {
@@ -871,9 +871,7 @@ export async function taskMerge(
       ? pending.candidate.headSha
       : null;
   const ci =
-    pushed === null
-      ? undefined
-      : await commitCi(context, targetOf(item.app), pushed, undefined, ciTimeout);
+    pushed === null ? undefined : await commitCi(context, targetOf(item.app), pushed, ciTimeout);
   return mutate(context, item, "owner", async (store, _actor, target) => {
     const record = exactTask(context, store, item);
     const candidate = candidateOf(record);
@@ -964,9 +962,7 @@ export async function taskVerify(
     return (await landedProof(context, target, record, candidate)).landedSha;
   });
   const ci =
-    landed === null
-      ? undefined
-      : await commitCi(context, targetOf(item.app), landed, targetOf(item.app).branch, ciTimeout);
+    landed === null ? undefined : await commitCi(context, targetOf(item.app), landed, ciTimeout);
   return mutate(context, item, "owner", async (store, actor, target) => {
     const record = exactTask(context, store, item);
     if (record.state === "landed") {
@@ -1013,5 +1009,5 @@ export function defaultBranchCi(
   ciTimeout = CI_TIMEOUT_SECONDS,
 ): Promise<ForgeCi | undefined> {
   const target = targetOf(app);
-  return commitCi(context, target, sha, target.branch, ciTimeout);
+  return commitCi(context, target, sha, ciTimeout);
 }

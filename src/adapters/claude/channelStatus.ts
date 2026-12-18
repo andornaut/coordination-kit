@@ -4,16 +4,15 @@
 // the binding the server serves, the CLI version and dist digest it loaded and its launch
 // command, so both can report what a session is running and whether its channel follows the
 // current binding without contacting it.
-import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 import { ROLE_KEY_PATTERN } from "../../core/address.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { stateDirectory } from "../../core/configuration/stateDirectory.ts";
-import { isRecord } from "../../core/encoding/pyjson.ts";
 import { readJsonIfExists, writeJsonDurable } from "../../core/files/durable.ts";
-import { isCanonicalUuid } from "../../core/ids.ts";
+import { isCanonicalUuid, sha256Hex } from "../../core/ids.ts";
+import { isRecord } from "../../core/validate.ts";
 
 interface ChannelStatus {
   readonly schema: 2;
@@ -28,11 +27,11 @@ interface ChannelStatus {
   readonly argv: readonly string[];
 }
 
-function channelStatusPath(layout: Layout, role: string, root?: string): string {
+function channelStatusPath(layout: Layout, role: string): string {
   if (!ROLE_KEY_PATTERN.test(role)) {
     throw new Error("channel status needs a role name");
   }
-  return join(root ?? stateDirectory(layout), "channel", "roles", `${role}.json`);
+  return join(stateDirectory(layout), "channel", "roles", `${role}.json`);
 }
 
 /** Write the status atomically; a failure never stops the channel. */
@@ -47,21 +46,13 @@ export function writeChannelStatus(layout: Layout, status: ChannelStatus): boole
   }
 }
 
-/** The status file as read: absent, unreadable (including malformed), or its valid content. */
-type ChannelStatusRead =
-  | { readonly state: "missing" }
-  | { readonly state: "unreadable" }
-  | { readonly state: "read"; readonly status: ChannelStatus };
-
-function readChannelStatusFile(layout: Layout, role: string, root?: string): ChannelStatusRead {
+/** The recorded status, or null when it is absent, unreadable or malformed. */
+export function readChannelStatus(layout: Layout, role: string): ChannelStatus | null {
   let value: unknown;
   try {
-    value = readJsonIfExists(channelStatusPath(layout, role, root));
+    value = readJsonIfExists(channelStatusPath(layout, role));
   } catch {
-    return { state: "unreadable" };
-  }
-  if (value === undefined) {
-    return { state: "missing" };
+    return null;
   }
   if (
     !isRecord(value) ||
@@ -75,42 +66,9 @@ function readChannelStatusFile(layout: Layout, role: string, root?: string): Cha
     !Array.isArray(value.argv) ||
     !value.argv.every((item) => typeof item === "string")
   ) {
-    return { state: "unreadable" };
+    return null;
   }
-  return { state: "read", status: value as unknown as ChannelStatus };
-}
-
-/** The recorded status, or null when it is absent, unreadable or malformed. */
-export function readChannelStatus(layout: Layout, role: string): ChannelStatus | null {
-  const read = readChannelStatusFile(layout, role);
-  return read.state === "read" ? read.status : null;
-}
-
-/**
- * Whether a Claude role's channel resolved to its current binding: `current` when the status file
- * names `binding`, `stale` when it names another conversation, `missing` when the channel wrote
- * none and `unreadable` when the file or its directory cannot be read or is malformed. A status
- * file shows that a channel resolved its role, never that it is still connected.
- */
-export type ChannelResolution =
-  | { readonly state: "missing" }
-  | { readonly state: "unreadable" }
-  | { readonly state: "current"; readonly status: ChannelStatus }
-  | { readonly state: "stale"; readonly status: ChannelStatus };
-
-export function channelResolution(
-  layout: Layout,
-  role: string,
-  binding: string | null,
-  root?: string,
-): ChannelResolution {
-  const read = readChannelStatusFile(layout, role, root);
-  if (read.state !== "read") {
-    return read;
-  }
-  return read.status.conversation === binding
-    ? { state: "current", status: read.status }
-    : { state: "stale", status: read.status };
+  return value as unknown as ChannelStatus;
 }
 
 /** The digest a CLI run from source records: it runs no dist/cli.js. */
@@ -132,7 +90,7 @@ function installedVersion(entry: string): string | null {
 
 function installedDigest(entry: string): string | null {
   try {
-    return createHash("sha256").update(readFileSync(entry)).digest("hex");
+    return sha256Hex(readFileSync(entry));
   } catch {
     return null;
   }

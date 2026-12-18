@@ -1,6 +1,6 @@
 import type { CodexQueueProof } from "../../adapters/codex/queue.ts";
-import { isRecord } from "../../core/encoding/pyjson.ts";
 import { isCanonicalUuid, SHA256_HEX } from "../../core/ids.ts";
+import { isRecord } from "../../core/validate.ts";
 import type { StoredEvent } from "../types.ts";
 
 /** A definitive native result in its own durable system completion. */

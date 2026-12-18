@@ -1,4 +1,4 @@
-import { isRecord } from "../../core/encoding/pyjson.ts";
+import { isRecord } from "../../core/validate.ts";
 import type { Store } from "../db.ts";
 import type { ProjectionRow } from "../projectionIndex.ts";
 import type { Actor, WorkRef } from "../types.ts";

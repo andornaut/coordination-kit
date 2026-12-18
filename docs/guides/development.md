@@ -2,19 +2,19 @@
 
 ## Developing
 
-| Target               | Does                                                                                                      |
-| -------------------- | --------------------------------------------------------------------------------------------------------- |
-| `make`, `make check` | Complete verification: root and contract types, lint, build, unit tests, contracts and package inspection |
-| `make lint`          | Root and contract types, Prettier, ESLint with import rules, Markdown lint and packaged docs              |
-| `make test`          | Build, unit tests and the complete contract suite                                                         |
-| `make build`         | Build, then package inspection                                                                            |
+| Target               | Does                                                                                      |
+| -------------------- | ----------------------------------------------------------------------------------------- |
+| `make`, `make check` | Complete verification: types, lint, build, unit and contract tests and package inspection |
+| `make lint`          | Types, Prettier, ESLint with import rules, Markdown lint and packaged docs                |
+| `make test`          | Build, then unit and contract tests                                                       |
+| `make build`         | Build, then package inspection                                                            |
 
 All targets use the Node image pinned by `.nvmrc`. A supported Node version on the host creates a
 temporary working-tree snapshot from tracked files and untracked files Git does not ignore. It
 includes staged and unstaged edits and omits deleted files. The container mounts that snapshot
 read-only and runs as the host user with four CPUs, a fixed 4 GiB memory ceiling, a read-only
-root filesystem and no capabilities. It copies the snapshot into tmpfs, installs the root and
-contract dependencies with `npm ci`, then runs the npm scripts below. `npm run verify` runs
+root filesystem and no capabilities. It copies the snapshot into tmpfs, installs the
+dependencies with `npm ci`, then runs the npm scripts below. `npm run verify` runs
 `make check`; no script runs the suite on the host.
 
 WORKAROUND: a root override keeps `markdownlint-cli2` on a patched `katex` for
@@ -27,20 +27,20 @@ once, in `package.json`:
 
 | Script                  | Checks                                                                                |
 | ----------------------- | ------------------------------------------------------------------------------------- |
-| `npm run check`         | Root and contract types.                                                              |
+| `npm run check`         | Types of the source, scripts and tests.                                               |
 | `npm run lint`          | Prettier, ESLint with the import rules, Markdown and packaged docs.                   |
 | `npm run build`         | Build the CLI bundle.                                                                 |
-| `npm test`              | Unit tests, using at most four workers by default; build first.                       |
-| `npm run contract`      | Build, contract types and the complete contract suite.                                |
+| `npm test`              | Unit and contract tests, using at most four workers; build first.                     |
 | `npm run package:check` | Inspect the extracted CLI, skill sync on `role join` and the metadata-only `exports`. |
 
-`npm run contract -- --lock` regenerates the contract lockfile with npm. Ordinary Git commits run
+The `contract` Vitest project runs the black-box cases in `tests/contract/` against the built
+`dist/cli.js`; it refuses to start without one. Ordinary Git commits run
 serial local lint-staged, with direct Prettier and ESLint fixes that preserve Git's
 staged/unstaged workflow.
 
-CI runs `npm run check` and `npm run lint` and separate `build`, `test`, `contract` and `package`
-jobs for pull requests and pushes to `main`. The runner uses the pinned Node version directly.
-It skips `build`, `test`, `contract` and `package` only when it can confirm a nonempty diff
+CI runs `npm run check` and `npm run lint` and separate `build`, `test` and `package` jobs for
+pull requests and pushes to `main`. The runner uses the pinned Node version directly. It skips
+`build`, `test` and `package` only when it can confirm a nonempty diff
 confined to `docs/` against an ancestor base. Forced pushes and new branches run every job.
 
 The packaged-docs check (`npm run lint:docs`) verifies the `package.json` `files` list. Each Markdown
@@ -110,8 +110,7 @@ history prune in `files/compaction/`, and `maintenance/` holds store rebuild.
 
 `core/address.ts` owns slugs and addresses, `core/configuration/` owns the layout and the
 `coordination-kit.json` schema, `core/files/` owns durable
-I/O and locks, `core/encoding/` owns compatibility formats, and `core/cli/` owns the command
-contract. Within `commands/`, `harness/` holds the wake channel, `project/` holds `init` and
+I/O and locks, and `core/cli/` owns the command contract. Within `commands/`, `harness/` holds the wake channel, `project/` holds `init` and
 `install`, and `store/` groups the message, question, hold, session and store handlers.
 `args.ts` and `spec.ts` provide the shared parser and command forms.
 

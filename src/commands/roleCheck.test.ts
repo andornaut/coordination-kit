@@ -15,7 +15,8 @@ import {
   scratchDirectory,
   TEST_CLOCK,
 } from "../core/testFixtures.ts";
-import { createRegistry, type Registry } from "../registry/index.ts";
+import type { Registry } from "../registry/schema.ts";
+import { createRegistry } from "../registry/store.ts";
 import { type RoleCheck, roleCheck, roleCheckCommand } from "./roleCheck.ts";
 
 vi.mock("../adapters/codex/rpc.ts", async (original) => ({

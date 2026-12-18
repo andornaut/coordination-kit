@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,7 +5,8 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import * as durable from "../../core/files/durable.ts";
-import { type CodexQueueProof, codexQueueTransport, queueTextSha256 } from "./queue.ts";
+import { sha256Hex } from "../../core/ids.ts";
+import { type CodexQueueProof, codexQueueTransport } from "./queue.ts";
 import { type RpcClient, RpcError } from "./rpc.ts";
 
 type NativeMessage = Parameters<ReturnType<typeof codexQueueTransport>["send"]>[1];
@@ -171,12 +171,12 @@ describe("guarded native queue transport", () => {
             },
       );
       const first = await send(f.client, f.path, message, clear);
-      const receiptSha256 = createHash("sha256").update(readFileSync(f.path)).digest("hex");
+      const receiptSha256 = sha256Hex(readFileSync(f.path));
       expect(first).toMatchObject({ receiptSha256, status });
       const binding = {
         receiptSha256,
         recipient: message.recipient,
-        textSha256: queueTextSha256(message.text),
+        textSha256: sha256Hex(message.text),
       };
       const proof: CodexQueueProof =
         status === "accepted"
@@ -209,7 +209,7 @@ describe("guarded native queue transport", () => {
       receiptSha256: "0".repeat(64),
       recipient: message.recipient,
       status: "rejected",
-      textSha256: queueTextSha256(message.text),
+      textSha256: sha256Hex(message.text),
     };
     const readTerminalProof = vi.fn(() => proof);
     const transport = codexQueueTransport({
@@ -247,7 +247,7 @@ describe("guarded native queue transport", () => {
     })}`;
     writeFileSync(f.path, copy);
     expect(await send(f.client, f.path, message, clear)).toMatchObject({
-      receiptSha256: createHash("sha256").update(copy).digest("hex"),
+      receiptSha256: sha256Hex(copy),
       status: "unsupported",
     });
     expect(f.calls).toEqual([]);

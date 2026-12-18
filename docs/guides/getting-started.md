@@ -8,7 +8,7 @@ Coordination Kit is layer 1 of the [stack](../../README.md#stack) and needs no o
 - Git.
 - `flock` (from util-linux).
 - `curl`, `sha256sum` and `tar` to download and verify a release.
-- Optionally `gh` or `glab`, authenticated, for the forge steps of `work pr` and `work merge`.
+- Optionally `gh`, authenticated, for the forge steps of `work pr` and `work merge`.
 
 ## Choose a path
 

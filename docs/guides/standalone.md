@@ -115,7 +115,7 @@ The PR stage controls how the ready candidate merges.
   fast-forwards the configured remote branch to the exact candidate once every CI run on the
   candidate head has passed, waiting while a run is still running.
 - **With PR review**, push the candidate branch when authorized. Run `ck work pr ID` to open a
-  pull or merge request for that branch and head, or link an existing one with
+  pull request for that branch and head, or link an existing one with
   `ck work pr ID --number N`. Complete review in the forge. A person can merge there, or the
   owner can run `ck work merge ID`. The forge enforces its approvals, checks and branch
   protections.
@@ -125,8 +125,8 @@ Confirm the forge is reviewing the current head. After an ambiguous submission, 
 or target branch before retrying. If the merge policy changes before merge and the target stays
 the same, run `work ready` again with the same head and `--refresh-policy`.
 
-The forge and project come from the remote's URL: GitHub on `github.com` through the locally
-authenticated `gh` CLI, otherwise GitLab, including a self-managed host, through `glab`.
+The forge is GitHub, reached through the locally authenticated `gh` CLI at the repository the
+remote's `github.com` URL names.
 The remote is the checkout's only Git remote, and the
 [default branch](../reference/configuration.md#remote-and-default-branch) is the one its HEAD ref
 names. Merge and verify wait for every [CI](../reference/configuration.md#ci) run on the commit,

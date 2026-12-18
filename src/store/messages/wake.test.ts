@@ -5,13 +5,14 @@ import { describe, expect, it, vi } from "vitest";
 
 import { writeChannelStatus } from "../../adapters/claude/channelStatus.ts";
 import { wakeFilePath } from "../../adapters/claude/wakeFile.ts";
-import { codexQueueTransport, queueTextSha256 } from "../../adapters/codex/queue.ts";
+import { codexQueueTransport } from "../../adapters/codex/queue.ts";
 import { NativeTimeout, RpcError } from "../../adapters/codex/rpc.ts";
 import {
   setWorkspaceWakePaused,
   workspaceWakePaused,
 } from "../../core/configuration/workspaceWake.ts";
 import { holdLock, lockIsFree } from "../../core/files/lock.ts";
+import { sha256Hex } from "../../core/ids.ts";
 import { TEST_CLOCK, TEST_CONTEXT, TEST_NOW } from "../../core/testFixtures.ts";
 import { updateRegistry } from "../../registry/store.ts";
 import { collectStatus } from "../../status/collect.ts";
@@ -341,7 +342,7 @@ describe("Codex wakes", () => {
       receiptSha256: expect.stringMatching(/^[0-9a-f]{64}$/),
       recipient: ART,
       status: "accepted",
-      textSha256: queueTextSha256(CURRENT_NOTICE),
+      textSha256: sha256Hex(CURRENT_NOTICE),
     });
     // The stored completion makes the receipt and its lock redundant.
     expect(existsSync(receiptPath)).toBe(false);
@@ -399,7 +400,7 @@ describe("Codex wakes", () => {
           receiptSha256,
           recipient: ART,
           status: "accepted",
-          textSha256: queueTextSha256(expected),
+          textSha256: sha256Hex(expected),
         },
         outcome: "accepted",
         role: ART_ROLE,

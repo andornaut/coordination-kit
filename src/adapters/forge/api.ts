@@ -27,7 +27,7 @@ export const runForge: ForgeRunner = (command, args, input) => {
   return result.stdout;
 };
 
-export function cliApi(command: "gh" | "glab", hostname: string, run: ForgeRunner): Api {
+export function cliApi(command: "gh", hostname: string, run: ForgeRunner): Api {
   return (endpoint, method = "GET", body) => {
     const args = ["api", "--hostname", hostname, "--method", method, endpoint];
     let output;

@@ -9,9 +9,9 @@ import { dirname, join } from "node:path";
 import { ROLE_KEY_PATTERN } from "../../core/address.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { stateDirectory } from "../../core/configuration/stateDirectory.ts";
-import { isRecord } from "../../core/encoding/pyjson.ts";
 import { readJsonIfExists, writeJsonDurable } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
+import { isRecord } from "../../core/validate.ts";
 
 interface Wake {
   readonly seq: number;

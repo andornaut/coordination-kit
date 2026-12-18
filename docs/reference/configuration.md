@@ -214,10 +214,9 @@ The AI stage, `{"type": "ai", ...}`, runs before an item is ready. Every key is 
   `./NAME`. A `global:NAME` value is `config-invalid`; run `migrate` with Coordination Kit
   20.5.0 first to convert it.
 
-The PR stage, `{"type": "pr", "mergeMethod"}`, lands proposed items through a pull or merge
+The PR stage, `{"type": "pr", "mergeMethod"}`, lands proposed items through a GitHub pull
 request; see [review and merge](../guides/standalone.md#review-and-merge). The optional
-`mergeMethod` is GitHub's merge method for the pull request: `merge`, `squash` or `rebase`. A
-GitLab project refuses it.
+`mergeMethod` is GitHub's merge method for the pull request: `merge`, `squash` or `rebase`.
 
 ## CI
 
@@ -227,10 +226,9 @@ runs passes once 120 seconds of the wait have passed, so the forge can register 
 is nothing to configure: `requiredChecks` and `integration` are `config-invalid`, and the PR review stage
 names the merge method.
 
-The forge and project come from each checkout's remote URL: GitHub for `github.com`, else GitLab,
-including self-managed hosts and subgroups. A checkout without a remote, or whose remote names no
-forge project, has no CI to wait for, and PR steps refuse it with `remote-missing` or
-`app-forge-unconfigured`. `gh` or `glab` must be
+The forge is GitHub: each checkout's remote URL names an `OWNER/REPO` repository on `github.com`.
+A checkout without a remote, or whose remote names no GitHub repository, has no CI to wait for,
+and PR steps refuse it with `remote-missing` or `app-forge-unconfigured`. `gh` must be
 authenticated by the operator.
 
 ## Tool pins

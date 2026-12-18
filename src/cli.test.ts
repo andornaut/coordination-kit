@@ -10,7 +10,8 @@ import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "./core/cli/io.ts";
 import { VERSION } from "./core/cli/version.ts";
 import { loadLayout } from "./core/configuration/layout.ts";
 import { coordinatorConfig, makeFixture, registryInput, TEST_CLOCK } from "./core/testFixtures.ts";
-import { createRegistry, type Registry } from "./registry/index.ts";
+import type { Registry } from "./registry/schema.ts";
+import { createRegistry } from "./registry/store.ts";
 
 async function dispatch(...argv: string[]): Promise<{ code: number; out: string; err: string }> {
   let out = "";

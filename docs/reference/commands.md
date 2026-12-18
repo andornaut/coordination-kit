@@ -12,7 +12,7 @@ usage errors that name the problem and the help to read.
 ## Usage
 
 The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It uses Git and
-`flock`, and `gh` or `glab` for the optional forge steps of [work pr](#work-pr) and
+`flock`, and `gh` for the optional forge steps of [work pr](#work-pr) and
 [work merge](#work-merge).
 
 ### Global options
@@ -187,13 +187,11 @@ coordination-kit check [APP]
 
 Read-only validation of every configured app, or one. For each app it checks work-file front
 matter and design index tables in the working tree, and local links in the app's `docs/` and
-top-level Markdown at `HEAD` (finished work files are records and are not checked). It also lists
-marked rules to verify against code and shortening candidates: finished items and superseded
-sections. Prints
+top-level Markdown at `HEAD` (finished work files are records and are not checked). Prints
 
 ```text
 {schema, ok,
- apps:     [{app, path, revision, dirty, workItems, designAreas, rules, candidates}],
+ apps:     [{app, path, revision, dirty, workItems, designAreas}],
  problems: [{code, message, path, line?, subject}],
  warnings: [{code, message, path}]}
 ```
@@ -868,7 +866,7 @@ file (`app-work-file-invalid`, with the problem codes as its reason), status `ap
 coordination-kit work pr WORK [--number N]
 ```
 
-Opens a pull or merge request for a proposed item's pushed candidate, or links request `N`. The
+Opens a pull request for a proposed item's pushed candidate, or links request `N`. The
 forge and project come from the checkout's remote URL.
 
 ### work merge
@@ -882,9 +880,8 @@ Merges a proposed item's approved candidate through its request, with the PR
 stage once every [CI](configuration.md#ci) run on the candidate head has passed. Before it takes
 the item's lock, the push waits while a run is still running, reading the forge every 30 seconds
 for up to `--ci-timeout` seconds: 1800 by default, at most 86400, and 0 reads once. GitHub's check
-runs and commit statuses and GitLab's pipelines count; the latest run of each name decides. A
-GitHub run passes with `success` or `skipped`, a status with `success`, and a GitLab pipeline with
-`success` or `skipped`; a `manual` pipeline fails. A head without runs stays pending until 120
+runs and commit statuses count; the latest run of each name decides. A check run passes with
+`success` or `skipped`, and a status with `success`. A head without runs stays pending until 120
 seconds of the wait have passed, so the forge can register its runs, and then passes; with
 `--ci-timeout` 0 it passes at once, and with a timeout under 120 it stays pending. A remote that
 names no forge has nothing to wait for. A failed run refuses with `app-candidate-checks-failed`, and a
@@ -900,7 +897,7 @@ coordination-kit work verify WORK [--evidence REF] [--ci-timeout SECONDS]
 
 Closes an item after observing its merge on the app's [default branch](configuration.md#remote-and-default-branch)
 and the success of every [CI](configuration.md#ci) run on that commit, waiting for them as
-[work merge](#work-merge) does; on GitLab only pipelines for the default branch count. While a
+[work merge](#work-merge) does. While a
 run has failed or still runs at the end of the wait, the item stays open: the report's `ci` gives
 the commit, its `state` (`failed` or `pending`) and each run's `name` and `state`, and the command
 exits 1. The merge and verification are recorded as stage evidence first. A `superseded` item needs a successor on that branch that names it. A declared

@@ -1,9 +1,9 @@
 import { lstatSync } from "node:fs";
 import { join, relative } from "node:path";
 
-import { isRecord } from "../../../core/encoding/pyjson.ts";
 import { readJson } from "../../../core/files/durable.ts";
 import { isCanonicalUuid, SHA256_HEX } from "../../../core/ids.ts";
+import { isRecord } from "../../../core/validate.ts";
 import { canonicalJson } from "../../eventCodec.ts";
 import type { FileProjection } from "../../fileProjection.ts";
 import { StoreError } from "../../types.ts";

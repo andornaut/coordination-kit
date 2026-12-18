@@ -312,7 +312,7 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
         code: 1,
         err: "coordination-kit: app-candidate-checks-pending: tests\n",
       });
-      expect(forge.readCi).toHaveBeenLastCalledWith(head, undefined);
+      expect(forge.readCi).toHaveBeenLastCalledWith(head);
       ciState = "passed";
       expect(JSON.parse(await ok(OWNER, "work", "merge", TASK))).toMatchObject({ submitted: true });
       // The merged work file on main leaves a proposal with a candidate a proposal.
@@ -326,7 +326,7 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       expect(JSON.parse(await ok(OWNER, "work", "verify", TASK))).toMatchObject({
         task: { landingEvidence: `ci:${head}`, mergedSha: head, state: "landed" },
       });
-      expect(forge.readCi).toHaveBeenLastCalledWith(head, "main");
+      expect(forge.readCi).toHaveBeenLastCalledWith(head);
     } else {
       git("push", "-u", "origin", "task/input");
       const policyFile = join(repo, "coordination-kit.json");
@@ -436,7 +436,7 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
         ci: { sha: merge, state: "passed" },
         task: { landingEvidence: `ci:${merge}`, mergedSha: merge, state: "landed" },
       });
-      expect(forge.readCi).toHaveBeenLastCalledWith(merge, "main");
+      expect(forge.readCi).toHaveBeenLastCalledWith(merge);
       expect(forgeTarget).toHaveBeenLastCalledWith(
         expect.objectContaining({ mergeMethod: "merge", provider: "github" }),
       );

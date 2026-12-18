@@ -1,10 +1,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { execute, impl } from "../lib/adapter.ts";
-import { contract, suite, workspaces } from "../lib/cases.ts";
+import { bare, execute } from "../lib/adapter.ts";
+import { workspaces } from "../lib/cases.ts";
 import { CodexSocket } from "../lib/codex-socket.ts";
 import type { RoleRecord, Workspace } from "../lib/workspace.ts";
 
@@ -55,7 +55,7 @@ function gameRoles(first: number, claude: boolean) {
 
 /** Run a command as a plain shell, or as a session when `env` names one. */
 function run(ws: Workspace, words: string[], env: Record<string, string> = {}) {
-  const command = impl.bare(ws, words);
+  const command = bare(ws, words);
   return execute({ ...command, env: { ...command.env, ...env } });
 }
 
@@ -63,46 +63,43 @@ function registryText(ws: Workspace): string {
   return readFileSync(join(ws.coordinator, ".coordination-kit", "registry.json"), "utf8");
 }
 
-suite("mixed harness CLI", () => {
+describe("mixed harness CLI", () => {
   const workspace = workspaces();
 
-  contract(
-    "a handoff moves the selected roles and preserves unselected owners and delivery state",
-    async () => {
-      const ws = workspace({ game: ARCHIE });
-      configure(ws);
-      const before = structuredClone(ws.registry());
-      const control = ws.read("delivery-control.json");
-      const opened = await run(ws, ["handoff", "open", "--harness", "claude", ARCHIE, CHIBI]);
-      expect(opened.code, opened.stderr).toBe(0);
-      const { handoff } = JSON.parse(opened.stdout);
-      expect(handoff).toMatchObject({ from: "codex", state: "preparing", to: "claude" });
-      expect(handoff.scope).toHaveLength(6);
-      expect(ws.registry()).toEqual(before);
-      for (const { codex } of [...gameRoles(1, true), ...gameRoles(7, true)]) {
-        const ready = await run(ws, ["handoff", "ready"], { CODEX_THREAD_ID: codex });
-        expect(ready.code, ready.stderr).toBe(0);
+  it("a handoff moves the selected roles and preserves unselected owners and delivery state", async () => {
+    const ws = workspace({ game: ARCHIE });
+    configure(ws);
+    const before = structuredClone(ws.registry());
+    const control = ws.read("delivery-control.json");
+    const opened = await run(ws, ["handoff", "open", "--harness", "claude", ARCHIE, CHIBI]);
+    expect(opened.code, opened.stderr).toBe(0);
+    const { handoff } = JSON.parse(opened.stdout);
+    expect(handoff).toMatchObject({ from: "codex", state: "preparing", to: "claude" });
+    expect(handoff.scope).toHaveLength(6);
+    expect(ws.registry()).toEqual(before);
+    for (const { codex } of [...gameRoles(1, true), ...gameRoles(7, true)]) {
+      const ready = await run(ws, ["handoff", "ready"], { CODEX_THREAD_ID: codex });
+      expect(ready.code, ready.stderr).toBe(0);
+    }
+    expect((await run(ws, ["handoff", "send", handoff.id])).code).toBe(0);
+    const completed = await run(ws, ["handoff", "complete", handoff.id]);
+    expect(completed.code, completed.stderr).toBe(0);
+    expect(JSON.parse(completed.stdout).released).toHaveLength(6);
+    const after = ws.registry();
+    expect(after.harness).toBe("codex");
+    for (const key of [`${ADA}/tech`, "game-coordinator", "art-kit"]) {
+      expect(after.roles[key]).toEqual(before.roles[key]);
+    }
+    for (const game of [ARCHIE, CHIBI]) {
+      for (const role of ["art", "gameplay", "tech"]) {
+        expect(after.roles[`${game}/${role}`]).toMatchObject({ harness: "claude" });
       }
-      expect((await run(ws, ["handoff", "send", handoff.id])).code).toBe(0);
-      const completed = await run(ws, ["handoff", "complete", handoff.id]);
-      expect(completed.code, completed.stderr).toBe(0);
-      expect(JSON.parse(completed.stdout).released).toHaveLength(6);
-      const after = ws.registry();
-      expect(after.harness).toBe("codex");
-      for (const key of [`${ADA}/tech`, "game-coordinator", "art-kit"]) {
-        expect(after.roles[key]).toEqual(before.roles[key]);
-      }
-      for (const game of [ARCHIE, CHIBI]) {
-        for (const role of ["art", "gameplay", "tech"]) {
-          expect(after.roles[`${game}/${role}`]).toMatchObject({ harness: "claude" });
-        }
-      }
-      expect(ws.read("delivery-control.json")).toBe(control);
-      expect(ws.exists("runner.lock")).toBe(false);
-    },
-  );
+    }
+    expect(ws.read("delivery-control.json")).toBe(control);
+    expect(ws.exists("runner.lock")).toBe(false);
+  });
 
-  contract("role check probes each role on its own harness and changes nothing", async () => {
+  it("role check probes each role on its own harness and changes nothing", async () => {
     const ws = workspace({ game: ARCHIE });
     configure(ws);
     const registry = ws.registry();

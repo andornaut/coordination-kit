@@ -16,7 +16,8 @@ import {
   TEST_CLOCK,
   writeFixtureJson,
 } from "../core/testFixtures.ts";
-import { createRegistry, type Registry } from "../registry/index.ts";
+import type { Registry } from "../registry/schema.ts";
+import { createRegistry } from "../registry/store.ts";
 import { roleListCommand, wakePause, wakeResume } from "./roleList.ts";
 import { status } from "./status.ts";
 

@@ -10,7 +10,6 @@ import {
   STATE_DIR_NAME,
 } from "../../core/configuration/layout.ts";
 import { stateDirectory } from "../../core/configuration/stateDirectory.ts";
-import { isRecord } from "../../core/encoding/pyjson.ts";
 import {
   fsyncDirectory,
   readJson,
@@ -20,6 +19,7 @@ import {
 import { withLock } from "../../core/files/lock.ts";
 import { type GitRunner, isIgnored } from "../../core/git.ts";
 import { isCanonicalUuid, SHA256_HEX } from "../../core/ids.ts";
+import { isRecord } from "../../core/validate.ts";
 import { sha256 } from "../eventCodec.ts";
 import { GENESIS, StoreError } from "../types.ts";
 

@@ -6,7 +6,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -18,7 +17,6 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const KIT_ROOT = join(HERE, "..", "..", "..");
 const FAKE_TOOLS = ["claude", "docker", "gh", "git"] as const;
-export type FakeTool = (typeof FAKE_TOOLS)[number];
 
 export interface RoleRecord {
   ownership?: string;
@@ -39,23 +37,11 @@ export interface GameOptions {
   game?: string;
 }
 
-/** The fake tools' behaviour; only `claude agents --json` is modelled. */
-export interface Control {
-  claude?: { exitCode?: number; agents?: unknown };
-}
-
-export interface Call {
-  tool: FakeTool;
-  args: string[];
-  cwd: string;
-}
-
 export class Workspace {
   readonly root: string;
   readonly home: string;
   readonly xdgState: string;
   readonly coordinator: string;
-  readonly fakeDir: string;
   readonly fakeBin: string;
   readonly game: string;
   readonly repo: string;
@@ -69,15 +55,13 @@ export class Workspace {
     this.home = join(this.root, "home");
     this.xdgState = join(this.home, ".local", "state");
     this.coordinator = join(this.root, "game-coordinator");
-    this.fakeDir = join(this.root, "fakes");
-    this.fakeBin = join(this.fakeDir, "bin");
+    this.fakeBin = join(this.root, "fakes", "bin");
     this.game = options.game ?? "fixture-game";
     this.repo = join(this.root, this.game);
     this.state = join(this.coordinator, ".delivery-kit", "apps", this.game, "bus");
     for (const path of [this.xdgState, this.fakeBin, this.repo, this.state])
       mkdirSync(path, { recursive: true });
     this.installFakes();
-    this.setControl({});
     this.writeCoordinator();
     this.writeDeliveryControl();
   }
@@ -176,37 +160,12 @@ export class Workspace {
     );
   }
 
-  private setControl(control: Control): void {
-    writeJson(join(this.fakeDir, "control.json"), control);
-  }
-
-  updateControl(change: (control: Control) => void): void {
-    const control = this.control();
-    change(control);
-    this.setControl(control);
-  }
-
-  private control(): Control {
-    return JSON.parse(readFileSync(join(this.fakeDir, "control.json"), "utf8"));
-  }
-
-  calls(tool?: FakeTool): Call[] {
-    const path = join(this.fakeDir, "calls.jsonl");
-    if (!existsSync(path)) return [];
-    const rows = readFileSync(path, "utf8")
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => JSON.parse(line) as Call);
-    return tool ? rows.filter((row) => row.tool === tool) : rows;
-  }
-
   /** Base environment: scratch HOME and XDG state, fakes first on PATH. */
   baseEnv(): Record<string, string> {
     const env: Record<string, string> = {
       PATH: `${this.fakeBin}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`,
       HOME: this.home,
       XDG_STATE_HOME: this.xdgState,
-      DK_FAKE_DIR: this.fakeDir,
       LANG: "C.UTF-8",
       NODE_OPTIONS: "--no-experimental-sqlite",
     };
@@ -222,10 +181,6 @@ export class Workspace {
     return readFileSync(this.path(...parts), "utf8");
   }
 
-  readJson<T = Record<string, unknown>>(...parts: string[]): T {
-    return JSON.parse(this.read(...parts)) as T;
-  }
-
   exists(...parts: string[]): boolean {
     return existsSync(this.path(...parts));
   }
@@ -235,17 +190,12 @@ export class Workspace {
     writeFileSync(this.path(name), content);
   }
 
-  list(...parts: string[]): string[] {
-    const path = this.path(...parts);
-    return existsSync(path) ? readdirSync(path).sort() : [];
-  }
-
   cleanup(): void {
     rmSync(this.root, { recursive: true, force: true });
   }
 }
 
-export function writeJson(path: string, value: unknown): void {
+function writeJson(path: string, value: unknown): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify(value, null, 2) + "\n");
 }

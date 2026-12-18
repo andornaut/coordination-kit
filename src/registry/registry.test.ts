@@ -16,21 +16,19 @@ import {
   TEST_CLOCK,
 } from "../core/testFixtures.ts";
 import { ValidationError } from "../core/validate.ts";
+import { resolveConversation, resolveRole, UnknownRole } from "./resolve.ts";
+import { type Registry, RegistrySchema, validateRegistry } from "./schema.ts";
 import {
   createRegistry,
   readRegistry,
-  type Registry,
   RegistryExists,
-  RegistrySchema,
-  resolveConversation,
-  resolveRole,
   RevisionConflict,
-  UnknownRole,
   updateRegistry,
-  validateRegistry,
-} from "./index.ts";
+} from "./store.ts";
 
-const MODULE = join(dirname(fileURLToPath(import.meta.url)), "index.ts");
+const HERE = dirname(fileURLToPath(import.meta.url));
+const STORE = join(HERE, "store.ts");
+const LAYOUT = join(HERE, "..", "core", "configuration", "layout.ts");
 const NOW = clockAt("2026-11-04T03:00:00.000Z");
 
 function setup(): Layout {
@@ -45,7 +43,10 @@ function setup(): Layout {
 
 // A child process importing the TypeScript source directly; Node strips the types.
 function childScript(body: string): string {
-  return `import * as registry from ${JSON.stringify(MODULE)};\n${body}`;
+  return (
+    `import * as registry from ${JSON.stringify(STORE)};\n` +
+    `import { loadLayout } from ${JSON.stringify(LAYOUT)};\n${body}`
+  );
 }
 
 function runChild(
@@ -205,7 +206,7 @@ describe("updateRegistry", () => {
     const body = `
 const [root, id, rounds] = process.argv.slice(1);
 const clock = () => new Date("2026-11-04T05:00:00.000Z");
-const layout = registry.loadLayout(root);
+const layout = loadLayout(root);
 for (let round = 0; round < Number(rounds); round += 1) {
   for (;;) {
     const current = registry.readRegistry(layout);
@@ -238,7 +239,7 @@ for (let round = 0; round < Number(rounds); round += 1) {
     const layout = setup();
     const before = readFileSync(layout.registryFile);
     const body = `
-const layout = registry.loadLayout(process.argv[1]);
+const layout = loadLayout(process.argv[1]);
 const clock = () => new Date("2026-11-04T05:00:00.000Z");
 registry.updateRegistry(clock, layout, 1, (draft) => { draft.harness = "codex"; }, {
   onStage: (stage) => { if (stage === "synced") process.kill(process.pid, "SIGKILL"); },

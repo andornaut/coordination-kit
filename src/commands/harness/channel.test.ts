@@ -5,14 +5,13 @@ import { PassThrough } from "node:stream";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { channelResolution, readChannelStatus } from "../../adapters/claude/channelStatus.ts";
+import { readChannelStatus } from "../../adapters/claude/channelStatus.ts";
 import { claudeFixture, RECIPIENT } from "../../adapters/claude/testFixture.ts";
 import { wakeFilePath, wakeText, writeWakeFile } from "../../adapters/claude/wakeFile.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE, type Io } from "../../core/cli/io.ts";
 import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import { TEST_CLOCK } from "../../core/testFixtures.ts";
-import { resolveConversation } from "../../registry/resolve.ts";
-import { readRegistry, updateRegistry } from "../../registry/store.ts";
+import { updateRegistry } from "../../registry/store.ts";
 import { wakeServe } from "./channel.ts";
 
 /** The streams of a process launched by the Claude session `conversation`. */
@@ -193,14 +192,10 @@ describe("wake serve options", () => {
     });
     // Status files are keyed by role, not by conversation. This channel ended before the
     // rebind, so its file still names the earlier binding.
-    const registry = readRegistry(fixture.layout);
-    const resolve = (role: string) =>
-      channelResolution(fixture.layout, role, resolveConversation(registry, role));
-    expect(resolve("archies-dog-walks/tech")).toEqual({ state: "missing" });
-    expect(resolve("game-coordinator")).toMatchObject({
-      state: "stale",
-      status: { conversation: RECIPIENT, pid: process.pid },
+    expect(readChannelStatus(fixture.layout, "game-coordinator")).toMatchObject({
+      conversation: RECIPIENT,
     });
+    expect(readChannelStatus(fixture.layout, "archies-dog-walks/tech")).toBeNull();
   });
 });
 

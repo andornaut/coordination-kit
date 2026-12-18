@@ -7,7 +7,8 @@ import {
   registryInput,
   TEST_CLOCK,
 } from "../../core/testFixtures.ts";
-import { createRegistry, type Registry } from "../../registry/index.ts";
+import type { Registry } from "../../registry/schema.ts";
+import { createRegistry } from "../../registry/store.ts";
 
 export const RECIPIENT = CLAUDE_COORDINATOR;
 

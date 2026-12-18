@@ -1,5 +1,5 @@
-import { isRecord } from "../../../core/encoding/pyjson.ts";
 import { SHA256_HEX } from "../../../core/ids.ts";
+import { isRecord } from "../../../core/validate.ts";
 import { canonicalJson, eventHash, freezeJson, normalizeLinks, sha256 } from "../../eventCodec.ts";
 import type { LegacyArchiveMetadata } from "../../legacyArchive.ts";
 import {

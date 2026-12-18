@@ -1,18 +1,12 @@
-export type ForgeProvider = "github" | "gitlab";
 export type GitHubMergeMethod = "merge" | "squash" | "rebase";
 
+/** A GitHub repository on github.com, `OWNER/REPO`. */
 export interface ForgeTarget {
-  readonly provider: ForgeProvider;
   readonly repository: string;
-  readonly hostname?: string;
   readonly mergeMethod?: GitHubMergeMethod;
 }
 
-export type ForgeRunner = (
-  command: "gh" | "glab",
-  args: readonly string[],
-  input?: string,
-) => string;
+export type ForgeRunner = (command: "gh", args: readonly string[], input?: string) => string;
 
 export interface ForgeHead {
   readonly head: string;
@@ -41,7 +35,7 @@ export interface ForgeMerge {
 /** A CI run's state: `pending` until it finishes, then `passed` or `failed`. */
 export type ForgeCiState = "passed" | "pending" | "failed";
 
-/** One CI run on a commit: a GitHub check run or commit status, or a GitLab pipeline. */
+/** One CI run on a commit: a GitHub check run or commit status. */
 export interface ForgeRun {
   readonly name: string;
   readonly state: ForgeCiState;
@@ -63,8 +57,8 @@ export interface ForgeAdapter {
   read(number: number): ForgeReview;
   /** Call only after exact approval for this review and head. */
   merge(input: ForgeMerge): ForgeReview;
-  /** One reading of the CI runs on `sha`, on GitLab only those for the branch `base`. */
-  readCi(sha: string, base?: string): ForgeCi;
+  /** One reading of the CI runs on `sha`. */
+  readCi(sha: string): ForgeCi;
 }
 
 export type ForgeFailure =
@@ -101,5 +95,5 @@ export interface ForgeService {
   create(input: ForgeCreate): ForgeReview;
   read(number: number): ForgeReview;
   merge(input: ForgeMerge): void;
-  runs(sha: string, base?: string): readonly CheckObservation[];
+  runs(sha: string): readonly CheckObservation[];
 }

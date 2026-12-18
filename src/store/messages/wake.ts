@@ -24,7 +24,6 @@ import {
   codexQueueTransport,
   inputUnavailable,
   type QueueClearance,
-  queueTextSha256,
   type TransportReceipt,
 } from "../../adapters/codex/queue.ts";
 import {
@@ -41,10 +40,10 @@ import {
 } from "../../adapters/shared/endpoints.ts";
 import { type Layout, projectApp } from "../../core/configuration/layout.ts";
 import { withWorkspaceWake, workspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
-import { isRecord } from "../../core/encoding/pyjson.ts";
 import { JsonFileError } from "../../core/files/durable.ts";
 import { LockBusy } from "../../core/files/lock.ts";
-import { isCanonicalUuid } from "../../core/ids.ts";
+import { isCanonicalUuid, sha256Hex } from "../../core/ids.ts";
+import { isRecord } from "../../core/validate.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import { roleWorkingDirectory } from "../../registry/roleDirectory.ts";
 import type { Harness } from "../../registry/schema.ts";
@@ -504,7 +503,7 @@ const codexWake: WakeAdapter = async (context, role, target, wake, attempt) => {
   let codexReceipt: CodexQueueProof | undefined;
   const { queueId, receiptSha256, status } = receipt;
   if (receiptSha256 !== undefined) {
-    const binding = { receiptSha256, recipient, textSha256: queueTextSha256(text) };
+    const binding = { receiptSha256, recipient, textSha256: sha256Hex(text) };
     if (status === "accepted" && queueId !== undefined) {
       codexReceipt = { ...binding, queueId, status };
     } else if (status === "rejected" || status === "unsupported") {

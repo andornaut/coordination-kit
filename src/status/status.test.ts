@@ -15,7 +15,8 @@ import {
   TEST_CLOCK,
   TEST_CONTEXT,
 } from "../core/testFixtures.ts";
-import { createRegistry, type Registry } from "../registry/index.ts";
+import type { Registry } from "../registry/schema.ts";
+import { createRegistry } from "../registry/store.ts";
 import { Store } from "../store/db.ts";
 import { openQuestion, setHold } from "../store/decisions/questions.ts";
 import { sendMessage } from "../store/messages/messages.ts";

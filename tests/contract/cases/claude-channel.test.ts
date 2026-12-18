@@ -2,10 +2,10 @@
 // initialize handshake and emits a wake notification only after initialization.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { Channel, claudeGame } from "../lib/claude-fixture.ts";
-import { contract, suite, workspaces } from "../lib/cases.ts";
+import { workspaces } from "../lib/cases.ts";
 import type { Workspace } from "../lib/workspace.ts";
 
 function wake(ws: Workspace, seq: number, count: number): void {
@@ -15,10 +15,10 @@ function wake(ws: Workspace, seq: number, count: number): void {
   writeFileSync(join(directory, `${role}.json`), JSON.stringify({ count, role, schema: 1, seq }));
 }
 
-suite("wake serve server", () => {
+describe("wake serve server", () => {
   const workspace = workspaces();
 
-  contract("answers initialize and emits a wake only after initialization", async () => {
+  it("answers initialize and emits a wake only after initialization", async () => {
     const ws = workspace();
     claudeGame(ws);
     const channel = Channel.open(ws);

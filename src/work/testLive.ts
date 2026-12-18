@@ -9,7 +9,8 @@ import type { Io } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { systemGit } from "../core/git.ts";
 import { scratchDirectory, TEST_CLOCK } from "../core/testFixtures.ts";
-import { createRegistry, type Registry } from "../registry/index.ts";
+import type { Registry } from "../registry/schema.ts";
+import { createRegistry } from "../registry/store.ts";
 import { appNamed, type ItemRef, listApps } from "./apps.ts";
 import type { WorkContext } from "./context.ts";
 

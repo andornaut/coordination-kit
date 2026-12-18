@@ -18,7 +18,7 @@ import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.
 import { loadLayout } from "../core/configuration/layout.ts";
 import type { GitRunner } from "../core/git.ts";
 import { TEST_CLOCK, TEST_CONTEXT, TEST_HOST } from "../core/testFixtures.ts";
-import { updateRegistry } from "../registry/index.ts";
+import { updateRegistry } from "../registry/store.ts";
 import { Store } from "../store/db.ts";
 import {
   cancelQuestion,

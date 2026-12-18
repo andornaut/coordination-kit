@@ -4,7 +4,6 @@
 import { createHash } from "node:crypto";
 
 export const NAMESPACE_URL = "6ba7b811-9dad-11d1-80b4-00c04fd430c8";
-export const NAMESPACE_DNS = "6ba7b810-9dad-11d1-80b4-00c04fd430c8";
 
 /** A UUID in the canonical lowercase form native receipts, routes and the registry compare. */
 export const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -37,13 +36,11 @@ export function uuid5(namespace: string, name: string): string {
   ].join("-");
 }
 
-export function isCanonicalUuid(value: unknown): value is string {
-  return typeof value === "string" && CANONICAL_UUID.test(value);
+/** The lowercase hex SHA-256 of bytes, or of a string's UTF-8 encoding. */
+export function sha256Hex(data: string | Uint8Array): string {
+  return createHash("sha256").update(data).digest("hex");
 }
 
-export function canonicalUuid(value: unknown): string {
-  if (!isCanonicalUuid(value)) {
-    throw new Error("canonical session UUID required");
-  }
-  return value;
+export function isCanonicalUuid(value: unknown): value is string {
+  return typeof value === "string" && CANONICAL_UUID.test(value);
 }

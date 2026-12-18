@@ -46,3 +46,4 @@ requirement.
 | ck-0027 | Migrate coordination to role-owned filesystem records                      | [ck-0027.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0027.md) |
 | ck-0162 | Simplify trusted workspace commands and offline upgrades                   | [ck-0162.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0162.md) |
 | ck-0163 | Remove unused coordination bookkeeping                                     | [ck-0163.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0163.md) |
+| ck-0222 | Remove dead code, GitLab and the docs planner                              | [ck-0222.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0222.md) |

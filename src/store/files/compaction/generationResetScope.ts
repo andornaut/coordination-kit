@@ -1,5 +1,5 @@
 // Preserve exact live dependencies when historical message bodies and transport events are retired.
-import { isRecord } from "../../../core/encoding/pyjson.ts";
+import { isRecord } from "../../../core/validate.ts";
 import type { Store } from "../../db.ts";
 import { canonicalJson, sha256 } from "../../eventCodec.ts";
 import { codexWakeProof } from "../../messages/codexWakeProof.ts";

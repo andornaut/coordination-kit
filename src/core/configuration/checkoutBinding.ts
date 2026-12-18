@@ -1,17 +1,12 @@
 // The origin receipt remains the cutover authority. A checkout move adds a prepared intent and an
 // active marker in the state directory.
-import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual as equal } from "node:util";
 
-import { isRecord } from "../encoding/pyjson.ts";
-import { isCanonicalUuid } from "../ids.ts";
+import { isCanonicalUuid, sha256Hex as sha256 } from "../ids.ts";
+import { isRecord } from "../validate.ts";
 import type { Layout } from "./layout.ts";
-
-function sha256(bytes: Buffer) {
-  return createHash("sha256").update(bytes).digest("hex");
-}
 
 export class CheckoutBindingError extends Error {}
 

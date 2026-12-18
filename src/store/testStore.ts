@@ -2,7 +2,8 @@
 import type { RpcClient } from "../adapters/codex/rpc.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { makeFixture, TEST_CLOCK } from "../core/testFixtures.ts";
-import { createRegistry, type Registry } from "../registry/index.ts";
+import type { Registry } from "../registry/schema.ts";
+import { createRegistry } from "../registry/store.ts";
 import type { Store } from "./db.ts";
 import type { Actor } from "./types.ts";
 

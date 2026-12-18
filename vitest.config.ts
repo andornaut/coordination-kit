@@ -6,7 +6,22 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts", "scripts/**/*.test.ts"],
     maxWorkers: 4,
+    projects: [
+      {
+        extends: true,
+        test: { include: ["src/**/*.test.ts", "scripts/**/*.test.ts"], name: "unit" },
+      },
+      {
+        // Black-box cases against the built dist/cli.js; npm run build first.
+        extends: true,
+        test: {
+          hookTimeout: 120_000,
+          include: ["tests/contract/cases/**/*.test.ts"],
+          name: "contract",
+          testTimeout: 600_000,
+        },
+      },
+    ],
   },
 });

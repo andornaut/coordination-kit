@@ -10,7 +10,7 @@ import { resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import { resolveTargetList } from "../core/address.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, jsonLine, type Problem } from "../core/cli/io.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
-import { isRecord } from "../core/encoding/pyjson.ts";
+import { isRecord } from "../core/validate.ts";
 import { resolveConversation, resolveHarness } from "../registry/resolve.ts";
 import type { Harness, Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";

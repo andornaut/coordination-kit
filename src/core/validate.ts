@@ -17,6 +17,11 @@ export const INVALID_JSON: readonly string[] = ["/: invalid JSON"];
 
 export type Json = Record<string, unknown>;
 
+/** A JSON object: not null and not an array. */
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 /** Anything shaped like a UUID in either case: names must never look like one. */
 export const UUID_PATTERN = new RegExp(CANONICAL_UUID.source, "i");
 /** A conversation ID in the canonical lowercase form native receipts and routes compare. */

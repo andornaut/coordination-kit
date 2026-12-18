@@ -26,7 +26,8 @@ import {
   TEST_CLOCK,
   TEST_CONTEXT,
 } from "../core/testFixtures.ts";
-import { createRegistry, type Registry, updateRegistry } from "../registry/index.ts";
+import type { Registry } from "../registry/schema.ts";
+import { createRegistry, updateRegistry } from "../registry/store.ts";
 import { Store } from "../store/db.ts";
 import { appendImportedRequest, type ImportedRequest } from "../store/testStore.ts";
 import { recordEvidence, type WorkEvidence } from "../store/work-records/work.ts";

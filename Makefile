@@ -13,12 +13,11 @@ DOCKER_RUN := docker run --rm --cpus 4 --memory 4g --pids-limit 512 \
 NODE_RUN = $(DOCKER_RUN) --env NODE_OPTIONS=--no-experimental-sqlite --workdir /work $(NODE_IMAGE) sh -ec '\
 	cp -a /source/. .; \
 	npm ci --ignore-scripts --no-audit --no-fund; \
-	npm --prefix tests/contract ci --ignore-scripts --no-audit --no-fund; \
 	$(1)'
 
 # The npm scripts name each step; CI runs the same scripts.
 LINT := npm run check && npm run lint
-TEST := npm run build && npm test && npm run contract
+TEST := npm run build && npm test
 BUILD := npm run build && npm run package:check
 
 define VERIFY

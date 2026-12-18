@@ -1,17 +1,17 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { execute, impl } from "../lib/adapter.ts";
-import { contract, suite, workspaces } from "../lib/cases.ts";
+import { bare, execute } from "../lib/adapter.ts";
+import { workspaces } from "../lib/cases.ts";
 import type { Workspace } from "../lib/workspace.ts";
 
 const COORDINATOR = "00000000-0000-4000-8000-0000000000b1";
 const TECH = "00000000-0000-4000-8000-0000000000b2";
 
 async function run(ws: Workspace, conversation: string, words: string[]) {
-  const command = impl.bare(ws, words);
+  const command = bare(ws, words);
   command.env = { ...command.env, CLAUDE_CODE_SESSION_ID: conversation };
   const result = await execute(command);
   expect(result.code, `${words.join(" ")}\n${result.stderr}`).toBe(0);
@@ -27,10 +27,10 @@ interface InboxMessage {
   readonly state: string;
 }
 
-suite("wake recovery", () => {
+describe("wake recovery", () => {
   const workspace = workspaces();
 
-  contract("reports a role whose wakes keep failing to the root app's role", async () => {
+  it("reports a role whose wakes keep failing to the root app's role", async () => {
     const ws = workspace();
     const tech = `${ws.game}/tech`;
     ws.writeRegistry({

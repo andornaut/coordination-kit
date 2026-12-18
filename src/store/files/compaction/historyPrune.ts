@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import { lstatSync, readdirSync, unlinkSync } from "node:fs";
 import { join, relative } from "node:path";
 
-import { isRecord } from "../../../core/encoding/pyjson.ts";
 import { fsyncDirectory, tempPrefix, writeDurable } from "../../../core/files/durable.ts";
 import { holdLock } from "../../../core/files/lock.ts";
 import { SHA256_HEX } from "../../../core/ids.ts";
+import { isRecord } from "../../../core/validate.ts";
 import { canonicalJson } from "../../eventCodec.ts";
 import { ensure, ReasonedStoreError, StoreError } from "../../types.ts";
 import {

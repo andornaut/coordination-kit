@@ -2,10 +2,10 @@
 
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { execute, impl } from "../lib/adapter.ts";
-import { contract, suite, workspaces } from "../lib/cases.ts";
+import { appCommand, bare, execute } from "../lib/adapter.ts";
+import { workspaces } from "../lib/cases.ts";
 
 function tree(root: string): string[] {
   const out: string[] = [];
@@ -24,13 +24,12 @@ function tree(root: string): string[] {
   return out;
 }
 
-suite("entry", () => {
+describe("entry", () => {
   const workspace = workspaces();
 
-  contract("help requires no configuration, state or runtime writes", async () => {
+  it("help requires no configuration, state or runtime writes", async () => {
     const ws = workspace();
-    // Build command lines first: adapters may prepare scratch support files.
-    const commands = ["--help", "help"].map((word) => impl.help(ws, word));
+    const commands = ["--help", "help"].map((word) => bare(ws, [word]));
     const before = tree(ws.root);
     for (const command of commands) {
       const result = await execute(command);
@@ -45,9 +44,9 @@ suite("entry", () => {
     });
     expect(closedOutput).toMatchObject({ code: 0, stderr: "" });
     for (const command of [
-      impl.bare(ws, ["invalid"]),
-      impl.bare(ws, ["run", "--game", ws.game]),
-      impl.command(ws, ["invalid", "verb"]),
+      bare(ws, ["invalid"]),
+      bare(ws, ["run", "--game", ws.game]),
+      appCommand(ws, ["invalid", "verb"]),
     ]) {
       const result = await execute(command);
       expect(result.code).toBe(2);
@@ -59,9 +58,9 @@ suite("entry", () => {
     }
   });
 
-  contract("the built CLI takes its root from COORDINATION_KIT_ROOT", async () => {
+  it("the built CLI takes its root from COORDINATION_KIT_ROOT", async () => {
     const ws = workspace();
-    const ok = impl.command(ws, ["role", "check"]);
+    const ok = appCommand(ws, ["role", "check"]);
     const result = await execute({
       ...ok,
       argv: [process.execPath, ok.argv[1]!, "question", "list"],

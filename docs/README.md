@@ -13,8 +13,6 @@ Start with [Getting started](guides/getting-started.md), then read the
 <a id="organize-project-documentation"></a>
 <a id="audit-a-requirement"></a>
 <a id="jump-input"></a>
-<a id="plan-compaction"></a>
 
-For adopter repositories, see [organizing documentation](guides/project-documentation.md),
-[auditing requirements](guides/project-documentation.md#audit-a-requirement) and
-[planning compaction](guides/project-documentation.md#plan-compaction) with `check`.
+For adopter repositories, see [organizing documentation](guides/project-documentation.md)
+and [auditing requirements](guides/project-documentation.md#audit-a-requirement) with `check`.

@@ -1,6 +1,5 @@
 import { cliApi, isSha, positiveInteger, runForge } from "./api.ts";
 import { github } from "./github.ts";
-import { gitlab } from "./gitlab.ts";
 import {
   type CheckObservation,
   type ForgeAdapter,
@@ -21,7 +20,6 @@ export type {
   ForgeFailure,
   ForgeHead,
   ForgeMerge,
-  ForgeProvider,
   ForgeReview,
   ForgeRun,
   ForgeRunner,
@@ -30,26 +28,15 @@ export type {
 } from "./types.ts";
 export { ForgeError } from "./types.ts";
 
-function hostname(target: ForgeTarget): string {
-  const { mergeMethod, provider, repository } = target;
-  if (provider !== "github" && provider !== "gitlab") {
-    throw new ForgeError("forge-target-invalid");
-  }
+const HOST = "github.com";
+
+function validTarget({ mergeMethod, repository }: ForgeTarget): boolean {
   const parts = repository.split("/");
-  const host = target.hostname ?? (provider === "github" ? "github.com" : "gitlab.com");
-  const parsed = URL.parse(`https://${host}`);
-  if (
-    parts.length < 2 ||
-    (provider === "github" && parts.length !== 2) ||
-    parts.some((part) => !/^[a-z0-9_.-]+$/i.test(part) || part === "." || part === "..") ||
-    !/^[a-z0-9.-]+(?::[0-9]+)?$/i.test(host) ||
-    parsed === null ||
-    (mergeMethod !== undefined &&
-      (provider !== "github" || !["merge", "squash", "rebase"].includes(mergeMethod)))
-  ) {
-    throw new ForgeError("forge-target-invalid");
-  }
-  return parsed.host;
+  return (
+    parts.length === 2 &&
+    parts.every((part) => /^[a-z0-9_.-]+$/i.test(part) && part !== "." && part !== "..") &&
+    (mergeMethod === undefined || ["merge", "squash", "rebase"].includes(mergeMethod))
+  );
 }
 
 function sameHead(review: ForgeReview, expected: ForgeHead): boolean {
@@ -87,13 +74,10 @@ export function ciOf(sha: string, observations: readonly CheckObservation[]): Fo
 }
 
 export function createForge(target: ForgeTarget, run: ForgeRunner = runForge): ForgeAdapter {
-  const host = hostname(target);
-  const command = target.provider === "github" ? "gh" : "glab";
-  const api = cliApi(command, host, run);
-  const service =
-    target.provider === "github"
-      ? github(api, target.repository, host, target.mergeMethod)
-      : gitlab(api, target.repository, host);
+  if (!validTarget(target)) {
+    throw new ForgeError("forge-target-invalid");
+  }
+  const service = github(cliApi("gh", HOST, run), target.repository, HOST, target.mergeMethod);
 
   function read(number: number): ForgeReview {
     if (!positiveInteger(number)) {
@@ -191,11 +175,11 @@ export function createForge(target: ForgeTarget, run: ForgeRunner = runForge): F
       throw new ForgeError("forge-merge-unconfirmed");
     },
     read,
-    readCi(commit, base) {
-      if (!isSha(commit) || (base !== undefined && !branchValid(base))) {
+    readCi(commit) {
+      if (!isSha(commit)) {
         throw new ForgeError("forge-input-invalid");
       }
-      return ciOf(commit, service.runs(commit, base));
+      return ciOf(commit, service.runs(commit));
     },
   };
 }

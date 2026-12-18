@@ -1,8 +1,8 @@
 import { lstatSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { isRecord } from "../../../core/encoding/pyjson.ts";
 import { fsyncDirectory, writeDurable } from "../../../core/files/durable.ts";
+import { isRecord } from "../../../core/validate.ts";
 import { canonicalJson, eventHash, payloadText, sha256 } from "../../eventCodec.ts";
 import {
   ensure,

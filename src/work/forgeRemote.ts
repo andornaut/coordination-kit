@@ -1,20 +1,16 @@
-// The forge a checkout pushes to, read from its remote URL: GitHub on github.com, otherwise GitLab
-// (gitlab.com or a self-managed host), with GitLab subgroups kept in the project path.
-import type { ForgeProvider } from "../adapters/forge/index.ts";
+// The forge a checkout pushes to, read from its remote URL: a GitHub repository on github.com.
 import type { GitRunner } from "../core/git.ts";
 import { StoreError } from "../store/types.ts";
 
 export interface RemoteForge {
-  readonly provider: ForgeProvider;
-  /** `OWNER/REPO` on GitHub; `GROUP[/SUBGROUP...]/PROJECT` on GitLab. */
+  readonly provider: "github";
+  /** `OWNER/REPO`. */
   readonly repository: string;
-  /** A self-managed GitLab host; absent for github.com and gitlab.com. */
-  readonly hostname?: string;
 }
 
 const SCP = /^(?:[A-Za-z0-9._-]+@)?([A-Za-z0-9.-]+):(?!\/)(.+)$/;
 
-/** Parse an HTTPS, SSH or scp-style remote URL; null when it names no forge project. */
+/** Parse an HTTPS, SSH or scp-style remote URL; null when it names no GitHub repository. */
 export function parseRemote(url: string): RemoteForge | null {
   let host: string;
   let path: string;
@@ -37,21 +33,15 @@ export function parseRemote(url: string): RemoteForge | null {
     .replace(/\.git$/, "")
     .split("/");
   if (
-    host === "" ||
-    parts.length < 2 ||
+    parts.length !== 2 ||
     parts.some((part) => !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(part) || part.includes(".."))
   ) {
     return null;
   }
   const lower = host.toLowerCase();
-  if (lower === "github.com" || lower === "www.github.com") {
-    return parts.length === 2 ? { provider: "github", repository: parts.join("/") } : null;
-  }
-  return {
-    provider: "gitlab",
-    repository: parts.join("/"),
-    ...(lower === "gitlab.com" ? {} : { hostname: lower }),
-  };
+  return lower === "github.com" || lower === "www.github.com"
+    ? { provider: "github", repository: parts.join("/") }
+    : null;
 }
 
 /**

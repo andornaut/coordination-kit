@@ -1,12 +1,11 @@
 // Helpers for Claude channel cases: identities, a Claude-harness game and an MCP channel client.
-import { impl, type Resident, type Result, start } from "./adapter.ts";
-import type { Command } from "./implementation.ts";
+import { channel, type Command, type Resident, type Result, start } from "./adapter.ts";
 import type { Json } from "./json.ts";
 import type { Workspace } from "./workspace.ts";
 
 const RECIPIENT = "00000000-0000-4000-8000-000000000001";
-export const ARCHIE = "00000000-0000-4000-8000-000000000002";
-export const CHIBI = "00000000-0000-4000-8000-000000000003";
+const ARCHIE = "00000000-0000-4000-8000-000000000002";
+const CHIBI = "00000000-0000-4000-8000-000000000003";
 
 /** A Claude-harness game whose coordinator role holds RECIPIENT. */
 export function claudeGame(ws: Workspace): void {
@@ -45,7 +44,7 @@ export class Channel {
 
   /** A channel launched by the coordinator role's session. */
   static open(ws: Workspace): Channel {
-    return new Channel(impl.channel(ws, RECIPIENT, ["--poll-seconds", "0.05"]));
+    return new Channel(channel(ws, RECIPIENT, ["--poll-seconds", "0.05"]));
   }
 
   send(message: Message): void {

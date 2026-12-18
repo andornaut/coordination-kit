@@ -1,7 +1,7 @@
 // Only an explicit archived listing proves archival. A missing read, an idle thread and
 // a name collision are never evidence that a healthy binding should move.
-import { isRecord } from "../../core/encoding/pyjson.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
+import { isRecord } from "../../core/validate.ts";
 import { isRootRecipient, readRecipient, ROOT_SOURCES, threadInputUnavailable } from "./queue.ts";
 import { type RpcClient, RpcError } from "./rpc.ts";
 

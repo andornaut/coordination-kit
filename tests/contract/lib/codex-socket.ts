@@ -6,26 +6,16 @@ import { join } from "node:path";
 
 import type { Workspace } from "./workspace.ts";
 
-export interface RpcCall {
+interface RpcCall {
   method: string;
   params: Record<string, unknown>;
-  /** Index into `connections` of the connection that sent the call. */
-  connection?: number;
   id?: number;
 }
 
-/** A reply: `{result}`, `{error}`, `{hang: true}` (never answer) or `{close: true}` (drop the connection). */
-export type Reply =
-  | { result: unknown; before?: unknown[] }
-  | { error: { code?: number; message: string }; before?: unknown[] }
-  | { hang: true }
-  | { close: true };
+/** A reply: `{result}` or `{error}`. */
+type Reply = { result: unknown } | { error: { code?: number; message: string } };
 
-export type Handler = (
-  params: Record<string, unknown>,
-  call: RpcCall,
-  calls: RpcCall[],
-) => Reply | unknown;
+type Handler = (params: Record<string, unknown>) => Reply | unknown;
 
 const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
@@ -48,17 +38,12 @@ function frame(text: string): Buffer {
 }
 
 function isReply(value: unknown): value is Reply {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    ("result" in value || "error" in value || "hang" in value || "close" in value)
-  );
+  return typeof value === "object" && value !== null && ("result" in value || "error" in value);
 }
 
 export class CodexSocket {
   readonly path: string;
   readonly calls: RpcCall[] = [];
-  readonly connections: number[] = [];
   private readonly handlers = new Map<string, Handler>();
   private server: Server | undefined;
 
@@ -71,28 +56,6 @@ export class CodexSocket {
   on(method: string, handler: Handler | unknown): this {
     this.handlers.set(method, typeof handler === "function" ? (handler as Handler) : () => handler);
     return this;
-  }
-
-  /** Answer successive calls of a method with successive replies; the last one repeats. */
-  sequence(method: string, replies: unknown[]): this {
-    let index = 0;
-    return this.on(method, () => replies[Math.min(index++, replies.length - 1)]);
-  }
-
-  /** A turn mutation that delivers a bus event (its text carries the `[bus event ID]` suffix). */
-  static isEvent(call: RpcCall): boolean {
-    const input = call.params.input as Array<{ text?: unknown }> | undefined;
-    return (
-      call.method.startsWith("turn/") &&
-      /\[bus event [0-9a-f]{12}\]/.test(String(input?.[0]?.text ?? ""))
-    );
-  }
-
-  /** Turn mutations other than bus event deliveries: the scheduled slot requests. */
-  slotMutations(): RpcCall[] {
-    return this.calls.filter(
-      (call) => call.method.startsWith("turn/") && !CodexSocket.isEvent(call),
-    );
   }
 
   methods(): string[] {
@@ -115,7 +78,6 @@ export class CodexSocket {
   }
 
   private accept(socket: Socket): void {
-    const connection = this.connections.push(Date.now()) - 1;
     let buffer = Buffer.alloc(0);
     let upgraded = false;
     socket.on("error", () => undefined);
@@ -161,12 +123,12 @@ export class CodexSocket {
           socket.end();
           return;
         }
-        if (opcode === 1) this.dispatch(socket, payload.toString("utf8"), connection);
+        if (opcode === 1) this.dispatch(socket, payload.toString("utf8"));
       }
     });
   }
 
-  private dispatch(socket: Socket, text: string, connection: number): void {
+  private dispatch(socket: Socket, text: string): void {
     const message = JSON.parse(text) as {
       id?: number;
       method?: string;
@@ -175,21 +137,13 @@ export class CodexSocket {
     if (!message.method) return;
     const call: RpcCall = { method: message.method, params: message.params ?? {} };
     if (message.id !== undefined) call.id = message.id;
-    call.connection = connection;
     this.calls.push(call);
     if (message.id === undefined) return;
     const handler = this.handlers.get(message.method);
     const raw = handler
-      ? handler(call.params, call, this.calls)
+      ? handler(call.params)
       : { error: { code: -32601, message: `unscripted ${message.method}` } };
     const reply: Reply = isReply(raw) ? raw : { result: raw };
-    if ("hang" in reply) return;
-    if ("close" in reply) {
-      socket.destroy();
-      return;
-    }
-    for (const notification of reply.before ?? [])
-      socket.write(frame(JSON.stringify(notification)));
     const body =
       "error" in reply
         ? { id: message.id, error: reply.error }

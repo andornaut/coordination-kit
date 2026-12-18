@@ -1,12 +1,11 @@
 // `check [APP]`: read-only validation of every configured app, or of one. For each app it checks
 // work-file front matter and design index tables in the working tree, and local links in its
 // documentation (`docs/` and top-level Markdown) at HEAD; links in finished work files are records
-// and are not checked. It lists marked rules to verify against code and the documentation that
-// could be shortened (finished items and superseded sections). An app other than the root with its
-// own coordination-kit.json is a finding: an app belongs to exactly one root. So is a role the app
-// declares in `roles` without its instructions file, or whose file is also an app's instructions.
-// So is a checkout without exactly one Git remote, and one whose remote has no HEAD ref. Each
-// deprecated key of the configuration is a warning, which does not fail the check.
+// and are not checked. An app other than the root with its own coordination-kit.json is a
+// finding: an app belongs to exactly one root. So is a role the app declares in `roles` without
+// its instructions file, or whose file is also an app's instructions. So is a checkout without
+// exactly one Git remote, and one whose remote has no HEAD ref. Each deprecated key of the
+// configuration is a warning, which does not fail the check.
 // Prints one JSON object; exits 0 when there is no problem, else 1 after printing it.
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { hostname } from "node:os";
@@ -24,7 +23,6 @@ import { journalRenames } from "../store/context.ts";
 import { type App, appNamed, listApps } from "../work/apps.ts";
 import { checkWork } from "../workfiles/check.ts";
 import { auditDocs, type DocsAudit } from "../workfiles/docsAudit.ts";
-import { type DocsCompactionPlan, planDocsCompaction } from "../workfiles/docsCompact.ts";
 import { field, OPEN_STATUSES, readWorkFiles } from "../workfiles/files.ts";
 import { errorMessage, fail, optionalPositional, usage } from "./args.ts";
 
@@ -45,8 +43,6 @@ interface AppCheck {
   readonly dirty: boolean | null;
   readonly workItems: number;
   readonly designAreas: number;
-  readonly rules: DocsAudit["rules"];
-  readonly candidates: DocsCompactionPlan["proposals"];
 }
 
 /** The app's documentation: `docs/` and its top-level Markdown files. */
@@ -167,14 +163,7 @@ function checkApp(
     ...instructionsFindings(layout, app),
     ...remoteFindings(app),
   ];
-  const empty = {
-    candidates: [],
-    designAreas: 0,
-    dirty: null,
-    revision: null,
-    rules: [],
-    workItems: 0,
-  };
+  const empty = { designAreas: 0, dirty: null, revision: null, workItems: 0 };
   if (app.reason !== null || app.checkout === null) {
     const findings = [
       { code: "app-unavailable", message: app.reason ?? "no checkout", path: "." },
@@ -185,10 +174,8 @@ function checkApp(
   const work = checkWork(hostname(), app.path, app);
   const findings: Finding[] = [...layoutFindings, ...work.findings];
   let audit: DocsAudit | null = null;
-  let plan: DocsCompactionPlan | null = null;
   try {
-    audit = auditDocs(git, app.checkout, undefined, app.within);
-    plan = planDocsCompaction(git, app.checkout, undefined, app.within, app.branch);
+    audit = auditDocs(git, app.checkout, app.within);
   } catch (error) {
     findings.push({ code: "docs-unavailable", message: errorMessage(error), path: "docs" });
   }
@@ -204,12 +191,10 @@ function checkApp(
     findings,
     report: {
       app: app.id,
-      candidates: (plan?.proposals ?? []).filter(({ path }) => documentation(path)),
       designAreas: work.designAreas,
       dirty: audit?.dirty ?? null,
       path: app.path,
       revision: audit?.head ?? null,
-      rules: (audit?.rules ?? []).filter(({ path }) => documentation(path)),
       workItems: work.workItems,
     },
   };

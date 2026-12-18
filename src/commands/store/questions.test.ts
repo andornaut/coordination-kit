@@ -11,7 +11,7 @@ import { OPERATOR } from "../../core/address.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
 import { TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
-import { updateRegistry } from "../../registry/index.ts";
+import { updateRegistry } from "../../registry/store.ts";
 import { Store } from "../../store/db.ts";
 import { dependentQuestions } from "../../store/decisions/codexQuestions.ts";
 import { holdGuard } from "../../store/decisions/questions.ts";

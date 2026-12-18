@@ -1,8 +1,26 @@
-// The implementation adapter maps abstract CLI operations to command lines for the built CLI.
+// Command lines for the built CLI: `node dist/cli.js ...` with game-coordinator as the working
+// directory. The CLI resolves coordination-kit.json and .coordination-kit/ itself. Test hooks are
+// environment overrides, never configuration: CODEX_CONTROL_SOCKET and CLAUDE_AGENTS_COMMAND
+// replace the adapters, and PATH supplies a fake claude.
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
-import type { Command, Implementation } from "./implementation.ts";
-import { nodeImplementation } from "./node-adapter.ts";
-import type { Workspace } from "./workspace.ts";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
+import { KIT_ROOT, type Workspace } from "./workspace.ts";
+
+const CLI = join(KIT_ROOT, "dist", "cli.js");
+if (!existsSync(CLI)) {
+  throw new Error("dist/cli.js is not built: run npm run build first");
+}
+
+/** The least real time any condition wait allows; virtual-time conditions usually end sooner. */
+const WAIT_CEILING_MS = 120_000;
+
+export interface Command {
+  argv: string[];
+  cwd: string;
+  env: Record<string, string>;
+}
 
 export interface Result {
   code: number | null;
@@ -11,7 +29,34 @@ export interface Result {
   stderr: string;
 }
 
-export const impl: Implementation = nodeImplementation;
+/** A command line without configuration or state context. */
+export function bare(ws: Workspace, words: string[]): Command {
+  return { argv: [process.execPath, CLI, ...words], cwd: ws.coordinator, env: ws.baseEnv() };
+}
+
+/** A noun group and its verb with the game's configuration and state context. */
+export function appCommand(ws: Workspace, words: string[]): Command {
+  const rest = words.slice(2);
+  const target = rest.includes("--app") ? [] : ["--app", ws.game];
+  return {
+    argv: [process.execPath, CLI, ...words.slice(0, 2), ...target, ...rest],
+    cwd: ws.coordinator,
+    env: { ...ws.baseEnv(), COORDINATION_KIT_ROOT: ws.coordinator },
+  };
+}
+
+/** The Claude channel consumer (stdio MCP server), launched by the Claude session `conversation`. */
+export function channel(ws: Workspace, conversation: string, args: string[]): Command {
+  return {
+    argv: [process.execPath, CLI, "wake", "serve", ...args],
+    cwd: ws.coordinator,
+    env: {
+      ...ws.baseEnv(),
+      CLAUDE_CODE_SESSION_ID: conversation,
+      COORDINATION_KIT_ROOT: ws.coordinator,
+    },
+  };
+}
 
 export function execute(
   command: Command,
@@ -40,15 +85,6 @@ export function execute(
     child.stdin.on("error", () => undefined);
     child.stdin.end(options.input ?? "");
   });
-}
-
-/** Run an operation on the selected implementation. */
-export function cli(
-  ws: Workspace,
-  words: string[],
-  options?: { input?: string; timeoutMs?: number },
-): Promise<Result> {
-  return execute(impl.command(ws, words), options);
 }
 
 export interface Resident {
@@ -108,6 +144,3 @@ export function start(command: Command): Resident {
     },
   };
 }
-
-/** The least real time any condition wait allows; virtual-time conditions usually end sooner. */
-export const WAIT_CEILING_MS = 120_000;

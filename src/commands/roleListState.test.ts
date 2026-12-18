@@ -11,7 +11,8 @@ import {
   TEST_CLOCK,
   writeFixtureJson,
 } from "../core/testFixtures.ts";
-import { createRegistry, type Registry } from "../registry/index.ts";
+import type { Registry } from "../registry/schema.ts";
+import { createRegistry } from "../registry/store.ts";
 import { roleListCommand } from "./roleList.ts";
 
 describe("role list state", () => {

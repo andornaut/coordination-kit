@@ -1,6 +1,7 @@
 // The running CLI's identity: its package version and the sha256 of the dist/cli.js bytes it runs.
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+
+import { sha256Hex } from "../ids.ts";
 
 /** The running CLI's identity: its package version and the sha256 of its dist/cli.js bytes. */
 export interface CliIdentity {
@@ -25,7 +26,7 @@ export function cliIdentity(entry: string | undefined): CliIdentity {
   }
   let digest = digests.get(entry);
   if (digest === undefined) {
-    digest = createHash("sha256").update(readFileSync(entry)).digest("hex");
+    digest = sha256Hex(readFileSync(entry));
     digests.set(entry, digest);
   }
   return { distSha256: digest, version: VERSION };

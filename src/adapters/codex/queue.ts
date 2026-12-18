@@ -1,11 +1,10 @@
-import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { isRecord } from "../../core/encoding/pyjson.ts";
 import { writeDurable, writeJsonDurable } from "../../core/files/durable.ts";
 import { holdLockAsync } from "../../core/files/lock.ts";
-import { isCanonicalUuid } from "../../core/ids.ts";
+import { isCanonicalUuid, sha256Hex } from "../../core/ids.ts";
+import { isRecord } from "../../core/validate.ts";
 import { type DeliveryDiagnostic, safeDeliveryDiagnostic } from "../types.ts";
 import { queueEntries, type QueueEntry } from "./inventory.ts";
 import { type RpcClient, RpcError } from "./rpc.ts";
@@ -45,10 +44,6 @@ export type CodexQueueProof = {
 );
 
 type ReadTerminalProof = (requestId: string) => CodexQueueProof | undefined;
-
-export function queueTextSha256(text: string): string {
-  return createHash("sha256").update(text, "utf8").digest("hex");
-}
 
 /** Queue add may wake a loaded idle thread. Unknown clearance never permits native mutation. */
 export type QueueClearance = {
@@ -207,7 +202,7 @@ function writeTerminalReceipt(path: string, receipt: Record<string, unknown>): s
   if (!receiptBytes(path)?.equals(bytes)) {
     throw new Error("terminal receipt changed");
   }
-  return createHash("sha256").update(bytes).digest("hex");
+  return sha256Hex(bytes);
 }
 
 function rejected(error: unknown): TransportReceipt["status"] {
@@ -269,10 +264,7 @@ async function operate(
     if (bytes === undefined) {
       const proof = readTerminalProof?.(message.requestId);
       if (proof !== undefined) {
-        if (
-          proof.recipient !== message.recipient ||
-          proof.textSha256 !== queueTextSha256(message.text)
-        ) {
+        if (proof.recipient !== message.recipient || proof.textSha256 !== sha256Hex(message.text)) {
           return result(message, "ambiguous", "durable receipt binding mismatch; do not resend");
         }
         return result(
@@ -300,7 +292,7 @@ async function operate(
         undefined,
         previous.queueId,
         undefined,
-        bytes === undefined ? undefined : createHash("sha256").update(bytes).digest("hex"),
+        bytes === undefined ? undefined : sha256Hex(bytes),
       );
     }
     const uncertain =
@@ -343,7 +335,7 @@ async function operate(
             "previous native refusal; do not resend",
             undefined,
             previous.diagnostic,
-            bytes === undefined ? undefined : createHash("sha256").update(bytes).digest("hex"),
+            bytes === undefined ? undefined : sha256Hex(bytes),
           )
         : result(message, "ambiguous", "receipt status unavailable; do not resend");
     }

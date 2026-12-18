@@ -66,7 +66,6 @@ describe("committed documentation audit", () => {
         "",
         "~~~markdown",
         "[ignored](not-present.md)",
-        '<a id="rule-ignored"></a>',
         "~~~",
         "",
         "<!-- [ignored](not-present.md) -->",
@@ -82,71 +81,23 @@ describe("committed documentation audit", () => {
       "docs/gameplay.md": "# Gameplay user guide\n",
     });
 
-    expect(auditDocs(git, root, "gameplay")).toEqual({
-      area: "gameplay",
+    expect(auditDocs(git, root)).toEqual({
       dirty: false,
-      files: ["docs/design/gameplay.md", "docs/design/gameplay/controls.md", "docs/gameplay.md"],
       findings: [],
       head: run(root, "rev-parse", "HEAD"),
-      ok: true,
-      rules: [],
     });
-    expect(auditDocs(git, root, "docs/design/gameplay").files).toEqual([
-      "docs/design/gameplay.md",
-      "docs/design/gameplay/controls.md",
-    ]);
   });
 
-  it("reports a tagged rule, its evidence leads and duplicate markers even across area scope", () => {
+  it("reports a fragment that names no heading or explicit anchor", () => {
     const root = fixture({
-      "docs/design/play.md": markdown([
-        '<a id="rule-play-safe"></a>',
-        "## Play safely",
-        "",
-        "**Evidence:** [implementation](../../src/play.ts), `app-0001/D1`, [design](https://example.invalid/ref)",
-        "Evidence: `app-0001` and `app-0001/D2`",
-        "## Separate section",
-        "Evidence: `app-9000`",
-        "## Rule-looking heading",
-        "Evidence: `app-9001`",
-        "[broken fragment](#not-a-heading)",
-      ]),
-      "docs/reference/review.md": '<a name="rule-play-safe"></a>\n# Review\n',
-      "docs/work/app-0001.md": markdown([
-        "---",
-        "id: app-0001",
-        "---",
-        "",
-        "## Decisions",
-        "",
-        "- D1 (user, 2026-11-25): Cover a review.",
-        "",
-        "```",
-        "- D2 (user, 2026-11-25): An example.",
-        "```",
-      ]),
-      "src/play.ts": "export const safe = true;\n",
+      "docs/play.md": markdown(["# Play", "[here](#play)", "[broken fragment](#not-a-heading)"]),
     });
-    const { findings, ok, rules } = auditDocs(git, root, "play");
-    expect(ok).toBe(false);
-    expect(findings.map(({ code, line, path }) => ({ code, line, path }))).toEqual([
-      { code: "duplicate-rule", line: 1, path: "docs/design/play.md" },
-      { code: "broken-work-ref", line: 5, path: "docs/design/play.md" },
-      { code: "broken-anchor", line: 10, path: "docs/design/play.md" },
-    ]);
-    expect(rules).toEqual([
+    expect(auditDocs(git, root).findings).toEqual([
       {
-        behavior: "unverified",
-        evidence: [
-          { kind: "local", line: 4, target: "../../src/play.ts" },
-          { kind: "external", line: 4, target: "https://example.invalid/ref" },
-          { kind: "decision", line: 4, target: "app-0001/D1" },
-          { kind: "work", line: 5, target: "app-0001" },
-          { kind: "decision", line: 5, target: "app-0001/D2" },
-        ],
-        id: "rule-play-safe",
-        line: 1,
-        path: "docs/design/play.md",
+        code: "broken-anchor",
+        line: 3,
+        message: "local Markdown fragment does not resolve at HEAD",
+        path: "docs/play.md",
       },
     ]);
   });
@@ -159,11 +110,11 @@ describe("committed documentation audit", () => {
         "[symbolic](redirect.md#wrong)",
         "[private](secrets/local.md)",
       ]),
-      "secrets/local.md": '<a id="rule-sensitive"></a>\n',
+      "secrets/local.md": "# Local\n",
     });
     symlinkSync("../outside.md", join(root, "redirect.md"));
     commit(root);
-    put(root, "untracked.md", '<a id="rule-untracked"></a>\n');
+    put(root, "untracked.md", "# Untracked\n");
     const readmeOid = run(root, "rev-parse", "HEAD:README.md");
     const audit = auditDocs((cwd, args) => {
       if (args.includes("cat-file")) {
@@ -171,8 +122,6 @@ describe("committed documentation audit", () => {
       }
       return git(cwd, args);
     }, root);
-    expect(audit.files).toEqual(["README.md"]);
-    expect(audit.rules).toEqual([]);
     expect(audit.findings.map(({ code, line }) => [code, line])).toEqual([
       ["broken-link", 1],
       ["broken-link", 2],
@@ -181,11 +130,9 @@ describe("committed documentation audit", () => {
     ]);
   });
 
-  it("rejects a wrong checkout root and unknown or escaping topic, and reads HEAD when dirty", () => {
+  it("rejects a wrong checkout root and reads HEAD when dirty", () => {
     const root = fixture({ "docs/how-to.md": "# How to\n" });
     expect(() => auditDocs(git, join(root, "docs"))).toThrow(/Git checkout root/);
-    expect(() => auditDocs(git, root, "../docs")).toThrow(/area must be/);
-    expect(() => auditDocs(git, root, "unknown")).toThrow(/no tracked Markdown/);
     const head = auditDocs(git, root);
     put(root, "docs/how-to.md", "# Edited [gone](gone.md)\n");
     expect(auditDocs(git, root)).toEqual({ ...head, dirty: true });

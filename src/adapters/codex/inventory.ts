@@ -1,11 +1,13 @@
 // Native queue inventory (thread/queue/list).
-import { isRecord, type PyJson, sameJson } from "../../core/encoding/pyjson.ts";
+import { isDeepStrictEqual } from "node:util";
+
+import { isRecord } from "../../core/validate.ts";
 import type { RpcClient } from "./rpc.ts";
 
 export interface QueueEntry {
   readonly id: string;
   readonly clientUserMessageId: string;
-  readonly input: readonly PyJson[];
+  readonly input: readonly unknown[];
   readonly [key: string]: unknown;
 }
 
@@ -39,7 +41,7 @@ function queuePage(page: unknown, entries: Map<string, QueueEntry>): unknown {
       throw new QueueInventoryError("incomplete", "unknown queued submission shape");
     }
     const known = entries.get(entry.id);
-    const same = known === undefined || sameJson(known, entry);
+    const same = known === undefined || isDeepStrictEqual(known, entry);
     if (!same) {
       throw new QueueInventoryError("pagination-unverified", "queue changed during pagination");
     }
