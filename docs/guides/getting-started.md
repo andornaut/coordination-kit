@@ -6,7 +6,7 @@
 - A Coordination Kit workspace: apps, roles and registry bindings. See
   [Coordination Kit's getting started](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md).
 - Delivery Kit, which Workspace Kit requires. See
-  [Delivery Kit's getting started](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/single-app.md).
+  [Delivery Kit's getting started](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/getting-started.md).
 
 Run the setup from the workspace's primary Git checkout.
 
@@ -40,12 +40,12 @@ Run the setup from the workspace's primary Git checkout.
    kits' state folders in Git with `/.*-kit/`.
 5. Choose who runs delivery:
 
-   | Delivery                        | Setup                                                                                                                                                                                                                                           |
-   | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-   | Runner started by Workspace Kit | Follow [Delivery Kit's coordinated setup](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/single-app.md#an-existing-coordination-kit-workspace) and set [`delivery.managed`](../reference/configuration.md#delivery) to `true`. |
-   | Runner managed elsewhere        | Follow the same coordinated setup and omit `delivery` or leave `delivery.managed` `false`.                                                                                                                                                      |
-   | Sessions only                   | Omit `delivery` or leave `delivery.managed` `false`.                                                                                                                                                                                            |
-   | Independent delivery            | Use [Delivery Kit's standalone setup](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/single-app.md#a-lone-repository).                                                                                                         |
+   | Delivery                        | Setup                                                                                                                                                                                                                                                |
+   | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | Runner started by Workspace Kit | Follow [Delivery Kit's coordinated setup](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/getting-started.md#an-existing-coordination-kit-workspace) and set [`delivery.managed`](../reference/configuration.md#delivery) to `true`. |
+   | Runner managed elsewhere        | Follow the same coordinated setup and omit `delivery` or leave `delivery.managed` `false`.                                                                                                                                                           |
+   | Sessions only                   | Omit `delivery` or leave `delivery.managed` `false`.                                                                                                                                                                                                 |
+   | Independent delivery            | Use [Delivery Kit's standalone setup](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/getting-started.md#a-lone-repository).                                                                                                         |
 
 ## Check, start and stop
 
