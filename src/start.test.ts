@@ -601,7 +601,7 @@ test("start passes the role list revision on and a scoped start leaves the runne
   );
 });
 
-test("start syncs the managed skills first and a refused layout launches nothing", async (t) => {
+test("start syncs the managed skills first and a failed sync launches nothing", async (t) => {
   const ports = workspacePorts(t, roleState);
   const output: string[] = [];
   let launches = 0;
@@ -619,18 +619,15 @@ test("start syncs the managed skills first and a refused layout launches nothing
       ["--root", ports.root, "coordinator"],
     );
   const report = (index: number) => JSON.parse(output[index]!) as Record<string, unknown>;
+  const skill = join(ports.root, ".agents/skills/workspace-handoff/SKILL.md");
   assert.equal(await run(), 0);
-  assert.deepEqual(report(0).skillSync, {
-    linked: true,
-    removed: [],
-    updated: ["workspace-handoff"],
-  });
-  assert.ok(existsSync(join(ports.root, ".claude/skills/workspace-handoff/SKILL.md")));
+  assert.deepEqual(report(0).skillSync, { removed: [], updated: ["workspace-handoff"] });
+  assert.ok(existsSync(skill));
   assert.equal(await run(), 0);
-  assert.deepEqual(report(1).skillSync, { linked: false, removed: [], updated: [] });
+  assert.deepEqual(report(1).skillSync, { removed: [], updated: [] });
 
-  rmSync(join(ports.root, ".claude/skills"));
-  mkdirSync(join(ports.root, ".claude/skills"));
+  rmSync(skill);
+  mkdirSync(skill);
   assert.equal(await run(), 1);
   assert.equal(launches, 2);
   assert.deepEqual(report(2), {
@@ -639,13 +636,7 @@ test("start syncs the managed skills first and a refused layout launches nothing
     runner: null,
     wakes: { paused: false, resumed: false },
     skillSync: null,
-    problems: [
-      {
-        code: "skills-layout-invalid",
-        message:
-          ".claude/skills is a folder: replace .claude/skills with a link to ../.agents/skills",
-      },
-    ],
+    problems: [{ code: "skills-install-failed", message: `${skill} is not a regular file` }],
     warnings: [],
   });
 });

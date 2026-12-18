@@ -172,7 +172,6 @@ lists Workspace Kit's own codes.
 | `delivery-unavailable`          | `status`                                  | `delivery-kit status` did not describe the runner.                                         |
 | `wake-channel-stale`            | `status`                                  | A role's wake channel runs a Coordination Kit that is no longer installed.                 |
 | `runner-blocked`                | `start`, `stop`                           | Delivery Kit's runner is blocked.                                                          |
-| `skills-layout-invalid`         | `start`                                   | A skill layout the [skill sync](#managed-skills) refuses. The message names the path.      |
 | `skills-install-failed`         | `start`                                   | The [skill sync](#managed-skills) failed. The message gives the reason.                    |
 | `codex-thread-name-failed`      | `start`                                   | A Codex thread was not named.                                                              |
 | `wakes-not-resumed`             | `start`                                   | `start --all` kept the wake pause because it could not verify every session or the runner. |
@@ -386,17 +385,17 @@ Before launching anything, every `start` syncs Workspace Kit's
 [managed skills](../design/architecture.md#managed-skills) into the workspace
 root and reports the result as `skillSync`:
 
-| Field     | Meaning                                                 |
-| --------- | ------------------------------------------------------- |
-| `updated` | The managed skills whose files changed.                 |
-| `removed` | The retired skills whose folders were removed.          |
-| `linked`  | `true` when the sync created the `.claude/skills` link. |
+| Field     | Meaning                                        |
+| --------- | ---------------------------------------------- |
+| `updated` | The managed skills whose files changed.        |
+| `removed` | The retired skills whose folders were removed. |
 
-A layout the sync does not install into is refused before anything is
-written: `start` reports `skillSync: null`, no sessions, a
-`skills-layout-invalid` problem naming the path, launches nothing and exits 1.
-A failed write is reported the same way as `skills-install-failed`. `check`
-does not sync or inspect the skills.
+The sync only copies skill folders into `.agents/skills`, creating it when it
+is missing; Coordination Kit's `role join` at the root creates the
+`.claude/skills` link and checks the layout. When a write fails, `start`
+reports `skillSync: null`, no sessions and a `skills-install-failed` problem
+with the reason, launches nothing and exits 1. `check` does not sync or
+inspect the skills.
 
 ## stop
 

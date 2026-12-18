@@ -429,7 +429,7 @@ async function startWorkspace(
   const roles = selectedRoles(roleList, options);
   assertNotifyAddresses(roleList, deliveryNotify);
   const wakesWerePaused = wake.paused?.() === true;
-  // A refused skill layout launches nothing.
+  // A failed skill sync launches nothing.
   const synced = startSkillSync(BUNDLED_SKILLS, roleList.root);
   if (synced.problem) {
     const wakes = { paused: wakesWerePaused, resumed: false };

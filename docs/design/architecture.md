@@ -213,16 +213,14 @@ Recovering a role on its current harness is not part of it; see
 [Recover a role](../guides/operations.md#recover-a-role) and Coordination
 Kit's `coordination-session` skill.
 
-The layout is Coordination Kit's: each skill once in `.agents/skills/NAME/`,
-which most harnesses read, and `.claude/skills` as a link to
-`../.agents/skills`, through which Claude Code reads the same folder. The sync
-creates the link when it is missing. Each of `.agents`, `.agents/skills`, a
-managed skill's folder and `.claude` must be a real folder or absent, and
-`.claude/skills` that link or absent; any other layout is refused before
-anything is written. The managed skills are kit-owned: each sync overwrites
-them from the installed package and removes the folders of retired skills.
-Commit `.agents/skills` and the link, and edit a managed skill only in the
-Workspace Kit repository.
+The sync copies each managed skill into `.agents/skills/NAME/` at the
+workspace root, creating `.agents/skills` when it is missing. Coordination
+Kit's `role join` at the root creates the `.claude/skills` link to that
+folder, through which Claude Code reads it, and checks the layout, so
+Workspace Kit only copies its skill folders. The managed skills are
+kit-owned: each sync overwrites them from the installed package and removes
+the folders of retired skills. Edit a managed skill only in the Workspace Kit
+repository.
 See [start](../reference/commands.md#managed-skills) for the report.
 
 ## Coordination Kit interface
