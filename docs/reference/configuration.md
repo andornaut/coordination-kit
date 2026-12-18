@@ -34,7 +34,7 @@ schema 2.
 | `apps`           | Yes      | At least one app; see [apps and roles](#apps-and-roles).                        |
 | `briefRoot`      | No       | The directory holding role briefs; see [role briefs](#role-briefs).             |
 | `review`         | No       | Review stages for work items and the PR merge method; see [review](#review).    |
-| `defaultBranch`  | No       | The branch work items land on, default `main`.                                  |
+| `defaultBranch`  | No       | Deprecated override of the [default branch](#default-branch).                   |
 | `remote`         | No       | The Git remote for the work journal, the forge and `status`, default `origin`.  |
 | `requiredChecks` | No       | CI checks a landing needs; see [required checks](#required-checks).             |
 | `renamed`        | No       | Former app IDs and role keys with their current names; see [renamed](#renamed). |
@@ -45,7 +45,21 @@ the `provider`, `repository` and `hostname` of `integration`, are refused with t
 replaces them. The deprecated `coordinator` is accepted with any value and ignored, and
 [check](commands.md#check) notes it. See [wake failure reports](#wake-failure-reports). The
 deprecated `integration` is mapped to the keys that replace it and noted the same way; see
-[required checks](#required-checks).
+[required checks](#required-checks). The deprecated
+`defaultBranch` still overrides the [default branch](#default-branch) and is noted the same way.
+
+### Default branch
+
+Each app's default branch, the branch its work items land on, is derived from its checkout:
+
+1. The branch `refs/remotes/<remote>/HEAD` names, where `<remote>` is `remote`.
+2. Without that remote, the primary checkout's current branch.
+3. Otherwise `main`. [check](commands.md#check) reports the app with a `branch-unresolved` finding
+   and exits 1: run `git remote set-head <remote> --auto`, or check out the default branch in a
+   checkout without a remote.
+
+A clone has the remote's HEAD ref; a checkout whose remote was added later needs `set-head`.
+`status`, `work`, AI review and [role list](commands.md#role-list) use the same branch. `defaultBranch` is deprecated.
 
 ## Apps and roles
 
@@ -53,7 +67,9 @@ An app is a unit of identity with its own work files: a product, a kit, or the w
 Its key in `apps` is the app ID.
 
 - `path` (required): the app's directory relative to the root, inside some Git checkout. Several
-  apps may share a checkout. A project is one app at `"."`.
+  apps may share a checkout. A project is one app at `"."`. A path that normalizes to the root,
+  such as `./`, is the app at `.` everywhere: for owners outside every app in `status`, for
+  [wake failure reports](#wake-failure-reports) and for the store's upgrade marker.
 - `name`: display name, default the app ID; `role list` reports it.
 - `short`: a short name other tools use in labels, such as Workspace Kit's window names; default
   the app ID. It is a slug like an app ID. Two apps may not share one, and an app's `short` may not

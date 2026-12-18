@@ -207,6 +207,11 @@ describe("wake recovery", () => {
       apps[GAME] = { ...apps[GAME], defaultRole: "gameplay", path: "." };
     });
     expect(workspaceCoordinator(multiRole)).toBe(`${GAME}/gameplay`);
+    // `./` names the root as `.` does, the rule status uses for owners outside every app.
+    const slashed = configure(root, (apps) => {
+      apps["game-coordinator"] = { ...apps["game-coordinator"], path: "./" };
+    });
+    expect(workspaceCoordinator(slashed)).toBe("game-coordinator");
     // A root app the registry does not bind receives nothing.
     const unregistered = configure(root, (apps) => {
       withoutRootApp(apps);

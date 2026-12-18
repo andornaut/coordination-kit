@@ -60,6 +60,8 @@ suite("work", () => {
       git(repo, "add", "-A");
       git(repo, "commit", "-qm", "Fixture");
       git(repo, "push", "-q", "origin", "main");
+      // The remote's HEAD ref names each app's default branch.
+      git(repo, "remote", "set-head", "origin", "main");
       // A registry with no sessions: every caller here is the operator.
       mkdirSync(join(repo, ".coordination-kit"));
       writeFileSync(

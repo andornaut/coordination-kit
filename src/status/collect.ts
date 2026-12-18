@@ -1,12 +1,11 @@
 // `coordination-kit status`: every configured app's work items joined with their store records,
 // imported requests and delivery evidence, one derived status per item. Read-only: one history
 // pass per checkout, one work-file pass per app and one read of the store.
-import { realpathSync } from "node:fs";
 import { basename } from "node:path";
 
 import { isMalformedAddress, resolveTargets, splitRoleKey } from "../core/address.ts";
 import type { Io } from "../core/cli/io.ts";
-import { type Layout, loadLayout } from "../core/configuration/layout.ts";
+import { type Layout, loadLayout, rootApp } from "../core/configuration/layout.ts";
 import {
   type GitRunner,
   type History,
@@ -42,6 +41,8 @@ import { readStoreWork, snapshotStoreWork, type StoreWorkSnapshot } from "./sour
 const STATUS_SCHEMA = 3;
 /** The work owner is distinct from the owner of the current blocker. */
 export const statusWorkOwner = Symbol("statusWorkOwner");
+/** The error that made the store unavailable, kept out of the JSON report. */
+export const statusStoreFailure = Symbol("statusStoreFailure");
 
 export class StatusUsageError extends Error {
   constructor(message: string) {
@@ -154,6 +155,7 @@ export interface StatusReport {
   readonly unmatchedRequests: readonly UnmatchedRequest[];
   readonly recentActivity: readonly WorkTime[];
   readonly recentCompletions: readonly WorkTime[];
+  readonly [statusStoreFailure]?: unknown;
 }
 
 interface StatusContext {
@@ -546,11 +548,11 @@ function recordOnlyItem(record: WorkRecord, app: string): StatusItem {
  * The selected apps and, for `APP/ROLE` of a multi-role app, the role whose items are kept. `APP`
  * and a single-role app select the whole app.
  */
-function selectScope(
+function selectScope<T extends ScopeApp>(
   layout: Layout,
-  apps: readonly App[],
+  apps: readonly T[],
   address: string | null,
-): { apps: ReadonlySet<App>; role: string | null } {
+): { apps: ReadonlySet<T>; role: string | null } {
   if (address === null) {
     return { apps: new Set(apps), role: null };
   }
@@ -568,60 +570,39 @@ function selectScope(
   return { apps: new Set([app]), role: whole ? null : keys[0]! };
 }
 
-/** Collect, derive and filter the status of every selected app's items. */
-export function collectStatus(
-  context: StatusContext,
-  root: string,
-  options: StatusOptions,
-): StatusReport {
-  const layout = loadLayout(root);
-  const apps = listApps(context.git, layout);
-  const selected = selectScope(layout, apps, options.address);
-  const storeWork = readStoreWork(context.io.env, layout);
-  const rootPath = (() => {
-    try {
-      return realpathSync(layout.root);
-    } catch {
-      return layout.root;
-    }
-  })();
+type ScopeApp = Pick<App, "id" | "roles" | "renamed">;
+
+/** Which apps, roles and store records the address selects. */
+interface Scope<T extends ScopeApp> {
+  /** Whether no address narrows the report. */
+  readonly all: boolean;
+  readonly selected: { readonly apps: ReadonlySet<T>; readonly role: string | null };
+  /** The app owning a role, else the root app for a role that belongs to no app. */
+  readonly appOfRole: (role: string) => T | undefined;
+  readonly appInScope: (role: string) => T | undefined;
+  readonly inScope: (role: string) => boolean;
+  /** The app with this ID or former ID. */
+  readonly named: (name: string) => T | undefined;
+  readonly nameInScope: (name: string) => boolean;
+}
+
+function scopeOf<T extends ScopeApp>(
+  layout: Layout,
+  apps: readonly T[],
+  address: string | null,
+): Scope<T> {
+  const selected = selectScope(layout, apps, address);
   // Requests and records whose owner belongs to no app read as the root app's, if there is one.
-  const rootApp = apps.find((app) => app.path === rootPath);
-  const appOfRole = (role: string) => appOfRoleKey(apps, role) ?? rootApp;
-  const histories: Histories = new Map();
-  const reports = apps
-    .filter((app) => selected.apps.has(app))
-    .map((app) => readApp(context.git, app, histories, storeWork, selected.role));
-  const linked = new Set(reports.flatMap((report) => [...report.linked]));
+  const rootId = rootApp(layout);
+  const appAtRoot = apps.find((app) => app.id === rootId);
+  const appOfRole = (role: string) => appOfRoleKey(apps, role) ?? appAtRoot;
   const appInScope = (role: string) => {
     const app = appOfRole(role);
     return app !== undefined && selected.apps.has(app) ? app : undefined;
   };
   const inScope = (role: string) =>
-    options.address === null ||
+    address === null ||
     (selected.role === null ? appInScope(role) !== undefined : selected.role === role);
-  const since = options.since === null ? null : Date.parse(options.since);
-  const recent = (at: string | null): at is string =>
-    at !== null && (since === null || Date.parse(at) >= since);
-  const unmatched = [...storeWork.requests.values()]
-    .filter(
-      (request) =>
-        !linked.has(request.id) &&
-        inScope(request.owner) &&
-        (request.closed === null || recent(request.closed.at)) &&
-        (!options.audit || userSource(request)),
-    )
-    .sort((left, right) => left.id.localeCompare(right.id));
-  const unmatchedRequests = unmatched.map((request): UnmatchedRequest => ({
-    ...requestEntry(request),
-    app: appOfRole(request.owner)?.id ?? null,
-    closedAt: request.closed?.at ?? null,
-    summary: request.summary,
-    work: requestWork(request),
-  }));
-  const questions = storeWork.questions.filter((question) => inScope(question.role));
-  const pendingQuestions = questions.filter(({ state }) => state === "pending");
-  const unread = storeWork.unread.filter(({ to }) => inScope(to));
   const named = (name: string) => {
     try {
       return appNamed(apps, name);
@@ -633,8 +614,17 @@ export function collectStatus(
     const app = named(name);
     return app !== undefined && selected.apps.has(app);
   };
+  return { all: address === null, appInScope, appOfRole, inScope, nameInScope, named, selected };
+}
+
+/** The pending questions, unread originals and active holds the scope selects. */
+function storeViews(
+  scope: Scope<ScopeApp>,
+  storeWork: StoreWorkSnapshot,
+): Pick<StatusReport, "activeHolds" | "pendingQuestions" | "unread"> {
+  const { all, inScope, nameInScope } = scope;
   const activeHolds = storeWork.holds.filter((hold) => {
-    if (options.address === null) {
+    if (all) {
       return true;
     }
     if (hold.source === "user-policy" && hold.scope.startsWith("work:")) {
@@ -659,6 +649,51 @@ export function collectStatus(
       (kind === "role" && id !== undefined && inScope(id))
     );
   });
+  return {
+    activeHolds,
+    pendingQuestions: storeWork.questions.filter(
+      ({ role, state }) => state === "pending" && inScope(role),
+    ),
+    unread: storeWork.unread.filter(({ to }) => inScope(to)),
+  };
+}
+
+/** Collect, derive and filter the status of every selected app's items. */
+export function collectStatus(
+  context: StatusContext,
+  root: string,
+  options: StatusOptions,
+): StatusReport {
+  const layout = loadLayout(root);
+  const apps = listApps(context.git, layout);
+  const scope = scopeOf(layout, apps, options.address);
+  const { appInScope, appOfRole, inScope, named, selected } = scope;
+  const storeWork = readStoreWork(context.io.env, layout);
+  const histories: Histories = new Map();
+  const reports = apps
+    .filter((app) => selected.apps.has(app))
+    .map((app) => readApp(context.git, app, histories, storeWork, selected.role));
+  const linked = new Set(reports.flatMap((report) => [...report.linked]));
+  const since = options.since === null ? null : Date.parse(options.since);
+  const recent = (at: string | null): at is string =>
+    at !== null && (since === null || Date.parse(at) >= since);
+  const unmatched = [...storeWork.requests.values()]
+    .filter(
+      (request) =>
+        !linked.has(request.id) &&
+        inScope(request.owner) &&
+        (request.closed === null || recent(request.closed.at)) &&
+        (!options.audit || userSource(request)),
+    )
+    .sort((left, right) => left.id.localeCompare(right.id));
+  const unmatchedRequests = unmatched.map((request): UnmatchedRequest => ({
+    ...requestEntry(request),
+    app: appOfRole(request.owner)?.id ?? null,
+    closedAt: request.closed?.at ?? null,
+    summary: request.summary,
+    work: requestWork(request),
+  }));
+  const { activeHolds, pendingQuestions, unread } = storeViews(scope, storeWork);
   const workItems = reports.flatMap((report) => report.items);
   const attached = new Set(workItems.map((item) => item.store));
   const recordsWithoutFiles = [...storeWork.records.values()].flatMap((record) => {
@@ -741,12 +776,57 @@ export function collectStatus(
     store: storeWork.state,
     unmatchedRequests,
     unread,
+    ...(storeWork.failure === undefined ? {} : { [statusStoreFailure]: storeWork.failure }),
+  };
+}
+
+/** The store-only report of `status --store-only`: no Git reads, so no apps or work items. */
+export type StoreStatusReport = Pick<
+  StatusReport,
+  | "activeHolds"
+  | "filters"
+  | "pendingQuestions"
+  | "root"
+  | "schema"
+  | "store"
+  | "unread"
+  | typeof statusStoreFailure
+> & { readonly storeOnly: true };
+
+/**
+ * The pending questions, unread originals and active holds the address selects, read from the
+ * store and the configuration alone: no Git command runs.
+ */
+export function collectStoreStatus(
+  context: Pick<StatusContext, "io">,
+  root: string,
+  address: string | null,
+): StoreStatusReport {
+  const layout = loadLayout(root);
+  const { renamed } = layout.config;
+  const apps = Object.entries(layout.config.apps)
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .map(([id, entry]) => ({
+      id,
+      roles: entry.roles,
+      ...(renamed === undefined ? {} : { renamed }),
+    }));
+  const storeWork = readStoreWork(context.io.env, layout);
+  return {
+    ...storeViews(scopeOf(layout, apps, address), storeWork),
+    filters: { address, audit: false, since: null, states: [] },
+    root: layout.root,
+    schema: STATUS_SCHEMA,
+    store: storeWork.state,
+    storeOnly: true,
+    ...(storeWork.failure === undefined ? {} : { [statusStoreFailure]: storeWork.failure }),
   };
 }
 
 /** True when the store or any selected app could not be read; the command then exits 1. */
-export function incomplete(report: StatusReport): boolean {
+export function incomplete(report: StatusReport | StoreStatusReport): boolean {
   return (
-    report.store.status === "unavailable" || report.apps.some((app) => app.status === "unavailable")
+    report.store.status === "unavailable" ||
+    ("apps" in report && report.apps.some((app) => app.status === "unavailable"))
   );
 }

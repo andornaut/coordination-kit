@@ -6,7 +6,7 @@ import { main } from "../cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { makeFixture } from "../core/testFixtures.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
-import { Usage, verbFamily } from "./args.ts";
+import { classify, incompleteFailure, isoInstant, Usage, verbFamily } from "./args.ts";
 
 async function run(env: NodeJS.ProcessEnv, root: string, ...argv: string[]) {
   let out = "";
@@ -189,10 +189,35 @@ describe("the verb wrapper", () => {
 
   it("refuses a root without its configuration", async () => {
     const missing = join(makeFixture().base, "missing");
+    // The reason names the configuration file the root needs.
     expect(await run({}, missing, "hold", "list")).toEqual({
       code: EXIT_REFUSED,
-      err: '{"error":"config-missing"}\n',
+      err: `${JSON.stringify({ error: "config-missing", reason: join(missing, "coordination-kit.json") })}\n`,
       out: "",
     });
+  });
+});
+
+describe("isoInstant", () => {
+  it("reads a bare date as midnight UTC and refuses a time without a timezone", () => {
+    expect(isoInstant("2026-12-17")).toBe("2026-12-17T00:00:00.000Z");
+    expect(isoInstant("2026-12-17T10:30+02:00")).toBe("2026-12-17T08:30:00.000Z");
+    expect(isoInstant("2026-12-17T10:30:05.250Z")).toBe("2026-12-17T10:30:05.250Z");
+    for (const value of ["2026-12-17T10:30", "2026-12-17T10:30:00", "yesterday", "2026-13-40"]) {
+      expect(() => isoInstant(value), value).toThrow(Usage);
+    }
+  });
+});
+
+describe("incompleteFailure", () => {
+  it("keeps a refusal a retry cannot clear and reports anything else as status-incomplete", () => {
+    const corrupt = new StoreError("journal-corrupt");
+    expect(incompleteFailure(corrupt)).toBe(corrupt);
+    for (const cause of [new StoreError("journal-busy"), new Error("EIO"), undefined]) {
+      expect(classify(incompleteFailure(cause))).toEqual({
+        exit: EXIT_INVALID,
+        message: "status-incomplete",
+      });
+    }
   });
 });

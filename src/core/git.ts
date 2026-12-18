@@ -7,7 +7,7 @@ import { dirname } from "node:path";
 /** Runs one read-only git command in `cwd` and returns stdout; throws on a nonzero exit. */
 export type GitRunner = (cwd: string, args: readonly string[]) => string;
 
-class GitError extends Error {
+export class GitError extends Error {
   /** Git's exit status; null when Git did not run or exit. */
   readonly status: number | null;
 

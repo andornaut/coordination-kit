@@ -1,7 +1,7 @@
 // The configuration and ignored state paths of a Coordination Kit root. A single project and a
 // workspace of many apps share one layout.
 import { lstatSync } from "node:fs";
-import { resolve } from "node:path";
+import { normalize, resolve } from "node:path";
 
 import { JsonFileError, JsonSyntaxError, readJson } from "../files/durable.ts";
 import { INVALID_JSON, ValidationError } from "../validate.ts";
@@ -126,16 +126,21 @@ function readLayout(root: string, configFile: string, varDir: string): Layout {
   };
 }
 
-/** The app at the root (`"."`), or null when none or several are there. */
+/** Whether a relative app path such as `.`, `./` or `app/..` normalizes to the root itself. */
+function atRoot(path: string): boolean {
+  return normalize(path).replace(/\/+$/u, "") === ".";
+}
+
+/** The app whose path resolves to the root, such as `.` or `./`, or null when none or several do. */
 export function rootApp(layout: Pick<Layout, "config">): string | null {
-  const apps = Object.entries(layout.config.apps).filter(([, app]) => app.path === ".");
+  const apps = Object.entries(layout.config.apps).filter(([, app]) => atRoot(app.path));
   return apps.length === 1 ? apps[0]![0] : null;
 }
 
 /** The app of a single project: the only configured app, at the root. */
 export function projectApp(layout: Pick<Layout, "config">): string | null {
   const apps = Object.entries(layout.config.apps);
-  return apps.length === 1 && apps[0]![1].path === "." ? apps[0]![0] : null;
+  return apps.length === 1 && atRoot(apps[0]![1].path) ? apps[0]![0] : null;
 }
 
 /** A single project's configuration with its app and role keys. */

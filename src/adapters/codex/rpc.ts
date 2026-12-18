@@ -46,6 +46,14 @@ export class RpcError extends Error {
   }
 }
 
+/** The control connection closed, refused the upgrade or sent a frame or message that is not JSON-RPC. */
+export class NativeConnectionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NativeConnectionError";
+  }
+}
+
 export class NativeTimeout extends Error {
   constructor(what: string) {
     super(`native ${what} deadline`);
@@ -67,6 +75,14 @@ interface Handshake {
   readonly reject: (error: Error) => void;
 }
 
+function parseMessage(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw new NativeConnectionError("native message is not JSON");
+  }
+}
+
 class Connection implements RpcClient {
   serverVersion?: string;
   private readonly socket: Socket;
@@ -86,7 +102,7 @@ class Connection implements RpcClient {
     this.assembler = new MessageAssembler((opcode, payload) => this.sendFrame(opcode, payload));
     socket.on("data", (chunk: Buffer) => this.receive(chunk));
     socket.on("error", (error) => this.fail(error));
-    socket.on("close", () => this.fail(new Error("native connection closed")));
+    socket.on("close", () => this.fail(new NativeConnectionError("native connection closed")));
   }
 
   upgrade(): Promise<void> {
@@ -119,14 +135,16 @@ class Connection implements RpcClient {
         this.buffer = rest;
         const messages = this.assembler.accept(frames);
         if (messages === null) {
-          this.fail(new Error("native connection closed"));
+          this.fail(new NativeConnectionError("native connection closed"));
           return;
         }
         this.messages.push(...messages);
         this.notify();
       }
     } catch (error) {
-      this.fail(error as Error);
+      this.fail(
+        new NativeConnectionError(error instanceof Error ? error.message : "native frame invalid"),
+      );
     }
   }
 
@@ -144,7 +162,7 @@ class Connection implements RpcClient {
       .map((line) => line.split(/:\s*/, 2))
       .find(([name]) => name?.toLowerCase() === "sec-websocket-accept")?.[1];
     if (!/^HTTP\/1\.1 101\b/.test(status) || accept !== acceptKey(key)) {
-      reject(new Error("native upgrade refused"));
+      reject(new NativeConnectionError("native upgrade refused"));
       return;
     }
     this.open = true;
@@ -217,7 +235,7 @@ class Connection implements RpcClient {
     for (;;) {
       // Responses arrive one at a time on one connection.
       // eslint-disable-next-line no-await-in-loop
-      const message = JSON.parse(await this.next(deadline)) as unknown;
+      const message = parseMessage(await this.next(deadline));
       if (typeof message !== "object" || message === null) {
         continue;
       }

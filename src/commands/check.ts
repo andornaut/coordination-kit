@@ -5,7 +5,9 @@
 // could be shortened (finished items and superseded sections). An app other than the root with its
 // own coordination-kit.json is a finding: an app belongs to exactly one root. So is a role the app
 // declares in `roles` without a brief root, without its brief file, or whose brief file is also an
-// app's brief. Each deprecated key of the configuration is a note, which does not fail the check.
+// app's brief. So is a default branch that its remote's HEAD ref does not name although the remote
+// exists, or that cannot be read at all. Each deprecated key of the configuration is a note, which
+// does not fail the check.
 // Prints one JSON object; exits 0 when no app has a finding, else 1 after printing it.
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { hostname } from "node:os";
@@ -14,8 +16,8 @@ import { join, relative, resolve, sep } from "node:path";
 import { EXIT_INVALID, EXIT_OK, type Handler } from "../core/cli/io.ts";
 import { appBriefPath, declaredRole, roleBriefPath } from "../core/configuration/briefs.ts";
 import { CONFIG_FILE_NAME, type Layout, loadLayout } from "../core/configuration/layout.ts";
-import { systemGit } from "../core/git.ts";
-import { type App, appNamed, listApps } from "../work/apps.ts";
+import { type GitRunner, systemGit } from "../core/git.ts";
+import { type App, appNamed, hasRemote, listApps } from "../work/apps.ts";
 import { checkWork } from "../workfiles/check.ts";
 import { auditDocs, type DocsAudit } from "../workfiles/docsAudit.ts";
 import { type DocsCompactionPlan, planDocsCompaction } from "../workfiles/docsCompact.ts";
@@ -125,8 +127,30 @@ function briefFindings(layout: Layout, app: App): Finding[] {
   });
 }
 
-function checkApp(git: ReturnType<typeof systemGit>, layout: Layout, app: App): AppCheck {
-  const layoutFindings = [...rootConflicts(layout, app), ...briefFindings(layout, app)];
+/** A default branch that neither the configuration, the remote's HEAD ref nor the checkout gives. */
+function branchFindings(git: GitRunner, app: App): Finding[] {
+  if (app.checkout === null || app.branchSource !== "fallback") {
+    return [];
+  }
+  return [
+    {
+      code: "branch-unresolved",
+      message: hasRemote(git, app.checkout, app.remote)
+        ? `remote ${app.remote} has no HEAD ref, so the default branch reads as main: ` +
+          `run git remote set-head ${app.remote} --auto`
+        : "the primary checkout has no current branch, so the default branch reads as main: " +
+          "check out the default branch",
+      path: ".",
+    },
+  ];
+}
+
+function checkApp(git: GitRunner, layout: Layout, app: App): AppCheck {
+  const layoutFindings = [
+    ...rootConflicts(layout, app),
+    ...briefFindings(layout, app),
+    ...branchFindings(git, app),
+  ];
   const empty = {
     candidates: [],
     designAreas: 0,

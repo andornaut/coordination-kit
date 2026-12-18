@@ -11,6 +11,7 @@ import {
   projectApp,
   projectSettings,
   roleKeys,
+  rootApp,
   UnknownApp,
 } from "./layout.ts";
 
@@ -85,5 +86,35 @@ describe("layout", () => {
     expect(projectApp(layout)).toBe("dashboard");
     expect(projectSettings(layout)?.project).toEqual({ id: "dashboard", roles: ["dashboard"] });
     expect(appLayout(layout, "dashboard").repo).toBe(root);
+  });
+
+  it("finds the root app by its normalized path", () => {
+    const at = (paths: Record<string, string>) =>
+      rootApp({
+        config: {
+          apps: Object.fromEntries(
+            Object.entries(paths).map(([id, path]) => [
+              id,
+              { defaultRole: id, name: id, path, roles: [id], short: id },
+            ]),
+          ),
+          schema: 2,
+        },
+      });
+    for (const path of [".", "./", "apps/..", "./apps/../"]) {
+      expect(at({ coordinator: path, game: "../game" }), path).toBe("coordinator");
+    }
+    expect(at({ coordinator: "..", game: "../game" })).toBeNull();
+    expect(at({ coordinator: ".", other: "./" })).toBeNull();
+    expect(
+      projectApp({
+        config: {
+          apps: {
+            only: { defaultRole: "only", name: "only", path: "./", roles: ["only"], short: "only" },
+          },
+          schema: 2,
+        },
+      }),
+    ).toBe("only");
   });
 });

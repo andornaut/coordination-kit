@@ -14,8 +14,10 @@ import {
   collectStatus,
   incomplete,
   type StatusReport,
+  statusStoreFailure,
   statusWorkOwner,
 } from "../status/collect.ts";
+import { storeUnavailableReason } from "../status/sources.ts";
 import { withStore } from "../store/context.ts";
 import type { ProjectTask } from "../store/projects/tasks.ts";
 import { ensure, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
@@ -55,6 +57,7 @@ import {
 } from "../work/tasks.ts";
 import { ownerAddress } from "../workfiles/owner.ts";
 import {
+  incompleteFailure,
   type Outcome,
   required,
   systemClock,
@@ -462,22 +465,19 @@ interface Listed {
 
 async function listed(context: WorkContext): Promise<{
   readonly items: Listed[];
-  readonly report: StatusReport | null;
+  readonly report: StatusReport;
   readonly complete: boolean;
+  /** The error that made the store unavailable, if one did. */
+  readonly failure: unknown;
 }> {
-  let report: StatusReport | null;
-  try {
-    report = collectStatus({ git: context.git, io: context }, context.layout.root, {
-      address: null,
-      audit: false,
-      since: null,
-      states: [],
-    });
-  } catch {
-    report = null;
-  }
+  const report = collectStatus({ git: context.git, io: context }, context.layout.root, {
+    address: null,
+    audit: false,
+    since: null,
+    states: [],
+  });
   const items = new Map<string, Listed>();
-  for (const item of report?.items ?? []) {
+  for (const item of report.items) {
     items.set(`${item.app}:${item.id}`, {
       app: item.app,
       blocked: item.blocked,
@@ -488,7 +488,7 @@ async function listed(context: WorkContext): Promise<{
       title: item.title,
     });
   }
-  let tasksRead = true;
+  let failure: unknown = report[statusStoreFailure];
   try {
     await withStore(
       context,
@@ -509,11 +509,12 @@ async function listed(context: WorkContext): Promise<{
       },
       { createMissing: false },
     );
-  } catch {
-    tasksRead = false;
+  } catch (error) {
+    failure ??= error;
   }
   return {
-    complete: report !== null && !incomplete(report) && tasksRead,
+    complete: !incomplete(report) && failure === undefined,
+    failure,
     items: [...items.values()].sort(
       (a, b) => (a.app < b.app ? -1 : a.app > b.app ? 1 : 0) || (a.id < b.id ? -1 : 1),
     ),
@@ -527,22 +528,26 @@ export const workList = work(
   WORK_ITEM_OPTIONS,
   async (context, _values, positionals) => {
     const query = positionals[0] ?? null;
-    const { complete, items, report } = await listed(context);
+    const { complete, failure, items, report } = await listed(context);
     const found =
       query === null
         ? { match: null, matches: items, status: complete ? "listed" : "unavailable" }
         : findNamedWork(query, items, complete);
     return {
-      apps: report?.apps ?? [],
+      apps: report.apps,
       complete,
       items: found.matches,
       match: found.match,
       query,
       schema: 1,
       status: found.status,
-      store: report?.store ?? { reason: "status-unavailable", status: "unavailable" },
+      store:
+        failure === undefined || report.store.status === "unavailable"
+          ? report.store
+          : { reason: storeUnavailableReason(failure), status: "unavailable" },
+      ...(failure === undefined ? {} : { [statusStoreFailure]: failure }),
     };
   },
   "optional",
-  (result) => (result.complete ? undefined : new StoreError("status-incomplete")),
+  (result) => (result.complete ? undefined : incompleteFailure(result[statusStoreFailure])),
 );

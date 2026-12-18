@@ -52,6 +52,7 @@ export interface WorkspaceConfig {
   readonly renamed?: Readonly<Record<string, string>>;
   /** Review stages; the PR stage carries GitHub's merge method. */
   readonly review?: readonly ReviewStage[];
+  /** Deprecated: overrides the default branch derived from each app's checkout. */
   readonly defaultBranch?: string;
   readonly remote?: string;
   /** CI check names that must pass on a candidate before merge and on the merge commit. */
@@ -101,6 +102,14 @@ const DEPRECATED: Readonly<Record<string, string>> = {
 const STRING_REVIEWER_MODEL =
   "runs with Codex from either harness and is removed in Coordination Kit 21: replace it with " +
   '{"codex": MODEL, "claude": MODEL}, or {"codex": MODEL} to run the reviewer only in Codex sessions';
+
+/**
+ * CLEANUP (added 2026-12-17): Coordination Kit 21 refuses `defaultBranch`; each app's default
+ * branch is derived from its checkout.
+ */
+const DEFAULT_BRANCH =
+  "overrides the default branch derived from each app's checkout and is removed in Coordination " +
+  "Kit 21: run git remote set-head REMOTE --auto in each checkout, then remove it";
 
 function safeSegment(segment: string, pattern: RegExp): boolean {
   return (
@@ -411,6 +420,9 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
     ...Object.entries(DEPRECATED)
       .filter(([key]) => Object.hasOwn(config, key))
       .map(([key, message]) => ({ message, pointer: `/${key}` })),
+    ...(config.defaultBranch === undefined
+      ? []
+      : [{ message: DEFAULT_BRANCH, pointer: "/defaultBranch" }]),
     ...stringReviewerModels(config.review as ReviewStage[] | undefined).map((pointer) => ({
       message: STRING_REVIEWER_MODEL,
       pointer,

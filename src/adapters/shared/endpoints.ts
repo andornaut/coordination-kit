@@ -15,6 +15,14 @@ export interface CodexControlSocketEndpoint {
 
 const INVALID_PATH = "Codex control socket must be a nonempty absolute path without NUL bytes";
 
+/** A configured Codex control socket path that is not a nonempty absolute path. */
+export class ControlSocketPathError extends Error {
+  constructor() {
+    super(INVALID_PATH);
+    this.name = "ControlSocketPathError";
+  }
+}
+
 function absolutePath(value: unknown): value is string {
   return typeof value === "string" && isAbsolute(value) && !value.includes("\0");
 }
@@ -24,7 +32,7 @@ function endpoint(
   path: unknown,
 ): CodexControlSocketEndpoint {
   if (!absolutePath(path)) {
-    throw new Error(INVALID_PATH);
+    throw new ControlSocketPathError();
   }
   return { path, source };
 }
@@ -42,7 +50,7 @@ export function resolveCodexControlSocket(
   }
   const home = options.home ?? env.HOME;
   if (!absolutePath(home)) {
-    throw new Error(INVALID_PATH);
+    throw new ControlSocketPathError();
   }
   return endpoint("managed", join(home, ".codex/app-server-control/app-server-control.sock"));
 }

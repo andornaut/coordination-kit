@@ -132,8 +132,8 @@ project chooses.
 [`work sync`](../guides/standalone.md#share-work-through-git) shares an app's work metadata on a
 journal branch of its checkout's remote: `coordination-kit-work` for an app at the checkout root,
 or `coordination-kit-work-<app>` for an app in a subdirectory. Apps that share a checkout keep
-separate journals. `remote` and `defaultBranch` in [configuration](configuration.md#the-configuration-file)
-default to `origin` and `main`.
+separate journals. `remote` in [configuration](configuration.md#the-configuration-file) defaults to
+`origin`; the [default branch](configuration.md#default-branch) is derived from the checkout.
 
 ## Forge
 
@@ -152,8 +152,7 @@ finish supplies the done status in `status`.
 1. The merge is the item's last recorded `merged` commit, else the commit on the default branch
    that set `status: done`. Record it with `work commit APP:WORK_ID SHA --stage merged` when
    neither exists (`work-merge-unobserved`). It must be on the checkout's local default branch,
-   the configured [`defaultBranch`](configuration.md), `main` unless set
-   (`work-merge-not-on-main`).
+   its [default branch](configuration.md#default-branch) (`work-merge-not-on-main`).
 2. With `requiredChecks` configured, the forge must report them passed for that commit.
    Otherwise the item stays open, and `work verify` reports their state under `ci` and exits 1.
 3. `work verify` records the merge as `merged` and `verified` evidence when missing. An item

@@ -188,6 +188,62 @@ it("notes each reviewer's string model without failing", async () => {
   ]);
 });
 
+it("notes the deprecated defaultBranch override without failing", async () => {
+  const root = fixture({
+    "coordination-kit.json": `${JSON.stringify({
+      apps: { alpha: { path: "." }, beta: { path: "apps/beta" } },
+      defaultBranch: "main",
+      schema: 2,
+    })}\n`,
+  });
+  const result = await check(root);
+  expect(result).toMatchObject({ code: EXIT_OK, json: { ok: true } });
+  expect(result.json.notes).toEqual([
+    {
+      code: "config-deprecated",
+      message: expect.stringMatching(
+        /^defaultBranch overrides .*removed in Coordination Kit 21: run git remote set-head/,
+      ) as string,
+      path: "coordination-kit.json",
+      pointer: "/defaultBranch",
+    },
+  ]);
+});
+
+it("reports a remote without a HEAD ref until set-head names the default branch", async () => {
+  const root = fixture();
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
+  git("remote", "add", "origin", join(root, "unused-remote"));
+  const unresolved = await check(root);
+  expect(unresolved).toMatchObject({ code: EXIT_INVALID, json: { ok: false } });
+  const finding = {
+    code: "branch-unresolved",
+    message: expect.stringContaining("run git remote set-head origin --auto") as string,
+    path: ".",
+  };
+  expect(unresolved.json.apps.map(({ findings }: { findings: unknown[] }) => findings)).toEqual([
+    [finding],
+    [finding],
+  ]);
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  git("remote", "set-head", "origin", "main");
+  expect(await check(root)).toMatchObject({ code: EXIT_OK, json: { ok: true } });
+});
+
+it("reports a detached primary checkout without a remote", async () => {
+  const root = fixture();
+  execFileSync("git", ["checkout", "-q", "--detach"], { cwd: root, stdio: "ignore" });
+  const result = await check(root, "alpha");
+  expect(result).toMatchObject({ code: EXIT_INVALID });
+  expect(result.json.apps[0].findings).toEqual([
+    {
+      code: "branch-unresolved",
+      message: expect.stringContaining("check out the default branch") as string,
+      path: ".",
+    },
+  ]);
+});
+
 it("reports each declared role without a brief root or its brief file", async () => {
   const config = (briefRoots: { top?: string; beta?: string } = {}) =>
     `${JSON.stringify({

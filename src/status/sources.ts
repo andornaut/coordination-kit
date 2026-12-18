@@ -9,7 +9,7 @@ import {
   type QuestionView,
 } from "../store/decisions/questions.ts";
 import { unreadMessages } from "../store/messages/wakeEvidence.ts";
-import type { UnreadMessage } from "../store/types.ts";
+import { StoreError, type UnreadMessage } from "../store/types.ts";
 import { upgradeHistory } from "../store/upgrade.ts";
 import { readRequests, type RequestRecord } from "../store/work-records/requests.ts";
 import { readWorkRecords, type WorkRecord } from "../store/work-records/work.ts";
@@ -31,10 +31,23 @@ export interface StoreWorkSnapshot {
   readonly unread: readonly UnreadMessage[];
   /** Whether a landing or close at this time predates Coordination Kit 20 on the store. */
   readonly predatesUpgrade: (at: string) => boolean;
+  /** The error that made the store unavailable. */
+  readonly failure?: unknown;
 }
 
-function empty(state: StoreSourceState): StoreWorkSnapshot {
+/**
+ * Why an unavailable store could not be read: the refusal code of a store or state-directory
+ * error, else `store-unreadable`.
+ */
+export function storeUnavailableReason(error: unknown): string {
+  return error instanceof StoreError || error instanceof StateRootError
+    ? error.code
+    : "store-unreadable";
+}
+
+function empty(state: StoreSourceState, failure?: unknown): StoreWorkSnapshot {
   return {
+    ...(failure === undefined ? {} : { failure }),
     holds: [],
     predatesUpgrade: () => false,
     questions: [],
@@ -65,10 +78,7 @@ export function readStoreWork(env: NodeJS.ProcessEnv, layout: Layout): StoreWork
     store = Store.readLayout({ env }, layout);
     return store === null ? empty({ status: "absent" }) : snapshotStoreWork(store);
   } catch (error) {
-    return empty({
-      reason: error instanceof StateRootError ? error.message : "store-unreadable",
-      status: "unavailable",
-    });
+    return empty({ reason: storeUnavailableReason(error), status: "unavailable" }, error);
   } finally {
     store?.close();
   }

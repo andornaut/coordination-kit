@@ -5,6 +5,14 @@ import { isCanonicalUuid } from "../../core/ids.ts";
 import { isRootRecipient, readRecipient, ROOT_SOURCES, threadInputUnavailable } from "./queue.ts";
 import { type RpcClient, RpcError } from "./rpc.ts";
 
+/** A thread listing that could not establish a complete, well-formed inventory. */
+export class ThreadInventoryError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ThreadInventoryError";
+  }
+}
+
 interface Scope {
   readonly cwd: string;
   readonly project: string;
@@ -50,7 +58,7 @@ async function inventory(client: RpcClient, scope: Scope, archived: boolean) {
         (row.archived !== undefined && row.archived !== archived) ||
         (row.name !== null && typeof row.name !== "string")
       ) {
-        throw new Error("unverified thread inventory");
+        throw new ThreadInventoryError("unverified thread inventory");
       }
       names.set(row.id, row.name);
     }
@@ -64,7 +72,7 @@ async function inventory(client: RpcClient, scope: Scope, archived: boolean) {
     cursors.add(next);
     cursor = next;
   }
-  throw new Error("incomplete thread inventory");
+  throw new ThreadInventoryError("incomplete thread inventory");
 }
 
 export async function standaloneWakeBinding(

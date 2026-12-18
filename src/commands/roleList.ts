@@ -13,10 +13,11 @@ import {
   workspaceWakePaused,
 } from "../core/configuration/workspaceWake.ts";
 import { systemGit } from "../core/git.ts";
-import { resolveHarness } from "../registry/resolve.ts";
+import { resolveHarness, UnknownRole } from "../registry/resolve.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
 import { roleDirectories } from "../registry/worktree.ts";
+import { listApps, remoteName } from "../work/apps.ts";
 import { fail, parseOptions, usage } from "./args.ts";
 
 export const ROLE_LIST_OPTIONS = {} as const;
@@ -45,8 +46,12 @@ export interface RoleList {
   readonly root: string;
   readonly stateDir: string;
   readonly codexControlSocket: string | null;
+  /** The remote that publishes each app's default branch. */
+  readonly remote: string;
   readonly apps: readonly {
     readonly app: string;
+    /** The app checkout's default branch, derived as `status` and `work` derive it. */
+    readonly branch: string;
     readonly path: string | null;
     readonly short: string;
     readonly name: string;
@@ -56,7 +61,10 @@ export interface RoleList {
   readonly roles: readonly RoleListEntry[];
 }
 
-/** The registered roles selected by `addresses`, or all of them, with their launch facts. */
+/**
+ * The registered roles selected by `addresses`, or all of them, with their launch facts. An address
+ * none of whose roles is registered refuses `role-unregistered`.
+ */
 export function roleList(
   layout: Layout,
   registry: Registry,
@@ -66,10 +74,18 @@ export function roleList(
   const root = realpathSync(layout.root);
   const { apps } = layout.config;
   const git = systemGit(env);
+  const registered = (key: string) => Object.hasOwn(registry.roles, key);
+  for (const address of addresses) {
+    // An address none of whose configured roles is registered names no session to launch.
+    if (!resolveTargetList(apps, [address]).some(registered)) {
+      throw new UnknownRole(address);
+    }
+  }
   const selected =
     addresses.length === 0
       ? Object.keys(registry.roles)
-      : resolveTargetList(apps, addresses).filter((key) => Object.hasOwn(registry.roles, key));
+      : resolveTargetList(apps, addresses).filter(registered);
+  const branches = new Map(listApps(git, layout).map((app) => [app.id, app.branch]));
   const roles = [...new Set(selected)].sort().map((key): RoleListEntry => {
     const record = registry.roles[key]!;
     const { app, role } = splitRoleKey(key);
@@ -100,12 +116,14 @@ export function roleList(
       .sort()
       .map((app) => ({
         app,
+        branch: branches.get(app)!,
         brief: appBrief(root, layout.config, app),
         name: apps[app]!.name,
         path: resolve(root, apps[app]!.path),
         short: apps[app]!.short,
       })),
     codexControlSocket: codex ? resolveCodexControlSocket({ env }).path : null,
+    remote: remoteName(layout),
     revision: registry.revision,
     roles,
     root,

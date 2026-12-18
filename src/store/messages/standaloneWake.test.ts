@@ -4,7 +4,8 @@ import { join } from "node:path";
 
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { type RpcClient, RpcError } from "../../adapters/codex/rpc.ts";
+import { NativeConnectionError, type RpcClient, RpcError } from "../../adapters/codex/rpc.ts";
+import { ControlSocketPathError } from "../../adapters/shared/endpoints.ts";
 import { init } from "../../commands/project/init.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
 import { TEST_CLOCK, TEST_CONTEXT, TEST_GIT } from "../../core/testFixtures.ts";
@@ -258,6 +259,24 @@ describe("standalone Codex wake recovery", () => {
     expect(await wake()).toMatchObject({ reason: "recipient-binding-changed" });
     expect(readRegistry(layout).roles[role]?.conversations.codex).toBe(ART);
     expect(wakeState(store, role)).toEqual({ pending: true, outstanding: null });
+    expect(adds()).toEqual([]);
+  });
+  it("names the failed native exchange and propagates an unexpected error", async () => {
+    const { adds, layout, store } = await setup();
+    const wakeWith = (connect: () => Promise<RpcClient>) =>
+      wakeRecipient({ layout, store, env: {}, ports: { connect } }, role);
+    const failing = (error: Error) => () => Promise.reject(error);
+    expect(
+      await wakeWith(failing(new NativeConnectionError("native connection closed"))),
+    ).toMatchObject({
+      reason: "codex-inventory-unverified",
+      status: "guarded",
+    });
+    expect(await wakeWith(failing(new ControlSocketPathError()))).toMatchObject({
+      reason: "codex-control-socket-invalid",
+      status: "guarded",
+    });
+    await expect(wakeWith(failing(new TypeError("defect")))).rejects.toThrow("defect");
     expect(adds()).toEqual([]);
   });
 });

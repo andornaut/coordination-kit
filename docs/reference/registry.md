@@ -78,10 +78,12 @@ facts as one JSON object. It needs no session and runs while roles are held.
   "root": "/srv/workspace",
   "stateDir": "/srv/workspace/.coordination-kit",
   "codexControlSocket": null,
+  "remote": "origin",
   "apps": [
     {
       "app": "dashboard",
       "path": "/srv/dashboard",
+      "branch": "main",
       "short": "dash",
       "name": "Dashboard",
       "brief": null
@@ -89,6 +91,7 @@ facts as one JSON object. It needs no session and runs while roles are held.
     {
       "app": "workspace",
       "path": "/srv/workspace",
+      "branch": "main",
       "short": "workspace",
       "name": "workspace",
       "brief": "/srv/workspace/docs/roles/workspace.md"
@@ -126,7 +129,9 @@ facts as one JSON object. It needs no session and runs while roles are held.
 - `revision` is the registry revision; `root` and `stateDir` are absolute real paths. `stateDir`
   is Coordination Kit's own state folder. Other kits derive theirs from `root`, as
   `<root>/.<kit>/`; see [kit state](configuration.md#kit-state).
-- `apps` lists every configured app with its absolute `path`, its
+- `remote` is the configured remote, `origin` unless set.
+- `apps` lists every configured app with its absolute `path`, its checkout's
+  [default branch](configuration.md#default-branch) `branch`, its
   [short name](configuration.md#apps-and-roles) `short`, its display `name`, and `brief`, the
   absolute path of its app [brief](configuration.md#role-briefs), or null when the file is missing
   or no brief root applies.
@@ -145,7 +150,8 @@ facts as one JSON object. It needs no session and runs while roles are held.
   on Codex or has a Codex conversation, else null.
 
 Addresses select roles; `APP` selects every role of the app. Without one, every registered role
-is listed. An unknown app or role is refused with `unknown-address`.
+is listed. An unknown app or role is refused with `unknown-address`, and an address none of whose
+roles is registered with `role-unregistered`.
 
 ## role check
 

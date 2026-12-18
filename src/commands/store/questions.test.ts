@@ -761,6 +761,9 @@ describe("question commands", () => {
     expect(result.json).toMatchObject({
       workFile: { reason: "work-file-missing", status: "failed" },
     });
+    // The remote's HEAD ref names the default branch the main checkout must be on.
+    git(repo, "remote", "add", "origin", join(repo, "unused-remote"));
+    git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
     git(repo, "checkout", "-q", "-b", "other");
     expect((await tech("question", "link", "q-a")).json).toMatchObject({
       question: { state: "answered" },

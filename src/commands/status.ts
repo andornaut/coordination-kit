@@ -1,23 +1,31 @@
 // `coordination-kit status [ADDRESS]`: the read-only status of every configured app's work items,
-// as JSON or, for people, a Markdown digest.
+// as JSON or, for people, a Markdown digest. `--store-only` reads the store alone, with no Git.
 import { EXIT_OK, type Handler, type Io } from "../core/cli/io.ts";
 import type { CommandSpec } from "../core/cli/usage.ts";
 import { localGit } from "../core/git.ts";
-import { collectStatus, incomplete } from "../status/collect.ts";
+import {
+  collectStatus,
+  collectStoreStatus,
+  incomplete,
+  statusStoreFailure,
+} from "../status/collect.ts";
 import { STATE_FILTERS, type StateFilter } from "../status/derive.ts";
 import { renderMarkdown } from "../status/markdown.ts";
-import { StoreError } from "../store/types.ts";
-import { fail, optionalPositional, Usage, usage } from "./args.ts";
+import { fail, incompleteFailure, isoInstant, optionalPositional, Usage, usage } from "./args.ts";
 
 const STATUS_OPTIONS = {
   audit: { type: "boolean" },
   format: { type: "string" },
   since: { type: "string" },
   state: { multiple: true, type: "string" },
+  "store-only": { type: "boolean" },
 } as const;
 
 export const STATUS_SPEC = {
-  forms: [["[ADDRESS]", "since?", "state?", "audit?", "format?"]],
+  forms: [
+    ["[ADDRESS]", "since?", "state?", "audit?", "format?"],
+    ["[ADDRESS]", "store-only", "format?"],
+  ],
   group: "status",
   options: STATUS_OPTIONS,
   summary:
@@ -28,8 +36,6 @@ export const STATUS_SPEC = {
     state: "STATE",
   },
 } as const satisfies CommandSpec & { group: "status" };
-
-const ISO = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
 
 function statusUsage(io: Io, error: unknown): number {
   return usage(io, "status", STATUS_OPTIONS, error);
@@ -52,20 +58,26 @@ export const status: Handler = (io, root, args) => {
   if (states.some((state) => !(STATE_FILTERS as readonly string[]).includes(state))) {
     return statusUsage(io, new Usage(`--state must be one of ${STATE_FILTERS.join(", ")}`));
   }
-  if (since !== null && (!ISO.test(since) || Number.isNaN(Date.parse(since)))) {
-    return statusUsage(io, new Usage("--since needs an ISO date or timestamp with a timezone"));
+  const storeOnly = values["store-only"] === true;
+  if (storeOnly && (since !== null || states.length > 0 || values.audit === true)) {
+    return statusUsage(io, new Usage("--store-only takes no --since, --state or --audit"));
   }
   let report;
   try {
-    report = collectStatus({ git: localGit(io.env), io }, root, {
-      address,
-      audit: values.audit === true,
-      since,
-      states: states as StateFilter[],
-    });
+    if (since !== null) {
+      isoInstant(since);
+    }
+    report = storeOnly
+      ? collectStoreStatus({ io }, root, address)
+      : collectStatus({ git: localGit(io.env), io }, root, {
+          address,
+          audit: values.audit === true,
+          since,
+          states: states as StateFilter[],
+        });
   } catch (error) {
     return fail(io, error, (error) => statusUsage(io, error));
   }
   io.out(format === "markdown" ? renderMarkdown(report) : `${JSON.stringify(report)}\n`);
-  return incomplete(report) ? fail(io, new StoreError("status-incomplete")) : EXIT_OK;
+  return incomplete(report) ? fail(io, incompleteFailure(report[statusStoreFailure])) : EXIT_OK;
 };

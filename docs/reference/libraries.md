@@ -61,7 +61,7 @@ parameters come first and the subject last.
 - `loadLayout(root)` validates `coordination-kit.json` and resolves the state paths.
   `appLayout(layout, appId)` gives an app's ID, display name and directory (`repo`), throwing
   `UnknownApp` for an unconfigured app. `projectApp(layout)` returns the app of a root with one
-  app at `.`, else null. `validateConfig(value)` validates a configuration with each app's roles
+  app at `.` (or a path such as `./` that normalizes to it), else null. `validateConfig(value)` validates a configuration with each app's roles
   as role keys.
 - Configured roles: `roleKeys(config)`, `appRoleKeys(config, appId)` and
   `appOfRole(config, role)`.

@@ -1,6 +1,7 @@
 // The `status --format markdown` digest: per app, items under Done, In progress, New,
-// Outstanding and Waiting on the user. Each item appears under exactly one heading.
-import type { StatusItem, StatusReport } from "./collect.ts";
+// Outstanding and Waiting on the user. Each item appears under exactly one heading. A store-only
+// report has only the store sections.
+import type { StatusItem, StatusReport, StoreStatusReport } from "./collect.ts";
 import type { DerivedStatus } from "./derive.ts";
 
 const DIGEST_HEADINGS = [
@@ -88,7 +89,10 @@ function section(out: string[], heading: string, lines: readonly string[]): void
 }
 
 /** The digest of `report`, grouped per app under the five headings. */
-export function renderMarkdown(report: StatusReport, summarizeClosedGaps = true): string {
+export function renderMarkdown(
+  report: StatusReport | StoreStatusReport,
+  summarizeClosedGaps = true,
+): string {
   const out: string[] = ["# Status", ""];
   const { filters } = report;
   const applied = [
@@ -145,6 +149,9 @@ export function renderMarkdown(report: StatusReport, summarizeClosedGaps = true)
       ),
     ),
   );
+  if ("storeOnly" in report) {
+    return `${out.join("\n").trimEnd()}\n`;
+  }
   section(
     out,
     "Requests without a work file",

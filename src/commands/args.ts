@@ -354,7 +354,7 @@ function refusalOf(
     return { code: "unknown-address" };
   }
   if (error instanceof ConfigMissing) {
-    return { code: "config-missing" };
+    return { code: "config-missing", reason: reasonLine(error.path) };
   }
   if (error instanceof ConfigInvalid) {
     return { code: "config-invalid", reason: reasonLine(error.issues.join("; ")) };
@@ -448,10 +448,26 @@ export function fail(io: Io, error: unknown, printUsage?: (error: unknown) => nu
   }
 }
 
-/** An ISO 8601 instant, normalized to the store's `toISOString` form for ordered comparison. */
+const SINCE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?$/u;
+
+/**
+ * The one `--since` rule: an ISO 8601 date, read as midnight UTC, or a timestamp with a timezone,
+ * normalized to the store's `toISOString` form for ordered comparison. A time without a timezone
+ * is a usage error rather than local time.
+ */
 export function isoInstant(value: string): string {
-  if (!/^\d{4}-\d{2}-\d{2}T/.test(value) || !Number.isFinite(Date.parse(value))) {
-    throw new Usage("--since needs an ISO 8601 timestamp");
+  if (!SINCE.test(value) || !Number.isFinite(Date.parse(value))) {
+    throw new Usage("--since needs an ISO date or timestamp with a timezone");
   }
   return new Date(value).toISOString();
+}
+
+/**
+ * The error a partial report ends with: the unavailable source's own refusal when a retry cannot
+ * clear it, else the transient `status-incomplete`.
+ */
+export function incompleteFailure(cause: unknown): Error {
+  return cause instanceof Error && classify(cause).exit === EXIT_REFUSED
+    ? cause
+    : new StoreError("status-incomplete");
 }

@@ -28,20 +28,33 @@ import {
 } from "../../adapters/codex/queue.ts";
 import {
   connectControl,
+  NativeConnectionError,
   NativeTimeout,
   type RpcClient,
   RpcError,
 } from "../../adapters/codex/rpc.ts";
-import { standaloneWakeBinding } from "../../adapters/codex/wakeBinding.ts";
-import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
+import { standaloneWakeBinding, ThreadInventoryError } from "../../adapters/codex/wakeBinding.ts";
+import {
+  ControlSocketPathError,
+  resolveCodexControlSocket,
+} from "../../adapters/shared/endpoints.ts";
 import { type Layout, projectApp } from "../../core/configuration/layout.ts";
 import { withWorkspaceWake, workspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import { isRecord } from "../../core/encoding/pyjson.ts";
-import { systemGit } from "../../core/git.ts";
+import { JsonFileError } from "../../core/files/durable.ts";
+import { LockBusy } from "../../core/files/lock.ts";
+import { GitError, systemGit } from "../../core/git.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import type { Harness } from "../../registry/schema.ts";
-import { readRegistry, updateRegistry } from "../../registry/store.ts";
+import {
+  readRegistry,
+  RegistryInvalid,
+  RegistryMissing,
+  RegistryRoleUnconfigured,
+  RevisionConflict,
+  updateRegistry,
+} from "../../registry/store.ts";
 import { roleWorkingDirectory } from "../../registry/worktree.ts";
 import type { Store } from "../db.ts";
 import { questionHoldGuard } from "../decisions/questions.ts";
@@ -163,9 +176,56 @@ function wakeTarget(
           harness,
           revision: registry.revision,
         };
-  } catch {
-    return { harness: null, reason: "registry-unavailable" };
+  } catch (error) {
+    return { harness: null, reason: registryWakeReason(error) };
   }
+}
+
+/**
+ * The wake reason of a registry that could not be read: the refusal code a command would report.
+ * Any other error propagates.
+ */
+function registryWakeReason(error: unknown): string {
+  if (error instanceof RegistryMissing) {
+    return "registry-missing";
+  }
+  if (error instanceof RegistryInvalid) {
+    return "registry-invalid";
+  }
+  if (error instanceof RegistryRoleUnconfigured) {
+    return "registry-role-unconfigured";
+  }
+  if (error instanceof JsonFileError) {
+    return "registry-unavailable";
+  }
+  throw error;
+}
+
+/** An operating-system failure, such as a missing path or a refused socket. */
+function systemError(error: unknown): boolean {
+  return error instanceof Error && typeof (error as NodeJS.ErrnoException).syscall === "string";
+}
+
+/**
+ * The wake reason of a failed native exchange: an invalid control socket path, or a connection,
+ * deadline, refusal or inventory failure that leaves the binding unverified. Any other error
+ * propagates.
+ */
+function nativeWakeReason(error: unknown): string {
+  if (error instanceof ControlSocketPathError) {
+    return "codex-control-socket-invalid";
+  }
+  if (
+    error instanceof NativeConnectionError ||
+    error instanceof NativeTimeout ||
+    error instanceof RpcError ||
+    error instanceof QueueInventoryError ||
+    error instanceof ThreadInventoryError ||
+    systemError(error)
+  ) {
+    return "codex-inventory-unverified";
+  }
+  throw error;
 }
 
 function sameTarget(context: WakeContext, role: string, target: Target): boolean {
@@ -486,46 +546,62 @@ async function checkStandaloneBinding(
   if (guard.status !== "clear") {
     return { conversation: initial.conversation, initial, outstanding, pending };
   }
+  let registry;
   try {
-    const registry = readRegistry(layout);
-    if (initial.revision !== registry.revision) {
-      return { reason: "recipient-binding-changed" };
-    }
-    const client = await wakeConnection(context);
+    registry = readRegistry(layout);
+  } catch (error) {
+    return { reason: registryWakeReason(error) };
+  }
+  if (initial.revision !== registry.revision) {
+    return { reason: "recipient-binding-changed" };
+  }
+  let client: RpcClient;
+  try {
+    client = await wakeConnection(context);
+  } catch (error) {
+    return { reason: nativeWakeReason(error) };
+  }
+  try {
+    let cwd: string;
     try {
       const root = realpathSync(layout.root);
-      const cwd = roleWorkingDirectory(systemGit(context.env), root, layout.config, role);
+      cwd = roleWorkingDirectory(systemGit(context.env), root, layout.config, role);
       if (resolve(root, registry.host.root) !== root || realpathSync(cwd) !== cwd) {
         return { reason: "codex-project-unverified" };
       }
-      const result = await standaloneWakeBinding(
-        client,
-        { cwd, project: registry.host.nativeProjectId },
-        initial.conversation,
-      );
-      if ("reason" in result) {
-        return { reason: result.reason };
+    } catch (error) {
+      if (error instanceof GitError || systemError(error)) {
+        return { reason: "codex-project-unverified" };
       }
-      const { conversation } = result;
-      if (conversation !== initial.conversation) {
-        if (
-          Object.values(registry.roles).some((entry) =>
-            Object.values(entry.conversations).includes(conversation),
-          )
-        ) {
-          return { reason: "codex-replacement-already-bound" };
-        }
-        const queue = await noticeQueueGuard(client, conversation, role);
-        if (queue.status === "blocked") {
-          return { reason: queue.reason ?? "native-notice-queue-unverified" };
-        }
-      }
-      return { conversation, initial, outstanding, pending };
-    } finally {
-      client.close();
+      throw error;
     }
-  } catch {
-    return { reason: "codex-inventory-unverified" };
+    const result = await standaloneWakeBinding(
+      client,
+      { cwd, project: registry.host.nativeProjectId },
+      initial.conversation,
+    );
+    if ("reason" in result) {
+      return { reason: result.reason };
+    }
+    const { conversation } = result;
+    if (conversation !== initial.conversation) {
+      if (
+        Object.values(registry.roles).some((entry) =>
+          Object.values(entry.conversations).includes(conversation),
+        )
+      ) {
+        return { reason: "codex-replacement-already-bound" };
+      }
+      const queue = await noticeQueueGuard(client, conversation, role);
+      if (queue.status === "blocked") {
+        return { reason: queue.reason ?? "native-notice-queue-unverified" };
+      }
+    }
+    return { conversation, initial, outstanding, pending };
+  } catch (error) {
+    return { reason: nativeWakeReason(error) };
+  } finally {
+    client.close();
   }
 }
 
@@ -582,8 +658,12 @@ function applyBinding(
     return updated
       ? { ...current, conversation, revision: updated.revision }
       : blocked(WORKSPACE_WAKE_PAUSED);
-  } catch {
-    return blocked("codex-replacement-write-conflict");
+  } catch (error) {
+    return blocked(
+      error instanceof RevisionConflict || error instanceof LockBusy
+        ? "codex-replacement-write-conflict"
+        : registryWakeReason(error),
+    );
   }
 }
 

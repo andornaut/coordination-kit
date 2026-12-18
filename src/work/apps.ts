@@ -20,8 +20,10 @@ export interface App {
   readonly path: string;
   /** The main checkout holding the app, or null when it cannot be read. */
   readonly checkout: string | null;
-  /** The checkout's default branch, `main` unless the configuration names another. */
+  /** The checkout's default branch, as `defaultBranch` describes. */
   readonly branch: string;
+  /** Where `branch` came from. */
+  readonly branchSource: BranchSource;
   /** The remote that publishes the default branch, `origin` unless the configuration names another. */
   readonly remote: string;
   /** The app directory relative to its checkout: `""` at the checkout root, `/` separated. */
@@ -38,6 +40,64 @@ export interface App {
    * may clear.
    */
   readonly gitFailed?: boolean;
+}
+
+/** The remote that publishes each app's default branch: the configured `remote`, else `origin`. */
+export function remoteName(layout: Pick<Layout, "config">): string {
+  return layout.config.remote ?? "origin";
+}
+
+/**
+ * Where an app's default branch came from: the deprecated `defaultBranch`, the remote's HEAD ref,
+ * the primary checkout's current branch without a remote, or `main` when the remote has no HEAD
+ * ref or nothing can be read.
+ */
+export type BranchSource = "configured" | "remote" | "current" | "fallback";
+
+/**
+ * The default branch of the primary checkout `checkout`: the configured `defaultBranch`, else the
+ * branch `refs/remotes/<remote>/HEAD` points to, else, when the checkout has no such remote, its
+ * current branch, else `main`. A ref that cannot be read counts as unset.
+ */
+export function defaultBranch(
+  git: GitRunner,
+  layout: Pick<Layout, "config">,
+  checkout: string | null,
+): { readonly branch: string; readonly source: BranchSource } {
+  // CLEANUP (added 2026-12-17): Coordination Kit 21 removes `defaultBranch`; drop this override.
+  const configured = layout.config.defaultBranch;
+  if (configured !== undefined) {
+    return { branch: configured, source: "configured" };
+  }
+  if (checkout !== null) {
+    const remote = remoteName(layout);
+    const prefix = `refs/remotes/${remote}/`;
+    const target = gitLine(git, checkout, ["symbolic-ref", "--quiet", `${prefix}HEAD`]);
+    if (target?.startsWith(prefix) === true && target.length > prefix.length) {
+      return { branch: target.slice(prefix.length), source: "remote" };
+    }
+    if (!hasRemote(git, checkout, remote)) {
+      const current = gitLine(git, checkout, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+      if (current !== null && current !== "") {
+        return { branch: current, source: "current" };
+      }
+    }
+  }
+  return { branch: "main", source: "fallback" };
+}
+
+/** Whether the checkout configures the remote; one that cannot be read counts as configured. */
+export function hasRemote(git: GitRunner, checkout: string, remote: string): boolean {
+  const remotes = gitLine(git, checkout, ["remote"]);
+  return remotes === null || remotes.split("\n").includes(remote);
+}
+
+function gitLine(git: GitRunner, checkout: string, args: readonly string[]): string | null {
+  try {
+    return git(checkout, args).trim();
+  } catch {
+    return null;
+  }
 }
 
 /** A Git failure reading an app's checkout: the transient `app-git-failed`. */
@@ -97,18 +157,29 @@ function within(checkout: string, path: string): string | null {
 /** Every configured app, in ID order, with its checkout resolved through Git. */
 export function listApps(git: GitRunner, layout: Layout): App[] {
   const { renamed } = layout.config;
+  const branches = new Map<string, ReturnType<typeof defaultBranch>>();
+  const branchOf = (checkout: string | null) => {
+    if (checkout === null) {
+      return defaultBranch(git, layout, null);
+    }
+    let found = branches.get(checkout);
+    if (found === undefined) {
+      found = defaultBranch(git, layout, checkout);
+      branches.set(checkout, found);
+    }
+    return found;
+  };
   return Object.entries(layout.config.apps)
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
     .map(([id, entry]) => {
       const location = resolve(layout.root, entry.path);
       const path = real(location) ?? location;
       const base = {
-        branch: layout.config.defaultBranch ?? "main",
         defaultRole: entry.defaultRole,
         id,
         name: entry.name,
         path,
-        remote: layout.config.remote ?? "origin",
+        remote: remoteName(layout),
         roles: entry.roles,
         ...(renamed === undefined ? {} : { renamed }),
       };
@@ -131,8 +202,11 @@ export function listApps(git: GitRunner, layout: Layout): App[] {
       if (reason === null && (checkout === null || inside === null)) {
         reason = "app-checkout-unavailable";
       }
+      const { branch, source } = branchOf(reason === null ? checkout : null);
       return {
         ...base,
+        branch,
+        branchSource: source,
         checkout: reason === null ? checkout : null,
         ...(gitFailed ? { gitFailed } : {}),
         reason,
@@ -142,7 +216,10 @@ export function listApps(git: GitRunner, layout: Layout): App[] {
 }
 
 /** The app with this ID, or the app a former ID was renamed to. */
-export function appNamed(apps: readonly App[], name: string): App {
+export function appNamed<T extends Pick<App, "id" | "renamed">>(
+  apps: readonly T[],
+  name: string,
+): T {
   const found =
     apps.find((app) => app.id === name) ??
     apps.find((app) => currentName(app, name, "app") === app.id);
@@ -153,7 +230,10 @@ export function appNamed(apps: readonly App[], name: string): App {
 }
 
 /** The app owning a role key. */
-export function appOfRoleKey(apps: readonly App[], role: string): App | undefined {
+export function appOfRoleKey<T extends Pick<App, "roles">>(
+  apps: readonly T[],
+  role: string,
+): T | undefined {
   return apps.find((app) => app.roles.includes(role));
 }
 

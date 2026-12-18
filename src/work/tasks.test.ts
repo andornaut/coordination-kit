@@ -1048,6 +1048,8 @@ it("carries a proposal's standard work file from file --write through landing", 
     expect(JSON.parse(await ok("work", "list"))).toMatchObject({
       items: [{ id: TASK, kind: "proposed", milestone: "landed" }],
     });
+    // The remote's HEAD ref names the default branch `check` expects.
+    git(repo, "remote", "set-head", "origin", "main");
     expect(JSON.parse(await ok("check"))).toMatchObject({ ok: true });
 
     // An answered question writes its decision into the landed file's Decisions section.

@@ -32,9 +32,11 @@ import { Store } from "../store/db.ts";
 import { openQuestion, setHold } from "../store/decisions/questions.ts";
 import { sendMessage } from "../store/messages/messages.ts";
 import { appendImportedRequest, type ImportedRequest } from "../store/testStore.ts";
+import { StoreError } from "../store/types.ts";
 import { recordEvidence } from "../store/work-records/work.ts";
 import type { ShipmentPath } from "../workfiles/files.ts";
 import { collectStatus, type StatusItem, type StatusReport, StatusUsageError } from "./collect.ts";
+import { storeUnavailableReason } from "./sources.ts";
 
 type StatusOptions = Parameters<typeof collectStatus>[2];
 
@@ -779,6 +781,57 @@ describe("status", () => {
     expect([kit.pendingQuestions, kit.unread, kit.activeHolds]).toEqual([[], [], []]);
     expect(() => run(fixture, { address: "nowhere" })).toThrow("unknown app: nowhere");
     expect(() => run(fixture, { address: "No/where" })).toThrow(StatusUsageError);
+  });
+
+  it("reads only the store with --store-only, without the apps' Git", async () => {
+    const full = run(fixture, { address: TECH_ROLE });
+    const stored = await cli(fixture, TECH_ROLE, "--store-only");
+    expect(stored.code, stored.err).toBe(EXIT_OK);
+    const json = JSON.parse(stored.out);
+    expect(Object.keys(json).sort()).toEqual([
+      "activeHolds",
+      "filters",
+      "pendingQuestions",
+      "root",
+      "schema",
+      "store",
+      "storeOnly",
+      "unread",
+    ]);
+    expect(json).toMatchObject({
+      activeHolds: JSON.parse(JSON.stringify(full.activeHolds)),
+      pendingQuestions: JSON.parse(JSON.stringify(full.pendingQuestions)),
+      store: { status: "available" },
+      storeOnly: true,
+      unread: JSON.parse(JSON.stringify(full.unread)),
+    });
+    // No app checkout is read: a missing one leaves the store-only report complete.
+    const moved = await buildFixture();
+    renameSync(moved.game, join(moved.base, "moved-game"));
+    expect((await cli(moved, "--store-only")).code).toBe(EXIT_OK);
+    const markdown = await cli(moved, "--store-only", "--format", "markdown");
+    expect(markdown.out).toContain("## Active holds");
+    expect(markdown.out).not.toContain("## Requests without a work file");
+    expect(markdown.out).not.toContain(`## ${GAME}`);
+    for (const extra of [["--since", "2026-01-01"], ["--state", "done"], ["--audit"]]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await cli(fixture, "--store-only", ...extra)).code).toBe(EXIT_USAGE);
+    }
+  });
+
+  it("refuses with a store refusal a retry cannot clear, after the partial report", async () => {
+    const pointed = await buildFixture();
+    writeFileSync(join(pointed.root, ".coordination-kit", "work-protocol.json"), "{}\n");
+    const result = await cli(pointed);
+    expect(result).toMatchObject({ code: EXIT_REFUSED });
+    expect(JSON.parse(result.err)).toMatchObject({ error: "external-state-root" });
+    expect(JSON.parse(result.out).store).toEqual({
+      reason: "external-state-root",
+      status: "unavailable",
+    });
+    // The reason keeps a store refusal's own code; only an unexpected failure is store-unreadable.
+    expect(storeUnavailableReason(new StoreError("journal-corrupt"))).toBe("journal-corrupt");
+    expect(storeUnavailableReason(new Error("EIO: i/o error"))).toBe("store-unreadable");
   });
 
   it("takes one optional address and none of the removed scope options", async () => {

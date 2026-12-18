@@ -249,7 +249,9 @@ is no longer current does not count as a `sent` message here. The store then che
 
 1. The registry: an unregistered (`recipient-unregistered`), held (`recipient-held`: `ownership`
    not `active`, or `phase` `held` or `source-held`) or unbound (`recipient-unbound`) recipient
-   gets no wake.
+   gets no wake. A registry that cannot be read guards the wake with the code a command would
+   refuse with: `registry-missing`, `registry-invalid`, `registry-role-unconfigured` or
+   `registry-unavailable`.
 2. The [workspace wake pause](#workspace-wake-pause).
 3. The store guard, `questionHoldGuard`: a pending question owned by the recipient
    (`recipient-question-pending`) or an active hold on the recipient's role or app
@@ -269,7 +271,10 @@ directory (its [worktree](configuration.md#role-worktrees), or the app's directo
 not exist) with the archived thread's name that takes direct input, rebinds the role's Codex conversation to
 it under a revision-checked registry write and wakes it. Any doubt leaves the binding unchanged and
 guards the wake with a `codex-*` reason, such as `codex-replacement-missing` or
-`codex-replacement-ambiguous`.
+`codex-replacement-ambiguous`: `codex-inventory-unverified` when the control connection or a thread
+listing fails, `codex-control-socket-invalid` for an invalid socket path, `codex-project-unverified`
+when the working directory cannot be read and `codex-replacement-write-conflict` when the registry
+changed or is locked. Any other error is not a guard: it fails the send with its own code.
 
 An inbox read clears the outstanding wake on either harness. A `guarded` or `failed` wake leaves
 nothing outstanding, so the next stored original attempts one new wake. An `accepted` or Codex
@@ -523,7 +528,7 @@ replay.
 ## Work records
 
 Owner, scope, criteria and decisions stay in the work file, `<app path>/docs/work/<id>.md` on its
-checkout's default branch (`defaultBranch`, `main` unless configured). The store holds each
+checkout's [default branch](configuration.md#default-branch). The store holds each
 item's live progress, keyed by app ID and work ID. Commands take `APP:WORK_ID`, or a bare ID in
 the app holding the working directory or the only app (`work-app-required` otherwise). See
 [work files](work-files.md).

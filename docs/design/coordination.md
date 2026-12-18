@@ -140,4 +140,5 @@ Reference: [libraries](../reference/libraries.md), [work files](../reference/wor
 | ck-0194 | Match the host name as a whole word                                     | [ck-0194.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0194.md) |
 | ck-0195 | Resolve briefs from an app or top-level brief root                      | [ck-0195.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0195.md) |
 | ck-0198 | Prune the store in one locked pass without a preview                    | [ck-0198.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0198.md) |
+| ck-0200 | Report the cause of status, wake and configuration errors               | [ck-0200.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0200.md) |
 | ck-0201 | Verify store history once per open                                      | [ck-0201.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0201.md) |

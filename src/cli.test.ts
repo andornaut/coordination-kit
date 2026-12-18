@@ -298,7 +298,13 @@ describe("role check", () => {
       out: "",
     });
     const missing = await run(join(base, "no-game-coordinator"), "role", "check");
-    expect(missing).toMatchObject({ code: EXIT_REFUSED, err: '{"error":"config-missing"}\n' });
+    expect(missing).toMatchObject({
+      code: EXIT_REFUSED,
+      err: `${JSON.stringify({
+        error: "config-missing",
+        reason: join(base, "no-game-coordinator", "coordination-kit.json"),
+      })}\n`,
+    });
     expect((await run(root, "role", "check", "--harness", "claude")).code).toBe(EXIT_USAGE);
     expect((await run(root, "role", "check", "Bad App")).code).toBe(EXIT_USAGE);
   });

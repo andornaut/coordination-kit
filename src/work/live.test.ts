@@ -1009,6 +1009,16 @@ describe("work commands", () => {
     expect(found).toMatchObject({ match: "title", query: "Owned item", status: "match" });
     expect(found.items.map(({ id }: { id: string }) => id)).toEqual(["sg-0003"]);
     expect(JSON.parse((await run("work", "list", "nothing here")).out).status).toBe("no-match");
+    // A store refusal a retry cannot clear ends the partial list with its own code.
+    const pointer = join(loadLayout(fixture.root).varDir, "work-protocol.json");
+    writeFileSync(pointer, "{}\n");
+    const pointed = await run("work", "list");
+    expect(pointed).toMatchObject({ exit: EXIT_REFUSED });
+    expect(JSON.parse(pointed.err)).toMatchObject({ error: "external-state-root" });
+    expect(JSON.parse(pointed.out)).toMatchObject({
+      complete: false,
+      store: { reason: "external-state-root", status: "unavailable" },
+    });
   });
 });
 

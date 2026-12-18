@@ -434,6 +434,14 @@ describe("store message commands", () => {
       "msg.closed",
     ]);
     expect((await tech("msg", "history", ART_ROLE)).json).toEqual({ events: [], schema: 1 });
+    // --since takes the status rule: a bare date is midnight UTC; a time needs a timezone.
+    const since = async (value: string) =>
+      ((await tech("msg", "history", TECH_ROLE, "--since", value)).json?.events as unknown[])
+        .length;
+    expect(await since("2000-01-01")).toBe(4);
+    expect(await since("2999-01-01")).toBe(0);
+    expect(await since("2000-01-01T00:00+01:00")).toBe(4);
+    expect((await tech("msg", "history", "--since", "2000-01-01T00:00")).code).toBe(EXIT_USAGE);
     // An unconfigured app's address selects the declared sender it names; an unknown role of a
     // configured app is refused.
     expect((await tech("msg", "history", "nobody")).json).toEqual({ events: [], schema: 1 });

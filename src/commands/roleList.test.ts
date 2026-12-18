@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -55,6 +56,7 @@ describe("role list", () => {
     expect(Object.keys(result.json).sort()).toEqual([
       "apps",
       "codexControlSocket",
+      "remote",
       "revision",
       "roles",
       "root",
@@ -62,6 +64,7 @@ describe("role list", () => {
     ]);
     expect(result.json).toMatchObject({
       codexControlSocket: SOCKET,
+      remote: "origin",
       revision: 1,
       root,
       stateDir: join(root, ".coordination-kit"),
@@ -70,6 +73,7 @@ describe("role list", () => {
       {
         app: "archies-dog-walks",
         brief: null,
+        branch: "main",
         path: join(base, "archies-dog-walks"),
         short: "archies-dog-walks",
         name: "Archie",
@@ -77,6 +81,7 @@ describe("role list", () => {
       {
         app: "art-kit",
         brief: null,
+        branch: "main",
         path: join(base, "art-kit"),
         short: "art-kit",
         name: "art-kit",
@@ -84,6 +89,7 @@ describe("role list", () => {
       {
         app: "chibis-way-home",
         brief: null,
+        branch: "main",
         path: join(base, "chibis-way-home"),
         short: "chibis-way-home",
         name: "Chibi",
@@ -91,6 +97,7 @@ describe("role list", () => {
       {
         app: "delivery-kit",
         brief: null,
+        branch: "main",
         path: join(base, "delivery-kit"),
         short: "delivery-kit",
         name: "delivery-kit",
@@ -98,6 +105,7 @@ describe("role list", () => {
       {
         app: "game-coordinator",
         brief: null,
+        branch: "main",
         path: root,
         short: "game-coordinator",
         name: "game-coordinator",
@@ -105,6 +113,7 @@ describe("role list", () => {
       {
         app: "game-kit",
         brief: null,
+        branch: "main",
         path: join(base, "game-kit"),
         short: "game-kit",
         name: "game-kit",
@@ -249,6 +258,16 @@ describe("role list", () => {
       err: '{"error":"unknown-address"}\n',
       json: null,
     });
+    // A configured app none of whose roles is registered names no session.
+    expect(await run(roleListCommand, root, "chibis-way-home")).toMatchObject({
+      code: 3,
+      err: '{"error":"role-unregistered"}\n',
+      json: null,
+    });
+    expect(await run(roleListCommand, root, "archies-dog-walks", "chibis-way-home")).toMatchObject({
+      code: 3,
+      err: '{"error":"role-unregistered"}\n',
+    });
     expect(await run(roleListCommand, root, "game-coordinator/tech")).toMatchObject({
       code: 3,
       err: '{"error":"unknown-address"}\n',
@@ -261,6 +280,45 @@ describe("role list", () => {
         json: null,
       });
     }
+  });
+});
+
+describe("role list default branch", () => {
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
+  const branches = async (root: string) => {
+    const { json } = await run(roleListCommand, root);
+    return {
+      branch: json.apps.find(({ app }: { app: string }) => app === "game-coordinator").branch,
+      remote: json.remote,
+    };
+  };
+
+  it("reports the remote's HEAD branch, else the current branch without a remote", async () => {
+    const { root } = fixture();
+    git(root, "checkout", "-q", "-b", "trunk");
+    expect(await branches(root)).toEqual({ branch: "trunk", remote: "origin" });
+    git(root, "remote", "add", "origin", join(root, "unused-remote"));
+    expect(await branches(root)).toEqual({ branch: "main", remote: "origin" });
+    git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop");
+    expect(await branches(root)).toEqual({ branch: "develop", remote: "origin" });
+  });
+
+  it("reports the configured remote and the deprecated defaultBranch override", async () => {
+    const { root } = fixture();
+    git(root, "remote", "add", "upstream", join(root, "unused-remote"));
+    git(root, "symbolic-ref", "refs/remotes/upstream/HEAD", "refs/remotes/upstream/stable");
+    writeFixtureJson(join(root, "coordination-kit.json"), {
+      ...coordinatorConfig(),
+      remote: "upstream",
+    });
+    expect(await branches(root)).toEqual({ branch: "stable", remote: "upstream" });
+    writeFixtureJson(join(root, "coordination-kit.json"), {
+      ...coordinatorConfig(),
+      defaultBranch: "release",
+      remote: "upstream",
+    });
+    expect(await branches(root)).toEqual({ branch: "release", remote: "upstream" });
   });
 });
 
