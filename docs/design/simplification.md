@@ -17,10 +17,10 @@ next major release removes it.
 
 Every Boolean that can be omitted defaults to `false`, so omitting it means
 false: optional parameters, option keys, optional fields, configuration, CLI
-options and environment variables. Where `true` is the wanted default, the
-Boolean takes a positive name for the other state, such as `flat` for `lit:
-true` or `manual` for `auto: true`, or becomes an enum; names never start with
-`no`, `disable`, `skip` or `without`. Required Booleans, computed state and
+options and environment variables. A caller that wants `true` passes it
+explicitly; a Boolean may instead take a positive name for the other state, such
+as `flat` for `lit: true` or `manual` for `auto: true`, or become an enum. Names
+never start with `no`, `disable`, `skip` or `without`. Required Booleans, computed state and
 external schemas are exempt. Stored records and store events keep their names
 unless a migration ships with the change.
 
