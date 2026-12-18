@@ -7,11 +7,11 @@ package exports no modules.
 
 ## Ownership
 
-| Owner            | Owns                                                                                                                                                                                                                                                                            |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Coordination Kit | Identity, the [registry](https://github.com/andornaut/coordination-kit/blob/v20.4.0/docs/reference/registry.md), messages, questions, holds, wake delivery and [work records](https://github.com/andornaut/coordination-kit/blob/v20.4.0/docs/reference/store.md#work-records). |
-| Delivery Kit     | The [resident runner](https://github.com/andornaut/delivery-kit/blob/v18.2.0/docs/reference/runner.md) and the delivery of each app.                                                                                                                                            |
-| Workspace Kit    | Processes: tmux, launching and stopping frontends, startup briefs and Delivery Kit runner startup.                                                                                                                                                                              |
+| Owner            | Owns                                                                                                                                                                                                                                                                      |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Coordination Kit | Identity, the [registry](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/registry.md), messages, questions, holds, wake delivery and [work records](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/store.md#work-records). |
+| Delivery Kit     | The [resident runner](https://github.com/andornaut/delivery-kit/blob/main/docs/reference/runner.md) and the delivery of each app.                                                                                                                                         |
+| Workspace Kit    | Processes: tmux, launching and stopping frontends, startup briefs and Delivery Kit runner startup.                                                                                                                                                                        |
 
 A question that needs a conversation ID is Coordination Kit's, and one that
 needs a process or pane is Workspace Kit's.
@@ -19,7 +19,7 @@ needs a process or pane is Workspace Kit's.
 Each app is declared under `apps` in `coordination-kit.json`; a standalone
 project is one app at `.`. Workspace Kit takes the roles, their harnesses,
 conversations, working directories and briefs from Coordination Kit's
-[`role list`](https://github.com/andornaut/coordination-kit/blob/v20.4.0/docs/reference/commands.md#role-list),
+[`role list`](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#role-list),
 and commands select them by [address](../reference/commands.md#addresses).
 
 ## Sessions
@@ -112,7 +112,7 @@ After these facts, the brief adds the app brief verbatim under the heading
 below it. Each section appears only when `role list` reports its file.
 Coordination Kit resolves both from the app's brief root: `<app id>.md` for
 the optional app brief and `<role>.md` for each declared role; see its
-[role briefs](https://github.com/andornaut/coordination-kit/blob/v20.4.0/docs/reference/configuration.md#role-briefs).
+[role briefs](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/configuration.md#role-briefs).
 
 - A missing file is reported as `null`, and the brief omits that section.
 - `check` fails with Coordination Kit's `brief-root-missing`, `brief-missing`
@@ -127,7 +127,7 @@ new orientation message.
 
 Each Claude frontend receives wakes through an MCP server named
 `coordination-kit`, which runs Coordination Kit's
-[`wake channel`](https://github.com/andornaut/coordination-kit/blob/v20.4.0/docs/reference/commands.md#wake-channel).
+[`wake channel`](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#wake-channel).
 The channel takes its role from the Claude session that starts it. Workspace
 Kit writes the launch configuration under `.workspace-kit/`.
 

@@ -4,7 +4,7 @@
 configuration. Every command reads it, and a missing file exits 3; see
 [exit status](commands.md#output-and-exit-status). Apps, roles, short names
 and brief roots are set in `coordination-kit.json`; see Coordination Kit's
-[configuration](https://github.com/andornaut/coordination-kit/blob/v20.4.0/docs/reference/configuration.md).
+[configuration](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/configuration.md).
 
 ## Example
 

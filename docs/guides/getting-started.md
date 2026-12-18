@@ -4,9 +4,9 @@
 
 - Node.js 24.24 or later, Git, tmux, `flock` and the agent harnesses the roles use.
 - A Coordination Kit workspace: apps, roles and registry bindings. See
-  [Coordination Kit's getting started](https://github.com/andornaut/coordination-kit/blob/v20.4.0/docs/guides/getting-started.md).
+  [Coordination Kit's getting started](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md).
 - Delivery Kit, which Workspace Kit requires. See
-  [Delivery Kit's getting started](https://github.com/andornaut/delivery-kit/blob/v18.2.0/docs/guides/single-app.md).
+  [Delivery Kit's getting started](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/single-app.md).
 
 Run the setup from the workspace's primary Git checkout.
 
@@ -27,9 +27,9 @@ Run the setup from the workspace's primary Git checkout.
      https://github.com/andornaut/workspace-kit/releases/download/v0.20.1/workspace-kit-0.20.1.tgz
    ```
 
-3. Follow [Coordination Kit's app workspace setup](https://github.com/andornaut/coordination-kit/blob/v20.4.0/docs/guides/getting-started.md#set-up-an-app-workspace)
+3. Follow [Coordination Kit's app workspace setup](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md#set-up-an-app-workspace)
    for app configuration and registry bindings, and its
-   [work-file guide](https://github.com/andornaut/coordination-kit/blob/v20.4.0/docs/reference/work-files.md)
+   [work-file guide](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/work-files.md)
    for work records. In `coordination-kit.json`:
    - give each app whose ID should not name its sessions a `short` name; see
      [Session names](../design/architecture.md#session-names);
@@ -40,12 +40,12 @@ Run the setup from the workspace's primary Git checkout.
    kits' state folders in Git with `/.*-kit/`.
 5. Choose who runs delivery:
 
-   | Delivery                        | Setup                                                                                                                                                                                                                                              |
-   | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-   | Runner started by Workspace Kit | Follow [Delivery Kit's coordinated setup](https://github.com/andornaut/delivery-kit/blob/v18.2.0/docs/guides/single-app.md#an-existing-coordination-kit-workspace) and set [`delivery.managed`](../reference/configuration.md#delivery) to `true`. |
-   | Runner managed elsewhere        | Follow the same coordinated setup and omit `delivery` or leave `delivery.managed` `false`.                                                                                                                                                         |
-   | Sessions only                   | Omit `delivery` or leave `delivery.managed` `false`.                                                                                                                                                                                               |
-   | Independent delivery            | Use [Delivery Kit's standalone setup](https://github.com/andornaut/delivery-kit/blob/v18.2.0/docs/guides/single-app.md#a-lone-repository).                                                                                                         |
+   | Delivery                        | Setup                                                                                                                                                                                                                                           |
+   | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | Runner started by Workspace Kit | Follow [Delivery Kit's coordinated setup](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/single-app.md#an-existing-coordination-kit-workspace) and set [`delivery.managed`](../reference/configuration.md#delivery) to `true`. |
+   | Runner managed elsewhere        | Follow the same coordinated setup and omit `delivery` or leave `delivery.managed` `false`.                                                                                                                                                      |
+   | Sessions only                   | Omit `delivery` or leave `delivery.managed` `false`.                                                                                                                                                                                            |
+   | Independent delivery            | Use [Delivery Kit's standalone setup](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/single-app.md#a-lone-repository).                                                                                                         |
 
 ## Check, start and stop
 

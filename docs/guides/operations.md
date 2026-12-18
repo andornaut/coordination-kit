@@ -43,7 +43,7 @@ state and wake outcome.
 
 Coordination Kit registers a handoff target only when `coordination-kit join
 ADDRESS` runs inside the target session; see Coordination Kit's
-[handoffs](https://github.com/andornaut/coordination-kit/blob/v20.4.0/docs/reference/commands.md#handoffs).
+[handoffs](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#handoffs).
 Prepare a Claude target in this order:
 
 1. `coordination-kit handoff open TARGET ADDRESS`, then `coordination-kit handoff ready`.
@@ -88,7 +88,7 @@ list its required changes.
    the installed Delivery Kit's `stop --root ROOT`. Verify that the resident
    exited, both locks are free, and admitted gates, CI watches and reporting
    have drained. See Delivery Kit's
-   [supervision reference](https://github.com/andornaut/delivery-kit/blob/v18.2.0/docs/reference/runner.md#supervision).
+   [supervision reference](https://github.com/andornaut/delivery-kit/blob/main/docs/reference/runner.md#supervision).
 3. For selected state, use the matching offline reader and preserve
    verification and export access.
 4. Install the exact qualified package set at the workspace root, as in
