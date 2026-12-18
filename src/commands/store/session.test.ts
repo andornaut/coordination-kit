@@ -102,7 +102,6 @@ describe("role join", () => {
     // Every role works in its app's directory, which is where its skills land.
     const app = join(base, "art-kit");
     mkdirSync(app, { recursive: true });
-    git(app, "init", "-q");
     const first = await kit("role", "join");
     expect(first.code, first.err).toBe(EXIT_OK);
     expect(first.json).toMatchObject({
@@ -186,7 +185,6 @@ describe("role join", () => {
     // A role's skills land in its app's directory.
     const app = join(layout.root, "..", "chibis-way-home");
     mkdirSync(app, { recursive: true });
-    git(app, "init", "-q");
     const tech = await stranger("role", "join", "chibis-way-home/tech");
     expect(tech.code, tech.err).toBe(EXIT_OK);
     expect(tech.json).toMatchObject({

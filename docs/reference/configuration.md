@@ -115,8 +115,8 @@ For example:
 - `ada/tech` of an app at `games/ada` in the root's own repository works in `games/ada`.
 
 [role list](commands.md#role-list) reports the directory as each role's `cwd`.
-[role join](commands.md#role-join) syncs the role's skills into `.agents/skills/` there, linked
-from `.claude/skills/`, and a [wake](store.md#wakes) looks for its
+[role join](commands.md#role-join) syncs the role's skills into `.agents/skills/` there, which
+Claude Code reads through the link `.claude/skills`, and a [wake](store.md#wakes) looks for its
 Codex conversation there. A session may run commands from a linked worktree with the primary
 checkout as `--root`. To keep worker worktrees untracked, add `.worktrees/` to `.gitignore`; no kit
 writes it.

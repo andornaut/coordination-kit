@@ -65,10 +65,10 @@ shell that runs the commands, including in a linked worktree. Every command take
 No kit writes `.gitignore`. In the primary checkout of an existing Git repository, ignore every
 kit's state folder, including `.coordination-kit/`, which the store requires ([why](../design/architecture.md#where-records-live)); `init` refuses with
 `state-not-ignored` otherwise. To keep worker worktrees untracked, also ignore `.worktrees/`.
-`role join` keeps its managed skills untracked through `info/exclude`. A project that commits its
-own skills and ignores the rest of `.claude/` and `.agents/` uses `/.claude/*` with
-`!/.claude/skills/`, and `/.agents/*` with `!/.agents/skills/`, instead of a plain `.claude/`
-entry, which would also ignore its skills.
+Commit the skills `role join` installs and the [skill link](#link-the-project-skills) it creates
+like the project's other skills. To ignore the rest of `.claude/` and `.agents/`, use `/.claude/*`
+with `!/.claude/skills`, which matches the link, and `/.agents/*` with `!/.agents/skills/`,
+instead of a plain `.claude/` entry, which would also ignore the link.
 Then use the helper with the verified archive and run [`init`](../reference/commands.md#init).
 
 ```sh
@@ -101,6 +101,27 @@ it and `.gitignore`. [Back up](operations.md#back-up-and-verify-the-store) the i
 `.coordination-kit/` directory separately. Start your
 agent session in the primary checkout, [join its role](#start-or-resume-a-registered-session) and
 follow the [standalone walkthrough](standalone.md#start-and-build).
+
+### Link the project skills
+
+Every harness reads project skills from `.agents/skills/`; Claude Code reads them through one
+committed relative link, `.claude/skills` to `../.agents/skills`. The first `role join` creates
+the link when `.claude/skills` is missing. Commit it with the installed and the project's own
+skills. Projects keep no `.codex/skills`: `role join` removes the kit's skills and links to the
+shared skills there and reports anything else left, which you move into `.agents/skills`.
+
+A project with an existing `.claude/skills` folder converts it once, after `role join` has removed
+the kit's skills from it:
+
+```sh
+mkdir -p .agents/skills
+mv .claude/skills/* .agents/skills/
+rmdir .claude/skills
+ln -s ../.agents/skills .claude/skills
+git add .claude/skills .agents/skills
+```
+
+Until then, `role join` reports `skillSync` as `partial` and Claude Code lacks the managed skills.
 
 ## Set up an app workspace
 
@@ -138,10 +159,9 @@ ck role join ops
 
 The first bind registers the session for the role and records the session start. Later, run
 `role join` alone to resume the binding. It prints the role and its counts of open messages,
-questions and holds. Each `role join` overwrites the managed skills in `.agents/skills/`, linked
-from `.claude/skills/`, in the app's directory in its primary checkout, where every role works
-([role directories](../reference/configuration.md#role-directories)), and keeps them untracked
-through the repository's `info/exclude`. After Claude `/clear`,
+questions and holds. Each `role join` overwrites the managed skills in `.agents/skills/`, which
+Claude Code reads through the [skill link](#link-the-project-skills), in the app's directory in its primary checkout, where every role works
+([role directories](../reference/configuration.md#role-directories)). After Claude `/clear`,
 `role join` rebinds the new conversation when its transcript proves the `/clear`.
 
 The kit keeps no role checkpoint. A starting or resumed session rebuilds its state from

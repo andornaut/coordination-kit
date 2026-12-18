@@ -278,18 +278,36 @@ without an address is a usage error.
 - Each `role join` overwrites the managed skills `coordination-lifecycle` and
   `coordination-session` from the installed kit in the app's directory in its primary checkout,
   for every harness: each skill once at `.agents/skills/<name>/`, removing files the kit no longer
-  bundles, with the relative link `.claude/skills/<name>` to `../../.agents/skills/<name>` for
-  Claude Code. It writes nothing in `.codex/skills`. Before writing, it appends each skill's
-  folder and link that Git does not already ignore to the repository's `info/exclude` (in the
-  common Git directory), never to `.gitignore`, and reports a path that stays tracked or
-  unignored as unavailable. It removes the real folders of earlier copies in `.claude/skills` and
-  `.codex/skills` and of the retired `agent-cleanup`, `coordination-status` and
-  `coordination-work-review` skills; the
+  bundles. The project commits them like its other skills. It removes the real folders of the
+  retired `agent-cleanup`, `coordination-handoff`, `coordination-recovery`, `coordination-status`
+  and `coordination-work-review` skills; the
   [reviewer skill](../guides/ai-review.md#name-the-reviewer-skill) is a global skill.
-  `skillSync`, `{status: "synced", updated, removed, excluded}`, lists the skills it changed and
-  removed and the exclude patterns it appended, and is absent when nothing changed. Managed skills
-  are kit-owned: edit them in the Coordination Kit repository, never in place. A failed sync
-  prints `{status: "unavailable", reason}` and the session still starts.
+- Claude Code reads the same skills through the project's link `.claude/skills` to
+  `../.agents/skills`, which the project commits. When `.claude/skills` is missing, `role join`
+  creates the link. A link that resolves to `.agents/skills` stays as it is. A real
+  `.claude/skills` folder keeps everything but the kit's own managed and retired skill folders,
+  which `role join` removes from it; [replace the folder](../guides/getting-started.md#link-the-project-skills)
+  with the link. A link to anywhere else stays unchanged.
+- Projects keep no `.codex/skills`: Codex reads `.agents/skills`. `role join` removes the kit's
+  managed and retired skill folders there, and any link there (or `.codex/skills` itself as a link)
+  that points into `.agents/skills` or `.claude/skills`, then `.codex/skills` and `.codex` once
+  empty. Other folders and links there stay and are reported.
+- `skillSync` is absent when nothing changed, Claude Code reads the skills and `.codex/skills`
+  holds nothing. Otherwise it is one of:
+
+  ```text
+  {status: "synced", updated, removed, linked, codex: {removed, kept}}
+  {status: "partial", reason, updated, removed, linked, codex: {removed, kept}}
+  {status: "unavailable", reason}
+  ```
+
+  `updated` and `removed` list skill names, `linked` is whether this join created
+  `.claude/skills`, and `codex` lists the paths removed from `.codex` and the entries left in
+  `.codex/skills`, which repeat on every join until the owner removes them. `partial` means the skills are
+  installed but `.claude/skills` is a folder or a foreign link, so Claude Code lacks them; it
+  repeats on every join until the owner fixes the link. `unavailable` means the sync failed. The
+  session starts in every case. Managed skills are kit-owned: edit them in the Coordination Kit
+  repository, never in place.
 
 ### role list
 

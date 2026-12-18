@@ -2,7 +2,7 @@ node_modules/
 dist/
 .worktrees/
 /.claude/*
-!/.claude/skills/
+!/.claude/skills
 /.agents/*
 !/.agents/skills/
 AGENTS.md

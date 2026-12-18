@@ -440,10 +440,8 @@ describe("standalone role join", () => {
       });
       for (const skill of ["coordination-lifecycle", "coordination-session"]) {
         expect(existsSync(join(root, ".agents", "skills", skill, "SKILL.md"))).toBe(true);
-        expect(readlinkSync(join(root, ".claude", "skills", skill))).toBe(
-          `../../.agents/skills/${skill}`,
-        );
       }
+      expect(readlinkSync(join(root, ".claude", "skills"))).toBe("../.agents/skills");
       expect(existsSync(join(root, ".codex"))).toBe(false);
       expect(readRegistry(loadLayout(root)).roles.sample).toMatchObject({
         conversations: { [harness]: MAINTAINER },
