@@ -51,7 +51,7 @@ import { readWorkspaceSettings } from "./workspace-settings.ts";
 const OPTION = "1. I am using this for local development";
 
 export function runnerRunning(status: RunnerStatus): boolean {
-  return status.runner_lock_held || status.loop_lock_held;
+  return status.runnerLockHeld || status.loopLockHeld;
 }
 
 export function verifyStarted(status: RunnerStatus, expectedPid: number | undefined): string[] {
@@ -59,13 +59,13 @@ export function verifyStarted(status: RunnerStatus, expectedPid: number | undefi
   if (!status.running) {
     problems.push("runner is not running");
   }
-  if (!status.runner_lock_held) {
+  if (!status.runnerLockHeld) {
     problems.push("runner lock is not held");
   }
-  if (!status.loop_lock_held) {
+  if (!status.loopLockHeld) {
     problems.push("loop lock is not held");
   }
-  if (status.identity_status !== "current") {
+  if (status.identityStatus !== "current") {
     problems.push("runner identity is not current");
   }
   if (status.identity?.pid !== expectedPid) {

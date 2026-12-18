@@ -181,7 +181,7 @@ test("status reports Coordination Kit's role check and wakes beside the session 
 
 test("status is complete only when it read every source for the selected roles", async (t) => {
   const { ck, root, state } = startupFixture(t);
-  const runner = { status: "not running", runner_lock_held: false, loop_lock_held: false };
+  const runner = { status: "not running", runnerLockHeld: false, loopLockHeld: false };
   let report: any;
   const base: Ports = {
     ck,

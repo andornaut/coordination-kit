@@ -1,7 +1,7 @@
 // `check [ADDRESS...]`: read-only configuration check. It validates workspace-kit.json, the kits
 // installed at the workspace root, the selected roles' session names and working directories, and
-// the notify addresses, then runs `coordination-kit check`, whose problems and warnings it lists,
-// and, unless delivery.managed is false, `delivery-kit check --root ROOT`. It reads no runtime
+// the notify addresses, then runs `coordination-kit check` and, unless delivery.managed is false,
+// `delivery-kit check --root ROOT`, and lists their problems and warnings. It reads no runtime
 // state: no process, pane, conversation or Coordination Kit store.
 import { existsSync } from "node:fs";
 
@@ -116,12 +116,11 @@ export function runCheck(ports: Ports, request: Request): number {
   // A workspace that does not manage its runner may have no delivery app, which Delivery Kit
   // reports as a problem. Unreadable settings still run the check.
   const delivery = settings?.deliveryManaged === false ? null : deliveryCheck(ports, root);
-  if (delivery?.error) {
-    problems.push(
-      problem("delivery-check-failed", `delivery-kit check failed: ${String(delivery.error)}`),
-    );
-  } else if (delivery && !delivery.ok) {
-    problems.push(problem("delivery-check-problems", "delivery-kit check reported problems"));
+  if (delivery && "error" in delivery) {
+    problems.push(problem("delivery-check-failed", `delivery-kit check failed: ${delivery.error}`));
+  } else if (delivery) {
+    problems.push(...delivery.problems);
+    warnings.push(...delivery.warnings);
   }
   output(
     JSON.stringify(
@@ -131,7 +130,10 @@ export function runCheck(ports: Ports, request: Request): number {
         revision: roleList?.revision ?? null,
         kits,
         coordination: { check: coordination },
-        delivery: { managed: settings?.deliveryManaged ?? null, check: delivery },
+        delivery: {
+          managed: settings?.deliveryManaged ?? null,
+          check: delivery && !("error" in delivery) ? delivery.report : delivery,
+        },
         problems,
         warnings,
       },

@@ -133,7 +133,8 @@ carries `remoteControl: true` and its Remote Control title,
 `problems` and `warnings` are lists of `{code, message, subject, path, line}`
 objects. `code` is stable, `message` is for people, and `subject` is the role
 address or app the entry concerns, absent when it concerns none. `path` and
-`line` appear only on entries from Coordination Kit that give them:
+`line` appear only on entries from Coordination Kit or Delivery Kit that give
+them:
 
 ```json
 {
@@ -146,8 +147,11 @@ address or app the entry concerns, absent when it concerns none. `path` and
 `check` and `status` list the problems and warnings of
 [`coordination-kit check`](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#check)
 and [`coordination-kit role check`](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#role-check)
-as Coordination Kit reports them, with Coordination Kit's codes. The table
-lists Workspace Kit's own codes.
+as Coordination Kit reports them, with Coordination Kit's codes. `check` also
+lists the [problems](https://github.com/andornaut/delivery-kit/blob/main/docs/reference/commands.md#problems)
+and warnings of `delivery-kit check`, with Delivery Kit's codes, absolute
+paths and, for an app's entry, the app ID as `subject`. The table lists
+Workspace Kit's own codes.
 
 | Code                            | Commands                                  | Meaning                                                                                    |
 | ------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -160,7 +164,6 @@ lists Workspace Kit's own codes.
 | `notify-address-unknown`        | `check`                                   | A `delivery.notify` entry is neither a role address nor an app.                            |
 | `coordination-check-failed`     | `check`                                   | `coordination-kit check` did not run.                                                      |
 | `delivery-check-failed`         | `check`                                   | `delivery-kit check` did not run.                                                          |
-| `delivery-check-problems`       | `check`                                   | `delivery-kit check` reported problems.                                                    |
 | `working-directory-missing`     | `check`, `status`, `instructions`         | A selected role's working directory is missing.                                            |
 | `remote-configuration-mismatch` | `status`, `instructions`                  | A live frontend lacks its [remote configuration](configuration.md#remote-configuration).   |
 | `wake-channel-invalid`          | `status`, `instructions`                  | A role's wake channel cannot be built for its conversation.                                |
@@ -194,9 +197,9 @@ and checks that:
 - each selected role's working directory exists;
 - each `delivery.notify` entry is a registered address.
 
-It then runs `coordination-kit check` and lists its problems and warnings,
-and, unless `delivery.managed` is `false`, runs
-`delivery-kit check --root ROOT`. `check` reads no runtime state: no
+It then runs `coordination-kit check` and, unless `delivery.managed` is
+`false`, `delivery-kit check --root ROOT`, and lists their problems and
+warnings. `check` reads no runtime state: no
 process, pane, conversation or Coordination Kit store. `status` reports
 runtime state, including stale wake channels.
 
@@ -208,9 +211,9 @@ runtime state, including stale wake channels.
 A kit that is missing at the workspace root or outside its peer range is a
 problem, as is an unreadable install, such as
 `Workspace Delivery Kit install unreadable: PATH: REASON`. A failed Delivery
-Kit call or a Delivery Kit check that is not ok is a problem. Delivery Kit
-exits 0 or 1 with a check report, or 1 without one on a runtime error, which
-is reported as `{error}`.
+Kit call is the problem `delivery-check-failed`. Delivery Kit exits 0 or 1
+with a check report, or 1 without one on a runtime error, which is reported as
+`{error}`.
 
 ## status
 

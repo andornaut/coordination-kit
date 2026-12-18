@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { isAbsolute, resolve } from "node:path";
 
 import { type InstalledCli, installedMessaging } from "./installed-kits.ts";
-import { type Problem, problem } from "./problems.ts";
+import { normaliseProblems, type Problem, problem } from "./problems.ts";
 import { AddressNotInHandoff, HandoffClosed, Refusal, UnknownAddress } from "./refusal.ts";
 import type {
   AppEntry,
@@ -445,38 +445,6 @@ export function wakeControl(ports: Ports, root: string): CkWakeControl {
 }
 
 /**
- * Normalise the `problems` or `warnings` of a Coordination Kit validation result: a list of
- * `{code, message, subject?, path?, line?}`. Returns each entry with only those fields.
- */
-function normaliseCkProblems(raw: unknown): Problem[] | null {
-  if (!Array.isArray(raw)) {
-    return null;
-  }
-  const problems: Problem[] = [];
-  for (const entry of raw as unknown[]) {
-    if (
-      !isObject(entry) ||
-      !text(entry.code) ||
-      !text(entry.message) ||
-      !(entry.subject === undefined || text(entry.subject)) ||
-      !(entry.path === undefined || text(entry.path)) ||
-      !(entry.line === undefined || (Number.isSafeInteger(entry.line) && Number(entry.line) > 0))
-    ) {
-      return null;
-    }
-    const { code, line, message, path, subject } = entry;
-    problems.push({
-      code,
-      message,
-      ...(subject === undefined ? {} : { subject }),
-      ...(path === undefined ? {} : { path }),
-      ...(line === undefined ? {} : { line: line as number }),
-    });
-  }
-  return problems;
-}
-
-/**
  * Normalise a Coordination Kit validation result, `{"schema": 1, "ok": BOOLEAN, "problems",
  * "warnings", ...}`, which exits 0 when ok and 1 otherwise. Returns it with its problems and
  * warnings normalised, or null when `ok` disagrees with the exit status or with its problems.
@@ -488,8 +456,8 @@ function normaliseValidation(
   if (!isObject(raw) || raw.schema !== 1 || raw.ok !== passed) {
     return null;
   }
-  const problems = normaliseCkProblems(raw.problems);
-  const warnings = normaliseCkProblems(raw.warnings);
+  const problems = normaliseProblems(raw.problems);
+  const warnings = normaliseProblems(raw.warnings);
   if (problems === null || warnings === null || passed !== !problems.length) {
     return null;
   }

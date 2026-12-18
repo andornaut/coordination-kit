@@ -175,13 +175,13 @@ the runner's pushes use the repository's SSH configuration, such as a key or an
 `IdentityAgent` in the SSH config. A missing install fails each call, and
 `check` reports it as a problem.
 
-| Command                                            | Delivery Kit call                                        |
-| -------------------------------------------------- | -------------------------------------------------------- |
-| `check` unless `delivery.managed` is `false`       | `check --root ROOT`                                      |
-| `status`                                           | `status --root ROOT`                                     |
-| `start --all`                                      | `status --root ROOT`, then `start --root ROOT` if needed |
-| `stop --all`                                       | `stop --root ROOT`                                       |
-| `start ADDRESS`, `start --handoff`, `stop ADDRESS` | None                                                     |
+| Command                                            | Delivery Kit call                                               |
+| -------------------------------------------------- | --------------------------------------------------------------- |
+| `check` unless `delivery.managed` is `false`       | `check --root ROOT`                                             |
+| `status`                                           | `status --root ROOT`                                            |
+| `start --all`                                      | `status --root ROOT`, then `runner start --root ROOT` if needed |
+| `stop --all`                                       | `runner stop --root ROOT`                                       |
+| `start ADDRESS`, `start --handoff`, `stop ADDRESS` | None                                                            |
 
 `ROOT` is the workspace root. `start` and `stop` manage the runner only when
 `delivery.managed` is `true`.
@@ -189,13 +189,15 @@ the runner's pushes use the repository's SSH configuration, such as a key or an
 - `start` adds one `--notify ADDRESS` for each `delivery.notify` entry. The
   runner always messages each app's default role; without entries it has no
   other recipients. `status` reports the running runner's addresses.
-- `start` keeps a verified running runner. When Delivery Kit refuses `start`
-  (exit 3) because a runner already holds the root's locks, `start` reports
-  `blocked` with that reason. Delivery Kit starts nothing while its root check
-  reports a problem, and `start` reports `blocked` with the problems Delivery
-  Kit prints.
-- `stop` keeps Delivery Kit's default 900-second wait for every app to be idle
-  and waits up to 1080 seconds for the command.
+- `start` keeps a verified running runner. When Delivery Kit refuses
+  `runner start` with `runner-active` because a runner already holds the
+  root's locks, or with another refusal code, `start` reports `blocked` with
+  that reason. Delivery Kit starts nothing while its root check reports a
+  problem, and `start` reports `blocked` with the problems Delivery Kit prints.
+- `stop` keeps the default 15-minute wait of `runner stop` for every app to be
+  idle and waits up to 1080 seconds for the command. A stop that Delivery Kit
+  blocks, such as for an invalid deployment receipt, is reported as `blocked`
+  with each problem it reports.
 
 The runner reports are described under [status](../reference/commands.md#status),
 [start](../reference/commands.md#start) and [stop](../reference/commands.md#stop).
@@ -262,7 +264,7 @@ Ignore the state folders in Git. Configuration stays tracked:
 ## Compatibility
 
 Package peers are Coordination Kit `>=21.0.0 <22.0.0` and Delivery Kit
-`>=18.0.1 <19.0.0`. Workspace Kit finds each kit's CLI through the `bin` entry
+`>=19.0.0 <20.0.0`. Workspace Kit finds each kit's CLI through the `bin` entry
 of the package installed at the workspace root. It runs Coordination Kit only
 inside the peer range, so commands and startup instructions fail with a
 missing or out-of-range install. `check` reports a kit that is missing at the workspace

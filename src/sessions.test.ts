@@ -287,7 +287,7 @@ test("check validates configuration and kit installs without inspecting sessions
   installPackage(root, "@andornaut/workspace-kit", "0.5.1");
   let report: any;
   const dkCalls: string[][] = [];
-  let deliveryProblems: string[] = [];
+  let deliveryProblems: unknown[] = [];
   const state = {
     revision: 1,
     roles: [roleEntry("operator", { app: "example", cwd: root })],
@@ -308,9 +308,10 @@ test("check validates configuration and kit installs without inspecting sessions
         status: ok ? 0 : 1,
         stdout: JSON.stringify({
           schema: 1,
+          apps: [{ appId: "example", config: root, problems: deliveryProblems, warnings: [] }],
           ok,
-          apps: [{ appId: "example", config: root, problems: deliveryProblems }],
           problems: [],
+          warnings: [],
         }),
       };
     },
@@ -333,17 +334,17 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.equal(report.kits.installed.deliveryKit, null);
   assert.equal(report.kits.installed.workspaceKit, "0.5.1");
 
-  for (const version of ["18.0.0", "19.0.0"]) {
+  for (const version of ["18.4.0", "20.0.0"]) {
     installPackage(root, "@andornaut/delivery-kit", version);
     check(ports, args);
     assert.deepEqual(report.problems, [
       {
         code: "kit-peer-range",
-        message: `Workspace Delivery Kit ${version} is outside the peer range >=18.0.1 <19.0.0`,
+        message: `Workspace Delivery Kit ${version} is outside the peer range >=19.0.0 <20.0.0`,
       },
     ]);
   }
-  installPackage(root, "@andornaut/delivery-kit", "18.0.1");
+  installPackage(root, "@andornaut/delivery-kit", "19.0.0");
   dkCalls.length = 0;
   assert.equal(check(ports, args), 0);
   assert.deepEqual(dkCalls, [["check", "--root", root]]);
@@ -357,9 +358,10 @@ test("check validates configuration and kit installs without inspecting sessions
       managed: true,
       check: {
         schema: 1,
+        apps: [{ appId: "example", config: root, problems: [], warnings: [] }],
         ok: true,
-        apps: [{ appId: "example", config: root, problems: [] }],
         problems: [],
+        warnings: [],
       },
     },
     problems: [],
@@ -423,9 +425,13 @@ test("check validates configuration and kit installs without inspecting sessions
   };
   state.problems = [brokenLink];
   state.warnings = [deprecated];
-  deliveryProblems = [
-    "delivery-kit.json is invalid:\n  /loadLimit: must be a number above 0 and at most 30",
-  ];
+  // Delivery Kit's problems keep their own codes, with the app as subject.
+  const configInvalid = {
+    code: "config-invalid",
+    message: "/loadLimit: must be a number above 0; use pause to hold deliveries",
+    path: join(root, "delivery-kit.json"),
+  };
+  deliveryProblems = [configInvalid];
   assert.equal(check(ports, args), 1);
   assert.equal(report.coordination.check.ok, false);
   assert.equal(report.delivery.check.ok, false);
@@ -437,7 +443,7 @@ test("check validates configuration and kit installs without inspecting sessions
       path: "docs/README.md",
       line: 3,
     },
-    { code: "delivery-check-problems", message: "delivery-kit check reported problems" },
+    { ...configInvalid, subject: "example" },
   ]);
   assert.deepEqual(report.warnings, [deprecated]);
 
@@ -510,18 +516,18 @@ test("status reports the workspace's delivery runner and each app's last outcome
           runner: runnerFields
             ? {
                 status: "running",
-                runner_lock_held: true,
-                loop_lock_held: true,
+                runnerLockHeld: true,
+                loopLockHeld: true,
                 idle: true,
                 // Delivery Kit 15 reported drained, which Delivery Kit 16 drops.
                 ...(includeLegacyIdentity
                   ? { identity: { pid: 123, token: "fixture-token" }, drained: false }
                   : { identity: { pid: 123 } }),
-                identity_status: "current",
+                identityStatus: "current",
                 notify,
                 provenance: {
-                  resident_status: "attested",
-                  resident: { version: "18.0.0" },
+                  residentStatus: "attested",
+                  resident: { version: "19.0.0" },
                 },
               }
             : {},
@@ -529,10 +535,10 @@ test("status reports the workspace's delivery runner and each app's last outcome
             {
               appId: "example",
               delivery: {
-                push_sha: pushSha,
+                pushSha,
                 ci: "success",
                 deployment: "pending",
-                last_deployed_sha: lastDeployedSha,
+                lastDeployedSha,
               },
             },
           ],
@@ -551,7 +557,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
     idle: true,
     notify: ["games-workspace", "example/tech"],
     identityStatus: "current",
-    deliveryKitVersion: "18.0.0",
+    deliveryKitVersion: "19.0.0",
   };
   assert.deepEqual(output.delivery, {
     managed: true,

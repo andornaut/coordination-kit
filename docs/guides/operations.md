@@ -120,7 +120,7 @@ list its required changes.
    schedules and cursors. For an app-only change, drain that app's delivery.
 2. Park affected workspace writers. `workspace-kit stop --all --root .` pauses wakes
    and stops a runner that the workspace manages; stop an external runner with
-   the installed Delivery Kit's `stop --root ROOT`. Verify that the resident
+   the installed Delivery Kit's `runner stop --root ROOT`. Verify that the resident
    exited, both locks are free, and admitted gates, CI watches and reporting
    have drained. See Delivery Kit's
    [supervision reference](https://github.com/andornaut/delivery-kit/blob/main/docs/reference/runner.md#supervision).

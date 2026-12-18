@@ -27,17 +27,17 @@ const nativeEnv = {
 const stopped = {
   runner: {
     status: "not running",
-    runner_lock_held: false,
-    loop_lock_held: false,
+    runnerLockHeld: false,
+    loopLockHeld: false,
     identity: null,
   },
 };
 const runner = {
   status: "running",
-  runner_lock_held: true,
-  loop_lock_held: true,
+  runnerLockHeld: true,
+  loopLockHeld: true,
   identity: { pid: 5151 },
-  identity_status: "current",
+  identityStatus: "current",
 };
 const running = { runner };
 const receipt = { schema: 1, started: true, method: "spawn", pid: 5151 };
@@ -79,10 +79,10 @@ test("startup preserves busy and idle incumbents and never invokes runner contro
 test("startup refuses ambiguous lock state before spawning", () => {
   for (const status of [
     { ...runner, identity: null },
-    { ...runner, identity_status: "unattested" },
-    { ...runner, identity_status: "stale", runner_lock_held: false },
-    { ...runner, loop_lock_held: false },
-    { ...stopped.runner, loop_lock_held: undefined },
+    { ...runner, identityStatus: "unattested" },
+    { ...runner, identityStatus: "stale", runnerLockHeld: false },
+    { ...runner, loopLockHeld: false },
+    { ...stopped.runner, loopLockHeld: undefined },
     { ...stopped.runner, status: "running" },
     // Delivery Kit reports status and no running boolean.
     { ...stopped.runner, status: undefined, running: false },
@@ -106,7 +106,7 @@ test(
       ports.calls.map(({ args }) => args),
       [
         ["status", ...atRoot],
-        ["start", ...atRoot, "--notify", "games-workspace"],
+        ["runner", "start", ...atRoot, "--notify", "games-workspace"],
         ["status", ...atRoot],
       ],
     );
@@ -126,8 +126,8 @@ test("startup requires an exact receipt and the same running PID with both locks
     [{ ...receipt, started: false }, running, /exact startup receipt/],
     [receipt, { apps: [] }, /did not describe the runner/],
     [receipt, { runner: { ...runner, identity: { pid: 5152 } } }, /PID differs/],
-    [receipt, { runner: { ...runner, loop_lock_held: false } }, /loop lock/],
-    [receipt, { runner: { ...runner, identity_status: "unattested" } }, /identity is not current/],
+    [receipt, { runner: { ...runner, loopLockHeld: false } }, /loop lock/],
+    [receipt, { runner: { ...runner, identityStatus: "unattested" } }, /identity is not current/],
   ];
   for (const [startReceipt, status, reason] of scenarios) {
     const ports = runnerPorts([stopped, startReceipt, status]);
@@ -198,7 +198,7 @@ test(
         ports.calls.map(({ args }) => args),
         [
           ["status", "--root", workspace.root],
-          ["start", "--root", workspace.root, "--notify", "sample"],
+          ["runner", "start", "--root", workspace.root, "--notify", "sample"],
           ["status", "--root", workspace.root],
         ],
       );

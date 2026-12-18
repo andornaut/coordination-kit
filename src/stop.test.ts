@@ -61,20 +61,22 @@ function workspace(t: TestContext) {
       calls.push(["wakes", paused]);
     },
     dk: (args: string[], env: Env = {}) => {
-      assert.deepEqual(args, ["stop", "--root", root]);
+      assert.deepEqual(args, ["runner", "stop", "--root", root]);
       assert.equal(env.DELIVERY_KIT_ROOT, undefined);
       assert.equal(env.COORDINATION_KIT_ROOT, undefined);
       assert.equal(env.CODEX_THREAD_ID, undefined);
       assert.equal(env.CLAUDE_CODE_SESSION_ID, undefined);
-      calls.push([args[0]]);
+      calls.push(["stop"]);
       return {
         status: 0,
         stdout: JSON.stringify({
           schema: 1,
+          locksFree: true,
           method: "none",
           pid: null,
+          problems: [],
           stopped: true,
-          locksFree: true,
+          warnings: [],
         }),
       };
     },
@@ -278,7 +280,7 @@ test("stop preserves all apps when the fence fails and reports an unverified sto
   ]);
   assert.match(
     JSON.parse(String(output.at(-1))).runner.reason,
-    /idle stop \(delivery-kit stop failed: runner lock busy\)/,
+    /idle stop \(delivery-kit runner stop failed: runner lock busy\)/,
   );
 });
 
@@ -299,10 +301,10 @@ test("start clears the fence only after full exact restart", async (t) => {
         stdout: JSON.stringify({
           runner: {
             status: "running",
-            identity_status: "current",
+            identityStatus: "current",
             identity: { pid: 42 },
-            runner_lock_held: true,
-            loop_lock_held: true,
+            runnerLockHeld: true,
+            loopLockHeld: true,
           },
         }),
       };
