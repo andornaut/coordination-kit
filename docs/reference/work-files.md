@@ -157,11 +157,10 @@ finish supplies the done status in `status`.
    Otherwise the item stays open, and `work verify` reports their state under `ci` and exits 1.
 3. `work verify` records the merge as `merged` and `verified` evidence when missing. An item
    that declares `shipment` also needs that shipment: `source` needs the merge on the remote's
-   default branch (the remote default branch unless configured), `release` a release tag
-   (`vMAJOR.MINOR.PATCH`) or `published` evidence, and `deployment` `deployed` evidence, each
-   covering the merge. Record an exact published or deployed revision with
-   `work commit APP:WORK_ID SHA --stage published` or `--stage deployed`. Missing shipment evidence
-   refuses with `work-shipment-unverified`; add it and retry.
+   default branch, `release` a release tag (`vMAJOR.MINOR.PATCH`) or `published` evidence, and
+   `deployment` `deployed` evidence, each covering the merge. Record an exact published or deployed
+   revision with `work commit APP:WORK_ID SHA --stage published` or `--stage deployed`.
+   Missing shipment evidence refuses with `work-shipment-unverified`; add it and retry.
 
 A `superseded` item needs a successor on the default branch that names it in `supersedes`
 (`successor-missing`). Close an item whose work file says `cancelled` with `work cancel`.
