@@ -287,8 +287,9 @@ test("check validates configuration and kit installs without inspecting sessions
     findings: [] as unknown[],
     coordination: {} as { store?: unknown; staleChannels?: unknown[] },
   };
+  const ck = coordinationKit(state);
   const ports: Ports = {
-    ck: coordinationKit(state),
+    ck,
     processes: () => assert.fail("check inspects no process"),
     panes: () => assert.fail("check inspects no pane"),
     output: (text) => (report = JSON.parse(text)),
@@ -396,24 +397,19 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.deepEqual(report.delivery, { managed: false, check: null });
   assert.deepEqual(report.problems, ["coordination-kit check reported problems"]);
 
-  // Coordination Kit refused the role's latest wake because its wake channel runs old code. A
-  // stale channel of an unselected role is not reported.
+  // check reads no Coordination Kit store, so a stale wake channel or an unreadable store is not
+  // its problem.
   state.findings = [];
-  state.coordination.staleChannels = [
-    { role: "operator", wake: "w1", at: "2026-12-18T03:06:37.097Z" },
-    { role: "other", wake: "w2", at: "2026-12-18T03:06:37.097Z" },
-  ];
-  assert.equal(check(ports, args), 1);
-  assert.deepEqual(report.problems, [
-    "operator: wake channel runs a Coordination Kit that is no longer installed; " +
-      "reconnect /mcp or restart the session",
-  ]);
-  // A store that cannot be read is a problem.
-  state.coordination = { store: { status: "unavailable", reason: "store-unreadable" } };
-  assert.equal(check(ports, args), 1);
-  assert.deepEqual(report.problems, [
-    "coordination-kit status unavailable: store unavailable: store-unreadable",
-  ]);
+  state.coordination = {
+    store: { status: "unavailable", reason: "store-unreadable" },
+    staleChannels: [{ role: "operator", wake: "w1", at: "2026-12-18T03:06:37.097Z" }],
+  };
+  assert.equal(check(ports, args), 0);
+  assert.deepEqual(report.problems, []);
+  assert.equal(
+    ck.calls.some(({ args: ckArgs }) => ckArgs[0] === "status"),
+    false,
+  );
 });
 
 test("status reports the workspace's delivery runner and each app's last outcome", async (t) => {

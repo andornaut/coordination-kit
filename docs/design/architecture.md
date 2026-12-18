@@ -147,8 +147,8 @@ starts, `--held` starts and failed starts keep the pause.
 A running Claude frontend keeps its wake channel server on the code it
 started with. After the installed Coordination Kit changes, Coordination Kit
 refuses that server's wakes and, once it has refused one, lists the role under
-`staleChannels` in its `status`. Workspace Kit's `status` and `check` report
-each such role as a problem. Neither restarts anything; the
+`staleChannels` in its `status`. Workspace Kit's `status` reports each such
+role as a problem and restarts nothing; the
 [package set change](../guides/operations.md#change-the-package-set) restarts
 or reconnects the frontend.
 
@@ -208,7 +208,7 @@ imports no Coordination Kit modules and reads none of its files.
 | `role check [ADDRESS...]`                  | The identity part of `status`, and the guard before each launch by `start` and each `brief --send`: the role is bound, its conversation exists on its harness and the Codex socket answers |
 | `question list --state pending`            | Roles whose frontends `stop` must leave open                                                                                                                                               |
 | `wake status`, `wake pause`, `wake resume` | The wake pause in `status`, and around `stop --all` and `start --all`                                                                                                                      |
-| `status --format json`                     | Each selected role's pending questions, active holds and unread messages in `status`, and its stale wake channel in `status` and `check`                                                   |
+| `status --format json`                     | Each selected role's pending questions, active holds and unread messages in `status`, and its stale wake channel in `status`                                                               |
 | `msg send --key KEY`                       | Startup briefs for launched sessions and `brief --send`, keyed so a retry returns the stored original                                                                                      |
 | `wake channel`                             | The MCP channel server in each Claude frontend's launch configuration                                                                                                                      |
 

@@ -1,19 +1,17 @@
 // `check [ADDRESS...]`: read-only configuration check. It validates workspace-kit.json, the kits
 // installed at the workspace root, the selected roles' session names and working directories, and
-// the notify addresses, then runs `coordination-kit check`, `coordination-kit status` for stale
-// wake channels and, unless delivery.managed is false, `delivery-kit check --root ROOT`. It
-// inspects no process, pane or conversation.
+// the notify addresses, then runs `coordination-kit check` and, unless delivery.managed is false,
+// `delivery-kit check --root ROOT`. It reads no runtime state: no process, pane, conversation or
+// Coordination Kit store.
 import { existsSync } from "node:fs";
 
 import { EXIT_OK, EXIT_PROBLEMS, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
 import {
   coordinationCheck,
   errorMessage,
-  readCoordinationStore,
   readRoleList,
   resolveAddresses,
   roleEntry,
-  staleChannelProblems,
 } from "./coordination-cli.ts";
 import { assertNotifyAddresses, deliveryCheck } from "./delivery-runner.ts";
 import { kitProblems, kitVersions } from "./installed-kits.ts";
@@ -93,11 +91,6 @@ export function runCheck(ports: Ports, request: Request): number {
       attempt(() => problems.push(...sessionProblems(settings, roleList, roles)));
       attempt(() => assertNotifyAddresses(roleList, settings.deliveryNotify));
     }
-    const store = readCoordinationStore(ports, root);
-    if (store.status === "unavailable") {
-      problems.push(`coordination-kit status unavailable: ${String(store.reason)}`);
-    }
-    problems.push(...staleChannelProblems(store, roles));
   }
   const kits = kitVersions(root);
   problems.push(...kitProblems(kits));

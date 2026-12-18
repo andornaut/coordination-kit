@@ -103,10 +103,10 @@ export const commands: Record<string, CommandSpec> = {
     description:
       "Read-only and configuration only. Validate workspace-kit.json, the kits installed at " +
       "the workspace root and their peer ranges, the roles' session names and working " +
-      "directories and the notify addresses, and run coordination-kit check, " +
-      "coordination-kit status for stale wake channels and delivery-kit check. Print one " +
-      "JSON report and exit 1 if it lists problems. ADDRESS limits the session name, working " +
-      "directory and stale wake channel checks to those roles.",
+      "directories and the notify addresses, and run coordination-kit check and " +
+      "delivery-kit check. Read no runtime state. Print one JSON report and exit 1 if it " +
+      "lists problems. ADDRESS limits the session name and working directory checks to " +
+      "those roles.",
   },
   status: {
     addresses: "optional",

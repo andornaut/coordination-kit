@@ -12,7 +12,7 @@ workspace-kit --version [--json]
 
 | Command                             | Does                                                | Without `ADDRESS`                                                                                                                |
 | ----------------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| [`check [ADDRESS...]`](#check)      | Checks the configuration and kit installs           | Checks the session name, working directory and stale wake channel of every registered role. With `ADDRESS`, only those roles'.   |
+| [`check [ADDRESS...]`](#check)      | Checks the configuration and kit installs           | Checks the session name and working directory of every registered role. With `ADDRESS`, only those roles'.                       |
 | [`status [ADDRESS...]`](#status)    | Reports sessions, role checks, wakes and the runner | Reports every registered role, including unbound ones.                                                                           |
 | [`brief ADDRESS...`](#brief)        | Writes, and with `--send` sends, startup briefs     | Not allowed.                                                                                                                     |
 | [`start ADDRESS...\|--all`](#start) | Launches sessions                                   | A usage error. `--all` selects every registered role and the workspace-managed runner, and resumes wakes after a verified start. |
@@ -115,11 +115,10 @@ and checks that:
 - each selected role's working directory exists;
 - each `delivery.notify` entry is a registered address.
 
-It then runs `coordination-kit check`, `coordination-kit status` for each
-selected role's [stale wake channel](../design/architecture.md#stale-wake-channels)
-and, unless `delivery.managed` is `false`, `delivery-kit check --root ROOT`.
-An unavailable Coordination Kit store adds the problem
-`coordination-kit status unavailable: REASON`.
+It then runs `coordination-kit check` and, unless `delivery.managed` is
+`false`, `delivery-kit check --root ROOT`. `check` reads no runtime state: no
+process, pane, conversation or Coordination Kit store. `status` reports
+runtime state, including stale wake channels.
 
 | Field      | Value                                                                                                                                                                                                              |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -131,8 +130,7 @@ problem, as is an unreadable install, such as
 `Workspace Delivery Kit install unreadable: PATH: REASON`. A failed Delivery
 Kit call or a Delivery Kit check that is not ok is a problem. Delivery Kit
 exits 0 or 1 with a check report, or 1 without one on a runtime error, which
-is reported as `{error}`. Each selected role with a stale wake channel adds
-`ROLE: wake channel runs a Coordination Kit that is no longer installed; reconnect /mcp or restart the session`.
+is reported as `{error}`.
 
 ## status
 

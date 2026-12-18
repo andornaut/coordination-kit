@@ -103,4 +103,4 @@ list its required changes.
    (`workspace-kit stop ADDRESS`, then `workspace-kit start ADDRESS`) or
    reconnect its `coordination-kit` MCP server with `/mcp`, then read its
    inbox. Until then its [wake channel is stale](../design/architecture.md#stale-wake-channels),
-   which `status` and `check` report.
+   which `status` reports.
