@@ -6,14 +6,14 @@ import type { Layout } from "../core/configuration/layout.ts";
 import { stateDirectory } from "../core/configuration/stateDirectory.ts";
 import { systemGit } from "../core/git.ts";
 import { SHA256_HEX } from "../core/ids.ts";
-import { canonicalJson, eventHash, sha256 } from "./eventCodec.ts";
+import { canonicalJson, eventHash, freezeJson, sha256 } from "./eventCodec.ts";
 import type { FileProjection } from "./fileProjection.ts";
 import { assertCheckoutBinding, fileAuthority } from "./files/authority.ts";
 import {
   type CompactionCheckpoint,
   verifyCompactionCheckpoint,
 } from "./files/compaction/checkpoint.ts";
-import { openFileJournal } from "./files/journal.ts";
+import { journalVerified, openFileJournal } from "./files/journal.ts";
 import { fileLayoutProjection } from "./files/runtime.ts";
 import { type LegacyArchiveMetadata, legacyCompletionFingerprint } from "./legacyArchive.ts";
 import { ProjectionIndex } from "./projectionIndex.ts";
@@ -24,7 +24,6 @@ import {
   type EventInput,
   GENESIS,
   type JournalHead,
-  type Json,
   type JsonObject,
   type StoredEvent,
   StoreError,
@@ -70,15 +69,6 @@ export interface StoreContext {
 export const READ_ONLY_CLOCK: Clock = () => {
   throw new StoreError("store-read-only");
 };
-
-function freezeJson(value: Json): void {
-  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
-    for (const member of Object.values(value)) {
-      freezeJson(member);
-    }
-    Object.freeze(value);
-  }
-}
 
 /** One view of a file journal, or a disposable replay used to inspect a detached snapshot. */
 export class Store {
@@ -414,10 +404,11 @@ export class Store {
     this.#transaction(() => {
       let { hash: prevHash, seq } = this.head();
       for (const event of events) {
+        // A journal event is frozen once its hash is checked. verify() hashes every event again.
         if (
           event.seq !== seq + 1 ||
           event.prevHash !== prevHash ||
-          !this.#authentic(event, allowReduced)
+          !((!allowReduced && journalVerified(event)) || this.#authentic(event, allowReduced))
         ) {
           throw new StoreError("chain-broken", `at seq ${event.seq}`);
         }

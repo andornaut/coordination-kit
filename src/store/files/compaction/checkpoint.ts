@@ -1,6 +1,6 @@
 import { isRecord } from "../../../core/encoding/pyjson.ts";
 import { SHA256_HEX } from "../../../core/ids.ts";
-import { canonicalJson, eventHash, normalizeLinks, sha256 } from "../../eventCodec.ts";
+import { canonicalJson, eventHash, freezeJson, normalizeLinks, sha256 } from "../../eventCodec.ts";
 import type { LegacyArchiveMetadata } from "../../legacyArchive.ts";
 import {
   GENESIS,
@@ -55,6 +55,8 @@ export interface CheckpointPredecessor {
 }
 
 export const INITIAL_HEAD: CheckpointHead = { hash: GENESIS, seq: 0 };
+/** Frozen checkpoints and the receipt digest each already matched. */
+const QUALIFIED = new WeakMap<object, string>();
 const MESSAGE_FIELDS = ["bodySha256", "createdAt", "from", "id", "intent", "links", "to", "worker"];
 const RETIRABLE_TRANSPORT = new Set([
   "notice.consumed",
@@ -221,7 +223,7 @@ export function verifyCompactionCheckpoint(
     !isRecord(value) ||
     (value.schema !== 2 && value.schema !== 3 && value.schema !== 4) ||
     !Array.isArray(value.entries) ||
-    digest(value) !== receipt.digest
+    (QUALIFIED.get(value) !== receipt.digest && digest(value) !== receipt.digest)
   ) {
     throw new StoreError("checkpoint-digest-mismatch");
   }
@@ -265,6 +267,9 @@ export function verifyCompactionCheckpoint(
   ) {
     throw new StoreError("checkpoint-proof-mismatch");
   }
+  // A store open verifies the selected generation and then its receipt: digest the bytes once.
+  freezeJson(value);
+  QUALIFIED.set(value, receipt.digest);
   return checkpoint;
 }
 

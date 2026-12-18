@@ -18,7 +18,7 @@ import { isRecord } from "../../core/encoding/pyjson.ts";
 import { fsyncDirectory, tempPrefix, writeDurable } from "../../core/files/durable.ts";
 import { holdLock, LockBusy } from "../../core/files/lock.ts";
 import { isCanonicalUuid, SHA256_HEX } from "../../core/ids.ts";
-import { canonicalJson, eventHash, sha256 } from "../eventCodec.ts";
+import { canonicalJson, eventHash, freezeJson, sha256 } from "../eventCodec.ts";
 import {
   ensure,
   GENESIS,
@@ -79,6 +79,13 @@ const CHECKPOINT_FENCE = "checkpoint-fence.json";
 const RESERVATION = "compaction-reservation.json";
 const EMPTY_BASELINE: JournalBaseline = { head: { hash: GENESIS, seq: 0 }, keys: new Set() };
 const WRITE_TIMEOUT_SECONDS = 5;
+/** Frozen events parsed from batch bytes whose hashes and in-batch chain this module verified. */
+const VERIFIED = new WeakSet<StoredEvent>();
+
+/** True for an event read from a committed batch, already hashed against its recorded `hash`. */
+export function journalVerified(event: StoredEvent): boolean {
+  return VERIFIED.has(event);
+}
 
 function json(value: unknown): string {
   return `${canonicalJson(value)}\n`;
@@ -261,6 +268,10 @@ function parseBatch(bytes: Buffer, filename?: string): Batch {
   ensure(isEvent(first), "journal-corrupt");
   ensure(filename === undefined || filename === seqName(first.seq), "journal-corrupt");
   const events = verifyEvents(value.events, { hash: first.prevHash, seq: first.seq - 1 });
+  for (const event of events) {
+    freezeJson(event);
+    VERIFIED.add(event);
+  }
   const records: Companion[] = [];
   const seen = new Set<string>();
   for (const record of value.records as unknown[]) {

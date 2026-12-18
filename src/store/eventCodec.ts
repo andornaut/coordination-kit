@@ -37,6 +37,19 @@ export function canonicalJson(value: unknown): string {
   throw new StoreError("invalid-payload");
 }
 
+/**
+ * Freeze a JSON value at every depth, so a check already made on it stays true. An object that is
+ * already frozen is taken as frozen at every depth.
+ */
+export function freezeJson(value: unknown): void {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const member of Object.values(value)) {
+      freezeJson(member);
+    }
+    Object.freeze(value);
+  }
+}
+
 /** Lower-case hex sha256 of `value`; a string is hashed as UTF-8. */
 export function sha256(value: string | Uint8Array): string {
   return createHash("sha256").update(value).digest("hex");
