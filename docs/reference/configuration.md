@@ -247,9 +247,7 @@ Besides tracked files, Coordination Kit leaves these in a checkout:
 | `wake/`, `channel/`, `artifacts/`                            | Ignored | [Wake files](messages.md#wake-files), channel status files and artifacts. |
 | `workspace-wakes-paused.json`, `work-sync-*.json`            | Ignored | The [wake pause](commands.md#wake-pause) marker and work sync cursors.    |
 
-Every record stays in the state directory. A state directory that holds
-`coordination-authority.json` needs the
-[one-time store rewrite](../guides/operations.md#rewrite-the-store-for-coordination-kit-21).
+Every record stays in the state directory.
 
 ```text
 workspace/

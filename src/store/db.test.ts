@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -79,8 +79,6 @@ describe("Store", () => {
     } finally {
       reader.close();
     }
-    writeFileSync(join(layout.varDir, "coordination-authority.json"), "{}\n");
-    expect(() => Store.readLayout(TEST_CONTEXT, layout)).toThrow("store-migration-required");
   });
 
   it("chains every event to the previous hash from the genesis value", () => {

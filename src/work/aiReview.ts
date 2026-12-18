@@ -159,7 +159,6 @@ function policy(input: ReviewInput, gating: boolean) {
     }
     return null;
   };
-  const retiredPolicy = "coordination-kit-review.json";
   const { git, root, target: ref } = input;
   const listed = git(root, ["for-each-ref", "--format=%(refname) %(objectname)", ref]);
   const tip = listed
@@ -175,10 +174,6 @@ function policy(input: ReviewInput, gating: boolean) {
     policyRequire(text !== null, `${path} on ${ref} is not a regular file`);
     return text;
   }
-  ensure(
-    git(root, ["ls-tree", "--full-tree", tip, "--", retiredPolicy]) === "",
-    "ai-review-policy-migration-required",
-  );
   if (input.override === "off") {
     return null;
   }

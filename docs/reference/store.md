@@ -11,10 +11,7 @@ backups and pruning.
 The journal is authoritative. Each root keeps one journal at `.coordination-kit/coordination/` in
 its primary checkout, whether it configures one app or many. Read-only commands leave a fresh
 checkout untouched. The first write creates the journal and refuses with `state-not-ignored`
-unless Git ignores `.coordination-kit/coordination/`. A state directory that holds
-`coordination-authority.json` holds a store that needs the
-[one-time rewrite](../guides/operations.md#rewrite-the-store-for-coordination-kit-21): every
-command that opens the store refuses with `store-migration-required`. Wake files, channel files
+unless Git ignores `.coordination-kit/coordination/`. Wake files, channel files
 and Codex receipts are in the [state directory](configuration.md#state). Projections are rebuilt
 in memory from committed events whenever the store opens. Events keep the names they recorded.
 Projections and event reads map former app IDs and role keys through each later `name.renamed`

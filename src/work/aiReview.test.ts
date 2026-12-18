@@ -96,11 +96,6 @@ describe("AI work review", () => {
     expect(() => requireAiReview(item)).not.toThrow();
     expect(() => requireAiReview(required)).toThrow("ai-review-policy-missing");
 
-    const retired = join(input.root, "coordination-kit-review.json");
-    onMain(() => writeFileSync(retired, "{}"));
-    expect(() => requireAiReview(item)).toThrow("ai-review-policy-migration-required");
-    onMain(() => rmSync(retired));
-
     onMain(() => writeFileSync(config, JSON.stringify({ review: [] })));
     expect(runAiReview(item, provider)).toEqual({ status: "off" });
     expect(() => requireAiReview(required)).toThrow("ai-review-policy-missing");

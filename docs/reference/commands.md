@@ -126,9 +126,8 @@ Every other refusal code exits 3. Besides each command's own codes, any command 
 `config-missing` (the root has no `coordination-kit.json`; `reason` is its expected path),
 `config-invalid` (it does not parse or validate), `registry-missing`, `registry-invalid`, `registry-role-unconfigured`, `app-unavailable`
 (an app's directory is missing or outside its checkout), `address-unknown`, `app-unknown`,
-`role-unregistered`, `app-primary-root-required` or `store-migration-required` (the store needs its
-[one-time rewrite](../guides/operations.md#rewrite-the-store-for-coordination-kit-21)). The `reason` of `config-invalid`
-and `registry-invalid` lists each problem, such as `/apps/sample/path: is required`, separated by
+`role-unregistered` or `app-primary-root-required`. The `reason` of `config-invalid` and
+`registry-invalid` lists each problem, such as `/apps/sample/path: is required`, separated by
 semicolons.
 
 Options parse strictly. An unknown option, a missing or blank value, an extra positional argument

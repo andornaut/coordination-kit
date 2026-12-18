@@ -10,7 +10,7 @@ import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
 import { makeFixture, TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
-import { Store, storePath } from "../../store/db.ts";
+import { Store } from "../../store/db.ts";
 import { storeJoin } from "../../store/sessions/service.ts";
 import {
   ART,
@@ -158,15 +158,6 @@ describe("role join", () => {
       { key: "hold.released:historical", kind: "hold.released", payload: { id: "historical" } },
     ]);
     expect((await tech("role", "join")).json).toMatchObject({ counts: { holds: 0 } });
-  });
-
-  it("refuses a store an earlier release wrote before writing", async () => {
-    const { kit, layout } = setup();
-    writeFileSync(join(layout.varDir, "coordination-authority.json"), "{}\n");
-    const joined = await kit("role", "join");
-    expect(joined.code).toBe(EXIT_REFUSED);
-    expect(JSON.parse(joined.err)).toMatchObject({ error: "store-migration-required" });
-    expect(existsSync(storePath(layout))).toBe(false);
   });
 
   it("refuses a wrong skill layout before writing the registry, the store or any skill", async () => {

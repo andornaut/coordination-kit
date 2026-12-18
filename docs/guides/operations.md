@@ -81,23 +81,10 @@ To rename the workspace coordinator, the app at `.`, rename its app. It keeps re
 `role join` installs the managed skills only into the
 [project skill layout](getting-started.md#link-the-project-skills): `.agents/skills/` with the
 link `.claude/skills` to `../.agents/skills`. It refuses any other layout with
-`skills-layout-invalid` and leaves the role unjoined. The
-[store rewrite](#rewrite-the-store-for-coordination-kit-21) fixes the layout of the root and each
-app checkout:
-
-- It removes Coordination Kit's sync manifests (`.coordination-kit.json`), its managed and retired
-  skills in `.claude/skills` and `.codex/skills`, and its retired skills in `.agents/skills`.
-- It moves every other entry of a `.claude/skills` folder into `.agents/skills`, drops one identical
-  to the shared entry of the same name and links into `.agents/skills`, then replaces the folder
-  with the link.
-- In `.codex/skills` it removes links into `.claude/skills` or `.agents/skills`, moves skill
-  folders into `.agents/skills` by the same rule, and removes `.codex/skills` and `.codex/` once
-  empty. Other entries stay and are listed under `kept`.
-
-It refuses, naming the paths, a skill that differs from the shared one of the same name, a
-`.claude/skills` link to another target and a `.claude/skills` or `.agents/skills` that is not a
-folder. It never edits `.gitignore` or commits: commit the result in each checkout, then run
-`role join` again.
+`skills-layout-invalid`, whose `reason` names the path and the fix, and leaves the role unjoined.
+Move the project's own skills from `.claude/skills` or `.codex/skills` into `.agents/skills`,
+replace `.claude/skills` with the link, commit the result in each checkout, then run `role join`
+again.
 
 ## Back up and verify the store
 
@@ -115,40 +102,6 @@ item, and every question, decision, hold, handoff and rename stay. Closed messag
 earlier sessions and the other events of finished work go. Writers that meet the lock wait, then
 retry on the transient `journal-busy`. An interrupted prune leaves the old or the new journal
 whole; the next command finishes or discards the swap.
-
-## Rewrite the store for Coordination Kit 21
-
-A store whose state directory holds `coordination-authority.json` needs a one-time rewrite before
-Coordination Kit 21 opens it; until then every command that opens the store refuses with
-`store-migration-required`. The rewrite runs once, in an offline window:
-
-1. With the installed release still in place, close or convert each open proposed item that has no
-   work file (`ck work cancel` or `ck work file --write`).
-2. Stop every session, runner and wake channel server of the root.
-3. Back up `.coordination-kit/` outside the checkout.
-4. Install Coordination Kit 21 and update the configuration to it (for example `briefRoot` becomes
-   `instructionsRoot`).
-5. Run the rewrite from a Coordination Kit 21 source checkout:
-
-   ```sh
-   node scripts/migrations/coordination-kit-21.ts --root ROOT
-   ```
-
-   It writes the events of open records (pending questions, open messages, active holds, open work
-   records and the finish of each finished item, sessions, handoffs, renames and decisions) into a
-   fresh journal and swaps it in. A finish without a released commit gets the item's last
-   `verified` or `merged` stage commit. It removes the registry fields Coordination Kit 21 refuses,
-   the rebind and authority files and the Codex wake receipts, and
-   [fixes the skill layout](#fix-the-skill-layout). It prints
-   `{schema, migrated, events, registry, skills, wakeReceipts}`, where `skills` is
-   `{removed, moved, linked, kept}` with absolute paths (`moved` holds `{from, to}`). Before it
-   changes anything it checks every checkout and the journal; it refuses with exit 3, writing
-   nothing, and names each problem: a configuration Coordination Kit 21 refuses, an open proposed
-   item without a work file, an active imported or policy hold, an unknown event kind, or a skill
-   layout it cannot fix.
-
-6. Run `ck store rebuild`, then `ck role join` in each role's session, which installs the managed
-   skills in `.agents/skills`.
 
 ## Clean up temporary artifacts
 

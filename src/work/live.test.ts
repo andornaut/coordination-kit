@@ -11,7 +11,7 @@ import { loadLayout } from "../core/configuration/layout.ts";
 import type { GitRunner } from "../core/git.ts";
 import { TEST_CLOCK, TEST_CONTEXT, TEST_HOST } from "../core/testFixtures.ts";
 import { updateRegistry } from "../registry/store.ts";
-import { Store } from "../store/db.ts";
+import { Store, storePath } from "../store/db.ts";
 import {
   cancelQuestion,
   openQuestion,
@@ -949,13 +949,13 @@ describe("work commands", () => {
       message: "app-git-failed: git-failed: fatal: index file corrupt",
     });
     // A store refusal a retry cannot clear ends the partial list with its own code.
-    writeFileSync(join(layout.varDir, "coordination-authority.json"), "{}\n");
+    writeFileSync(join(storePath(layout), "journal", "batches", "stray"), "");
     const pointed = await run(undefined, "work", "list");
     expect(pointed).toMatchObject({ exit: EXIT_REFUSED });
-    expect(JSON.parse(pointed.err)).toMatchObject({ error: "store-migration-required" });
+    expect(JSON.parse(pointed.err)).toMatchObject({ error: "journal-corrupt" });
     expect(JSON.parse(pointed.out)).toMatchObject({
       complete: false,
-      store: { reason: "store-migration-required", status: "unavailable" },
+      store: { reason: "journal-corrupt", status: "unavailable" },
     });
   });
 

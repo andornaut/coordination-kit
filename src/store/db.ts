@@ -32,9 +32,6 @@ export function storePath(layout: Layout): string {
   return join(layout.varDir, "coordination");
 }
 
-/** The authority receipt of a store an earlier release wrote, before the one-time rewrite. */
-const EARLIER_RELEASE_MARKER = "coordination-authority.json";
-
 export interface AppendResult {
   readonly event: StoredEvent;
   readonly duplicate: boolean;
@@ -65,11 +62,8 @@ export function rechain(events: readonly StoredEvent[]): StoredEvent[] {
   });
 }
 
-/** The journal path of the layout's store, refusing a store an earlier release wrote. */
+/** The journal path of the layout's store. */
 function layoutJournal(layout: Layout): { readonly path: string; readonly exists: boolean } {
-  if (existsSync(join(layout.varDir, EARLIER_RELEASE_MARKER))) {
-    throw new StoreError("store-migration-required");
-  }
   const path = storePath(layout);
   return { exists: existsSync(join(path, "writer.lock")), path };
 }
