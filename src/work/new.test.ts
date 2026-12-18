@@ -65,6 +65,7 @@ it("writes a new item's work file for its owner and refuses a linked root", asyn
         path,
         schema: 1,
         status: "proposed",
+        sync: null,
       },
     });
     expect(readFileSync(path, "utf8")).toContain(

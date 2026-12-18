@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { ReasonedStoreError } from "../store/types.ts";
 import { type Entry, type Item, type Journal, validate } from "./journal.ts";
-import { advance, combine, reconcile } from "./sync.ts";
+import { combine, reconcile } from "./sync.ts";
 
 const APP = "sample-kit";
 const OWNER = APP;
@@ -35,27 +35,25 @@ function reason(action: () => unknown): string | null {
 }
 
 describe("journal reconcile", () => {
-  it("advances only by appending entries", () => {
-    const base = item("sk-0001", started);
-    expect(advance(base, item("sk-0001", started, ready))).toBe(true);
-    expect(advance(base, base)).toBe(true);
-    expect(advance(item("sk-0001", started, ready), base)).toBe(false);
-    expect(advance(base, item("sk-0001", ready))).toBe(false);
-  });
+  const restarted = entry("work.started", { owner: OWNER }, 5);
 
-  it("combines two sides into the longer when one continues the other", () => {
+  it("combines two sides when only one added entries since the base", () => {
     const short = item("sk-0001", started);
     const long = item("sk-0001", started, blocked, unblocked);
-    expect(combine(undefined, short, long)).toBe(long);
-    expect(combine(undefined, long, short)).toBe(long);
-    expect(combine(short, long, short)).toBe(long);
-    // Diverged entries after the shared start are a conflict.
+    expect(combine(undefined, short, long)).toEqual(long);
+    expect(combine(undefined, long, short)).toEqual(long);
+    expect(combine(short, long, short)).toEqual(long);
+    // Both sides added entries after the shared start.
     expect(combine(short, item("sk-0001", started, ready), long)).toBeUndefined();
-    // The local side must continue the base, or be its start.
-    expect(combine(long, item("sk-0001", ready), long)).toBeUndefined();
+    // The remote dropped an entry this clone saw published.
+    expect(combine(long, long, short)).toBeUndefined();
+    // Two starts differ until this clone has seen the published one.
+    expect(combine(undefined, short, item("sk-0001", restarted))).toBeUndefined();
+    const published = item("sk-0001", restarted, ready);
+    expect(combine(item("sk-0001", restarted), short, published)).toEqual(published);
   });
 
-  it("merges each side, imports what the local side lacks and keeps diverged items in remote form", () => {
+  it("merges each side, imports what the local side lacks and keeps conflicts in remote form", () => {
     const base = journal(item("sk-0001", started));
     const local = journal(
       item("sk-0001", started),
@@ -73,7 +71,7 @@ describe("journal reconcile", () => {
     );
     const { conflicts, diverged, incoming, merged } = reconcile(base, local, remote);
     expect(diverged).toEqual(["sk-0004"]);
-    expect(conflicts).toEqual(["sk-0005"]);
+    expect(conflicts).toEqual(["sk-0004", "sk-0005"]);
     expect([...incoming]).toEqual([
       ["sk-0001", [ready]],
       ["sk-0003", [started]],
@@ -83,11 +81,29 @@ describe("journal reconcile", () => {
     expect(merged.get("sk-0002")).toEqual(local.get("sk-0002"));
   });
 
-  it("refuses a remote that lost history the clone saw, and an item `admit` refuses", () => {
+  it("holds a diverged item until a resolution settles it", () => {
+    const local = journal(item("sk-0001", started, blocked));
+    const remote = journal(item("sk-0001", started, ready));
+    const held = new Set(["sk-0001"]);
+    expect(reconcile(remote, local, remote, undefined, { held }).diverged).toEqual(["sk-0001"]);
+    const kept = reconcile(remote, local, remote, undefined, {
+      held,
+      resolve: new Map([["sk-0001", "local"]]),
+    });
+    expect(kept).toMatchObject({ conflicts: [], diverged: [], resolved: ["sk-0001"] });
+    expect(kept.merged.get("sk-0001")).toEqual(local.get("sk-0001"));
+    const taken = reconcile(remote, local, remote, undefined, {
+      held,
+      resolve: new Map([["sk-0001", "published"]]),
+    });
+    expect(taken.incoming.get("sk-0001")).toEqual([ready]);
+    expect(taken.merged.get("sk-0001")).toEqual(item("sk-0001", started, ready, blocked));
+  });
+
+  it("refuses a remote that lost an item the clone saw, and an item `admit` refuses", () => {
     const base = journal(item("sk-0001", started, ready));
-    expect(() => reconcile(base, base, journal(item("sk-0001", started)))).toThrow(
-      "work-journal-history-lost",
-    );
+    expect(() => reconcile(base, base, journal())).toThrow("work-journal-history-lost");
+    expect(reconcile(base, base, journal(), undefined, { restarted: true }).merged).toEqual(base);
     const remote = journal(item("sk-0002", started));
     const { conflicts, merged } = reconcile(new Map(), new Map(), remote, () => false);
     expect(conflicts).toEqual(["sk-0002"]);

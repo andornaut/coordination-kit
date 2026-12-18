@@ -111,13 +111,16 @@ it("refuses an app that does not enable work sync before any Git work", async ()
     cleanup();
   }
 });
-it("keeps offline work, syncs two clones and adopts the published side of a conflict", async () => {
+it("keeps offline work, syncs two clones and holds a conflict until it is resolved", async () => {
   const { a, b, cleanup } = await fixture();
   try {
     const url = a.git("remote", "get-url", "origin");
     a.git("remote", "set-url", "origin", `${url}-unavailable`);
     a.propose("sample-0001");
-    expect((await a.invoke("work", "sync")).code).toBe(1);
+    // A remote path that is no repository is a Git failure a retry repeats.
+    const missing = await a.invoke("work", "sync");
+    expect(missing.code).toBe(3);
+    expect(missing.err).toContain('"error":"work-git-failed","reason":"git ls-remote"');
     a.git("remote", "set-url", "origin", url);
     await a.ok("work", "sync");
     await b.ok("work", "sync");
@@ -140,29 +143,34 @@ it("keeps offline work, syncs two clones and adopts the published side of a conf
     await a.ok("work", "sync");
     b.propose("sample-0003");
     b.propose("sample-0004", "Child", ["sample-0002"]);
-    // The published claim wins; the dependent waits one sync.
+    // Both clones proposed sample-0002: the conflict keeps the local form unpublished, holds its
+    // dependent and stays reported until it is resolved.
     const result = await b.invoke("work", "sync");
     expect(result).toMatchObject({ code: 1, err: "" });
     expect(JSON.parse(result.out)).toMatchObject({
-      adopted: ["sample-0002"],
-      conflicts: ["sample-0004"],
+      conflicts: ["sample-0002", "sample-0004"],
       invalid: [],
       newJournal: null,
+      resolved: [],
     });
+    const again = await b.invoke("work", "sync");
+    expect(again).toMatchObject({ code: 1, err: "" });
+    expect(JSON.parse(again.out).conflicts).toEqual(["sample-0002", "sample-0004"]);
     await a.ok("work", "sync");
     expect((await a.ok("work", "show", "sample-0003")).proposal.title).toBe("sample-0003");
     expect((await a.ok("work", "show", "sample-0002")).proposal.title).toBe("Left");
     expect(b.git("rev-parse", "refs/coordination-kit/work-base")).toBe(JSON.parse(result.out).tip);
     b.git("update-ref", "-d", "refs/remotes/origin/coordination-kit-work");
     b.git("gc", "--prune=now");
-    const synced = await b.ok("work", "sync");
-    expect(synced).toMatchObject({ adopted: [], conflicts: [] });
+    const synced = await b.ok("work", "sync", "--resolve", "sample-0002=published");
+    expect(synced).toMatchObject({ conflicts: [], resolved: ["sample-0002"] });
     const published = JSON.parse(b.git("show", `${synced.tip}:sample-0002.json`));
     expect(published.entries[0].data.title).toBe("Left");
     expect(b.git("show", `${synced.tip}:sample-0004.json`)).toContain("Child");
     // The local record keeps its own proposal.
     expect((await b.ok("work", "show", "sample-0002")).proposal.title).toBe("Right");
     expect(b.git("status", "--porcelain")).toBe("");
+    expect(await b.ok("work", "sync")).toMatchObject({ conflicts: [], tip: synced.tip });
     expect((await a.ok("work", "sync")).tip).toBe(synced.tip);
     // A rewritten branch that no longer contains the last tip a clone saw is refused.
     const bare = join(a.cwd, "..", "bare");
@@ -195,7 +203,7 @@ it("keeps offline work, syncs two clones and adopts the published side of a conf
     // Another clone at the recorded previous tip follows the restart and publishes its items.
     b.propose("sample-0005");
     const followed = await b.ok("work", "sync");
-    expect(followed).toMatchObject({ adopted: [], conflicts: [], newJournal: fresh.newJournal });
+    expect(followed).toMatchObject({ conflicts: [], newJournal: fresh.newJournal });
     expect(b.git("rev-list", "--count", followed.tip)).toBe("2");
     expect((await b.ok("work", "sync")).newJournal).toBeNull();
     expect((await a.ok("work", "sync")).tip).toBe(followed.tip);
@@ -221,11 +229,21 @@ it("keeps offline work, syncs two clones and adopts the published side of a conf
     cleanup();
   }
 });
+/** Enable work sync for the fixture's game and kit apps, committed in its root. */
+function enableSync(f: ReturnType<typeof liveFixture>): void {
+  const config = JSON.parse(readFileSync(join(f.root, "coordination-kit.json"), "utf8"));
+  config.apps[GAME].workSync = true;
+  config.apps[KIT].workSync = true;
+  commit(f.root, "Enable work sync", { "coordination-kit.json": `${JSON.stringify(config)}\n` });
+}
+
 it("shares work and its released commit without dispatch or private references", async () => {
   const id = "sk-0001";
   const files = { kit: { [id]: workFile(id, "Kit item", "approved", { owner: KIT }) } };
   const a = liveFixture(files);
   const b = liveFixture(files);
+  enableSync(a);
+  enableSync(b);
   try {
     const bare = join(a.base, "origin");
     git(a.base, "init", "--bare", "-b", "main", bare);
@@ -365,6 +383,8 @@ describe("work sync against the work file on main", () => {
   function pair(app: "game" | "kit", files: Record<string, string>) {
     const a = liveFixture({ [app]: files });
     const b = liveFixture({ [app]: files });
+    enableSync(a);
+    enableSync(b);
     const bare = join(a.base, "origin");
     git(a.base, "init", "--bare", "-b", "main", bare);
     for (const f of [a, b]) {
@@ -379,6 +399,30 @@ describe("work sync against the work file on main", () => {
       expect(io.output().err).toBe("");
       return { code, json: JSON.parse(io.output().out) };
     }
+    /**
+     * Run `action` with the remote behind an SSH command that fails as an unreachable host or as
+     * refused credentials do.
+     */
+    async function failing<T>(
+      f: typeof a,
+      failure: "denied" | "unreachable",
+      action: () => Promise<T>,
+    ): Promise<T> {
+      const ssh = join(f.base, `ssh-${failure}`);
+      const message =
+        failure === "denied"
+          ? "git@remote.invalid: Permission denied (publickey)."
+          : "ssh: connect to host remote.invalid port 22: Connection refused";
+      writeFileSync(ssh, `#!/bin/sh\necho '${message}' >&2\nexit 255\n`, { mode: 0o755 });
+      git(f[app], "config", "core.sshCommand", ssh);
+      git(f[app], "remote", "set-url", "origin", "git@remote.invalid:origin.git");
+      try {
+        return await action();
+      } finally {
+        git(f[app], "remote", "set-url", "origin", bare);
+        git(f[app], "config", "--unset", "core.sshCommand");
+      }
+    }
     return {
       a,
       b,
@@ -386,6 +430,7 @@ describe("work sync against the work file on main", () => {
         rmSync(a.base, { force: true, recursive: true });
         rmSync(b.base, { force: true, recursive: true });
       },
+      failing,
       work,
     };
   }
@@ -428,35 +473,86 @@ describe("work sync against the work file on main", () => {
     }
   });
 
-  it("adopts a cancel published after both clones started the item", async () => {
+  it("keeps both offline starts and reports the conflict until it is resolved", async () => {
     const id = "sk-0001";
-    const { a, b, cleanup, work } = pair("kit", {
+    const { a, b, cleanup, failing, work } = pair("kit", {
       [id]: workFile(id, "Kit item", "approved", { owner: KIT }),
     });
     const cancelled = workFile(id, "Kit item", "cancelled", { owner: KIT });
     try {
-      expect((await work(b, "start", id)).code).toBe(0);
-      expect((await work(a, "start", id)).code).toBe(0);
+      // Offline, each start is recorded and its sync waits for the next one.
+      const pending = {
+        code: 0,
+        json: { sync: { code: "work-remote-unreachable", status: "pending" } },
+      };
+      expect(await failing(b, "unreachable", () => work(b, "start", id))).toMatchObject(pending);
+      expect(await failing(a, "unreachable", () => work(a, "start", id))).toMatchObject(pending);
+      expect((await work(a, "show", id)).json.record.state).toBe("started");
       commit(a.kit, "Cancel", { [`docs/work/${id}.md`]: cancelled });
-      expect((await work(a, "cancel", id)).code).toBe(0);
-      expect((await work(a, "sync")).code).toBe(0);
+      expect(await work(a, "cancel", id)).toMatchObject({
+        code: 0,
+        json: { sync: { conflicts: [], status: "synced" } },
+      });
       commit(b.kit, "Cancel", { [`docs/work/${id}.md`]: cancelled });
-      expect(await work(b, "sync")).toMatchObject({
-        code: 1,
-        json: { adopted: [id], conflicts: [], invalid: [] },
+      const held = { code: 1, json: { conflicts: [id], invalid: [], resolved: [] } };
+      expect(await work(b, "sync")).toMatchObject(held);
+      expect(await work(b, "sync")).toMatchObject(held);
+      expect((await work(b, "show", id)).json.record.state).toBe("started");
+      expect(await work(b, "sync", "--resolve", `${id}=published`)).toMatchObject({
+        code: 0,
+        json: { conflicts: [], resolved: [id] },
       });
       expect((await work(b, "show", id)).json.record).toMatchObject({
         finishedStatus: "cancelled",
         state: "finished",
       });
-      expect(await work(b, "sync")).toMatchObject({
-        code: 0,
-        json: { adopted: [], conflicts: [] },
+      expect(await work(b, "sync")).toMatchObject({ code: 0, json: { conflicts: [] } });
+      expect(await work(a, "sync")).toMatchObject({ code: 0, json: { conflicts: [] } });
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("keeps a start whose sync conflicts and exits 1, then resolves it either way", async () => {
+    const id = "sk-0001";
+    const { a, b, cleanup, work } = pair("kit", {
+      [id]: workFile(id, "Kit item", "approved", { owner: KIT }),
+    });
+    try {
+      expect((await work(b, "start", id)).json.sync).toMatchObject({ status: "synced" });
+      expect(await work(a, "start", id)).toMatchObject({
+        code: 1,
+        json: { sync: { conflicts: [id], status: "problems" } },
       });
-      expect(await work(a, "sync")).toMatchObject({
-        code: 0,
-        json: { adopted: [], conflicts: [] },
+      expect((await work(a, "show", id)).json.record.state).toBe("started");
+      // The local form replaces the published one; the other clone now conflicts.
+      const local = await work(a, "sync", "--resolve", `${id}=local`);
+      expect(local).toMatchObject({ code: 0, json: { conflicts: [], resolved: [id] } });
+      expect(await work(b, "sync")).toMatchObject({ code: 1, json: { conflicts: [id] } });
+      const published = await work(b, "sync", "--resolve", `${id}=published`);
+      expect(published).toMatchObject({ code: 0, json: { resolved: [id], tip: local.json.tip } });
+      expect(await work(b, "sync")).toMatchObject({ code: 0, json: { conflicts: [] } });
+      expect(await work(a, "sync")).toMatchObject({ code: 0, json: { tip: local.json.tip } });
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("records a transition whose remote refuses the credentials and exits 1", async () => {
+    const id = "sk-0001";
+    const { a, cleanup, failing, work } = pair("kit", {
+      [id]: workFile(id, "Kit item", "approved", { owner: KIT }),
+    });
+    try {
+      expect(await failing(a, "denied", () => work(a, "start", id))).toMatchObject({
+        code: 1,
+        json: { sync: { code: "work-remote-denied", status: "refused" } },
       });
+      expect((await work(a, "show", id)).json.record.state).toBe("started");
+      const io = liveIo(a, a.kit, IDS.kit);
+      const code = await failing(a, "denied", () => main(io, ["work", "sync"]));
+      expect(code).toBe(3);
+      expect(io.output().err).toContain("work-remote-denied");
     } finally {
       cleanup();
     }

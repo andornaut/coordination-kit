@@ -102,7 +102,8 @@ Commands whose normal result can be negative print their report and exit 1 with 
 stderr: [check](#check) and [role check](#role-check) with problems,
 [work ai-review](#work-ai-review) with findings or `needs-decision`,
 [work verify](#work-verify) with CI runs that have not passed, and
-[work sync](#work-sync) with adopted, conflicting or invalid items. [status](#status) exits 0 whenever it prints a report and
+[work sync](#work-sync) with conflicting or invalid items, and each
+[work transition](#sync-after-a-transition) whose sync needs handling. [status](#status) exits 0 whenever it prints a report and
 marks a partial one with `complete: false`. Retry only a transient exit 1, which prints on stderr. A refusal line may add
 `reason`, a short hint such as `{"error":"session-held","reason":"phase held"}`; `question answer`
 also adds `pending`.
@@ -116,7 +117,8 @@ These codes are transient and exit 1 rather than 3:
 | `app-git-failed`                                | Git could not read an app's checkout; `reason` names the failure.         |
 | `config-conflict`                               | `coordination-kit.json` changed during [role rename](#role-rename).       |
 | `forge-cli-unavailable`, `forge-request-failed` | The forge CLI is missing or its request failed.                           |
-| `work-git-failed`, `work-push-unconfirmed`      | A Git step of `work sync` failed or its push was not confirmed.           |
+| `work-remote-unreachable`                       | `work sync` could not reach the remote.                                   |
+| `work-push-unconfirmed`                         | The journal branch kept moving while `work sync` pushed.                  |
 | `status-incomplete`                             | A source of `work list` was unavailable; the report on stdout is partial. |
 | `ai-review-provider-failure`                    | The reviewer could not be run.                                            |
 
@@ -655,6 +657,29 @@ or that Git cannot read, is `work-file-invalid`, whose `reason` names the cause.
 item's owner or the operator (`not-owner`). Each write prints one JSON object with `duplicate` and
 the item's store `record`.
 
+### Sync after a transition
+
+`work new`, `start`, `block`, `unblock`, `ready`, `verify` and `cancel` add `sync` to their
+output. It is null when the app does not set [`workSync`](configuration.md#apps-and-roles); the
+command then never runs a sync. Otherwise the command runs [work sync](#work-sync) after it records
+its change, and `sync` reports the result. A failed sync never undoes the recorded change.
+
+| `sync.status` | Meaning                                                                                       | Exit              |
+| ------------- | --------------------------------------------------------------------------------------------- | ----------------- |
+| `synced`      | The sync's `conflicts`, `invalid`, `resolved`, `items`, `newJournal`, `repository` and `tip`. | The command's own |
+| `problems`    | The same fields, with conflicting or invalid items.                                           | 1                 |
+| `pending`     | `{code, reason}`: a transient failure. The next transition or `work sync` retries.            | The command's own |
+| `refused`     | `{code, reason}`: any other failure, which a retry repeats.                                   | 1                 |
+
+Transient failures are `work-remote-unreachable`, a fetch or push that could not reach the remote
+(an unresolvable host, a refused, reset or timed-out connection, or an unreachable network), and
+`work-push-unconfirmed`, a push the remote rejected because its branch kept moving after the sync
+fetched and reconciled again. Every other failure needs handling, including
+`work-remote-denied` (refused credentials or access), `work-git-failed`, `work-journal-diverged`,
+`work-journal-history-lost`, `work-journal-tree-invalid`, `work-journal-item-invalid`,
+`work-journal-tip-invalid`, `work-journal-invalid`, `work-cursor-invalid`, and
+`work-sync-busy`, another sync holding the app's sync lock.
+
 A proposal that `work propose` recorded in the store before Coordination Kit 21 is read-only
 history: [work list](#work-list) lists it with `kind: "proposed"` and [work show](#work-show)
 prints its record as `proposal`. Every other verb refuses it with `work-proposal-retired`, whose
@@ -870,7 +895,7 @@ Closes a work-file item whose file on the default branch says `cancelled`.
 ### work sync
 
 ```text
-coordination-kit work sync [APP]
+coordination-kit work sync [APP] [--resolve ID=local|published ...]
 ```
 
 Exchanges an app's work journal through its checkout's only
@@ -879,29 +904,52 @@ Exchanges an app's work journal through its checkout's only
 `APP` defaults to the app holding the working directory, else the only app
 (`work-app-required`). The app must set [`workSync`](configuration.md#apps-and-roles) to `true`;
 otherwise sync refuses with `work-sync-disabled`, whose `reason` names the app and the option,
-before any Git work. Prints `{schema, repository, items, tip, newJournal, adopted, conflicts,
-invalid}`:
+before any Git work. Prints `{schema, repository, items, tip, newJournal, conflicts, invalid,
+resolved}`:
 
 - `newJournal` is `{previousTip}` when the branch was deleted or renamed after this clone last
   saw it, and when another clone restarted it from the tip this clone last saw. The sync starts
   a fresh branch from the local items, or follows the restarted one and publishes the local items
   on it. Otherwise it is null.
-- `adopted` lists the items where the published journal and this clone diverged. The published
-  side wins: the clone imports the published entries it lacks, keeps a start or close it already
-  recorded, and reads the item as published from then on.
-- `conflicts` lists the items left unsynced this time: an item whose work file on main differs
-  in owner or status, or breaks `check`'s field rules, and the items that depend on a diverged or
-  conflicting item, which sync on the next run.
+- `conflicts` lists the items left unsynced: an item that both this clone and the published
+  journal changed since this clone last synced, an item whose work file on main differs in owner
+  or status, or breaks `check`'s field rules, and the items that depend on one of these. A
+  conflicting item keeps its local form, which is not published, and imports nothing.
+- `resolved` lists the items `--resolve` settled.
 - `invalid` lists `{id, code, message}` for each work file that breaks `check`'s field rules,
   such as an `owner` that names no role of the app.
 
-Each list exits 1 when it is nonempty, with nothing on stderr; the other items synced. The clone's
-cursor, `.coordination-kit/work-sync-<hash>.json`, records the tip it last saw and the items it
-adopted. A fresh branch's root commit records the previous tip in a
-`Coordination-Kit-Previous-Tip: <sha>` trailer. A branch that no longer contains the cursor's tip
-refuses with `work-journal-diverged` unless its root commit records that tip, or a later tip that
-contains it, and an item that breaks the journal's rules refuses with
-`work-journal-invalid`, whose `reason` names the item and the rule. See
+`conflicts` and `invalid` exit 1 when nonempty, with nothing on stderr; the other items synced.
+
+Entries match by store key: an item has one start and one close, and its other entries match by
+content. Both sides changed an item when each added entries the other lacks, when they hold a
+different start or close and this clone has not yet synced the published one, or when the
+published item dropped an entry this clone saw published. Such an item stays in `conflicts` on
+every sync until `--resolve ID=local|published`, repeatable, settles it:
+
+- `local` publishes the local form in place of the published one. Another clone that saw the
+  published form then reports the item as a conflict.
+- `published` imports the published entries the local item lacks, appended as new local entries;
+  a start or close the store already holds stays. The local entries the published item lacks
+  stay and are published with it.
+
+A resolution applies only to a conflicting item whose work file on main matches.
+
+The clone's cursor, `.coordination-kit/work-sync-<hash>.json`, records the tip it last saw and, as
+`conflicts`, the items that stay conflicts until resolved. A cursor written before 22.0.0 may hold
+`adopted`; it is ignored, and those items read as resolved to the published form.
+
+A fresh branch's root commit records the previous tip in a `Coordination-Kit-Previous-Tip: <sha>`
+trailer. After a restart the old journal still says which published entries this clone saw. A
+branch that no longer contains the cursor's tip refuses with `work-journal-diverged` unless its
+root commit records that tip, or a later tip that contains it, and an item that breaks the
+journal's rules refuses with `work-journal-invalid`, whose `reason` names the item and the rule.
+Git failures are
+`work-remote-unreachable` (transient, exit 1) when a fetch or push could not reach the remote,
+`work-remote-denied` when the remote refused the credentials or access, `work-push-unconfirmed`
+(transient, exit 1) when the branch kept moving through three attempts to fetch, reconcile and
+push, and `work-git-failed` otherwise. The [transitions](#sync-after-a-transition) classify
+the same failures. See
 [share work through Git](../guides/standalone.md#share-work-through-git).
 
 ## Store

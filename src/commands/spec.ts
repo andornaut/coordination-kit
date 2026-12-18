@@ -38,6 +38,7 @@ import {
   WORK_NEW_OPTIONS,
   WORK_READY_OPTIONS,
   WORK_START_OPTIONS,
+  WORK_SYNC_OPTIONS,
   WORK_VERIFY_OPTIONS,
 } from "./work.ts";
 const BINARY = "coordination-kit";
@@ -404,8 +405,11 @@ export const SPECS = {
   "work sync": {
     forms: [["[APP]"]],
     group: "work",
-    options: WORK_ITEM_OPTIONS,
-    summary: "synchronize an app's work journal on its checkout's journal branch",
+    options: WORK_SYNC_OPTIONS,
+    summary:
+      "synchronize an app's work journal on its checkout's journal branch, settling conflicts " +
+      "with --resolve",
+    values: { resolve: "ID=local|published" },
   },
 } as const satisfies Readonly<Record<string, GroupedSpec>>;
 /* eslint-enable sort-keys */

@@ -24,6 +24,7 @@ import { aiReviewSucceeded, runAiReview } from "../work/aiReview.ts";
 import { type App, type ItemRef, listApps, resolveItem } from "../work/apps.ts";
 import { CI_TIMEOUT_MAX_SECONDS, CI_TIMEOUT_SECONDS, defaultBranchCi } from "../work/ci.ts";
 import type { WorkContext } from "../work/context.ts";
+import { syncAfter, syncNeedsHandling, type SyncNote } from "../work/journalSync.ts";
 import {
   wakeWorkNotice,
   workBlock as blockFile,
@@ -80,6 +81,7 @@ export const WORK_READY_OPTIONS = {
 } as const;
 export const WORK_VERIFY_OPTIONS = { "ci-timeout": { type: "string" } } as const;
 export const WORK_ITEM_OPTIONS = {} as const;
+export const WORK_SYNC_OPTIONS = { resolve: { multiple: true, type: "string" } } as const;
 export const WORK_LIST_OPTIONS = {
   audit: { type: "boolean" },
   since: { type: "string" },
@@ -155,6 +157,46 @@ function verb(
 }
 
 /**
+ * A state change on a work-file item: `action` records it, then the app's work sync runs when the
+ * app enables `workSync`. The output adds `sync`, null when disabled. A sync that needs handling
+ * exits 1 after the output; a transient failure leaves the change to the next sync and exits as
+ * `outcome` says.
+ */
+function transition<Result extends object>(
+  command: string,
+  options: Options,
+  action: (context: WorkContext, values: Values, item: ItemRef) => Result | Promise<Result>,
+  outcome?: (result: Result) => Outcome,
+) {
+  return verb(
+    command,
+    options,
+    async (context, values, item) => withSync(context, item, await action(context, values, item)),
+    1,
+    (result) => syncOutcome(result as Result & Synced, outcome),
+  );
+}
+
+interface Synced {
+  readonly sync: SyncNote | null;
+}
+
+async function withSync<Result extends object>(
+  context: WorkContext,
+  item: ItemRef,
+  result: Result,
+): Promise<Result & Synced> {
+  return { ...result, sync: await syncAfter(context, item.app) };
+}
+
+function syncOutcome<Result extends Synced>(
+  result: Result,
+  outcome?: (result: Result) => Outcome,
+): Outcome {
+  return outcome?.(result) ?? (syncNeedsHandling(result.sync) ? "problems" : undefined);
+}
+
+/**
  * The owner address, `APP/ROLE` or `APP` of a single-role app, resolved to a role key of the
  * item's app; without one, the app's default role.
  */
@@ -171,12 +213,12 @@ function ownerOf(app: App, value: string | undefined): string {
 export const workNew = work(
   "work new",
   WORK_NEW_OPTIONS,
-  (context, values, [id]) => {
+  async (context, values, [id]) => {
     const item = resolveItem(context.git, context.apps, context.cwd, id!);
     const aiReview = text(values, "ai-review");
     const approved = text(values, "approved");
     const design = text(values, "design");
-    return createWork(context, item, {
+    const created = await createWork(context, item, {
       ...(aiReview === undefined ? {} : { aiReview }),
       ...(approved === undefined ? {} : { approved }),
       ...(design === undefined ? {} : { design }),
@@ -184,11 +226,13 @@ export const workNew = work(
       scope: required(values, "scope"),
       title: required(values, "title"),
     });
+    return withSync(context, item, created);
   },
   1,
+  (result) => syncOutcome(result),
 );
 
-export const workStart = verb("work start", WORK_START_OPTIONS, (context, values, item) => {
+export const workStart = transition("work start", WORK_START_OPTIONS, (context, values, item) => {
   const parent = text(values, "parent");
   const dispatch = text(values, "dispatch");
   return startFile(context, item, {
@@ -205,7 +249,7 @@ export const workFile = verb("work file", WORK_ITEM_OPTIONS, (context, _values, 
   return `${workFile.path}\n`;
 });
 
-export const workBlock = verb("work block", WORK_BLOCK_OPTIONS, (context, values, item) => {
+export const workBlock = transition("work block", WORK_BLOCK_OPTIONS, (context, values, item) => {
   const owner = text(values, "owner");
   const written = blockFile(context, item, {
     reason: required(values, "reason"),
@@ -214,7 +258,7 @@ export const workBlock = verb("work block", WORK_BLOCK_OPTIONS, (context, values
   return wakeWorkNotice(context, written);
 });
 
-export const workUnblock = verb("work unblock", WORK_ITEM_OPTIONS, (context, _values, item) =>
+export const workUnblock = transition("work unblock", WORK_ITEM_OPTIONS, (context, _values, item) =>
   unblockFile(context, item),
 );
 
@@ -227,7 +271,7 @@ function evidenceRefs(values: Values): string[] {
   return refs;
 }
 
-export const workReady = verb("work ready", WORK_READY_OPTIONS, (context, values, item) =>
+export const workReady = transition("work ready", WORK_READY_OPTIONS, (context, values, item) =>
   wakeWorkNotice(
     context,
     readyFile(context, item, {
@@ -266,7 +310,7 @@ export const workAiReview = verb(
   },
 );
 
-export const workVerify = verb(
+export const workVerify = transition(
   "work verify",
   WORK_VERIFY_OPTIONS,
   (context, values, item) => {
@@ -276,7 +320,6 @@ export const workVerify = verb(
       1000;
     return verifyFile(context, item, (sha) => defaultBranchCi(context, item.app, sha, seconds));
   },
-  1,
   // CI runs that failed or still run leave the item open: problems, not a refusal.
   (result) => {
     const { ci } = result as { ci?: { state: string } };
@@ -284,7 +327,7 @@ export const workVerify = verb(
   },
 );
 
-export const workCancel = verb("work cancel", WORK_ITEM_OPTIONS, (context, _values, item) =>
+export const workCancel = transition("work cancel", WORK_ITEM_OPTIONS, (context, _values, item) =>
   cancelFile(context, item),
 );
 

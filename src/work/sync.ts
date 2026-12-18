@@ -5,7 +5,7 @@ import { GIT_OBJECT_ID } from "../core/ids.ts";
 import { canonicalJson, sha256 } from "../store/eventCodec.ts";
 import { ensure, ReasonedStoreError } from "../store/types.ts";
 import { ITEM_ID } from "./apps.ts";
-import type { Entry, Item, Journal } from "./journal.ts";
+import { type Entry, entryKey, type Item, type Journal } from "./journal.ts";
 
 /**
  * The work journal branch of an app: `coordination-kit-work` for the app at its checkout root,
@@ -21,50 +21,92 @@ export function journalBranch(app: { readonly id: string; readonly within: strin
 export const PREVIOUS_TIP = "Coordination-Kit-Previous-Tip";
 const same = (left: unknown, right: unknown) => canonicalJson(left) === canonicalJson(right);
 
-/** Whether `left` is `right` or the start of it: a journal only grows. */
-function prefix(left: readonly Entry[], right: readonly Entry[]): boolean {
-  return left.length <= right.length && same(left, right.slice(0, left.length));
+/** An item's entries by their store key: one start and one close per item, else by content. */
+function keyed(item: Item): Map<string, Entry> {
+  return new Map(item.entries.map((entry) => [entryKey(item, entry), entry]));
 }
 
-/** Whether `next` continues `prior`. */
-export function advance(prior: Item, next: Item): boolean {
-  return prefix(prior.entries, next.entries);
+/** `remote` followed by the entries of `local` whose keys it lacks. */
+function union(remote: Item, local: Item): Item {
+  const published = keyed(remote);
+  return {
+    ...remote,
+    entries: [
+      ...remote.entries,
+      ...local.entries.filter((entry) => !published.has(entryKey(local, entry))),
+    ],
+  };
 }
 
 /**
- * The item two sides agree on: the longer when one continues the other, else undefined, a
- * conflict. With a `base`, the local side must also continue it or be the start of it.
+ * The item the local and remote sides agree on, or undefined for a conflict. Entries match by
+ * store key. The sides agree when only one of them added entries since `base`, the item as this
+ * clone last saw it published, and every entry both hold is the same or is the published one this
+ * clone already saw. The agreed item is `remote` followed by the local entries it lacks. A remote
+ * that dropped an entry this clone saw published is a conflict.
  */
-export function combine(base: Item | undefined, left: Item, right: Item): Item | undefined {
-  if (base && !advance(base, left) && !advance(left, base)) {
-    return undefined;
+export function combine(base: Item | undefined, local: Item, remote: Item): Item | undefined {
+  const mine = keyed(local);
+  const published = keyed(remote);
+  const seen = base === undefined ? new Map<string, Entry>() : keyed(base);
+  let remoteAdded = false;
+  for (const [key, entry] of published) {
+    const own = mine.get(key);
+    if (own === undefined) {
+      remoteAdded = true;
+    } else if (!same(own, entry) && !(seen.has(key) && same(seen.get(key), entry))) {
+      return undefined;
+    }
   }
-  if (advance(left, right)) {
-    return right;
+  let localAdded = false;
+  for (const key of mine.keys()) {
+    if (!published.has(key)) {
+      if (seen.has(key)) {
+        return undefined;
+      }
+      localAdded = true;
+    }
   }
-  return advance(right, left) ? left : undefined;
+  return remoteAdded && localAdded ? undefined : union(remote, local);
 }
+
+/** How `work sync --resolve` settles a conflicting item. */
+export type Resolution = "local" | "published";
 
 /**
  * Three-way reconcile of an app's journal: the last tip this clone saw (`base`), the local items
  * and the remote tip. Returns the merged journal to publish, the entries each local item lacks
- * (`incoming`), the `diverged` IDs, where neither side continues the other and the published side
- * wins, and the `conflicts`, items `admit` refuses. Diverged and conflicting items keep their
- * remote form and import nothing; every item that depends on one is a conflict until the next sync.
+ * (`incoming`), the `diverged` IDs, where both sides changed the item, and the `conflicts`: the
+ * diverged items, items `admit` refuses and every item that depends on one. A conflicting item
+ * keeps its remote form and imports nothing; the local form is never published or replaced.
+ * `restarted` marks a remote that restarted the journal `base` came from.
+ * `held` items diverged in an earlier sync and stay diverged until the sides are the same or
+ * `resolve` settles them: `local` publishes the local form, `published` imports the published
+ * entries the local side lacks and publishes the local entries the published side lacks.
  */
 export function reconcile(
   base: Journal,
   local: Journal,
   remote: Journal,
   admit: (item: Item) => boolean = () => true,
+  options: {
+    readonly held?: ReadonlySet<string>;
+    readonly resolve?: ReadonlyMap<string, Resolution>;
+    readonly restarted?: boolean;
+  } = {},
 ) {
+  const held = options.held ?? new Set<string>();
+  const resolve = options.resolve ?? new Map<string, Resolution>();
   const merged = new Map(remote);
   const incoming = new Map<string, Entry[]>();
   const conflicts = new Set<string>();
   const diverged = new Set<string>();
-  for (const [id, b] of base) {
-    const current = remote.get(id);
-    ensure(current && advance(b, current), "work-journal-history-lost");
+  const resolved = new Set<string>();
+  // A restarted journal starts without the old one's items; any other remote keeps every item.
+  if (options.restarted !== true) {
+    for (const id of base.keys()) {
+      ensure(remote.has(id), "work-journal-history-lost");
+    }
   }
   for (const [id, item] of local) {
     const current = remote.get(id);
@@ -75,13 +117,22 @@ export function reconcile(
     if (same(item, current)) {
       continue;
     }
-    const next = combine(base.get(id), item, current);
+    let next = held.has(id) ? undefined : combine(base.get(id), item, current);
+    const choice = next === undefined ? resolve.get(id) : undefined;
+    if (choice !== undefined) {
+      resolved.add(id);
+      next = choice === "local" ? item : union(current, item);
+    }
     if (!next) {
       diverged.add(id);
       continue;
     }
     merged.set(id, next);
-    incoming.set(id, next.entries.slice(item.entries.length));
+    const have = keyed(item);
+    const lacking = next.entries.filter((entry) => !have.has(entryKey(item, entry)));
+    if (lacking.length > 0) {
+      incoming.set(id, lacking);
+    }
   }
   for (const [id, item] of remote) {
     if (!local.has(id)) {
@@ -108,13 +159,21 @@ export function reconcile(
       }
     }
   }
-  const held = new Set([...diverged, ...conflicts]);
-  for (const id of held) {
+  for (const id of diverged) {
+    conflicts.add(id);
+  }
+  // A resolution the work file refuses is not applied: the item stays held.
+  for (const id of resolved) {
+    if (conflicts.has(id)) {
+      resolved.delete(id);
+      diverged.add(id);
+    }
+  }
+  const contested = new Set(conflicts);
+  for (const id of contested) {
     for (const child of children.get(id) ?? []) {
-      held.add(child);
-      if (!diverged.has(child)) {
-        conflicts.add(child);
-      }
+      contested.add(child);
+      conflicts.add(child);
     }
     incoming.delete(id);
     const current = remote.get(id);
@@ -124,8 +183,77 @@ export function reconcile(
       merged.delete(id);
     }
   }
-  return { conflicts: [...conflicts].sort(), diverged: [...diverged].sort(), incoming, merged };
+  const sorted = (ids: Set<string>) => [...ids].sort();
+  return {
+    conflicts: sorted(conflicts),
+    diverged: sorted(diverged),
+    incoming,
+    merged,
+    resolved: sorted(resolved),
+  };
 }
+/**
+ * Git's messages for a remote it could not reach: name resolution, a refused, reset or timed-out
+ * connection, or an unreachable network. A later retry can clear these.
+ */
+const UNREACHABLE = [
+  /could not resolve host/i,
+  /could not resolve hostname/i,
+  /temporary failure in name resolution/i,
+  /name or service not known/i,
+  /connection refused/i,
+  /connection timed out/i,
+  /operation timed out/i,
+  /connection reset/i,
+  /network is unreachable/i,
+  /no route to host/i,
+  /failed to connect to/i,
+  /couldn't connect to server/i,
+];
+
+/** Git's messages for credentials or access the remote refused. A retry repeats these. */
+const DENIED = [
+  /permission denied/i,
+  /authentication failed/i,
+  /access denied/i,
+  /could not read (username|password)/i,
+  /terminal prompts disabled/i,
+  /returned error: 40[13]/i,
+  /host key verification failed/i,
+];
+
+/** Git's messages for a push the remote rejected because its branch moved. */
+const MOVED = [/\[rejected\]/, /non-fast-forward/i, /fetch first/i, /stale info/i];
+
+/**
+ * The refusal for a failed Git step: a fetch or push that could not reach the remote is the
+ * transient `work-remote-unreachable`; refused credentials or access are `work-remote-denied`;
+ * a push rejected because the remote moved is `work-push-unconfirmed`; anything else is
+ * `work-git-failed`.
+ */
+function gitFailure(command: string, stderr: string, timedOut: boolean, remote: boolean) {
+  const line =
+    stderr
+      .split("\n")
+      .map((text) => text.trim())
+      .find((text) => [...UNREACHABLE, ...DENIED].some((pattern) => pattern.test(text))) ?? "";
+  const reason = (detail: string) =>
+    `git ${command}${detail === "" ? "" : `: ${detail.replace(/[^\x20-\x7e]/g, "").slice(0, 200)}`}`;
+  if (remote && (timedOut || UNREACHABLE.some((pattern) => pattern.test(stderr)))) {
+    return new ReasonedStoreError("work-remote-unreachable", reason(line));
+  }
+  if (remote && DENIED.some((pattern) => pattern.test(stderr))) {
+    return new ReasonedStoreError("work-remote-denied", reason(line));
+  }
+  if (command === "push" && MOVED.some((pattern) => pattern.test(stderr))) {
+    return new ReasonedStoreError("work-push-unconfirmed", "the remote journal branch moved");
+  }
+  return new ReasonedStoreError("work-git-failed", reason(""));
+}
+
+/** The Git commands that reach the remote. */
+const REMOTE_COMMANDS = new Set(["fetch", "ls-remote", "push"]);
+
 // Use plumbing so neither the source index nor a checked-out branch participates.
 export function transport(
   root: string,
@@ -151,7 +279,13 @@ export function transport(
       timeout: 60000,
     });
     if (result.status !== 0) {
-      throw new ReasonedStoreError("work-git-failed", `git ${args[0]}`);
+      const command = args[0]!;
+      throw gitFailure(
+        command,
+        result.stderr ?? "",
+        result.error !== undefined,
+        REMOTE_COMMANDS.has(command),
+      );
     }
     return result.stdout.trimEnd();
   }
@@ -283,14 +417,7 @@ export function transport(
         ? `Restart work journal\n\n${PREVIOUS_TIP}: ${previous}`
         : "Synchronize work journal",
     ]);
-    try {
-      git(["push", "--no-follow-tags", "--recurse-submodules=no", remote, `${commit}:${branch}`]);
-    } catch {
-      throw new ReasonedStoreError(
-        "work-push-unconfirmed",
-        "retry work sync to reconcile the remote tip",
-      );
-    }
+    git(["push", "--no-follow-tags", "--recurse-submodules=no", remote, `${commit}:${branch}`]);
     return commit;
   }
   function pin(tip: string) {

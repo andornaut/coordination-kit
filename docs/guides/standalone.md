@@ -218,8 +218,17 @@ the primary checkout run:
 ck work sync
 ```
 
-The first sync validates existing local items and creates an ignored cursor. Keep using the work
-commands between synchronizations. In a shared workspace, pass the app: `ck work sync dashboard`.
+The first sync validates existing local items and creates an ignored cursor. In a shared
+workspace, pass the app: `ck work sync dashboard`.
+
+With `workSync` set, every work command that records a change (`work new`, `start`, `block`,
+`unblock`, `ready`, `verify` and `cancel`) runs the sync after recording it and reports the result
+as `sync` in its output. Work stays offline first: a failed sync never undoes the recorded change.
+A remote the sync cannot reach, or a journal branch that keeps moving while it pushes, leaves
+`sync.status` `pending` and the command exits as usual; the next transition or `ck work sync`
+retries. Conflicts, invalid work files and every other failure, including refused credentials,
+need handling: `sync.status` is `problems` or `refused` and the command exits 1. See
+[sync after a transition](../reference/commands.md#sync-after-a-transition).
 
 Work files travel on the default branch like any source file. The journal carries what the store
 records about each work-file item: its start and parent, blocks, ready and finish, with the
@@ -238,16 +247,22 @@ and evidence references stay local. The CLI never copies the private journal to 
 
 ### Resolve divergent work
 
-Read the JSON `adopted`, `conflicts` and `invalid` arrays when sync exits 1; unrelated items
-synced. A rejected push leaves the local journal intact. Retry `ck work sync` to fetch the
-winning commit.
+Read the JSON `conflicts` and `invalid` arrays when sync exits 1; unrelated items synced. A
+rejected push leaves the local journal intact. Retry `ck work sync` to fetch the winning commit.
 
-When this clone and the published journal changed the same item in ways neither continues, such
-as two offline starts where the other clone then cancelled the item, the published side wins.
-Sync lists the item in `adopted`, imports the published entries this clone lacks, such as the
-cancel, and reads the item as published from then on; a start or close this clone already
-recorded stays in its local store. The next sync is clean, and the other clone never sees a
-conflict. Items that depend on an adopted item sync on the next run.
+When this clone and the published journal both changed an item since this clone last synced, such
+as two offline starts where the other clone then cancelled the item, sync keeps the local form,
+does not publish it and lists the item in `conflicts`, together with the items that depend on it.
+The item stays there on every sync until you settle it:
+
+```sh
+ck work sync --resolve sk-0001=published
+```
+
+`published` imports the published entries this clone lacks, such as the cancel, as new local
+entries; a start or close this clone already recorded stays. `local` publishes this clone's form
+in place of the published one, and the other clone then reports the item as a conflict to
+resolve. Neither removes a local entry.
 
 An item whose work file on main differs from the journal in owner or status stays in `conflicts`
 until the default branches agree: pull the default branch and sync again. A work file that breaks

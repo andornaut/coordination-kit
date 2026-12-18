@@ -314,8 +314,8 @@ export const TRANSIENT_CODES: ReadonlySet<string> = new Set([
   "registry-conflict",
   "registry-unavailable",
   "status-incomplete",
-  "work-git-failed",
   "work-push-unconfirmed",
+  "work-remote-unreachable",
 ]);
 
 /** How the one exit-code rule reports an error. */
