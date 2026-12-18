@@ -295,7 +295,8 @@ function recordedShipment(
 
 /**
  * One status item per work file and the imported requests they name. A closed item with a store
- * record reports its recorded evidence without reading Git history, unless `deriveClosed`.
+ * record reports its recorded evidence as recorded, without reading Git history, unless
+ * `deriveClosed`: then the shipment matcher checks it against history, as `work verify` requires.
  */
 function appItems(
   git: GitRunner,
@@ -516,7 +517,10 @@ function readApp(
   };
 }
 
-/** Use the status matcher against the store snapshot held by a work command. */
+/**
+ * Use the status matcher against the store snapshot held by a work command, deriving a closed item
+ * from Git history: its recorded merge and delivery must resolve there and cover each other.
+ */
 export function workShipmentVerified(git: GitRunner, app: App, store: Store, id: string): boolean {
   const snapshot = snapshotStoreWork(store);
   const { items } = readApp(git, app, new Map(), snapshot, true);
@@ -713,19 +717,15 @@ function storeViews(
 
 /**
  * Collect and derive every configured app's items, open and closed. A closed item with a store
- * record reports its recorded evidence; `deriveClosed` derives it from Git history as well.
+ * record reports its recorded evidence as recorded; only `work verify` checks it against history.
  */
-export function collectInventory(
-  context: StatusContext,
-  root: string,
-  { deriveClosed = false }: { readonly deriveClosed?: boolean } = {},
-): WorkInventory {
+export function collectInventory(context: StatusContext, root: string): WorkInventory {
   const layout = loadLayout(root);
   const apps = listApps(context.git, layout);
   const { appOfRole, named } = scopeOf(layout, apps, null);
   const storeWork = readStoreWork(context.io.env, layout);
   const histories: Histories = new Map();
-  const reports = apps.map((app) => readApp(context.git, app, histories, storeWork, deriveClosed));
+  const reports = apps.map((app) => readApp(context.git, app, histories, storeWork, false));
   const linked = new Set(reports.flatMap((report) => [...report.linked]));
   const unmatched = [...storeWork.requests.values()]
     .filter((request) => !linked.has(request.id))

@@ -688,8 +688,12 @@ blocked or waiting.
 #### Delivery evidence
 
 An open item, and a closed item without store evidence or a store close, takes its delivery
-evidence as follows. A closed item with either reports its recorded evidence and reads no Git
-history for it: `merged` lands it at that commit, and `deployed` or `published` deploys it.
+evidence as follows. A closed item with either reports its recorded evidence as recorded and reads
+no Git history or release tags for it. `merged` lands it at that commit. `published` delivers
+`shipment: release`, `deployed` delivers `shipment: deployment`, either delivers undeclared work,
+and `verified` evidence for the merged commit delivers `shipment: source`. The list does not check
+that the merge is on the default branch or its remote branch, or that the delivery descends from
+the merge. Only [work verify](#work-verify) checks those, before it closes an item.
 
 - **Landing:** the latest `merged` stage evidence when it resolves in the history of the default
   branch or its remote branch, else the first commit on the default branch that sets the work file
