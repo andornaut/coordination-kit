@@ -39,7 +39,7 @@ pause, the watchdog sends one
 
 `ck wake pause` waits for wakes in progress, then withholds new ones across the workspace.
 Messages are still stored and inboxes stay readable. `ck wake resume` restarts wakes and
-`ck wake status` reports the pause; see [workspace wake pause](../reference/store.md#workspace-wake-pause).
+`ck status` reports the pause as `wakes.paused`; see [workspace wake pause](../reference/store.md#workspace-wake-pause).
 
 ## Move roles between harnesses
 

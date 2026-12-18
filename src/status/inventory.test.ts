@@ -612,7 +612,7 @@ describe("work inventory", () => {
 
   it("writes nothing: trees, refs and coordinator state are unchanged", async () => {
     const before = fingerprint(fixture.base);
-    await cli(fixture, "--format", "markdown");
+    await cli(fixture, "--format", "text");
     await workList(fixture);
     await workList(fixture, "--closed", "--since", "2026-01-01", "--audit");
     expect(fingerprint(fixture.base)).toEqual(before);

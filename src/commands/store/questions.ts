@@ -8,7 +8,7 @@ import { hostname } from "node:os";
 import { parseArgs } from "node:util";
 
 import { splitRoleKey } from "../../core/address.ts";
-import { EXIT_OK, EXIT_REFUSED, type Handler } from "../../core/cli/io.ts";
+import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE, type Handler } from "../../core/cli/io.ts";
 import { systemGit } from "../../core/git.ts";
 import {
   HOLD_STATES,
@@ -178,7 +178,8 @@ function questionIdArgument(args: readonly string[]): string | null {
 /**
  * After any failure, name the question that is still pending and the role whose send-time wakes
  * its guard withholds, so a failed answer is not mistaken for a closed question: a refusal line
- * gains `pending: {question, wakeGuard}`, and any other failure a hint line.
+ * gains `pending: {question, wakeGuard}`, and a failure after the arguments parsed a hint line. A
+ * usage error keeps its one hint naming the command's help.
  */
 function pendingQuestionHint(handler: Handler): Handler {
   return async (io, root, args) => {
@@ -192,7 +193,7 @@ function pendingQuestionHint(handler: Handler): Handler {
       if (owner !== null && code === EXIT_REFUSED) {
         const refusal = JSON.parse(err) as Record<string, unknown>;
         err = `${JSON.stringify({ ...refusal, pending: { question: id, wakeGuard: owner } })}\n`;
-      } else if (owner !== null) {
+      } else if (owner !== null && code !== EXIT_USAGE) {
         err +=
           `Hint: question ${id} stays pending, and its wake guard withholds send-time wakes ` +
           `to ${owner} until it is answered or cancelled.\n`;

@@ -31,8 +31,8 @@ describe("the verb wrapper", () => {
     expect(await run({}, root, ...argv, option, value)).toEqual({
       code: EXIT_USAGE,
       err:
-        `coordination-kit: ${option} must be given once (${command})\n` +
-        `Hint: Give ${option} only once. Run coordination-kit ${command} --help for accepted syntax.\n`,
+        `coordination-kit: ${option} must be given once\n` +
+        `Hint: run coordination-kit ${command} --help\n`,
       out: "",
     });
   });
@@ -43,57 +43,35 @@ describe("the verb wrapper", () => {
     expect(await run({}, root, "store", "prune", flag, flag)).toEqual({
       code: EXIT_USAGE,
       err:
-        `coordination-kit: ${flag} must be given once (store prune)\n` +
-        `Hint: Give ${flag} only once. Run coordination-kit store prune --help for accepted syntax.\n`,
+        `coordination-kit: ${flag} must be given once\n` +
+        "Hint: run coordination-kit store prune --help\n",
       out: "",
     });
   });
 
   it.each([
-    [
-      "msg close",
-      ["msg", "close", " "],
-      "a positional argument is blank",
-      "Supply a nonblank positional argument.",
-    ],
-    [
-      "hold list",
-      ["hold", "list", "--state", ""],
-      "--state is blank",
-      "Give --state a nonblank value.",
-    ],
-  ] as const)("refuses a blank argument to %s", async (command, argv, message, hint) => {
+    ["msg close", ["msg", "close", " "], "a positional argument is blank"],
+    ["hold list", ["hold", "list", "--state", ""], "--state is blank"],
+  ] as const)("refuses a blank argument to %s", async (command, argv, message) => {
     const { root } = makeFixture();
     expect(await run({}, root, ...argv)).toEqual({
       code: EXIT_USAGE,
-      err:
-        `coordination-kit: ${message} (${command})\n` +
-        `Hint: ${hint} Run coordination-kit ${command} --help for accepted syntax.\n`,
+      err: `coordination-kit: ${message}\nHint: run coordination-kit ${command} --help\n`,
       out: "",
     });
   });
 
   it.each([
-    [["--DO_NOT_PRINT"], "unknown option", "Use only the options listed for this command."],
-    [
-      ["a", "/DO_NOT_PRINT"],
-      "expected at most 1 positional argument(s)",
-      "Use the number of arguments shown in the command syntax.",
-    ],
-    [
-      ["--state"],
-      "an option is missing its value or takes none",
-      "Check which options take values and supply the required values.",
-    ],
+    [["--DO_NOT_PRINT"], "unknown option"],
+    [["a", "/DO_NOT_PRINT"], "expected at most 1 positional argument(s)"],
+    [["--state"], "an option is missing its value or takes none"],
   ] as const)(
-    "guides recovery from malformed arguments %j without repeating them",
-    async (args, message, hint) => {
+    "names the problem with malformed arguments %j without repeating them",
+    async (args, message) => {
       const { root } = makeFixture();
       expect(await run({}, root, "hold", "list", ...args)).toEqual({
         code: EXIT_USAGE,
-        err:
-          `coordination-kit: ${message} (hold list)\n` +
-          `Hint: ${hint} Run coordination-kit hold list --help for accepted syntax.\n`,
+        err: `coordination-kit: ${message}\nHint: run coordination-kit hold list --help\n`,
         out: "",
       });
     },
@@ -103,36 +81,41 @@ describe("the verb wrapper", () => {
     const { root } = makeFixture();
     expect(await run({}, root, "msg", "send", "--body", "DO_NOT_PRINT")).toEqual({
       code: EXIT_USAGE,
-      err:
-        "coordination-kit: --to is required (msg send)\n" +
-        "Hint: Supply --to. Run coordination-kit msg send --help for accepted syntax.\n",
+      err: "coordination-kit: --to is required\nHint: run coordination-kit msg send --help\n",
       out: "",
     });
   });
 
-  it("prints the command's own usage message", async () => {
+  it("refuses a --format other than json or text, and text where a command has none", async () => {
     const { root } = makeFixture();
-    expect(await run({}, root, "status", "--format", "html")).toEqual({
+    for (const format of ["markdown", "html"]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await run({}, root, "status", "--format", format)).toEqual({
+        code: EXIT_USAGE,
+        err: "coordination-kit: --format must be json or text\nHint: run coordination-kit --help\n",
+        out: "",
+      });
+    }
+    expect(await run({}, root, "hold", "list", "--format=text")).toEqual({
       code: EXIT_USAGE,
       err:
-        "coordination-kit: --format must be json or markdown (status)\n" +
-        "Hint: Run coordination-kit status --help for accepted syntax.\n",
+        "coordination-kit: --format text is not available here\n" +
+        "Hint: run coordination-kit hold list --help\n",
       out: "",
     });
+    expect((await run({}, root, "--format", "json", "hold", "list")).code).toBe(EXIT_OK);
   });
 
   it("names an unknown command word and accepts --help anywhere before --", async () => {
     const { root } = makeFixture();
-    const topic = await run({}, root, "work", "--help");
     expect(await run({}, root, "work", "lst")).toEqual({
       code: EXIT_USAGE,
-      err: `coordination-kit: unknown command "lst"\n${topic.out}`,
+      err: 'coordination-kit: unknown command "lst"\nHint: run coordination-kit work --help\n',
       out: "",
     });
-    const global = await run({}, root, "--help");
     expect(await run({}, root, "bogus")).toEqual({
       code: EXIT_USAGE,
-      err: `coordination-kit: unknown command "bogus"\n${global.out}`,
+      err: 'coordination-kit: unknown command "bogus"\nHint: run coordination-kit --help\n',
       out: "",
     });
     const help = await run({}, root, "work", "verify", "--help");
@@ -167,8 +150,7 @@ describe("the verb wrapper", () => {
       [
         new Usage("--example must be one of a, b", { kind: "missing", name: "example" }),
         EXIT_USAGE,
-        "coordination-kit: --example must be one of a, b (x run)\n" +
-          "Hint: Run coordination-kit x run --help for accepted syntax.\n",
+        "coordination-kit: --example must be one of a, b\nHint: run coordination-kit x run --help\n",
       ],
     ] as const;
     for (const [error, code, err] of cases) {

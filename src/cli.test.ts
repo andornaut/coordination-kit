@@ -69,6 +69,10 @@ describe("dispatcher", () => {
       version: VERSION,
       distSha256: "0".repeat(64),
     });
+    // Global options go anywhere before --, in either form.
+    expect(await run(root, "work", "list", "--version")).toEqual(await run(root, "--version"));
+    expect(await run(root, "--format=json", "--version")).toEqual(json);
+    expect(await run(root, "--version", "--format", "json")).toEqual(json);
   });
 
   it("prints one noun help for --help, -h, help NOUN and a bare noun", async () => {
@@ -79,14 +83,23 @@ describe("dispatcher", () => {
     expect(work.out).not.toContain("work find");
     expect(await dispatch("help", "work")).toEqual(work);
     expect(await dispatch("work", "-h")).toEqual(work);
-    expect(await dispatch("work")).toEqual({ code: EXIT_USAGE, err: work.out, out: "" });
+    expect(await dispatch("work")).toEqual({
+      code: EXIT_USAGE,
+      err: "coordination-kit: work needs a verb\nHint: run coordination-kit work --help\n",
+      out: "",
+    });
+    expect(await dispatch()).toEqual({
+      code: EXIT_USAGE,
+      err: "coordination-kit: missing command\nHint: run coordination-kit --help\n",
+      out: "",
+    });
     expect((await dispatch("help", "graph")).out).toContain("graph why");
     expect(await dispatch("-h")).toEqual(await dispatch("--help"));
   });
 
-  it("describes one root for every command", async () => {
+  it("describes the global options for every command", async () => {
     const root =
-      "--root DIR selects the root, defaulting to COORDINATION_KIT_ROOT, then the working directory.";
+      "--root DIR          The root; else COORDINATION_KIT_ROOT, else the working directory.";
     const commands = [["work", "list"], ["check"], ["status"], ["msg", "send"]];
     const helps = await Promise.all(commands.map((command) => dispatch("help", ...command)));
     const short = await Promise.all(commands.map((command) => dispatch(...command, "-h")));
@@ -190,7 +203,9 @@ describe("dispatcher", () => {
   it("prints the shared usage hint for an unknown status flag", async () => {
     const result = await dispatch("status", "--formt", "json");
     expect(result).toMatchObject({ code: EXIT_USAGE, out: "" });
-    expect(result.err).toContain("Run coordination-kit status --help for accepted syntax.");
+    expect(result.err).toBe(
+      "coordination-kit: unknown option\nHint: run coordination-kit status --help\n",
+    );
   });
 
   it("prints scoped help before reading configuration or running the command", async () => {
@@ -225,12 +240,12 @@ describe("dispatcher", () => {
     });
     expect(await dispatch("--version", "--root=")).toMatchObject({
       code: EXIT_USAGE,
-      err: expect.stringContaining("--root needs a directory"),
+      err: expect.stringContaining("--root needs a value"),
       out: "",
     });
     expect(await dispatch("check", "--", "--root", root)).toMatchObject({
       code: EXIT_USAGE,
-      err: expect.stringContaining("(check)\nHint:"),
+      err: expect.stringContaining("\nHint: run coordination-kit check --help\n"),
       out: "",
     });
   });
@@ -246,7 +261,9 @@ describe("dispatcher", () => {
   ])("rejects invalid global arguments $argv", async ({ argv }) => {
     const result = await run("/nonexistent", ...argv);
     expect(result).toMatchObject({ code: EXIT_USAGE, out: "" });
-    expect(result.err).toMatch(/usage: coordination-kit|Run coordination-kit --help/);
+    expect(result.err).toMatch(
+      /^coordination-kit: [^\n]+\nHint: run coordination-kit [a-z ]*--help\n$/,
+    );
   });
 });
 
@@ -272,7 +289,7 @@ describe("retired commands", () => {
       expect(result, argv.join(" ")).toMatchObject({
         code: EXIT_USAGE,
         err: expect.stringMatching(
-          /^coordination-kit: unknown command "\w+"\nusage: coordination-kit /,
+          /^coordination-kit: unknown command "\w+"\nHint: run coordination-kit (\w+ )?--help\n$/,
         ),
         out: "",
       });

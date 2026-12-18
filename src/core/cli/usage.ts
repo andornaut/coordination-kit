@@ -14,6 +14,8 @@ export interface CommandSpec {
    * argument. Every option appears in at least one form.
    */
   readonly forms: readonly (readonly string[])[];
+  /** The command prints a text form for people with the global `--format text`. */
+  readonly text?: boolean;
 }
 
 function flag(placeholders: Readonly<Record<string, string>>, spec: CommandSpec, token: string) {

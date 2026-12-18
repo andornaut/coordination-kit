@@ -2,6 +2,8 @@
 
 Use these pages to look up Coordination Kit interfaces and rules.
 
+- [CLI principles](cli.md) states the grammar, global options, output, errors and vocabulary the
+  kits share.
 - [Commands](commands.md) gives every command's syntax, options and results.
 - [Configuration](configuration.md) defines `coordination-kit.json`, apps, roles, review, tool pins and state locations.
 - [Messages](messages.md) and [registry](registry.md) describe communication, wakes, the wake

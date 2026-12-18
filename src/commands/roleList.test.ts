@@ -17,7 +17,8 @@ import {
   writeFixtureJson,
 } from "../core/testFixtures.ts";
 import { createRegistry, type Registry } from "../registry/index.ts";
-import { roleListCommand, wakePause, wakeResume, wakeStatus } from "./roleList.ts";
+import { roleListCommand, wakePause, wakeResume } from "./roleList.ts";
+import { status } from "./status.ts";
 
 const SOCKET = "/run/fixture/codex.sock";
 
@@ -273,7 +274,7 @@ describe("role list", () => {
       // eslint-disable-next-line no-await-in-loop
       expect(await run(roleListCommand, root, malformed)).toMatchObject({
         code: 2,
-        err: expect.stringContaining("(role list)\nHint:"),
+        err: expect.stringContaining("\nHint: run coordination-kit role list --help\n"),
         json: null,
       });
     }
@@ -302,14 +303,27 @@ describe("role list default branch", () => {
 });
 
 describe("wake", () => {
-  it("pauses, reports and resumes workspace wakes", async () => {
+  it("pauses and resumes workspace wakes, which status reports", async () => {
     const { root } = fixture();
-    const paused = (value: boolean) => ({ code: 0, err: "", json: { paused: value, schema: 1 } });
-    expect(await run(wakeStatus, root)).toEqual(paused(false));
-    expect(await run(wakePause, root)).toEqual(paused(true));
-    expect(await run(wakePause, root)).toEqual(paused(true));
-    expect(await run(wakeStatus, root)).toEqual(paused(true));
-    expect(await run(wakeResume, root)).toEqual(paused(false));
-    expect((await run(wakeStatus, root, "--extra")).code).toBe(2);
+    const paused = async () => (await run(status, root)).json.wakes;
+    expect(await paused()).toEqual({ paused: false });
+    expect(await run(wakePause, root)).toEqual({
+      code: 0,
+      err: "",
+      json: { paused: true, schema: 1 },
+    });
+    expect(await run(wakePause, root)).toEqual({
+      code: 0,
+      err: "",
+      json: { paused: true, schema: 1 },
+    });
+    expect(await paused()).toEqual({ paused: true });
+    expect(await run(wakeResume, root)).toEqual({
+      code: 0,
+      err: "",
+      json: { paused: false, schema: 1 },
+    });
+    expect(await paused()).toEqual({ paused: false });
+    expect((await run(wakePause, root, "--extra")).code).toBe(2);
   });
 });

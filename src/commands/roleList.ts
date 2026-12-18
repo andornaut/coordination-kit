@@ -1,5 +1,6 @@
-// `role list [ADDRESS...]` and `wake status|pause|resume`: read-only role launch facts and the
-// workspace wake pause, as JSON for Workspace Kit and operators. Neither needs a session.
+// `role list [ADDRESS...]` and `wake pause|resume`: read-only role launch facts, and pausing or
+// resuming workspace wakes, as JSON for Workspace Kit and operators. Neither needs a session.
+// `status` reports whether wakes are paused.
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -160,7 +161,7 @@ export const roleListCommand: Handler = (io, root, args) => {
   }
 };
 
-function wakeCommand(command: string, paused?: boolean): Handler {
+function wakeCommand(command: string, paused: boolean): Handler {
   return async (io, root, args) => {
     try {
       parseOptions(WAKE_OPTIONS, args);
@@ -169,9 +170,7 @@ function wakeCommand(command: string, paused?: boolean): Handler {
     }
     try {
       const layout = loadLayout(root);
-      if (paused !== undefined) {
-        await setWorkspaceWakePaused(layout, paused);
-      }
+      await setWorkspaceWakePaused(layout, paused);
       io.out(jsonLine({ paused: workspaceWakePaused(layout) }));
       return EXIT_OK;
     } catch (error) {
@@ -180,6 +179,5 @@ function wakeCommand(command: string, paused?: boolean): Handler {
   };
 }
 
-export const wakeStatus = wakeCommand("wake status");
 export const wakePause = wakeCommand("wake pause", true);
 export const wakeResume = wakeCommand("wake resume", false);

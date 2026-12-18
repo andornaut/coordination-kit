@@ -79,63 +79,26 @@ function parserUsage(error: unknown): Usage {
   }
 }
 
-function usageAdvice(options: Options, problem: UsageProblem | undefined): string {
-  switch (problem) {
-    case "unknown-option":
-      return "Use only the options listed for this command. ";
-    case "option-value":
-      return "Check which options take values and supply the required values. ";
-    case "unexpected-positional":
-      return "Remove extra positional arguments. ";
-    case "positional-count":
-      return "Use the number of arguments shown in the command syntax. ";
-    case "blank-positional":
-      return "Supply a nonblank positional argument. ";
-    case undefined:
-      return "";
-  }
-  const { kind, name } = problem;
-  if (!Object.hasOwn(options, name) || !/^[a-z][a-z0-9-]*$/.test(name)) {
-    return "";
-  }
-  if (name === "id") {
-    return "Give one nonblank ID after the command. ";
-  }
-  switch (kind) {
-    case "repeated":
-      return `Give --${name} only once. `;
-    case "missing":
-      return `Supply --${name}. `;
-    case "blank":
-      return `Give --${name} a nonblank value. `;
-    default:
-      return "";
-  }
-}
-
-/** Curated guidance naming the command's help, or the top-level help without a command. */
-function usageHint(command: string | null, options: Options, error: unknown): string {
-  const advice = usageAdvice(options, error instanceof Usage ? error.problem : undefined);
-  const help = command === null ? "" : `${command} `;
-  return `Hint: ${advice}Run coordination-kit ${help}--help for accepted syntax.\n`;
+/** The one hint line: the help of the command, or the top-level help without one. */
+export function helpHint(command: string | null): string {
+  return `Hint: run coordination-kit ${command === null ? "" : `${command} `}--help\n`;
 }
 
 /**
- * The one usage-error printer. It prints `coordination-kit: MESSAGE (COMMAND)`, where MESSAGE is
- * the error's own message as one printable line, such as `--stage must be one of ...`, or
- * `invalid arguments` without one, then `help`, by default a hint naming the command's help, and
- * returns 2.
+ * The one usage-error printer. It prints `coordination-kit: MESSAGE`, where MESSAGE is the error's
+ * own message as one printable line, such as `--stage must be one of ...`, or `invalid arguments`
+ * without one, then one hint line naming the command's help, and returns 2. `options` is the
+ * command's option table; the hint names only its help.
  */
 export function usage(
   io: Io,
   command: string | null,
   options: Options,
   error: unknown,
-  help = usageHint(command, options, error),
+  help = helpHint(command),
 ): number {
   const message = reasonLine(errorMessage(error)) || "invalid arguments";
-  const scope = command === null ? "" : ` (${command})`;
-  io.err(`coordination-kit: ${message}${scope}\n${help}`);
+  io.err(`coordination-kit: ${message}\n${help}`);
   return EXIT_USAGE;
 }
 

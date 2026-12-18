@@ -15,6 +15,8 @@ export interface Io {
   readonly err: (text: string) => void;
   /** The running entry file (dist/cli.js in a build); absent for in-process callers. */
   readonly entry?: string;
+  /** The global `--format`: JSON by default, `text` for people where a command has a text form. */
+  readonly format?: OutputFormat;
 }
 
 /**
@@ -29,6 +31,8 @@ export interface Problem {
   readonly line?: number;
   readonly subject?: string;
 }
+
+export type OutputFormat = "json" | "text";
 
 export type Handler = (io: Io, root: string, args: string[]) => number | Promise<number>;
 

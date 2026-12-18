@@ -1,10 +1,13 @@
 # Commands
 
+Coordination Kit follows the shared [CLI principles](cli.md): one grammar, the same global
+options, output and error format, and one vocabulary across the kits.
+
 `coordination-kit --help` shows examples and the topics. `coordination-kit help work` lists a
 topic's verbs, and `coordination-kit help work list` or `coordination-kit work list --help` prints
 one command's syntax. `--help` or `-h` anywhere before `--` prints the help of the command or topic
-the other words name. A bare topic that needs a verb prints its verbs to stderr and exits 2, and an
-unknown command word is a usage error that names the word.
+the other words name. A missing command, a topic without its verb and an unknown command word are
+usage errors that name the problem and the help to read.
 
 ## Usage
 
@@ -12,12 +15,25 @@ The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It u
 `flock`, and `gh` or `glab` for the optional forge steps of [work pr](#work-pr) and
 [work merge](#work-merge).
 
+### Global options
+
+Every command accepts these options once each, anywhere before `--`. `--root` and `--format` take
+their value as `--NAME VALUE` or `--NAME=VALUE`.
+
+| Option                | Meaning                                                                                     |
+| --------------------- | ------------------------------------------------------------------------------------------- |
+| `--root DIR`          | The root, else a nonempty `COORDINATION_KIT_ROOT`, else the working directory.              |
+| `--format json\|text` | JSON by default. `text` prints the form for people where a command has one, today `status`. |
+| `-h`, `--help`        | The help of the command or topic the other words name.                                      |
+| `--version [--json]`  | The version; with `--json` or `--format json`, `{"schema":1,"version":V,"distSha256":H}`.   |
+
+`--format` takes only `json` or `text`; any other value, and `text` for a command without a text
+form, is a usage error. `help [WORDS...]` prints the help the words name.
+
 ### Root
 
-Every command reads one root: the directory holding `coordination-kit.json`. It is `--root DIR`,
-else a nonempty `COORDINATION_KIT_ROOT`, else the working directory. Give `--root` once, anywhere
-before `--`, as `--root DIR` or `--root=DIR`. App files come from each app's configured
-[path](configuration.md#apps-and-roles) under the root.
+Every command reads one root: the directory holding `coordination-kit.json`, chosen by `--root`.
+App files come from each app's configured [path](configuration.md#apps-and-roles) under the root.
 
 ### Identity
 
@@ -62,8 +78,8 @@ addresses of the item's app.
 
 ### Output and exit status
 
-Commands print one JSON object on stdout, whose first key is `schema`, with three exceptions: `status --format markdown`, the
-one human form; [work file](#work-file) without `--write`, which prints a proposed item's work
+Commands print one JSON object on stdout, whose first key is `schema`, with three exceptions: `status --format text`, the
+one form for people; [work file](#work-file) without `--write`, which prints a proposed item's work
 file as Markdown or a work-file item's path; and `--version` without `--json`, which prints the
 version. Validation results, from [check](#check) and [role check](#role-check), report
 `{schema, ok, problems, warnings}` plus their own facts. `problems` and `warnings` are lists of
@@ -71,38 +87,39 @@ version. Validation results, from [check](#check) and [role check](#role-check),
 relative to that app's directory, or to the root without a subject, and `line` is 1-based. A
 problem fails the result and a warning does not. Every command follows one exit status rule:
 
-| Exit | Meaning                                                                                      | Stderr                                                                    |
-| ---- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| 0    | Success.                                                                                     | Nothing.                                                                  |
-| 1    | Problems reported in the command's stdout report.                                            | Nothing.                                                                  |
-| 1    | Unexpected or transient: an I/O, lock, Git or validation failure, or a transient code below. | `coordination-kit: MESSAGE`, or `coordination-kit: CODE[: REASON]`.       |
-| 2    | A usage error: bad arguments, a malformed address, an unknown option.                        | `coordination-kit: MESSAGE (COMMAND)` and a `Hint:` line naming its help. |
-| 3    | A refusal: the command will not do this as asked.                                            | Exactly one line, a JSON object `{"error":CODE}`.                         |
+| Exit | Meaning                                                                                      | Stderr                                                                       |
+| ---- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| 0    | Success.                                                                                     | Nothing.                                                                     |
+| 1    | Problems reported in the command's stdout report.                                            | Nothing.                                                                     |
+| 1    | Unexpected or transient: an I/O, lock, Git or validation failure, or a transient code below. | `coordination-kit: MESSAGE`, or `coordination-kit: CODE[: REASON]`.          |
+| 2    | A usage error: bad arguments, a malformed address, an unknown option.                        | `coordination-kit: MESSAGE` and `Hint: run coordination-kit COMMAND --help`. |
+| 3    | A refusal: the command will not do this as asked.                                            | Exactly one line, a JSON object `{"error":CODE}`.                            |
 
 Commands whose normal result can be negative print their report and exit 1 with nothing on
 stderr: [check](#check) and [role check](#role-check) with problems,
 [work ai-review](#work-ai-review) with findings or `needs-decision`,
 [work verify](#work-verify) with CI runs that have not passed, and
-[work sync](#work-sync) with conflicts. Retry only a transient exit 1, which prints on stderr. A refusal line may add
+[work sync](#work-sync) with conflicts. [status](#status) exits 0 whenever it prints a report and
+marks a partial one with `complete: false`. Retry only a transient exit 1, which prints on stderr. A refusal line may add
 `reason`, a short hint such as `{"error":"session-held","reason":"phase held"}`; `question answer`
 also adds `pending`.
 
 These codes are transient and exit 1 rather than 3:
 
-| Code                                                   | Cause                                                                  |
-| ------------------------------------------------------ | ---------------------------------------------------------------------- |
-| `journal-busy`                                         | The store is locked by another writer.                                 |
-| `compaction-reserved`                                  | A `store prune` holds the store until it selects its checkpoint.       |
-| `registry-unavailable`, `registry-conflict`            | The registry cannot be read, or changed during the command.            |
-| `app-git-failed`                                       | Git could not read an app's checkout; `reason` names the failure.      |
-| `config-conflict`                                      | `coordination-kit.json` changed during [rename](#rename).              |
-| `app-operation-in-progress`, `codex-receipt-lock-busy` | Another process holds the operation's lock.                            |
-| `forge-cli-unavailable`, `forge-request-failed`        | The forge CLI is missing or its request failed.                        |
-| `forge-create-unconfirmed`, `forge-merge-unconfirmed`  | The forge did not confirm the result; read it again before retrying.   |
-| `work-git-failed`, `work-push-unconfirmed`             | A Git step of `work sync` failed or its push was not confirmed.        |
-| `status-incomplete`                                    | A source was unavailable; the report on stdout is partial.             |
-| `ai-review-provider-failure`                           | The reviewer could not be run.                                         |
-| `app-candidate-checks-pending`                         | A CI run on the candidate still ran when `work merge` stopped waiting. |
+| Code                                                   | Cause                                                                     |
+| ------------------------------------------------------ | ------------------------------------------------------------------------- |
+| `journal-busy`                                         | The store is locked by another writer.                                    |
+| `compaction-reserved`                                  | A `store prune` holds the store until it selects its checkpoint.          |
+| `registry-unavailable`, `registry-conflict`            | The registry cannot be read, or changed during the command.               |
+| `app-git-failed`                                       | Git could not read an app's checkout; `reason` names the failure.         |
+| `config-conflict`                                      | `coordination-kit.json` changed during [rename](#rename).                 |
+| `app-operation-in-progress`, `codex-receipt-lock-busy` | Another process holds the operation's lock.                               |
+| `forge-cli-unavailable`, `forge-request-failed`        | The forge CLI is missing or its request failed.                           |
+| `forge-create-unconfirmed`, `forge-merge-unconfirmed`  | The forge did not confirm the result; read it again before retrying.      |
+| `work-git-failed`, `work-push-unconfirmed`             | A Git step of `work sync` failed or its push was not confirmed.           |
+| `status-incomplete`                                    | A source of `work list` was unavailable; the report on stdout is partial. |
+| `ai-review-provider-failure`                           | The reviewer could not be run.                                            |
+| `app-candidate-checks-pending`                         | A CI run on the candidate still ran when `work merge` stopped waiting.    |
 
 Every other refusal code exits 3. Besides each command's own codes, any command may refuse with
 `config-missing` (the root has no `coordination-kit.json`; `reason` is its expected path),
@@ -117,9 +134,8 @@ semicolons.
 Options parse strictly. An unknown option, a missing or blank value, an extra positional argument
 or a single-value option given twice is a usage error. Only options shown with `...` repeat.
 
-`--version` prints the version. `--version --json` prints
-`{"schema":1,"version":V,"distSha256":H}`, where `H` is the sha256 of the running `dist/cli.js`,
-or 64 zeros from source.
+`--version` prints the version. In `{"schema":1,"version":V,"distSha256":H}`, `H` is the sha256 of
+the running `dist/cli.js`, or 64 zeros from source.
 
 ## Setup
 
@@ -283,12 +299,12 @@ resumed}`.
 ### status
 
 ```text
-coordination-kit status [ADDRESS] [--format json|markdown]
+coordination-kit status [ADDRESS] [--format json|text]
 ```
 
 Read-only report of what needs attention in every configured app, or in one app (`APP`) or role
-(`APP/ROLE`): pending questions, unread originals with their wake evidence, active holds and stale
-channel servers. It reads the store and the configuration once, runs no Git command and uses no
+(`APP/ROLE`): pending questions, unread originals with their wake evidence, active holds, stale
+channel servers and whether workspace wakes are paused. It reads the store and the configuration once, runs no Git command and uses no
 network. An absent store reports `absent`. [work list](#work-list) lists the work items and
 [work show](#work-show) prints one.
 
@@ -304,15 +320,16 @@ unread            [{id, from, to, wake}]
 activeHolds       [{id, role, scope, source, reason, state, setAt, releasedAt}]
 staleChannels     [{role, wake, at}]: roles whose latest wake was guarded with
                   channel-server-stale; reconnect the channel (/mcp) or restart the session
+complete          false when a source, such as the store, could not be read: the report is partial
+wakes             {paused}: whether workspace wakes are paused (wake pause)
 ```
 
-`--format markdown` prints the pending questions, unread originals, active holds and any stale
-channel servers.
+`--format text` prints the wake pause, pending questions, unread originals, active holds and any
+stale channel servers.
 
-When the store is unavailable the command prints its output and exits 1 with `status-incomplete`,
-unless the store refused with a code a retry cannot clear, such as `external-state-root` or
-`journal-corrupt`: it then refuses with that code (exit 3) after the output. An unknown app or
-role is `address-unknown`. A malformed address or `--format` value is a usage error (exit 2).
+The command exits 0 whenever it prints a report, partial or not; `store.reason` names why the store
+could not be read. Without a report it refuses: an unknown app or role is `address-unknown`, and a
+root without configuration is `config-missing`. A malformed address is a usage error (exit 2).
 
 ## Roles and wakes
 
@@ -367,14 +384,6 @@ with at most one problem per role, its address as `subject`. The codes are `role
 `codex-socket-unavailable`. Exits 0 when there is no problem, else 1 after the report. An unknown
 app or role is `address-unknown`. Process and
 terminal facts belong to Workspace Kit.
-
-### wake status
-
-```text
-coordination-kit wake status
-```
-
-Prints `{"schema": 1, "paused": BOOL}`: whether workspace wakes are paused.
 
 ### wake pause
 

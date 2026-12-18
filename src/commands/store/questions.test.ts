@@ -452,7 +452,7 @@ describe("question commands", () => {
     });
     expect(await tech(...unlinked, "--supersedes", "D1")).toMatchObject({
       code: EXIT_USAGE,
-      err: expect.stringContaining("Supply --work."),
+      err: expect.stringContaining("--supersedes needs --work"),
     });
     expect(await tech(...unlinked)).toMatchObject({
       code: EXIT_OK,
@@ -550,8 +550,8 @@ describe("question commands", () => {
     });
     for (const refused of await Promise.all([answer(), answer("--text", "")])) {
       expect(refused.code).toBe(EXIT_USAGE);
-      expect(refused.err).toContain("(question answer)\nHint:");
-      expect(refused.err.endsWith(hint)).toBe(true);
+      expect(refused.err).toMatch(/\nHint: run coordination-kit question answer --help\n$/);
+      expect(refused.err).not.toContain(hint);
     }
     expect((await answer("--text", "Warm.")).code).toBe(EXIT_OK);
     expect(await answer("--text", "Cool.")).toMatchObject({

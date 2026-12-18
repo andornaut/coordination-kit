@@ -52,7 +52,10 @@ suite("entry", () => {
       const result = await execute(command);
       expect(result.code).toBe(2);
       expect(result.stdout).toBe("");
-      expect(result.stderr).toContain("usage:");
+      // One error line and one hint, never the full usage.
+      expect(result.stderr).toMatch(
+        /^coordination-kit: unknown command "\w+"\nHint: run coordination-kit --help\n$/,
+      );
     }
   });
 

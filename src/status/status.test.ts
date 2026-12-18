@@ -146,6 +146,7 @@ describe("status", () => {
     const status = JSON.parse(json.out) as StatusReport;
     expect(Object.keys(status).sort()).toEqual([
       "activeHolds",
+      "complete",
       "filters",
       "pendingQuestions",
       "root",
@@ -153,12 +154,15 @@ describe("status", () => {
       "staleChannels",
       "store",
       "unread",
+      "wakes",
     ]);
     expect(status).toMatchObject({
+      complete: true,
       filters: { address: null },
       schema: 3,
       staleChannels: [],
       store: { status: "available" },
+      wakes: { paused: false },
     });
   });
 
@@ -176,15 +180,14 @@ describe("status", () => {
     expect(() => run(fixture, "No/where")).toThrow(StatusUsageError);
   });
 
-  it("refuses with a store refusal a retry cannot clear, after the partial report", async () => {
+  it("prints a partial report with exit 0 and complete false when the store is unavailable", async () => {
     const pointed = buildFixture();
     writeFileSync(join(pointed, ".coordination-kit", "work-protocol.json"), "{}\n");
     const result = await cli(pointed);
-    expect(result).toMatchObject({ code: EXIT_REFUSED });
-    expect(JSON.parse(result.err)).toMatchObject({ error: "external-state-root" });
-    expect(JSON.parse(result.out).store).toEqual({
-      reason: "external-state-root",
-      status: "unavailable",
+    expect(result).toMatchObject({ code: EXIT_OK, err: "" });
+    expect(JSON.parse(result.out)).toMatchObject({
+      complete: false,
+      store: { reason: "external-state-root", status: "unavailable" },
     });
     // The reason keeps a store refusal's own code; only an unexpected failure is store-unreadable.
     expect(storeUnavailableReason(new StoreError("journal-corrupt"))).toBe("journal-corrupt");
@@ -206,6 +209,7 @@ describe("status", () => {
       ["--audit"],
       ["--json"],
       ["--format", "yaml"],
+      ["--format", "markdown"],
       ["Missing"],
       [GAME, KIT],
     ];
@@ -216,10 +220,11 @@ describe("status", () => {
     expect(unknown.err).toBe('{"error":"address-unknown"}\n');
   });
 
-  it("prints the store sections as a digest with --format markdown", async () => {
-    const digest = await cli(fixture, "--format", "markdown");
+  it("prints the wake pause and the store sections as a digest with --format text", async () => {
+    const digest = await cli(fixture, "--format", "text");
     expect(digest.code).toBe(EXIT_OK);
     expect(digest.out).toContain("Scope: all.");
+    expect(digest.out).not.toContain("Wakes are paused.");
     expect(digest.out).toContain(`Codex thread ${CODEX_TECH}`);
     expect(digest.out).toContain("Option 1. First (First candidate.)\n  - Option 2. Second");
     expect(digest.out).toContain("## Unread originals (1)");

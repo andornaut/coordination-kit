@@ -7,6 +7,7 @@ import { basename } from "node:path";
 import { isMalformedAddress, resolveTargets, splitRoleKey } from "../core/address.ts";
 import type { Io } from "../core/cli/io.ts";
 import { type Layout, loadLayout, rootApp } from "../core/configuration/layout.ts";
+import { workspaceWakePaused } from "../core/configuration/workspaceWake.ts";
 import {
   type GitRunner,
   type History,
@@ -147,7 +148,10 @@ export interface StatusReport {
   readonly unread: readonly UnreadMessage[];
   readonly activeHolds: readonly HoldView[];
   readonly staleChannels: StoreWorkSnapshot["staleChannels"];
-  readonly [statusStoreFailure]?: unknown;
+  /** False when a source, such as the store, could not be read and the report is partial. */
+  readonly complete: boolean;
+  /** Whether workspace wakes are paused (`wake pause`). */
+  readonly wakes: { readonly paused: boolean };
 }
 
 interface StatusContext {
@@ -765,7 +769,8 @@ export function collectInventory(context: StatusContext, root: string): WorkInve
 
 /**
  * The pending questions, unread originals, active holds and stale channel servers the address
- * selects, read from the store and the configuration alone: no Git command runs.
+ * selects, and whether wakes are paused, read from the store and the configuration alone: no Git
+ * command runs.
  */
 export function collectStatus(
   context: Pick<StatusContext, "io">,
@@ -779,15 +784,16 @@ export function collectStatus(
   const storeWork = readStoreWork(context.io.env, layout);
   return {
     ...storeViews(scopeOf(layout, apps, address), storeWork),
+    complete: storeWork.state.status !== "unavailable",
     filters: { address },
     root: layout.root,
     schema: STATUS_SCHEMA,
     store: storeWork.state,
-    ...(storeWork.failure === undefined ? {} : { [statusStoreFailure]: storeWork.failure }),
+    wakes: { paused: workspaceWakePaused(layout) },
   };
 }
 
-/** True when the store or any selected app could not be read; the command then exits 1. */
+/** True when the store or any selected app could not be read. */
 export function incomplete(report: {
   readonly store: WorkInventory["store"];
   readonly apps?: readonly AppStatus[];

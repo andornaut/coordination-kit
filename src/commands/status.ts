@@ -1,26 +1,24 @@
 // `coordination-kit status [ADDRESS]`: what needs attention, read from the store and the
-// configuration alone with no Git: pending questions, unread originals, active holds and stale
-// channel servers, as JSON or, for people, a Markdown digest. Work items are `work list`.
+// configuration alone with no Git: pending questions, unread originals, active holds, stale
+// channel servers and whether wakes are paused, as JSON or, with `--format text`, a digest for
+// people. Work items are `work list`. A printed report exits 0; `complete` is false when a source
+// could not be read.
 import { EXIT_OK, type Handler, type Io, jsonLine } from "../core/cli/io.ts";
 import type { CommandSpec } from "../core/cli/usage.ts";
-import { collectStatus, incomplete, statusStoreFailure } from "../status/collect.ts";
-import { renderMarkdown } from "../status/markdown.ts";
-import { fail, incompleteFailure, optionalPositional, Usage, usage } from "./args.ts";
+import { collectStatus } from "../status/collect.ts";
+import { renderText } from "../status/text.ts";
+import { fail, optionalPositional, usage } from "./args.ts";
 
-const STATUS_OPTIONS = {
-  format: { type: "string" },
-} as const;
+const STATUS_OPTIONS = {} as const;
 
 export const STATUS_SPEC = {
-  forms: [["[ADDRESS]", "format?"]],
+  forms: [["[ADDRESS]"]],
   group: "status",
   options: STATUS_OPTIONS,
   summary:
-    "pending questions, unread messages, active holds and stale channel servers of every app, or " +
-    "of one app (APP) or role (APP/ROLE), as JSON by default",
-  values: {
-    format: "json|markdown",
-  },
+    "pending questions, unread messages, active holds, stale channel servers and the wake pause " +
+    "of every app, or of one app (APP) or role (APP/ROLE)",
+  text: true,
 } as const satisfies CommandSpec & { group: "status" };
 
 function statusUsage(io: Io, error: unknown): number {
@@ -28,16 +26,11 @@ function statusUsage(io: Io, error: unknown): number {
 }
 
 export const status: Handler = (io, root, args) => {
-  let parsed;
+  let address;
   try {
-    parsed = optionalPositional(STATUS_OPTIONS, args);
+    address = optionalPositional(STATUS_OPTIONS, args).positional;
   } catch (error) {
     return statusUsage(io, error);
-  }
-  const { positional: address, values } = parsed;
-  const format = values.format ?? "json";
-  if (!["json", "markdown"].includes(format)) {
-    return statusUsage(io, new Usage("--format must be json or markdown"));
   }
   let report;
   try {
@@ -45,6 +38,6 @@ export const status: Handler = (io, root, args) => {
   } catch (error) {
     return fail(io, error, (error) => statusUsage(io, error));
   }
-  io.out(format === "markdown" ? renderMarkdown(report) : jsonLine(report));
-  return incomplete(report) ? fail(io, incompleteFailure(report[statusStoreFailure])) : EXIT_OK;
+  io.out(io.format === "text" ? renderText(report) : jsonLine(report));
+  return EXIT_OK;
 };

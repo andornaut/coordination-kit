@@ -1,5 +1,5 @@
-// The `status --format markdown` digest: the store sections, pending questions, unread originals,
-// active holds and any stale channel servers.
+// The `status --format text` digest: whether wakes are paused, then the store sections: pending
+// questions, unread originals, active holds and any stale channel servers.
 import type { StatusReport } from "./collect.ts";
 
 function inline(text: string): string {
@@ -18,9 +18,12 @@ function section(out: string[], heading: string, lines: readonly string[]): void
 }
 
 /** The digest of `report`. */
-export function renderMarkdown(report: StatusReport): string {
+export function renderText(report: StatusReport): string {
   const out: string[] = ["# Status", ""];
   out.push(`Scope: ${report.filters.address ?? "all"}.`, "");
+  if (report.wakes.paused) {
+    out.push("Wakes are paused.", "");
+  }
   const store = report.store.status === "absent" ? null : sourceLine("Store", report.store);
   const sources = store === null ? [] : [store];
   if (sources.length > 0) {

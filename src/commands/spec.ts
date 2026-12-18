@@ -307,12 +307,6 @@ export const SPECS = {
       "check each role's binding, its conversation on its harness and the Codex control socket; " +
       "exit 1 unless all pass",
   },
-  "wake status": {
-    forms: [[]],
-    group: "wake",
-    options: WAKE_OPTIONS,
-    summary: "print whether workspace wakes are paused",
-  },
   "wake pause": {
     forms: [[]],
     group: "wake",

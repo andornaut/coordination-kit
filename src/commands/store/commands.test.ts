@@ -228,7 +228,9 @@ describe("msg send", () => {
       // eslint-disable-next-line no-await-in-loop
       const result = await shell("msg", "send", ...argv);
       expect(result, argv.join(" ")).toMatchObject({ code: EXIT_USAGE, out: "" });
-      expect(result.err).toContain("(msg send)\nHint:");
+      expect(result.err).toMatch(
+        /^coordination-kit: [^\n]+\nHint: run coordination-kit msg send --help\n$/,
+      );
     }
   });
 });
