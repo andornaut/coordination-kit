@@ -314,21 +314,6 @@ describe("question commands", () => {
     });
   });
 
-  it("rejects removed question commands", async () => {
-    const { art } = setup();
-    expect((await art("question", "open", "q-gone", "--title", "Gone?")).code).toBe(EXIT_OK);
-    for (const argv of [
-      ["attach", "q-gone", "--turn", "t", "--item", "i", "--index", "0"],
-      ["reask", "q-gone"],
-      ["reconcile", "q-gone"],
-      ["close-legacy", "q-gone", "--reason", "Closed.", "--approval", "user-1"],
-    ]) {
-      // eslint-disable-next-line no-await-in-loop
-      const result = await art("question", ...argv);
-      expect([result.code, result.json], argv[0]).toEqual([EXIT_USAGE, null]);
-    }
-  });
-
   it("lets the owner answer or cancel Codex questions after moving", async () => {
     const { art, base, coordinator, layout, root } = setup();
     const open = (id: string) =>

@@ -44,10 +44,13 @@ const ACTION_ART_NOTICE =
   "`coordination-kit msg inbox --role archies-dog-walks/art`. " +
   "Act now on requests already within your authority. " +
   "Prompt the user only if an action requires their decision.";
-const CURRENT_NOTICE =
+const ACTION_V3_NOTICE =
   "Coordination Kit notice. Collect your durable inbox with `coordination-kit msg inbox`. " +
   "Act now on requests already within your authority. " +
   "Prompt the user only if an action requires their decision.";
+const CURRENT_NOTICE =
+  "Coordination Kit notice: run `coordination-kit msg inbox`, act on requests within your " +
+  "authority and ask the user only for their decisions.";
 const NEUTRAL_ART_NOTICE =
   "Coordination Kit notice for archies-dog-walks/art: run coordination-kit inbox";
 const LEGACY_ART_NOTICE = "1 new messages for archies-dog-walks/art: run coordination-kit inbox";
@@ -333,7 +336,7 @@ describe("Codex wakes", () => {
     expect(claim?.payload).toMatchObject({
       count: 1,
       messages: [uuid(1)],
-      textFormat: "action-v3",
+      textFormat: "action-v4",
     });
     const completion = store.event(`wake.completed:${accepted.wake}`);
     const receiptPath = join(storeRoot(layout), "wake", "codex", `${accepted.wake}.json`);
@@ -371,7 +374,8 @@ describe("Codex wakes", () => {
     ["neutral", NEUTRAL_ART_NOTICE],
     ["action-v1", ACTION_V1_ART_NOTICE],
     ["action-v2", ACTION_ART_NOTICE],
-    ["action-v3", CURRENT_NOTICE],
+    ["action-v3", ACTION_V3_NOTICE],
+    ["action-v4", CURRENT_NOTICE],
   ] as const)("replays the exact durable Codex proof for format %s", async (format, expected) => {
     const { layout, store } = setup();
     const id = uuid(50);
@@ -442,7 +446,7 @@ describe("Codex wakes", () => {
         await transport.send(path, {
           ...request,
           text:
-            format === "action-v2" || format === "action-v3"
+            format === "action-v2" || format === "action-v3" || format === "action-v4"
               ? NEUTRAL_ART_NOTICE
               : ACTION_ART_NOTICE,
         }),

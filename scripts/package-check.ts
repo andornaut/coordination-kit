@@ -1,13 +1,23 @@
 // Inspect a built package without claiming that its source snapshot is an immutable commit.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { isMain, run } from "./run.ts";
 import { packagedDocs } from "./docs-check.ts";
+
+const MANAGED_SKILLS = ["coordination-lifecycle", "coordination-session"];
 
 export interface CheckContext {
   readonly CHECK_REVISION: string;
@@ -87,7 +97,7 @@ function checkPackage(
   });
   if (version.status !== 0 || version.stdout.trim() !== manifest.version)
     throw new Error("package CLI version differs from package.json");
-  // `join` installs the managed skills on a role's first binding, from the packaged assets.
+  // `role join` installs every managed skill from the packaged assets.
   for (const [harness, base, session] of [
     ["claude", ".claude", { CLAUDE_CODE_SESSION_ID: "00000000-0000-4000-8000-000000000001" }],
     ["codex", ".agents", { CODEX_THREAD_ID: "00000000-0000-4000-8000-000000000002" }],
@@ -107,26 +117,24 @@ function checkPackage(
     const joined = cli(session, "role", "join", "pkg");
     const output =
       joined.status === 0 ? (JSON.parse(joined.stdout) as Record<string, unknown>) : {};
-    const sync = output.skillSync as { status?: string; skills?: { path: string }[] } | undefined;
+    const sync = output.skillSync as { status?: string; updated?: string[] } | undefined;
     if (joined.status !== 0 || sync?.status !== "synced") {
       throw new Error(`packaged join did not sync skills: ${harness} ${joined.stderr}`);
     }
-    const installed = new Set(sync.skills?.map(({ path }) => path));
-    for (const name of ["coordination-lifecycle", "coordination-session", "coordination-status"]) {
-      const path = join(base, "skills", name, "SKILL.md");
+    for (const name of MANAGED_SKILLS) {
+      const packaged = join(pkg, "skills", name);
+      const files = existsSync(packaged) ? readdirSync(packaged).sort() : [];
+      const target = join(project, base, "skills", name);
       if (
-        !installed.has(path) ||
-        !readFileSync(join(project, path)).equals(
-          readFileSync(join(pkg, "skills", name, "SKILL.md")),
+        !sync.updated?.includes(name) ||
+        !files.includes("SKILL.md") ||
+        JSON.stringify(readdirSync(target).sort()) !== JSON.stringify(files) ||
+        files.some(
+          (file) => !readFileSync(join(target, file)).equals(readFileSync(join(packaged, file))),
         )
       ) {
         throw new Error(`packaged skill sync differs: ${harness} ${name}`);
       }
-    }
-  }
-  for (const name of ["agent-cleanup", "coordination-work-review"]) {
-    if (!existsSync(join(pkg, "skills", name, "SKILL.md"))) {
-      throw new Error(`package skill ${name} is missing`);
     }
   }
   if (JSON.stringify(manifest.exports) !== JSON.stringify({ "./package.json": "./package.json" }))

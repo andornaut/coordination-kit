@@ -80,22 +80,10 @@ describe("wake serve options", () => {
     }
   });
 
-  it("rejects retired and unknown options and a zero poll interval", async () => {
+  it("rejects a zero poll interval", async () => {
     const fixture = claudeFixture();
     const streams = { input: new PassThrough(), write: () => undefined };
-    for (const args of [
-      ["--conversation", RECIPIENT],
-      ["--app", "archies-dog-walks"],
-      ["--game", "archies-dog-walks"],
-      ["--state-dir", join(fixture.base, "unblock")],
-      ["--poll", "0"],
-      ["--unknown"],
-    ]) {
-      // eslint-disable-next-line no-await-in-loop
-      expect(await wakeServe(io(), fixture.layout.root, args, streams), args.join(" ")).toBe(
-        EXIT_USAGE,
-      );
-    }
+    expect(await wakeServe(io(), fixture.layout.root, ["--poll", "0"], streams)).toBe(EXIT_USAGE);
   });
 
   it("keeps a queued wake through a paused channel restart and announces it once after clear", async () => {

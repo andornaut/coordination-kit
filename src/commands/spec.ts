@@ -4,7 +4,6 @@ import { type CommandSpec, formSynopsis, usageText } from "../core/cli/usage.ts"
 import { CHECK_OPTIONS } from "./check.ts";
 import { WORK_GRAPH_OPTIONS, WORK_WHY_OPTIONS } from "./graph.ts";
 import { INIT_OPTIONS } from "./project/init.ts";
-import { INSTALL_OPTIONS } from "./project/toolInstall.ts";
 import { RENAME_OPTIONS } from "./rename.ts";
 import { ROLE_CHECK_OPTIONS } from "./roleCheck.ts";
 import { ROLE_LIST_OPTIONS, WAKE_OPTIONS } from "./roleList.ts";
@@ -102,13 +101,6 @@ export const SPECS = {
     options: INIT_OPTIONS,
     summary: "set up Coordination Kit in a Git repository, defaulting the app ID from its checkout",
     values: { app: "ID" },
-  },
-  install: {
-    forms: [["archives"]],
-    group: "project",
-    options: INSTALL_OPTIONS,
-    summary: "install pinned tool archives from a local directory",
-    values: { archives: "DIR" },
   },
   "msg send": {
     forms: [

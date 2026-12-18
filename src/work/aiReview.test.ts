@@ -217,9 +217,9 @@ describe("AI work review", () => {
   });
 
   it("binds the result to the contents of the canonical global Claude skill", () => {
-    const { input } = setup(undefined, ["first"], "coordination-work-review");
+    const { input } = setup(undefined, ["first"], "work-review");
     const home = join(input.root, "home");
-    const directory = join(home, ".claude/skills/coordination-work-review");
+    const directory = join(home, ".claude/skills/work-review");
     const candidate = { ...input, env: { ...input.env, HOME: home } };
     mkdirSync(directory, { recursive: true });
     expect(() => runAiReview(candidate)).toThrow("ai-review-invalid-policy");
@@ -327,10 +327,7 @@ describe("review policy and scope", () => {
     });
     expect(runAiReview(input, review)).toMatchObject({ status: "passed" });
     for (const [skill, problem] of [
-      [
-        "global:coordination-work-review",
-        "the global: prefix is not accepted: name a global skill by its slug",
-      ],
+      ["global:work-review", "the global: prefix is not accepted: name a global skill by its slug"],
       ["../outside.md", "must be a global skill slug or a relative path"],
     ] as const) {
       git(input.root, "checkout", "main");

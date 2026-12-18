@@ -110,8 +110,9 @@ history prune in `files/compaction/`, and `maintenance/` holds store rebuild.
 
 `core/address.ts` owns slugs and addresses, `core/configuration/` owns the layout and the
 `coordination-kit.json` schema, `core/files/` owns durable
-I/O and locks, and `core/cli/` owns the command contract. Within `commands/`, `harness/` holds the wake channel, `project/` holds `init` and
-`install`, and `store/` groups the message, question, hold, session and store handlers.
+I/O and locks, and `core/cli/` owns the command contract. Within `commands/`, `harness/` holds the
+wake channel, `project/` holds `init`, and `store/` groups the message, question, hold, session
+and store handlers.
 `args.ts` and `spec.ts` provide the shared parser and command forms.
 
 ## Compatibility and releases

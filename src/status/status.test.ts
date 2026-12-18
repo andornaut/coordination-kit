@@ -28,7 +28,6 @@ const GAME = "sample-game";
 const KIT = "sample-kit";
 const TECH_ROLE = `${GAME}/tech`;
 const UNREAD = "00000000-0000-4000-8000-000000000970";
-const AT = "2026-10-01T00:00:00.000Z";
 
 /** Fixture roots, removed after the file's tests. */
 const roots: string[] = [];
@@ -195,27 +194,12 @@ describe("status", () => {
     expect(storeUnavailableReason(new Error("EIO: i/o error"))).toBe("store-unreadable");
   });
 
-  it("takes one optional address and none of the removed scope options", async () => {
+  it("takes one optional address", async () => {
     expect(() => run(fixture, `${GAME}/*`)).toThrow(StatusUsageError);
-    const removed = [
-      ["--app", GAME],
-      ["--kit", KIT],
-      ["--role", TECH_ROLE],
-      ["--workspace", "other"],
-      ["--scope", "all"],
-      ["--verify-since", AT],
-      ["--store-only"],
-      ["--since", "2026-01-01"],
-      ["--state", "done"],
-      ["--audit"],
-      ["--json"],
-      ["--format", "yaml"],
-      ["--format", "markdown"],
-      ["Missing"],
-      [GAME, KIT],
-    ];
-    const invalid = await Promise.all(removed.map((args) => cli(fixture, ...args)));
-    expect(invalid.map(({ code }) => code)).toEqual(removed.map(() => EXIT_USAGE));
+    const invalid = await Promise.all(
+      [["Missing"], [GAME, KIT]].map((args) => cli(fixture, ...args)),
+    );
+    expect(invalid.map(({ code }) => code)).toEqual([EXIT_USAGE, EXIT_USAGE]);
     const unknown = await cli(fixture, "missing");
     expect(unknown).toMatchObject({ code: EXIT_REFUSED, out: "" });
     expect(unknown.err).toBe('{"error":"address-unknown"}\n');

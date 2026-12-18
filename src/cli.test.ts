@@ -43,18 +43,10 @@ describe("dispatcher", () => {
     expect(help.out).toContain("coordination-kit msg inbox --peek");
     expect(help.out).toContain("coordination-kit role join ADDRESS");
     expect(help.out).toContain("coordination-kit help work list");
-    expect(help.out).not.toContain("store retire");
-    expect(help.out).not.toContain("--id");
-    expect(help.out).not.toContain("check-config");
     const topics = help.out.split("Topics:\n")[1]!.split("\n\n")[0]!;
     const listed = topics.split("\n").flatMap((line) => line.trim().split(/ {2,}/)[1]!.split(", "));
     const expected = Object.keys(SPECS).map((name) => name.split(" ")[0]);
     expect(listed.sort()).toEqual([...new Set(expected)].sort());
-    expect(await run(root, "scheduled-once")).toMatchObject({ code: EXIT_USAGE });
-    expect(await run(root, "run", "--game", "archies-dog-walks")).toMatchObject({
-      code: EXIT_USAGE,
-    });
-    expect((await run(root, "work", "check", "--unknown")).code).toBe(EXIT_USAGE);
   });
 
   it("preserves global help and version output with a trailing root", async () => {
@@ -82,7 +74,6 @@ describe("dispatcher", () => {
     expect(work).toMatchObject({ code: EXIT_OK, err: "" });
     expect(work.out).toContain("work list [TEXT]");
     expect(work.out).toContain("work show WORK");
-    expect(work.out).not.toContain("work find");
     expect(await dispatch("help", "work")).toEqual(work);
     expect(await dispatch("work", "-h")).toEqual(work);
     expect(await dispatch("work")).toEqual({
@@ -100,44 +91,27 @@ describe("dispatcher", () => {
     expect(await dispatch("-h")).toEqual(await dispatch("--help"));
   });
 
-  it("describes the global options for every command", async () => {
-    const root =
-      "--root DIR          The root; else COORDINATION_KIT_ROOT, else the working directory.";
-    const commands = [["work", "list"], ["check"], ["status"], ["msg", "send"]];
-    const helps = await Promise.all(commands.map((command) => dispatch("help", ...command)));
-    const short = await Promise.all(commands.map((command) => dispatch(...command, "-h")));
-    for (const [index, help] of helps.entries()) {
-      expect(help.out, commands[index]!.join(" ")).toContain(root);
-      expect(short[index]).toEqual(help);
-    }
-  });
-
-  it.each([
-    ["task", "list"],
-    ["docs", "audit"],
-    ["docs", "compact"],
-    ["work", "check"],
-    ["work", "report"],
-    ["work", "find", "text"],
-    ["work", "evidence", "ck-0001"],
-    ["work", "finish", "ck-0001"],
-    ["work", "review", "ck-0001"],
-    ["join", "game-coordinator"],
-    ["rename", "art-kit", "paint-kit"],
-    ["wake", "channel"],
-    ["msg", "peek"],
-    ["msg", "transfer", "x"],
-    ["graph", "show"],
-    ["graph", "why", "x"],
-    ["question", "link", "q-1"],
-  ])("rejects the removed command %s %s", async (...argv) => {
-    expect(await dispatch(...argv)).toMatchObject({ code: EXIT_USAGE, out: "" });
-  });
+  it.each(Object.keys(SPECS))(
+    "prints %s help with the global options and refuses an unknown option",
+    async (command) => {
+      const words = command.split(" ");
+      const help = await dispatch(...words, "--help");
+      expect(help).toMatchObject({ code: EXIT_OK, err: "" });
+      expect(help.out).toContain(`usage: coordination-kit ${command}`);
+      expect(help.out).toContain("--root DIR          The root;");
+      expect(await dispatch("help", ...words)).toEqual(help);
+      expect(await dispatch(...words, "-h")).toEqual(help);
+      expect(await dispatch(...words, "--no-such-option")).toEqual({
+        code: EXIT_USAGE,
+        err: `coordination-kit: unknown option\nHint: run coordination-kit ${command} --help\n`,
+        out: "",
+      });
+    },
+  );
 
   it("shows positional IDs in exact help and topics", async () => {
     const topic = await dispatch("help", "question");
     expect(topic.out).toContain("question open [SAFE_ID] --title TEXT");
-    expect(topic.out).not.toContain("--id");
     const exact = await dispatch("question", "open", "--help");
     expect(exact.out).toContain(
       "question open [SAFE_ID] --title TEXT [--work [APP:]WORK_ID] [--option LABEL ...]",
@@ -145,24 +119,8 @@ describe("dispatcher", () => {
     expect((await dispatch("msg", "close", "--help")).out).toContain(
       "--continue work:[APP:]WORK_ID|question:ID|message:ID",
     );
-    expect(exact.out).not.toContain("--options-file");
     expect((await dispatch("help", "role")).out).toContain("role check [ADDRESS...]");
     expect((await dispatch("help", "work")).out).toContain("work verify WORK [--ci-timeout ");
-  });
-
-  it("keeps store prune as the only store-shrinking path", async () => {
-    const store = await dispatch("help", "store");
-    expect(store.code).toBe(EXIT_OK);
-    expect(store.out).toContain("store prune");
-    expect(store.out).not.toContain("store history");
-    expect((await dispatch("store", "history", "prune")).code).toBe(EXIT_USAGE);
-    expect(store.out).not.toContain("store compaction");
-    expect((await dispatch("store", "compaction", "plan")).code).toBe(EXIT_USAGE);
-    expect((await dispatch("store", "history", "reset")).code).toBe(EXIT_USAGE);
-  });
-
-  it("rejects the retired scope flag for handoff open", () => {
-    expect(() => parseOptions(SPECS["handoff open"].options, ["--scope", "all"])).toThrow(Usage);
   });
 
   it("requires positional syntax for every supplied ID", () => {
@@ -178,26 +136,6 @@ describe("dispatcher", () => {
     }
   });
 
-  it("rejects retired ID flags before reading the workspace", async () => {
-    const commands = Object.entries(SPECS).filter(([, spec]) => "id" in spec.options);
-    await Promise.all(
-      commands.map(async ([name]) => {
-        const words = name.split(" ");
-        const help = await dispatch(...words, "--help");
-        expect(help.code).toBe(EXIT_OK);
-        expect(help.out).not.toContain("--id");
-        expect(await dispatch(...words, "--id", "item")).toMatchObject({
-          code: EXIT_USAGE,
-          out: "",
-        });
-        expect(await dispatch(...words, "--id=item")).toMatchObject({
-          code: EXIT_USAGE,
-          out: "",
-        });
-      }),
-    );
-  });
-
   it.each([
     ["question", "open", "q1", "--title", "Title", "--id", "q2"],
     ["hold", "release", "h", "--id=h"],
@@ -207,15 +145,14 @@ describe("dispatcher", () => {
     ["check", "--coordinator-root", "workspace"],
     ["status", "--root", "one", "--coordinator-root=two"],
     ["work", "list", "--", "--root", "one"],
-  ])("refuses ambiguous or misplaced arguments for %s %s", async (...argv) => {
-    expect(await dispatch(...argv)).toMatchObject({ code: EXIT_USAGE, out: "" });
-  });
-
-  it("prints the shared usage hint for an unknown status flag", async () => {
-    const result = await dispatch("status", "--formt", "json");
+    ["join", "game-coordinator"],
+    ["store", "history", "prune"],
+    ["handoff", "open", "--scope", "all"],
+  ])("refuses unknown, ambiguous or misplaced arguments for %s %s", async (...argv) => {
+    const result = await dispatch(...argv);
     expect(result).toMatchObject({ code: EXIT_USAGE, out: "" });
-    expect(result.err).toBe(
-      "coordination-kit: unknown option\nHint: run coordination-kit status --help\n",
+    expect(result.err).toMatch(
+      /^coordination-kit: [^\n]+\nHint: run coordination-kit [a-z ]*--help\n$/,
     );
   });
 
@@ -275,36 +212,6 @@ describe("dispatcher", () => {
     expect(result.err).toMatch(
       /^coordination-kit: [^\n]+\nHint: run coordination-kit [a-z ]*--help\n$/,
     );
-  });
-});
-
-describe("retired commands", () => {
-  it("rejects every removed protocol, ledger and legacy message command as unknown", async () => {
-    for (const argv of [
-      ["protocol", "status"],
-      ["protocol", "enroll-self"],
-      ["ledger", "show"],
-      ["message", "send"],
-      ["message", "retire-spool"],
-      ["inbox"],
-      ["inbox", "--help"],
-      ["inbox", "snapshot"],
-      ["inbox", "ack"],
-      ["events", "flush"],
-      ["store", "cutover"],
-      ["claude", "ready"],
-      ["codex", "ready"],
-    ]) {
-      // eslint-disable-next-line no-await-in-loop
-      const result = await run("/nonexistent", ...argv);
-      expect(result, argv.join(" ")).toMatchObject({
-        code: EXIT_USAGE,
-        err: expect.stringMatching(
-          /^coordination-kit: unknown command "\w+"\nHint: run coordination-kit (\w+ )?--help\n$/,
-        ),
-        out: "",
-      });
-    }
   });
 });
 

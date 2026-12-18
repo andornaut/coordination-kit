@@ -465,13 +465,12 @@ Without an address, `role join` resumes the session's existing binding or applie
 (`caller-unbound` otherwise). A role whose phase is `held` or `source-held` is refused
 `session-held`. A started session appends `session.started` (role, harness, native ID and CLI
 version, plus `replaced`, the previous conversation, after a `/clear` rebind or `--replace`) and
-prints the binding, the registry revision, phase and ownership, the checkpoint path
-`handoffs/<role key>/current.md` in the state directory, counts of pending questions, active holds
-and open messages, and the role's open handoffs. `bound` is true when the command wrote the binding.
-`role join` also syncs the managed skills into the app's directory in its primary checkout whenever it
-writes the binding and whenever the last
-sync recorded another CLI version, and reports it as `skillSync`. A failed sync
-is reported and the session still starts.
+prints the binding, the registry revision, phase and ownership, counts of pending questions, active
+holds and open messages, and the role's open handoffs. `bound` is true when the command wrote the
+binding. `role join` also overwrites the managed skills in the app's directory in its primary
+checkout from the installed kit and reports the skills it changed as `skillSync`. A failed sync is
+reported and the session still starts. The kit keeps no role checkpoint; a session rebuilds its
+state from `git worktree list`, `work list`, `status ADDRESS` and the reasons of blocked items.
 
 ### Rebind after /clear
 

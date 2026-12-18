@@ -88,7 +88,7 @@ function setup() {
 }
 
 describe("role join", () => {
-  it("records the session and prints binding, checkpoint and counts, repeatably", async () => {
+  it("records the session and prints binding and counts, repeatably", async () => {
     const { append, base, coordinator, kit, layout, root } = setup();
     append({ nativeId: KIT_CLAUDE, role: KIT }, [
       {
@@ -106,7 +106,6 @@ describe("role join", () => {
     expect(first.code, first.err).toBe(EXIT_OK);
     expect(first.json).toMatchObject({
       bound: false,
-      checkpoint: ".coordination-kit/handoffs/art-kit/current.md",
       conversation: KIT_CLAUDE,
       counts: { holds: 1, inbox: 1, questions: 1 },
       handoffs: [],
@@ -180,19 +179,6 @@ describe("role join", () => {
     expect(existsSync(storePath(layout))).toBe(false);
   });
 
-  it("keeps the exact role key under the configured handoffs directory", async () => {
-    const { layout } = setup();
-    const context = {
-      ...TEST_CONTEXT,
-      env: { CLAUDE_CODE_SESSION_ID: TECH, PATH: process.env.PATH },
-      layout: { ...layout, handoffsDir: join(layout.root, ".coordination-kit", "handoffs") },
-    };
-    const result = await storeJoin(context, { cwd: layout.root, version: "9.0.0" });
-    expect(result).toMatchObject({
-      checkpoint: ".coordination-kit/handoffs/archies-dog-walks/tech/current.md",
-    });
-  });
-
   it("binds a configured role on the harness it first joins from", async () => {
     const { claude, codex, layout, stranger } = setup();
     const before = readRegistry(layout);
@@ -208,7 +194,7 @@ describe("role join", () => {
     });
     // A role's skills land in its app's directory.
     const app = join(layout.root, "..", "chibis-way-home");
-    expect(existsSync(join(app, ".claude/skills/.coordination-kit.json"))).toBe(true);
+    expect(existsSync(join(app, ".claude/skills/coordination-session/SKILL.md"))).toBe(true);
     const art = await codex(FRESH_CODEX)("role", "join", "chibis-way-home/art");
     expect(art.json).toMatchObject({ bound: true, harness: "codex" });
     const roles = readRegistry(layout).roles;
@@ -644,20 +630,6 @@ describe("handoff", () => {
     );
     expect((await coordinator("handoff", "send")).code).toBe(EXIT_USAGE);
     expect((await operator("handoff", "show", "h-9")).err).toBe('{"error":"handoff-missing"}\n');
-    for (const words of [
-      ["handoff", "state", "ho-1", "sent"],
-      ["handoff", "active"],
-      ["session", "start"],
-      ["project", "register"],
-      ["harness", "select"],
-      ["harness", "ready"],
-      ["harness", "doctor"],
-      ["skills", "sync"],
-      ["tools", "install"],
-    ]) {
-      // eslint-disable-next-line no-await-in-loop
-      expect((await operator(...words)).code, words.join(" ")).toBe(EXIT_USAGE);
-    }
   });
 
   it("cancels from an open state, restores the source harness and releases the holds", async () => {
@@ -828,7 +800,7 @@ describe("role join from a linked worktree", () => {
   const ROLE = `${APP}/tech`;
   const env = (id: string) => ({ CLAUDE_CODE_SESSION_ID: id, PATH: process.env.PATH });
   const synced = (directory: string) =>
-    existsSync(join(directory, ".claude/skills/.coordination-kit.json"));
+    existsSync(join(directory, ".claude/skills/coordination-session/SKILL.md"));
 
   it("syncs skills into the app's primary checkout from any directory, storing no worktree", async () => {
     const { base, layout, root } = setup();

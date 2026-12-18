@@ -21,16 +21,7 @@ import { ValidationError } from "../../core/validate.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { createRegistry, readRegistry } from "../../registry/store.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
-import {
-  fail,
-  parseOptions,
-  required,
-  systemClock,
-  text,
-  Usage,
-  usage,
-  type Values,
-} from "../args.ts";
+import { fail, parseOptions, systemClock, text, Usage, usage, type Values } from "../args.ts";
 
 export const INIT_OPTIONS = {
   app: { type: "string" },
@@ -38,7 +29,7 @@ export const INIT_OPTIONS = {
 } as const;
 
 /** The primary checkout anchors the runtime state, including for registered linked worktrees. */
-export function projectRoot(git: GitRunner, root: string): string {
+function projectRoot(git: GitRunner, root: string): string {
   const canonical = realpathSync(root);
   const [top, gitDir, common] = git(canonical, [
     "rev-parse",
@@ -58,15 +49,6 @@ export function projectRoot(git: GitRunner, root: string): string {
   return canonical;
 }
 
-/** A role can be omitted only when the project declares exactly one. */
-export function projectRole(
-  values: Values,
-  option: "role" | "owner",
-  roles: readonly string[],
-): string {
-  return roles.length === 1 ? (text(values, option) ?? roles[0]!) : required(values, option);
-}
-
 /** Mutating commands do not follow an existing symlink when inspecting their own file paths. */
 function regularFile(path: string): boolean {
   try {
@@ -82,7 +64,7 @@ function regularFile(path: string): boolean {
   }
 }
 
-export function ensureProjectDirectory(path: string): void {
+function ensureProjectDirectory(path: string): void {
   try {
     mkdirSync(path, { mode: 0o700 });
   } catch (error) {

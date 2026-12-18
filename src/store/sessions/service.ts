@@ -3,7 +3,6 @@
 // `handoff ready` without an address need a session, while `handoff open|send|complete|cancel` and
 // `handoff ready ADDRESS` attribute a plain shell to the operator. `handoff show` takes no caller.
 import { randomUUID } from "node:crypto";
-import { join, relative } from "node:path";
 
 import { claudeProjectsDir, clearPredecessor } from "../../adapters/claude/lineage.ts";
 import {
@@ -64,7 +63,6 @@ export interface SessionOutput {
     readonly phase: string | null;
     readonly ownership: string;
   };
-  readonly checkpoint: string;
   readonly instructions?: string;
   readonly counts: { readonly questions: number; readonly holds: number; readonly inbox: number };
   readonly questionRecovery?: {
@@ -391,9 +389,8 @@ async function joinHandoffTarget(
 
 /**
  * Record a `session.started` event for `role`, naming the conversation a rebind replaced, and
- * print its orientation: binding, registry phase and ownership, checkpoint path, counts of pending
- * questions, active holds that cover it and open inbox messages, and its open handoffs. A held
- * role is refused.
+ * print its orientation: binding, registry phase and ownership, counts of pending questions, active
+ * holds that cover it and open inbox messages, and its open handoffs. A held role is refused.
  */
 function startSession(
   context: StoreServiceContext,
@@ -427,11 +424,9 @@ function startSession(
             (question) => question.codex !== undefined,
           )
         : [];
-    const checkpoint = join(context.layout.handoffsDir, role, "current.md");
     return {
       bound:
         change.bound === true || change.rotation !== undefined || change.replaced !== undefined,
-      checkpoint: relative(context.layout.root, checkpoint),
       conversation: actor.nativeId,
       counts: {
         holds: store.index

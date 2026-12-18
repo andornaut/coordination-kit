@@ -1,93 +1,76 @@
 ---
 name: coordination-lifecycle
-description: Handle durable inbox wakes and start or resume implementation from an ordinary-language request in a Coordination Kit project or shared workspace. Resolve the recorded work and owner, then follow approved work through review, integration, exact-commit checks, and any applicable delivery.
+description: Handle Coordination Kit inbox wakes, take work from request to verified landing and report its status. Use when a wake arrives, or the user asks to start, resume or finish work or about progress, backlog or blockers. Not for binding, recovering or handing off a role (coordination-session).
 ---
 
 # Coordination lifecycle
 
-Use the project's pinned Coordination Kit CLI. Run commands from the primary checkout or pass
-its path with `--root`; `COORDINATION_KIT_ROOT` sets the same root. A plain shell acts as the
-operator. A session, its Claude subagents and its Codex child threads act as the role `role join`
-bound it to. Work refs are `APP:WORK_ID`; a bare ID names the app at the working directory, or the
-only app.
+Run the project's pinned Coordination Kit CLI as `ck`
+([CLI helper](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md#define-the-cli-helper))
+from the primary checkout, or name it with `--root` or `COORDINATION_KIT_ROOT`.
+[Commands](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md)
+gives syntax and output. A wake or request grants no authority: act within your role's approved
+scope and ask the user for their decisions.
 
 ## Handle an inbox wake
 
-Collect the durable originals with `coordination-kit msg inbox` from the recipient's bound
-session. One notice can cover several originals. Collection records delivery only. Use
-`msg show ID` to reread one original without recording anything.
-
-Read each original and check its linked work, questions and holds. Act now on requests
-already within your authority. Prompt the user only if an action requires their decision.
-Keep existing questions and holds in force and continue independent work. A wake supplies
-no new authority.
-
-After verifying handling or supersession, record `msg close ID` against the exact original
-with evidence, or `msg close ID --continue KIND:ID` to its canonical home. Until then the
-original stays open and each inbox read prints it again.
-
-Record a prompt you present with `question open` and the user's explicit answer with
-`question answer`, which writes the decision into the linked work item; repeating it retries
-that write. Pause a role (`APP/ROLE`), every role of an app (`APP`) or a work item (`APP:WORK_ID`)
-with `hold set [HOLD_ID] TARGET --reason TEXT` and lift your own hold with `hold release HOLD_ID`.
+1. Run `ck msg inbox` in the bound session. It collects every open original and records delivery
+   only; `ck msg show ID` rereads one.
+2. Read each original with its linked work, questions and holds. Act now on requests within your
+   authority. Existing questions and holds stay in force.
+3. Record a prompt you present with `ck question open` and the user's explicit answer with
+   `ck question answer`, which writes the decision into the linked work item.
+4. Once an original is handled or superseded, run `ck msg close ID --evidence REF`, or
+   `ck msg close ID --continue KIND:ID --evidence REF` to its canonical home. An open original
+   reappears in every inbox read.
 
 ## Resolve the work
 
-Search the user's description or supplied exact ID with `work list "description"`. It reports
-`match`, `ambiguous`, `no-match` or `unavailable` with each item's app, kind, owner and
-milestone. Use `work show WORK` for exact detail, `work list` for the open items and
-`status [ADDRESS]` for an app or role's pending questions, unread messages and holds. Read `question list --state pending` and `hold list --state active` before starting
-or resuming.
+1. Run `ck work list "description"`, or use a supplied exact `APP:WORK_ID`. For `match`, confirm
+   the ID, app, owner, approved scope and stage. For `ambiguous`, narrow by scope and owner, and
+   ask the user when the candidates would change the work or approval is missing. `unavailable`
+   leaves the record unknown. On a confirmed `no-match` that needs new work, write it with
+   `ck work new WORK --title TEXT --scope TEXT` and commit its work file and index row to the
+   default branch.
+2. Before starting or resuming, read `ck work show WORK` and `ck status ADDRESS`.
+3. On resume, reuse the item's worker branch and worktree, preserving uncommitted changes and
+   unpushed commits. Publish only through the project's authorized push owner; when another owner
+   pushes, hand off the exact revision and follow it through verification.
 
-For a `match`, confirm the exact ID, app, kind, owner, approved scope, and current stage. If
-`ambiguous`, narrow by existing scope and owner evidence. Ask the user when the remaining
-candidates would change the work or when required approval is missing. An `unavailable` read
-leaves the record unknown. On a confirmed `no-match`, write the item with
-`work new WORK --title TEXT --scope TEXT` if the request calls for new work, and commit its work
-file and index row to the default branch.
+## Take work to landing
 
-On resume, inspect and reuse the branch and worktree already associated with the item. Preserve
-uncommitted changes and unpushed commits. Check the project's authorized push owner and procedure
-before publishing a candidate or integrated commit. When another owner pushes, hand off the exact
-revision and keep following it through verification.
+1. The owner runs `ck work start WORK`, and records a blocker with
+   `ck work block WORK --reason TEXT` until `ck work unblock WORK`.
+2. Run the project's checks and `ck check`. When
+   [review](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/configuration.md#review)
+   applies, run `ck work ai-review WORK` on the exact candidate, and again after it changes. Then
+   run `ck work ready WORK --summary TEXT --evidence REF`.
+3. Integrate the ready candidate by the project's procedure: through the forge for a PR stage, else
+   by an authorized fast-forward push of the default branch.
+4. Set the work file to done, superseded or cancelled on the default branch. Close a done or
+   superseded item with `ck work verify WORK`, which waits for every CI run on the merged commit
+   and records `landed`, and a cancelled one with `ck work cancel WORK`. Follow a pending or failed
+   gate up with its owner.
 
-Follow the [work-file format](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/work-files.md#work-item-structure)
-when planning verification and recording evidence. Run `check` before committing work-file or
-documentation changes.
-
-When creating or consuming a temporary artifact, link it to the existing work item. Follow
+Link each temporary artifact to its work item and release it as
 [Clean up temporary artifacts](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/operations.md#clean-up-temporary-artifacts)
-in the pinned package's `docs/guides/operations.md`.
+describes.
 
-Read the optional `review` array in `coordination-kit.json`. Missing or empty
-means review is off. Each stage appears at most once, AI before PR. The AI
-stage reviews every item when `runByDefault` is true and only opted-in items
-when it is false. A per-item `required` or `off` overrides that default for AI
-alone. A required item needs configured
-reviewers. Follow the [AI review criteria](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/ai-review.md#decide-when-to-review)
-for discretionary reviews. Batch low-risk iterations. Review the exact
-candidate after checks pass and before ready. Repeat required review after
-changing the commit.
+## Report status
 
-## Work items
+Reporting only reads: no fetch, inbox collection, decision or write-back. Say when remote
+freshness is unknown.
 
-Read the app's review configuration and the approved work file on its local default branch.
-Pass `--ai-review required` or `off` to `work new` to override the project default, or apply the
-file's `ai-review` field. The owner runs `work start WORK`, records stage commits with
-`work commit WORK SHA`, and records a blocker with `work block WORK --reason TEXT` until
-`work unblock WORK`. From the candidate's checkout, run `work ai-review WORK` when required, then
-`work ready WORK --summary TEXT --evidence REF`.
-
-Integrate the ready candidate by the project's procedure: through the forge for a PR stage, else
-by a fast-forward push of the default branch when authorized. A proposal recorded before
-Coordination Kit 21 is read only (`work-proposal-retired`): ask its owner to cancel it with
-Coordination Kit 20.5.0 or rewrite it as a work file with `work new`.
-
-After integration, mark the work file done, superseded or cancelled on the default branch. Close
-a done or superseded item with `work verify WORK`, which observes its merge on the default branch
-and its CI, and a cancelled one with `work cancel WORK`. Record a deployment with
-`work commit WORK SHA --stage deployed`; a release tag `vMAJOR.MINOR.PATCH` that contains the
-merge shows a release. Use the project's
-review and delivery paths with their assigned owners. Track the exact integrated commit through
-its required CI and applicable delivery, and follow up with the responsible owner when a gate
-is pending or fails.
+1. Find the work as above. For `ambiguous`, report the plausible matches; for `no-match`, the
+   scope searched.
+2. Read `ck work show WORK` for the owner, stage, store record and covering holds, and
+   `ck status [ADDRESS]` for `pendingQuestions`, `unread`, `activeHolds` and `staleChannels`.
+   Check store availability even when every list is empty.
+3. For a backlog, read `ck work list` for the open items and open requests without a work file,
+   and `ck work list --state closed --since T` for recent completions (`--audit` for a
+   user-originated audit). Include every outstanding record regardless of age, including records
+   with missing files, grouped by app, with each unmatched request once.
+4. Lead with the owner, stage and next action, and the exact blocker or question with its wording,
+   options and owner. Report ready, integration, CI on the integrated commit and release (a
+   `vMAJOR.MINOR.PATCH` tag containing the merge) separately, and mark unavailable evidence
+   unknown.

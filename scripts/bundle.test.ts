@@ -9,13 +9,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { packagedDocs } from "./docs-check.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const SKILLS = [
-  "skills/agent-cleanup/SKILL.md",
-  "skills/coordination-lifecycle/SKILL.md",
-  "skills/coordination-session/SKILL.md",
-  "skills/coordination-status/SKILL.md",
-  "skills/coordination-work-review/SKILL.md",
-];
+const SKILLS = ["skills/coordination-lifecycle/SKILL.md", "skills/coordination-session/SKILL.md"];
 const METADATA = ["LICENSE", "SOURCE_COMMIT", "package.json", ...packagedDocs(root), ...SKILLS];
 
 beforeAll(() => {

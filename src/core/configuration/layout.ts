@@ -34,7 +34,6 @@ export interface Layout {
   readonly varDir: string;
   readonly registryFile: string;
   readonly registryLock: string;
-  readonly handoffsDir: string;
 }
 
 /** An app's directories. */
@@ -117,7 +116,6 @@ function readLayout(root: string, configFile: string, varDir: string): Layout {
   return {
     config: readConfig(configFile),
     configFile,
-    handoffsDir: resolve(varDir, "handoffs"),
     registryFile: resolve(varDir, "registry.json"),
     registryLock: resolve(varDir, "registry.lock"),
     root,

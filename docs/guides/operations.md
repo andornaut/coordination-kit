@@ -49,7 +49,12 @@ A [handoff](../reference/store.md#handoffs) moves roles from Claude to Codex or 
 3. A new session on the target harness runs `ck role join ADDRESS` for each role.
 4. `ck handoff send ID`, then `ck handoff complete ID` once every role has a target session.
 
-`ck handoff cancel ID` keeps every role on its source harness.
+`ck handoff cancel ID` keeps every role on its source harness. No checkpoint moves with a role.
+Before `handoff ready`, the source records each blocker with `ck work block ID --reason TEXT` and
+sends one message to its own address with its next action and the inbox IDs that matter
+(`ck msg send --to ADDRESS --body-file FILE`) and leaves it open. The target collects that
+message with `ck msg inbox` and rebuilds the rest from `git worktree list`, `ck work list` and
+`ck status ADDRESS`.
 
 ## Rename an app or a role
 
@@ -66,8 +71,7 @@ To rename the workspace coordinator, the app at `.`, rename its app. It keeps re
 1. Finish or cancel any open handoff of the coordinator.
 2. From the coordinator's session, or a plain shell, run `ck role rename game-coordinator games-workspace`.
    It renames the app in `coordination-kit.json`, records the rename in the store, renames the
-   registry key with its bindings, moves `.coordination-kit/handoffs/game-coordinator/` and
-   rewrites the work files owned by `game-coordinator`.
+   registry key with its bindings and rewrites the work files owned by `game-coordinator`.
 3. Commit `coordination-kit.json` and the rewritten work files.
 4. Run `ck role join` in the coordinator's session: it prints the new role. Messages, questions,
    holds and work recorded as `game-coordinator` read as `games-workspace`.
@@ -120,6 +124,11 @@ one owner, linked to its work or operation, with its consumer, purpose and relea
 there. When the last consumer releases it, verify that no live work, hold, job or handoff still
 needs it, keep the small durable evidence that verifies the result, then let the owner remove the
 exact payload. The owner stays responsible until that release.
+
+Before removing a role's or a worker's resource, such as a worktree, branch or scratch folder, check
+`ck role list`, `ck work show ID`, open handoffs (`ck handoff show`) and wake receipts for a
+consumer. Close or continue each linked message as
+[read and close messages](../reference/messages.md#read-and-close-messages) describes.
 
 ### After shipment
 

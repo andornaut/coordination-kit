@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
@@ -70,7 +70,7 @@ function setup() {
 describe("role rename", () => {
   it("renames an app in the configuration and registry, and its history follows", async () => {
     const fixture = setup();
-    const { append, coordinator, layout, operator, read, root, tech } = fixture;
+    const { append, coordinator, operator, read, root, tech } = fixture;
     expect((await tech("msg", "send", "--to", OLD, "--body", "Ready.")).code).toBe(EXIT_OK);
     expect((await coordinator("question", "open", "--title", "Ship it?")).code).toBe(EXIT_OK);
     append({ nativeId: COORDINATOR, role: OLD }, [
@@ -85,15 +85,11 @@ describe("role rename", () => {
         payload: { id: "gc-0001", owner: OLD, parent: null, repository: OLD },
       },
     ]);
-    mkdirSync(join(layout.handoffsDir, OLD), { recursive: true });
-    writeFileSync(join(layout.handoffsDir, OLD, "current.md"), "State.\n");
-
     const renamed = await coordinator("role", "rename", OLD, NEW);
     expect(renamed.code, renamed.err).toBe(EXIT_OK);
     expect(renamed.json).toMatchObject({
       from: OLD,
       kind: "app",
-      moved: [{ from: join(layout.handoffsDir, OLD), to: join(layout.handoffsDir, NEW) }],
       registry: { revision: 2 },
       resumed: false,
       roles: [{ from: OLD, to: NEW }],
@@ -106,7 +102,6 @@ describe("role rename", () => {
     const registry = readRegistry(loadLayout(root));
     expect(registry.roles[NEW]?.conversations.claude).toBe(COORDINATOR);
     expect(registry.roles).not.toHaveProperty(OLD);
-    expect(existsSync(join(layout.handoffsDir, NEW, "current.md"))).toBe(true);
 
     // The session keeps its binding under the new name and finds its history there.
     const joined = await coordinator("role", "join");

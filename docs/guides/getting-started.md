@@ -60,26 +60,6 @@ shell that runs the commands, including in a linked worktree. Every command take
 `--root`, then `COORDINATION_KIT_ROOT`, then the working directory
 ([commands](../reference/commands.md#usage)).
 
-### Install pinned archives in a checkout
-
-To install the CLI in a repository without an npm manifest, commit a
-[`tool-pins.json`](../reference/configuration.md#tool-pins) in the primary checkout with the values
-of your verified release, optionally with a Delivery Kit pin. Ignore `/node_modules/`, place the
-pinned archives in a local directory and run [`install`](../reference/commands.md#install).
-
-```sh
-ck install --archives "$kit_dir"
-cli="$root/node_modules/@andornaut/coordination-kit/dist/cli.js"
-ck --version
-```
-
-`install` verifies each archive's checksum and source commit against its pin, stages the package
-and selects it at its usual `node_modules/@andornaut/` path. It needs no network or npm. It
-refuses npm-owned package paths and local edits to an installed selection. Each selection is
-atomic: repeat the same command after an interruption. To upgrade or roll back, change the
-tracked pins and rerun with the matching archives. Omitting a package does not uninstall it.
-Installation starts no sessions.
-
 ## Set up a standalone project
 
 No kit writes `.gitignore`. In the primary checkout of an existing Git repository, ignore every
@@ -152,13 +132,17 @@ In a new agent session, bind the session to its role once with
 ck role join ops
 ```
 
-The first bind registers the session for the role, records the session start and installs the
-managed skills for the session's harness into the app's directory in its primary checkout, where
-every role works ([role directories](../reference/configuration.md#role-directories)). Later, run
-`role join` alone to resume the binding. It prints the role, its counts of open messages,
-questions and holds, and its checkpoint path, and syncs the managed skills again after a
-Coordination Kit upgrade. After Claude `/clear`, `role join` rebinds the new conversation when its
-transcript proves the `/clear`.
+The first bind registers the session for the role and records the session start. Later, run
+`role join` alone to resume the binding. It prints the role and its counts of open messages,
+questions and holds. Each `role join` overwrites the managed skills for the session's harness in
+the app's directory in its primary checkout, where every role works
+([role directories](../reference/configuration.md#role-directories)). After Claude `/clear`,
+`role join` rebinds the new conversation when its transcript proves the `/clear`.
+
+The kit keeps no role checkpoint. A starting or resumed session rebuilds its state from
+`git worktree list` (worktrees and their uncommitted work), `ck work list` (items, owners and
+evidence), `ck status ADDRESS` (pending questions, unread messages and holds) and the reasons of
+blocked items. Record a blocker with `ck work block ID --reason TEXT` so the next session finds it.
 
 `role join` refuses a plain shell with `session-required`, a role bound to another conversation with
 `role-bound` and a session bound to another role with `caller-bound`. When a role's session has

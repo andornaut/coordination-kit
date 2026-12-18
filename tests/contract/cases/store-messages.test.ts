@@ -146,10 +146,8 @@ describe("store messages", () => {
         [
           {
             text:
-              "Coordination Kit notice. Collect your durable inbox with " +
-              "`coordination-kit msg inbox`. " +
-              "Act now on requests already within your authority. " +
-              "Prompt the user only if an action requires their decision.",
+              "Coordination Kit notice: run `coordination-kit msg inbox`, act on requests within " +
+              "your authority and ask the user only for their decisions.",
             text_elements: [],
             type: "text",
           },

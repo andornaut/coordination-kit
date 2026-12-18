@@ -6,7 +6,6 @@ import { check } from "./commands/check.ts";
 import { workGraph, workWhy } from "./commands/graph.ts";
 import { wakeServe } from "./commands/harness/channel.ts";
 import { init } from "./commands/project/init.ts";
-import { install } from "./commands/project/toolInstall.ts";
 import { roleRename } from "./commands/rename.ts";
 import { roleCheckCommand } from "./commands/roleCheck.ts";
 import { roleListCommand, wakePause, wakeResume } from "./commands/roleList.ts";
@@ -113,7 +112,7 @@ const USAGE = [
   "  coordination-kit status             Show what needs attention",
   "",
   "Topics:",
-  "  Setup               init, install",
+  "  Setup               init",
   "  Work                work, check, status",
   "  Coordination        msg, question, hold",
   "  Sessions            role, handoff, wake",
@@ -137,7 +136,6 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "hold release": holdRelease,
   "hold set": holdSet,
   init,
-  install,
   "msg close": msgClose,
   "msg history": msgHistory,
   "msg inbox": inbox,

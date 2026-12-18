@@ -170,16 +170,6 @@ ignores every kit's state folder at the root. Ignoring `.worktrees/` too keeps t
 worktrees [work file](#work-file) creates untracked. Rerunning `init` with the same settings is a
 no-op. See [standalone projects](../guides/standalone.md).
 
-### install
-
-```text
-coordination-kit install --archives DIR
-```
-
-Installs the tool archives the checkout's `tool-pins.json` pins from a local directory of release
-archives, verifying each digest, and selects them under the ignored `node_modules/@andornaut/`. See
-[install pinned archives](../guides/getting-started.md#install-pinned-archives-in-a-checkout).
-
 ### check
 
 ```text
@@ -260,8 +250,8 @@ coordination-kit role join ADDRESS [--default-role] --replace
 ```
 
 Binds the calling session to the addressed role, or resumes the session's existing binding without
-an address, then records the session start and prints the binding, registry phase, checkpoint path,
-counts of pending questions, active holds and open messages, and open handoffs. The address is
+an address, then records the session start and prints the binding, registry phase, counts of
+pending questions, active holds and open messages, and open handoffs. The address is
 `APP/ROLE`, `APP` of a single-role app, or `APP --default-role` for the app's default role; `APP`
 alone of an app with several roles is `role-ambiguous`, and `--default-role` with `APP/ROLE` or
 without an address is a usage error.
@@ -285,12 +275,15 @@ without an address is a usage error.
 - A session bound to another role is `caller-bound`. An address for a role the configuration does
   not declare is `role-unconfigured`. A held role is `session-held`. A registry changed since the
   read is `registry-conflict`; run the command again.
-- On a new binding, and whenever the installed CLI version differs from the last sync, `role join`
-  installs or updates every managed skill (`agent-cleanup`, `coordination-lifecycle`,
-  `coordination-session`, `coordination-status` and `coordination-work-review`) for the session's
-  harness and reports them in `skillSync`. They go into the app's directory in its primary
-  checkout. A local copy with other bytes is
-  a conflict that leaves every skill untouched.
+- Each `role join` overwrites the managed skills `coordination-lifecycle` and
+  `coordination-session` for the session's harness from the installed kit, in the app's directory
+  in its primary checkout, removing files the kit no longer bundles. It also removes the folders of
+  the retired `agent-cleanup`, `coordination-status` and `coordination-work-review` skills; the
+  [reviewer skill](../guides/ai-review.md#name-the-reviewer-skill) is a global skill.
+  `skillSync`, `{harness, status: "synced", updated, removed}`, lists the skills it changed and
+  is absent when nothing changed. Managed skills are kit-owned: edit them in the Coordination Kit
+  repository, never in place. A failed sync prints `{status: "unavailable", reason}` and the
+  session still starts.
 
 ### role list
 
@@ -358,7 +351,6 @@ or one role of an app (`role rename APP/OLD APP/NEW`) everywhere in one step:
   under the new one: messages, questions, holds, handoffs, sessions, work records and their
   owners, and `FROM:WORK_ID` references in hold targets, links and transfers.
 - The registry's role keys, app operations, bus owners and transfer roles, keeping each binding.
-- `.coordination-kit/handoffs/FROM`, moved to `.coordination-kit/handoffs/TO`.
 - Each work file in an app's working tree whose `owner` names the former identity.
 
 Other kits' state folders keep their paths. Commit `coordination-kit.json` and the rewritten work

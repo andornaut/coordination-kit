@@ -69,7 +69,6 @@ export const roleJoin: Handler = joinVerb(
       context.io,
       roleWorkingDirectory(realpathSync(context.layout.root), context.layout.config, joined.role),
       joined.harness,
-      joined.bound,
     );
     return skillSync === null ? joined : { ...joined, skillSync };
   },

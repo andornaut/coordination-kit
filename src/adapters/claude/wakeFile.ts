@@ -93,13 +93,25 @@ export function writeWakeFile(
 
 /**
  * Fixed bytes per format. Codex receipts bind the exact text for each format, so a historical
- * claim keeps its format's text. `action-v2` drops the removed `--include-body` flag, and
- * `action-v3` drops `--role`: the inbox reads the session's own binding.
+ * claim keeps its format's text. `action-v2` drops the removed `--include-body` flag,
+ * `action-v3` drops `--role` (the inbox reads the session's own binding), and `action-v4` is the
+ * shortest wording of the same instruction.
  */
-export const WAKE_TEXT_FORMAT = "action-v3";
-export type WakeTextFormat = "action-v1" | "action-v2" | "action-v3";
-export const WAKE_TEXT_FORMATS: readonly WakeTextFormat[] = ["action-v1", "action-v2", "action-v3"];
+export const WAKE_TEXT_FORMAT = "action-v4";
+export type WakeTextFormat = "action-v1" | "action-v2" | "action-v3" | "action-v4";
+export const WAKE_TEXT_FORMATS: readonly WakeTextFormat[] = [
+  "action-v1",
+  "action-v2",
+  "action-v3",
+  "action-v4",
+];
 export function wakeText(role: string, format: WakeTextFormat = WAKE_TEXT_FORMAT): string {
+  if (format === "action-v4") {
+    return (
+      "Coordination Kit notice: run `coordination-kit msg inbox`, act on requests within your " +
+      "authority and ask the user only for their decisions."
+    );
+  }
   const command =
     format === "action-v3"
       ? "coordination-kit msg inbox"

@@ -132,10 +132,10 @@ evidence.
 never changes message state. A wake for a Claude role writes its [wake file](#wake-files), which the
 [wake channel](#wake-channel) announces. A wake for a Codex role adds one guarded input to the
 conversation's queue through the Codex control socket. Both carry the same fixed notice, text
-format `action-v3`:
+format `action-v4`:
 
 ```text
-Coordination Kit notice. Collect your durable inbox with `coordination-kit msg inbox`. Act now on requests already within your authority. Prompt the user only if an action requires their decision.
+Coordination Kit notice: run `coordination-kit msg inbox`, act on requests within your authority and ask the user only for their decisions.
 ```
 
 The send reports its attempt as `wake.status`: `accepted`, `guarded`, `failed` or `ambiguous`;
@@ -148,7 +148,7 @@ guards and outcomes, and repeated failed or guarded wakes send one
 latest outcome, reason, blocker and next safe action.
 
 Historical Codex queue items keep their text format (`action-v1` or `action-v2`, which named
-`--role`) and still replay.
+`--role`, or `action-v3`, the longer wording of the current notice) and still replay.
 
 ## Wake files
 

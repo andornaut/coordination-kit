@@ -437,18 +437,8 @@ describe("standalone role join", () => {
           skillSync: { status: "synced" },
         },
       });
-      for (const skill of [
-        "agent-cleanup",
-        "coordination-lifecycle",
-        "coordination-session",
-        "coordination-status",
-        "coordination-work-review",
-      ]) {
+      for (const skill of ["coordination-lifecycle", "coordination-session"]) {
         expect(existsSync(join(root, installed, "skills", skill, "SKILL.md"))).toBe(true);
-      }
-      expect(existsSync(join(root, installed, "skills", ".coordination-kit.json"))).toBe(true);
-      for (const skill of ["handoff", "recovery"]) {
-        expect(existsSync(join(root, installed, "skills", `coordination-${skill}`))).toBe(false);
       }
       expect(existsSync(join(root, other, "skills"))).toBe(false);
       expect(readRegistry(loadLayout(root)).roles.sample).toMatchObject({
@@ -458,7 +448,7 @@ describe("standalone role join", () => {
     },
   );
 
-  it("binds and reports an untouched unmanaged skill conflict", async () => {
+  it("binds and overwrites a locally edited managed skill", async () => {
     const root = fixture();
     await run(init, root, "--app", "sample");
     const path = join(root, ".agents", "skills", "coordination-lifecycle");
@@ -467,14 +457,9 @@ describe("standalone role join", () => {
     const result = await joiner(root, { CODEX_THREAD_ID: MAINTAINER })("sample");
     expect(result).toMatchObject({
       code: EXIT_OK,
-      json: {
-        conversation: MAINTAINER,
-        skillSync: { conflicts: [{ reason: "unmanaged-bytes" }], status: "conflict" },
-      },
+      json: { conversation: MAINTAINER, skillSync: { status: "synced" } },
     });
-    expect(readRegistry(loadLayout(root)).roles.sample?.conversations.codex).toBe(MAINTAINER);
-    expect(readFileSync(join(path, "SKILL.md"), "utf8")).toBe("Local lifecycle.\n");
-    expect(existsSync(join(root, ".agents", "skills", "coordination-status"))).toBe(false);
+    expect(readFileSync(join(path, "SKILL.md"), "utf8")).not.toBe("Local lifecycle.\n");
   });
 
   it("refuses a plain shell and an ambiguous session without changing the registry", async () => {
@@ -566,7 +551,9 @@ describe("standalone role join", () => {
       code: EXIT_OK,
       json: { role: "sample", session: { cwd: linked }, skillSync: { status: "synced" } },
     });
-    expect(existsSync(join(root, ".agents", "skills", ".coordination-kit.json"))).toBe(true);
+    expect(existsSync(join(root, ".agents", "skills", "coordination-session", "SKILL.md"))).toBe(
+      true,
+    );
     expect(existsSync(join(linked, ".agents", "skills"))).toBe(false);
     expect(readRegistry(loadLayout(root)).roles.sample).not.toHaveProperty("worktree");
     expect(await run(init, linked, "--app", "sample")).toMatchObject({ code: EXIT_REFUSED });

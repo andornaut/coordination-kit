@@ -41,11 +41,8 @@
     "docs/design/registry.md",
     "!docs/design/simplification.md",
     "docs/design/work-protocol.md",
-    "skills/agent-cleanup/SKILL.md",
     "skills/coordination-lifecycle/SKILL.md",
     "skills/coordination-session/SKILL.md",
-    "skills/coordination-status/SKILL.md",
-    "skills/coordination-work-review/SKILL.md",
     "LICENSE",
     "SOURCE_COMMIT"
   ],

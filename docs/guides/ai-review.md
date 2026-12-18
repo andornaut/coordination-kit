@@ -41,7 +41,7 @@ rounds and names three reviewers:
         {
           "name": "correctness",
           "model": { "codex": "gpt-6.3-astra", "claude": "opus" },
-          "skill": "coordination-work-review"
+          "skill": "work-review"
         },
         {
           "name": "security",
@@ -77,12 +77,12 @@ Review reads the configuration, its skills and the item's work file
 
 ### Name the reviewer skill
 
-A `skill` without `/` or `.`, such as `coordination-work-review`, is a global skill's slug. Every
-harness reads it from `~/.claude/skills/NAME/SKILL.md`, and a slug never names a file in the
-checkout. Use the same slug throughout related projects that share a review standard, and install
-the packaged reviewer skill at `~/.claude/skills/coordination-work-review/SKILL.md` on each review
-machine. If Codex also needs to discover the skill interactively, symlink
-`~/.codex/skills/coordination-work-review` to that Claude skill directory. Updating the file
+A `skill` without `/` or `.`, such as `work-review`, is a global skill's slug. Every harness reads
+it from `~/.claude/skills/NAME/SKILL.md`, and a slug never names a file in the checkout. Use the
+same slug throughout related projects that share a review standard. Coordination Kit ships no
+reviewer skill: install it at that path on each review machine. Until it exists, review refuses
+with `ai-review-invalid-policy` and the reason `global skill NAME is not installed`. Review passes
+only the skill's `SKILL.md` to the reviewer, so keep the standard in that one file. Updating it
 invalidates prior results under the old standard.
 
 Any other `skill` is a path tracked in the app's checkout, relative to its root, such as
@@ -102,9 +102,18 @@ the item's scope and prior findings. Reports stay in the checkout's common
 Git directory and are available from linked worktrees. Review results are
 local to that clone.
 
-Use the reviewer skill's maintenance mode to check and update explicit model
-pins in the AI stage. A pin update changes the review policy digest.
 Running a review leaves the candidate and the configured policy intact.
+
+### Maintain reviewer models
+
+1. Find the stage with `"type": "ai"` in the `review` array of `coordination-kit.json` on the
+   app's default branch. Without one there are no pins to maintain.
+2. Compare each configured model with the harness's model inventory. Keep a rolling alias, such as
+   `opus`. Update an exact pin only when the inventory confirms a newer model in the same family,
+   never by inferring it from a name, and leave it when no inventory is available.
+3. Change only the model: keep the other harness entries, reviewer names and skills, round limits,
+   gate settings and stage order. Commit the change through the project's usual process; it
+   changes the review policy digest.
 
 ## Run and resolve a review
 

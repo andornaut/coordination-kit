@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 
 import { main } from "../cli.ts";
-import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
+import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED } from "../core/cli/io.ts";
 
 const scratches: string[] = [];
 
@@ -323,16 +323,12 @@ it("reports work-file and documentation problems per app, by app ID or for all",
   expect(beta.json.apps.map(({ app }: { app: string }) => app)).toEqual(["beta"]);
 });
 
-it("refuses an unknown app and every removed option", async () => {
-  const root = fixture();
-  expect(await check(root, "gamma")).toEqual({
+it("refuses an unknown app", async () => {
+  expect(await check(fixture(), "gamma")).toEqual({
     code: EXIT_REFUSED,
     err: '{"error":"app-unknown"}\n',
     json: null,
   });
-  const removed = [["--decisions"], ["--area", "core"], ["--game", "alpha"], ["a", "b"]];
-  const results = await Promise.all(removed.map((args) => check(root, ...args)));
-  expect(results.map(({ code }) => code)).toEqual(removed.map(() => EXIT_USAGE));
 });
 
 it("reports an app other than the root that has its own coordination-kit.json", async () => {

@@ -62,7 +62,6 @@ describe("the verb wrapper", () => {
   });
 
   it.each([
-    [["--DO_NOT_PRINT"], "unknown option"],
     [["a", "/DO_NOT_PRINT"], "expected at most 1 positional argument(s)"],
     [["--state"], "an option is missing its value or takes none"],
   ] as const)(

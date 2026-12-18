@@ -88,8 +88,7 @@ Adding `roles` to a single-role app changes its role key from `APP` to `APP/ROLE
 registry follows, every command that reads it refuses with `registry-role-unconfigured`, its
 `reason` naming the stale key `APP`. With the app's sessions stopped, rename that
 key under `roles` in `.coordination-kit/registry.json` to the role it now names, such as
-`dashboard/builder`, keeping its record, and rename `.coordination-kit/handoffs/APP/` to
-`.coordination-kit/handoffs/APP/ROLE/` if it exists. Removing `roles` needs the reverse rename.
+`dashboard/builder`, keeping its record. Removing `roles` needs the reverse rename.
 
 App IDs and role names are slugs: lowercase letters, digits, dashes and underscores, starting
 with a letter or digit, at most 64 characters (`^[a-z0-9][a-z0-9_-]{0,63}$`). A slash, whitespace,
@@ -231,36 +230,6 @@ A checkout without a remote, or whose remote names no GitHub repository, has no 
 and PR steps refuse it with `remote-missing` or `app-forge-unconfigured`. `gh` must be
 authenticated by the operator.
 
-## Tool pins
-
-`tool-pins.json`, committed in the primary checkout, pins the release archives that
-[install](commands.md#install) selects in a checkout without an npm manifest.
-
-```json
-{
-  "schema": 1,
-  "packages": {
-    "@andornaut/coordination-kit": {
-      "version": "21.0.0",
-      "archive": "coordination-kit-21.0.0.tgz",
-      "sha256": "SHA256_OF_THE_ARCHIVE",
-      "sourceCommit": "SOURCE_COMMIT_OF_THE_RELEASE"
-    }
-  }
-}
-```
-
-| Key                      | Value                                                                                                |
-| ------------------------ | ---------------------------------------------------------------------------------------------------- |
-| `schema`                 | `1`.                                                                                                 |
-| `packages`               | `@andornaut/coordination-kit`, required, and optionally `@andornaut/delivery-kit`. No other package. |
-| `<package>.version`      | A stable version, `MAJOR.MINOR.PATCH`.                                                               |
-| `<package>.archive`      | The exact release filename, `<name>-<version>.tgz`.                                                  |
-| `<package>.sha256`       | The archive's SHA-256 digest, in lowercase hex.                                                      |
-| `<package>.sourceCommit` | The release's 40-character `SOURCE_COMMIT`.                                                          |
-
-Any other key or value is refused with `tool-pins-invalid`.
-
 ## State
 
 The state directory is `.coordination-kit/` at the root, ignored by Git. One root has one journal.
@@ -277,7 +246,7 @@ Besides tracked files, Coordination Kit leaves these in a checkout:
 | ----------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------- |
 | `coordination-kit.json`, `package.json`, `package-lock.json`                  | Tracked | Apps and roles, and the kit pin for npm installs.                         |
 | `<app path>/docs/work/`                                                       | Tracked | Work files and decision lines.                                            |
-| `registry.json`, `registry.lock`, `handoffs/`                                 | Ignored | Session bindings and role checkpoints.                                    |
+| `registry.json`, `registry.lock`                                              | Ignored | Session bindings.                                                         |
 | `coordination/`, `coordination-authority.json`, `coordination-authority.lock` | Ignored | The [journal and role records](store.md), authority receipt and lock.     |
 | `wake/`, `channel/`, `artifacts/`                                             | Ignored | [Wake files](messages.md#wake-files), channel status files and artifacts. |
 | `workspace-wakes-paused.json`, `work-sync-*.json`                             | Ignored | The [wake pause](commands.md#wake-pause) marker and work sync cursors.    |
@@ -294,7 +263,7 @@ workspace/
   .gitignore, coordination-kit.json, package.json, package-lock.json  tracked
   node_modules/                                  ignored dependency install
   .coordination-kit/                             ignored
-    registry.json, registry.lock, handoffs/
+    registry.json, registry.lock
     coordination-authority.json, coordination/
     wake/, channel/, artifacts/
   delivery-kit.json, .delivery-kit/              another kit's configuration and state

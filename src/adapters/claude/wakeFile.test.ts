@@ -33,6 +33,10 @@ describe("wake files", () => {
     });
     // The current notice names no role: the inbox reads the session's binding.
     expect(wakeText(ROLE)).toBe(
+      "Coordination Kit notice: run `coordination-kit msg inbox`, act on requests within your " +
+        "authority and ask the user only for their decisions.",
+    );
+    expect(wakeText(ROLE, "action-v3")).toBe(
       "Coordination Kit notice. Collect your durable inbox with " +
         "`coordination-kit msg inbox`. " +
         "Act now on requests already within your authority. " +

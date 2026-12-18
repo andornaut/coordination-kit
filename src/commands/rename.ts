@@ -1,10 +1,10 @@
 // `role rename FROM TO`: rename an app (`role rename OLD NEW`) or a role of one app
-// (`role rename APP/OLD APP/NEW`). It edits coordination-kit.json, records the rename in the store's journal, renames
-// the registry's role keys and app operations, moves the role's handoff checkpoints and rewrites
-// the work files whose `owner` names it. Store history recorded under the former name reads under
-// the new one. The operator or a session of the renamed app may rename.
-import { lstatSync, mkdirSync, readFileSync, renameSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+// (`role rename APP/OLD APP/NEW`). It edits coordination-kit.json, records the rename in the
+// store's journal, renames the registry's role keys and app operations, and rewrites the work
+// files whose `owner` names it. Store history recorded under the former name reads under the new
+// one. The operator or a session of the renamed app may rename.
+import { lstatSync, mkdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 import { OPERATOR, parseAddress, RESERVED_ROLES } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
@@ -123,18 +123,6 @@ function renamedConfig(raw: Record<string, unknown>, step: RenameStep): Record<s
 
 const exists = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 
-/** The handoff checkpoint directory of a renamed app or role, when it still has its old path. */
-function handoffMove(layout: Layout, step: RenameStep) {
-  const move = { from: join(layout.handoffsDir, step.from), to: join(layout.handoffsDir, step.to) };
-  if (!exists(move.from)) {
-    return [];
-  }
-  if (exists(move.to)) {
-    throw new ReasonedStoreError("rename-target-exists", move.to);
-  }
-  return [move];
-}
-
 /** Every app directory once, for the work files whose owner a rename changes. */
 function ownerEdits(layout: Layout, rename: (key: string) => string) {
   const roots = new Set(
@@ -229,7 +217,6 @@ export interface RenameOutput {
   readonly config: string;
   /** The registry revision after the rename, or null without a registry. */
   readonly registry: { readonly revision: number } | null;
-  readonly moved: readonly { readonly from: string; readonly to: string }[];
   /** The work files whose `owner` the rename rewrote. */
   readonly workFiles: readonly {
     readonly path: string;
@@ -258,7 +245,6 @@ export async function renameIdentity(
       if (!step.resumed) {
         refuseHandoffs(store, registry, step);
       }
-      const moves = handoffMove(layout, step);
       const edits = ownerEdits(layout, (key) => renamedKey(step, key));
       if (!exists(layout.varDir)) {
         mkdirSync(layout.varDir, { mode: 0o700 });
@@ -285,16 +271,11 @@ export async function renameIdentity(
           step,
           lock,
         );
-        for (const move of moves) {
-          mkdirSync(dirname(move.to), { mode: 0o700, recursive: true });
-          renameSync(move.from, move.to);
-        }
         writeOwnerEdits(edits);
         return {
           config: resolve(layout.configFile),
           from,
           kind: step.kind,
-          moved: moves,
           registry: written === undefined ? null : { revision: written.revision },
           resumed: step.resumed,
           roles: step.roles,

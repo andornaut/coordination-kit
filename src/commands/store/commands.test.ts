@@ -692,7 +692,7 @@ describe("store message commands", () => {
     ]);
   });
 
-  it("rejects malformed options and retired verbs as usage errors", async () => {
+  it("rejects malformed message options as usage errors", async () => {
     const { base, root } = storeFixture();
     const run = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
     for (const argv of [
@@ -703,38 +703,16 @@ describe("store message commands", () => {
       ["msg", "send", "--to", TECH_ROLE, "--body", "x", "--link", "work"],
       ["msg", "close"],
       ["msg", "close", ID, ID],
-      ["msg", "close", ID, "--role", TECH_ROLE],
-      ["msg", "done", ID],
-      ["msg", "status", ID],
-      ["msg", "retain", ID, "--reason", "Waiting", "--next-review"],
-      ["msg", "history", "--include-body"],
-      ["msg", "history", "--native-id", TECH],
-      ["msg", "history", "--role", TECH_ROLE],
       ["msg", "history", "Bad Role"],
-      ["msg", "inbox", "--include-body"],
-      ["msg", "inbox", "--role", TECH_ROLE],
-      ["msg", "inbox", "--native-id", COORDINATOR],
-      ["msg", "peek"],
-      ["msg", "peek", ID],
-      ["msg", "transfer", ID, "--to", "message:x", "--evidence", "e"],
       ["msg", "show"],
       ["msg", "close", ID, "--acceptance", ID],
       ["msg", "close", ID, "--continue", "message:x", "--evidence", "e", "--work", "x"],
       ["msg", "close", ID, "--continue", "message:x"],
       ["msg", "close", ID, "--continue", "thread:x", "--evidence", "e"],
       ["msg", "send", "--to", TECH_ROLE, "--body", "x", "--link", "work=ck-0001"],
-      ["msg", "get", ID],
-      ["msg", "show", ID, "--role", TECH_ROLE],
-      ["msg", "show", "--worker", "fixture"],
       ["msg", "history", "--since", "yesterday"],
       ["msg", "history", "--limit", "0"],
       ["msg", "inbox", "extra"],
-      ["msg", "show", "--include-body"],
-      ["decision", "list"],
-      ["store", "rebuild", "--role", TECH_ROLE],
-      ["store", "rebuild", "--native-id", COORDINATOR],
-      ["store", "history", "prune"],
-      ["store", "prune", "--native-id", COORDINATOR],
     ]) {
       // eslint-disable-next-line no-await-in-loop
       expect((await run(...argv)).code, argv.join(" ")).toBe(EXIT_USAGE);
