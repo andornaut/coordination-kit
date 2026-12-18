@@ -8,7 +8,7 @@ import type { Layout } from "../core/configuration/layout.ts";
 import { type GitRunner, outsideRepository, repositoryRoot } from "../core/git.ts";
 import type { WorkFileTarget } from "../store/decisions/decisionLine.ts";
 import type { Renames } from "../store/renames.ts";
-import { ReasonedStoreError, StoreError } from "../store/types.ts";
+import { ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
 import { errorText, failureReason } from "./failure.ts";
 
 /** The IDs a work file may carry; a store record needs a work ID. */
@@ -296,7 +296,10 @@ export function resolveItem(
   const at = value.indexOf(":");
   const id = at < 0 ? value : value.slice(at + 1);
   if (!ITEM_ID.test(id) || at === 0) {
-    throw new StoreError(code);
+    throw new ReasonedStoreError(
+      code,
+      reasonLine(`${value} is not a work reference: [APP:]PREFIX-NNNN, such as ck-0001`),
+    );
   }
   if (at > 0) {
     return { app: appNamed(apps, value.slice(0, at)), id };

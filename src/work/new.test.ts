@@ -52,7 +52,9 @@ it("writes a new item's work file for its owner and refuses a linked root", asyn
     ).toMatchObject({ code: 2, err: expect.stringContaining("contains an uppercase letter") });
     expect(await run(repo, "work", "new", "other", ...scope)).toMatchObject({
       code: 3,
-      err: '{"error":"invalid-work-id"}\n',
+      err:
+        '{"error":"invalid-work-id","reason":"other is not a work ID: a prefix, a dash and four ' +
+        'or more digits"}\n',
     });
     const path = join(repo, "docs", "work", "sample-0001.md");
     expect(await run(repo, "work", "new", "sample-0001", ...scope)).toEqual({

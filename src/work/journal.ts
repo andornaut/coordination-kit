@@ -4,7 +4,7 @@ import { OPERATOR } from "../core/address.ts";
 import type { Store } from "../store/db.ts";
 import { canonicalJson, sha256 } from "../store/eventCodec.ts";
 import { renamePayload, type Renames } from "../store/renames.ts";
-import { type JsonObject, ReasonedStoreError, ROLE } from "../store/types.ts";
+import { type JsonObject, ReasonedStoreError, ROLE, StoreError } from "../store/types.ts";
 import { checkRef, FINISH_STATUSES, SHA } from "../store/work-records/work.ts";
 import { ITEM_ID } from "./apps.ts";
 
@@ -86,17 +86,61 @@ export function localItems(store: Store, repository: string): Journal {
   return items;
 }
 
+/** Whether `ref` is a work reference `checkRef` accepts. */
+function isRef(ref: { id: string; repository: string }): boolean {
+  try {
+    checkRef(ref);
+    return true;
+  } catch (error) {
+    if (error instanceof StoreError) {
+      return false;
+    }
+    throw error;
+  }
+}
+
 /**
  * Validate an app's journal: an entry is by the item's owner or the operator. An invalid item is
- * `work-journal-invalid` with `ID: RULE` as its reason.
+ * `work-journal-invalid` with `ID: RULE` as its reason, after `source:`, which names where the
+ * journal came from.
  */
-export function validate(items: Journal, repository: string) {
+export function validate(items: Journal, repository: string, source: string) {
+  try {
+    validateItems(items, repository);
+  } catch (error) {
+    if (error instanceof ReasonedStoreError && error.code === "work-journal-invalid") {
+      throw new ReasonedStoreError(error.code, `${source}: ${error.reason}`);
+    }
+    throw error;
+  }
+}
+
+/**
+ * The items of `items` that are valid on their own under the current rules. A journal published
+ * under earlier rules can hold items these rules refuse, such as one whose ID is not a work ID.
+ */
+export function validItems(items: Journal, repository: string): Journal {
+  const valid: Journal = new Map();
+  for (const [id, item] of items) {
+    try {
+      validateItems(new Map([[id, item]]), repository);
+      valid.set(id, item);
+    } catch (error) {
+      if (!(error instanceof StoreError)) {
+        throw error;
+      }
+    }
+  }
+  return valid;
+}
+
+function validateItems(items: Journal, repository: string) {
   const graph = new Map<string, string[]>();
   for (const [id, item] of items) {
     check(ITEM_ID.test(id) && item.id === id, id, "the file name and id differ");
     check(item.schema === 1 && item.repository === repository, id, `not an item of ${repository}`);
     check(Array.isArray(item.entries) && item.entries.length > 0, id, "no entries");
-    checkRef({ id, repository });
+    check(isRef({ id, repository }), id, "the ID is not a work ID, such as ck-0001");
     let closed = false,
       started = false,
       blocked = false,
@@ -118,7 +162,8 @@ export function validate(items: Journal, repository: string) {
         case "work.started": {
           check(p.owner === role || role === OPERATOR, id, rule("not by its owner"));
           if (p.parent != null) {
-            const parent = checkRef(p.parent as unknown as { id: string; repository: string });
+            const parent = p.parent as unknown as { id: string; repository: string };
+            check(isRef(parent), id, rule("parent is not a work reference"));
             if (parent.repository === repository) {
               deps = [parent.id];
             }

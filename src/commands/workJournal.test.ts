@@ -18,9 +18,11 @@ import { OPERATOR } from "../core/address.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { TEST_CONTEXT } from "../core/testFixtures.ts";
 import { MEMORY, Store } from "../store/db.ts";
+import { canonicalJson } from "../store/eventCodec.ts";
 import { RENAME_KIND, renameEventKey } from "../store/renames.ts";
 import { blockWork, readyWork, startWork, unblockWork } from "../store/work-records/work.ts";
 import { localItems, validate } from "../work/journal.ts";
+import { cursorPath } from "../work/sync.ts";
 import {
   commit,
   GAME,
@@ -179,18 +181,22 @@ it("keeps offline work, syncs two clones and holds a conflict until it is resolv
     b.start("sample-0003");
     b.start("sample-0004", "sample-0002");
     // Both clones started sample-0002: the conflict keeps the local form unpublished, holds its
-    // dependent and stays reported until it is resolved.
+    // dependent and stays reported until it is resolved. Only the conflict itself resolves.
     const result = await b.invoke("work", "sync");
     expect(result).toMatchObject({ code: 1, err: "" });
+    const dependent = { code: "work-parent-conflict", id: "sample-0004" };
     expect(JSON.parse(result.out)).toMatchObject({
-      conflicts: ["sample-0002", "sample-0004"],
-      invalid: [],
+      conflicts: ["sample-0002"],
+      invalid: [dependent],
       newJournal: null,
       resolved: [],
     });
     const again = await b.invoke("work", "sync");
     expect(again).toMatchObject({ code: 1, err: "" });
-    expect(JSON.parse(again.out).conflicts).toEqual(["sample-0002", "sample-0004"]);
+    expect(JSON.parse(again.out)).toMatchObject({
+      conflicts: ["sample-0002"],
+      invalid: [dependent],
+    });
     await a.ok("work", "sync");
     expect(await state(a, "sample-0003")).toBe("started");
     expect(await state(a, "sample-0002")).toBe("ready");
@@ -302,10 +308,8 @@ it("shares work and its released commit without dispatch or private references",
     const { tip } = await run(a, "sync");
     expect(git(a.kit, "show", `${tip}:${id}.json`)).not.toMatch(/private-|nativeId|dispatch/);
     commit(b.kit, "Older checkout", { [`docs/work/${id}.md`]: null });
-    const stale = liveIo(b, b.kit, IDS.kit);
-    expect(await main(stale, ["work", "sync"])).toBe(1);
-    expect(stale.output().err).toBe("");
-    expect(JSON.parse(stale.output().out).conflicts).toEqual([id]);
+    // A checkout without the work file on main does not import the item until it has it.
+    expect(await run(b, "sync")).toMatchObject({ conflicts: [], invalid: [], items: 0, tip });
     commit(b.kit, "Catch up", { [`docs/work/${id}.md`]: files.kit[id]! });
     await run(b, "sync");
     expect((await run(b, "show", id)).record.state).toBe("ready");
@@ -351,7 +355,7 @@ it("exports one lifecycle for work recorded under a former and the current app I
     const step = { from: "old-kit", kind: "app", to: KIT } as const;
     renamed.append({ actor, key: renameEventKey(step), kind: RENAME_KIND, payload: { ...step } });
     const items = localItems(renamed, KIT);
-    validate(items, KIT);
+    validate(items, KIT, "the local store");
     expect(items.get(current.id)?.entries.map(({ kind }) => kind)).toEqual([
       "work.started",
       "work.finished",
@@ -491,7 +495,10 @@ describe("work sync against the work file on main", () => {
       commit(b.game, "Reassign to art", {
         [`docs/work/${id}.md`]: workFile(id, "Game item", "approved", { owner: ROLES.art }),
       });
-      expect(await work(b, "sync")).toMatchObject({ code: 1, json: { conflicts: [id] } });
+      expect(await work(b, "sync")).toMatchObject({
+        code: 1,
+        json: { conflicts: [], invalid: [{ code: "work-file-mismatch", id }] },
+      });
       commit(b.game, "Reassign to tech", { [`docs/work/${id}.md`]: tech });
       expect(await work(b, "sync")).toMatchObject({ code: 0, json: { conflicts: [] } });
     } finally {
@@ -501,7 +508,7 @@ describe("work sync against the work file on main", () => {
 
   it("refuses a finished item whose disposition differs from the work file's status", async () => {
     const id = "sk-0001";
-    const { a, b, cleanup, work } = pair("kit", {
+    const { a, b, cleanup, refused, work } = pair("kit", {
       [id]: workFile(id, "Kit item", "approved", { owner: KIT }),
     });
     const cancelled = workFile(id, "Kit item", "cancelled", { owner: KIT });
@@ -510,9 +517,19 @@ describe("work sync against the work file on main", () => {
       commit(a.kit, "Cancel", { [`docs/work/${id}.md`]: cancelled });
       expect((await work(a, "cancel", id)).code).toBe(0);
       expect((await work(a, "sync")).code).toBe(0);
-      expect(await work(b, "sync")).toMatchObject({ code: 1, json: { conflicts: [id] } });
+      expect(await work(b, "sync")).toMatchObject({
+        code: 1,
+        json: { conflicts: [], invalid: [{ code: "work-file-mismatch", id }] },
+      });
+      // A mismatch is no conflict: `--resolve` does not settle it, the work file does.
+      expect((await refused(b, "sync", "--resolve", `${id}=published`)).err).toContain(
+        "work-resolve-unneeded",
+      );
       commit(b.kit, "Cancel", { [`docs/work/${id}.md`]: cancelled });
-      expect(await work(b, "sync")).toMatchObject({ code: 0, json: { conflicts: [] } });
+      expect(await work(b, "sync")).toMatchObject({
+        code: 0,
+        json: { conflicts: [], invalid: [] },
+      });
       expect((await work(b, "show", id)).json.record.finishedStatus).toBe("cancelled");
     } finally {
       cleanup();
@@ -691,7 +708,7 @@ describe("work sync against the work file on main", () => {
       const { code, json } = await work(b, "sync");
       expect(code).toBe(1);
       expect(json).toMatchObject({
-        conflicts: [first],
+        conflicts: [],
         invalid: [{ code: "field-invalid", id: first }],
       });
       expect(json.invalid[0].message).toContain("owner");
@@ -700,4 +717,83 @@ describe("work sync against the work file on main", () => {
       cleanup();
     }
   });
+});
+
+it("restarts from an old journal whose items break the current rules", async () => {
+  const { a, cleanup } = await fixture(true);
+  try {
+    a.start("sample-0001");
+    await a.ok("work", "sync");
+    // A journal published under earlier rules: an item whose ID is not a work ID.
+    const item = {
+      entries: [
+        {
+          at: "2026-11-01T00:00:00.000Z",
+          data: { owner: "sample" },
+          kind: "work.started",
+          role: "sample",
+        },
+      ],
+      id: "dns-renewal",
+      repository: "sample",
+      schema: 1,
+    };
+    const blob = execFileSync("git", ["hash-object", "-w", "--stdin"], {
+      cwd: a.cwd,
+      encoding: "utf8",
+      input: `${canonicalJson(item)}\n`,
+    }).trim();
+    const tree = execFileSync("git", ["mktree"], {
+      cwd: a.cwd,
+      encoding: "utf8",
+      input: `100644 blob ${blob}\tdns-renewal.json\n`,
+    }).trim();
+    const old = a.git("commit-tree", tree, "-m", "Synchronize work journal");
+    const cursor = cursorPath(loadLayout(a.cwd).varDir, "sample");
+    const saved = JSON.parse(readFileSync(cursor, "utf8"));
+    writeFileSync(cursor, JSON.stringify({ ...saved, tip: old }));
+    // The branch and the base pin are gone; the old journal's objects remain.
+    a.git("push", "origin", ":coordination-kit-work");
+    a.git("update-ref", "-d", "refs/coordination-kit/work-base");
+    const fresh = await a.ok("work", "sync");
+    expect(fresh).toMatchObject({
+      conflicts: [],
+      invalid: [],
+      items: 1,
+      newJournal: { previousTip: old },
+    });
+    expect(a.git("ls-tree", "--name-only", fresh.tip)).toBe("sample-0001.json");
+    // A cursor tip this clone does not hold counts as no tip: the sync runs as a first sync.
+    writeFileSync(cursor, JSON.stringify({ ...saved, tip: `${"0".repeat(39)}1` }));
+    expect(await a.ok("work", "sync")).toMatchObject({
+      conflicts: [],
+      newJournal: null,
+      tip: fresh.tip,
+    });
+  } finally {
+    cleanup();
+  }
+});
+
+it("neither shares nor reports an item whose work file left the default branch", async () => {
+  const { a, cleanup } = await fixture(true);
+  try {
+    a.start("sample-0001");
+    a.start("sample-0002");
+    a.git("rm", "-q", "docs/work/sample-0002.md");
+    a.git("commit", "-q", "-m", "Remove sample-0002");
+    const synced = await a.ok("work", "sync");
+    expect(synced).toMatchObject({ conflicts: [], invalid: [], items: 1 });
+    expect(a.git("ls-tree", "--name-only", synced.tip)).toBe("sample-0001.json");
+    const refused = await a.invoke("work", "sync", "--resolve", "sample-0002=published");
+    expect(refused.code).toBe(3);
+    expect(refused.err).toContain("work-resolve-unneeded");
+    expect(await a.ok("work", "sync")).toMatchObject({
+      conflicts: [],
+      invalid: [],
+      tip: synced.tip,
+    });
+  } finally {
+    cleanup();
+  }
 });

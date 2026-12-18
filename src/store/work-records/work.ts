@@ -10,7 +10,14 @@ import { payloadText as text } from "../eventCodec.ts";
 import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
 import { WORK_KINDS } from "../projections/work.ts";
 import { secretShape } from "../secrets.ts";
-import { type Actor, ensure, type JsonObject, type WorkRef } from "../types.ts";
+import {
+  type Actor,
+  ensure,
+  type JsonObject,
+  ReasonedStoreError,
+  reasonLine,
+  type WorkRef,
+} from "../types.ts";
 
 export type WorkState = "recorded" | "started" | "blocked" | "ready" | "finished";
 /** The statuses a closed work-file item records; a finish without a recorded status is `done`. */
@@ -57,9 +64,20 @@ export function workText(value: string, code: string): string {
   return value;
 }
 
+/** `ref` when it names a work item; an invalid app or ID is refused with a reason naming it. */
 export function checkRef(ref: WorkRef): WorkRef {
-  ensure(REPOSITORY_NAME.test(ref.repository), "invalid-repository");
-  ensure(WORK_ID.test(ref.id), "invalid-work-id");
+  if (typeof ref.repository !== "string" || !REPOSITORY_NAME.test(ref.repository)) {
+    throw new ReasonedStoreError(
+      "invalid-repository",
+      reasonLine(`${String(ref.repository)} is not an app ID`),
+    );
+  }
+  if (typeof ref.id !== "string" || !WORK_ID.test(ref.id)) {
+    throw new ReasonedStoreError(
+      "invalid-work-id",
+      reasonLine(`${String(ref.id)} in ${ref.repository} is not a work ID, such as ck-0001`),
+    );
+  }
   return { id: ref.id, repository: ref.repository };
 }
 

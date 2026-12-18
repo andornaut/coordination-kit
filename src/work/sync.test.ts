@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ReasonedStoreError } from "../store/types.ts";
-import { type Entry, type Item, type Journal, validate } from "./journal.ts";
+import { type Entry, type Item, type Journal, validate, validItems } from "./journal.ts";
 import { combine, gitFailure, reconcile } from "./sync.ts";
 
 const APP = "sample-kit";
@@ -115,6 +115,20 @@ describe("journal reconcile", () => {
     expect(held.merged.get("sk-0001")).toEqual(local.get("sk-0001"));
   });
 
+  it("neither shares nor imports an item without a work file", () => {
+    const local = journal(item("sk-0001", started), item("sk-0002", started));
+    const remote = journal(item("sk-0003", started), item("sk-0004", started, ready));
+    const exists = (id: string) => id === "sk-0002" || id === "sk-0003";
+    const { conflicts, incoming, merged } = reconcile(new Map(), local, remote, () => false, {
+      exists,
+    });
+    // Only items with a work file reach `admit`, which refuses both here.
+    expect(conflicts).toEqual(["sk-0002", "sk-0003"]);
+    expect([...incoming.keys()]).toEqual([]);
+    expect([...merged.keys()].sort()).toEqual(["sk-0003", "sk-0004"]);
+    expect(merged.get("sk-0004")).toEqual(remote.get("sk-0004"));
+  });
+
   it("refuses a remote that lost an item the clone saw, and an item `admit` refuses", () => {
     const base = journal(item("sk-0001", started, ready));
     expect(() => reconcile(base, base, journal())).toThrow("work-journal-history-lost");
@@ -129,23 +143,36 @@ describe("journal reconcile", () => {
 describe("journal validation", () => {
   it("names the item and the rule it breaks", () => {
     const check = (...entries: Entry[]) =>
-      reason(() => validate(journal(item("sk-0001", ...entries)), APP));
+      reason(() => validate(journal(item("sk-0001", ...entries)), APP, "the journal"));
     expect(check(started, ready, finished)).toBeNull();
     expect(check(started, unblocked)).toBe(
-      "work-journal-invalid: sk-0001: work.unblocked: without a block",
+      "work-journal-invalid: the journal: sk-0001: work.unblocked: without a block",
     );
     expect(check(started, finished, ready)).toBe(
-      "work-journal-invalid: sk-0001: work.ready: follows the close",
+      "work-journal-invalid: the journal: sk-0001: work.ready: follows the close",
     );
     expect(check(started, { ...finished, data: { owner: OWNER, sha: "not-a-sha" } })).toBe(
-      "work-journal-invalid: sk-0001: work.finished: sha is not the commit of a done finish",
+      "work-journal-invalid: the journal: sk-0001: work.finished: sha is not the commit of a done finish",
     );
     expect(check(started, entry("work.evidence", { sha: "a".repeat(40), stage: "merged" }))).toBe(
-      "work-journal-invalid: sk-0001: work.evidence: not a shared kind",
+      "work-journal-invalid: the journal: sk-0001: work.evidence: not a shared kind",
     );
     expect(check({ ...started, role: "other-role" })).toBe(
-      "work-journal-invalid: sk-0001: work.started: not by its owner",
+      "work-journal-invalid: the journal: sk-0001: work.started: not by its owner",
     );
+  });
+
+  it("names an item whose ID is not a work ID, and keeps only the valid items", () => {
+    const slug = { ...item("sk-0001", started), id: "dns-renewal" };
+    const items = new Map([
+      ["dns-renewal", slug],
+      ["sk-0001", item("sk-0001", started)],
+    ]);
+    expect(reason(() => validate(items, APP, "the journal at 0123abc"))).toBe(
+      "work-journal-invalid: the journal at 0123abc: dns-renewal: the ID is not a work ID, " +
+        "such as ck-0001",
+    );
+    expect([...validItems(items, APP).keys()]).toEqual(["sk-0001"]);
   });
 });
 

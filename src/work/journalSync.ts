@@ -8,7 +8,7 @@ import { LockBusy, withLock } from "../core/files/lock.ts";
 import { withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
 import { canonicalJson } from "../store/eventCodec.ts";
-import { ensure, ReasonedStoreError, StoreError } from "../store/types.ts";
+import { ReasonedStoreError, StoreError } from "../store/types.ts";
 import { workFileFieldFindings } from "../workfiles/check.ts";
 import { parseFrontMatter } from "../workfiles/files.ts";
 import { type App, appCheckout, appRemote } from "./apps.ts";
@@ -21,6 +21,7 @@ import {
   localItems,
   renameJournal,
   validate,
+  validItems,
 } from "./journal.ts";
 import { canonicalOwner, readMainWorkFile } from "./live.ts";
 import { cursorPath, journalBranch, reconcile, type Resolution, transport } from "./sync.ts";
@@ -49,7 +50,12 @@ function readCursor(path: string, repository: string): Cursor {
   // The first run starts from an empty cursor: no tip.
   const saved = readJsonIfExists(path) as Cursor | undefined;
   const cursor: Cursor = saved ?? { repository, schema: 1, tip: null };
-  ensure(cursor.schema === 1 && cursor.repository === repository, "work-cursor-invalid");
+  if (cursor.schema !== 1 || cursor.repository !== repository) {
+    throw new ReasonedStoreError(
+      "work-cursor-invalid",
+      `${path} is not a schema 1 sync cursor of ${repository}`,
+    );
+  }
   return cursor;
 }
 
@@ -59,10 +65,33 @@ function storeItems(run: Run): Journal {
   return localItems(store, app.id);
 }
 
-/** The local journal: the store's items of the app, validated. */
-function readLocal(run: Run): Journal {
-  const items = storeItems(run);
-  validate(items, run.app.id);
+/**
+ * Whether item `id` has a work file on the app's default branch. A work item exists only while
+ * it does; an unreadable file counts as present, so sync reports it.
+ */
+function hasWorkFile(context: WorkContext, app: App): (id: string) => boolean {
+  const known = new Map<string, boolean>();
+  return (id) => {
+    if (!known.has(id)) {
+      let present: boolean;
+      try {
+        present = readMainWorkFile(context.git, app, id) !== null;
+      } catch (error) {
+        if (!(error instanceof StoreError && error.code === "work-file-invalid")) {
+          throw error;
+        }
+        present = true;
+      }
+      known.set(id, present);
+    }
+    return known.get(id)!;
+  };
+}
+
+/** The local journal: the store's items of the app that have a work file, validated. */
+function readLocal(run: Run, exists: (id: string) => boolean): Journal {
+  const items: Journal = new Map([...storeItems(run)].filter(([id]) => exists(id)));
+  validate(items, run.app.id, "the local store");
   return items;
 }
 
@@ -80,7 +109,10 @@ function saveCursor(
   });
 }
 
-/** A work file that breaks `check`'s field rules, which `work sync` does not share. */
+/**
+ * An item `work sync` did not share for a reason `--resolve` does not settle: its work file breaks
+ * `check`'s field rules or differs in owner or status, or it depends on an item that did not sync.
+ */
 interface Invalid {
   readonly id: string;
   readonly code: string;
@@ -108,6 +140,11 @@ function matchesWorkFile(context: WorkContext, app: App, item: Item, invalid: In
     throw error;
   }
   if (!file) {
+    invalid.push({
+      code: "work-file-missing",
+      id: item.id,
+      message: "the item has no work file on the default branch",
+    });
     return false;
   }
   const findings = workFileFieldFindings(
@@ -121,16 +158,18 @@ function matchesWorkFile(context: WorkContext, app: App, item: Item, invalid: In
   const owner = canonicalOwner(app, file);
   const finish = item.entries.find((e) => e.kind === "work.finished");
   const disposition = finish ? (finish.data.status ?? "done") : null;
-  if (!owner || !item.entries.every((e) => !e.data.owner || e.data.owner === owner)) {
+  const mismatch = (message: string) => {
+    invalid.push({ code: "work-file-mismatch", id: item.id, message });
     return false;
+  };
+  if (!owner || !item.entries.every((e) => !e.data.owner || e.data.owner === owner)) {
+    return mismatch("the journal's owner differs from the work file's owner on the default branch");
   }
-  if (disposition) {
-    return (
-      file.status === disposition ||
+  const matches = disposition
+    ? file.status === disposition ||
       (disposition === "done" && (file.status === "approved" || file.status === "proposed"))
-    );
-  }
-  return file.status === "approved" || file.status === "proposed" || file.status === "done";
+    : file.status === "approved" || file.status === "proposed" || file.status === "done";
+  return matches || mismatch(`the work file's status ${file.status ?? "(none)"} differs`);
 }
 
 function syncJournal(run: Run, resolve: ReadonlyMap<string, Resolution>) {
@@ -143,27 +182,57 @@ function syncJournal(run: Run, resolve: ReadonlyMap<string, Resolution>) {
   // another clone restarted from that tip replaces it: both reconcile from an empty base.
   const previousTip = restart ?? (cursor.tip !== null && tip === null ? cursor.tip : null);
   const newJournal = previousTip === null ? null : { previousTip };
-  const items = readLocal(run);
+  const exists = hasWorkFile(context, app);
+  const recorded = canonicalJson([...storeItems(run)]);
+  const items = readLocal(run, exists);
   // Items recorded under a former app or role name read under the current one.
   const renames = store.renames();
   const current = (items: Journal) =>
     renames === undefined ? items : renameJournal(renames, items);
-  // After a restart the old journal still says which published entries this clone saw.
-  const base = current(git.read(cursor.tip));
-  const remote = current(git.read(tip));
-  validate(base, repository);
-  validate(remote, repository);
+  // Published items the current rules refuse, such as one whose ID is not a work ID, take no part
+  // in the reconcile and stay published as they are.
+  const published = current(git.read(tip));
+  const remote = validItems(published, repository);
+  // After a restart the old journal still says which published entries this clone saw. A tip
+  // this clone no longer holds says nothing: the sync starts as the first one does.
+  const seen =
+    cursor.tip !== null && git.has(cursor.tip) ? current(git.read(cursor.tip)) : new Map();
+  const base = new Map(
+    [...validItems(seen, repository)].filter(([id]) => remote.has(id) || !published.has(id)),
+  );
   const invalid: Invalid[] = [];
   const { conflicts, diverged, incoming, merged, resolved } = reconcile(
     base,
     items,
     remote,
     (item) => matchesWorkFile(context, app, item, invalid),
-    { held: new Set(cursor.conflicts ?? []), resolve, restarted: newJournal !== null },
+    { exists, held: new Set(cursor.conflicts ?? []), resolve, restarted: newJournal !== null },
   );
-  validate(merged, repository);
+  validate(merged, repository, "the merged journal");
+  for (const [id, item] of published) {
+    if (!merged.has(id)) {
+      merged.set(id, item);
+    }
+  }
+  // Only diverged items are conflicts, which `--resolve` settles; every other item held back is
+  // listed in `invalid` with its cause.
+  const reported = new Set(invalid.map(({ id }) => id));
+  for (const id of conflicts) {
+    if (!diverged.includes(id) && !reported.has(id)) {
+      invalid.push({
+        code: "work-parent-conflict",
+        id,
+        message: "the item depends on an item that did not sync",
+      });
+    }
+  }
   store.transaction(() => {
-    ensure(canonicalJson([...items]) === canonicalJson([...readLocal(run)]), "work-local-changed");
+    if (recorded !== canonicalJson([...storeItems(run)])) {
+      throw new ReasonedStoreError(
+        "work-local-changed",
+        "work was recorded during the sync; sync again",
+      );
+    }
     // Imports only append: a start or close the store already holds stays.
     for (const [id, entries] of incoming) {
       const item = merged.get(id)!;
@@ -179,18 +248,18 @@ function syncJournal(run: Run, resolve: ReadonlyMap<string, Resolution>) {
   }
   // A resolved item stays held until its resolution is published.
   saveCursor(run, { conflicts: [...diverged, ...resolved].sort(), tip }, tip === null);
-  const published = git.publish(merged, tip, previousTip);
-  git.pin(published);
-  saveCursor(run, { conflicts: diverged, tip: published }, false);
+  const pushed = git.publish(merged, tip, previousTip);
+  git.pin(pushed);
+  saveCursor(run, { conflicts: diverged, tip: pushed }, false);
   return {
-    conflicts,
-    invalid,
-    items: readLocal(run).size,
+    conflicts: diverged,
+    invalid: invalid.sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)),
+    items: readLocal(run, exists).size,
     newJournal,
     repository,
     resolved,
     schema: 1,
-    tip: published,
+    tip: pushed,
   };
 }
 

@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { GIT_OBJECT_ID } from "../core/ids.ts";
 import { canonicalJson, sha256 } from "../store/eventCodec.ts";
-import { ensure, ReasonedStoreError } from "../store/types.ts";
+import { ensure, ReasonedStoreError, reasonLine } from "../store/types.ts";
 import { ITEM_ID } from "./apps.ts";
 import { type Entry, entryKey, type Item, type Journal } from "./journal.ts";
 
@@ -79,7 +79,9 @@ export type Resolution = "local" | "published";
  * (`incoming`), the `diverged` IDs, where both sides changed the item, and the `conflicts`: the
  * diverged items, items `admit` refuses and every item that depends on one. A conflicting item
  * keeps its remote form and imports nothing; the local form is never published or replaced.
- * `restarted` marks a remote that restarted the journal `base` came from.
+ * `restarted` marks a remote that restarted the journal `base` came from. An item `exists` refuses,
+ * one without a work file on the default branch, is neither shared nor imported: its published
+ * form, if any, stays as it is.
  * `held` items diverged in an earlier sync and stay diverged until the sides are the same or
  * `resolve` settles them; it applies only to held items. `local` publishes the local form;
  * `published` imports the published entries the local side lacks and publishes the local entries
@@ -94,8 +96,10 @@ export function reconcile(
     readonly held?: ReadonlySet<string>;
     readonly resolve?: ReadonlyMap<string, Resolution>;
     readonly restarted?: boolean;
+    readonly exists?: (id: string) => boolean;
   } = {},
 ) {
+  const exists = options.exists ?? (() => true);
   const held = options.held ?? new Set<string>();
   const resolve = options.resolve ?? new Map<string, Resolution>();
   const merged = new Map(remote);
@@ -106,10 +110,18 @@ export function reconcile(
   // A restarted journal starts without the old one's items; any other remote keeps every item.
   if (options.restarted !== true) {
     for (const id of base.keys()) {
-      ensure(remote.has(id), "work-journal-history-lost");
+      if (!remote.has(id)) {
+        throw new ReasonedStoreError(
+          "work-journal-history-lost",
+          `the published journal dropped ${id}, which this clone saw published`,
+        );
+      }
     }
   }
   for (const [id, item] of local) {
+    if (exists(id) === false) {
+      continue;
+    }
     const current = remote.get(id);
     if (!current) {
       merged.set(id, item);
@@ -136,7 +148,7 @@ export function reconcile(
     }
   }
   for (const [id, item] of remote) {
-    if (!local.has(id)) {
+    if (!local.has(id) && exists(id)) {
       incoming.set(id, item.entries);
     }
   }
@@ -333,22 +345,32 @@ export function transport(
     if (lines) {
       for (const line of lines.split("\n")) {
         const match = /^100644 blob ([a-f0-9]+)\t([a-z0-9-]+)\.json$/.exec(line);
-        ensure(
-          match && ITEM_ID.test(match[2]!) && !items.has(match[2]!),
-          "work-journal-tree-invalid",
-        );
+        if (!match || !ITEM_ID.test(match[2]!) || items.has(match[2]!)) {
+          throw new ReasonedStoreError(
+            "work-journal-tree-invalid",
+            reasonLine(`the journal at ${commit} holds ${line.split("\t")[1] ?? line}`),
+          );
+        }
         const raw = git(["cat-file", "blob", match[1]!]);
         const item = JSON.parse(raw) as Item;
-        ensure(
-          raw === canonicalJson(item) &&
-            Object.keys(item).every((k) => ["entries", "id", "repository", "schema"].includes(k)),
-          "work-journal-item-invalid",
-        );
+        if (
+          raw !== canonicalJson(item) ||
+          !Object.keys(item).every((k) => ["entries", "id", "repository", "schema"].includes(k))
+        ) {
+          throw new ReasonedStoreError(
+            "work-journal-item-invalid",
+            `the journal at ${commit} holds ${match[2]!}.json, which is not a journal item`,
+          );
+        }
         items.set(match[2]!, item);
       }
     }
     cache.set(commit, items);
     return items;
+  }
+  /** Whether `commit` is a commit in the local repository. */
+  function has(commit: string): boolean {
+    return GIT_OBJECT_ID.test(commit) && succeeds(["cat-file", "-e", `${commit}^{commit}`]);
   }
   function succeeds(args: string[]): boolean {
     try {
@@ -369,7 +391,7 @@ export function transport(
    * Fetch the branch tip, or null when the branch is absent. An existing branch must still
    * contain `base`, the tip the cursor recorded, or restart the journal from it: its root commit
    * records `base`, or a later tip that contains it, as the previous tip. `restart` is that
-   * recorded tip.
+   * recorded tip. A `base` missing from the local repository after the fetch is not checked.
    */
   function fetch(base: string | null): { tip: string | null; restart: string | null } {
     const tip = git(["ls-remote", "--refs", remote, branch]).split("\t")[0] || null;
@@ -383,7 +405,8 @@ export function transport(
         remote,
         branch,
       ]);
-      if (base && !succeeds(["merge-base", "--is-ancestor", base, tip])) {
+      // A base this clone no longer holds, even after the fetch, counts as none: a first sync.
+      if (base && has(base) && !succeeds(["merge-base", "--is-ancestor", base, tip])) {
         const previous = restartOf(tip);
         if (
           previous !== null &&
@@ -447,7 +470,7 @@ export function transport(
       tip,
     ]);
   }
-  return { fetch, pin, publish, read };
+  return { fetch, has, pin, publish, read };
 }
 
 export function cursorPath(directory: string, app: string) {

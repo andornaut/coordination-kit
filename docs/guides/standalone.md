@@ -251,8 +251,8 @@ rejected push leaves the local journal intact. Retry `ck work sync` to fetch the
 
 When this clone and the published journal both changed an item since this clone last synced, such
 as two offline starts where the other clone then cancelled the item, sync keeps the local form,
-does not publish it and lists the item in `conflicts`, together with the items that depend on it.
-The item stays there on every sync until you settle it:
+does not publish it and lists the item in `conflicts`; each item that depends on it is listed in
+`invalid` as `work-parent-conflict`. The item stays there on every sync until you settle it:
 
 ```sh
 ck work sync --resolve sk-0001=published
@@ -264,20 +264,24 @@ in place of the published one, and the other clone then reports the item as a co
 resolve. Neither removes a local entry. Only an item sync reported as a conflict can be resolved
 (`work-resolve-unneeded` otherwise), and it stays a conflict until the resolution is published.
 
-An item whose work file on main differs from the journal in owner or status stays in `conflicts`
-until the default branches agree: pull the default branch and sync again. A work file that breaks
-`check`'s field rules, such as an `owner` that names no role of the app, is also listed in
-`invalid` with the rule; fix the file and sync again.
+An item whose work file on main differs from the journal in owner or status is listed in
+`invalid` as `work-file-mismatch` until the default branches agree: pull the default branch and
+sync again. A work file that breaks `check`'s field rules, such as an `owner` that names no role
+of the app, is listed in `invalid` with the rule; fix the file and sync again. `--resolve` settles
+neither. An item whose work file is not on the default branch, such as one whose file was
+deleted, is not shared and not reported.
 
 The base of each sync is the tip that the clone's cursor, `.coordination-kit/work-sync-<hash>.json`,
 records; the local `refs/coordination-kit/work-base` ref, or `refs/coordination-kit/work-base-APP`
 for an app in a subdirectory, keeps it reachable. When the journal branch was deleted or renamed
 after that, sync starts a fresh branch from this clone's items, records the old tip in the root
 commit's `Coordination-Kit-Previous-Tip` trailer and reports it as `newJournal.previousTip`.
+Items of the old journal that the current rules refuse, such as an item whose ID is not a work
+ID, are ignored. A cursor tip this clone no longer holds counts as none, as on a first sync.
 Another clone whose cursor records that tip, or an earlier tip it contains, follows the fresh
 branch: it reports the same `newJournal`, publishes its own items on the fresh branch and syncs
 as usual from then on. A clone that saw a different tip refuses the fresh branch with
 `work-journal-diverged`, as it refuses a branch rewritten so it no longer contains its tip:
 restore the accepted history, or move that clone's cursor aside, before retrying. Do not replace
-journal files or force push. An item that breaks the journal's rules refuses with
-`work-journal-invalid`, whose `reason` names the item and the rule.
+journal files or force push. A local item that breaks the journal's rules refuses with
+`work-journal-invalid`, whose `reason` names where it was read, the item and the rule.

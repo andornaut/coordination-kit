@@ -894,19 +894,30 @@ otherwise sync refuses with `work-sync-disabled`, whose `reason` names the app a
 before any Git work. Prints `{schema, repository, items, tip, newJournal, conflicts, invalid,
 resolved}`:
 
-- `newJournal` is `{previousTip}` when the branch was deleted or renamed after this clone last
-  saw it, and when another clone restarted it from the tip this clone last saw. The sync starts
-  a fresh branch from the local items, or follows the restarted one and publishes the local items
-  on it. Otherwise it is null.
-- `conflicts` lists the items left unsynced: an item that both this clone and the published
-  journal changed since this clone last synced, an item whose work file on main differs in owner
-  or status, or breaks `check`'s field rules, and the items that depend on one of these. A
-  conflicting item keeps its local form, which is not published, and imports nothing.
+- `newJournal` is `{previousTip}` when the cursor records a tip and the branch was deleted or
+  renamed after this clone last saw it, and when another clone restarted it from the tip this
+  clone last saw. The sync starts a fresh branch from the local items, or follows the restarted
+  one and publishes the local items on it. Otherwise it is null, as on a first sync, which has no
+  cursor tip.
+- `conflicts` lists the items that both this clone and the published journal changed since this
+  clone last synced. A conflicting item keeps its local form, which is not published, and imports
+  nothing. Every item in `conflicts` is one `--resolve` settles.
 - `resolved` lists the items `--resolve` settled.
-- `invalid` lists `{id, code, message}` for each work file that breaks `check`'s field rules,
-  such as an `owner` that names no role of the app.
+- `invalid` lists `{id, code, message}` for each other item left unsynced, which `--resolve` does
+  not settle: a work file that breaks `check`'s field rules (the rule's code, such as
+  `field-invalid` for an `owner` that names no role of the app) or that cannot be read
+  (`work-file-invalid`), a work file whose owner or status differs from the journal
+  (`work-file-mismatch`), and an item that depends on one of these or on a conflict
+  (`work-parent-conflict`). Such an item imports nothing and is not published.
 
 `conflicts` and `invalid` exit 1 when nonempty, with nothing on stderr; the other items synced.
+
+A work item exists only while its work file is on the default branch: sync neither publishes nor
+imports an item without one, and does not report it. A published item stays published, and a
+clone imports it once its default branch has the file. A published item that breaks the current
+journal rules, such as one whose ID is not a work ID, stays published as it is and takes no part
+in the sync. A cursor tip this clone no longer holds, even after the fetch, counts as no tip: the
+sync runs as a first sync.
 
 Entries match by store key: an item has one start and one close, and its other entries match by
 content. Both sides changed an item when each added entries the other lacks, when they hold a
@@ -932,8 +943,9 @@ The clone's cursor, `.coordination-kit/work-sync-<hash>.json`, records the tip i
 A fresh branch's root commit records the previous tip in a `Coordination-Kit-Previous-Tip: <sha>`
 trailer. After a restart the old journal still says which published entries this clone saw. A
 branch that no longer contains the cursor's tip refuses with `work-journal-diverged` unless its
-root commit records that tip, or a later tip that contains it, and an item that breaks the
-journal's rules refuses with `work-journal-invalid`, whose `reason` names the item and the rule.
+root commit records that tip, or a later tip that contains it, and a local item that breaks the
+journal's rules refuses with `work-journal-invalid`, whose `reason` names where it was read (the
+local store or the merged journal), the item and the rule.
 Git failures are `work-remote-unreachable` (transient, exit 1) when a fetch or push could not reach
 the remote, `work-remote-denied` when the remote refused the credentials or access,
 `work-push-unconfirmed` (transient, exit 1) when the branch kept moving through three attempts to

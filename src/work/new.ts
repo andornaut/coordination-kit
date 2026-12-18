@@ -8,7 +8,7 @@ import { writeDurable } from "../core/files/durable.ts";
 import { repositoryRoot } from "../core/git.ts";
 import { WORK_ID } from "../core/ids.ts";
 import { withStore } from "../store/context.ts";
-import { ensure, ReasonedStoreError } from "../store/types.ts";
+import { ReasonedStoreError, reasonLine } from "../store/types.ts";
 import { readWorkRecord, workText } from "../store/work-records/work.ts";
 import { aiReviewOverride } from "./aiReview.ts";
 import { appCheckout, type ItemRef } from "./apps.ts";
@@ -48,7 +48,12 @@ function worktreeFor(context: WorkContext, checkout: string): string {
  * as work is `work-exists`.
  */
 export async function workNew(context: WorkContext, item: ItemRef, input: NewWork) {
-  ensure(WORK_ID.test(item.id), "invalid-work-id");
+  if (!WORK_ID.test(item.id)) {
+    throw new ReasonedStoreError(
+      "invalid-work-id",
+      reasonLine(`${item.id} is not a work ID: a prefix, a dash and four or more digits`),
+    );
+  }
   workText(input.title, "invalid-title");
   workText(input.scope, "invalid-scope");
   if (input.approved !== undefined) {
