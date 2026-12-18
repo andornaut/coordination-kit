@@ -59,7 +59,7 @@ export const options: Record<string, OptionSpec> = {
   },
   send: {
     type: "boolean",
-    description: "Send the brief after verifying the exact live session.",
+    description: "Send the startup instructions after verifying the exact live session.",
   },
   new: {
     type: "boolean",
@@ -111,15 +111,16 @@ export const commands: Record<string, CommandSpec> = {
       "the runner. Print one JSON report and exit 0. Without ADDRESS, report every role. " +
       "--handoff reports the handoff's target sessions as start --handoff would launch them.",
   },
-  brief: {
+  instructions: {
     addresses: "required",
     options: ["send", "handoff"],
-    title: "Write the startup brief of each selected role.",
+    title: "Write the startup instructions of each selected role.",
     description:
-      "Write each brief under the state directory and print the JSON report. " +
-      "--send also sends it to a verified live session, and exits 1 when it reports " +
-      "a brief as not-sent or unavailable. Any problem in the report stops every send. " +
-      "--handoff writes the held brief of each handoff target instead and sends none.",
+      "Write each role's startup instructions under the state directory and print the JSON " +
+      "report. --send also sends them to a verified live session, and exits 1 when it " +
+      "reports an orientation as not-sent or unavailable. Any problem in the report stops " +
+      "every send. --handoff writes the held startup instructions of each handoff target " +
+      "instead and sends none.",
   },
   start: {
     addresses: "all",
@@ -127,12 +128,13 @@ export const commands: Record<string, CommandSpec> = {
     title: "Launch sessions and start the managed delivery runner.",
     description:
       "Keep live sessions, launch missing or exited sessions in their app checkouts, " +
-      "send each launched session its brief and name each Codex thread after its " +
-      "session. --all selects every role, starts the workspace's Delivery Kit " +
+      "send each launched session its startup instructions and name each Codex thread " +
+      "after its session. --all selects every role, starts the workspace's Delivery Kit " +
       "runner if this workspace manages it and is missing, and resumes workspace wakes " +
       "after verifying them all. With ADDRESS, leave the runner and wakes alone. " +
-      "--handoff prepares held handoff targets: it skips the role check, sends no brief, " +
-      "marks each launched pane with the handoff ID and leaves the runner and wakes alone.",
+      "--handoff prepares held handoff targets: it skips the role check, sends no startup " +
+      "instructions, marks each launched pane with the handoff ID and leaves the runner " +
+      "and wakes alone.",
   },
   stop: {
     addresses: "all",
@@ -210,7 +212,7 @@ export function helpText(command?: string): string {
       "Commands:",
       ...[...Object.keys(commands), "help"].map(
         (name) =>
-          `  ${synopsis(name).padEnd(22)} ${name === "help" ? HELP_TITLE : spec(name).title}`,
+          `  ${synopsis(name).padEnd(23)} ${name === "help" ? HELP_TITLE : spec(name).title}`,
       ),
       "",
       "Options, accepted before or after COMMAND:",

@@ -1,15 +1,15 @@
 # Workspace Kit
 
-Workspace Kit runs the registered agent sessions of a Coordination Kit workspace in tmux, sends each its startup brief and can start and stop the workspace's Delivery Kit runner.
+Workspace Kit runs the registered agent sessions of a Coordination Kit workspace in tmux, sends each its startup instructions and can start and stop the workspace's Delivery Kit runner.
 
 ## Stack
 
-| Layer | Project                                                           | Builds on                                     | Provides                                                    |
-| ----- | ----------------------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------- |
-| 4     | [Games Workspace](https://github.com/andornaut/games-workspace)   | Workspace Kit, Delivery Kit, Coordination Kit | The games workspace: roles, shared policies and operations  |
-| **3** | **[Workspace Kit](https://github.com/andornaut/workspace-kit)**   | **Delivery Kit, Coordination Kit**            | **Agent sessions in tmux, briefs and the runner lifecycle** |
-| 2     | [Delivery Kit](https://github.com/andornaut/delivery-kit)         | Coordination Kit                              | Scheduled, gated delivery of each app                       |
-| 1     | [Coordination Kit](https://github.com/andornaut/coordination-kit) | None                                          | Roles, registry, messages, wakes and work records           |
+| Layer | Project                                                           | Builds on                                     | Provides                                                                  |
+| ----- | ----------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------- |
+| 4     | [Games Workspace](https://github.com/andornaut/games-workspace)   | Workspace Kit, Delivery Kit, Coordination Kit | The games workspace: roles, shared policies and operations                |
+| **3** | **[Workspace Kit](https://github.com/andornaut/workspace-kit)**   | **Delivery Kit, Coordination Kit**            | **Agent sessions in tmux, startup instructions and the runner lifecycle** |
+| 2     | [Delivery Kit](https://github.com/andornaut/delivery-kit)         | Coordination Kit                              | Scheduled, gated delivery of each app                                     |
+| 1     | [Coordination Kit](https://github.com/andornaut/coordination-kit) | None                                          | Roles, registry, messages, wakes and work records                         |
 
 ## Get started
 
@@ -24,11 +24,11 @@ npx --no-install workspace-kit start --all --root .
 
 ## Documentation
 
-| Section                               | Covers                                                                      |
-| ------------------------------------- | --------------------------------------------------------------------------- |
-| [Guides](docs/guides/README.md)       | Setup, day-to-day operation and development                                 |
-| [Reference](docs/reference/README.md) | Command syntax and reports, and `workspace-kit.json` keys                   |
-| [Design](docs/design/README.md)       | Ownership across the kits, sessions, briefs, wakes and the runner lifecycle |
+| Section                               | Covers                                                                                    |
+| ------------------------------------- | ----------------------------------------------------------------------------------------- |
+| [Guides](docs/guides/README.md)       | Setup, day-to-day operation and development                                               |
+| [Reference](docs/reference/README.md) | Command syntax and reports, and `workspace-kit.json` keys                                 |
+| [Design](docs/design/README.md)       | Ownership across the kits, sessions, startup instructions, wakes and the runner lifecycle |
 
 The [documentation map](docs/README.md) links every page.
 

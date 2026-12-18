@@ -23,7 +23,7 @@ import {
   orientationId,
   orientationKey,
   queueOrientation,
-} from "./session-brief.ts";
+} from "./session-instructions.ts";
 import { main as sessions, roleChannel } from "./sessions.ts";
 import { main as start } from "./start.ts";
 import { coordinationKit, type FixtureState, roleEntry } from "./testing/coordination-kit.ts";
@@ -109,7 +109,7 @@ test("help COMMAND prints the help that COMMAND --help prints", () => {
   assert.equal(run("help"), top);
   assert.equal(run(), top);
   assert.equal(run("--root", "/nonexistent", "-h"), top);
-  for (const command of ["check", "status", "brief", "start", "stop"]) {
+  for (const command of ["check", "status", "instructions", "start", "stop"]) {
     const help = run(command, "--help");
     assert.match(help, new RegExp(`^Usage: workspace-kit ${command}\\b`));
     assert.equal(run("help", command), help);
@@ -164,7 +164,7 @@ test("the CLI refuses an unknown ADDRESS with exit 3", (t) => {
   };
   writeFileSync(entry, `console.log(${JSON.stringify(JSON.stringify(roleList))});\n`);
   writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 4 }));
-  for (const command of ["check", "status", "brief", "start", "stop"]) {
+  for (const command of ["check", "status", "instructions", "start", "stop"]) {
     const result = spawnSync(process.execPath, [cli, command, "nobody", "--root", root], {
       encoding: "utf8",
     });
@@ -615,12 +615,12 @@ test("orientation reports sender verification independently of its wake outcome"
   const layout = workspace(t);
   const session = { role: "recipient", harness: "claude" as Harness, id: "recipient-id" };
   const body = "Orientation fixture";
-  const brief = {
-    path: join(layout.root, "brief.md"),
+  const instructions = {
+    path: join(layout.root, "instructions.md"),
     hash: createHash("sha256").update(body).digest("hex"),
   };
-  writeFileSync(brief.path, body);
-  const id = orientationId(session, brief);
+  writeFileSync(instructions.path, body);
+  const id = orientationId(session, instructions);
   const receipt = (senderVerification: string) => ({
     message: { state: "sent", senderVerification },
     wake: { status: "guarded" },
@@ -634,14 +634,14 @@ test("orientation reports sender verification independently of its wake outcome"
         "--to",
         session.role,
         "--key",
-        orientationKey(session, brief),
+        orientationKey(session, instructions),
         "--body-file",
-        brief.path,
+        instructions.path,
       ]);
       return { status: 0, stdout: JSON.stringify(receipt("unverified")) };
     },
   };
-  const result = queueOrientation(ports, layout.root, session, brief);
+  const result = queueOrientation(ports, layout.root, session, instructions);
   assert.deepEqual(result, {
     id,
     state: "sent",

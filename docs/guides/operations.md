@@ -30,10 +30,10 @@ answer. Fix the reported reason and run `start` again; see
 [start](../reference/commands.md#start).
 
 If a launched frontend becomes visible after the startup check, verify the
-exact live binding before sending its brief:
+exact live binding before sending its startup instructions:
 
 ```sh
-npx --no-install workspace-kit brief --send ADDRESS --root .
+npx --no-install workspace-kit instructions --send ADDRESS --root .
 ```
 
 The Coordination Kit send receipt supplies `senderVerification`, message
@@ -50,8 +50,9 @@ Prepare a Claude target in this order:
 2. `workspace-kit start --handoff ID --new`, after inspecting the targets with
    `workspace-kit status --handoff ID`. A role with no
    Claude conversation gets a fresh one, launched with `--session-id`. The start
-   report shows it as `conversation` with `registered: false`, and the held brief
-   tells the session to first run the installed Coordination Kit CLI as
+   report shows it as `conversation` with `registered: false`, and the held
+   startup instructions tell the session to first run the installed
+   Coordination Kit CLI as
    `node 'CLI' --root 'ROOT' join ADDRESS`, where `CLI` is the `bin` entry of
    the Coordination Kit installed at the workspace root
    (`node_modules/@andornaut/coordination-kit/dist/cli.js`), and keep the

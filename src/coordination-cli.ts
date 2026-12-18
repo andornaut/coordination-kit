@@ -98,15 +98,16 @@ export function ckJson(ports: Ports, root: string, args: string[]): unknown {
 }
 
 /**
- * A brief from an app or role entry of `role list`: an absolute path, or `null` when the file is
- * missing or none applies. Throws on any other value, including a missing `brief`.
+ * The instructions file of an app or role entry of `role list`: an absolute path, or `null` when
+ * the file is missing or none applies. Throws on any other value, including a missing field.
  */
-export function briefPath(entry: Record<string, unknown>): string | null {
+export function instructionsPath(entry: Record<string, unknown>): string | null {
+  // Coordination Kit 20.x reports the instructions file in the field `brief`.
   const value = entry.brief;
   if (value === null || absolute(value)) {
     return value;
   }
-  throw new Error("invalid brief");
+  throw new Error("invalid instructions path");
 }
 
 /**
@@ -119,11 +120,11 @@ export function briefPath(entry: Record<string, unknown>): string | null {
  *
  * `short` is the app's short name, a slug that is unique among the apps; a role reports its
  * app's. A role's `cwd` is its app's directory in the app's primary checkout, the app's `path`,
- * where its session runs; it is derived and may not exist. An app's `brief` is its app brief, for
- * every role of the app, and a role's `brief` is the declared role's own brief, null for the role
- * of an app without declared roles; see briefPath. Workspace Kit ignores `name`, `path`,
- * `branch`, `default` and `remote`. Returns the fields with `apps` keyed by app and `roles`
- * keyed by address.
+ * where its session runs; it is derived and may not exist. An app's `brief` is its app
+ * instructions, for every role of the app, and a role's `brief` is the declared role's own role
+ * instructions, null for the role of an app without declared roles; see instructionsPath.
+ * Workspace Kit ignores `name`, `path`, `branch`, `default` and `remote`. Returns the fields with
+ * `apps` keyed by app and `roles` keyed by address.
  */
 export function normaliseRoleList(raw: unknown): RoleList {
   const invalid = (detail: string) =>
@@ -161,9 +162,9 @@ export function normaliseRoleList(raw: unknown): RoleList {
     ) {
       throw invalid(`app ${isObject(entry) ? String(entry.app) : undefined}`);
     }
-    let brief: string | null;
+    let instructions: string | null;
     try {
-      brief = briefPath(entry);
+      instructions = instructionsPath(entry);
     } catch (error) {
       throw invalid(`app ${entry.app}: ${errorMessage(error)}`);
     }
@@ -171,7 +172,7 @@ export function normaliseRoleList(raw: unknown): RoleList {
     apps[entry.app] = {
       app: entry.app,
       short: entry.short,
-      brief,
+      instructions,
     };
   }
   if (!Array.isArray(raw.roles)) {
@@ -200,9 +201,9 @@ export function normaliseRoleList(raw: unknown): RoleList {
     ) {
       throw invalid(address);
     }
-    let roleBrief: string | null;
+    let roleInstructions: string | null;
     try {
-      roleBrief = briefPath(entry);
+      roleInstructions = instructionsPath(entry);
     } catch (error) {
       throw invalid(`${address}: ${errorMessage(error)}`);
     }
@@ -217,7 +218,7 @@ export function normaliseRoleList(raw: unknown): RoleList {
         codex: conversations.codex as string | null,
       },
       cwd: entry.cwd,
-      roleBrief,
+      roleInstructions,
     };
   }
   return { revision, root, stateDir, codexControlSocket, apps, roles };

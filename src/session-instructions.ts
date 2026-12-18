@@ -4,7 +4,14 @@ import { relative, resolve } from "node:path";
 
 import { ckJson, errorMessage, isObject, roleEntry } from "./coordination-cli.ts";
 import { cliCommand, installedMessaging } from "./installed-kits.ts";
-import type { Brief, Layout, Orientation, Ports, RoleList, Session } from "./types.ts";
+import type {
+  Layout,
+  Orientation,
+  Ports,
+  RoleList,
+  Session,
+  StartupInstructions,
+} from "./types.ts";
 
 /** A path relative to the workspace root when it lies below the root, else the path. */
 function fromRoot(root: string, path: string): string {
@@ -12,8 +19,8 @@ function fromRoot(root: string, path: string): string {
   return relativePath && !relativePath.startsWith("..") ? relativePath : path;
 }
 
-/** A brief document, verbatim under a heading that names its kind and path, or nothing. */
-function briefSection(root: string, kind: "App" | "Role", path: string | null): string {
+/** An instructions file, verbatim under a heading that names its kind and path, or nothing. */
+function instructionsSection(root: string, kind: "App" | "Role", path: string | null): string {
   if (path === null) {
     return "";
   }
@@ -21,32 +28,34 @@ function briefSection(root: string, kind: "App" | "Role", path: string | null): 
   try {
     text = readFileSync(path, "utf8");
   } catch (error) {
-    throw new Error(`${kind} brief unreadable: ${path}: ${errorMessage(error)}`, { cause: error });
+    throw new Error(`${kind} instructions unreadable: ${path}: ${errorMessage(error)}`, {
+      cause: error,
+    });
   }
-  return `\n## ${kind} brief: ${fromRoot(root, path)}\n\n${text}`;
+  return `\n## ${kind} instructions: ${fromRoot(root, path)}\n\n${text}`;
 }
 
 /**
- * Write or locate a role's startup brief. It carries only live facts: the role, harness,
- * conversation, registry revision, Coordination Kit command, the sources of its state, working directory and
- * the hold or join instruction. The app brief and then the role's own brief follow
- * verbatim, each when Coordination Kit reports it.
+ * Write or locate a role's startup instructions. They carry only live facts: the role, harness,
+ * conversation, registry revision, Coordination Kit command, the sources of its state, working
+ * directory and the hold or join instruction. The app instructions and then the role
+ * instructions follow verbatim, each when Coordination Kit reports it.
  */
-export function startupBrief(
+export function startupInstructions(
   layout: Layout,
   roleList: RoleList,
   session: Session,
   held: boolean,
   write = false,
-): Brief {
+): StartupInstructions {
   const { root, stateDir } = layout;
   const { cli, reason } = installedMessaging(root);
   if (cli === undefined) {
     throw new Error(reason);
   }
   const command = cliCommand(cli, root);
-  const { app, roleBrief } = roleEntry(roleList, session.role);
-  const appBrief = roleList.apps[app]?.brief ?? null;
+  const { app, roleInstructions } = roleEntry(roleList, session.role);
+  const appInstructions = roleList.apps[app]?.instructions ?? null;
   const facts = [
     "Startup orientation. Follow the registered scope; keep pending questions, WIP and holds.",
     // A fresh handoff target joins its role before anything else.
@@ -61,17 +70,20 @@ export function startupBrief(
     ...(held ? ["Keep the handoff hold."] : []),
     "",
   ].join("\n");
-  const text = facts + briefSection(root, "App", appBrief) + briefSection(root, "Role", roleBrief);
+  const text =
+    facts +
+    instructionsSection(root, "App", appInstructions) +
+    instructionsSection(root, "Role", roleInstructions);
   const hash = createHash("sha256").update(text).digest("hex");
-  const briefsDir = resolve(stateDir, "session-briefs");
-  const path = resolve(briefsDir, `${session.id}-${hash}.md`);
+  const instructionsDir = resolve(stateDir, "session-instructions");
+  const path = resolve(instructionsDir, `${session.id}-${hash}.md`);
   if (write) {
-    writeBrief([stateDir, briefsDir], path, text);
+    writeInstructions([stateDir, instructionsDir], path, text);
   }
   return { path, hash };
 }
 
-function writeBrief(directories: string[], path: string, text: string): void {
+function writeInstructions(directories: string[], path: string, text: string): void {
   for (const directory of directories) {
     if (!existsSync(directory)) {
       mkdirSync(directory, { mode: 0o700 });
@@ -79,7 +91,7 @@ function writeBrief(directories: string[], path: string, text: string): void {
     }
     const stat = lstatSync(directory);
     if (!stat.isDirectory() || stat.uid !== process.getuid?.()) {
-      throw new Error("Brief directory is not an owned directory");
+      throw new Error("Instructions directory is not an owned directory");
     }
   }
   if (!existsSync(path)) {
@@ -88,18 +100,24 @@ function writeBrief(directories: string[], path: string, text: string): void {
   }
   const stat = lstatSync(path);
   if (!stat.isFile() || stat.uid !== process.getuid?.() || readFileSync(path, "utf8") !== text) {
-    throw new Error("Brief file is not an exact owned match");
+    throw new Error("Instructions file is not an exact owned match");
   }
 }
 
-/** The `msg send --key` of a role's orientation for one brief. */
+/** The `msg send --key` of a role's orientation for one version of its startup instructions. */
 export function orientationKey(
   session: Pick<Session, "harness" | "id" | "role">,
-  brief: Pick<Brief, "hash">,
+  instructions: Pick<StartupInstructions, "hash">,
 ): string {
   const digest = createHash("sha256")
     .update(
-      JSON.stringify(["role-orientation", session.role, session.harness, session.id, brief.hash]),
+      JSON.stringify([
+        "role-orientation",
+        session.role,
+        session.harness,
+        session.id,
+        instructions.hash,
+      ]),
     )
     .digest("hex");
   return `orientation:${digest}`;
@@ -122,12 +140,12 @@ export function operatorMessageId(key: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-/** The Coordination Kit message ID of a role's orientation for one brief. */
+/** The Coordination Kit message ID of a role's orientation for one version of its instructions. */
 export function orientationId(
   session: Pick<Session, "harness" | "id" | "role">,
-  brief: Pick<Brief, "hash">,
+  instructions: Pick<StartupInstructions, "hash">,
 ): string {
-  return operatorMessageId(orientationKey(session, brief));
+  return operatorMessageId(orientationKey(session, instructions));
 }
 
 /** Send a role its orientation as the operator, through the Coordination Kit port. */
@@ -135,20 +153,20 @@ export function queueOrientation(
   ports: Ports,
   root: string,
   session: Pick<Session, "harness" | "id" | "role">,
-  brief: Brief,
+  instructions: StartupInstructions,
 ): Orientation {
-  const id = orientationId(session, brief);
+  const id = orientationId(session, instructions);
   try {
-    // msg send stores the brief before attempting the guarded wake.
+    // msg send stores the instructions before attempting the guarded wake.
     const sent = ckJson(ports, root, [
       "msg",
       "send",
       "--to",
       session.role,
       "--key",
-      orientationKey(session, brief),
+      orientationKey(session, instructions),
       "--body-file",
-      brief.path,
+      instructions.path,
     ]);
     const message = isObject(sent) && isObject(sent.message) ? sent.message : {};
     const wake = isObject(sent) && isObject(sent.wake) ? sent.wake : {};

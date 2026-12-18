@@ -10,7 +10,7 @@ import { parseCommand, workspaceRoot } from "./command-line.ts";
 import { resolveRequest } from "./coordination-cli.ts";
 import { cliCommand, installedMessaging } from "./installed-kits.ts";
 import type { Refusal } from "./refusal.ts";
-import { operatorMessageId, queueOrientation } from "./session-brief.ts";
+import { operatorMessageId, queueOrientation } from "./session-instructions.ts";
 import { inspectPanes, processes } from "./session-observation.ts";
 import {
   launchSession,
@@ -401,14 +401,14 @@ test("--handoff --new launches a fresh Claude handoff target that joins first", 
   assert.equal(launches.length, 1);
   assert.match(launches[0]!, new RegExp(`'--session-id' '${session.id}'`));
   assert.doesNotMatch(launches[0]!, /'--resume'/);
-  const brief = readFileSync(session.brief.path, "utf8");
+  const instructions = readFileSync(session.instructions.path, "utf8");
   const ckCommand = `node '${join(root, "node_modules/@andornaut/coordination-kit/dist/cli.js")}' --root '${root}'`;
   assert.ok(
-    brief.includes(
+    instructions.includes(
       `\nNot registered yet: first run ${ckCommand} join coordinator and keep the handoff hold.\n`,
     ),
   );
-  assert.ok(brief.includes(`\nCLI: ${ckCommand}\n`));
+  assert.ok(instructions.includes(`\nCLI: ${ckCommand}\n`));
   assert.equal(session.orientation.state, "not-sent");
 
   // A Codex target cannot be created, and --new needs --handoff.
@@ -665,21 +665,21 @@ test("read-only status defaults to every role and reports an unbound role", asyn
   const art = report.sessions.find(({ role }: { role: string }) => role === "reporting/reviewer");
   assert.equal(art.state, "unbound");
   assert.equal(art.id, null);
-  assert.equal(Object.hasOwn(art, "brief"), false);
+  assert.equal(Object.hasOwn(art, "instructions"), false);
   assert.match(art.reason, /no registered claude conversation/);
   await assert.rejects(main(ports, ["resume", "--root", root]), /Unknown command: resume/);
   await assert.rejects(
-    main(ports, ["brief", "--root", root]),
-    /brief needs ADDRESS\.\.\. or --handoff ID/,
+    main(ports, ["instructions", "--root", root]),
+    /instructions needs ADDRESS\.\.\. or --handoff ID/,
   );
 });
 
 test("orientation reuses its ID and reports an ambiguous send with its cause", (t) => {
   const { ck, root } = startupFixture(t);
   const calls: any[] = [];
-  const brief = {
-    hash: "brief-hash",
-    path: "/repo/var/session-briefs/brief.md",
+  const instructions = {
+    hash: "instructions-hash",
+    path: "/repo/var/session-instructions/instructions.md",
   };
   const sending = sendingKit(ck, (args) => {
     calls.push(args);
@@ -696,8 +696,8 @@ test("orientation reuses its ID and reports an ambiguous send with its cause", (
       return sending(workspace, args, env);
     },
   };
-  const first = queueOrientation(ports, root, session(), brief);
-  const second = queueOrientation(ports, root, session(), brief);
+  const first = queueOrientation(ports, root, session(), instructions);
+  const second = queueOrientation(ports, root, session(), instructions);
   assert.equal(first.id, second.id);
   assert.equal(first.state, "sent");
   assert.equal(calls.length, 2, "one send per orientation, no dispatch");
@@ -705,7 +705,7 @@ test("orientation reuses its ID and reports an ambiguous send with its cause", (
     assert.equal(calls.flat().includes(flag), false, flag);
   }
   const failing: Ports = { ck: () => ({ status: 1, stdout: "", stderr: "store locked" }) };
-  const failure = queueOrientation(failing, root, session(), brief);
+  const failure = queueOrientation(failing, root, session(), instructions);
   assert.equal(failure.id, first.id);
   assert.equal(failure.state, "unavailable");
   assert.equal(
@@ -718,15 +718,16 @@ test("orientation reuses its ID and reports an ambiguous send with its cause", (
   );
 });
 
-test("brief CLI writes orientation only and never launches or messages", async (t) => {
+test("instructions CLI writes orientation only and never launches or messages", async (t) => {
   const { ck, root, state } = startupFixture(t);
-  // The reviewer's app brief and then its role brief follow its facts verbatim.
+  // The reviewer's app instructions and then its role instructions follow its facts verbatim.
+  // Coordination Kit 20.x reports the role instructions file as `brief`.
   const appDocument = "# Reporting\n\nShare each fixture report.\n";
   const document = "# Reviewer\n\nReview each fixture release.\n";
   mkdirSync(join(root, "docs/roles"), { recursive: true });
   writeFileSync(join(root, "docs/roles/reporting.md"), appDocument);
   writeFileSync(join(root, "docs/roles/reviewer.md"), document);
-  state.appBriefs = { reporting: join(root, "docs/roles/reporting.md") };
+  state.appInstructions = { reporting: join(root, "docs/roles/reporting.md") };
   state.roles[1]!.brief = join(root, "docs/roles/reviewer.md");
   state.handoffs = {
     "h-1": { state: "preparing", to: "claude", roles: ["coordinator", "reporting/reviewer"] },
@@ -742,8 +743,9 @@ test("brief CLI writes orientation only and never launches or messages", async (
         output = JSON.parse(text);
       },
     },
-    ["brief", "--root", root, "--handoff", "h-1"],
+    ["instructions", "--root", root, "--handoff", "h-1"],
   );
+  assert.equal(output.schema, 3);
   assert.deepEqual(
     output.sessions.map(({ state }: Session) => state),
     ["missing", "missing"],
@@ -751,7 +753,7 @@ test("brief CLI writes orientation only and never launches or messages", async (
   assert.equal(output.sessions[0].cwd, root);
   assert.equal(output.sessions[1].cwd, join(dirname(root), "reporting"));
   assert.equal(Object.hasOwn(output.sessions[1], "worktree"), false);
-  const read = (session: Session) => readFileSync(session.brief!.path, "utf8");
+  const read = (session: Session) => readFileSync(session.instructions!.path, "utf8");
   const [coordinator, reviewer] = output.sessions.map(read);
   assert.match(coordinator, /^Role coordinator on claude,/m);
   const command = cliCommand(installedMessaging(root).cli!, root);
@@ -764,15 +766,15 @@ test("brief CLI writes orientation only and never launches or messages", async (
     `Working directory: ${dir}/reporting`,
     "Keep the handoff hold.",
     "",
-    "## App brief: docs/roles/reporting.md",
+    "## App instructions: docs/roles/reporting.md",
     "",
     appDocument,
-    "## Role brief: docs/roles/reviewer.md",
+    "## Role instructions: docs/roles/reviewer.md",
     "",
     document,
   ].join("\n");
   assert.equal(reviewer, expected);
-  assert.doesNotMatch(coordinator, /brief:/);
+  assert.doesNotMatch(coordinator, /instructions:/);
 });
 
 for (const mode of [
@@ -840,7 +842,7 @@ for (const mode of [
     assert.equal(waits, { delayed: 2, unverified: 8, "changed-during-wait": 1 }[mode] ?? 0);
     const created = calls.find((args) => args.includes("new-session"));
     if (created) {
-      assert.equal(created.at(-1).includes("brief.md"), false);
+      assert.equal(created.at(-1).includes("session-instructions"), false);
       assert.equal(created[created.indexOf("-n") + 1], "coordinator");
     }
   });
@@ -885,18 +887,18 @@ test("delayed frontend visibility requires explicit guarded orientation completi
   const selection = ["--root", root, "coordinator"];
   await launch(ports, selection);
   assert.equal(output.sessions[0].orientation.state, "not-sent");
-  assert.match(output.sessions[0].orientation.nextAction, /brief --send coordinator/);
+  assert.match(output.sessions[0].orientation.nextAction, /instructions --send coordinator/);
   assert.deepEqual(messages, []);
   visible = true;
   ports.tmux = () => assert.fail("live completion mutated tmux");
   await launch(ports, selection);
   assert.deepEqual(messages, []);
-  assert.equal(await main(ports, ["brief", "--send", ...selection]), 0);
+  assert.equal(await main(ports, ["instructions", "--send", ...selection]), 0);
   const first = output.sessions[0].orientation;
   assert.equal(first.state, "sent");
   assert.equal(first.wake, "accepted");
   assert.equal(first.handling, "unverified");
-  await main(ports, ["brief", "--send", ...selection]);
+  await main(ports, ["instructions", "--send", ...selection]);
   assert.equal(output.sessions[0].orientation.id, first.id);
   assert.equal(messages.length, 2);
   assert.deepEqual([...stored.keys()], [first.id]);
@@ -909,7 +911,7 @@ test("delayed frontend visibility requires explicit guarded orientation completi
 });
 
 for (const mode of ["blocked", "missing", "local-only", "role-check", "changed-registry"]) {
-  test(`explicit brief send preserves unavailable or protected owner: ${mode}`, async (t) => {
+  test(`explicit instructions send preserves unavailable or protected owner: ${mode}`, async (t) => {
     const fixture = startupFixture(t);
     const { root, state } = fixture;
     const ck = mode === "role-check" ? failingRoleCheck(fixture.ck, ["coordinator"]) : fixture.ck;
@@ -937,7 +939,7 @@ for (const mode of ["blocked", "missing", "local-only", "role-check", "changed-r
                 ],
               },
             ],
-      tmux: () => assert.fail("brief send touched tmux"),
+      tmux: () => assert.fail("instructions send touched tmux"),
       output: (text) => {
         const [session] = JSON.parse(text).sessions;
         const result = session.orientation;
@@ -954,14 +956,14 @@ for (const mode of ["blocked", "missing", "local-only", "role-check", "changed-r
         }
       },
     };
-    assert.equal(await main(ports, ["brief", "--send", "--root", root, "coordinator"]), 1);
+    assert.equal(await main(ports, ["instructions", "--send", "--root", root, "coordinator"]), 1);
     if (mode === "role-check") {
       assert.deepEqual((ck as { checks?: string[][] }).checks, [["coordinator"]]);
     }
   });
 }
 
-test("Claude brief send reaches a verified live Claude session", async (t) => {
+test("Claude instructions send reaches a verified live Claude session", async (t) => {
   const { ck, root, state } = startupFixture(t);
   state.roles[0]!.harness = "claude";
   const claude = { ...frontend, harness: "claude", id: target, cwd: root };
@@ -982,17 +984,17 @@ test("Claude brief send reaches a verified live Claude session", async (t) => {
         frontends: [claude],
       },
     ],
-    tmux: () => assert.fail("brief send touched tmux"),
+    tmux: () => assert.fail("instructions send touched tmux"),
     output: (text) => {
       output = JSON.parse(text);
     },
   };
-  const send = ["brief", "--send", "--root", root, "coordinator"];
+  const send = ["instructions", "--send", "--root", root, "coordinator"];
   assert.equal(await main(ports, send), 0);
   assert.equal(output.sessions[0].harness, "claude");
   assert.equal(output.sessions[0].orientation.state, "sent");
   assert.equal(messages.length, 1);
-  // A failed send leaves the outcome unverified, which exits 1 like an unsent brief.
+  // A failed send leaves the outcome unverified, which exits 1 like an unsent orientation.
   const failing: Ports = {
     ...ports,
     ck: (workspace, args, env) =>
@@ -1004,7 +1006,7 @@ test("Claude brief send reaches a verified live Claude session", async (t) => {
   assert.equal(output.sessions[0].orientation.state, "unavailable");
 });
 
-test("Claude brief send needs Remote Control only when claude.remoteControl is on", async (t) => {
+test("Claude instructions send needs Remote Control only when claude.remoteControl is on", async (t) => {
   const { ck, root, state } = startupFixture(t);
   state.roles[0]!.harness = "claude";
   const claude = { ...frontend, harness: "claude", id: target, cwd: root, remoteRequested: false };
@@ -1025,12 +1027,12 @@ test("Claude brief send needs Remote Control only when claude.remoteControl is o
     panes: () => [
       { ...pane, session: "claude-fixture", harness: "claude", id: target, frontends: [claude] },
     ],
-    tmux: () => assert.fail("brief send touched tmux"),
+    tmux: () => assert.fail("instructions send touched tmux"),
     output: (text) => {
       output = JSON.parse(text);
     },
   });
-  const send = ["brief", "--send", "--root", root, "coordinator"];
+  const send = ["instructions", "--send", "--root", root, "coordinator"];
   assert.equal(await main(ports(false), send), 0);
   assert.equal(output.sessions[0].orientation.state, "sent");
   assert.deepEqual(output.problems, []);
@@ -1048,12 +1050,12 @@ test("Claude brief send needs Remote Control only when claude.remoteControl is o
 test("send flag cannot add messaging to other commands", async () => {
   await assert.rejects(main({}, ["check", "--send"]), /Unknown option --send for check/);
   await assert.rejects(
-    main({}, ["brief", "coordinator", "--send", "--handoff", "h-1"]),
+    main({}, ["instructions", "coordinator", "--send", "--handoff", "h-1"]),
     /cannot be combined/,
   );
 });
 
-test("--handoff is accepted only by status, brief and start, and needs an ID", async () => {
+test("--handoff is accepted only by status, instructions and start, and needs an ID", async () => {
   for (const command of ["check", "stop"]) {
     // eslint-disable-next-line no-await-in-loop
     await assert.rejects(
@@ -1061,7 +1063,7 @@ test("--handoff is accepted only by status, brief and start, and needs an ID", a
       new RegExp(`Unknown option --handoff for ${command}`),
     );
   }
-  await assert.rejects(main({}, ["brief", "--handoff="]), /--handoff needs an ID/);
+  await assert.rejects(main({}, ["instructions", "--handoff="]), /--handoff needs an ID/);
   await assert.rejects(
     main({}, ["start", "--all", "--handoff", "h-1"]),
     /--all and --handoff cannot be combined/,
@@ -1072,7 +1074,8 @@ test("removed forms are usage errors without aliases", async () => {
   for (const argv of [
     ["resume", "coordinator"],
     ["check", "--role", "coordinator"],
-    ["brief", "coordinator", "--dispatch"],
+    ["brief", "coordinator"],
+    ["instructions", "coordinator", "--dispatch"],
     ["start", "--held", "coordinator"],
     ["start", "--harness", "claude", "coordinator"],
     ["start", "--handoff-marker", "h-1", "coordinator"],
@@ -1089,12 +1092,13 @@ test("help comes from the command table without inspecting the workspace", async
   await main(ports, ["--help", "--root", "/nonexistent-coordinator"]);
   assert.match(output, /Commands:\n {2}check \[ADDRESS\.\.\.\]/);
   assert.match(output, /\n {2}--version \[--json\] +Print the version/);
-  for (const command of ["status", "brief", "start", "stop"]) {
+  for (const command of ["status", "instructions", "start", "stop"]) {
     assert.match(output, new RegExp(`\\n  ${command}\\b`));
   }
+  assert.doesNotMatch(output, /\bbrief\b/);
   assert.doesNotMatch(output, /resume|--role|--dispatch|--send/);
-  await main(ports, ["brief", "-h", "--root", "/nonexistent-coordinator"]);
-  assert.match(output, /Usage: workspace-kit brief ADDRESS\.\.\. \[options\]/);
+  await main(ports, ["instructions", "-h", "--root", "/nonexistent-coordinator"]);
+  assert.match(output, /Usage: workspace-kit instructions ADDRESS\.\.\. \[options\]/);
   assert.match(output, /--send/);
   assert.match(output, /--handoff ID/);
   assert.doesNotMatch(output, /--new|--all|--held|--harness/);

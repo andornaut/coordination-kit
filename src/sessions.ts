@@ -38,11 +38,10 @@ import {
 import { deliveryDiagnostics } from "./delivery-runner.ts";
 import { installedMessaging } from "./installed-kits.ts";
 import { problem } from "./problems.ts";
-import { orientationId, queueOrientation, startupBrief } from "./session-brief.ts";
+import { orientationId, queueOrientation, startupInstructions } from "./session-instructions.ts";
 import { inspectPanes, missingTmuxServer, processes, runTmux } from "./session-observation.ts";
 import { launchArgs, plan, quote, remoteMatches, verification } from "./session-plan.ts";
 import type {
-  Brief,
   Layout,
   Pane,
   Ports,
@@ -51,6 +50,7 @@ import type {
   RoleCheckResult,
   Session,
   Sleep,
+  StartupInstructions,
   Tmux,
 } from "./types.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
@@ -271,8 +271,8 @@ export function launchSession(
 }
 
 /**
- * Run `status` or `brief`. Both print one JSON report and exit 0, except that `brief --send`
- * exits 1 when it reports a brief as not-sent or unavailable.
+ * Run `status` or `instructions`. Both print one JSON report and exit 0, except that
+ * `instructions --send` exits 1 when it reports an orientation as not-sent or unavailable.
  */
 export async function main(
   ports: Ports = {},
@@ -289,19 +289,21 @@ export async function main(
   return runSessionCommand(ports, invocation.request);
 }
 
-/** Run a parsed `status` or `brief` and return its exit code. */
+/** Run a parsed `status` or `instructions` and return its exit code. */
 export async function runSessionCommand(ports: Ports, request: Request): Promise<number> {
   const root = workspaceRoot(ports.env ?? process.env, request);
   const sessions = await runSessions(ports, resolveRequest(ports, root, request));
   const unsent = sessions.some((session) =>
     ["not-sent", "unavailable"].includes(session.orientation?.state ?? ""),
   );
-  return request.command === "brief" && request.send && unsent ? EXIT_PROBLEMS : EXIT_OK;
+  return request.command === "instructions" && request.send && unsent ? EXIT_PROBLEMS : EXIT_OK;
 }
 
-/** Run `status` or `brief` for a parsed request, print its report and return its sessions. */
+/**
+ * Run `status` or `instructions` for a parsed request, print its report and return its sessions.
+ */
 export async function runSessions(ports: Ports, request: ResolvedRequest): Promise<Session[]> {
-  if (request.command !== "status" && request.command !== "brief") {
+  if (request.command !== "status" && request.command !== "instructions") {
     throw new Error(`Run workspace-kit ${request.command} through its own entry point`);
   }
   const { report, sessions } = await sessionReport(ports, request, request.command);
@@ -321,7 +323,7 @@ export async function launchSessions(
   return (await sessionReport(ports, request, "launch", expectedRevision)).sessions;
 }
 
-type SessionMode = "status" | "brief" | "launch";
+type SessionMode = "status" | "instructions" | "launch";
 
 /**
  * The sessions status reports when tmux inspection failed, planned without panes: each bound
@@ -349,7 +351,8 @@ async function sessionReport(
   const layout = workspaceLayout(roleList);
   const socketPath = roleList.codexControlSocket;
   const roles = selectedRoles(roleList, request);
-  // A handoff target is held: its brief keeps the handoff hold and nothing is sent to it.
+  // A handoff target is held: its startup instructions keep the handoff hold and nothing is sent
+  // to it.
   const held = handoff !== null;
   // A handoff target with no Claude conversation on the target harness gets a
   // fresh ID; Coordination Kit registers it when that session runs join.
@@ -405,10 +408,10 @@ async function sessionReport(
   if (request.newConversation && sessions.some((session) => session.harness !== "claude")) {
     throw new Error("--new creates only Claude conversations");
   }
-  if (command === "brief") {
+  if (command === "instructions") {
     sessions = sessions.map((session) => ({
       ...session,
-      brief: session.id ? startupBrief(layout, roleList, session, held, true) : null,
+      instructions: session.id ? startupInstructions(layout, roleList, session, held, true) : null,
     }));
   }
   const problems = sessions
@@ -451,9 +454,9 @@ async function sessionReport(
       problems.push(problem("wake-channel-invalid", errorMessage(error), session.role));
     }
   }
-  if (command === "brief" && request.send) {
+  if (command === "instructions" && request.send) {
     for (const [index, session] of sessions.entries()) {
-      const brief = session.brief as Brief;
+      const instructions = session.instructions as StartupInstructions;
       const block = roleCheckBlock(ports, root, session.role);
       if (block) {
         sessions[index] = {
@@ -461,7 +464,7 @@ async function sessionReport(
           state: "blocked",
           ...block,
           orientation: {
-            id: orientationId(session, brief),
+            id: orientationId(session, instructions),
             state: "not-sent",
             reason: block.reason,
           },
@@ -481,9 +484,9 @@ async function sessionReport(
         observedState: fresh?.state ?? "unverified",
         orientation:
           eligible && fresh
-            ? queueOrientation(ports, root, fresh, brief)
+            ? queueOrientation(ports, root, fresh, instructions)
             : {
-                id: orientationId(session, brief),
+                id: orientationId(session, instructions),
                 state: "not-sent",
                 reason: held
                   ? "HOLD preparation is artifact-only"
@@ -505,7 +508,7 @@ async function sessionReport(
         if (!fresh) {
           throw new Error("Registry changed; re-plan");
         }
-        const brief = startupBrief(layout, roleList, fresh, held, true);
+        const instructions = startupInstructions(layout, roleList, fresh, held, true);
         if (fresh.state !== "live") {
           fresh = roleChannel(layout, true, fresh);
         }
@@ -530,9 +533,9 @@ async function sessionReport(
           observed.harness === observed.effectiveHarness &&
           remoteMatches(settings, observed) &&
           exactRoleList()
-            ? queueOrientation(ports, root, observed, brief)
+            ? queueOrientation(ports, root, observed, instructions)
             : {
-                id: orientationId(fresh, brief),
+                id: orientationId(fresh, instructions),
                 state: "not-sent",
                 reason: held
                   ? "HOLD preparation is artifact-only"
@@ -543,14 +546,14 @@ async function sessionReport(
                   ? {
                       nextAction:
                         "Verify the exact live binding, then run " +
-                        `./node_modules/.bin/workspace-kit brief --send ${session.role} ` +
+                        `./node_modules/.bin/workspace-kit instructions --send ${session.role} ` +
                         "from the workspace root",
                     }
                   : {}),
               };
         sessions[index] = {
           ...result,
-          brief,
+          instructions,
           orientation,
           observedState: observed?.state ?? "unverified",
         };
@@ -613,7 +616,7 @@ async function sessionReport(
     };
   }
   const report = {
-    schema: 2,
+    schema: command === "instructions" ? 3 : 2,
     ...(command === "status" ? { complete } : {}),
     revision: roleList.revision,
     verification,

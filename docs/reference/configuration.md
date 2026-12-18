@@ -3,7 +3,8 @@
 `workspace-kit.json` at the workspace root holds all Workspace Kit
 configuration. Every command reads it, and a missing file exits 3; see
 [exit status](commands.md#output-and-exit-status). Apps, roles, short names
-and brief roots are set in `coordination-kit.json`; see Coordination Kit's
+and the instructions directory, `briefRoot`, are set in
+`coordination-kit.json`; see Coordination Kit's
 [configuration](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/configuration.md).
 
 ## Example
@@ -83,14 +84,14 @@ remote option its launch would give it:
 
 Workspace Kit keeps a live frontend that does not match and never restarts it:
 
-- `status` and `brief` add the problem
+- `status` and `instructions` add the problem
   `ROLE: live frontend lacks matching remote configuration; preserved`.
 - `start` reports the role as blocked with that reason, and `start --all`
   keeps the wake pause.
-- `brief --send` reports the brief as `not-sent`.
+- `instructions --send` reports the orientation as `not-sent`.
 
 To apply the setting, exit the session with `workspace-kit stop ADDRESS`, then
 run `workspace-kit start ADDRESS`. The match covers the command line only; the
 Remote Control connection itself needs the caller's own verification. A Claude
-session launched while `claude.remoteControl` is `false` receives its brief
-without Remote Control.
+session launched while `claude.remoteControl` is `false` receives its startup
+instructions without Remote Control.

@@ -5,7 +5,8 @@ import type { CkPort, ProcessResult } from "../types.ts";
 
 /**
  * A role list entry. Tests may set any field, including invalid values. `short` defaults to the
- * app ID, as in Coordination Kit, and `brief` to null, a role without its own brief.
+ * app ID, as in Coordination Kit, and `brief`, Coordination Kit 20.x's field for the role
+ * instructions file, to null, a role without role instructions.
  */
 export interface FixtureRole {
   address: string;
@@ -45,8 +46,8 @@ export interface FixtureState {
   stateDir?: string;
   codexControlSocket?: string | null;
   apps?: unknown[];
-  /** Each listed app's brief by app ID; an app without an entry has none. */
-  appBriefs?: Record<string, string | null>;
+  /** Each listed app's instructions file by app ID; an app without an entry has none. */
+  appInstructions?: Record<string, string | null>;
   questions?: unknown[];
   /** Each handoff `handoff show ID` prints, by ID; another ID is refused as handoff-missing. */
   handoffs?: Record<string, FixtureHandoff>;
@@ -104,11 +105,11 @@ export type FixturePort = CkPort & {
 };
 
 /**
- * state: {revision, roles: [entries], codexControlSocket?, stateDir?, root?, appBriefs?,
+ * state: {revision, roles: [entries], codexControlSocket?, stateDir?, root?, appInstructions?,
  * questions?: [], paused?: boolean, findings?: [], coordination?}. Like Coordination Kit, the port
  * reports the --root it was given, a state directory beneath it, the remote `origin`, and every
  * app of the listed roles with its ID as its name, its first role's cwd as its path, the branch
- * `main`, its short name, and its brief from appBriefs, else null.
+ * `main`, its short name, and as `brief` its instructions file from appInstructions, else null.
  * Tests mutate state between calls to simulate concurrent writes.
  */
 export function coordinationKit(state: FixtureState): FixturePort {
@@ -129,7 +130,7 @@ export function coordinationKit(state: FixtureState): FixturePort {
           state.apps ??
           [...new Set(listed.map((entry) => entry.app))].map((app) => {
             const first = listed.find((entry) => entry.app === app)!;
-            const brief = state.appBriefs?.[app] ?? null;
+            const brief = state.appInstructions?.[app] ?? null;
             return { app, name: app, path: first.cwd, branch: "main", short: first.short, brief };
           }),
         roles: state.roles,

@@ -21,8 +21,11 @@ export interface AppEntry {
   app: string;
   /** The app's short name, which names its sessions. */
   short: string;
-  /** The absolute path of the app brief, `null` when the file is missing or no brief root applies. */
-  brief: string | null;
+  /**
+   * The absolute path of the app instructions, `null` when the file is missing or no instructions
+   * root applies.
+   */
+  instructions: string | null;
 }
 
 export interface RoleEntry {
@@ -36,10 +39,10 @@ export interface RoleEntry {
   /** The role's working directory: its app's directory in the app's primary checkout. */
   cwd: string;
   /**
-   * The absolute path of the declared role's own brief, `null` when the file is missing or the
-   * app declares no roles.
+   * The absolute path of the declared role's own role instructions, `null` when the file is
+   * missing or the app declares no roles.
    */
-  roleBrief: string | null;
+  roleInstructions: string | null;
 }
 
 export interface RoleList {
@@ -100,7 +103,8 @@ export interface Pane {
 
 export type SessionState = "live" | "dead" | "missing" | "blocked" | "unbound";
 
-export interface Brief {
+/** A role's startup instructions file and the SHA-256 of its text. */
+export interface StartupInstructions {
   path: string;
   hash: string;
 }
@@ -148,7 +152,7 @@ export interface Session {
   channelConfig?: string;
   channelServer?: string;
   action?: string;
-  brief?: Brief | null;
+  instructions?: StartupInstructions | null;
   orientation?: Orientation;
   observedState?: string;
   roleCheck?: unknown;
@@ -178,8 +182,8 @@ export interface Handoff {
 
 /**
  * A request with its handoff read from Coordination Kit. With a handoff, the sessions are its
- * held targets: on its target harness, marked with its ID, with no brief sent and no runner or
- * wake change.
+ * held targets: on its target harness, marked with its ID, with no startup instructions sent and
+ * no runner or wake change.
  */
 export type ResolvedRequest = Omit<Request, "handoff" | "help"> & { handoff: Handoff | null };
 

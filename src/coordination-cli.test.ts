@@ -82,31 +82,31 @@ test("role list output is keyed by address and supplies the layout", () => {
     stateDir: "/games/.workspace-kit",
   });
   assert.deepEqual(list.apps, {
-    ada: { app: "ada", short: "ada", brief: "/ada/docs/roles/ada.md" },
-    "games-workspace": { app: "games-workspace", short: "games-workspace", brief: null },
+    ada: { app: "ada", short: "ada", instructions: "/ada/docs/roles/ada.md" },
+    "games-workspace": { app: "games-workspace", short: "games-workspace", instructions: null },
   });
   assert.equal(list.roles["ada/tech"]?.cwd, "/ada");
   assert.equal(list.roles["ada/tech"]?.short, "ada");
-  assert.equal(list.roles["games-workspace"]?.roleBrief, null);
-  assert.equal(list.roles["ada/tech"]?.roleBrief, "/ada/docs/roles/tech.md");
+  assert.equal(list.roles["games-workspace"]?.roleInstructions, null);
+  assert.equal(list.roles["ada/tech"]?.roleInstructions, "/ada/docs/roles/tech.md");
 });
 
 // Real Coordination Kit 20.4.0 output from a throwaway root at /workspace with briefRoot
-// "docs/roles" holding the app briefs ada.md and workspace.md and the role briefs art.md and
-// tech.md. ada and workspace share the root's checkout; kit is its own checkout. kit and workspace
-// declare no roles. ada/tech opened a pending question and set a hold on ada/art, the operator set
-// an app hold on kit and sent ada/tech and workspace a message. workspace's wake channel recorded
-// the installed CLI, which then changed, so its wake was refused as stale. The store failures come
-// from an unreadable store and a corrupt journal batch.
+// "docs/roles" holding the app instructions ada.md and workspace.md and the role instructions
+// art.md and tech.md. ada and workspace share the root's checkout; kit is its own checkout. kit
+// and workspace declare no roles. ada/tech opened a pending question and set a hold on ada/art,
+// the operator set an app hold on kit and sent ada/tech and workspace a message. workspace's wake
+// channel recorded the installed CLI, which then changed, so its wake was refused as stale. The
+// store failures come from an unreadable store and a corrupt journal batch.
 const captured = JSON.parse(
   readFileSync(new URL("testing/coordination-kit-20.4.0.json", import.meta.url), "utf8"),
 ) as Record<string, { status: number; stdout: string; stderr: string }>;
 const capturedJson = (name: string): unknown => JSON.parse(captured[name]!.stdout);
 
-test("real Coordination Kit 20.4.0 role list output is accepted with briefs", () => {
+test("real Coordination Kit 20.4.0 role list output is accepted with instructions", () => {
   const list = normaliseRoleList(capturedJson("role-list"));
   assert.deepEqual(
-    Object.values(list.apps).map(({ app, brief }) => [app, brief]),
+    Object.values(list.apps).map(({ app, instructions }) => [app, instructions]),
     [
       ["ada", "/workspace/docs/roles/ada.md"],
       ["kit", null],
@@ -114,7 +114,11 @@ test("real Coordination Kit 20.4.0 role list output is accepted with briefs", ()
     ],
   );
   assert.deepEqual(
-    Object.values(list.roles).map(({ address, cwd, roleBrief }) => [address, cwd, roleBrief]),
+    Object.values(list.roles).map(({ address, cwd, roleInstructions }) => [
+      address,
+      cwd,
+      roleInstructions,
+    ]),
     [
       ["ada/art", "/workspace/ada", "/workspace/docs/roles/art.md"],
       ["ada/tech", "/workspace/ada", "/workspace/docs/roles/tech.md"],
@@ -288,13 +292,13 @@ test("role list output that breaks the contract is refused", () => {
     [output({ apps: [{ app: "ada", path: "/ada", branch: "main", short: "Ada" }] }), /app ada/],
     [
       output({ apps: [{ app: "ada", path: "/ada", branch: "main", short: "ada" }] }),
-      /app ada: invalid brief/,
+      /app ada: invalid instructions path/,
     ],
     [
       output({
         apps: [{ app: "ada", path: "/ada", branch: "main", short: "ada", brief: "docs/ada.md" }],
       }),
-      /app ada: invalid brief/,
+      /app ada: invalid instructions path/,
     ],
     [
       output({
@@ -313,8 +317,11 @@ test("role list output that breaks the contract is refused", () => {
     [roles({ ...kit, conversations: { claude: id } }), /games-workspace/],
     [roles({ ...kit, cwd: "." }), /games-workspace/],
     [roles({ ...kit, cwd: undefined }), /games-workspace/],
-    [roles({ ...kit, brief: "docs/roles/games-workspace.md" }), /games-workspace: invalid brief/],
-    [roles({ ...kit, brief: undefined }), /games-workspace: invalid brief/],
+    [
+      roles({ ...kit, brief: "docs/roles/games-workspace.md" }),
+      /games-workspace: invalid instructions path/,
+    ],
+    [roles({ ...kit, brief: undefined }), /games-workspace: invalid instructions path/],
   ] as [unknown, RegExp][]) {
     assert.throws(
       () => normaliseRoleList(raw),

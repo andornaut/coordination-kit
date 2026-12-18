@@ -33,8 +33,9 @@ Run the setup from the workspace's primary Git checkout.
    for work records. In `coordination-kit.json`:
    - give each app whose ID should not name its sessions a `short` name; see
      [Session names](../design/architecture.md#session-names);
-   - give each declared role its brief in the brief root that `briefRoot` names; see
-     [Startup briefs](../design/architecture.md#startup-briefs).
+   - give each declared role its role instructions in the directory that
+     `briefRoot` names; see
+     [Startup instructions](../design/architecture.md#startup-instructions).
 4. Create `workspace-kit.json` at the workspace root with `"schema": 4` and any
    [settings](../reference/configuration.md) the workspace needs. Ignore the
    kits' state folders in Git with `/.*-kit/`.

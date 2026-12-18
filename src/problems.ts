@@ -15,9 +15,9 @@ export type ProblemCode =
   | "coordination-check-problems"
   | "delivery-check-failed"
   | "delivery-check-problems"
-  // check, status, brief
+  // check, status, instructions
   | "working-directory-missing"
-  // status, brief
+  // status, instructions
   | "remote-configuration-mismatch"
   | "wake-channel-invalid"
   | "tmux-unavailable"
@@ -28,7 +28,7 @@ export type ProblemCode =
   | "coordination-unavailable"
   | "delivery-unavailable"
   | "wake-channel-stale"
-  // status, brief, start, stop
+  // status, instructions, start, stop
   | "session-blocked"
   // start, stop
   | "runner-blocked"
