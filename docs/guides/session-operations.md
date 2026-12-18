@@ -97,7 +97,9 @@ It then runs `coordination-kit role check ADDRESS` and reports a role that
 fails it as blocked without launching it. `brief --send`
 applies the same guard, reports the brief as `not-sent` and exits 1. It also
 exits 1 when the send fails and reports the orientation as `unavailable`, since
-its outcome is then unverified.
+its outcome is then unverified. Any other problem in its report, such as
+another selected role's missing worktree, stops every send; see
+[Startup briefs](../reference/workspace-configuration.md#startup-briefs).
 
 After launching Claude sessions, `start` watches each launched pane for up to
 60 seconds for Claude's development-channels warning ("Loading development

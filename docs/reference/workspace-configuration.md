@@ -152,8 +152,16 @@ new session after verifying the exact live binding; `brief` writes it, and
 `brief --send` sends it to a verified live session. Both send only to a
 frontend that matches its [remote configuration](#remote-configuration), so a
 Claude session launched while `claude.remoteControl` is `false` receives its
-brief without Remote Control. Workspace Kit writes each
-brief to `.workspace-kit/session-briefs/<conversation>-<hash>.md`. A brief
+brief without Remote Control.
+
+`brief --send` is all or nothing across the selected roles. When its report
+lists any problem, such as a blocked session, a missing worktree or working
+directory, or a live frontend without its remote configuration, it sends no
+brief: every selected role reports its orientation as `not-sent`, and the
+command exits 1. Fix the problem, or select only the ready roles, and run it
+again. A role that fails `coordination-kit role check` blocks only itself.
+
+Workspace Kit writes each brief to `.workspace-kit/session-briefs/<conversation>-<hash>.md`. A brief
 carries only live facts:
 
 - the role, its harness, its conversation and the registry revision;
