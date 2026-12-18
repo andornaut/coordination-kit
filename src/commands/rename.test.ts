@@ -159,6 +159,9 @@ describe("rename", () => {
       expect(store.index.get("holds", ["t-1"])?.scope).toBe(`role:${NEW_TECH}`);
       expect(store.index.rows("messages").map((row) => row.to_role)).toEqual([NEW_TECH]);
     });
+    // The former role address resolves to nothing.
+    const sent = await operator("msg", "send", "--to", OLD_TECH, "--body", "Hello.");
+    expect([sent.code, sent.err]).toEqual([EXIT_REFUSED, '{"error":"recipient-unregistered"}\n']);
   });
 
   it("maps a historical app compaction policy to an app ID with an underscore", async () => {
