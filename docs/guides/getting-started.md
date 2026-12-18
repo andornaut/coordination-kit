@@ -88,3 +88,9 @@ list its required changes.
    managed runners and the existing supervisor for external ones. Verify runner
    identities, singleton locks, controls and cursors, and the next scheduled
    receipt.
+6. After a Coordination Kit change, restart each running Claude frontend
+   (`workspace-kit stop ADDRESS`, then `workspace-kit start ADDRESS`) or
+   reconnect its `coordination-kit` MCP server with `/mcp`, then read its
+   inbox. A running frontend keeps its `coordination-kit wake channel` server
+   on the code it started with, which can accept wakes that never surface and
+   hold later wakes behind them.
