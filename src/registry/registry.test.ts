@@ -306,3 +306,51 @@ describe("role harness overrides", () => {
     expect(registry.roles["game-coordinator"]!.conversations.claude).toBe(CLAUDE_COORDINATOR);
   });
 });
+
+describe("registry transfers", () => {
+  const transfer = {
+    checkpoint: ".coordination-kit/handoffs/tech.json",
+    from: "claude",
+    marker: "transfer-1",
+    phase: "accepted",
+    roles: ["archies-dog-walks/tech"],
+    to: "codex",
+  };
+  const withTransfers = (transfers: unknown) => ({ ...readRegistry(setup()), transfers });
+
+  it("accepts a transfer of configured roles", () => {
+    const layout = setup();
+    const registry = { ...readRegistry(layout), transfers: [transfer] };
+    expect(validateRegistry(layout.config, registry).transfers).toEqual([transfer]);
+  });
+
+  it("refuses a transfers value that is not an array", () => {
+    expect(() => validateRegistry(undefined, withTransfers({}))).toThrow(
+      expect.objectContaining({ issues: ["/transfers: must be an array"] }),
+    );
+  });
+
+  it("refuses an unknown phase and an empty role list in a transfer", () => {
+    expect(() =>
+      validateRegistry(undefined, withTransfers([{ ...transfer, phase: "done", roles: [] }])),
+    ).toThrow(
+      expect.objectContaining({
+        issues: [
+          "/transfers/0/phase: must be one of source-held, accepted, active-confirmed",
+          "/transfers/0/roles: must not be empty",
+        ],
+      }),
+    );
+  });
+
+  it("refuses a transfer role the configuration does not declare", () => {
+    const layout = setup();
+    const registry = { ...readRegistry(layout), transfers: [{ ...transfer, roles: ["ghost"] }] };
+    expect(validateRegistry(undefined, registry).transfers).toHaveLength(1);
+    expect(() => validateRegistry(layout.config, registry)).toThrow(
+      expect.objectContaining({
+        issues: ["/transfers/0/roles/0: is not a configured workspace role"],
+      }),
+    );
+  });
+});

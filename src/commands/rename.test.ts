@@ -1,13 +1,14 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { main } from "../cli.ts";
-import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
+import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
-import { TEST_CONTEXT } from "../core/testFixtures.ts";
-import { readRegistry } from "../registry/store.ts";
+import * as lock from "../core/files/lock.ts";
+import { TEST_CLOCK, TEST_CONTEXT } from "../core/testFixtures.ts";
+import { readRegistry, updateRegistry } from "../registry/store.ts";
 import { Store } from "../store/db.ts";
 import { COORDINATOR, GAME, storeFixture, TECH } from "../store/testStore.ts";
 import type { Actor } from "../store/types.ts";
@@ -238,5 +239,75 @@ describe("rename", () => {
       code: EXIT_REFUSED,
       err: `{"error":"rename-handoff-open","reason":"${OLD_TECH}"}\n`,
     });
+  });
+});
+
+describe("rename sequences and races", () => {
+  it("points every former name of a renamed app at its latest name", async () => {
+    const { append, configFile, operator, read } = setup();
+    append({ nativeId: null, role: "art-kit" }, [
+      {
+        key: "work.started:art-kit:ak-0001",
+        kind: "work.started",
+        payload: { id: "ak-0001", owner: "art-kit", parent: null, repository: "art-kit" },
+      },
+    ]);
+    expect((await operator("rename", "art-kit", "paint-kit")).code).toBe(EXIT_OK);
+    const second = await operator("rename", "paint-kit", "brush-kit");
+    expect(second.code, second.err).toBe(EXIT_OK);
+    const config = JSON.parse(readFileSync(configFile, "utf8"));
+    expect(config.renamed).toEqual({ "art-kit": "brush-kit", "paint-kit": "brush-kit" });
+    expect(Object.keys(config.apps)).toContain("brush-kit");
+    read((store) => {
+      expect(store.index.get("work", ["brush-kit", "ak-0001"])).toMatchObject({
+        owner: "brush-kit",
+      });
+    });
+  });
+
+  it("refuses a role in a registry transfer until the transfer is confirmed", async () => {
+    const { layout, operator } = setup();
+    const draft = {
+      checkpoint: ".coordination-kit/handoffs/tech.json",
+      from: "claude" as const,
+      marker: "transfer-1",
+      phase: "accepted" as const,
+      roles: [OLD_TECH],
+      to: "codex" as const,
+    };
+    updateRegistry(TEST_CLOCK, layout, 1, (registry) => {
+      registry.transfers.push(draft);
+    });
+    expect(await operator("rename", OLD_TECH, NEW_TECH)).toMatchObject({
+      code: EXIT_REFUSED,
+      err: `{"error":"rename-handoff-open","reason":"${OLD_TECH}"}\n`,
+    });
+    updateRegistry(TEST_CLOCK, layout, 2, (registry) => {
+      registry.transfers[0] = { ...draft, phase: "active-confirmed" };
+    });
+    const renamed = await operator("rename", OLD_TECH, NEW_TECH);
+    expect(renamed.code, renamed.err).toBe(EXIT_OK);
+  });
+
+  it("exits 1 with config-conflict when the configuration changes before the lock", async () => {
+    const { configFile, layout, operator } = setup();
+    const changed = `${readFileSync(configFile, "utf8")} `;
+    const holdLock = lock.holdLock;
+    const spy = vi.spyOn(lock, "holdLock").mockImplementation((path, options) => {
+      if (path === layout.registryLock) {
+        writeFileSync(configFile, changed);
+      }
+      return holdLock(path, options);
+    });
+    try {
+      expect(await operator("rename", "art-kit", "paint-kit")).toMatchObject({
+        code: EXIT_INVALID,
+        err: "coordination-kit: config-conflict\n",
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(readFileSync(configFile, "utf8")).toBe(changed);
+    expect(readRegistry(loadLayout(layout.root)).revision).toBe(1);
   });
 });

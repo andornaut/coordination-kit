@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { main } from "../cli.ts";
 import { MEMORY, Store } from "../store/db.ts";
@@ -281,4 +281,73 @@ it("keeps a journal branch per app for apps sharing a checkout", async () => {
   } finally {
     rmSync(fixture.base, { force: true, recursive: true });
   }
+});
+
+describe("work sync against the work file on main", () => {
+  /** Two checkouts of `app` sharing one origin, each starting with `files` on main. */
+  function pair(app: "game" | "kit", files: Record<string, string>) {
+    const a = liveFixture({ [app]: files });
+    const b = liveFixture({ [app]: files });
+    const bare = join(a.base, "origin");
+    git(a.base, "init", "--bare", "-b", "main", bare);
+    for (const f of [a, b]) {
+      git(f[app], "remote", "add", "origin", bare);
+      git(f[app], "config", "user.name", "Test");
+      git(f[app], "config", "user.email", "test@example.test");
+    }
+    const session = app === "kit" ? IDS.kit : IDS.tech;
+    async function work(f: typeof a, ...args: string[]) {
+      const io = liveIo(f, f[app], session);
+      const code = await main(io, ["work", ...args]);
+      expect(io.output().err).toBe("");
+      return { code, json: JSON.parse(io.output().out) };
+    }
+    return {
+      a,
+      b,
+      cleanup() {
+        rmSync(a.base, { force: true, recursive: true });
+        rmSync(b.base, { force: true, recursive: true });
+      },
+      work,
+    };
+  }
+
+  it("refuses an item whose owner differs from the work file's owner on main", async () => {
+    const id = "sg-0001";
+    const tech = workFile(id, "Game item", "approved");
+    const { a, b, cleanup, work } = pair("game", { [id]: tech });
+    try {
+      expect((await work(a, "start", id)).code).toBe(0);
+      expect((await work(a, "sync")).code).toBe(0);
+      commit(b.game, "Reassign to art", {
+        [`docs/work/${id}.md`]: workFile(id, "Game item", "approved", { design: "art" }),
+      });
+      expect(await work(b, "sync")).toMatchObject({ code: 1, json: { conflicts: [id] } });
+      commit(b.game, "Reassign to tech", { [`docs/work/${id}.md`]: tech });
+      expect(await work(b, "sync")).toMatchObject({ code: 0, json: { conflicts: [] } });
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("refuses a finished item whose disposition differs from the work file's status", async () => {
+    const id = "sk-0001";
+    const { a, b, cleanup, work } = pair("kit", {
+      [id]: workFile(id, "Kit item", "approved", { owner: KIT }),
+    });
+    const cancelled = workFile(id, "Kit item", "cancelled", { owner: KIT });
+    try {
+      expect((await work(a, "start", id)).code).toBe(0);
+      commit(a.kit, "Cancel", { [`docs/work/${id}.md`]: cancelled });
+      expect((await work(a, "cancel", id)).code).toBe(0);
+      expect((await work(a, "sync")).code).toBe(0);
+      expect(await work(b, "sync")).toMatchObject({ code: 1, json: { conflicts: [id] } });
+      commit(b.kit, "Cancel", { [`docs/work/${id}.md`]: cancelled });
+      expect(await work(b, "sync")).toMatchObject({ code: 0, json: { conflicts: [] } });
+      expect((await work(b, "show", id)).json.record.finishedStatus).toBe("cancelled");
+    } finally {
+      cleanup();
+    }
+  });
 });

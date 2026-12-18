@@ -385,3 +385,98 @@ it("distinguishes a rejected read-only native guard RPC from an input submission
   });
   expect(JSON.stringify(outcome)).not.toContain("private-fixture");
 });
+
+describe("native queue transport failures", () => {
+  it("keeps a queue response for another request ambiguous and never adds again", async () => {
+    const f = fixture(() => ({
+      queuedSubmission: {
+        clientUserMessageId: "other-request",
+        id: "q",
+        input: [{ text: message.text, type: "text" }],
+      },
+    }));
+    expect(await send(f.client, f.path, message, clear)).toMatchObject({
+      reason: "queue response binding or payload mismatch; do not resend",
+      status: "ambiguous",
+    });
+    expect(JSON.parse(readFileSync(f.path, "utf8")).status).toBe("ambiguous");
+    expect(f.calls.filter((method) => method === "thread/queue/add")).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      "a transport error",
+      new Error("refused"),
+      { category: "transport-unavailable", classification: "unavailable" },
+    ],
+    [
+      "a native refusal",
+      new RpcError({ code: -32000, message: "private-fixture-connect" }),
+      { category: "rpc-refusal", classification: "native-rejected", rpcCode: -32000 },
+    ],
+  ])(
+    "reports a connect failure from %s as unavailable at the connection stage",
+    async (_name, error, diagnostic) => {
+      const f = fixture();
+      const outcome = await codexQueueTransport({
+        canConnect: () => true,
+        connect: async () => {
+          throw error;
+        },
+        guards: clear,
+      }).send(f.path, message);
+      expect(outcome).toMatchObject({
+        diagnostic: { ...diagnostic, stage: "connection" },
+        reason: "transport unavailable",
+        status: "unavailable",
+      });
+      expect(JSON.stringify(outcome)).not.toContain("private-fixture");
+      expect(existsSync(f.path)).toBe(false);
+    },
+  );
+
+  it("blocks when a clearance guard throws, before or after the recipient read", async () => {
+    const f = fixture();
+    const failing = (failAt: number): QueueGuards => {
+      let calls = 0;
+      return {
+        beforeAdd: async () => {
+          if (++calls === failAt) {
+            throw new Error("guard failed");
+          }
+          return { status: "clear" };
+        },
+      };
+    };
+    const guard = { category: "unknown", classification: "guarded", stage: "question-guard" };
+    expect(await send(f.client, f.path, message, failing(1))).toMatchObject({
+      diagnostic: guard,
+      status: "blocked",
+    });
+    expect(f.calls).toEqual([]);
+    expect(await send(f.client, f.path, message, failing(2))).toMatchObject({
+      diagnostic: guard,
+      status: "blocked",
+    });
+    expect(f.calls).toEqual(["thread/read"]);
+  });
+
+  it("reports a recipient read that fails without a native refusal as unavailable", async () => {
+    const f = fixture();
+    const client: RpcClient = {
+      close() {},
+      async call() {
+        throw new Error("socket closed");
+      },
+    };
+    expect(await send(client, f.path, message, clear)).toMatchObject({
+      diagnostic: {
+        category: "history-unavailable",
+        classification: "unavailable",
+        method: "thread/read",
+        stage: "question-guard",
+      },
+      status: "unavailable",
+    });
+  });
+});
