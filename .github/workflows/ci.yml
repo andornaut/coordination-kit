@@ -6,6 +6,8 @@ on:
 permissions:
   contents: read
 jobs:
+  # Each timeout-minutes caps its job at several times its normal run, so a job still running at
+  # the cap has hung rather than run slowly.
   # A push or pull request that changes only docs/ runs lint alone; build, test and package report
   # as skipped. Anything it cannot classify runs every job.
   changes:
