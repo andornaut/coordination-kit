@@ -6,6 +6,8 @@ on:
 permissions:
   contents: read
 jobs:
+  # The lint, build and test jobs run the same make targets as local checks, each in its check
+  # container; the package job builds the release archive on the runner.
   # Each timeout-minutes caps its job at several times its normal run, so a job still running at
   # the cap has hung rather than run slowly.
   # A push or pull request that changes only docs/ runs lint alone; build, test and package report
@@ -50,16 +52,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.2.0
-        with:
-          node-version-file: .nvmrc
-      - name: Install locked dependencies
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Types and lint
-        run: npm run check && npm run lint:node && npm run lint:markdown
-      # The pinned ShellCheck image and flags that make lint uses locally.
-      - name: ShellCheck
-        run: make shellcheck
+      - name: Types, lint and ShellCheck
+        run: make lint
   build:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
@@ -67,13 +61,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.2.0
-        with:
-          node-version-file: .nvmrc
-      - name: Install locked dependencies
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Build
-        run: npm run build
+      - name: Build and inspect the package
+        run: make build
   test:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
@@ -81,13 +70,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.2.0
-        with:
-          node-version-file: .nvmrc
-      - name: Install locked dependencies
-        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Unit tests
-        run: npm run build && npm test
+        run: make test
   package:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}

@@ -64,13 +64,14 @@ host command builds a release.
 ## CI
 
 The CI workflow runs on pushes to `main` and `release-*` branches and on pull
-requests, natively with the pinned Node version.
+requests. The `lint`, `build` and `test` jobs run the same `make` targets as local
+checks, in the same containers and admission.
 
 | Job       | Runs                                                                                                                                                                                                         |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `lint`    | The type check, Prettier, ESLint and Markdown lint, then ShellCheck with `make shellcheck`                                                                                                                   |
-| `build`   | `npm run build`                                                                                                                                                                                              |
-| `test`    | The build and the unit tests                                                                                                                                                                                 |
+| `lint`    | `make lint`                                                                                                                                                                                                  |
+| `build`   | `make build`                                                                                                                                                                                                 |
+| `test`    | `make test`                                                                                                                                                                                                  |
 | `package` | The build and the package check, then fills the cache volume and builds the [release asset](#release-asset) for the exact commit. On `main`, retains the three files as `workspace-kit-release-SHA-ATTEMPT`. |
 
 `build`, `test` and `package` run alongside `lint`, independent of its result,
