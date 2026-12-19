@@ -9,7 +9,7 @@ Run these from the primary checkout with the [CLI helper](getting-started.md#def
 | ------------------------------------------ | ----------------- | ----------------------------------------------------------------------------------------- |
 | What is waiting on a person or a role?     | `ck status`       | Pending questions, unread messages with their wake evidence, active holds, stale channels |
 | Which work items are open?                 | `ck work list`    | Open items with their milestones                                                          |
-| What is the state of one item?             | `ck work show ID` | Owner, state, candidate and evidence                                                      |
+| What is the state of one item?             | `ck work show ID` | Owner, state, store record and covering holds                                             |
 | What happened to one message and its wake? | `ck msg show ID`  | The message, its first wake and its latest outcome, reason, blocker and next action       |
 
 A role collects its own messages with `ck msg inbox` and closes each one once handled; see [read and close messages](../reference/messages.md#read-and-close-messages).
@@ -29,8 +29,8 @@ recipient can run `ck msg inbox` at any time. Read the outcome with `ck msg show
 
 An `accepted` wake stays outstanding until the recipient reads its inbox. Further originals from
 the senders it covers coalesce into it; an original from any other sender gets a new wake. After
-three failed wakes, or guarded wakes other than for the recipient's own question, hold or a wake
-pause, the watchdog sends one
+three wakes since the recipient's last inbox read that failed or were guarded for a reason other
+than its own question, a hold or a wake pause, the watchdog sends one
 [wake failure report](../reference/store.md#wake-failure-reports) to the default role of the app at
 `.`. [Wakes](../reference/store.md#wakes) lists every guard and outcome.
 

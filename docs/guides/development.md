@@ -15,7 +15,7 @@ includes staged and unstaged edits and omits deleted files. The container mounts
 read-only and runs as the host user with four CPUs, a fixed 4 GiB memory ceiling, a read-only
 root filesystem and no capabilities. It copies the snapshot into tmpfs, installs the
 dependencies with `npm ci`, then runs the npm scripts below. `npm run verify` runs
-`make check`; no script runs the suite on the host.
+`make check`.
 
 WORKAROUND: a root override keeps `markdownlint-cli2` on a patched `katex` for
 [GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7), because
@@ -51,9 +51,9 @@ URLs for files it omits, such as work history under `docs/work/`.
 Package inspection always reports `immutableCommitClaim: false`. Snapshot metadata retains
 `CHECK_REVISION`, `CHECK_SOURCE_SHA256` and `CHECK_SOURCE_DIRTY` when supplied; native inspection
 without that metadata invents no commit or source hash. Inspection prints one JSON receipt
-with the archive digest and check results, and removes the temporary archive and fixtures on
-exit. Cite the exact CI run and its digest for inspection evidence. Use the published archive and
-its checksums when a consumer needs the verified release bytes.
+with the package and CLI versions and the archive digest, and removes the temporary archive and
+fixtures on exit. Cite the exact CI run and its digest for inspection evidence. Use the published
+archive and its checksums when a consumer needs the verified release bytes.
 
 The separately invoked
 `npm run pack -- EXACT_COMMIT_SHA /new/absolute/directory` is the explicit host
@@ -102,11 +102,10 @@ so `@typescript-eslint/no-import-type-side-effects` requires it as `import type`
 Only `bin.ts`, `cli.ts` and `commands/` read the process environment, the wall clock and the
 host name; the layers below take them as explicit leading parameters or context fields.
 
-`registry/index.ts` is the registry module's interface. Within `store/`, `types.ts`, `eventCodec.ts`
-and the projections in `projections/` sit below `db.ts`, so every record module can take a `Store`.
-The store opens through `context.ts`. Its record families live under `messages/`, `decisions/`,
-`sessions/`, `projects/`, and `work-records/`. `files/journal.ts` owns the journal on disk, and
-`maintenance/` holds store rebuild and prune.
+Within `store/`, `types.ts`, `eventCodec.ts` and the projections in `projections/` sit below
+`db.ts`, so every record module can take a `Store`. The store opens through `context.ts`. Its
+record families live under `messages/`, `decisions/`, `sessions/` and `work-records/`.
+`files/journal.ts` owns the journal on disk, and `maintenance/` holds store rebuild and prune.
 
 `core/address.ts` owns slugs and addresses, `core/configuration/` owns the layout and the
 `coordination-kit.json` schema, `core/files/` owns durable

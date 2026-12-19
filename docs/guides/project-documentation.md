@@ -17,10 +17,10 @@ docs/
     <topic>.md               commands, configuration or work-file format
   design/
     README.md                current requirements and design areas
-    <topic>.md                rules and rationale for a topic
+    <topic>.md               rules and rationale for a topic
   work/
     README.md                conventions and routes to work records
-    <id>.md                   one request, its decisions and outcome
+    <id>.md                  one request, its decisions and outcome
 ```
 
 When one checkout holds several apps, each app keeps this layout under its configured `path`.

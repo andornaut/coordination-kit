@@ -80,10 +80,12 @@ Review reads the configuration, its skills and the item's work file
 A `skill` without `/` or `.`, such as `work-review`, is a global skill's slug. Every harness reads
 it from `~/.claude/skills/NAME/SKILL.md`, and a slug never names a file in the checkout. Use the
 same slug throughout related projects that share a review standard. Coordination Kit ships no
-reviewer skill: install it at that path on each review machine. Until it exists, review refuses
-with `ai-review-invalid-policy` and the reason `global skill NAME is not installed`. Review passes
-only the skill's `SKILL.md` to the reviewer, so keep the standard in that one file. Updating it
-invalidates prior results under the old standard.
+reviewer skill: install it at that path on each review machine as a regular file, not through a
+symbolic link. Until it exists, review refuses with `ai-review-invalid-policy` and the reason
+`global skill NAME is not installed at ~/.claude/skills/NAME/SKILL.md`; a linked file is refused
+with `global skill NAME is a symbolic link`. Review passes only the skill's `SKILL.md` to the
+reviewer, so keep the standard in that one file. Updating it invalidates prior results under the
+old standard.
 
 Any other `skill` is a path tracked in the app's checkout, relative to its root, such as
 `skills/work-review/SKILL.md`; write a root file without an extension as `./NAME`.
