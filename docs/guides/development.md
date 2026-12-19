@@ -13,8 +13,8 @@ Each target first runs `tests/container/admit`, which exits 75 unless the one-mi
 twice the CPU count. All targets use the Node image pinned by `.nvmrc`. A supported Node version on
 the host creates a temporary working-tree snapshot from tracked files and untracked files Git does
 not ignore. It includes staged and unstaged edits and omits deleted files. The container mounts that
-snapshot read-only and runs as the host user with four CPUs, a fixed 4 GiB memory ceiling, a read-
-only root filesystem and no capabilities. It copies the snapshot into tmpfs, installs the
+snapshot read-only and runs as the host user with four CPUs, a fixed 4 GiB memory ceiling, a
+read-only root filesystem and no capabilities. It copies the snapshot into tmpfs, installs the
 dependencies with `npm ci`, then runs the npm scripts below. `npm run verify` runs `make check`.
 
 WORKAROUND: a root override keeps `markdownlint-cli2` on a patched `katex` for
