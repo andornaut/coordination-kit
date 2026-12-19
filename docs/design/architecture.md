@@ -15,7 +15,7 @@ is, what it was asked and what it delivered, and builds on Git alone. The design
 | Store     | The append-only journal, outside Git, of messages, questions, holds, decisions, sessions and work transitions.                                                          | [messages](messages.md), [work protocol](work-protocol.md) |
 | Message   | An original the recipient collects from its inbox and closes once handled. Collection records delivery; handling is recorded separately.                                | [messages](messages.md)                                    |
 | Wake      | A notice without a payload that prompts a recipient to collect its inbox.                                                                                               | [messages](messages.md)                                    |
-| Work item | `APP:WORK_ID`, proposed in the store or described by a tracked work file. One `work` command family covers both.                                                        | [work protocol](work-protocol.md)                          |
+| Work item | `APP:WORK_ID`, described by a tracked work file. The store records its progress.                                                                                        | [work protocol](work-protocol.md)                          |
 
 ## Where records live
 
@@ -24,7 +24,9 @@ is, what it was asked and what it delivered, and builds on Git alone. The design
 | `coordination-kit.json`, work files and their decisions                                 | Tracked in Git                                                                               | They are the durable record of settled decisions and ideas. Most work is done by agents, so the knowledge a developer would carry in their head lives where a future agent can read the project's history. |
 | Messages, wakes, questions, holds, sessions, the registry and transactional work states | The store and registry in the ignored `.coordination-kit/` directory of the primary checkout | This state is transactional and has no value once the work ships.                                                                                                                                          |
 
-See [state](../reference/configuration.md#state) for the directory layout.
+An app that sets `workSync` also shares its work records with its other clones on a
+[journal branch](../reference/work-files.md#journal-branch). See
+[state](../reference/configuration.md#state) for the directory layout.
 
 ## Kits in the stack
 

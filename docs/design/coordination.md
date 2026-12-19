@@ -20,9 +20,10 @@ See [instructions](../reference/configuration.md#instructions).
 
 `check` applies the work-file and documentation conventions to every configured app. `work list`
 reads every app's work files at its local default branch, with no history walk, and derives one
-milestone per item from front matter and store records. It lists the open items, and with `--state closed` the closed history; `work show`
-prints one item's store record. `status` reads only the store: the pending questions, unread
-messages, active holds and stale channel servers that need attention.
+milestone per item from front matter and store records. It lists the open items, and with
+`--state closed` the closed history; `work show` prints one item's store record. `status` reads
+the store and the configuration, with no Git: the pending questions, unread messages, active holds,
+stale channel servers and wake pause that need attention.
 
 Reference: [work files](../reference/work-files.md),
 [work list](../reference/commands.md#work-list), [status](../reference/commands.md#status).

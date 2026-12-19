@@ -15,7 +15,7 @@ Decisions the cases assert:
 - Wake channel: claude-channel launches `wake serve`, which answers `initialize` as the `coordination-kit` server and emits a wake notification only after `notifications/initialized`. Notifications per seq and rebinds are unit-tested in `src/commands/harness/channel.test.ts`.
 - Handoff: mixed-harness opens a handoff for two apps, readies each role, sends and completes it, and checks that only the selected roles change harness while other roles and delivery state stay unchanged.
 - Role check: mixed-harness probes each role on its own harness without changing the registry. A failing `role check` exits 1 with its report and nothing on stderr. Refusals and usage errors are unit-tested in `src/cli.test.ts`, and the per-role facts in `src/commands/roleCheck.test.ts`.
-- Help: entry runs `--help` and `help` with exit 0, no stderr and no writes, a closed output pipe is not an error, and an unknown command exits 2 with usage on stderr. The help text is unit-tested in `src/cli.test.ts`.
+- Help: entry runs `--help` and `help` with exit 0, no stderr and no writes, a closed output pipe is not an error, and an unknown command exits 2 with nothing on stdout and one error line and a hint, not the usage, on stderr. The help text is unit-tested in `src/cli.test.ts`.
 - Root: the built CLI takes its root from `COORDINATION_KIT_ROOT`. The full precedence is unit-tested in `src/cli.test.ts`.
 - Work: two apps in one checkout list, start and show their own work files, and a bare ID resolves to the app at the working directory. Journal branches and `check` per app are unit-tested in `src/commands/workJournal.test.ts` and `src/workfiles/check.test.ts`.
 

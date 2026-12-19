@@ -29,6 +29,19 @@ roles across one Git repository or the apps of a shared workspace.
 
 [Getting started](docs/guides/getting-started.md) walks through each step.
 
+## Safety
+
+- Coordination Kit trusts every caller that can reach the workspace. A shell without an agent
+  session acts as the operator, which may act on any record, and any caller can read every
+  message. Restrict filesystem access to the state directory and its backups
+  ([writer fence](docs/reference/store.md#writer-fence)).
+- The state directory, `.coordination-kit/`, stays out of Git: the store refuses to write unless
+  Git ignores it. Keep store backups outside the checkout
+  ([state](docs/reference/configuration.md#state)).
+- Message bodies, and work reasons and references, that match a common secret shape are refused
+  ([secret shapes](docs/reference/store.md#message-lifecycle)). The check is a safeguard; do not
+  put credentials in messages.
+
 <a id="usage"></a>
 
 ## Documentation
@@ -39,7 +52,7 @@ roles across one Git repository or the apps of a shared workspace.
 | [Reference](docs/reference/README.md) | Commands, configuration, the store, messages, the registry and work files      |
 | [Design](docs/design/README.md)       | The architecture and the rules and rationale of each area                      |
 
-The [documentation map](docs/README.md) lists every page.
+The [documentation map](docs/README.md) adds a reading order and the work records.
 
 <a id="developing"></a>
 <a id="source-layout"></a>
