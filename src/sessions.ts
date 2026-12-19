@@ -44,6 +44,7 @@ import {
   plan,
   quote,
   remoteMatches,
+  reportedSession,
   verification,
 } from "./session-plan.ts";
 import type {
@@ -641,7 +642,7 @@ async function sessionReport(
     verification,
     codexControlSocket: socketPath,
     ...status,
-    sessions,
+    sessions: sessions.map(reportedSession),
     problems,
     warnings,
   };

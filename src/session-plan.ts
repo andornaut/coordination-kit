@@ -143,6 +143,17 @@ export function modeMatches(
   return session.requestedMode === settings[session.harness].mode;
 }
 
+/** Session fields Workspace Kit uses internally and leaves out of reports. */
+const INTERNAL_FIELDS = new Set(["missingMarkers", "remoteRequested", "requestedMode"]);
+
+/** A session as reports show it: without the internal fields. */
+export function reportedSession(session: unknown): unknown {
+  if (typeof session !== "object" || session === null || Array.isArray(session)) {
+    return session;
+  }
+  return Object.fromEntries(Object.entries(session).filter(([key]) => !INTERNAL_FIELDS.has(key)));
+}
+
 export interface FrontendIdentity {
   harness: Harness;
   id: string | undefined;

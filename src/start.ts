@@ -26,7 +26,7 @@ import {
 import { BUNDLED_SKILLS, type SkillSync, startSkillSync } from "./managed-skills.ts";
 import { type Problem, problem } from "./problems.ts";
 import { observeRegisteredSessions, runTmux } from "./session-observation.ts";
-import { modeMatches, remoteMatches } from "./session-plan.ts";
+import { modeMatches, remoteMatches, reportedSession } from "./session-plan.ts";
 import { CHANNEL_SERVER, launchSessions, resumeLock } from "./sessions.ts";
 import type {
   CodexThreadNamePort,
@@ -319,7 +319,7 @@ export function formatReport(
   return JSON.stringify(
     {
       schema: 2,
-      sessions,
+      sessions: sessions.map(reportedSession),
       runner,
       wakes,
       ...(skillSync === undefined ? {} : { skillSync }),

@@ -620,6 +620,7 @@ test("status accepts only exact runtime ownership and preserves live panes", asy
   ];
   for (const [name, panes, owners, expected] of scenarios) {
     let observed: any;
+    let codes: string[] = [];
     // eslint-disable-next-line no-await-in-loop
     await main(
       {
@@ -627,13 +628,17 @@ test("status accepts only exact runtime ownership and preserves live panes", asy
         processes: () => owners,
         panes: () => panes,
         tmux: () => assert.fail("status must leave tmux untouched"),
-        output: (text) => ([observed] = JSON.parse(text).sessions),
+        output: (text) => {
+          const parsed = JSON.parse(text);
+          [observed] = parsed.sessions;
+          codes = parsed.problems.map(({ code }: { code: string }) => code);
+        },
       },
       ["status", ...selection],
     );
     assert.equal(observed.state, expected, name);
     if (name === "local-only frontend") {
-      assert.equal(observed.remoteRequested, false);
+      assert.ok(codes.includes("remote-configuration-mismatch"), name);
     }
   }
   // Handoff preparation inspects the handoff's sessions as they would launch on its target
@@ -1098,6 +1103,9 @@ test("status reports a live frontend outside the configured mode and preserves i
       ["status", "--root", root, "coordinator"],
     );
     assert.equal(report.sessions[0].state, "live");
+    for (const field of ["missingMarkers", "remoteRequested", "requestedMode"]) {
+      assert.equal(field in report.sessions[0], false, field);
+    }
     return report.problems.filter(({ code }: { code: string }) => code === "mode-mismatch");
   };
   assert.deepEqual(await status("auto"), []);
