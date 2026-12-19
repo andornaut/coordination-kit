@@ -18,7 +18,9 @@ are out of scope. Stored data keeps its names or ships with a migration.
 ## Checks
 
 The `make` targets run in containers: ShellCheck in its pinned image, and the
-rest in the Node image that `.nvmrc` names.
+rest in the Node image that `.nvmrc` names. Before each container starts,
+`tests/container/admit` refuses with exit status 75 unless the one-minute load
+is below twice the CPU count.
 
 | Target            | Runs                                                                                    |
 | ----------------- | --------------------------------------------------------------------------------------- |
