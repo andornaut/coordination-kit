@@ -21,7 +21,8 @@ TEST := npm run build && npm test
 BUILD := npm run build && npm run package:check
 
 define VERIFY
-	@set -eu; snapshot=$$(mktemp -d); trap 'rm -rf -- "$$snapshot"' EXIT; \
+	@set -eu; tests/container/admit; \
+	snapshot=$$(mktemp -d); trap 'rm -rf -- "$$snapshot"' EXIT; \
 	node scripts/check-source.ts "$$snapshot"; \
 	$(call NODE_RUN,$(1))
 endef
