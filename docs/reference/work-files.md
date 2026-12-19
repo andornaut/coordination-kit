@@ -101,8 +101,8 @@ Evidence is recorded at `ci:run-42/input-checks`.
 
 A worker builds an item in a worktree at `.worktrees/<work-id>` in its checkout's root, on a
 branch `<work-id>` from the default branch, such as `.worktrees/ops-0001` on branch `ops-0001`
-for `ops:ops-0001`. Git must ignore them; see [state](configuration.md#state). Projects may use
-any other branch.
+for `ops:ops-0001`. To keep them untracked, ignore them; see [state](configuration.md#state).
+Projects may use any other branch.
 
 ## Journal branch
 
@@ -125,7 +125,8 @@ whose file on the default branch says `done` or `superseded` with one `work veri
    (`work-merge-unobserved` without one). With one remote, the remote's default branch must
    contain it (`work-not-pushed`).
 2. Every CI run the [forge](configuration.md#ci) reports on that commit must pass; `work verify`
-   waits for runs still running. Otherwise the item stays open, and `work verify` reports the runs under `ci` and exits 1.
+   waits for runs still running. Otherwise the item stays open, and `work verify` reports the runs
+   under `ci` and exits 1.
 3. The close records the released commit, which `work list` and `work show` report as `commit`.
 
 A `superseded` item needs a successor on the default branch that names it in `supersedes`

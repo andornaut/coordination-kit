@@ -50,7 +50,8 @@ The default branch, the branch work items land on, is the one `refs/remotes/<rem
 | No remote                     | `main`         | `remote-missing`                                               |
 | Several remotes               | `main`         | `remote-ambiguous`, naming the remotes without their URLs      |
 
-A clone has the remote's HEAD ref; a checkout whose remote was added later needs `set-head`.
+A clone of a non-empty remote has its HEAD ref; a clone of an empty remote, or a checkout whose
+remote was added later, needs `set-head`.
 `status`, `work`, AI review and [role list](commands.md#role-list) use the same branch.
 [work sync](commands.md#work-sync) refuses a checkout without a remote with `remote-missing` and
 one with several with `remote-ambiguous`. [work verify](commands.md#work-verify) skips the push
@@ -120,7 +121,7 @@ For example:
 [role join](commands.md#role-join) syncs the role's skills into `.agents/skills/` there, which
 Claude Code reads through the link `.claude/skills`, and a [wake](store.md#wakes) looks for its
 Codex conversation there. A session may run commands from a linked worktree with the primary
-checkout as `--root`. Git must ignore worker worktrees; see [state](#state).
+checkout as `--root`. To keep worker worktrees untracked, ignore them; see [state](#state).
 
 ### Instructions
 
