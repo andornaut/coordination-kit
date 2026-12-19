@@ -324,8 +324,8 @@ role works, its app's directory in the app's primary checkout
 `instructions` are its [app instructions](configuration.md#instructions), which apply to every role
 of the app; a role's `instructions` are the declared role's own, null for the one role of an app
 without `roles`. Each is null when the file is missing. A session's instructions are the app's
-followed by the role's own. `codexControlSocket` is the control socket path when any role uses
-Codex, else null. An app's `branch` is its checkout's
+followed by the role's own. `codexControlSocket` is the control socket path when any registered
+role is on Codex or has a Codex conversation, else null. An app's `branch` is its checkout's
 [default branch](configuration.md#remote-and-default-branch). All paths are absolute.
 
 ### role check
@@ -378,17 +378,16 @@ never configured again.
   errors.
 - Refusals (exit 3): `rename-reserved`, either name is `coordination-kit/operator` or
   `coordination-kit/watchdog`; `rename-unknown`, `FROM` is not configured, or was renamed to
-  another name; `rename-target-exists` with the name or path, `TO` or a directory it would move to
-  exists, or `TO` is a former name; `rename-handoff-open` with the role, a renamed role is in an
-  open handoff or an unfinished registry transfer.
+  another name; `rename-target-exists` with `TO` as `reason`, `TO` is configured or is a former
+  name; `rename-handoff-open` with the role, a renamed role is in an open handoff or an unfinished
+  registry transfer.
 - `config-conflict` and `registry-conflict` (exit 1): the configuration or registry changed
   during the command; run it again.
 
 The configuration is written first and the journal last. When the command stops in between, run
-it again: with `TO` configured and `FROM` not, it finishes the registry, the moves, the work files
-and the journal record and reports `resumed: true`. Prints `{schema, kind, from, to, roles: [{from,
-to}], config, registry: {revision} | null, moved: [{from, to}], workFiles: [{path, from, to}],
-resumed}`.
+it again: with `TO` configured and `FROM` not, it finishes the registry, the work files and the
+journal record and reports `resumed: true`. Prints `{schema, kind, from, to, roles: [{from, to}],
+config, registry: {revision} | null, workFiles: [{path, from, to}], resumed}`.
 
 ### wake pause
 
@@ -416,7 +415,7 @@ coordination-kit wake serve [--poll DURATION]
 The stdio MCP server a Claude session starts from its MCP configuration. It serves the role bound
 to the session's `CLAUDE_CODE_SESSION_ID`, or the role its `/clear` lineage reaches, and emits one
 notification per wake of that role. A process without a Claude session is refused with
-`session-required`. `--poll`, a [duration](#durations), defaults to `5s`. See [wake channel](messages.md#wake-channel).
+`session-required`. `--poll`, a positive [duration](#durations), defaults to `5s`. See [wake channel](messages.md#wake-channel).
 Wakes for a server whose code is no longer installed are guarded with `channel-server-stale`; see
 [stale channel server](messages.md#stale-channel-server).
 
@@ -489,10 +488,11 @@ the owner's later message to the recipient accepting the transfer
 coordination-kit msg history [ADDRESS] [--since ISO_TIMESTAMP] [--limit N]
 ```
 
-Prints message event metadata in order, without bodies, optionally only events touching the
-addressed roles. The address of an app the configuration does not declare selects the declared
-`--from` sender it names. `--since` takes a date or a timestamp with a timezone, as
-[work list](#work-list) does. `--limit` defaults to 1000.
+Prints `{schema, events}`: message event metadata in order, without bodies, optionally only events
+touching the addressed roles. The address of an app the configuration does not declare selects the
+declared `--from` sender it names. `--since` takes a date or a timestamp with a timezone, as
+[work list](#work-list) does. `--limit`, 1 to 999999, keeps the first `N` events and defaults to
+1000.
 
 ## Questions and holds
 
@@ -505,6 +505,8 @@ coordination-kit question open [SAFE_ID] --title TEXT [--work [APP:]WORK_ID] --o
 
 Records the session role's prompt before the prompt is shown. Choices are optional; when given
 there are 1 to 8 (`invalid-options` otherwise), and `--option` and `--option-json` do not combine.
+Each `--option-json` is one choice, a label or `{"label": TEXT, "description": TEXT}` with an
+optional description.
 `--message` links a collected original for a later `msg close --question`. `--depends-on` fences
 those work items until the question closes and is recorded as the question's `dependsOn`, from
 either harness; a Codex session's question also has `codex` with its thread. `--work` names the item the answer's decision line goes to, which
@@ -744,9 +746,10 @@ An open item is `blocked` when its store record has an open block.
 coordination-kit work show WORK
 ```
 
-Prints the item: its owner, state, full store record and covering holds. The record is
-`{repository, id, owner, state, parent, children, startedAt, readyAt, finishedAt, finishedStatus,
-successors, block, commit, dispatch?, updatedAt}`, with no `retained` list. A store record whose
+Prints `{schema, app, id, owner, workFile, record, holds}`: the item's owner, its work file's
+`{path, status, title}`, its full store record, null without one, and covering holds. The
+record is `{repository, id, owner, state, parent, children, startedAt, readyAt, finishedAt,
+finishedStatus, successors, block, commit, dispatch?, updatedAt}`. A store record whose
 work file is no longer on the default branch prints with `workFile: null`; without a record, that
 item is `work-file-missing`.
 
@@ -784,11 +787,12 @@ Prints `{schema, app, id, path, status, sync}`.
 coordination-kit work start WORK [--parent [APP:]WORK_ID] [--dispatch SESSION_OR_CHECKOUT]
 ```
 
-Starts an open item and approves it. A covering work, role or app hold refuses it (`work-held`), as
-does a pending question that names it in `--depends-on` (`work-question-pending`). `--parent`
-links the parent, an item of a configured app whose work file is on its default branch
-(`parent-missing`), and another parent is `parent-conflict`. `--dispatch` notes the worker's session or checkout; a different note on a
-repeat is `dispatch-conflict`.
+Starts an open item, one whose work file is `proposed` or `approved` (`work-not-open`), and
+approves it. A covering work, role or app hold refuses it (`work-held`), as does a pending question
+that names it in `--depends-on` (`work-question-pending`). `--parent` links the parent, an item of
+a configured app whose work file is on its default branch (`parent-missing`); the item itself or a
+malformed reference is `invalid-parent`, and another parent is `parent-conflict`. `--dispatch`
+notes the worker's session or checkout; a different note on a repeat is `dispatch-conflict`.
 
 ### work file
 
@@ -796,7 +800,8 @@ repeat is `dispatch-conflict`.
 coordination-kit work file WORK
 ```
 
-Prints the path of the item's work file.
+Prints the path of the item's work file on the default branch, relative to the app's checkout
+root, such as `docs/work/ck-0001.md`.
 
 ### work block
 
@@ -970,7 +975,9 @@ and Git's first `fatal:` or `error:` line, without credentials in a URL. The
 coordination-kit store rebuild
 ```
 
-Verifies the event hash chain and recreates every projection from the events.
+Verifies the event hash chain and recreates every projection from the events. Prints
+`{schema, events, head, verified}`, where `events` is the event count and `head` the last
+`{seq, hash}`.
 
 ### store prune
 
