@@ -15,7 +15,7 @@ NODE_RUN = $(DOCKER_RUN) --env NODE_OPTIONS=--no-experimental-sqlite --workdir /
 	npm ci --ignore-scripts --no-audit --no-fund; \
 	$(1)'
 
-# The npm scripts name each step; CI runs the same scripts.
+# The npm scripts name each step; CI runs the same make targets.
 LINT := npm run check && npm run lint
 TEST := npm run build && npm test
 BUILD := npm run build && npm run package:check

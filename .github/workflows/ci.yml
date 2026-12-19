@@ -8,6 +8,9 @@ permissions:
 env:
   NODE_OPTIONS: --no-experimental-sqlite
 jobs:
+  # The lint, build and test jobs run the same make targets as local checks, each in its check
+  # container; make needs Node on the runner only to snapshot the source. The package job builds
+  # the release archive on the runner.
   # A push or pull request that changes only docs/ runs lint alone; build, test and package
   # report as skipped. Anything it cannot classify runs every job.
   changes:
@@ -53,12 +56,10 @@ jobs:
       - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .nvmrc
-      - name: Install locked dependencies
-        run: npm ci --ignore-scripts --no-audit --no-fund
       # lint:docs checks the packaged docs against package.json files, so a docs-only change that
       # adds, drops or links a doc is checked here rather than only in the skipped package job.
       - name: Types and lint
-        run: npm run check && npm run lint
+        run: make lint
   build:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -69,10 +70,8 @@ jobs:
       - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .nvmrc
-      - name: Install locked dependencies
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Build
-        run: npm run build
+      - name: Build and inspect the package
+        run: make build
   test:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -85,10 +84,8 @@ jobs:
       - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .nvmrc
-      - name: Install locked dependencies
-        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Unit and contract tests
-        run: npm run build && npm test
+        run: make test
   package:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -105,8 +102,6 @@ jobs:
           version: v29.10.2
       - name: Install locked dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Inspect the package
-        run: npm run build && npm run package:check
       # The exact-commit host controller starts its own offline release container, which
       # reads the npm cache volume filled here from the lockfile.
       - name: Build the npm release asset offline

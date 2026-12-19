@@ -22,8 +22,8 @@ WORKAROUND: a root override keeps `markdownlint-cli2` on a patched `katex` for
 `micromark-extension-math` 3.1.0 requires `katex` ^0.16.0. Remove it when upstream resolves a
 patched `katex` without the override.
 
-The npm scripts name each check step. The Make targets and CI run them, so the steps are listed
-once, in `package.json`:
+The npm scripts name each check step. The Make targets run them, locally and in CI, so the steps
+are listed once, in `package.json`:
 
 | Script                  | Checks                                                                                |
 | ----------------------- | ------------------------------------------------------------------------------------- |
@@ -38,10 +38,11 @@ The `contract` Vitest project runs the black-box cases in `tests/contract/` agai
 serial local lint-staged, with direct Prettier and ESLint fixes that preserve Git's
 staged/unstaged workflow.
 
-CI runs `npm run check` and `npm run lint` and separate `build`, `test` and `package` jobs for
-pull requests and pushes to `main`. The runner uses the pinned Node version directly. It skips
-`build`, `test` and `package` only when it can confirm a nonempty diff
-confined to `docs/` against an ancestor base. Forced pushes and new branches run every job.
+CI runs `make lint`, `make build` and `make test` in separate jobs for pull requests and pushes to
+`main`, each in the same admitted check container as a local run; the runner's pinned Node only
+creates the source snapshot. A separate `package` job builds the release archive on the runner. CI
+skips `build`, `test` and `package` only when it can confirm a nonempty diff confined to `docs/`
+against an ancestor base. Forced pushes and new branches run every job.
 
 The packaged-docs check (`npm run lint:docs`) verifies the `package.json` `files` list. Each Markdown
 file at the docs root and in `docs/guides/`, `docs/reference/` and `docs/design/` must be listed
