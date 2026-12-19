@@ -491,8 +491,7 @@ coordination-kit msg history [ADDRESS] [--since ISO_TIMESTAMP] [--limit N]
 Prints `{schema, events}`: message event metadata in order, without bodies, optionally only events
 touching the addressed roles. The address of an app the configuration does not declare selects the
 declared `--from` sender it names. `--since` takes a date or a timestamp with a timezone, as
-[work list](#work-list) does. `--limit`, 1 to 999999, keeps the first `N` events and defaults to
-1000.
+[work list](#work-list) does. `--limit`, 1 to 999999, keeps the first `N` events and defaults to 1000.
 
 ## Questions and holds
 
