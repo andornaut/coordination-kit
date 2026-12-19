@@ -11,16 +11,16 @@ CI and rollout procedures remain in charge. Delivery Kit is optional.
 Follow the [standalone quickstart](getting-started.md#set-up-a-standalone-project) to install
 the CLI and run `ck init`. Use the [CLI helper](getting-started.md#define-the-cli-helper) with
 the primary checkout as its root, including from an item's worktree. The linked worktrees share
-the primary checkout's runtime state. After a kit upgrade, the next `role join` refreshes the
-managed section `init` wrote in the untracked `AGENTS.md`; there is no need to rerun `init`.
+the primary checkout's runtime state.
 
 Commit `coordination-kit.json` and `.gitignore`. With several roles, also commit the role
 instructions `init` wrote in `docs/roles/` and replace each placeholder with the role's
 responsibilities ([instructions](../reference/configuration.md#instructions)); `check` reports a
-declared role without them. A single-role project needs none. The landing example uses the
-checkout's one Git remote with its default branch published, normally `origin/main`. A local-only
-checkout can start an item and write its work file. The candidate and landing workflow needs the
-remote.
+declared role without them. A single-role project needs none. The landing example pushes to the
+checkout's one Git remote, whose HEAD ref names the default branch, normally `origin/main`. A
+checkout whose remote was added after `git init` needs `git remote set-head origin --auto`
+([remote and default branch](../reference/configuration.md#remote-and-default-branch)). Without a
+remote, `check` reports `remote-missing` and `work verify` skips the push check.
 
 Every role's session runs in the primary checkout on the default branch
 ([role directories](../reference/configuration.md#role-directories)). A role edits there only to
@@ -30,7 +30,7 @@ integrate, fast-forward only, and for bookkeeping; each change is made in a work
 Bind each agent session with `ck role join APP` ([sessions](getting-started.md#start-or-resume-a-registered-session)).
 A command run from a plain shell acts as the operator, `coordination-kit/operator`, and is
 recorded as such. A session caller must be active and unheld. The owner verbs (`start`, `block`,
-`ready`, `verify`, `cancel`) refuse a session bound to another role with `not-owner`.
+`unblock`, `ready`, `verify`, `cancel`) refuse a session bound to another role with `not-owner`.
 
 ## Find an existing item
 
@@ -68,9 +68,10 @@ git worktree add -b ops-0001 .worktrees/ops-0001
 Work in that worktree. Keep the scope. Fill in Verification before editing the role: for example,
 plan the playbook syntax check and a fixture that exercises both blank and valid names. In
 Outcome, summarize the checks you ran and their results. Commit the implementation and the work
-file's updates together, then check the committed candidate with `ck check` and the project's
-normal check commands. Record each check by reference, such as a CI run or a durable report
-preserved where reviewers can read it.
+file's updates together, then check the committed candidate with the project's normal check
+commands. Record each check by reference, such as a CI run or a durable report preserved where
+reviewers can read it. `ck check` reads the primary checkout, not the worktree, so run it there
+after the merge.
 
 If AI review is required, run `ck work ai-review ops-0001` from the worktree now
 ([AI review](ai-review.md#run-and-resolve-a-review)), then record the candidate ready.
@@ -84,38 +85,13 @@ ck work show ops-0001
 ```
 
 `work ready` records the summary and evidence references on the item. Use `work cancel ID` once
-the work file on the default branch says `cancelled`. To make an item wait for another, name the
-prerequisite under `depends-on` in its work file.
+the work file on the default branch says `cancelled`. To make an item wait for another, block it
+with `ck work block ID --reason TEXT`.
 
 ## Review and merge
 
 Set the optional `review` array in `coordination-kit.json` to run
 [AI review](ai-review.md#configure-a-review) before ready. Omit it or use `[]` to disable review.
-This example reviews every item:
-
-```json
-{
-  "schema": 2,
-  "apps": {
-    "ops": { "path": "." }
-  },
-  "review": [
-    {
-      "type": "ai",
-      "runByDefault": true,
-      "blockOnFail": true,
-      "maxRounds": 2,
-      "reviewers": [
-        {
-          "name": "correctness",
-          "model": { "codex": "gpt-6.3-astra", "claude": "opus" },
-          "skill": "work-review"
-        }
-      ]
-    }
-  ]
-}
-```
 
 Merge the ready candidate by the project's procedure. Coordination Kit takes no forge action. To
 merge directly, fast-forward the default branch to the exact candidate after checks and
@@ -133,6 +109,7 @@ carries it. Once the project authorizes the push, run the following from the pri
 
 ```sh
 git merge --ff-only ops-0001
+ck check
 git push origin main
 ck work verify ops-0001
 ck work show ops-0001
@@ -205,7 +182,7 @@ Work sync is off unless the app enables it. Set `workSync` on the app in the com
 ```json
 {
   "schema": 2,
-  "apps": { "dashboard": { "path": ".", "workSync": true } }
+  "apps": { "ops": { "path": ".", "workSync": true } }
 }
 ```
 
@@ -256,7 +233,7 @@ does not publish it and lists the item in `conflicts`; each item that depends on
 `invalid` as `work-parent-conflict`. The item stays there on every sync until you settle it:
 
 ```sh
-ck work sync --resolve sk-0001=published
+ck work sync --resolve ops-0001=published
 ```
 
 `published` imports the published entries this clone lacks, such as the cancel, as new local
@@ -274,15 +251,9 @@ deleted, is not shared and not reported.
 
 The base of each sync is the tip that the clone's cursor, `.coordination-kit/work-sync-<hash>.json`,
 records; the local `refs/coordination-kit/work-base` ref, or `refs/coordination-kit/work-base-APP`
-for an app in a subdirectory, keeps it reachable. When the journal branch was deleted or renamed
-after that, sync starts a fresh branch from this clone's items, records the old tip in the root
-commit's `Coordination-Kit-Previous-Tip` trailer and reports it as `newJournal.previousTip`.
-Items of the old journal that the current rules refuse, such as an item whose ID is not a work
-ID, are ignored. A cursor tip this clone no longer holds counts as none, as on a first sync.
-Another clone whose cursor records that tip, or an earlier tip it contains, follows the fresh
-branch: it reports the same `newJournal`, publishes its own items on the fresh branch and syncs
-as usual from then on. A clone that saw a different tip refuses the fresh branch with
-`work-journal-diverged`, as it refuses a branch rewritten so it no longer contains its tip:
-restore the accepted history, or move that clone's cursor aside, before retrying. Do not replace
-journal files or force push. A local item that breaks the journal's rules refuses with
-`work-journal-invalid`, whose `reason` names where it was read, the item and the rule.
+for an app in a subdirectory, keeps it reachable. When the journal branch was deleted, renamed or
+restarted by another clone, sync starts or follows a fresh branch and reports `newJournal`
+([`work sync`](../reference/commands.md#work-sync)). A clone that refuses with
+`work-journal-diverged` saw a different tip, or the branch was rewritten: restore the accepted
+history, or move that clone's cursor aside, before retrying. Do not replace journal files or force
+push.

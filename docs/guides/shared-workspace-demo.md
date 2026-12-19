@@ -12,7 +12,9 @@ person working from a Codex or Claude session.
 Use a disposable directory and set `kit_archive_url` to the archive URL for the
 [verified release](getting-started.md#get-the-cli). Git needs an author name and email to make
 the example commits. The local bare repository gives the demo a place to publish Dashboard
-changes.
+changes, and `set-head` records its default branch, which a checkout whose remote was added after
+`git init` lacks
+([remote and default branch](../reference/configuration.md#remote-and-default-branch)).
 
 ```sh
 demo=$(mktemp -d)
@@ -20,12 +22,13 @@ workspace="$demo/workspace"
 app="$demo/dashboard"
 git init -b main "$workspace"
 git init -b main "$app"
-git init --bare "$demo/published-dashboard.git"
+git init --bare -b main "$demo/published-dashboard.git"
 git -C "$app" remote add origin "$demo/published-dashboard.git"
 printf '# Dashboard\n' > "$app/README.md"
 git -C "$app" add README.md
 git -C "$app" commit -m 'Create Dashboard'
 git -C "$app" push -u origin main
+git -C "$app" remote set-head origin --auto
 printf 'Workspace: %s\nDashboard: %s\n' "$workspace" "$app"
 ```
 
@@ -105,8 +108,8 @@ next demo.
 
 ### Planner: add the approved scope
 
-After the user approves the change, add the tracked work file on the app's `main`. The sample approval below stands for that decision. Take turns editing the shared app
-checkout in this demo.
+After the user approves the change, add the tracked work file on the app's `main`. The sample
+approval below stands for that decision.
 
 ```sh
 cd "$app"
@@ -144,14 +147,16 @@ to start.
 ### Builder: claim the item and prepare the change
 
 Read the assignment and set `assignment_id` to its message ID. Start the exact item, close the
-assignment message, then make the change on a branch.
+assignment message, then make the change in a worker worktree
+([role directories](../reference/configuration.md#role-directories)).
 
 ```sh
 ck msg inbox
 ck work start dashboard:dash-0001
 ck msg close "${assignment_id:?}" --work dashboard:dash-0001
 cd "$app"
-git switch -c demo/dash-0001
+git worktree add -b dash-0001 .worktrees/dash-0001
+cd .worktrees/dash-0001
 printf '\nOpen the Dashboard URL provided by your workspace operator.\n' >> README.md
 sed -i 's/^status: approved$/status: done/' docs/work/dash-0001.md
 git add README.md docs/work/dash-0001.md
@@ -159,7 +164,8 @@ git commit -m 'Document how to open Dashboard'
 candidate=$(git rev-parse HEAD)
 git show "$candidate:README.md" |
   grep -Fx 'Open the Dashboard URL provided by your workspace operator.'
-ck work ready dashboard:dash-0001
+ck work ready dashboard:dash-0001 --summary 'Documents where to get the Dashboard URL.' \
+  --evidence "commit:$candidate"
 ck msg send --to dashboard/planner --link work:dashboard:dash-0001 --link "commit:$candidate" \
   --body 'Dashboard README change is ready for review.'
 ```
@@ -177,7 +183,6 @@ is complete.
 ck msg inbox
 cd "$app"
 git diff main..."$candidate" -- README.md
-git switch main
 git merge --ff-only "$candidate"
 git push origin main
 ck msg close "${review_id:?}" --work dashboard:dash-0001
@@ -199,8 +204,8 @@ ck work list dash-0001
 ```
 
 `work verify` finds the commit that set the work file to `done`, confirms that the remote default
-branch contains it and that its CI passed, and records the item done with that commit. `work show`
-reports the finished store record with `commit` set to the candidate, and `work list` shows
-`dash-0001` with milestone `done`.
+branch contains it, waits for its CI runs (a remote outside GitHub has none) and records the item
+done with that commit. `work show` reports the finished store record with `commit` set to the
+candidate, and `work list` shows `dash-0001` with milestone `done`.
 
 You can inspect either view again without changing the inbox or work state.
