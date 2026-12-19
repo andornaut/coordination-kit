@@ -4,6 +4,17 @@ Work from the Workspace Kit source checkout with the Node.js version that
 `.nvmrc` pins. A pre-commit hook runs `lint-staged`, which formats staged files
 with Prettier and fixes staged scripts with ESLint.
 
+## Conventions
+
+Every Boolean that can be omitted defaults to false, so omitting it means
+false: configuration keys, CLI options, environment settings, and in code
+optional parameters, option-object keys and optional fields. Where true is
+wanted, keep the name and pass or set `true` explicitly, name the other state
+with a positive word (`manual` instead of `auto: true`) or use an enum; avoid
+`no`, `disable`, `skip` and `without` prefixes and double negatives. Required
+Booleans, computed values, state with no omission case and external schemas
+are out of scope. Stored data keeps its names or ships with a migration.
+
 ## Checks
 
 The `make` targets run in containers: ShellCheck in its pinned image, and the
@@ -78,7 +89,7 @@ workflow checks every push and pull request with
    retained artifact and verify it:
 
    ```sh
-   gh run download RUN_ID -n workspace-kit-release-SHA-1 -D DIR
+   gh run download RUN_ID -n workspace-kit-release-SHA-ATTEMPT -D DIR
    cat DIR/SOURCE_COMMIT
    (cd DIR && sha256sum -c SHA256SUMS)
    ```

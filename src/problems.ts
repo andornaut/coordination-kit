@@ -21,8 +21,8 @@ export type ProblemCode =
   | "remote-configuration-mismatch"
   | "mode-mismatch"
   | "wake-channel-invalid"
-  | "tmux-unavailable"
   // status
+  | "tmux-unavailable"
   | "role-check-unavailable"
   | "wakes-unavailable"
   | "coordination-unavailable"

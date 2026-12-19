@@ -145,9 +145,10 @@ them:
 }
 ```
 
-`check` and `status` list the problems and warnings of
-[`coordination-kit check`](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#check)
-and [`coordination-kit role check`](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#role-check)
+`check` lists the problems and warnings of
+[`coordination-kit check`](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#check),
+and `status` those of
+[`coordination-kit role check`](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#role-check),
 as Coordination Kit reports them, with Coordination Kit's codes. `check` also
 lists the [problems](https://github.com/andornaut/delivery-kit/blob/main/docs/reference/commands.md#problems)
 and warnings of `delivery-kit check`, with Delivery Kit's codes, absolute
@@ -169,7 +170,7 @@ Workspace Kit's own codes.
 | `remote-configuration-mismatch` | `status`, `instructions`                  | A live frontend lacks its [remote configuration](configuration.md#remote-configuration).   |
 | `mode-mismatch`                 | `status`, `instructions`                  | A live frontend does not run in its [launch mode](configuration.md#launch-mode-match).     |
 | `wake-channel-invalid`          | `status`, `instructions`                  | A role's wake channel cannot be built for its conversation.                                |
-| `tmux-unavailable`              | `status`, `instructions`                  | tmux inspection failed, so each selected session is blocked.                               |
+| `tmux-unavailable`              | `status`                                  | tmux inspection failed, so each selected session is blocked.                               |
 | `session-blocked`               | `status`, `instructions`, `start`, `stop` | A session is blocked. The message gives the reason.                                        |
 | `role-check-unavailable`        | `status`                                  | `coordination-kit role check` did not run.                                                 |
 | `wakes-unavailable`             | `status`                                  | The wake pause could not be read.                                                          |
@@ -187,9 +188,8 @@ Workspace Kit's own codes.
 workspace-kit check [ADDRESS...] [--root DIR]
 ```
 
-Checks configuration and inspects no process, pane or conversation. It
-validates `workspace-kit.json`, including its [namespace](configuration.md#namespace),
-and checks that:
+Checks configuration. It validates `workspace-kit.json`, including its
+[namespace](configuration.md#namespace), and checks that:
 
 - Coordination Kit, Delivery Kit and Workspace Kit are installed and readable
   at the workspace root and inside the
@@ -205,10 +205,10 @@ warnings. `check` reads no runtime state: no
 process, pane, conversation or Coordination Kit store. `status` reports
 runtime state, including stale wake channels.
 
-| Field      | Value                                                                                                                                                                                                              |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `kits`     | `installed`, each kit's version, and `unreadable`. An install whose `package.json` exists but cannot be read, parsed or matched to its package has version `null` and is listed in `unreadable` as `PATH: REASON`. |
-| `delivery` | `managed`, and `check`: Delivery Kit's check output, `{error}` when the call fails, or `null` when `delivery.managed` is `false`, since Delivery Kit reports a root with no delivery app as a problem.             |
+| Field      | Value                                                                                                                                                                                                                                                                                                                                                 |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kits`     | `launcherVersion`, the running Workspace Kit's version; `installed`, each kit's installed version; `unreadable`; and `peerRanges`, the Coordination Kit and Delivery Kit peer ranges. An install whose `package.json` exists but cannot be read, parsed or matched to its package has version `null` and is listed in `unreadable` as `PATH: REASON`. |
+| `delivery` | `managed`, and `check`: Delivery Kit's check output, `{error}` when the call fails, or `null` when `delivery.managed` is `false`, since Delivery Kit reports a root with no delivery app as a problem.                                                                                                                                                |
 
 A kit that is missing at the workspace root or outside its peer range is a
 problem, as is an unreadable install, such as
@@ -271,8 +271,7 @@ These add a problem:
   [launch mode](configuration.md#launch-mode-match):
   `ROLE: live frontend does not run in the configured MODE mode; preserved`;
 - a [stale wake channel](../design/architecture.md#stale-wake-channels):
-  `ROLE: wake channel runs a Coordination Kit that is no longer installed; reconnect /mcp or restart the session`;
-- an unavailable Coordination Kit store or Delivery Kit status call.
+  `ROLE: wake channel runs a Coordination Kit that is no longer installed; reconnect /mcp or restart the session`.
 
 ### Coordination counts
 
@@ -374,13 +373,11 @@ a `codex-thread-name-failed` problem with the message
 
 `--handoff ID` prepares the held [handoff targets](#handoff-targets) on the
 handoff's target harness. `--new` creates each Claude conversation with its
-registered ID, launched with `--session-id`, and with `--handoff` gives each
-Claude target a fresh ID instead, reported as `conversation` with
-`registered: false`; see [Handoff targets](#handoff-targets). Without both
-`--handoff` and `--new`, a role with no conversation on the target harness is
-reported as blocked. `--new` never creates a Codex thread: it reports a Codex
-session as blocked, and a Codex handoff target with no registered
-conversation with the command to run; see
+registered ID, launched with `--session-id`; with `--handoff`, each Claude
+target gets a fresh ID instead, as [Handoff targets](#handoff-targets)
+describes. Without both `--handoff` and `--new`, a role with no conversation on
+the target harness is reported as blocked. `--new` never creates a Codex
+thread and reports each Codex session as blocked; see
 [Prepare a handoff target](../guides/operations.md#prepare-a-handoff-target).
 
 `runner` is a single entry, `kept`, `started` or `blocked`, or `null` when
@@ -423,8 +420,9 @@ effective harness. A verified exit is reported as stopped. Registered IDs,
 queued input, recorded questions and delivery controls are preserved. Known
 pending prompts stay open: frontends of roles with a question in
 `coordination-kit question list --state pending`, and panes that show a
-prompt. `runner` is `stopped`, `already-stopped` or `blocked`, and a blocked
-`stop` names the Delivery Kit failure in its `reason`.
+prompt. `runner` is `stopped`, `already-stopped` or `blocked`, or `null` when
+`stop` leaves the runner alone, and a blocked `stop` names the Delivery Kit
+failure in its `reason`.
 
 ## help
 
