@@ -7,12 +7,12 @@ import { deliveryCheck, deliveryDiagnostics, stopManagedRunner } from "./deliver
 import { reconcileRunner } from "./start.ts";
 import type { DkPort } from "./types.ts";
 
-// Real Delivery Kit 21.0.0 output, with Coordination Kit 23.0.0, for one throwaway root at
+// Real Delivery Kit 22.0.0 output, with Coordination Kit 23.1.0, for one throwaway root at
 // /workspace whose app qual at /workspace/app delivers. dk-check-problem and
 // dk-runner-start-check-problem ran with loadLimit 0, dk-check-no-apps without delivery-kit.json
 // and dk-check-runtime-error at a root without Coordination Kit.
 const captured = JSON.parse(
-  readFileSync(new URL("testing/delivery-kit-21.json", import.meta.url), "utf8"),
+  readFileSync(new URL("testing/delivery-kit-22.json", import.meta.url), "utf8"),
 ) as Record<string, { status: number; stdout: string; stderr: string }>;
 const root = "/workspace";
 const env = { PATH: "/bin" };
@@ -73,7 +73,7 @@ test("check carries Delivery Kit's problems with each app as subject, and a runt
   }
 });
 
-test("status reads the Delivery Kit 21 runner with idle, notify and its resident version", () => {
+test("status reads the Delivery Kit 22 runner with idle, notify and its resident version", () => {
   assert.deepEqual(deliveryDiagnostics({ ...replay("dk-status-running"), env }, root), {
     runner: {
       status: "running",
@@ -82,7 +82,7 @@ test("status reads the Delivery Kit 21 runner with idle, notify and its resident
       idle: true,
       notify: ["ws"],
       identityStatus: "current",
-      deliveryKitVersion: "21.0.0",
+      deliveryKitVersion: "22.0.0",
     },
     apps: [{ app: "qual" }],
   });
@@ -166,7 +166,7 @@ test("start starts a stopped runner, keeps a running one and reports the refusal
   );
 });
 
-test("stop accepts the Delivery Kit 21 signal and none receipts and reports its problems", () => {
+test("stop accepts the Delivery Kit 22 signal and none receipts and reports its problems", () => {
   const signal = replay("dk-runner-stop-signal");
   assert.deepEqual(stopManagedRunner({ ...signal, env }, root), { pid: 169, action: "stopped" });
   assert.deepEqual(signal.calls, [["runner", "stop", "--root", root]]);
