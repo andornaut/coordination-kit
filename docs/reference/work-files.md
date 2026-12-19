@@ -1,9 +1,10 @@
 # Work files
 
 A work file records one request, its approved scope, decisions and outcome in Git. Each app keeps
-its work files in `<app path>/docs/work/<id>.md` on its checkout's `main`. Live progress (start,
-blocks, stage commits and finish) is recorded in the coordination store with the `work` verbs
-([store](store.md)). [`check`](#check) validates the files. See the
+its work files in `<app path>/docs/work/<id>.md` on its checkout's
+[default branch](configuration.md#remote-and-default-branch). Live progress (start, blocks, ready
+and finish) is recorded in the coordination store with the `work` verbs
+([work records](store.md#work-records)). [`check`](#check) validates the files. See the
 [work-file convention](https://github.com/andornaut/coordination-kit/blob/main/docs/work/README.md)
 this repository follows.
 
@@ -52,7 +53,7 @@ to the work file. Keep related and superseded IDs in front matter for tools that
 | `status`     | `proposed` or `approved` (both open), `done`, `declined`, `cancelled` or `superseded`.                                           |
 | `approved`   | Optional. A short approval reference, such as `user, 2026-11-18`; non-empty when present.                                        |
 | `related`    | A list of related work IDs.                                                                                                      |
-| `supersedes` | The ID of the item this one replaces; omitted otherwise.                                                                         |
+| `supersedes` | The ID, or a list of IDs, of the items this one replaces; omitted otherwise.                                                     |
 | `owner`      | The owning role as `APP/ROLE`, such as `dashboard/builder`, in an app with several roles; optional (`APP`) in a single-role app. |
 | `ai-review`  | `required` or `off` overrides the [project AI review default](../guides/ai-review.md#decide-when-to-review).                     |
 
@@ -100,9 +101,8 @@ Evidence is recorded at `ci:run-42/input-checks`.
 
 A worker builds an item in a worktree at `.worktrees/<work-id>` in its checkout's root, on a
 branch `<work-id>` from the default branch, such as `.worktrees/ops-0001` on branch `ops-0001`
-for `ops:ops-0001`. To keep these worker worktrees untracked, add `.worktrees/` to the
-checkout's `.gitignore`; see [role directories](configuration.md#role-directories). Projects may
-use any other branch.
+for `ops:ops-0001`. Git must ignore them; see [state](configuration.md#state). Projects may use
+any other branch.
 
 ## Journal branch
 
@@ -113,12 +113,6 @@ for an app in a subdirectory. Apps that share a checkout keep
 separate journals. The remote is the checkout's only Git remote; see
 [remote and default branch](configuration.md#remote-and-default-branch).
 
-## Forge
-
-The [CI](configuration.md#ci) wait of `work verify` reaches GitHub through `gh`, at the
-`OWNER/REPO` repository the remote's `github.com` URL names. A remote URL that names no GitHub
-repository has no CI to wait for.
-
 ## Close on release
 
 An item is done once it is released: its work file says `done` on the default branch, that commit
@@ -127,10 +121,11 @@ whose file on the default branch says `done` or `superseded` with one `work veri
 (`work-not-done` for any other status).
 
 1. The released commit is the newest commit on the app's
-   [default branch](configuration.md#remote-and-default-branch) that set `status: done`. With a
-   remote, the remote's default branch must contain it (`work-not-pushed`).
-2. Every CI run the forge reports on that commit must pass; `work verify` waits for runs still
-   running. Otherwise the item stays open, and `work verify` reports the runs under `ci` and exits 1.
+   [default branch](configuration.md#remote-and-default-branch) that set `status: done`
+   (`work-merge-unobserved` without one). With one remote, the remote's default branch must
+   contain it (`work-not-pushed`).
+2. Every CI run the [forge](configuration.md#ci) reports on that commit must pass; `work verify`
+   waits for runs still running. Otherwise the item stays open, and `work verify` reports the runs under `ci` and exits 1.
 3. The close records the released commit, which `work list` and `work show` report as `commit`.
 
 A `superseded` item needs a successor on the default branch that names it in `supersedes`
@@ -149,21 +144,21 @@ the working tree, and the local links of its documentation at `HEAD`
 work items are `docs/work/*.md` other than `docs/work/README.md`. Other files, such as a
 hand-written index under `docs/work/index/` or a design page, are ordinary documentation.
 
-| Code                                                      | Rule                                                                                                                                                                                                                                                                                   |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `front-matter-missing`, `front-matter-invalid`            | The file opens with a `---` block of `key: value` lines; a list is `[a, b]`.                                                                                                                                                                                                           |
-| `field-missing`, `field-invalid`, `field-unknown`         | `id`, `title` and `status` are present and non-empty; `approved` (non-empty when present), `related`, `supersedes` (one ID or a list), `owner` (an address of the app) and `ai-review` are optional; any other field, such as the retired `shipment` and `design`, is `field-unknown`. |
-| `decision-invalid`                                        | Every bullet of a Decisions section that starts with `- D` and a digit is a [decision line](#decision-lines) with a calendar date, a unique `D<n>` and a local `supersedes` target that exists.                                                                                        |
-| `status-invalid`                                          | `status` is `proposed`, `approved`, `done`, `declined`, `cancelled` or `superseded`.                                                                                                                                                                                                   |
-| `id-invalid`, `id-mismatch`, `id-duplicate`               | `id` is a prefix and a zero-padded sequence (`ck-0001`), equals the file name and is unique.                                                                                                                                                                                           |
-| `supersedes-missing`                                      | Every `supersedes` target is an existing work item.                                                                                                                                                                                                                                    |
-| `home-path`, `session-uuid`, `host-name`                  | No work file or the convention document contains a home-directory absolute path, a UUID or this machine's host name as a whole word.                                                                                                                                                   |
-| `app-root-conflict`                                       | An app other than the root has no `coordination-kit.json` of its own, in its directory or at the top of its checkout.                                                                                                                                                                  |
-| `instructions-missing`, `instructions-name-conflict`      | Each role an app declares in `roles` has its own `<role>.md` in its instructions root, which is not an app's instructions; see [instructions](configuration.md#instructions).                                                                                                          |
-| `remote-missing`, `remote-ambiguous`, `branch-unresolved` | The app checkout has exactly one Git remote, and its HEAD ref names the default branch; see [remote and default branch](configuration.md#remote-and-default-branch).                                                                                                                   |
-| `work-dir-missing`                                        | `docs/work/` exists.                                                                                                                                                                                                                                                                   |
-| `broken-link`, `broken-anchor`                            | Local links and anchors in the documentation resolve. Links in finished work files are not checked.                                                                                                                                                                                    |
-| `app-unavailable`, `docs-unavailable`                     | The app's checkout or its committed documentation could not be read.                                                                                                                                                                                                                   |
+| Code                                                      | Rule                                                                                                                                                                                                                                     |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `front-matter-missing`, `front-matter-invalid`            | The file opens with a `---` block of `key: value` lines; a list is `[a, b]`.                                                                                                                                                             |
+| `field-missing`, `field-invalid`, `field-unknown`         | `id`, `title` and `status` are present and non-empty; `approved` (non-empty when present), `related`, `supersedes` (one ID or a list), `owner` (an address of the app) and `ai-review` are optional; any other field is `field-unknown`. |
+| `decision-invalid`                                        | Every bullet of a Decisions section that starts with `- D` and a digit is a [decision line](#decision-lines) with a calendar date, a unique `D<n>` and a local `supersedes` target that exists.                                          |
+| `status-invalid`                                          | `status` is `proposed`, `approved`, `done`, `declined`, `cancelled` or `superseded`.                                                                                                                                                     |
+| `id-invalid`, `id-mismatch`, `id-duplicate`               | `id` is a prefix and a zero-padded sequence (`ck-0001`), equals the file name and is unique.                                                                                                                                             |
+| `supersedes-missing`                                      | Every `supersedes` target is an existing work item.                                                                                                                                                                                      |
+| `home-path`, `session-uuid`, `host-name`                  | No work file or the convention document contains a home-directory absolute path, a UUID or this machine's host name as a whole word.                                                                                                     |
+| `app-root-conflict`                                       | An app other than the root has no `coordination-kit.json` of its own, in its directory or at the top of its checkout.                                                                                                                    |
+| `instructions-missing`, `instructions-name-conflict`      | Each role an app declares in `roles` has its own `<role>.md` in its instructions root, which is not an app's instructions; see [instructions](configuration.md#instructions).                                                            |
+| `remote-missing`, `remote-ambiguous`, `branch-unresolved` | The app checkout has exactly one Git remote, and its HEAD ref names the default branch; see [remote and default branch](configuration.md#remote-and-default-branch).                                                                     |
+| `work-dir-missing`                                        | `docs/work/` exists.                                                                                                                                                                                                                     |
+| `broken-link`, `broken-anchor`                            | Local links and anchors in the documentation resolve. Links in finished work files are not checked.                                                                                                                                      |
+| `app-unavailable`, `docs-unavailable`                     | The app's checkout or its committed documentation could not be read.                                                                                                                                                                     |
 
 Stdout is one JSON object, `{"schema": 1, "ok", "apps", "problems", "warnings"}`. Each app entry
 has `app`, `path`, `revision` (the `HEAD` the documentation was read at), `dirty` (tracked files

@@ -9,23 +9,26 @@
 | `schema`, `revision`, `updatedAt` | `1`, a non-negative integer incremented on every write, and a UTC timestamp.                                                                                |
 | `harness`                         | `claude` or `codex`: the default harness for roles without an override.                                                                                     |
 | `host`                            | `nativeProjectId` and `root` (relative to the root, normally `.`).                                                                                          |
-| `roles.<key>`                     | `ownership`, `conversations` (`claude` and `codex`, each an ID or null), and optional `harness`, `branch`, `phase` and `activation` (`marker`).             |
+| `roles.<key>`                     | `ownership`, `conversations` (`claude` and `codex`, each a canonical UUID or null), and optional `harness`, `branch`, `phase` and `activation` (`marker`).  |
 | `operations.<app>`                | `busOwner` (a registered role key), optional `activation.marker` and `lastAdoption` (`at`, `version`, `cliSha256`, optional `integrity` and `evidenceRef`). |
 | `transfers[]`                     | `marker`, `from`, `to`, `phase` (`source-held`, `accepted` or `active-confirmed`) and `roles`.                                                              |
 
 - A role's working directory is derived from the configuration, never stored; see
   [role directories](configuration.md#role-directories). Any other field is `registry-invalid`.
 - A role key has the address shape: `APP` for a single-role app and `APP/ROLE` otherwise, with
-  slug parts. Every key must be a [configured role](configuration.md#apps-and-roles), and every
-  `operations` key a configured app. The reserved `coordination-kit/operator` and
-  `coordination-kit/watchdog` are refused.
+  slug parts. Every key must be a [configured role](configuration.md#apps-and-roles)
+  (`registry-role-unconfigured` otherwise, naming the key), and every `operations` key a
+  configured app. The reserved `coordination-kit/operator` and `coordination-kit/watchdog` are
+  refused.
 - `ownership` other than `active`, or `phase` `held` or `source-held`, withholds wakes, and the
   phase refuses `role join` with `session-held`, except from a handoff's target harness. A registry
   entry records a binding; it never proves that a session is running.
 - Every writer holds `registry.lock`, rejects a changed `revision`, validates the result, writes
-  durably and increments `revision`. Coordination Kit seeds the registry (`init`, or the first
-  `role join`) and otherwise writes only role entries and bindings, harness overrides and the keys
-  `role rename` changes, preserving every other field.
+  durably and increments `revision`. Coordination Kit seeds the registry at revision 1 and
+  otherwise writes only role entries and bindings, harness overrides and the keys `role rename`
+  changes, preserving every other field. `init` seeds `harness` `codex` and an unbound `active`
+  entry per role; the first `role join` without a registry seeds the session's harness and the
+  joined role.
 
 ## How bindings change
 
@@ -119,8 +122,8 @@ facts as one JSON object. It needs no session and runs while roles are held.
 }
 ```
 
-- `revision` is the registry revision; `root` and `stateDir` are absolute real paths. `stateDir`
-  is Coordination Kit's own state folder. Other kits derive theirs from `root`, as
+- `revision` is the registry revision; `root` is the root's absolute real path and `stateDir` the
+  absolute path of Coordination Kit's own state folder. Other kits derive theirs from `root`, as
   `<root>/.<kit>/`; see [kit state](configuration.md#kit-state).
 - `apps` lists every configured app with its absolute `path`, its checkout's
   [default branch](configuration.md#remote-and-default-branch) `branch`, its
@@ -177,8 +180,8 @@ role, without sending anything or needing a session:
 | Field      | Meaning                                                                                                                                                                    |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `bound`    | The role has a conversation on its effective harness.                                                                                                                      |
-| `exists`   | The harness has that conversation: one Claude transcript, or a Codex `thread/read` match. Null when unknown.                                                               |
-| `socket`   | Codex only: the control socket answered. Null for Claude.                                                                                                                  |
+| `exists`   | The harness has that conversation: one Claude transcript, or a Codex `thread/read` match. Null when unknown or the role is unbound.                                        |
+| `socket`   | Codex only: the control socket answered. Null for Claude and for an unbound role.                                                                                          |
 | `problems` | At most one per failing role, its address as `subject`: `role-unregistered`, `role-unbound`, `conversation-missing`, `conversation-unknown` or `codex-socket-unavailable`. |
 
 Claude roles are checked against the transcripts under `$CLAUDE_CONFIG_DIR/projects`, else
@@ -197,8 +200,8 @@ launching sessions, frontends and readiness of the running process. Neither `rol
 
 ## Codex control socket
 
-Wakes, `role list` and `role check` use `resolveCodexControlSocket({env, home?, controlSocket?})`:
-an explicit option, then `CODEX_CONTROL_SOCKET`, then
-`.codex/app-server-control/app-server-control.sock` under `home`, else `$HOME`. It returns
-`{path, source}`, where `source` is `option`, `environment` or `managed`. Selection reads nothing,
-and an invalid explicit path never falls back.
+Wakes, `role list` and `role check` use `$CODEX_CONTROL_SOCKET` when it is set, else
+`$HOME/.codex/app-server-control/app-server-control.sock`. Selection reads nothing. A set
+`CODEX_CONTROL_SOCKET` that is not a nonempty absolute path never falls back to the default:
+`role list` exits 1 when it would report the socket, and `role check` reports each bound Codex
+role as `codex-socket-unavailable`.

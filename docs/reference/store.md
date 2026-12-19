@@ -31,10 +31,10 @@ Sequence numbers below are illustrative.
         └── 0000000000000003.json
 ```
 
-| Path                               | Content                                                                                                                                                   |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `journal/batches/<first-seq>.json` | One committed transaction: `{"events": [...], "schema": 2}` as canonical JSON. The name is the batch's first sequence padded to 16 digits.                |
-| `writer.lock`                      | The journal lock: a writer holds it exclusively, a reader shared. A writer waits up to 10 seconds for it, then refuses with the transient `journal-busy`. |
+| Path                               | Content                                                                                                                                                  |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `journal/batches/<first-seq>.json` | One committed transaction: `{"events": [...], "schema": 2}` as canonical JSON. The name is the batch's first sequence padded to 16 digits.               |
+| `writer.lock`                      | The journal lock: a writer holds it exclusively, a reader shared. A writer waits up to 5 seconds for it, then refuses with the transient `journal-busy`. |
 
 A batch is written to a temporary file and renamed into place, so a reader sees whole batches
 only. [store prune](commands.md#store-prune) writes the replacement journal to `journal.next/`,
@@ -83,16 +83,16 @@ holds and wake guards still apply to the operator.
 
 The committed journal is append-only.
 
-| Field      | Content                                                                                                   |
-| ---------- | --------------------------------------------------------------------------------------------------------- |
-| `seq`      | 1, 2, 3, ... in commit order.                                                                             |
-| `key`      | Unique idempotency key per write, such as `msg.sent:<id>` or `hold.set:<id>`.                             |
-| `kind`     | Dotted lower-case kind, such as `msg.sent`.                                                               |
-| `actor`    | `role` and `nativeId`: the session binding, the operator or the watchdog. Wake events have a null role.   |
-| `at`       | ISO 8601 UTC time of the write.                                                                           |
-| `payload`  | The canonical JSON payload: keys sorted at every depth, no whitespace.                                    |
-| `prevHash` | The previous event's `hash`; 64 zeros for seq 1.                                                          |
-| `hash`     | sha256 of `prevHash`, a newline and the canonical JSON of `{actor, at, key, kind, payload, schema, seq}`. |
+| Field      | Content                                                                                                                          |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `seq`      | 1, 2, 3, ... in commit order.                                                                                                    |
+| `key`      | Unique idempotency key per write, such as `msg.sent:<id>` or `hold.set:<id>`.                                                    |
+| `kind`     | Dotted lower-case kind, such as `msg.sent`.                                                                                      |
+| `actor`    | `role` and `nativeId`: the session binding, the operator or the watchdog. Wake events have a null role.                          |
+| `at`       | ISO 8601 UTC time of the write.                                                                                                  |
+| `payload`  | The canonical JSON payload: keys sorted at every depth, no whitespace.                                                           |
+| `prevHash` | The previous event's `hash`; 64 zeros for seq 1.                                                                                 |
+| `hash`     | sha256 of `prevHash`, a newline and the canonical JSON of `{actor, at, key, kind, payload, schema, seq}`, where `schema` is `1`. |
 
 Coordination Kit writes these kinds:
 
@@ -104,6 +104,7 @@ Coordination Kit writes these kinds:
 | Holds     | `hold.set`, `hold.released`                                                                                                             |
 | Sessions  | `session.started`, `handoff.opened`, `handoff.ready`, `handoff.state`                                                                   |
 | Work      | `work.started`, `work.blocked`, `work.unblocked`, `work.ready`, `work.finished`                                                         |
+| Names     | `name.renamed`                                                                                                                          |
 
 A kind without a projection is still stored and chained, so a later projection can read it on its
 next rebuild.
@@ -262,7 +263,6 @@ to 20 of its unread message IDs, and links them as `role`, `wake` and `message` 
 later failures in the same streak store nothing; the role's next inbox read starts a new streak.
 The store then attempts one guarded wake of the recipient.
 
-Without an app at `.`, or when the registry does not bind its default role, no report is stored.
 The recipient's own failed wakes are never reported to itself.
 
 ## Workspace wake pause
@@ -369,10 +369,9 @@ ID again with the same owner, scope and reason while it is active is a no-op; an
 including after release, is `id-conflict`. `hold release HOLD_ID` releases a hold for its owner or
 the operator (`not-owner` otherwise); a repeat is a no-op.
 
-A role or app hold withholds wakes to each role it holds, refuses `work start` of an item of either
-kind that a held role owns (`work-held`), and refuses a held role's own transitions of a proposed
-item (`app-role-held`). The operator may still cancel or rewire such an item. A work hold
-covers its item. Releasing a hold attempts one guarded wake of each role it held.
+A role or app hold withholds wakes to each role it holds. `work start` refuses an item that a hold
+covers (`work-held`): a role hold covers the items its role owns, an app hold every item of its
+app, and a work hold its item. Releasing a hold attempts one guarded wake of each role it held.
 
 A hold whose app, role or item no longer exists holds nothing. `hold list` without an address still
 lists it, and its owner or the operator can release it.
@@ -496,13 +495,8 @@ repeated transition writes nothing.
 
 ### Verify and close
 
-`work verify WORK` closes an item once:
-
-- `done`: its released commit, the newest commit on the default branch that set `status: done`, is
-  on the remote's default branch (`work-not-pushed`) and every CI run on it passed; until they
-  pass, it reports the runs under `ci` and exits 1. Any other status is `work-not-done`.
-- `superseded`: a work file on the default branch must name it in `supersedes`
-  (`successor-missing`).
+`work verify WORK` closes a `done` item once it is released and a `superseded` item once a
+successor names it; see [close on release](work-files.md#close-on-release).
 
 The `work.finished` payload is `{repository, id, owner, sha}` for `done`, where `repository` holds
 the app ID and `sha` the released commit; it adds `status` for `cancelled`, and `status` and

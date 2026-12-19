@@ -34,7 +34,8 @@ schema 2.
 | `instructionsRoot` | No       | The directory holding app and role instructions, default `docs/roles`; see [instructions](#instructions). |
 | `review`           | No       | The AI review stage for work items; see [review](#review).                                                |
 
-Unknown keys, such as `briefRoot`, are refused. Each problem is reported with its JSON pointer.
+Unknown keys, and keys whose names look like secrets, are refused. Each problem is reported with
+its JSON pointer.
 
 ### Remote and default branch
 
@@ -50,9 +51,11 @@ The default branch, the branch work items land on, is the one `refs/remotes/<rem
 | Several remotes               | `main`         | `remote-ambiguous`, naming the remotes without their URLs      |
 
 A clone has the remote's HEAD ref; a checkout whose remote was added later needs `set-head`.
-`status`, `work`, AI review and [role list](commands.md#role-list) use the same branch. Fetch,
-push, the forge and work sync refuse a checkout without a remote with `remote-missing`, and every
-`work` command that lands an item refuses several remotes with `remote-ambiguous`.
+`status`, `work`, AI review and [role list](commands.md#role-list) use the same branch.
+[work sync](commands.md#work-sync) refuses a checkout without a remote with `remote-missing` and
+one with several with `remote-ambiguous`. [work verify](commands.md#work-verify) skips the push
+check in both cases; for a `done` item it then has no CI to wait for without a remote, and refuses
+several remotes with `remote-ambiguous`.
 
 ## Apps and roles
 
@@ -63,7 +66,8 @@ Its key in `apps` is the app ID.
   apps may share a checkout. A project is one app at `"."`. A path that normalizes to the root,
   such as `./`, is the app at `.` everywhere: for owners outside every app in `status` and for
   [wake failure reports](#wake-failure-reports).
-- `name`: display name, default the app ID; `role list` reports it.
+- `name`: display name of at most 64 letters, digits, spaces, `.`, `_` and `-`, starting with a
+  letter or digit; default the app ID. `role list` reports it.
 - `short`: a short name other tools use in labels, such as Workspace Kit's window names; default
   the app ID. It is a slug like an app ID. Two apps may not share one, and an app's `short` may not
   be another app's ID (`config-invalid`). Coordination Kit only reports it, in
@@ -116,8 +120,7 @@ For example:
 [role join](commands.md#role-join) syncs the role's skills into `.agents/skills/` there, which
 Claude Code reads through the link `.claude/skills`, and a [wake](store.md#wakes) looks for its
 Codex conversation there. A session may run commands from a linked worktree with the primary
-checkout as `--root`. To keep worker worktrees untracked, add `.worktrees/` to `.gitignore`; no kit
-writes it.
+checkout as `--root`. Git must ignore worker worktrees; see [state](#state).
 
 ### Instructions
 
@@ -170,7 +173,7 @@ each an absolute path, or null when the file is missing. [check](commands.md#che
 declared role whose file is missing, including when the root directory is, as
 `instructions-missing`, and each whose file is an app's instructions as
 `instructions-name-conflict`, and exits 1. [init](commands.md#init) with several roles writes
-placeholder instructions for each role in `docs/roles`.
+placeholder instructions for each role in the app's instructions root.
 
 ### One root per app
 
@@ -184,8 +187,8 @@ app's own file, or remove the app from one of the two configurations.
 
 [Wake failure reports](store.md#wake-failure-reports) from `coordination-kit/watchdog` go to the
 default role of the app at `.`: its only role for a single-role app, such as `workspace` above, or
-its `defaultRole`. Nothing configures the recipient. Without an app at `.`, or when the registry
-does not bind that role, no report is sent.
+its `defaultRole`. Nothing configures the recipient. Without exactly one app at `.`, or when the
+registry does not bind that role, no report is sent.
 
 ## Review
 
@@ -222,9 +225,8 @@ requires each to pass. A commit without runs passes once 120 seconds of the wait
 the forge can register its runs. There is nothing to configure.
 
 The forge is GitHub: each checkout's remote URL names an `OWNER/REPO` repository on `github.com`.
-A checkout without a remote, or whose remote names no GitHub repository, has no CI to wait for,
-and PR steps refuse it with `remote-missing` or `app-forge-unconfigured`. `gh` must be
-authenticated by the operator.
+A checkout without a remote, or whose remote names no GitHub repository, has no CI to wait for.
+`gh` must be authenticated by the operator.
 
 ## State
 
@@ -238,16 +240,20 @@ Besides tracked files, Coordination Kit leaves these in a checkout:
 - `.worktrees/<work-id>/` at each app's checkout root, an item's worker worktree. A `.worktrees/`
   pattern in `.gitignore` ignores them.
 
-| Location                                                     | Git     | Content                                                                   |
-| ------------------------------------------------------------ | ------- | ------------------------------------------------------------------------- |
-| `coordination-kit.json`, `package.json`, `package-lock.json` | Tracked | Apps and roles, and the kit pin for npm installs.                         |
-| `<app path>/docs/work/`                                      | Tracked | Work files and decision lines.                                            |
-| `registry.json`, `registry.lock`                             | Ignored | Session bindings.                                                         |
-| `coordination/`                                              | Ignored | The [journal](store.md) and its writer lock.                              |
-| `wake/`, `channel/`, `artifacts/`                            | Ignored | [Wake files](messages.md#wake-files), channel status files and artifacts. |
-| `workspace-wakes-paused.json`, `work-sync-*.json`            | Ignored | The [wake pause](commands.md#wake-pause) marker and work sync cursors.    |
+| Location                                                     | Git     | Content                                                                             |
+| ------------------------------------------------------------ | ------- | ----------------------------------------------------------------------------------- |
+| `coordination-kit.json`, `package.json`, `package-lock.json` | Tracked | Apps and roles, and the kit pin for npm installs.                                   |
+| `<app path>/docs/work/`                                      | Tracked | Work files and decision lines.                                                      |
+| `registry.json`, `registry.lock`                             | Ignored | Session bindings.                                                                   |
+| `coordination/`                                              | Ignored | The [journal](store.md) and its writer lock.                                        |
+| `wake/`, `channel/`                                          | Ignored | [Wake files](messages.md#wake-files), Codex wake receipts and channel status files. |
+| `workspace-wakes-paused.json`, `work-sync-*.json`            | Ignored | The [wake pause](commands.md#wake-pause) marker and work sync cursors.              |
+| `init.lock`, `workspace-wakes.lock`, `work-sync.lock`        | Ignored | Locks of `init`, the wake pause and `work sync`.                                    |
+| `artifacts/`                                                 | Ignored | Evidence files roles may cite; Coordination Kit neither writes nor reads them.      |
 
-Every record stays in the state directory.
+[AI review](#review) keeps its reports and lock outside the state directory, in each app
+checkout's Git common directory under `coordination-kit/ai-work-review/`, one directory per work
+ID.
 
 ```text
 workspace/
@@ -256,7 +262,7 @@ workspace/
   .coordination-kit/                             ignored
     registry.json, registry.lock
     coordination/
-    wake/, channel/, artifacts/
+    wake/, channel/
   delivery-kit.json, .delivery-kit/              another kit's configuration and state
 dashboard/
   docs/work/                                     tracked
@@ -271,8 +277,7 @@ own sibling folder `<root>/.<kit>/`: `coordination-kit.json` and `.coordination-
 `delivery-kit.json` and `.delivery-kit/`, `workspace-kit.json` and `.workspace-kit/`. Other kits
 derive their folder from the `root` that [role list](registry.md#role-list) reports, and keep
 per-app state inside it, such as Delivery Kit's `.delivery-kit/apps/<id>/bus/`. Coordination Kit
-reports no other kit's folder and creates, reads or moves nothing in it. The `.gitignore` pattern
-`/.*-kit/` ignores every kit's state folder; the user adds it.
+reports no other kit's folder and creates, reads or moves nothing in it.
 
 See the [app configuration example](https://github.com/andornaut/coordination-kit/blob/main/examples/app-config.json)
 and the [workspace example](https://github.com/andornaut/coordination-kit/blob/main/examples/config.json).
