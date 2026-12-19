@@ -38,7 +38,7 @@ export function assertNotifyAddresses(roleList: RoleList, notify: string[]): voi
 const rootFlag = "--root";
 
 /**
- * Delivery Kit 22 command lines for the workspace's one runner. Every Delivery
+ * Delivery Kit 23 command lines for the workspace's one runner. Every Delivery
  * Kit call takes its arguments from here. `runner start` passes the complete
  * notify set; without addresses the runner has no other recipients.
  */
@@ -145,7 +145,7 @@ export interface RunnerStatus {
 }
 
 /**
- * The root runner from Delivery Kit 22 `status --root`: its `status`
+ * The root runner from Delivery Kit 23 `status --root`: its `status`
  * ("running" or "not running"), `runnerLockHeld`, `loopLockHeld`,
  * `identityStatus`, `identity.pid`, `idle`, `notify` and `provenance`.
  */

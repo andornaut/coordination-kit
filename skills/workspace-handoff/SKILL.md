@@ -27,7 +27,7 @@ define launch and verification. `wk start` installs this skill; edit it only in 
 2. Each source parks as coordination-session says, ending with `ck handoff ready`. For a
    source that cannot act, use the [recovery prepare](#recovery-prepare).
 3. When `workspace-kit.json` sets `delivery.managed` and every role is ready, deliver each
-   delivery app whose `main` is ahead of `origin/main` with `dk delivery request APP --key KEY`,
+   delivery app whose `main` is ahead of `origin/main` with `dk delivery ship APP --key KEY`,
    repeating the key until the receipt reports the outcome. Route a failed check to the app's
    owner. Stop the runner only if the user asks, with `dk runner stop`.
 4. Sources stay idle so the handoff can be cancelled. Sending needs a separate user request.
