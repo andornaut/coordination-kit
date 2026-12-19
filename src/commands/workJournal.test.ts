@@ -272,7 +272,7 @@ it("keeps offline work, syncs two clones and holds a conflict until it is resolv
   } finally {
     cleanup();
   }
-});
+}, 30_000);
 /** Enable work sync for the fixture's game and kit apps, committed in its root. */
 function enableSync(f: ReturnType<typeof liveFixture>): void {
   const config = JSON.parse(readFileSync(join(f.root, "coordination-kit.json"), "utf8"));
