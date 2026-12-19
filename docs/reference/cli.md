@@ -7,7 +7,7 @@ describes its commands; this page states the rules they follow.
 ## Principles
 
 1. **Grammar.** `KIT [GLOBAL] NOUN VERB [SUBJECT...] [--options]`. Bare top-level verbs are only
-   `init`, `install`, `check`, `status` and `help`, plus bare verbs for the kit's primary noun.
+   `init`, `check`, `status` and `help`, plus bare verbs for the kit's primary noun.
 2. **Global options**, accepted anywhere before `--`: `--root DIR` (else `COORDINATION_KIT_ROOT`,
    else the working directory), `--format json|text`, `-h`/`--help` and `--version [--json]`.
    Every kit has a `help [WORDS...]` verb.
@@ -15,7 +15,7 @@ describes its commands; this page states the rules they follow.
    reference is `KIND:ID`, or a bare ID when the flag names the kind.
 4. **Output.** Stdout is one compact camelCase JSON object that starts with `schema`;
    `--format text` prints the form for people. A validation result is
-   `{schema, ok, problems: [{code, message, path?, subject?}], warnings: [...]}`.
+   `{schema, ok, problems: [{code, message, path?, line?, subject?}], warnings: [...]}`.
 5. **Exit codes.** 0 success, 1 problems or a transient error, 2 usage, 3 refusal. `status` exits
    0 whenever it prints a report, with `complete: false` for partial data.
 6. **Errors.** Stderr is `KIT: MESSAGE` and one `Hint: run KIT COMMAND --help` line, never the full

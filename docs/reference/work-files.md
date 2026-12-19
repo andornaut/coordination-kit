@@ -116,21 +116,9 @@ separate journals. The remote is the checkout's only Git remote; see
 ## Close on release
 
 An item is done once it is released: its work file says `done` on the default branch, that commit
-is on the remote's default branch, and every CI run on it passed. The owner closes a work-file item
-whose file on the default branch says `done` or `superseded` with one `work verify APP:WORK_ID`
-(`work-not-done` for any other status).
-
-1. The released commit is the newest commit on the app's
-   [default branch](configuration.md#remote-and-default-branch) that set `status: done`
-   (`work-merge-unobserved` without one). With one remote, the remote's default branch must
-   contain it (`work-not-pushed`).
-2. Every CI run the [forge](configuration.md#ci) reports on that commit must pass; `work verify`
-   waits for runs still running. Otherwise the item stays open, and `work verify` reports the runs
-   under `ci` and exits 1.
-3. The close records the released commit, which `work list` and `work show` report as `commit`.
-
-A `superseded` item needs a successor on the default branch that names it in `supersedes`
-(`successor-missing`). Close an item whose work file says `cancelled` with `work cancel`.
+is on the remote's default branch, and every CI run on it passed. Its owner closes it, and a
+`superseded` item, with [work verify](commands.md#work-verify); a `cancelled` item closes with
+[work cancel](commands.md#work-cancel).
 
 ## check
 
@@ -139,35 +127,23 @@ coordination-kit check
 coordination-kit check dashboard
 ```
 
-`check [APP]` validates every configured app, or one. For each app it checks the work files in
-the working tree, and the local links of its documentation at `HEAD`
-([project documentation](../guides/project-documentation.md#audit-a-requirement)). The app's
-work items are `docs/work/*.md` other than `docs/work/README.md`. Other files, such as a
-hand-written index under `docs/work/index/` or a design page, are ordinary documentation.
+[`check`](commands.md#check) applies these rules to each app's work files; its output, exit
+status and its other problems are described there. The app's work items are `docs/work/*.md`
+other than `docs/work/README.md`. Other files, such as a hand-written index under
+`docs/work/index/` or a design page, are ordinary documentation.
 
-| Code                                                      | Rule                                                                                                                                                                                                                                     |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `front-matter-missing`, `front-matter-invalid`            | The file opens with a `---` block of `key: value` lines; a list is `[a, b]`.                                                                                                                                                             |
-| `field-missing`, `field-invalid`, `field-unknown`         | `id`, `title` and `status` are present and non-empty; `approved` (non-empty when present), `related`, `supersedes` (one ID or a list), `owner` (an address of the app) and `ai-review` are optional; any other field is `field-unknown`. |
-| `decision-invalid`                                        | Every bullet of a Decisions section that starts with `- D` and a digit is a [decision line](#decision-lines) with a calendar date, a unique `D<n>` and a local `supersedes` target that exists.                                          |
-| `status-invalid`                                          | `status` is `proposed`, `approved`, `done`, `declined`, `cancelled` or `superseded`.                                                                                                                                                     |
-| `id-invalid`, `id-mismatch`, `id-duplicate`               | `id` is a prefix and a zero-padded sequence (`ck-0001`), equals the file name and is unique.                                                                                                                                             |
-| `supersedes-missing`                                      | Every `supersedes` target is an existing work item.                                                                                                                                                                                      |
-| `home-path`, `session-uuid`, `host-name`                  | No work file or the convention document contains a home-directory absolute path, a UUID or this machine's host name as a whole word.                                                                                                     |
-| `app-root-conflict`                                       | An app other than the root has no `coordination-kit.json` of its own, in its directory or at the top of its checkout.                                                                                                                    |
-| `instructions-missing`, `instructions-name-conflict`      | Each role an app declares in `roles` has its own `<role>.md` in its instructions root, which is not an app's instructions; see [instructions](configuration.md#instructions).                                                            |
-| `remote-missing`, `remote-ambiguous`, `branch-unresolved` | The app checkout has exactly one Git remote, and its HEAD ref names the default branch; see [remote and default branch](configuration.md#remote-and-default-branch).                                                                     |
-| `work-dir-missing`                                        | `docs/work/` exists.                                                                                                                                                                                                                     |
-| `broken-link`, `broken-anchor`                            | Local links and anchors in the documentation resolve. Links in finished work files are not checked.                                                                                                                                      |
-| `app-unavailable`, `docs-unavailable`                     | The app's checkout or its committed documentation could not be read.                                                                                                                                                                     |
+| Code                                              | Rule                                                                                                                                                                                                                                     |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `front-matter-missing`, `front-matter-invalid`    | The file opens with a `---` block of `key: value` lines; a list is `[a, b]`.                                                                                                                                                             |
+| `field-missing`, `field-invalid`, `field-unknown` | `id`, `title` and `status` are present and non-empty; `approved` (non-empty when present), `related`, `supersedes` (one ID or a list), `owner` (an address of the app) and `ai-review` are optional; any other field is `field-unknown`. |
+| `decision-invalid`                                | Every bullet of a Decisions section that starts with `- D` and a digit is a [decision line](#decision-lines) with a calendar date, a unique `D<n>` and a local `supersedes` target that exists.                                          |
+| `status-invalid`                                  | `status` is `proposed`, `approved`, `done`, `declined`, `cancelled` or `superseded`.                                                                                                                                                     |
+| `id-invalid`, `id-mismatch`, `id-duplicate`       | `id` is a prefix and a zero-padded sequence (`ck-0001`), equals the file name and is unique.                                                                                                                                             |
+| `supersedes-missing`                              | Every `supersedes` target is an existing work item.                                                                                                                                                                                      |
+| `home-path`, `session-uuid`, `host-name`          | No work file or the convention document contains a home-directory absolute path, a UUID or this machine's host name as a whole word.                                                                                                     |
+| `work-dir-missing`                                | `docs/work/` exists.                                                                                                                                                                                                                     |
 
-Stdout is one JSON object, `{"schema": 1, "ok", "apps", "problems", "warnings"}`. Each app entry
-has `app`, `path`, `revision` (the `HEAD` the documentation was read at), `dirty` (tracked files
-differ from it) and `workItems`. Each problem has its `code`, `message`, `path` relative to the app, optional `line` and the app ID as
-`subject`. A problem never echoes the matched path or UUID. `warnings` lists each deprecated
-configuration key with its `code` `config-deprecated`, `message` and `path`; a warning does not
-fail the check. The command exits 0 without problems, else 1 after the report, and exits 2 on a
-usage error.
+A problem never echoes the matched path or UUID.
 
 ## Decision lines
 

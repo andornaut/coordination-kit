@@ -272,7 +272,7 @@ describe("standalone Codex wake recovery", () => {
       reason: "codex-inventory-unverified",
       status: "guarded",
     });
-    expect(await wakeWith(failing(new ControlSocketPathError()))).toMatchObject({
+    expect(await wakeWith(failing(new ControlSocketPathError("environment")))).toMatchObject({
       reason: "codex-control-socket-invalid",
       status: "guarded",
     });

@@ -312,10 +312,10 @@ export const SPECS = {
     forms: [["[APP]"]],
     group: "check",
     options: CHECK_OPTIONS,
-    summary: "validate work files and documentation links; list rules and shortening candidates",
+    summary: "validate work files, role instructions, remotes and documentation links",
   },
   "work list": {
-    forms: [["[TEXT]"], ["state?"], ["state", "since?", "audit?"]],
+    forms: [["[TEXT]"], ["state?"], ["state=closed", "since?", "audit?"]],
     group: "work",
     options: WORK_LIST_OPTIONS,
     summary:
@@ -400,7 +400,7 @@ export const SPECS = {
     summary: "close a work-file item whose file on the default branch says cancelled",
   },
   "work sync": {
-    forms: [["[APP]"]],
+    forms: [["[APP]", "resolve?"]],
     group: "work",
     options: WORK_SYNC_OPTIONS,
     summary:

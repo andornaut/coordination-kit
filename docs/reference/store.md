@@ -496,7 +496,7 @@ repeated transition writes nothing.
 ### Verify and close
 
 `work verify WORK` closes a `done` item once it is released and a `superseded` item once a
-successor names it; see [close on release](work-files.md#close-on-release).
+successor names it; see [work verify](commands.md#work-verify).
 
 The `work.finished` payload is `{repository, id, owner, sha}` for `done`, where `repository` holds
 the app ID and `sha` the released commit; it adds `status` for `cancelled`, and `status` and

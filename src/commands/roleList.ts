@@ -4,7 +4,7 @@
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
+import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import { parseAddress, resolveTargetList, splitRoleKey } from "../core/address.ts";
 import { EXIT_OK, type Handler, jsonLine } from "../core/cli/io.ts";
 import { appInstructions, roleInstructions } from "../core/configuration/instructions.ts";
@@ -18,6 +18,7 @@ import { resolveHarness, UnknownRole } from "../registry/resolve.ts";
 import { roleWorkingDirectory } from "../registry/roleDirectory.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
+import { ReasonedStoreError } from "../store/types.ts";
 import { listApps } from "../work/apps.ts";
 import { fail, parseOptions, usage } from "./args.ts";
 
@@ -58,6 +59,18 @@ export interface RoleList {
     readonly instructions: string | null;
   }[];
   readonly roles: readonly RoleListEntry[];
+}
+
+/** The Codex control socket path; an invalid setting refuses `codex-control-socket-invalid`. */
+function controlSocket(env: NodeJS.ProcessEnv): string {
+  try {
+    return resolveCodexControlSocket({ env }).path;
+  } catch (error) {
+    if (error instanceof ControlSocketPathError) {
+      throw new ReasonedStoreError("codex-control-socket-invalid", error.message);
+    }
+    throw error;
+  }
 }
 
 /**
@@ -119,11 +132,12 @@ export function roleList(
         path: resolve(root, apps[app]!.path),
         short: apps[app]!.short,
       })),
-    codexControlSocket: codex ? resolveCodexControlSocket({ env }).path : null,
+    codexControlSocket: codex ? controlSocket(env) : null,
     revision: registry.revision,
     roles,
     root,
-    stateDir: resolve(layout.varDir),
+    // Both directories resolve links the same way, so they agree on one path form.
+    stateDir: realpathSync(layout.varDir),
   };
 }
 

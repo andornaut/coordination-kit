@@ -7,6 +7,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -106,16 +107,20 @@ function globalSkill(env: NodeJS.ProcessEnv, name: string): string {
   const home = env.HOME ?? homedir();
   const shown = `global skill ${name}`;
   policyRequire(isAbsolute(home), "HOME is not an absolute path");
-  const path = join(realpathSync(home), ".claude", "skills", name, "SKILL.md");
-  let real: string;
+  // The skill folder may be a link, such as ~/.claude/skills/NAME -> ~/.agents/skills/NAME.
+  let directory: string;
   try {
-    real = realpathSync(path);
+    directory = realpathSync(join(home, ".claude", "skills", name));
   } catch {
     throw invalidPolicy(`${shown} is not installed at ~/.claude/skills/${name}/SKILL.md`);
   }
-  policyRequire(real === path, `${shown} is a symbolic link`);
-  const info = lstatSync(path);
-  policyRequire(info.isFile(), `${shown} is not a regular file`);
+  policyRequire(statSync(directory).isDirectory(), `${shown} is not a folder`);
+  const path = join(directory, "SKILL.md");
+  const info = lstatSync(path, { throwIfNoEntry: false });
+  if (info === undefined) {
+    throw invalidPolicy(`${shown} is not installed at ~/.claude/skills/${name}/SKILL.md`);
+  }
+  policyRequire(info.isFile(), `${shown} SKILL.md is not a regular file`);
   policyRequire(info.size <= MAX_SKILL, `${shown} exceeds ${MAX_SKILL} bytes`);
   return readFileSync(path, "utf8");
 }

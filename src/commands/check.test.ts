@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -350,4 +350,30 @@ it("reports an app other than the root that has its own coordination-kit.json", 
   expect(found("alpha")).toEqual([]);
   expect(found("beta")).toEqual([conflict("beta", "coordination-kit.json")]);
   expect(found("gamma")).toEqual([conflict("gamma", "../coordination-kit.json")]);
+});
+
+it("reads the caller's linked worktree of an app's checkout and the primary checkout otherwise", async () => {
+  const root = fixture();
+  const worktree = join(mkdtempSync(join(tmpdir(), "ck-check-worktree-")), "wt");
+  scratches.push(dirname(worktree));
+  execFileSync("git", ["worktree", "add", "-q", "-b", "wt", worktree], {
+    cwd: root,
+    stdio: "ignore",
+  });
+  writeFileSync(join(worktree, "docs/work/al-0003.md"), work("al-0003", "bogus"));
+  const fromWorktree = await check(join(worktree, "docs"), "--root", root);
+  expect(fromWorktree).toMatchObject({ code: EXIT_INVALID, json: { ok: false } });
+  expect(fromWorktree.json.apps).toMatchObject([
+    { app: "alpha", checkout: realpathSync(worktree), workItems: 3 },
+    { app: "beta", checkout: realpathSync(worktree), workItems: 1 },
+  ]);
+  expect(fromWorktree.json.problems).toMatchObject([
+    { code: "status-invalid", path: "docs/work/al-0003.md", subject: "alpha" },
+  ]);
+  const fromPrimary = await check(root);
+  expect(fromPrimary).toMatchObject({ code: EXIT_OK, json: { ok: true } });
+  expect(fromPrimary.json.apps).toMatchObject([
+    { app: "alpha", checkout: root, workItems: 2 },
+    { app: "beta", checkout: root, workItems: 1 },
+  ]);
 });

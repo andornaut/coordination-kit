@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -24,11 +24,15 @@ import { status } from "./status.ts";
 const SOCKET = "/run/fixture/codex.sock";
 
 async function run(handler: Handler, root: string, ...args: string[]) {
+  return runWith({ CODEX_CONTROL_SOCKET: SOCKET }, handler, root, ...args);
+}
+
+async function runWith(env: NodeJS.ProcessEnv, handler: Handler, root: string, ...args: string[]) {
   let out = "";
   let err = "";
   const io = {
     cwd: "/",
-    env: { CODEX_CONTROL_SOCKET: SOCKET },
+    env,
     err: (text: string) => {
       err += text;
     },
@@ -51,6 +55,33 @@ function fixture() {
 }
 
 describe("role list", () => {
+  it("resolves links in the root and the state folder alike", async () => {
+    const { base, root } = fixture();
+    const link = join(base, "linked-root");
+    symlinkSync(root, link);
+    expect((await run(roleListCommand, link)).json).toMatchObject({
+      root,
+      stateDir: join(root, ".coordination-kit"),
+    });
+  });
+
+  it("refuses an invalid Codex control socket setting with a code and reason", async () => {
+    const { root } = fixture();
+    expect(await runWith({ CODEX_CONTROL_SOCKET: "relative.sock" }, roleListCommand, root)).toEqual(
+      {
+        code: 3,
+        err:
+          '{"error":"codex-control-socket-invalid","reason":"CODEX_CONTROL_SOCKET must be a ' +
+          'nonempty absolute path without NUL bytes"}\n',
+        json: null,
+      },
+    );
+    expect(await runWith({ HOME: "relative" }, roleListCommand, root)).toMatchObject({
+      code: 3,
+      err: expect.stringContaining('"error":"codex-control-socket-invalid"'),
+    });
+  });
+
   it("prints every app and registered role with absolute paths", async () => {
     const { base, root } = fixture();
     const result = await run(roleListCommand, root);

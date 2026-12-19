@@ -10,8 +10,9 @@ export interface CommandSpec {
   readonly options: Options;
   /**
    * The accepted forms. Each lists the options it takes in help order; a trailing `?` marks one
-   * as optional, and an upper-case token such as `ID`, `ADDRESS...`, `[ID]` or `[ADDRESS...]` is a positional
-   * argument. Every option appears in at least one form.
+   * as optional, `NAME=VALUE` takes one fixed value, and an upper-case token such as `ID`,
+   * `ADDRESS...`, `[ID]` or `[ADDRESS...]` is a positional argument. Every option appears in at
+   * least one form.
    */
   readonly forms: readonly (readonly string[])[];
   /** The command prints a text form for people with the global `--format text`. */
@@ -25,15 +26,27 @@ function flag(placeholders: Readonly<Record<string, string>>, spec: CommandSpec,
     return token;
   }
   const optional = token.endsWith("?");
-  const name = optional ? token.slice(0, -1) : token;
+  const [name = "", fixed] = (optional ? token.slice(0, -1) : token).split("=");
   const option = spec.options[name];
   if (option === undefined) {
     throw new Error(`help names an unknown option --${name}`);
   }
   const value =
-    option.type === "string" ? ` ${spec.values?.[name] ?? placeholders[name] ?? "VALUE"}` : "";
+    option.type === "string"
+      ? ` ${fixed ?? spec.values?.[name] ?? placeholders[name] ?? "VALUE"}`
+      : "";
   const text = `--${name}${value}${option.multiple === true ? " ..." : ""}`;
   return optional ? `[${text}]` : text;
+}
+
+/** The option names the forms of `spec` take, without positional arguments. */
+export function formOptions(spec: CommandSpec): Set<string> {
+  return new Set(
+    spec.forms
+      .flat()
+      .filter((token) => !/^\[?[A-Z]/.test(token))
+      .map((token) => token.replace(/\?$/, "").split("=")[0]!),
+  );
 }
 
 /** One `COMMAND ...` line per accepted form; `placeholders` names each string option's value. */

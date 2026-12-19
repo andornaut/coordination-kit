@@ -221,9 +221,7 @@ The AI stage, `{"type": "ai", ...}`, runs before an item is ready. `type`, `maxR
 ## CI
 
 [work verify](commands.md#work-verify) waits for every CI run the forge reports on the released
-commit and
-requires each to pass. A commit without runs passes once 120 seconds of the wait have passed, so
-the forge can register its runs. There is nothing to configure.
+commit and requires each to pass. There is nothing to configure.
 
 The forge is GitHub: each checkout's remote URL names an `OWNER/REPO` repository on `github.com`.
 A checkout without a remote, or whose remote names no GitHub repository, has no CI to wait for.
@@ -276,7 +274,7 @@ Registry files use durable file replacement, and locks use `flock(1)`.
 Kits share one root. Each kit keeps its configuration in `<root>/<kit>.json` and its state in its
 own sibling folder `<root>/.<kit>/`: `coordination-kit.json` and `.coordination-kit/`,
 `delivery-kit.json` and `.delivery-kit/`, `workspace-kit.json` and `.workspace-kit/`. Other kits
-derive their folder from the `root` that [role list](registry.md#role-list) reports, and keep
+derive their folder from the `root` that [role list](commands.md#role-list) reports, and keep
 per-app state inside it, such as Delivery Kit's `.delivery-kit/apps/<id>/bus/`. Coordination Kit
 reports no other kit's folder and creates, reads or moves nothing in it.
 

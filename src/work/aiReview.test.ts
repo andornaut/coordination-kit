@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -228,6 +228,32 @@ describe("AI work review", () => {
     expect(() => requireAiReview(candidate)).not.toThrow();
     writeFileSync(skill, "Updated shared review standard");
     expect(() => requireAiReview(candidate)).toThrow("ai-review-required");
+  });
+
+  it("reads a global skill whose folder links to the shared skills folder", () => {
+    const { input } = setup(undefined, ["first"], "work-review");
+    const home = join(input.root, "home");
+    const candidate = { ...input, env: { ...input.env, HOME: home } };
+    const shared = join(home, ".agents/skills/work-review");
+    const link = join(home, ".claude/skills/work-review");
+    mkdirSync(shared, { recursive: true });
+    mkdirSync(dirname(link), { recursive: true });
+    writeFileSync(join(shared, "SKILL.md"), "Linked review standard");
+    symlinkSync(shared, link);
+    const review = vi.fn((_model: string, prompt: string) => {
+      expect(prompt).toContain("Linked review standard");
+      return { findings: [] };
+    });
+    expect(runAiReview(candidate, review)).toMatchObject({ status: "passed" });
+    // A link to a missing target or to a file is still refused.
+    rmSync(link);
+    symlinkSync(join(home, "missing"), link);
+    expect(() => requireAiReview(candidate)).toThrow(
+      "global skill work-review is not installed at ~/.claude/skills/work-review/SKILL.md",
+    );
+    rmSync(link);
+    symlinkSync(join(shared, "SKILL.md"), link);
+    expect(() => requireAiReview(candidate)).toThrow("global skill work-review is not a folder");
   });
 
   it("turns off only for absent primary policy and rejects duplicate names", () => {

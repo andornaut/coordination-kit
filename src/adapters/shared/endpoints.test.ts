@@ -58,18 +58,26 @@ describe("Codex endpoint selection", () => {
     [
       "empty option",
       { controlSocket: "", env: { CODEX_CONTROL_SOCKET: "/environment.sock", HOME } },
-    ],
-    ["relative environment", { env: { CODEX_CONTROL_SOCKET: "relative.sock", HOME } }],
-  ] as const)("rejects %s without falling back or exposing the value", (_name, options) => {
-    expect(() => resolveCodexControlSocket({ ...options, home: "/other-home" })).toThrowError(
       /^Codex control socket must be a nonempty absolute path without NUL bytes$/,
-    );
-    expect(statSync).not.toHaveBeenCalled();
-  });
+    ],
+    [
+      "relative environment",
+      { env: { CODEX_CONTROL_SOCKET: "relative.sock", HOME } },
+      /^CODEX_CONTROL_SOCKET must be a nonempty absolute path without NUL bytes$/,
+    ],
+  ] as const)(
+    "rejects %s without falling back or exposing the value",
+    (_name, options, message) => {
+      expect(() => resolveCodexControlSocket({ ...options, home: "/other-home" })).toThrowError(
+        message,
+      );
+      expect(statSync).not.toHaveBeenCalled();
+    },
+  );
 
   it("refuses managed discovery when the home is missing", () => {
     expect(() => resolveCodexControlSocket({ env: {} })).toThrowError(
-      /^Codex control socket must be a nonempty absolute path without NUL bytes$/,
+      /^HOME must be an absolute path to locate the managed Codex control socket$/,
     );
   });
 

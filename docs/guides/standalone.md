@@ -70,8 +70,8 @@ plan the playbook syntax check and a fixture that exercises both blank and valid
 Outcome, summarize the checks you ran and their results. Commit the implementation and the work
 file's updates together, then check the committed candidate with the project's normal check
 commands. Record each check by reference, such as a CI run or a durable report preserved where
-reviewers can read it. `ck check` reads the primary checkout, not the worktree, so run it there
-after the merge.
+reviewers can read it. Run `ck check` in the worktree: from a linked worktree it reads that
+worktree's work files and documentation, and from the primary checkout the primary's.
 
 If AI review is required, run `ck work ai-review ops-0001` from the worktree now
 ([AI review](ai-review.md#run-and-resolve-a-review)), then record the candidate ready.
@@ -115,15 +115,11 @@ ck work verify ops-0001
 ck work show ops-0001
 ```
 
-`work verify` finds the released commit, the newest commit on the
-[default branch](../reference/configuration.md#remote-and-default-branch) that set the work file to
-`done`, and requires it on the remote's default branch. It waits for every
-[CI](../reference/configuration.md#ci) run on that commit, reached through the locally
-authenticated `gh` CLI at the GitHub repository the remote's URL names, then closes the item and
-records the commit. A run that failed or still runs when the wait ends leaves the item open and
-reports the runs under `ci`. At a safe boundary, rerun verification or prepare a fix-forward
-candidate under the same review policy. When the commit has no CI runs, the wait gives the forge
-120 seconds to report them and then passes.
+[`work verify`](../reference/commands.md#work-verify) closes the item once the commit that set its
+work file to `done` is on the remote's default branch and its CI runs passed, reached through the
+locally authenticated `gh` CLI. A run that failed or still runs when the wait ends leaves the item
+open and reports the runs under `ci`. At a safe boundary, rerun verification or prepare a fix-forward
+candidate under the same review policy.
 
 Look for `finished` with `finishedStatus: done` and the released `commit`. Run any deployment or
 Ansible rollout through the project's separately authorized process.

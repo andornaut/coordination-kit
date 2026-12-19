@@ -177,18 +177,28 @@ coordination-kit check [APP]
 
 Read-only validation of every configured app, or one. For each app it checks work-file front
 matter in the working tree, and local links in the app's `docs/` and
-top-level Markdown at `HEAD` (finished work files are records and are not checked). Prints
+top-level Markdown at `HEAD` (finished work files are records and are not checked). Run from a
+linked worktree of an app's checkout, it reads that worktree's work files and documentation for
+each app in the checkout; every other app, and every app from anywhere else, is read from its
+primary checkout. Configuration, role instructions and remotes are always the root's and the
+primary checkout's. Prints
 
 ```text
 {schema, ok,
- apps:     [{app, path, revision, dirty, workItems}],
+ apps:     [{app, path, checkout, revision, dirty, workItems}],
  problems: [{code, message, path, line?, subject}],
  warnings: [{code, message, path}]}
 ```
 
-and exits 1 when there is any problem. Each problem's `subject` is its app ID and its `path` is
-relative to that app. `warnings` lists each deprecated configuration key as
-`{code: "config-deprecated", message, path: "coordination-kit.json"}`. An app other than the root
+and exits 1 when there is any problem, 2 on a usage error. `checkout` is the absolute path of the
+checkout the app's files were read from, null when the checkout cannot be read. `revision` is the
+`HEAD` of that checkout the documentation was read at and `dirty` whether tracked files differ from it. Each problem's
+`subject` is its app ID and its `path` is relative to that app. The work-file rules and their
+codes are in [work files](work-files.md#check). Local links and anchors in the documentation must
+resolve (`broken-link`, `broken-anchor`); an app checkout or committed documentation that cannot
+be read is `app-unavailable` or `docs-unavailable`. `warnings` lists each deprecated configuration key as
+`{code: "config-deprecated", message, path: "coordination-kit.json"}`; a warning does not fail the
+check. An app other than the root
 that has its own `coordination-kit.json` is an `app-root-conflict` problem; see
 [one root per app](configuration.md#one-root-per-app). Each role the app declares in `roles` needs
 its own [instructions](configuration.md#instructions): when its file or the root directory is
@@ -305,11 +315,13 @@ without an address is a usage error.
 coordination-kit role list [ADDRESS...]
 ```
 
-Prints the registered roles, or those the addresses select, with their launch
-facts. Needs no session and works while roles are held. An unknown app or role is
-`address-unknown`; an address none of whose roles is registered is `role-unregistered`; a malformed
-address exits 2. `stateDir` is Coordination Kit's own state
-folder; other kits derive theirs from `root`. See [role list](registry.md#role-list).
+Prints the registered roles, or those the addresses select, with their launch facts, from the
+[registry](registry.md). `APP` selects every role of the app; without an address, every
+registered role is listed. Needs no session and works while roles are held. An unknown app or
+role is `address-unknown`; an address none of whose roles is registered is `role-unregistered`; a
+malformed address exits 2. `revision` is the registry revision. `root` and `stateDir`, Coordination
+Kit's own state folder, are absolute paths with links resolved; other kits derive their state
+folders from `root` as `<root>/.<kit>/` ([kit state](configuration.md#kit-state)).
 
 ```text
 {schema, revision, root, stateDir, codexControlSocket,
@@ -325,8 +337,10 @@ role works, its app's directory in the app's primary checkout
 of the app; a role's `instructions` are the declared role's own, null for the one role of an app
 without `roles`. Each is null when the file is missing. A session's instructions are the app's
 followed by the role's own. `codexControlSocket` is the control socket path when any registered
-role is on Codex or has a Codex conversation, else null. An app's `branch` is its checkout's
-[default branch](configuration.md#remote-and-default-branch). All paths are absolute.
+role is on Codex or has a Codex conversation, else null; an invalid
+[socket setting](#codex-control-socket) refuses `codex-control-socket-invalid`, whose `reason`
+names the setting. A role's `conversations` include a handoff target's. An app's `branch` is its
+checkout's [default branch](configuration.md#remote-and-default-branch). All paths are absolute.
 
 ### role check
 
@@ -347,9 +361,26 @@ the Codex control socket answer. Sends nothing and needs no session. Prints
 
 with at most one problem per role, its address as `subject`. The codes are `role-unregistered`,
 `role-unbound`, `conversation-missing`, `conversation-unknown` (the harness could not be read) and
-`codex-socket-unavailable`. Exits 0 when there is no problem, else 1 after the report. An unknown
-app or role is `address-unknown`. Process and
-terminal facts belong to Workspace Kit.
+`codex-socket-unavailable`. `bound` is true when the role has a conversation on its effective
+harness. `exists` is whether the harness has that conversation, null when unknown or unbound.
+`socket` is whether the Codex control socket answered, null for Claude and an unbound role. Claude
+roles are checked against the transcripts under `$CLAUDE_CONFIG_DIR/projects`, else
+`$HOME/.claude/projects`; Codex roles share one control connection, opened only when a selected
+bound role is on Codex. Exits 0 when there is no problem, else 1 after the report. An unknown app
+or role is `address-unknown`, and a missing registry `registry-missing`.
+
+Coordination Kit owns what needs a conversation ID: binding with `role join`, `role list`,
+`role check` and handoffs. Workspace Kit owns what needs a process or a terminal pane, so neither
+command reports process or pane facts.
+
+#### Codex control socket
+
+Wakes, `role list` and `role check` use `$CODEX_CONTROL_SOCKET` when it is set, else
+`$HOME/.codex/app-server-control/app-server-control.sock`. Selection reads nothing. A set
+`CODEX_CONTROL_SOCKET` that is not a nonempty absolute path, or a relative `HOME` without it,
+never falls back to the default: `role list` refuses with `codex-control-socket-invalid` when it
+would report the socket, and `role check` reports each bound Codex role as
+`codex-socket-unavailable`.
 
 ### role rename
 
@@ -867,8 +898,9 @@ coordination-kit work verify WORK [--ci-timeout DURATION]
 Closes an item whose work file on the app's
 [default branch](configuration.md#remote-and-default-branch) is `done` or `superseded`
 (`work-not-done` otherwise). A `done` item is released: its released commit, the newest commit on
-the default branch that set the work file to `done`, is on the remote's default branch
-(`work-not-pushed` otherwise; a checkout without a remote skips this) and every
+the default branch that set the work file to `done` (`work-merge-unobserved` without one), is on
+the remote's default branch (`work-not-pushed` otherwise; a checkout without a remote skips this)
+and every
 [CI](configuration.md#ci) run on that commit passed. The close records the released commit, which
 [work list](#work-list) and [work show](#work-show) report as `commit`. It waits while a run is still
 running, reading the forge every 30 seconds for up to `--ci-timeout`, a

@@ -7,6 +7,7 @@ import { main } from "./cli.ts";
 import { parseOptions, Usage } from "./commands/args.ts";
 import { SPECS } from "./commands/spec.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "./core/cli/io.ts";
+import { formOptions } from "./core/cli/usage.ts";
 import { VERSION } from "./core/cli/version.ts";
 import { loadLayout } from "./core/configuration/layout.ts";
 import { coordinatorConfig, makeFixture, registryInput, TEST_CLOCK } from "./core/testFixtures.ts";
@@ -109,6 +110,20 @@ describe("dispatcher", () => {
       });
     },
   );
+
+  it.each(Object.entries(SPECS))("shows every option %s parses in its help", (_name, spec) => {
+    expect([...formOptions(spec)].sort()).toEqual(Object.keys(spec.options).sort());
+  });
+
+  it("shows --since and --audit only with --state closed and --resolve for work sync", async () => {
+    const help = async (...words: string[]) => (await dispatch("help", ...words)).out;
+    expect(await help("work", "list")).toContain(
+      "work list --state closed [--since ISO_TIMESTAMP] [--audit]",
+    );
+    expect(await help("work", "sync")).toContain(
+      "work sync [APP] [--resolve ID=local|published ...]",
+    );
+  });
 
   it("shows positional IDs in exact help and topics", async () => {
     const topic = await dispatch("help", "question");
