@@ -79,19 +79,22 @@ sessions are on the handoff's target harness. Without `ADDRESS`, the command
 selects every role of the handoff. Each `ADDRESS` must name only roles of the
 handoff.
 
-A target of a `preparing` or `sent` handoff is held: `start --handoff` skips
-the role check, sends no
-startup instructions, leaves the runner and wakes alone and records the
-handoff ID on each launched pane as `@session-handoff-marker`. The startup
-instructions that `start --handoff` and `instructions --handoff` write tell
-the session to keep the handoff hold. `status --handoff` reports the sessions
-as `start --handoff` would launch them.
+A target of a `preparing` or `sent` handoff is held. `start --handoff` skips
+the role check, leaves the runner and wakes alone and records the handoff ID
+on each launched pane as `@session-handoff-marker`. The startup instructions
+that `start --handoff` and `instructions --handoff` write tell the session to
+keep the handoff hold. A newly launched target receives one native initial
+prompt with the handoff ID, role and instructions path. `initialPrompt: "requested"`
+in its start result reports the launch request; the target must still join and
+verify the recorded conversation. The held target receives no inbox orientation.
+A live target is preserved without another prompt. `status --handoff` and
+`instructions --handoff` do not invoke the target.
 
 `start --handoff ID --new` gives every Claude target a fresh conversation ID,
 whether or not the role has a registered Claude conversation. It launches the
 session with `claude --session-id NEW` and reports the role with
-`conversation` and `registered: false`. Its startup instructions tell the
-session to first run `role join ADDRESS`, which registers the new conversation
+`conversation` and its observed `registered` state. Its initial prompt tells the
+session to run `role join ADDRESS`, which registers the new conversation
 before the handoff is sent.
 A Mistral target (`vibe`) also receives a fresh UUID with `--session-id NEW`;
 its configured native `session_start` hook joins the role.
@@ -421,7 +424,8 @@ Vibe startup reports its instructions and orientation. An existing exact Vibe bi
 with unknown existence may resume, and the live `session_start` hook must verify its
 new frontend. A failed native verification reports the observed reason. A pending orientation
 stored for Vibe with no accepted wake recommends manual `coordination-kit msg inbox`.
-A held target receives an instructions artifact only until handoff completion.
+A held launch requests its native initial prompt and writes an instructions
+artifact; inbox orientation stays held until handoff completion.
 
 `runner` is a single entry, `kept`, `started` or `blocked`, or `null` when
 `start` left the runner alone; see

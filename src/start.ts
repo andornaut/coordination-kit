@@ -6,7 +6,7 @@ import { codexThreadName } from "./codex-thread-name.ts";
 import { EXIT_OK, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
 import {
   errorMessage,
-  exactMistralFreshBinding,
+  exactFreshTargetBinding,
   readRoleList,
   resolveRequest,
   roleCheckBlock,
@@ -170,6 +170,7 @@ export interface RoleResult {
   hookReason?: string;
   instructions?: StartupInstructions | null;
   orientation?: Orientation;
+  initialPrompt?: "requested";
 }
 
 /** The actions after which a session runs: launched, kept, or kept with repaired markers. */
@@ -252,6 +253,7 @@ export async function launchRole(
     action: session.action,
     pane: session.pane,
     ...(session.hookReason ? { hookReason: session.hookReason } : {}),
+    ...(session.initialPrompt ? { initialPrompt: session.initialPrompt } : {}),
     ...(session.harness === "mistral"
       ? {
           ...(session.reason ? { reason: session.reason } : {}),
@@ -438,10 +440,10 @@ async function startWorkspace(
   // Only start --all manages the runner and resumes wakes; --all excludes --handoff.
   const manageRunner = deliveryManaged && options.all;
   const roleResults: RoleResult[] = [];
-  const pendingMistral: RoleResult[] = [];
+  const pendingFreshTargets: RoleResult[] = [];
   let confirmedRoleList = roleList;
-  const refreshMistral = () => {
-    if (!pendingMistral.length) {
+  const refreshFreshTargets = () => {
+    if (!pendingFreshTargets.length) {
       return;
     }
     let current: RoleList;
@@ -453,19 +455,26 @@ async function startWorkspace(
     if (current.revision === confirmedRoleList.revision) {
       return;
     }
-    const exact = pendingMistral.find(
+    const exact = pendingFreshTargets.find(
       (result) =>
+        (result.harness === "claude" || result.harness === "mistral") &&
         typeof result.conversation === "string" &&
-        exactMistralFreshBinding(confirmedRoleList, current, result.role, result.conversation),
+        exactFreshTargetBinding(
+          confirmedRoleList,
+          current,
+          result.role,
+          result.harness,
+          result.conversation,
+        ),
     );
     if (exact) {
       confirmedRoleList = current;
       exact.registered = true;
-      pendingMistral.splice(pendingMistral.indexOf(exact), 1);
+      pendingFreshTargets.splice(pendingFreshTargets.indexOf(exact), 1);
     }
   };
   for (const role of roles) {
-    refreshMistral();
+    refreshFreshTargets();
     const entry = roleEntry(confirmedRoleList, role);
     const harness = options.handoff?.to ?? entry.harness;
     // start --all skips roles that Coordination Kit has not bound.
@@ -475,9 +484,13 @@ async function startWorkspace(
       // eslint-disable-next-line no-await-in-loop
       const result = await launchRole(ports, confirmedRoleList, options, role);
       roleResults.push(result);
-      if (options.newConversation && options.handoff?.to === "mistral" && result.conversation) {
-        pendingMistral.push(result);
-        refreshMistral();
+      if (
+        options.newConversation &&
+        (options.handoff?.to === "claude" || options.handoff?.to === "mistral") &&
+        result.conversation
+      ) {
+        pendingFreshTargets.push(result);
+        refreshFreshTargets();
       }
     }
   }

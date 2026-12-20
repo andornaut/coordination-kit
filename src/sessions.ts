@@ -24,7 +24,7 @@ import {
 import {
   countCoordination,
   errorMessage,
-  exactMistralFreshBinding,
+  exactFreshTargetBinding,
   pendingQuestionRoles,
   readCoordinationStore,
   readRoleList,
@@ -40,7 +40,12 @@ import { deliveryDiagnostics } from "./delivery-runner.ts";
 import { stopFrontend } from "./frontend-stop.ts";
 import { installedMessaging } from "./installed-kits.ts";
 import { type Problem, problem } from "./problems.ts";
-import { orientationId, queueOrientation, startupInstructions } from "./session-instructions.ts";
+import {
+  handoffLaunchPrompt,
+  orientationId,
+  queueOrientation,
+  startupInstructions,
+} from "./session-instructions.ts";
 import { inspectPanes, missingTmuxServer, processes, runTmux } from "./session-observation.ts";
 import {
   launchArgs,
@@ -252,6 +257,7 @@ export function launchSession(
   handoffMarker?: string | null,
   tmux: Tmux = runTmux,
   root?: string,
+  initialPrompt?: string,
 ): Session {
   if (session.state === "live") {
     if (session.missingMarkers) {
@@ -286,7 +292,9 @@ export function launchSession(
           `WORKSPACE_KIT_MISTRAL_ROLE=${session.role}`,
         ]
       : [`CODEX_CONTROL_SOCKET=${socket}`];
-  const launch = ["env", ...launchEnv, ...launchArgs(session, socket)].map(quote).join(" ");
+  const launch = ["env", ...launchEnv, ...launchArgs(session, socket, initialPrompt)]
+    .map(quote)
+    .join(" ");
   // Preserve early trust/authentication exits for inspection without answering dialogs.
   // Vibe's session_start hook may run before the launcher gets its pane ID. Mark its scope
   // in the pane shell before exec so the native hook can verify the actual owner.
@@ -346,7 +354,13 @@ export function launchSession(
     root && session.harness === "codex" ? prepareCodexPaneHook(root, pane, tmux, true) : undefined;
   tmux(["set-option", "-w", "-t", pane, "automatic-rename", "off"]);
   tmux(["set-option", "-w", "-t", pane, "allow-rename", "off"]);
-  return { ...session, pane, ...(hookReason ? { hookReason } : {}), action: "launch-requested" };
+  return {
+    ...session,
+    pane,
+    ...(hookReason ? { hookReason } : {}),
+    ...(initialPrompt === undefined ? {} : { initialPrompt: "requested" }),
+    action: "launch-requested",
+  };
 }
 
 /**
@@ -477,10 +491,10 @@ async function sessionReport(
     if (
       held &&
       create &&
-      handoff?.to === "mistral" &&
+      (handoff?.to === "claude" || handoff?.to === "mistral") &&
       role &&
       freshId &&
-      exactMistralFreshBinding(acceptedRoleList, current, role, freshId)
+      exactFreshTargetBinding(acceptedRoleList, current, role, handoff.to, freshId)
     ) {
       acceptedRoleList = current;
       return current;
@@ -661,12 +675,17 @@ async function sessionReport(
         if (fresh.state !== "live") {
           fresh = roleChannel(layout, true, fresh);
         }
+        const initialPrompt =
+          held && handoff && fresh.state !== "live"
+            ? handoffLaunchPrompt(root, fresh, handoff.id, instructions)
+            : undefined;
         const result = launchSession(
           request.newConversation ? { ...fresh, create: true } : fresh,
           socketPath,
           held ? handoff?.id : null,
           tmux,
           root,
+          initialPrompt,
         );
         const observe = () => observeSession(session.role);
         const started = result.action === "launch-requested" && !held;
@@ -692,7 +711,7 @@ async function sessionReport(
                 id: orientationId(fresh, instructions),
                 state: "not-sent",
                 reason: held
-                  ? "HOLD preparation is artifact-only"
+                  ? "Handoff startup instructions are stored; inbox orientation stays held"
                   : started
                     ? "Fresh frontend or unchanged binding could not be verified"
                     : "Existing owner preserved",
@@ -709,9 +728,9 @@ async function sessionReport(
           ...result,
           ...(held &&
           create &&
-          fresh.harness === "mistral" &&
+          (fresh.harness === "claude" || fresh.harness === "mistral") &&
           result.id &&
-          acceptedRoleList.roles[session.role]?.conversations.mistral === result.id
+          acceptedRoleList.roles[session.role]?.conversations[fresh.harness] === result.id
             ? { registered: true }
             : {}),
           instructions,

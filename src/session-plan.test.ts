@@ -501,6 +501,36 @@ test("launches each harness in its mode, with explicit Claude features", () => {
   );
 });
 
+test("handoff launch prompt is one final positional argument on every supported target", () => {
+  const target = {
+    role: "ops",
+    id: "12345678-1234-1234-1234-123456789abc",
+    cwd: "/fixture/it's here",
+    mode: "auto" as const,
+  };
+  const initial = "Prepare ho-1 from the target's exact instructions";
+  for (const [harness, create] of [
+    ["claude", false],
+    ["claude", true],
+    ["codex", false],
+    ["mistral", false],
+    ["mistral", true],
+  ] as const) {
+    const plan = {
+      ...target,
+      harness,
+      create,
+      ...(harness === "claude"
+        ? { channelServer: "coordination-kit", channelConfig: "/fixture/channel.json" }
+        : {}),
+    };
+    const withoutPrompt = launchArgs(plan, socket);
+    const withPrompt = launchArgs(plan, socket, initial);
+    assert.deepEqual(withPrompt, [...withoutPrompt, "--", initial]);
+    assert.deepEqual(identity(socket, withPrompt), identity(socket, withoutPrompt));
+  }
+});
+
 test("identity reads the launch mode from the frontend command line", () => {
   const id = "20000000-0000-4000-8000-000000000001";
   const mode = (argv: string[]) => identity(socket, argv)?.mode;

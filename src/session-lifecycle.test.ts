@@ -10,9 +10,13 @@ import { parseCommand, workspaceRoot } from "./command-line.ts";
 import { resolveRequest } from "./coordination-cli.ts";
 import { cliCommand, installedMessaging } from "./installed-kits.ts";
 import type { Refusal } from "./refusal.ts";
-import { operatorMessageId, queueOrientation } from "./session-instructions.ts";
+import {
+  handoffLaunchPrompt,
+  operatorMessageId,
+  queueOrientation,
+} from "./session-instructions.ts";
 import { inspectPanes, processes } from "./session-observation.ts";
-import { marker } from "./session-plan.ts";
+import { marker, quote } from "./session-plan.ts";
 import {
   launchSession,
   launchSessions,
@@ -386,6 +390,8 @@ test("--new is limited to launching Claude sessions", async (t) => {
   assert.match(launches[0], new RegExp(`'--session-id' '${target}'`));
   assert.doesNotMatch(launches[0], /'--resume'/);
   assert.equal(Object.hasOwn(report.sessions[0], "registered"), false);
+  assert.equal(report.sessions[0].initialPrompt, undefined);
+  assert.doesNotMatch(launches[0], /Prepare handoff/);
   // With --handoff, a role with a registered Claude conversation still gets a fresh one.
   await launch(ports, ["--new", "--handoff", "ho-1", "--root", root, "coordinator"]);
   const [session] = report.sessions;
@@ -440,6 +446,15 @@ test("--handoff --new launches a fresh Claude handoff target that joins first", 
   );
   assert.ok(instructions.includes(`\nCLI: ${ckCommand}\n`));
   assert.equal(session.orientation.state, "not-sent");
+  assert.equal(session.initialPrompt, "requested");
+  const prompt = handoffLaunchPrompt(root, session, "ho-1", session.instructions);
+  assert.ok(launches[0]!.endsWith(quote(prompt)), "one exact quoted positional prompt");
+  assert.match(prompt, /role join coordinator from this target session/);
+  assert.ok(prompt.includes(session.instructions.path));
+  assert.ok(prompt.includes(root));
+  assert.match(prompt, /handoff show ho-1/);
+  assert.match(prompt, /skill's deterministic coordinating target selection/);
+  assert.match(prompt, /Collect the inbox and resume approved role work only after completion/);
 
   // A Codex target cannot be created, and --new needs --handoff.
   state.roles[0]!.conversations = { codex: null, claude: target, mistral: null };
@@ -886,11 +901,43 @@ for (const mode of [
     assert.equal(waits, { delayed: 2, unverified: 8, "changed-during-wait": 1 }[mode] ?? 0);
     const created = calls.find((args) => args.includes("new-session"));
     if (created) {
-      assert.equal(created.at(-1).includes("session-instructions"), false);
+      const selected = output.sessions[0];
+      const held = mode === "held";
+      assert.equal(created.at(-1).includes("session-instructions"), held);
+      assert.equal(selected.initialPrompt, held ? "requested" : undefined);
+      if (held) {
+        assert.ok(
+          created
+            .at(-1)
+            .endsWith(quote(handoffLaunchPrompt(root, selected, "ho-1", selected.instructions))),
+        );
+      }
       assert.equal(created[created.indexOf("-n") + 1], "coordinator");
     }
   });
 }
+
+test("an existing live handoff target is preserved without another initial prompt or inbox send", async (t) => {
+  const { ck, root, state } = startupFixture(t);
+  state.roles[0]!.harness = "claude";
+  state.handoffs = { "ho-1": { state: "preparing", to: "codex", roles: ["coordinator"] } };
+  const native = { ...frontend, cwd: root };
+  const current = { ...pane, frontends: [native] };
+  let output: any;
+  await launch(
+    {
+      ck: sendingKit(ck, () => assert.fail("held target was messaged")),
+      processes: () => [native],
+      panes: () => [current],
+      tmux: () => assert.fail("existing target was touched"),
+      output: (text) => (output = JSON.parse(text)),
+    },
+    ["--root", root, "coordinator", "--handoff", "ho-1"],
+  );
+  assert.equal(output.sessions[0].action, "preserved");
+  assert.equal(output.sessions[0].initialPrompt, undefined);
+  assert.equal(output.sessions[0].orientation.state, "not-sent");
+});
 
 test("delayed frontend visibility requires explicit guarded orientation completion", async (t) => {
   const { ck, root } = startupFixture(t);
@@ -1222,6 +1269,8 @@ test("fresh Vibe handoff accepts only the auto-joined exact target revision", as
         assert.match(command, /COORDINATION_KIT_ROOT=/);
         assert.match(command, /'-u' 'VIBE_SESSION'/);
         assert.match(command, /@session-role/);
+        assert.match(command, /session_start hook joins the target/);
+        assert.match(command, /Prepare handoff ho-1 as target role coordinator/);
         state.roles[0]!.conversations.mistral = targetId;
         state.roles[0]!.mistralSession = {
           nativeId: targetId,
@@ -1259,6 +1308,10 @@ test("fresh Vibe handoff accepts only the auto-joined exact target revision", as
   assert.equal(result.registered, true);
   assert.equal(result.observedState, "live");
   assert.equal(result.orientation.state, "not-sent");
+  assert.equal(result.initialPrompt, "requested");
+  const prompt = handoffLaunchPrompt(root, result, "ho-1", result.instructions);
+  assert.match(prompt, /session_start hook joins the target/);
+  assert.doesNotMatch(prompt, /role join coordinator/);
   assert.equal(state.roles[0]!.harness, "codex");
   assert.equal(result.id, state.roles[0]!.conversations.mistral);
 });

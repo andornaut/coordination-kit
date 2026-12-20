@@ -87,7 +87,13 @@ const MODE_ARGS: Record<Harness, Record<LaunchMode, string[]>> = {
 
 export const CODEX_TITLE_CONFIG = 'tui.terminal_title=["thread-title","thread-id"]';
 
-export function launchArgs(session: LaunchTarget, socket: string | null): string[] {
+export function launchArgs(
+  session: LaunchTarget,
+  socket: string | null,
+  initialPrompt?: string,
+): string[] {
+  // The separator keeps the prompt out of Claude's variadic channel options.
+  const prompt = initialPrompt === undefined ? [] : ["--", initialPrompt];
   if (session.harness === "codex") {
     // identity expects `resume` right after the global options, so the mode option follows it.
     return [
@@ -101,6 +107,7 @@ export function launchArgs(session: LaunchTarget, socket: string | null): string
       "-C",
       session.cwd,
       session.id ?? "",
+      ...prompt,
     ];
   }
   if (session.harness === "mistral") {
@@ -111,6 +118,7 @@ export function launchArgs(session: LaunchTarget, socket: string | null): string
       ...MODE_ARGS.mistral[session.mode],
       "--workdir",
       session.cwd,
+      ...prompt,
     ];
   }
   if (session.harness !== "claude") {
@@ -140,7 +148,7 @@ export function launchArgs(session: LaunchTarget, socket: string | null): string
       `server:${tmuxName(session.channelServer, "Claude channel server name")}`,
     );
   }
-  return args;
+  return [...args, ...prompt];
 }
 
 /**

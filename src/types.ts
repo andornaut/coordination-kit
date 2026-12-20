@@ -194,6 +194,8 @@ export interface Session {
   channelConfig?: string;
   channelServer?: string;
   action?: string;
+  /** A positional initial native user prompt was requested on a held target launch. */
+  initialPrompt?: "requested";
   instructions?: StartupInstructions | null;
   orientation?: Orientation;
   observedState?: string;

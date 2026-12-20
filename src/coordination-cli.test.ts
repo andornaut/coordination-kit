@@ -7,7 +7,7 @@ import {
   ckJson,
   coordinationCheck,
   countCoordination,
-  exactMistralFreshBinding,
+  exactFreshTargetBinding,
   normaliseCoordinationStatus,
   normaliseHandoff,
   normaliseQuestionList,
@@ -758,12 +758,31 @@ test("only the exact fresh Vibe target binding permits one revision change", () 
     pid: 1,
     startTime: "100",
   };
-  assert.equal(exactMistralFreshBinding(before, after, "games-workspace", id), true);
+  assert.equal(exactFreshTargetBinding(before, after, "games-workspace", "mistral", id), true);
   after.roles["ada/tech"]!.cwd = "/unexpected";
-  assert.equal(exactMistralFreshBinding(before, after, "games-workspace", id), false);
+  assert.equal(exactFreshTargetBinding(before, after, "games-workspace", "mistral", id), false);
   after.roles["ada/tech"]!.cwd = before.roles["ada/tech"]!.cwd;
   after.revision++;
-  assert.equal(exactMistralFreshBinding(before, after, "games-workspace", id), false);
+  assert.equal(exactFreshTargetBinding(before, after, "games-workspace", "mistral", id), false);
+});
+
+test("fresh Claude target join clears only its prior Claude lineage and changes one revision", () => {
+  const before = normaliseRoleList(output());
+  const role = before.roles["games-workspace"]!;
+  role.harness = "codex";
+  role.clearedFrom = [id];
+  const fresh = "98765432-1234-1234-1234-123456789abc";
+  const after = structuredClone(before);
+  after.revision++;
+  after.roles[role.address]!.conversations.claude = fresh;
+  after.roles[role.address]!.clearedFrom = [];
+  assert.equal(exactFreshTargetBinding(before, after, role.address, "claude", fresh), true);
+  // An unrelated role or an unexpected lineage change still fences the next launch.
+  after.roles["ada/tech"]!.clearedFrom = [id];
+  assert.equal(exactFreshTargetBinding(before, after, role.address, "claude", fresh), false);
+  after.roles["ada/tech"]!.clearedFrom = [];
+  after.roles[role.address]!.clearedFrom = [id];
+  assert.equal(exactFreshTargetBinding(before, after, role.address, "claude", fresh), false);
 });
 
 test("only the exact inactive Mistral binding can pass the resume guard", () => {

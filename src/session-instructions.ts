@@ -3,7 +3,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { relative, resolve } from "node:path";
 
 import { ckJson, errorMessage, isObject, roleEntry } from "./coordination-cli.ts";
-import { cliCommand, installedMessaging } from "./installed-kits.ts";
+import { cliCommand, coordinationCommand, installedMessaging } from "./installed-kits.ts";
 import type {
   Layout,
   Orientation,
@@ -93,6 +93,33 @@ export function startupInstructions(
     writeInstructions([stateDir, instructionsDir], path, text);
   }
   return { path, hash };
+}
+
+/** One initial user prompt for a newly launched held target. The inbox remains held. */
+export function handoffLaunchPrompt(
+  root: string,
+  session: Session,
+  handoff: string,
+  instructions: StartupInstructions,
+): string {
+  const ck = coordinationCommand(root);
+  return [
+    `Prepare handoff ${handoff} as target role ${session.role}, conversation ${session.id}, ` +
+      `in workspace ${JSON.stringify(root)}.`,
+    `Read the startup instructions at ${JSON.stringify(instructions.path)} and the workspace-handoff skill.`,
+    `Check ${ck} handoff show ${handoff} before proceeding and verify this role and target harness.`,
+    session.harness === "mistral"
+      ? "Your Vibe session_start hook joins the target. Verify its recorded native conversation."
+      : `Run ${ck} role join ${session.role} from this target session.`,
+    "Read the handoff again and verify this exact target conversation is recorded.",
+    "Keep the handoff hold, pending questions, independent holds and work in progress.",
+    "Follow the target steps of the workspace-handoff skill within the authorized handoff scope. " +
+      "A source note is optional; recover readiness only at a verified safe boundary. " +
+      "Use the skill's deterministic coordinating target selection. Only that target drives " +
+      "send and completion after all selected roles are ready. " +
+      "Other targets prepare their own role and await completion. " +
+      "Collect the inbox and resume approved role work only after completion.",
+  ].join(" ");
 }
 
 function writeInstructions(directories: string[], path: string, text: string): void {

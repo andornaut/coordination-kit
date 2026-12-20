@@ -302,11 +302,12 @@ export function readRoleList(ports: Ports, root: string): RoleList {
   return roleList;
 }
 
-/** Only an exact fresh Mistral target join may advance the nested launch revision. */
-export function exactMistralFreshBinding(
+/** Only an exact fresh Claude or Mistral target join may advance the nested launch revision. */
+export function exactFreshTargetBinding(
   before: RoleList,
   after: RoleList,
   role: string,
+  harness: "claude" | "mistral",
   id: string,
 ): boolean {
   const previous = before.roles[role];
@@ -314,9 +315,9 @@ export function exactMistralFreshBinding(
   if (
     !previous ||
     !current ||
-    previous.harness === "mistral" ||
-    previous.conversations.mistral === id ||
-    current.conversations.mistral !== id ||
+    previous.harness === harness ||
+    previous.conversations[harness] === id ||
+    current.conversations[harness] !== id ||
     after.revision !== before.revision + 1
   ) {
     return false;
@@ -331,7 +332,11 @@ export function exactMistralFreshBinding(
   };
   const expected = comparable(before);
   expected.revision = after.revision;
-  expected.roles[role]!.conversations.mistral = id;
+  expected.roles[role]!.conversations[harness] = id;
+  // Coordination Kit clears the previous Claude conversation's reset lineage on a new target.
+  if (harness === "claude") {
+    expected.roles[role]!.clearedFrom = [];
+  }
   return JSON.stringify(expected) === JSON.stringify(comparable(after));
 }
 
