@@ -69,8 +69,8 @@ export const roleJoin: Handler = joinVerb(
     const replace = values.replace === true;
     const defaultRole = values["default-role"] === true;
     const mistralHook = values["mistral-hook"] === true;
-    if (mistralHook && (address === undefined || replace || defaultRole)) {
-      throw new Usage("--mistral-hook needs an exact ADDRESS without --replace or --default-role");
+    if (mistralHook && (address === undefined || defaultRole)) {
+      throw new Usage("--mistral-hook needs an exact ADDRESS without --default-role");
     }
     if (address === undefined) {
       if (replace || defaultRole) {

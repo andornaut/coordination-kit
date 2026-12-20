@@ -274,7 +274,7 @@ root without configuration is `config-missing`. A malformed address is a usage e
 coordination-kit role join [ADDRESS]
 coordination-kit role join ADDRESS --default-role
 coordination-kit role join ADDRESS [--default-role] --replace
-coordination-kit role join ADDRESS --mistral-hook
+coordination-kit role join ADDRESS --mistral-hook [--replace]
 ```
 
 Binds the calling session to the addressed role, or resumes the session's existing binding without
@@ -348,7 +348,10 @@ for a subsequent clear. A delayed end for another conversation has no effect. Th
 The main `session_start` hook invokes `role join ADDRESS --mistral-hook` with its JSON on stdin.
 The hook must identify a root session, exact configured checkout and live `vibe-rs` ancestor.
 A verified `/clear` on the same process replaces the previous binding only if it still matches.
-An unsuccessful start leaves the predecessor inactive. Ordinary `role join` output is returned.
+An unsuccessful start leaves the predecessor inactive. An authorized managed replacement adds
+`--replace` to the startup hook and follows the normal replacement rules. A second live active
+marker for the same native UUID blocks identity until the ambiguity clears. Ordinary `role join`
+output is returned.
 
 ### role rebind
 
@@ -740,7 +743,8 @@ coordination-kit handoff complete ID
 Makes the target harness effective for every role, records each target's session start, releases
 the handoff holds and wakes each role once. Every role needs a target that a target
 [role join](#role-join) recorded during this handoff and that the registry still holds
-(`handoff-target-unbound`); a conversation left on the target harness from an earlier handoff does
+(`handoff-target-unbound`); Mistral targets also require a unique live active marker. A
+conversation left on the target harness from an earlier handoff does
 not count. The output adds `started: [{role, conversation, seq}]`, empty on a repeat, so the
 target needs no second `role join`.
 

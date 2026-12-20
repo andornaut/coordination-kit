@@ -273,7 +273,7 @@ export const SPECS = {
       ["[ADDRESS]"],
       ["ADDRESS", "default-role"],
       ["ADDRESS", "default-role?", "replace"],
-      ["ADDRESS", "mistral-hook"],
+      ["ADDRESS", "mistral-hook", "replace?"],
     ],
     group: "role",
     options: JOIN_OPTIONS,

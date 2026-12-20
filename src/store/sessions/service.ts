@@ -14,6 +14,7 @@ import { connectControl } from "../../adapters/codex/rpc.ts";
 import {
   MistralHookError,
   mistralSessionEnd,
+  mistralSessionView,
   withMistralStart,
 } from "../../adapters/mistral/session.ts";
 import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
@@ -479,20 +480,20 @@ export async function storeMistralJoin(
       const roles = optionalRegistry(context);
       registeredElsewhere(roles, role, marker.nativeId);
       const current = roles?.roles[role] === undefined ? null : resolveConversation(roles, role);
-      const replace =
+      const clear =
         source === "clear" &&
         previous !== null &&
         previous.nativeId !== marker.nativeId &&
         current === previous.nativeId &&
         roles !== undefined &&
         resolveHarness(roles, role) === "mistral";
-      if (source === "clear" && !replace && current !== marker.nativeId) {
+      if (source === "clear" && !clear && request.replace !== true && current !== marker.nativeId) {
         throw new StoreError("caller-unbound");
       }
       return storeJoin(context, {
         ...request,
-        replace,
-        ...(replace && previous !== null ? { mistralPrevious: previous.nativeId } : {}),
+        replace: request.replace === true || clear,
+        ...(clear && previous !== null ? { mistralPrevious: previous.nativeId } : {}),
       });
     });
   } catch (error) {
@@ -914,7 +915,9 @@ function selectHarnesses(
         handoff.roles.some(
           (item) =>
             item.target === null ||
-            roles.roles[item.role]?.conversations[handoff.to] !== item.target,
+            roles.roles[item.role]?.conversations[handoff.to] !== item.target ||
+            (handoff.to === "mistral" &&
+              mistralSessionView(context.layout, item.role, item.target) === null),
         )
       ) {
         throw new StoreError("handoff-target-unbound");

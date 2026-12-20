@@ -114,8 +114,8 @@ describe("Mistral harness core", () => {
     }
   });
 
-  it("moves a synthetic Mistral target both ways, preserving holds and questions", async () => {
-    const { layout, read, run } = setup();
+  it("refuses a recorded Mistral target without live evidence, preserving holds and questions", async () => {
+    const { bind, layout, read, run } = setup();
     read((store) => {
       setHold(
         store,
@@ -146,20 +146,17 @@ describe("Mistral harness core", () => {
         replace: false,
       }),
     );
-    expect((await run(["handoff", "complete", "ho-1"])).json).toMatchObject({
-      handoff: { state: "completed", to: "mistral" },
-      started: [{ role: ROLE, conversation: VIBE }],
-    });
-    expect(readRegistry(layout).roles[ROLE]).toMatchObject({
-      harness: "mistral",
-      conversations: { mistral: VIBE, claude: TECH, codex: TECH_CODEX },
-    });
+    expect((await run(["handoff", "complete", "ho-1"])).err).toContain("handoff-target-unbound");
+    expect(readRegistry(layout).roles[ROLE]!.harness).toBeUndefined();
     expect(
       read((store) => listHolds(store).find((hold) => hold.id === "independent")),
     ).toMatchObject({ state: "active" });
     expect(read((store) => listQuestions(store, { role: ROLE }))).toMatchObject([
       { id: "q-move", state: "pending" },
     ]);
+    expect((await run(["handoff", "cancel", "ho-1"])).code).toBe(0);
+    expect(readRegistry(layout).roles[ROLE]!.harness).toBeUndefined();
+    bind();
     expect((await run(["handoff", "open", "--harness", "codex", ROLE])).json).toMatchObject({
       handoff: { from: "mistral", to: "codex" },
     });

@@ -190,7 +190,11 @@ function liveMarker(layout: Layout, identity: ProcessIdentity): MistralMarker | 
 export function mistralSession(layout: Layout, identity: ProcessIdentity): MistralMarker | null {
   const marker = liveMarker(layout, identity);
   try {
-    return marker !== null && inside(marker.cwd, realpathSync(process.cwd())) ? marker : null;
+    return marker !== null &&
+      inside(marker.cwd, realpathSync(process.cwd())) &&
+      uniqueLiveMarker(layout, marker)
+      ? marker
+      : null;
   } catch {
     return null;
   }
@@ -206,7 +210,7 @@ export function mistralSessionView(
     if (!markerDirectoryExists(layout)) {
       return null;
     }
-    const matches: MistralSessionView[] = [];
+    const matches: MistralMarker[] = [];
     for (const name of readdirSync(markerDirectory(layout))) {
       const match = /^([1-9]\d*)\.json$/u.exec(name);
       if (match === null) {
@@ -217,14 +221,23 @@ export function mistralSessionView(
         continue;
       }
       const marker = liveMarker(layout, identity);
-      if (marker?.role === role && marker.nativeId === nativeId) {
-        matches.push({ cwd: marker.cwd, nativeId, pid: marker.pid, startTime: marker.startTime });
+      if (marker?.nativeId === nativeId) {
+        matches.push(marker);
       }
     }
-    return matches.length === 1 ? matches[0]! : null;
+    const match = matches[0];
+    return matches.length === 1 && match?.role === role
+      ? { cwd: match.cwd, nativeId, pid: match.pid, startTime: match.startTime }
+      : null;
   } catch {
     return null;
   }
+}
+
+/** Match the same process generation through the shared uniqueness check. */
+function uniqueLiveMarker(layout: Layout, marker: MistralMarker): boolean {
+  const view = mistralSessionView(layout, marker.role, marker.nativeId);
+  return view?.pid === marker.pid && view.startTime === marker.startTime;
 }
 
 function writeMarker(layout: Layout, marker: MistralMarker): void {
@@ -295,6 +308,9 @@ export function withMistralStart<T>(
     };
     writeMarker(layout, marker);
     try {
+      if (!uniqueLiveMarker(layout, marker)) {
+        throw new MistralHookError("caller-unbound");
+      }
       return await joinRole(marker, previous, raw.source);
     } catch (error) {
       // Leave an inactive predecessor for a verified retry; ordinary shell calls stay fenced.
