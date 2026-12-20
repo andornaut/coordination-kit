@@ -90,23 +90,25 @@ test("role list output is keyed by address and supplies the layout", () => {
   assert.equal(list.roles["ada/tech"]?.roleInstructions, "/ada/docs/roles/tech.md");
 });
 
-// Real Coordination Kit 23.0.0 output from a throwaway root at /workspace whose default
+// Real Coordination Kit 23.3.0 output from a throwaway root at /workspace whose default
 // instructions root docs/roles holds the app instructions ada.md and workspace.md and the role
 // instructions art.md and tech.md. ada and workspace share the root's checkout; kit is its own
 // checkout on trunk. kit and workspace declare no roles. ada/art, ada/tech and workspace joined on
-// Claude and kit on Codex, with no transcript or Codex socket, so role check fails each. ada/tech
-// opened a pending question and set a hold on ada/art, the operator set an app hold on kit and
-// sent ada/tech and workspace a message. The installed CLI changed after workspace's wake server
-// started, so its wake was refused as stale. check-problems ran with art.md removed. The
+// Claude and kit on Codex, with no transcript or Codex socket, so role check fails each. ada/art
+// was then cleared: a transcript header naming its conversation with via "clear" let role join
+// rebind it, so its clearedFrom names the old conversation, and the transcript was removed.
+// ada/tech opened a pending question and set a hold on ada/art, the operator set an app hold on
+// kit and sent ada/tech and workspace a message. The installed CLI changed after workspace's wake
+// server started, so its wake was refused as stale. check-problems ran with art.md removed. The
 // store failures come from an unreadable journal and a corrupt journal batch. Handoff ho-1 moves
 // ada to Codex: preparing, then sent once both roles were ready. ho-2 moved kit to Claude and
 // completed, and ho-3 moving kit back to Codex was cancelled. ho-9 does not exist.
 const captured = JSON.parse(
-  readFileSync(new URL("testing/coordination-kit-23.0.0.json", import.meta.url), "utf8"),
+  readFileSync(new URL("testing/coordination-kit-23.3.0.json", import.meta.url), "utf8"),
 ) as Record<string, ProcessResult & { stdout: string }>;
 const capturedJson = (name: string): unknown => JSON.parse(captured[name]!.stdout);
 
-test("real Coordination Kit 23.0.0 role list output is accepted with instructions", () => {
+test("real Coordination Kit 23.3.0 role list output is accepted with instructions", () => {
   const list = normaliseRoleList(capturedJson("role-list"));
   assert.deepEqual(
     Object.values(list.apps).map(({ app, instructions }) => [app, instructions]),
@@ -131,7 +133,7 @@ test("real Coordination Kit 23.0.0 role list output is accepted with instruction
   );
 });
 
-test("real Coordination Kit 23.0.0 status output gives role counts, stale channels and the wake pause", () => {
+test("real Coordination Kit 23.3.0 status output gives role counts, stale channels and the wake pause", () => {
   const list = normaliseRoleList(capturedJson("role-list"));
   const store = normaliseCoordinationStatus(capturedJson("status"));
   assert.deepEqual(store, {
@@ -142,14 +144,14 @@ test("real Coordination Kit 23.0.0 status output gives role counts, stale channe
       { id: "h-coordination-kit-operator-1", role: "coordination-kit/operator", scope: "app:kit" },
     ],
     unread: [
-      { id: "ffb3c27f-f3a5-419d-a7f5-cd52da8cb23f", to: "ada/tech" },
-      { id: "fa498a0c-a377-4607-8b84-047c360d9b20", to: "workspace" },
+      { id: "3a5fc8b0-0f81-494a-bf9a-77d24d70e073", to: "ada/tech" },
+      { id: "64db48d1-7f25-435e-af71-fa9496f06c16", to: "workspace" },
     ],
     staleChannels: [
       {
         role: "workspace",
-        wake: "d8b05cfe-d6e5-4dcc-b345-bc57e41bef58",
-        at: "2026-12-18T12:53:07.686Z",
+        wake: "3e1bfb01-c077-4cb4-8462-0fec5ebb4b38",
+        at: "2026-12-20T00:44:53.349Z",
       },
     ],
     paused: false,
