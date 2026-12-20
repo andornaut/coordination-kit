@@ -427,7 +427,10 @@ test("stop uses the verified current Vibe hook after reset, never an old argv al
   role.mistralSession = { nativeId: current, cwd: root, pid: 42, startTime: "1234" };
   assert.equal(await stop(selected, args), 0);
   assert.equal(presses.length, 2);
-  assert.match(presses[0]![4]!, /pane_current_command},vibe-rs/);
+  assert.equal(
+    presses[0]![4],
+    "#{&&:#{||:#{==:#{pane_current_command},vibe},#{==:#{pane_current_command},vibe-rs}},#{==:#{pane_in_mode},0}}",
+  );
   assert.equal(role.conversations.mistral, current);
   assert.equal(JSON.parse(output.at(-1)!).sessions[0].state, "stopped");
 });

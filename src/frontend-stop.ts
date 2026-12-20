@@ -70,7 +70,10 @@ export async function stopFrontend(
     reason: `Pane ${pane}, conversation ${id}. ${problem}`,
   });
   const tmux = ports.tmux ?? runTmux;
-  const command = harness === "mistral" ? "vibe-rs" : harness;
+  const commandMatches =
+    harness === "mistral"
+      ? "#{||:#{==:#{pane_current_command},vibe},#{==:#{pane_current_command},vibe-rs}}"
+      : `#{==:#{pane_current_command},${harness}}`;
   const sleep = ports.sleep ?? delay;
   if (pending.has(session.role) || hasVisiblePrompt(tmux, session, "coordination-kit")) {
     return blocked("A known pending prompt needs to be handled in its client");
@@ -95,7 +98,7 @@ export async function stopFrontend(
         "-F",
         "-t",
         String(pane),
-        `#{&&:#{==:#{pane_current_command},${command}},#{==:#{pane_in_mode},0}}`,
+        `#{&&:${commandMatches},#{==:#{pane_in_mode},0}}`,
         `send-keys -t ${pane} C-d`,
       ]);
     } catch {
