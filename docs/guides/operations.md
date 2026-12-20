@@ -64,6 +64,63 @@ which conversation is bound, and replacing one that is gone with
 Kit then keeps the running session as the role's session, rewrites its pane
 markers to the new ID, and resumes the new ID on the next launch.
 
+### Configure Mistral Vibe's identity hooks
+
+Install the qualified Vibe CLI and configure its model in Vibe's own
+configuration. Workspace Kit runs Vibe on the `mistral` harness in the
+role's registered checkout. It passes `COORDINATION_KIT_ROOT` and
+`WORKSPACE_KIT_MISTRAL_ROLE` to the session and leaves the user's model
+and tool settings to Vibe.
+
+Add the following entry to Vibe's existing user `hooks.toml` (normally
+`~/.vibe/hooks.toml`, or under `VIBE_HOME` if set). Keep existing entries.
+A trusted project's hook with the same name takes precedence, so keep
+this name unique. See [Vibe hooks](https://docs.mistral.ai/vibe/code/cli/hooks).
+
+```toml
+[[hooks]]
+name = "coordination-kit-mistral-start"
+type = "session_start"
+command = '''
+if [ -n "${COORDINATION_KIT_ROOT:-}" ] && \
+   [ -n "${WORKSPACE_KIT_MISTRAL_ROLE:-}" ] && \
+   [ -n "${TMUX_PANE:-}" ]; then
+  exec node "$COORDINATION_KIT_ROOT/node_modules/@andornaut/coordination-kit/dist/cli.js" \
+    --root "$COORDINATION_KIT_ROOT" role join "$WORKSPACE_KIT_MISTRAL_ROLE" --mistral-hook >/dev/null
+fi
+'''
+
+[[hooks]]
+name = "coordination-kit-mistral-end"
+type = "session_end"
+command = '''
+if [ -n "${COORDINATION_KIT_ROOT:-}" ] && \
+   [ -n "${WORKSPACE_KIT_MISTRAL_ROLE:-}" ] && \
+   [ -n "${TMUX_PANE:-}" ]; then
+  exec node "$COORDINATION_KIT_ROOT/node_modules/@andornaut/coordination-kit/dist/cli.js" \
+    --root "$COORDINATION_KIT_ROOT" role mistral-session-end "$WORKSPACE_KIT_MISTRAL_ROLE" >/dev/null
+fi
+'''
+```
+
+Vibe may ask for directory trust or initial setup in the client. Resolve
+those prompts there. The startup hook checks the native session and its
+working directory against the role's managed frontend. The end hook
+invalidates the ended session's live identity. A resumed Vibe
+session can retain its previously saved working directory even when the
+launcher selects a different directory.
+
+The hook's working directory is the last observed native directory. Vibe
+can change it with `/cd` without a session lifecycle event. Coordination
+Kit checks the invoking shell's directory when it verifies a caller; `/cd`
+within the registered checkout remains supported.
+
+Vibe `/clear` starts a new conversation. The hooks record the end and the
+new binding; resolve a reported identity failure before resuming the role. Durable
+inbox collection is available from the verified bound Vibe session.
+Automatic wake delivery has no supported Vibe transport in the qualified
+release.
+
 ## Prepare a handoff target
 
 Coordination Kit records the target when
