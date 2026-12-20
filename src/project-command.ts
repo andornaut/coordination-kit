@@ -18,6 +18,7 @@ interface SelectedThread {
   role: string;
   threadId: string;
   cwd: string;
+  nativeCwd?: string;
 }
 
 /** Select distinct, current registry bindings for the exact approved scope. */
@@ -44,7 +45,12 @@ function selectThreads(list: RoleList, addresses: string[]): SelectedThread[] {
         },
       );
     }
-    return { role, threadId, cwd: entry.cwd };
+    return {
+      role,
+      threadId,
+      cwd: entry.cwd,
+      ...(entry.codexNativeCwd ? { nativeCwd: entry.codexNativeCwd } : {}),
+    };
   });
 }
 
@@ -97,7 +103,11 @@ export async function runProjectCommand(ports: ProjectPorts, request: Request): 
   const result = await (ports.codexProject ?? codexProject)(
     socket,
     request.project,
-    selected.map(({ cwd, threadId }) => ({ threadId, cwd })),
+    selected.map(({ cwd, nativeCwd, threadId }) => ({
+      threadId,
+      cwd,
+      ...(nativeCwd ? { nativeCwd } : {}),
+    })),
     assign,
     assign
       ? () => {
@@ -107,9 +117,9 @@ export async function runProjectCommand(ports: ProjectPorts, request: Request): 
       : undefined,
   );
   revalidate();
-  const threads = selected.map(({ cwd, role, threadId }) => {
+  const threads = selected.map(({ cwd, nativeCwd, role, threadId }) => {
     const thread = result.threads.find((candidate) => candidate.threadId === threadId);
-    if (thread?.cwd !== cwd) {
+    if (!thread || (thread.cwd !== cwd && thread.cwd !== nativeCwd)) {
       throw new Error(`Codex did not confirm the exact selected thread for ${role}`);
     }
     return { role, ...thread };

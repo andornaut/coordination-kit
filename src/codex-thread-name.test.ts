@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import workspacePackage from "../package.json" with { type: "json" };
+import { groupCodexThread } from "./codex-grouping.ts";
 import { projectCodexThreads } from "./codex-project.ts";
 import {
   acceptKey,
@@ -91,6 +92,94 @@ function controlSocket(reply: Reply, options: { accept?: string } = {}) {
   };
   return { transport, messages, opcodes, closed: () => closed };
 }
+
+test("groups an exact idle Codex conversation with bounded readback and preserves its project", async () => {
+  const target = { threadId, cwd: "/checkout", nativeCwd: "/workspace" };
+  let changed = false;
+  let readsAfterWrite = 0;
+  let verifications = 0;
+  const fixture = controlSocket(({ id, method, params }) => {
+    if (method === "initialize") {
+      return [{ id, result: { userAgent: "codex-tui/0.179.0" } }];
+    }
+    if (method === "thread/read") {
+      const cwd = changed && ++readsAfterWrite > 1 ? target.nativeCwd : target.cwd;
+      return [
+        {
+          id,
+          result: {
+            thread: { id: threadId, cwd, source: "cli", projectId: null, status: { type: "idle" } },
+          },
+        },
+      ];
+    }
+    if (method === "thread/settings/update") {
+      assert.deepEqual(params, { threadId, cwd: target.nativeCwd });
+      changed = true;
+      return [{ id, result: {} }];
+    }
+    return undefined;
+  });
+  assert.equal(
+    await groupCodexThread(
+      () => fixture.transport,
+      1000,
+      socket,
+      target,
+      () => {
+        verifications++;
+      },
+    ),
+    "set",
+  );
+  assert.equal(verifications, 2);
+  assert.equal(readsAfterWrite, 2);
+});
+
+test("defers active Codex conversations and refuses an unrelated checkout", async () => {
+  const target = { threadId, cwd: "/checkout", nativeCwd: "/workspace" };
+  for (const cwd of [target.cwd, "/other"]) {
+    const fixture = controlSocket(({ id, method }) => {
+      if (method === "initialize") {
+        return [{ id, result: { userAgent: "codex-tui/0.179.0" } }];
+      }
+      if (method === "thread/read") {
+        return [
+          {
+            id,
+            result: {
+              thread: {
+                id: threadId,
+                cwd,
+                source: "cli",
+                projectId: null,
+                status: { type: "active" },
+              },
+            },
+          },
+        ];
+      }
+      assert.notEqual(method, "thread/settings/update");
+      return undefined;
+    });
+    const action = groupCodexThread(
+      () => fixture.transport,
+      1000,
+      socket,
+      target,
+      () => {
+        assert.fail("must not change the binding");
+      },
+    );
+    if (cwd === target.cwd) {
+      // eslint-disable-next-line no-await-in-loop
+      assert.equal(await action, "deferred");
+    } else {
+      // eslint-disable-next-line no-await-in-loop
+      await assert.rejects(action, /did not confirm the exact root conversation/);
+    }
+  }
+});
 
 // Responses shaped like InitializeResponse and ThreadReadResponse of codex-cli 0.174's
 // `codex app-server generate-json-schema`.

@@ -78,7 +78,8 @@ test("managed pane resets exact IDs, repairs partial receipt, and clears unknown
     JSON.stringify({ schema: 6, tmuxSessionSuffix: "fixture" }),
   );
   const entry = roleEntry("kit", {
-    cwd: root,
+    cwd: join(root, "kit"),
+    codexNativeCwd: root,
     conversations: { codex: oldId },
     codexResetFrom: [],
   });
@@ -86,7 +87,7 @@ test("managed pane resets exact IDs, repairs partial receipt, and clears unknown
   const fixture = coordinationKit(state);
   const frontend: ProcessInfo = {
     pid: 123,
-    cwd: root,
+    cwd: entry.cwd,
     harness: "codex",
     id: oldId,
     mode: "auto",
@@ -111,6 +112,7 @@ test("managed pane resets exact IDs, repairs partial receipt, and clears unknown
   let malformed = false;
   let transitions = 0;
   let failMarker = false;
+  const grouped: string[] = [];
   const output: string[] = [];
   const ports: Ports = {
     ck: (workspace, args, env) => {
@@ -187,6 +189,17 @@ test("managed pane resets exact IDs, repairs partial receipt, and clears unknown
       pane.title = title(id, name);
       return "set";
     },
+    codexThreadGrouping: async (socket, target, verify) => {
+      assert.equal(socket, state.codexControlSocket);
+      assert.deepEqual(target, {
+        threadId: entry.conversations.codex,
+        cwd: entry.cwd,
+        nativeCwd: root,
+      });
+      verify();
+      grouped.push(target.threadId);
+      return "set";
+    },
     output: (value) => output.push(value),
   };
   const request = parseCommand(["rebind", "--root", root, "--pane", "%7"]);
@@ -215,6 +228,7 @@ test("managed pane resets exact IDs, repairs partial receipt, and clears unknown
   assert.equal(transitions, 2);
   assert.equal(pane.id, newId);
   assert.equal(short, newId.slice(-12));
+  assert.deepEqual(grouped, [oldId, oldId, clearId, newId]);
   const roles = normaliseRoleList(JSON.parse(fixture(root, ["role", "list"]).stdout!));
   const settings = readWorkspaceSettings(root);
   assert.equal(plan(roles, { roles: ["kit"], settings }, [pane], [frontend])[0]?.state, "live");

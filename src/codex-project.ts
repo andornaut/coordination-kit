@@ -5,6 +5,7 @@ import { codexProxy, type Transport, withCodexControl } from "./codex-thread-nam
 interface ThreadTarget {
   threadId: string;
   cwd: string;
+  nativeCwd?: string;
 }
 
 interface ThreadProject extends ThreadTarget {
@@ -32,7 +33,7 @@ export async function projectCodexThreads(
   if (!NATIVE_ID.test(projectId)) {
     throw new Error("A canonical Codex project UUID is required");
   }
-  const targets = threads.map(({ cwd, threadId }) => ({ threadId, cwd }));
+  const targets = threads.map((thread) => ({ ...thread }));
   const ids = new Set<string>();
   for (const { cwd, threadId } of targets) {
     if (!NATIVE_ID.test(threadId) || !isAbsolute(cwd) || ids.has(threadId)) {
@@ -55,7 +56,7 @@ export async function projectCodexThreads(
       throw new Error(`project/read did not confirm Codex project ${projectId}`);
     }
 
-    const read = async (target: ThreadTarget): Promise<string | null> => {
+    const read = async (target: ThreadTarget) => {
       const result = await client.call("thread/read", {
         threadId: target.threadId,
         includeTurns: false,
@@ -66,7 +67,10 @@ export async function projectCodexThreads(
       if (thread?.id !== target.threadId) {
         throw new Error(`thread/read did not confirm conversation ${target.threadId}`);
       }
-      if (thread.cwd !== target.cwd) {
+      if (
+        typeof thread.cwd !== "string" ||
+        (thread.cwd !== target.cwd && thread.cwd !== target.nativeCwd)
+      ) {
         const actual = typeof thread.cwd === "string" ? thread.cwd : "unknown";
         throw new Error(
           `Codex conversation ${target.threadId} cwd ${actual} differs from ${target.cwd}`,
@@ -78,20 +82,25 @@ export async function projectCodexThreads(
       ) {
         throw new Error(`Codex conversation ${target.threadId} has an invalid project assignment`);
       }
-      return thread.projectId;
+      return { projectId: thread.projectId, cwd: thread.cwd };
     };
 
     // Complete all native identity checks before any assignment, including targets already in the project.
     const checked: ThreadProject[] = [];
     for (const target of targets) {
       // eslint-disable-next-line no-await-in-loop
-      const previousProjectId = await read(target);
-      checked.push({ ...target, projectId: previousProjectId, previousProjectId });
+      const { cwd, projectId: previousProjectId } = await read(target);
+      checked.push({
+        threadId: target.threadId,
+        cwd,
+        projectId: previousProjectId,
+        previousProjectId,
+      });
     }
     if (assign) {
       const verify = async (target: ThreadProject) => {
         const actual = await read(target);
-        if (actual !== projectId) {
+        if (actual.projectId !== projectId || actual.cwd !== target.cwd) {
           throw new Error(
             `Codex conversation ${target.threadId} project did not match after assignment`,
           );

@@ -72,6 +72,21 @@ recovery preserve current membership. Report membership that needs explicit
 reconciliation. See
 [project-check and project-assign](../reference/commands.md#project-check-and-project-assign).
 
+### Codex mobile grouping
+
+With a Coordination Kit that reports native Codex working directories, Workspace
+Kit uses the workspace directory for single-role apps and their own checkout for
+multi-role apps. Codex mobile uses this directory when presenting conversations.
+Each tmux frontend still launches in its registered checkout. Set that checkout
+explicitly for repository commands because the saved Codex working directory can
+be the workspace.
+
+Run `workspace-kit start ADDRESS` for an idle managed conversation to restore its
+grouping without restarting its frontend. A busy conversation defers the change.
+After `/clear` or `/new`, the managed pane hook reapplies grouping after verifying
+the new binding. Fresh manual Codex launches join first, then use the same
+`start` command once Workspace Kit can verify the managed frontend.
+
 ### Recover a role
 
 Coordination Kit's `coordination-session` skill owns the identity steps:

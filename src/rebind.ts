@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 
+import { codexThreadGrouping } from "./codex-grouping.ts";
 import { ownedCodexPaneHook, setCodexThreadShort } from "./codex-pane.ts";
 import { codexThreadName } from "./codex-thread-name.ts";
 import { codexTitleMatches, unnamedCodexTitle } from "./codex-title.ts";
@@ -208,9 +209,28 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
               return finish("unverified", EXIT_PROBLEMS);
             }
             setCodexThreadShort(tmux, paneId, id);
+            const nativeCwd = verified.role.codexNativeCwd;
+            const verifyBinding = () => {
+              const latest = observe(ports, root, selectedSettings, paneId);
+              if (
+                !samePane(original, latest, id) ||
+                latest.role.codexNativeCwd !== nativeCwd ||
+                !verifiedCurrent(ports, root, latest)
+              ) {
+                throw new Error("Exact live Codex binding changed during grouping");
+              }
+            };
+            const groupingStatus = nativeCwd
+              ? await (ports.codexThreadGrouping ?? codexThreadGrouping)(
+                  verified.roles.codexControlSocket!,
+                  { threadId: id, cwd: verified.role.cwd, nativeCwd },
+                  verifyBinding,
+                )
+              : undefined;
             return finish(id === original.id ? "verified" : "rebound", EXIT_OK, {
               role: current.role.address,
               conversation: id,
+              ...(groupingStatus ? { groupingStatus } : {}),
             });
           },
           30,

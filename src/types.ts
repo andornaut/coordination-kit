@@ -53,6 +53,8 @@ export interface RoleEntry {
   mistralSession: MistralSessionProof | null;
   /** The role's working directory: its app's directory in the app's primary checkout. */
   cwd: string;
+  /** The native Codex conversation directory allowed by the Coordination Kit adapter. */
+  codexNativeCwd?: string;
   /**
    * The absolute path of the declared role's own role instructions, `null` when the file is
    * missing or the app declares no roles.
@@ -184,6 +186,8 @@ export interface Session {
   requestedMode?: LaunchMode | null;
   threadTitleConfigured?: true;
   hookReason?: string;
+  groupingStatus?: "unchanged" | "set" | "deferred" | "failed";
+  groupingReason?: string;
   missingMarkers?: boolean;
   pane?: string;
   shell?: boolean;
@@ -296,6 +300,11 @@ export interface Ports {
   now?: () => number;
   /** Name the Codex threads `start` launches or keeps; see nameCodexThread. */
   codexThreadName?: CodexThreadNamePort;
+  codexThreadGrouping?: (
+    socket: string,
+    target: { threadId: string; cwd: string; nativeCwd: string },
+    verifyBinding: () => void,
+  ) => Promise<"unchanged" | "set" | "deferred">;
   /** Launch the sessions `start` selected; see launchSessions. */
   launchSessions?: (
     ports: Ports,

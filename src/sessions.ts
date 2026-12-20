@@ -12,6 +12,7 @@ import {
 import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { codexThreadGrouping } from "./codex-grouping.ts";
 import { installCodexPaneHook, setCodexThreadShort } from "./codex-pane.ts";
 import {
   EXIT_OK,
@@ -696,6 +697,42 @@ async function sessionReport(
             ? // eslint-disable-next-line no-await-in-loop
               await observeStartup(result, observe, ports.startupWait)
             : observe();
+        const nativeCwd = acceptedRoleList.roles[session.role]?.codexNativeCwd;
+        const grouping: Pick<Session, "groupingStatus" | "groupingReason"> = {};
+        if (
+          !held &&
+          observed?.state === "live" &&
+          observed.harness === "codex" &&
+          observed.effectiveHarness === "codex" &&
+          observed.id &&
+          observed.pane === result.pane &&
+          nativeCwd &&
+          socketPath
+        ) {
+          const verifyBinding = () => {
+            const current = observe();
+            if (
+              current?.state !== "live" ||
+              current.id !== observed.id ||
+              current.pane !== observed.pane ||
+              current.cwd !== observed.cwd ||
+              exactRoleList()?.roles[session.role]?.codexNativeCwd !== nativeCwd
+            ) {
+              throw new Error("Exact live Codex binding changed during grouping");
+            }
+          };
+          try {
+            // eslint-disable-next-line no-await-in-loop
+            grouping.groupingStatus = await (ports.codexThreadGrouping ?? codexThreadGrouping)(
+              socketPath,
+              { threadId: observed.id, cwd: observed.cwd, nativeCwd },
+              verifyBinding,
+            );
+          } catch (error) {
+            grouping.groupingStatus = "failed";
+            grouping.groupingReason = errorMessage(error);
+          }
+        }
         const orientation =
           started &&
           observed?.state === "live" &&
@@ -726,6 +763,7 @@ async function sessionReport(
               };
         sessions[index] = {
           ...result,
+          ...grouping,
           ...(held &&
           create &&
           (fresh.harness === "claude" || fresh.harness === "mistral") &&

@@ -237,7 +237,10 @@ export function normaliseRoleList(raw: unknown): RoleList {
       !conversationIds(entry.clearedFrom) ||
       (entry.codexResetFrom !== undefined &&
         (!conversationIds(entry.codexResetFrom) || entry.codexResetFrom.length > 16)) ||
-      !absolute(entry.cwd)
+      !absolute(entry.cwd) ||
+      (entry.codexNativeCwd !== undefined &&
+        entry.codexNativeCwd !== entry.cwd &&
+        entry.codexNativeCwd !== root)
     ) {
       throw invalid(address);
     }
@@ -287,8 +290,22 @@ export function normaliseRoleList(raw: unknown): RoleList {
         ? {}
         : { codexResetFrom: [...(entry.codexResetFrom as string[])] }),
       cwd: entry.cwd,
+      ...(typeof entry.codexNativeCwd === "string" ? { codexNativeCwd: entry.codexNativeCwd } : {}),
       roleInstructions,
     };
+  }
+  const counts = new Map<string, number>();
+  for (const role of Object.values(roles)) {
+    counts.set(role.app, (counts.get(role.app) ?? 0) + 1);
+  }
+  for (const role of Object.values(roles)) {
+    if (
+      role.codexNativeCwd !== undefined &&
+      role.codexNativeCwd !== role.cwd &&
+      counts.get(role.app) !== 1
+    ) {
+      throw invalid(`${role.address}: shared Codex directory requires a single-role app`);
+    }
   }
   return { revision, root, stateDir, codexControlSocket, apps, roles };
 }

@@ -54,7 +54,7 @@ export function startupInstructions(
     throw new Error(reason);
   }
   const command = cliCommand(cli, root);
-  const { app, roleInstructions } = roleEntry(roleList, session.role);
+  const { app, codexNativeCwd, roleInstructions } = roleEntry(roleList, session.role);
   const appInstructions = roleList.apps[app]?.instructions ?? null;
   const facts = [
     "Startup orientation. Follow the registered scope; keep pending questions, WIP and holds.",
@@ -73,6 +73,12 @@ export function startupInstructions(
     `CLI: ${command}`,
     `State: git worktree list, work list and status ${session.role}.`,
     `Working directory: ${session.cwd}`,
+    ...(session.harness === "codex" && codexNativeCwd && codexNativeCwd !== session.cwd
+      ? [
+          "Codex groups this conversation under the workspace. " +
+            "Set the registered working directory explicitly on every repository command.",
+        ]
+      : []),
     ...(session.harness === "mistral"
       ? [
           `${held ? "After handoff completion, collect" : "Collect"} pending messages manually ` +

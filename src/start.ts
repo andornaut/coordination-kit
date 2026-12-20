@@ -168,6 +168,8 @@ export interface RoleResult {
   nameStatus?: NameStatus | "failed";
   nameReason?: string;
   hookReason?: string;
+  groupingStatus?: Session["groupingStatus"];
+  groupingReason?: string;
   instructions?: StartupInstructions | null;
   orientation?: Orientation;
   initialPrompt?: "requested";
@@ -253,6 +255,8 @@ export async function launchRole(
     action: session.action,
     pane: session.pane,
     ...(session.hookReason ? { hookReason: session.hookReason } : {}),
+    ...(session.groupingStatus ? { groupingStatus: session.groupingStatus } : {}),
+    ...(session.groupingReason ? { groupingReason: session.groupingReason } : {}),
     ...(session.initialPrompt ? { initialPrompt: session.initialPrompt } : {}),
     ...(session.harness === "mistral"
       ? {
@@ -511,6 +515,15 @@ async function startWorkspace(
   const problems = [
     ...blockedProblems(report, runner),
     ...threadNameProblems(report),
+    ...report
+      .filter((result) => result.groupingStatus === "failed")
+      .map((result) =>
+        problem(
+          "codex-thread-grouping-failed",
+          `${result.role}: ${result.groupingReason}`,
+          result.role,
+        ),
+      ),
     ...report
       .filter((result) => result.hookReason)
       .map((result) =>
