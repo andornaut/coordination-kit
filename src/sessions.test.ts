@@ -796,24 +796,45 @@ test("completed Codex handoff relaunches its exact target once and preserves a c
   await assert.rejects(start(ports, args), /no exact accepted target/);
 });
 
-test("Mistral startup orientation is stored and reports manual inbox collection", () => {
-  const messageId = "12345678-1234-1234-1234-123456789abc";
-  const sent = queueOrientation(
-    {
-      ck: () => ({
-        status: 0,
-        stdout: JSON.stringify({
-          message: { id: messageId, state: "sent", senderVerification: "verified" },
-          wake: { status: "guarded" },
-        }),
-      }),
-    },
-    "/workspace",
-    { role: "kit", harness: "mistral", id: messageId },
-    { path: "/workspace/brief", hash: "fixture" },
-  );
+test("Mistral startup orientation reports manual collection after an exact pending store receipt", () => {
+  const session = {
+    role: "kit",
+    harness: "mistral" as const,
+    id: "12345678-1234-1234-1234-123456789abc",
+  };
+  const instructions = { path: "/workspace/brief", hash: "fixture" };
+  const messageId = orientationId(session, instructions);
+  const receipt = {
+    id: messageId,
+    to: session.role,
+    state: "sent",
+    senderVerification: "verified",
+  };
+  const result = (message: unknown, wake = "guarded") =>
+    queueOrientation(
+      { ck: () => ({ status: 0, stdout: JSON.stringify({ message, wake: { status: wake } }) }) },
+      "/workspace",
+      session,
+      instructions,
+    );
+  const sent = result(receipt);
   assert.equal(sent.state, "sent");
   assert.equal(sent.wake, "guarded");
   assert.equal(sent.id, messageId);
-  assert.match(sent.nextAction ?? "", /coordination-kit msg inbox/);
+  assert.equal(sent.senderVerification, "verified");
+  assert.match(
+    sent.nextAction ?? "",
+    /coordination-kit msg inbox from the verified Mistral session/,
+  );
+  assert.equal(result(receipt, "accepted").nextAction, undefined);
+  assert.equal(result({ ...receipt, state: "handled" }).nextAction, undefined);
+  for (const malformed of [
+    { ...receipt, id: "other" },
+    { ...receipt, to: "other" },
+    { ...receipt, state: "unknown" },
+  ]) {
+    const unavailable = result(malformed);
+    assert.equal(unavailable.state, "unavailable");
+    assert.match(unavailable.nextAction!, /msg show/);
+  }
 });

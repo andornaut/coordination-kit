@@ -716,6 +716,12 @@ async function sessionReport(
             : {}),
           instructions,
           orientation,
+          ...(fresh.harness === "mistral" && observed?.state !== "live"
+            ? {
+                reason:
+                  observed?.reason ?? "Vibe native session could not be verified after launch",
+              }
+            : {}),
           observedState: observed?.state ?? "unverified",
         };
       }

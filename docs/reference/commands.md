@@ -401,6 +401,12 @@ the target harness is reported as blocked. `--new` never creates a Codex
 thread and reports each Codex session as blocked; see
 [Prepare a handoff target](../guides/operations.md#prepare-a-handoff-target).
 
+Vibe startup reports its instructions and orientation. An existing exact Vibe binding
+with unknown existence may resume, and the live `session_start` hook must verify its
+new frontend. A failed native verification reports the observed reason. A pending orientation
+stored for Vibe with no accepted wake recommends manual `coordination-kit msg inbox`.
+A held target receives an instructions artifact only until handoff completion.
+
 `runner` is a single entry, `kept`, `started` or `blocked`, or `null` when
 `start` left the runner alone; see
 [Runner lifecycle](../design/architecture.md#runner-lifecycle). `wakes`

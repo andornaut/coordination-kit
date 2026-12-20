@@ -182,6 +182,14 @@ export function queueOrientation(
     ]);
     const message = isObject(sent) && isObject(sent.message) ? sent.message : {};
     const wake = isObject(sent) && isObject(sent.wake) ? sent.wake : {};
+    if (
+      session.harness === "mistral" &&
+      (message.id !== id ||
+        message.to !== session.role ||
+        !["sent", "delivered", "handled", "superseded"].includes(String(message.state)))
+    ) {
+      throw new Error("Mistral orientation did not return its exact stored message receipt");
+    }
     return {
       id: typeof message.id === "string" ? message.id : id,
       state: (message.state as string | undefined) ?? "unknown",
@@ -189,8 +197,7 @@ export function queueOrientation(
       wake: (wake.status as string | undefined) ?? "unknown",
       handling: "unverified",
       ...(session.harness === "mistral" &&
-      typeof message.id === "string" &&
-      typeof message.state === "string" &&
+      (message.state === "sent" || message.state === "delivered") &&
       wake.status !== "accepted"
         ? { nextAction: "Run coordination-kit msg inbox from the verified Mistral session" }
         : {}),

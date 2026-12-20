@@ -17,7 +17,7 @@ export const runTmux: Tmux = (args) =>
   execFileSync("tmux", args, {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
-  }).trim();
+  }).replace(/\r?\n$/u, "");
 
 const errorCode = (error: unknown): string | undefined =>
   (error as NodeJS.ErrnoException | null)?.code;

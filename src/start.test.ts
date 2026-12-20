@@ -849,45 +849,63 @@ test("an inactive bound Vibe session reaches the exact resume planner with its r
   };
   const requests: { request: ResolvedRequest; revision: number | undefined }[] = [];
   const output: string[] = [];
-  const code = await main(
-    {
-      ...workspace,
-      readFile: () => JSON.stringify({ schema: 6 }),
-      ck: (root, args, env) =>
-        args.join(" ") === "role check vibe"
-          ? {
-              status: 1,
-              stdout: JSON.stringify({
-                schema: 1,
-                ok: false,
-                revision: 8,
-                roles: [fact],
-                problems: [issue],
-                warnings: [],
-              }),
-            }
-          : workspace.ck(root, args, env),
-      launchSessions: async (_ports, request, revision) => {
-        requests.push({ request, revision });
-        return [
-          {
-            role: "vibe",
-            harness: "mistral",
-            id: conversation,
-            state: "dead",
-            observedState: "live",
-            action: "launch-requested",
-          },
-        ] as Session[];
-      },
-      output: (text) => output.push(text),
+  const instructions = { path: "/fixture", hash: "hash" };
+  const orientation = {
+    id: conversation,
+    state: "sent",
+    nextAction: "Run coordination-kit msg inbox",
+  };
+  const reason = "Vibe native session identity is unverified; preserve it";
+  let observed = "live";
+  const ports: Ports = {
+    ...workspace,
+    readFile: () => JSON.stringify({ schema: 6 }),
+    ck: (root, args, env) =>
+      args.join(" ") === "role check vibe"
+        ? {
+            status: 1,
+            stdout: JSON.stringify({
+              schema: 1,
+              ok: false,
+              revision: 8,
+              roles: [fact],
+              problems: [issue],
+              warnings: [],
+            }),
+          }
+        : workspace.ck(root, args, env),
+    launchSessions: async (_ports, request, revision) => {
+      requests.push({ request, revision });
+      return [
+        {
+          role: "vibe",
+          harness: "mistral",
+          id: conversation,
+          state: "dead",
+          observedState: observed,
+          action: "launch-requested",
+          instructions,
+          orientation,
+          ...(observed === "blocked" ? { reason } : {}),
+        },
+      ] as Session[];
     },
-    ["--root", workspace.root, "vibe"],
-  );
+    output: (text) => output.push(text),
+  };
+  const args = ["--root", workspace.root, "vibe"];
+  const code = await main(ports, args);
   assert.equal(code, 0);
   assert.equal(requests.length, 1);
   assert.equal(requests[0]?.revision, 8);
   assert.deepEqual(requests[0]?.request.addresses, ["vibe"]);
   assert.equal(requests[0]?.request.newConversation, false);
-  assert.equal(JSON.parse(output[0]!).sessions[0].state, "live");
+  const report = JSON.parse(output[0]!);
+  assert.equal(report.sessions[0].state, "live");
+  assert.deepEqual(report.sessions[0].instructions, instructions);
+  assert.deepEqual(report.sessions[0].orientation, orientation);
+  observed = "blocked";
+  assert.equal(await main(ports, args), 1);
+  const failed = JSON.parse(output[1]!);
+  assert.equal(failed.sessions[0].reason, reason);
+  assert.equal(failed.problems[0].message, `vibe: ${reason}`);
 });

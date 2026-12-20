@@ -37,12 +37,14 @@ import type {
   Json,
   Layout,
   NameStatus,
+  Orientation,
   Ports,
   Request,
   ResolvedRequest,
   RoleList,
   Session,
   Sleep,
+  StartupInstructions,
   Tmux,
   WakeControl,
   WorkspaceSettings,
@@ -166,6 +168,8 @@ export interface RoleResult {
   nameStatus?: NameStatus | "failed";
   nameReason?: string;
   hookReason?: string;
+  instructions?: StartupInstructions | null;
+  orientation?: Orientation;
 }
 
 /** The actions after which a session runs: launched, kept, or kept with repaired markers. */
@@ -248,6 +252,13 @@ export async function launchRole(
     action: session.action,
     pane: session.pane,
     ...(session.hookReason ? { hookReason: session.hookReason } : {}),
+    ...(session.harness === "mistral"
+      ? {
+          ...(session.reason ? { reason: session.reason } : {}),
+          ...(session.instructions !== undefined ? { instructions: session.instructions } : {}),
+          ...(session.orientation ? { orientation: session.orientation } : {}),
+        }
+      : {}),
     ...(session.registered !== undefined
       ? { conversation: session.id, registered: session.registered }
       : {}),

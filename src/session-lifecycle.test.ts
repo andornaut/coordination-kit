@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { test, type TestContext } from "vitest";
+import { test, type TestContext, vi } from "vitest";
 
 import { parseCommand, workspaceRoot } from "./command-line.ts";
 import { resolveRequest } from "./coordination-cli.ts";
@@ -1261,4 +1261,84 @@ test("fresh Vibe handoff accepts only the auto-joined exact target revision", as
   assert.equal(result.orientation.state, "not-sent");
   assert.equal(state.roles[0]!.harness, "codex");
   assert.equal(result.id, state.roles[0]!.conversations.mistral);
+});
+
+test("actual tmux inventory format preserves an empty final pane title", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "empty-vibe-pane-title-"));
+  t.onTestFinished(() => rmSync(dir, { recursive: true }));
+  const line = [
+    String.raw`\%0`,
+    "mistral-fixture",
+    "coordinator",
+    "1",
+    "209",
+    "coordinator",
+    "mistral",
+    id,
+    "tmux",
+    marker(2, "coordinator", "mistral", id),
+    "",
+  ].join(" | ");
+  writeFileSync(
+    join(dir, "tmux"),
+    `#!${process.execPath}\nprocess.stdout.write(${JSON.stringify(`${line}\n`)});\n`,
+    { mode: 0o700 },
+  );
+  vi.stubEnv("PATH", dir);
+  try {
+    const [observed] = inspectPanes([]);
+    assert.equal(observed?.pane, "%0");
+    assert.equal(observed?.dead, true);
+    assert.equal(observed?.title, "");
+    assert.equal(observed?.id, id);
+    assert.deepEqual(observed?.frontends, []);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("Mistral launch retains the observed native proof failure", async (t) => {
+  const { ck, root, state } = startupFixture(t);
+  const role = state.roles[0]!;
+  role.harness = "mistral";
+  role.conversations.mistral = id;
+  const process: ProcessInfo = {
+    ...frontend,
+    harness: "mistral",
+    id,
+    cwd: root,
+    startTime: "1000",
+  };
+  const managedPane: Pane = {
+    ...pane,
+    session: "mistral-fixture",
+    harness: "mistral",
+    marker: marker(state.revision, role.address, "mistral", id),
+    frontends: [process],
+  };
+  let started = false;
+  let output: any;
+  await launch(
+    {
+      ck,
+      tmux: (args) => {
+        if (args[0] === "new-session") {
+          started = true;
+          return "%1";
+        }
+        return "";
+      },
+      processes: () => (started ? [process] : []),
+      panes: () => (started ? [managedPane] : []),
+      startupWait: async () => {},
+      output: (text) => (output = JSON.parse(text)),
+    },
+    ["--root", root, "coordinator"],
+  );
+  assert.equal(output.sessions[0].observedState, "blocked");
+  assert.equal(
+    output.sessions[0].reason,
+    "Vibe native session identity is unverified; preserve it",
+  );
+  assert.equal(output.sessions[0].orientation.state, "not-sent");
 });
