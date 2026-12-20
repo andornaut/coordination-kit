@@ -39,6 +39,18 @@ npx --no-install workspace-kit instructions --send ADDRESS --root .
 The Coordination Kit send receipt supplies `senderVerification`, message
 state and wake outcome.
 
+### Verify native project membership
+
+After startup, recovery or handoff, check the exact conversation in its native
+client. Where the client displays projects, verify membership in the requested
+project, using the conversation ID to distinguish sessions with identical names.
+Use a supported native project assignment action on the existing conversation
+if the client offers one independent of the working directory. Recheck project
+membership, conversation ID and the registered checkout. If membership or
+assignment is unavailable, report that limitation. Keep the registered checkout
+and existing conversation; the launcher only manages the role's working directory
+and tmux grouping.
+
 ### Recover a role
 
 Coordination Kit's `coordination-session` skill owns the identity steps:
@@ -54,7 +66,8 @@ which conversation is bound, and replacing one that is gone with
    registered conversation, and the report adds no
    `remote-configuration-mismatch`, `mode-mismatch` or `wake-channel-stale`
    problem.
-4. The session rebuilds its state from `git worktree list`, `work list` and
+4. [Verify native project membership](#verify-native-project-membership).
+   The session rebuilds its state from `git worktree list`, `work list` and
    `status ADDRESS`, as its startup instructions say.
 
 ### After `/clear`
@@ -160,7 +173,8 @@ override those defaults.
    the request. If the current Vibe session lacks a target binding, use the
    managed launcher to prepare or resume a target. Preserve an unverified
    live frontend and report any unmet native step. Verify the recorded target,
-   checkout, launch mode and configured remote connection.
+   checkout, launch mode and configured remote connection. Follow
+   [native project verification](#verify-native-project-membership).
 4. The targets request any non-reconstructable context once, when the source
    can act, and wait up to two minutes. A parked or ended source can be
    recovered from the durable records without a reply. Verify a safe

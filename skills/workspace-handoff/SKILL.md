@@ -53,7 +53,10 @@ Open, join, ready, send and complete are internal steps of that request.
    live frontend and report the missing native step if this cannot be done safely. Each target keeps
    the handoff hold. Verify
    the recorded target conversation and live frontend, pane, checkout, launch mode and remote
-   configuration. Preserve any live target whose ownership or ability to act cannot be verified;
+   configuration. Follow the
+   [native project verification steps](https://github.com/andornaut/workspace-kit/blob/main/docs/guides/operations.md#verify-native-project-membership)
+   for the exact conversation, retaining its registered checkout. Preserve any live target whose
+   ownership or ability to act cannot be verified;
    report the specific missing client step.
 5. Each target asks its source once for context that cannot be reconstructed from the durable
    state, such as an immediate unresolved action or an unrecorded prompt, if the source can act.
