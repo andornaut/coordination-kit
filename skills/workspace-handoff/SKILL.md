@@ -26,7 +26,9 @@ Open, join, ready, send and complete are internal steps of that request.
 - Preserve uncommitted work, pending questions, independent holds and runner gates. Never answer
   or close another owner's question. Inspect `ck handoff show` before opening. Resume an existing
   handoff only when its scope and target match the request. Recheck `ck handoff show ID` before
-  each phase.
+  each phase. The workspace coordinator's target coordinates the transfer when selected; otherwise
+  the first exact role address in sorted scope coordinates it. Other targets handle their own
+  acceptance and readiness.
 
 ## Prepare
 
