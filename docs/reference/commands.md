@@ -14,6 +14,7 @@ workspace-kit --version [--json]
 | ----------------------------------------------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`check [ADDRESS...]`](#check)                                                | Checks the configuration and kit installs                     | Checks the session name and working directory of every registered role. With `ADDRESS`, only those roles'.                                                                   |
 | [`status [ADDRESS...]`](#status)                                              | Reports sessions, role checks, wakes and the runner           | Reports every registered role, including unbound ones, or with `--handoff ID` the handoff's roles.                                                                           |
+| [`pick [ADDRESS...]`](#pick)                                                  | Switches to a verified existing tmux pane                     | Lists every registered role.                                                                                                                                                 |
 | [`instructions ADDRESS...`](#instructions)                                    | Writes, and with `--send` sends, startup instructions         | A usage error. `--handoff ID` selects the handoff's roles.                                                                                                                   |
 | [`start ADDRESS...\|--all`](#start)                                           | Launches sessions                                             | A usage error. `--all` selects every registered role and the workspace-managed runner, and resumes wakes after a verified start. `--handoff ID` selects the handoff's roles. |
 | [`handoff-open --harness HARNESS ADDRESS...`](#handoff-open)                  | Opens an explicitly scoped target pull                        | A usage error.                                                                                                                                                               |
@@ -131,8 +132,8 @@ The handoff commands refuse with exit 3:
 
 ### Output and exit status
 
-Every command prints one JSON report on stdout, with `schema: 3` for
-`instructions`, `schema: 1` for `project-check`, `project-assign` and Coordination Kit's `handoff-open` receipt, and `schema: 2` for the others. Only `help`, `--help` and
+Commands that report results print one JSON report on stdout, with `schema: 3` for
+`instructions`, `schema: 1` for `project-check`, `project-assign` and Coordination Kit's `handoff-open` receipt, and `schema: 2` for the others. `pick`, `help`, `--help` and
 `--version` print text. A usage error prints two lines on stderr, the message
 and a hint, and never the full usage:
 
@@ -261,6 +262,22 @@ problem, as is an unreadable install, such as
 Kit call is the problem `delivery-check-failed`. Delivery Kit exits 0 or 1
 with a check report, or 1 without one on a runtime error, which is reported as
 `{error}`.
+
+## pick
+
+```text
+workspace-kit pick [ADDRESS...] [--root DIR]
+```
+
+Run this in an attached tmux terminal. The picker groups single-role apps under the
+workspace and multi-role apps under their app. An address filters the rows, and each
+app keeps its grouping when the filter selects just one role.
+
+Enter a number to switch to its verified live pane. Dormant, unbound, and unverified
+sessions appear without a number. Press Enter on an empty line to cancel. The picker
+rechecks the selected role and pane before switching and starts no sessions.
+
+The picker prints an interactive terminal list rather than a JSON report.
 
 ## status
 

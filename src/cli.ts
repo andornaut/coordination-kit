@@ -16,6 +16,7 @@ import {
 } from "./command-line.ts";
 import { errorMessage } from "./coordination-cli.ts";
 import { runHandoffOpen } from "./handoff-open.ts";
+import { runPick } from "./pick.ts";
 import { runProjectCommand } from "./project-command.ts";
 import { runRebind } from "./rebind.ts";
 import { Refusal } from "./refusal.ts";
@@ -55,6 +56,9 @@ export async function main(args: string[], entry: string): Promise<number> {
     const { request } = invocation;
     if (request.command === "check") {
       return runCheck({}, request);
+    }
+    if (request.command === "pick") {
+      return await runPick({}, request);
     }
     if (request.command === "start") {
       return await runStart({}, request);

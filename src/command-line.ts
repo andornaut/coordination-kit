@@ -126,6 +126,16 @@ export const commands: Record<string, CommandSpec> = {
       "the runner. Print one JSON report and exit 0. Without ADDRESS, report every role. " +
       "--handoff reports the handoff's target sessions as start --handoff would launch them.",
   },
+  pick: {
+    addresses: "optional",
+    options: [],
+    title: "Switch to an existing workspace session in tmux.",
+    description:
+      "From an attached tmux terminal, choose a verified live session. Single-role apps " +
+      "appear under the workspace and multi-role apps under their app. Without ADDRESS, " +
+      "show every registered role, including roles with no selectable pane. Press Enter " +
+      "without a number to cancel. The picker does not start or change any agent session.",
+  },
   instructions: {
     addresses: "required",
     options: ["send", "handoff"],
