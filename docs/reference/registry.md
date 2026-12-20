@@ -55,7 +55,8 @@ Configuration and events name roles, never conversation IDs. Only these write bi
   calling session's, for a session that has ended. Its `session.started` event records the
   replaced ID.
 - `role join ADDRESS` from the target harness of an open handoff records the role's conversation on
-  that harness, leaving its effective harness unchanged.
+  that harness, leaving its effective harness unchanged; the store records the session as the
+  handoff's target.
 - [`handoff complete`](commands.md#handoff-complete) makes the target harness effective for every
   role of the handoff; [`handoff cancel`](commands.md#handoff-cancel) restores each source.
 - [`role rename`](commands.md#role-rename) renames role keys, `operations` app IDs, bus owners and transfer

@@ -29,6 +29,7 @@ import {
   handoffReady,
   handoffSend,
   handoffShow,
+  handoffWait,
   roleJoin,
 } from "./commands/store/session.ts";
 import {
@@ -130,6 +131,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "handoff ready": handoffReady,
   "handoff send": handoffSend,
   "handoff show": handoffShow,
+  "handoff wait": handoffWait,
   "hold list": holdList,
   "hold release": holdRelease,
   "hold set": holdSet,

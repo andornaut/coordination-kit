@@ -61,6 +61,9 @@ Every write is attributed to the actual caller, which comes only from the sessio
   thread IDs, whose creation time bounds the dated directory, are looked up.
 - **Operator.** A plain shell, with neither variable set, is the reserved identity
   `coordination-kit/operator`, recorded with a null native ID.
+- **Handoff target.** A session bound to no role whose conversation is a role's recorded target in
+  an open handoff to its harness acts as that role in the few commands that accept it; see
+  [identity](commands.md#identity). Its events record the role and the target's native ID.
 
 Coordination Kit sends its own reports as the reserved `coordination-kit/watchdog`. Both reserved
 identities are roles of the `coordination-kit` app: no configuration or registry may declare or
@@ -102,7 +105,7 @@ Coordination Kit writes these kinds:
 | Wakes     | `wake.claimed`, `wake.completed`, `wake.guarded`, `wake.coalesced`                                                                      |
 | Questions | `question.opened`, `question.answer-recorded`, `question.answer-work`, `question.answered`, `question.projection`, `question.cancelled` |
 | Holds     | `hold.set`, `hold.released`                                                                                                             |
-| Sessions  | `session.started`, `handoff.opened`, `handoff.ready`, `handoff.state`                                                                   |
+| Sessions  | `session.started`, `handoff.opened`, `handoff.ready`, `handoff.target`, `handoff.state`                                                 |
 | Work      | `work.started`, `work.blocked`, `work.unblocked`, `work.ready`, `work.finished`                                                         |
 | Names     | `name.renamed`                                                                                                                          |
 
@@ -120,7 +123,7 @@ Projections, rebuilt from the events:
 - `questions`, `question_answers`, `decisions` and `holds`, with the Codex question records.
 - `work`: [work records](#work-records).
 - `sessions`, `handoffs` and `handoff_roles`: the latest session start per role and the handoff
-  records.
+  records, with each role's ready time and recorded target.
 
 `store rebuild` verifies the whole hash chain and replays the events into fresh projections. It prints `{schema, verified, events, head}`.
 
@@ -402,7 +405,9 @@ outcome and its decision. An absent store reads as empty.
   is `replace-other-harness`. Nothing checks that the old conversation has ended; from then on
   the fence refuses it.
 - A session on the target harness of an open handoff that moves the role is registered as the
-  role's target conversation. No session starts until `handoff complete`.
+  role's conversation on that harness and recorded as the handoff's target (`handoff.target`,
+  with `replaced` when `--replace` took the target over). Its session starts at
+  `handoff complete`.
 
 Without an address, `role join` resumes the session's existing binding or applies the `/clear` rebind
 (`caller-unbound` otherwise). A role whose phase is `held` or `source-held` is refused
@@ -439,16 +444,17 @@ the new `revision`.
 ### Handoffs
 
 A handoff moves roles from their current harness to the other one. Any caller opens, sends,
-completes or cancels it; each role records its own readiness, or another caller recovers it.
+completes or cancels it, and a role's recorded target may also send and complete it; each role
+records its own readiness, or another caller, including its target, recovers it.
 
-| Step                                          | Caller                    | From state          | To state    | Effect                                                                          |
-| --------------------------------------------- | ------------------------- | ------------------- | ----------- | ------------------------------------------------------------------------------- |
-| `handoff open --harness HARNESS [ADDRESS...]` | Any                       | none                | `preparing` | No open handoff may cover any of the roles (`handoff-conflict`).                |
-| `handoff ready [ADDRESS]`                     | Source session, or any    | `preparing`         | unchanged   | Sets the role hold `handoff-<id>-<role>`.                                       |
-| `role join ADDRESS`                           | Each role, target session | any open            | unchanged   | Registers the target conversation.                                              |
-| `handoff send ID`                             | Any                       | `preparing`         | `sent`      | Every role ready (`handoff-not-ready`).                                         |
-| `handoff complete ID`                         | Any                       | `sent`              | `completed` | Every role has a target conversation (`handoff-target-unbound`); switches them. |
-| `handoff cancel ID`                           | Any                       | `preparing`, `sent` | `cancelled` | Keeps every role on its source harness.                                         |
+| Step                                          | Caller                    | From state          | To state    | Effect                                                                                                                       |
+| --------------------------------------------- | ------------------------- | ------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `handoff open --harness HARNESS [ADDRESS...]` | Any                       | none                | `preparing` | No open handoff may cover any of the roles (`handoff-conflict`).                                                             |
+| `handoff ready [ADDRESS]`                     | Source session, or any    | `preparing`         | unchanged   | Sets the role hold `handoff-<id>-<role>`.                                                                                    |
+| `role join ADDRESS`                           | Each role, target session | any open            | unchanged   | Registers and records the target conversation (`handoff-target-bound`).                                                      |
+| `handoff send ID`                             | Any                       | `preparing`         | `sent`      | Every role ready (`handoff-not-ready`).                                                                                      |
+| `handoff complete ID`                         | Any                       | `sent`              | `completed` | Every role has a target recorded in this handoff (`handoff-target-unbound`); switches them and starts each target's session. |
+| `handoff cancel ID`                           | Any                       | `preparing`, `sent` | `cancelled` | Keeps every role on its source harness.                                                                                      |
 
 - `handoff open` takes addresses, `APP` for every role of an app, or none for every registered
   role not on the target. Every role must be registered (`role-unregistered`) and not already on
@@ -456,14 +462,20 @@ completes or cancels it; each role records its own readiness, or another caller 
 - `handoff ready` marks the role's one open handoff (`not-in-handoff` without one): the calling
   session's own role, or the addressed role. With an address, any bound session or the operator
   recovers a role whose source session has ended, and the `handoff.ready` and `hold.set` events
-  name that caller as actor; the hold records its `handoff`. The role's effective harness must be
-  its source (`not-source`). The hold withholds wakes while the role sits idle on its source.
+  name that caller as actor; the hold records its `handoff`. Without an address the calling
+  session's own harness must be the role's source, and with one the role's effective harness
+  (`not-source`). The hold withholds wakes while the role sits idle on its source.
+- A target `role join` appends `handoff.target` `{id, role, nativeId, harness, replaced?}`. A second
+  conversation is `handoff-target-bound` unless `--replace`. `complete` counts only these records,
+  never a conversation left on the target harness by an earlier handoff, and appends each target's
+  `session.started`.
 - `complete` makes the target harness effective for every role and `cancel` restores each
   source, both under a revision-checked registry write (`registry-conflict`). Both release the
   handoff holds and wake each released role once on its effective harness.
 - Repeating the current state, or a ready role's `handoff ready`, is a no-op; any other order is
   `invalid-transition` or `handoff-not-preparing`.
-- `handoff show [ID]` prints the handoff, else the latest, with per-role ready times and its holds.
+- `handoff show [ID]` prints the handoff, else the latest, with per-role ready times, targets and its
+  holds; `handoff wait ID --until ready|sent|closed` polls it.
 
 ## Work records
 

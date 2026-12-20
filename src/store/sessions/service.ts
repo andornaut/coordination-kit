@@ -1,7 +1,9 @@
 // `role join` binds the calling session to a role and records its session start; handoffs move
-// roles between harnesses. Identity comes only from the session binding: `role join` and
-// `handoff ready` without an address need a session, while `handoff open|send|complete|cancel` and
-// `handoff ready ADDRESS` attribute a plain shell to the operator. `handoff show` takes no caller.
+// roles between harnesses. Identity comes from the session binding: `role join` and `handoff ready`
+// without an address need a session, while `handoff open|send|complete|cancel` and
+// `handoff ready ADDRESS` attribute a plain shell to the operator. A handoff's recorded target may
+// also run `handoff ready ADDRESS` for its own role and `handoff send|complete` for its own
+// handoff. `handoff show` and `handoff wait` take no caller.
 import { randomUUID } from "node:crypto";
 
 import { claudeProjectsDir, clearPredecessor } from "../../adapters/claude/lineage.ts";
@@ -28,7 +30,7 @@ import {
 import { wakeOwner } from "../decisions/questionService.ts";
 import { isOpenMessageState } from "../messages/states.ts";
 import type { WakeStatus } from "../messages/wake.ts";
-import { type Actor, ReasonedStoreError, StoreError } from "../types.ts";
+import { ReasonedStoreError, StoreError } from "../types.ts";
 import {
   HANDOFF_TRANSITIONS,
   handoffHolds,
@@ -42,10 +44,16 @@ import {
   openHandoffsFor,
   readHandoff,
   readyHandoff,
+  recordHandoffTarget,
   recordSession,
   requireHandoff,
 } from "./handoffs.ts";
-import { identifyCaller, identifySession, type SessionActor, sessionOf } from "./identity.ts";
+import {
+  identifyCaller,
+  identifyCallerOrTarget,
+  type SessionActor,
+  sessionOf,
+} from "./identity.ts";
 
 /** The orientation `role join` prints once the session has started. */
 export interface SessionOutput {
@@ -88,16 +96,20 @@ export interface SessionOutput {
 
 /**
  * What `role join` prints for a session on a handoff's target harness: the conversation is
- * registered for the role, which stays on its source harness until `handoff complete`. No session starts.
+ * registered for the role and recorded as the handoff's target; the role stays on its source
+ * harness until `handoff complete`, which starts the target's session.
  */
 export interface HandoffTargetOutput {
   readonly schema: 1;
   readonly role: string;
   readonly harness: Harness;
   readonly conversation: string;
+  /** True when this join recorded the session as the role's target in the handoff. */
   readonly bound: boolean;
   readonly registry: { readonly revision: number };
   readonly handoff: { readonly id: string; readonly state: HandoffState };
+  /** Present only when this join took over the target with --replace: the conversation replaced. */
+  readonly replaced?: { readonly from: string };
 }
 
 export type JoinOutput = SessionOutput | HandoffTargetOutput;
@@ -362,7 +374,7 @@ export async function storeJoin(
   const sameHarness = resolveHarness(roles!, target) === session.harness;
   if (request.replace === true) {
     if (!sameHarness) {
-      roleElsewhere("replace-other-harness");
+      return joinHandoffTarget(context, roles!, session, target, true);
     }
     const { from, next } = await rebind(
       context,
@@ -387,42 +399,59 @@ export async function storeJoin(
       rotation: { from, revision: next.revision },
     });
   }
-  return joinHandoffTarget(context, roles!, session, target);
+  return joinHandoffTarget(context, roles!, session, target, false);
 }
 
-/** Register the session as `role`'s conversation on the target harness of its open handoff. */
-async function joinHandoffTarget(
+/**
+ * Register the session as `role`'s conversation on the target harness of its open handoff and
+ * record it as the handoff's target. Another conversation already recorded as the target is
+ * `handoff-target-bound` unless `replace`. Without such a handoff, `replace` is
+ * `replace-other-harness` and a plain join `role-bound`.
+ */
+function joinHandoffTarget(
   context: StoreServiceContext,
   roles: Registry,
   session: Session,
   role: string,
+  replace: boolean,
 ): Promise<HandoffTargetOutput> {
-  const handoff = await withStore(
-    context,
-    (store) => openHandoffsFor(store, role).find((item) => item.to === session.harness),
-    { existingOnly: true },
-  );
-  if (handoff === undefined) {
-    roleElsewhere("role-bound");
-  }
-  const bound = roles.roles[role]!.conversations[session.harness] !== session.nativeId;
-  const next = bound
-    ? writeRegistry(context, roles, (draft) => {
-        draft.roles[role]!.conversations[session.harness] = session.nativeId;
-        if (session.harness === "claude") {
-          setClearedFrom(draft.roles[role]!, []);
-        }
-      })
-    : roles;
-  return {
-    bound,
-    conversation: session.nativeId,
-    handoff: { id: handoff.id, state: handoff.state },
-    harness: session.harness,
-    registry: { revision: next.revision },
-    role,
-    schema: 1,
-  };
+  return withStore(context, (store) => {
+    const handoff = openHandoffsFor(store, role).find((item) => item.to === session.harness);
+    if (handoff === undefined) {
+      roleElsewhere(replace ? "replace-other-harness" : "role-bound");
+    }
+    const { target } = handoff.roles.find((item) => item.role === role)!;
+    if (target !== null && target !== session.nativeId && !replace) {
+      throw new ReasonedStoreError(
+        "handoff-target-bound",
+        "take the target over with role join --replace",
+      );
+    }
+    const next =
+      roles.roles[role]!.conversations[session.harness] === session.nativeId
+        ? roles
+        : writeRegistry(context, roles, (draft) => {
+            draft.roles[role]!.conversations[session.harness] = session.nativeId;
+            if (session.harness === "claude") {
+              setClearedFrom(draft.roles[role]!, []);
+            }
+          });
+    const recorded = recordHandoffTarget(
+      store,
+      { nativeId: session.nativeId, role },
+      { handoff, nativeId: session.nativeId, replace, role },
+    );
+    return {
+      bound: !recorded.duplicate,
+      conversation: session.nativeId,
+      handoff: { id: handoff.id, state: handoff.state },
+      harness: session.harness,
+      registry: { revision: next.revision },
+      ...(recorded.replaced === null ? {} : { replaced: { from: recorded.replaced } }),
+      role,
+      schema: 1,
+    };
+  });
 }
 
 /**
@@ -553,36 +582,52 @@ export async function storeHandoffOpen(
 
 /**
  * Mark a role ready from its source harness and set its handoff hold. Without an address, the
- * calling session marks its own role and a plain shell is `session-required`. With an address,
- * another session or the operator recovers a role whose source session has ended; the role must
- * be in an open handoff (`not-in-handoff`) and still on its source harness (`not-source`).
+ * calling session marks its own role from its own harness, so a handoff target is `not-source`,
+ * and a plain shell is `session-required`. With an address, another session, the operator or the
+ * role's own target recovers a role whose source session has ended; a target may name only its own
+ * role (`caller-unbound` otherwise). The role must be in an open handoff (`not-in-handoff`) and
+ * still on its source harness (`not-source`).
  */
 export async function storeHandoffReady(
   context: StoreServiceContext,
   request: { readonly address?: string },
 ): Promise<HandoffOutput> {
   const roles = registry(context);
-  let actor: Actor;
-  let role: string;
-  if (request.address === undefined) {
-    actor = identifySession(roles, context.env);
-    role = actor.role!;
-  } else {
-    actor = identifyCaller(roles, context.env);
-    role = configuredRole(context, request.address);
-    if (!Object.hasOwn(roles.roles, role)) {
-      throw new StoreError("role-unregistered");
-    }
+  const role = request.address === undefined ? undefined : configuredRole(context, request.address);
+  if (role !== undefined && !Object.hasOwn(roles.roles, role)) {
+    throw new StoreError("role-unregistered");
   }
-  return withStore(context, (store) => ({
-    ...readyHandoff(store, actor, { harness: resolveHarness(roles, role), role }),
-    schema: 1 as const,
-  }));
+  return withStore(context, (store) => {
+    const { actor, target } = identifyCallerOrTarget(roles, context.env, store);
+    if (role === undefined) {
+      const session = sessionOf(context.env);
+      if (session === null) {
+        throw new StoreError("session-required");
+      }
+      return {
+        ...readyHandoff(store, actor, { harness: session.harness, role: actor.role! }),
+        schema: 1 as const,
+      };
+    }
+    if (target && actor.role !== role) {
+      throw new StoreError("caller-unbound");
+    }
+    return {
+      ...readyHandoff(store, actor, { harness: resolveHarness(roles, role), role }),
+      schema: 1 as const,
+    };
+  });
 }
 
 export interface HandoffMoveOutput extends HandoffOutput {
   /** The roles whose handoff hold this move released, each woken once. */
   readonly released: readonly string[];
+  /** On `complete`: each role's target session, started by the move. */
+  readonly started: readonly {
+    readonly role: string;
+    readonly conversation: string;
+    readonly seq: number;
+  }[];
   readonly wakes: readonly { readonly role: string; readonly status: WakeStatus }[];
   /** The registry revision after `complete` or `cancel` selected the harnesses. */
   readonly registry: { readonly revision: number };
@@ -611,7 +656,14 @@ function selectHarnesses(
   const keys = handoff.roles.map((item) => item.role);
   try {
     if (state === "completed") {
-      if (keys.some((role) => roles.roles[role]?.conversations[handoff.to] == null)) {
+      // Only a target join during this handoff counts, not an ID left from an earlier one.
+      if (
+        handoff.roles.some(
+          (item) =>
+            item.target === null ||
+            roles.roles[item.role]?.conversations[handoff.to] !== item.target,
+        )
+      ) {
         throw new StoreError("handoff-target-unbound");
       }
       return switchHarness(context.clock, context.layout, roles, keys, handoff.to);
@@ -632,28 +684,58 @@ function selectHarnesses(
 
 /**
  * `send`, `complete` or `cancel` a handoff. `send` requires every role ready. `complete`
- * requires a target conversation for every role (`handoff-target-unbound`) and makes the target
- * harness effective for the scope; `cancel` makes each role's source harness effective again.
- * Both release the handoff holds and wake each released role once on its now effective harness.
- * Repeating the current state is a no-op.
+ * requires, for every role, a target conversation a target join recorded during this handoff and
+ * still registered (`handoff-target-unbound`), makes the target harness effective for the scope
+ * and records each target's session start; `cancel` makes each role's source harness effective
+ * again. Both release the handoff holds and wake each released role once on its now effective
+ * harness. A handoff's own target may `send` and `complete` it, never `cancel` it
+ * (`caller-unbound`). Repeating the current state is a no-op.
  */
 export async function storeHandoffMove(
   context: StoreServiceContext,
-  request: { readonly id: string; readonly state: HandoffMove },
+  request: { readonly id: string; readonly state: HandoffMove; readonly version: string },
 ): Promise<HandoffMoveOutput> {
   const roles = registry(context);
-  const actor: Actor = identifyCaller(roles, context.env);
   return withStore(context, async (store) => {
+    const { actor, target } = identifyCallerOrTarget(roles, context.env, store);
     const handoff = checkOrder(store, request.id, request.state);
+    if (
+      target &&
+      (request.state === "cancelled" || !handoff.roles.some((item) => item.role === actor.role))
+    ) {
+      throw new StoreError("caller-unbound");
+    }
     const next = selectHarnesses(context, roles, handoff, request.state);
     const result = moveHandoff(store, actor, request.id, request.state);
+    // The target's session starts with the move, as its `role join` would record it afterwards.
+    const started =
+      request.state === "completed" && !result.duplicate
+        ? handoff.roles.map(({ role, target: conversation }) => {
+            const event = recordSession(
+              store,
+              { nativeId: conversation!, role },
+              {
+                harness: handoff.to,
+                key: `handoff:${handoff.id}:${role}`,
+                version: request.version,
+              },
+            );
+            return { conversation: conversation!, role, seq: event.seq };
+          })
+        : [];
     const wakes = [];
     for (const role of result.released) {
       // One guarded wake per released role, each on its own fresh registry read.
       // eslint-disable-next-line no-await-in-loop
       wakes.push({ role, status: (await wakeOwner(context, store, role)).status });
     }
-    return { ...result, registry: { revision: next.revision }, schema: 1 as const, wakes };
+    return {
+      ...result,
+      registry: { revision: next.revision },
+      schema: 1 as const,
+      started,
+      wakes,
+    };
   });
 }
 
@@ -682,4 +764,68 @@ export async function storeHandoffShow(
     },
     { existingOnly: true },
   );
+}
+
+/** The states `handoff wait --until` names. */
+export const HANDOFF_WAIT_UNTIL = ["ready", "sent", "closed"] as const;
+export type HandoffWaitUntil = (typeof HANDOFF_WAIT_UNTIL)[number];
+
+/** How often `handoff wait` reads the store. */
+const WAIT_POLL_MS = 2000;
+
+/**
+ * Whether `handoff` has reached `until`: `ready` once every role is ready (or the handoff has moved
+ * on to `sent` or `completed`), `sent` once it is sent or completed, `closed` once it is completed
+ * or cancelled. A cancelled handoff never reaches `ready` or `sent`.
+ */
+function reached(handoff: HandoffView, until: HandoffWaitUntil): boolean {
+  switch (until) {
+    case "ready":
+      return (
+        handoff.state !== "cancelled" &&
+        (handoff.state !== "preparing" || handoff.roles.every((item) => item.readyAt !== null))
+      );
+    case "sent":
+      return handoff.state === "sent" || handoff.state === "completed";
+    default:
+      return handoff.state === "completed" || handoff.state === "cancelled";
+  }
+}
+
+/**
+ * Wait until handoff `id` reaches `until`, reading the store every two seconds for at most
+ * `timeoutMs`, and print it as `handoff show` does. On timeout the last view carries
+ * `timedOut: true`. A missing handoff is `handoff-missing`, and one cancelled before reaching
+ * `ready` or `sent` is `handoff-cancelled`.
+ */
+export async function storeHandoffWait(
+  context: StoreServiceContext,
+  request: { readonly id: string; readonly until: HandoffWaitUntil; readonly timeoutMs: number },
+  ports: { readonly now: () => number; readonly sleep: (ms: number) => Promise<void> } = {
+    now: Date.now,
+    sleep: (ms) =>
+      new Promise((resolve) => {
+        setTimeout(resolve, ms);
+      }),
+  },
+): Promise<Awaited<ReturnType<typeof storeHandoffShow>> & { readonly timedOut?: true }> {
+  const deadline = ports.now() + request.timeoutMs;
+  for (;;) {
+    // Each read sees the journal as other processes left it.
+    // eslint-disable-next-line no-await-in-loop
+    const shown = await storeHandoffShow(context, { id: request.id });
+    const handoff = shown.handoff!;
+    if (reached(handoff, request.until)) {
+      return shown;
+    }
+    if (handoff.state === "cancelled") {
+      throw new StoreError("handoff-cancelled");
+    }
+    const left = deadline - ports.now();
+    if (left <= 0) {
+      return { ...shown, timedOut: true };
+    }
+    // eslint-disable-next-line no-await-in-loop
+    await ports.sleep(Math.min(WAIT_POLL_MS, left));
+  }
 }

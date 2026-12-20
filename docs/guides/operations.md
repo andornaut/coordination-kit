@@ -45,16 +45,20 @@ Messages are still stored and inboxes stay readable. `ck wake resume` restarts w
 A [handoff](../reference/store.md#handoffs) moves roles from Claude to Codex or back:
 
 1. `ck handoff open --harness HARNESS [ADDRESS...]`.
-2. Each role runs `ck handoff ready` from its source session, which holds the role.
-3. A new session on the target harness runs `ck role join ADDRESS` for each role.
-4. `ck handoff send ID`, then `ck handoff complete ID` once every role has a target session.
+2. A new session on the target harness runs `ck role join ADDRESS` for each role.
+3. The target asks a live source for its handoff note with `ck msg send --to ADDRESS`. The source
+   records each blocker with `ck work block ID --reason TEXT`, sends the note to its own address
+   with its next action and the inbox IDs that matter
+   (`ck msg send --to ADDRESS --key handoff-note-ID --body-file FILE`), leaves it open and runs
+   `ck handoff ready`, which holds the role.
+4. The target runs `ck handoff wait ID --until ready --timeout 10m`, and on timeout
+   `ck handoff ready ADDRESS` for an ended source.
+5. The target runs `ck handoff send ID`, then `ck handoff complete ID`, which starts its session.
 
 `ck handoff cancel ID` keeps every role on its source harness. No checkpoint moves with a role.
-Before `handoff ready`, the source records each blocker with `ck work block ID --reason TEXT` and
-sends one message to its own address with its next action and the inbox IDs that matter
-(`ck msg send --to ADDRESS --body-file FILE`) and leaves it open. The target collects that
-message with `ck msg inbox` and rebuilds the rest from `git worktree list`, `ck work list` and
-`ck status ADDRESS`.
+The target collects the note with `ck msg inbox` and rebuilds the rest from `git worktree list`,
+`ck work list` and `ck status ADDRESS`. See the
+[target-driven handoff](../reference/commands.md#target-driven-handoff).
 
 ## Rename an app or a role
 

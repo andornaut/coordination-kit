@@ -45,6 +45,7 @@ const opened = (index: ProjectionIndex, event: StoredEvent): void => {
       handoff: id,
       ready_at: null,
       role: item.role,
+      target: null,
     });
   }
 };
@@ -65,6 +66,21 @@ const roleMark =
     }
   };
 
+/** The target conversation a target join recorded for a role during the handoff. */
+const targetSet = (index: ProjectionIndex, event: StoredEvent): void => {
+  const p = event.payload;
+  const id = text(p, "id");
+  const key = [id, text(p, "role")];
+  const role = index.get("handoff_roles", key);
+  if (role !== undefined) {
+    index.put("handoff_roles", key, { ...role, target: text(p, "nativeId") });
+  }
+  const handoff = index.get("handoffs", [id]);
+  if (handoff !== undefined) {
+    index.put("handoffs", [id], { ...handoff, updated_at: event.at });
+  }
+};
+
 const stateSet = (index: ProjectionIndex, event: StoredEvent): void => {
   const p = event.payload;
   const id = text(p, "id");
@@ -80,6 +96,7 @@ export const HANDOFFS_PROJECTION: Projection = {
     "handoff.opened": opened,
     "handoff.ready": roleMark("ready_at"),
     "handoff.state": stateSet,
+    "handoff.target": targetSet,
     "session.started": sessionStarted,
   },
   tables: ["sessions", "handoffs", "handoff_roles"],

@@ -11,7 +11,7 @@ import { loadLayout } from "../../core/configuration/layout.ts";
 import { makeFixture, TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { Store } from "../../store/db.ts";
-import { storeJoin } from "../../store/sessions/service.ts";
+import { storeHandoffWait, storeJoin } from "../../store/sessions/service.ts";
 import {
   ART,
   COORDINATOR,
@@ -581,12 +581,21 @@ describe("handoff", () => {
     expect((await fresh("role", "join", KIT)).json).toMatchObject({ bound: false });
     expect(readRegistry(layout).roles[KIT]!.conversations.codex).toBe(FRESH_CODEX);
     expect((await fresh("role", "join")).err).toBe('{"error":"caller-unbound"}\n');
+    // A Codex ID left from before the handoff is no target until its session joins.
+    expect((await operator("handoff", "complete", "ho-1")).err).toBe(
+      '{"error":"handoff-target-unbound"}\n',
+    );
+    expect((await techTarget("role", "join", TECH_ROLE)).json).toMatchObject({ bound: true });
     const completed = await operator("handoff", "complete", "ho-1");
     expect(completed.code, completed.err).toBe(EXIT_OK);
     expect(completed.json).toMatchObject({
       handoff: { state: "completed" },
       registry: { revision: readRegistry(layout).revision },
       released: [TECH_ROLE, KIT],
+      started: [
+        { conversation: TECH_CODEX, role: TECH_ROLE },
+        { conversation: FRESH_CODEX, role: KIT },
+      ],
       wakes: [{ role: TECH_ROLE }, { role: KIT }],
     });
     expect((await operator("handoff", "complete", "ho-1")).json).toMatchObject({
@@ -706,7 +715,7 @@ describe("handoff", () => {
   });
 
   it("withholds wakes while a role sits ready, and wakes the target after complete", async () => {
-    const { coordinator, kit, layout } = setup();
+    const { coordinator, kit, kitTarget, layout } = setup();
     expect((await coordinator("msg", "send", "--to", KIT, "--body", "Before.")).json).toMatchObject(
       { wake: { status: "accepted" } },
     );
@@ -717,6 +726,7 @@ describe("handoff", () => {
       { wake: { status: "guarded" } },
     );
     await coordinator("handoff", "send", "ho-1");
+    await kitTarget("role", "join", KIT);
     const completed = await coordinator("handoff", "complete", "ho-1");
     expect(completed.json).toMatchObject({ released: [KIT], wakes: [{ role: KIT }] });
     // The wake is claimed for the Codex target (the fixture has no control socket, so the native
@@ -877,9 +887,169 @@ describe("role join from a linked worktree", () => {
   });
 });
 
+describe("target-driven handoff", () => {
+  it("lets the recorded target message, ready its source, send and complete", async () => {
+    const { codex, kit, layout, operator } = setup();
+    await operator("handoff", "open", "--harness", "codex", KIT);
+    const target = codex(FRESH_CODEX);
+    expect((await target("msg", "send", "--to", KIT, "--body", "Note?")).err).toBe(
+      '{"error":"caller-unbound"}\n',
+    );
+    const declared = await target("msg", "send", "--to", KIT, "--from", KIT, "--body", "Note?");
+    expect(declared.json).toMatchObject({
+      message: { fromConversation: null, senderVerification: "declared" },
+    });
+    expect((await target("role", "join", KIT)).json).toMatchObject({ bound: true, role: KIT });
+    const asked = await target("msg", "send", "--to", KIT, "--key", "ask-ho-1", "--body", "Note?");
+    expect(asked.code, asked.err).toBe(EXIT_OK);
+    expect(asked.json).toMatchObject({
+      message: { from: KIT, fromConversation: FRESH_CODEX, senderVerification: "verified" },
+    });
+    // The source tells the two sides apart by the sending conversation.
+    const note = await kit("msg", "send", "--to", KIT, "--key", "handoff-note-ho-1", "--body", "N");
+    expect(note.json).toMatchObject({ message: { fromConversation: KIT_CLAUDE } });
+    expect((await target("msg", "inbox")).err).toBe('{"error":"caller-unbound"}\n');
+    expect((await target("msg", "inbox", "--peek")).json).toMatchObject({ count: 3, role: KIT });
+    // Without an address a session marks its own side: the target is not the source.
+    expect((await target("handoff", "ready")).err).toBe('{"error":"not-source"}\n');
+    expect((await target("handoff", "ready", TECH_ROLE)).err).toBe('{"error":"caller-unbound"}\n');
+    expect((await target("handoff", "cancel", "ho-1")).err).toBe('{"error":"caller-unbound"}\n');
+    expect((await target("handoff", "ready", KIT)).json).toMatchObject({ duplicate: false });
+    expect((await target("handoff", "send", "ho-1")).json).toMatchObject({
+      handoff: { state: "sent" },
+    });
+    const completed = await target("handoff", "complete", "ho-1");
+    expect(completed.code, completed.err).toBe(EXIT_OK);
+    expect(completed.json).toMatchObject({
+      handoff: { roles: [{ role: KIT, target: FRESH_CODEX }], state: "completed" },
+      released: [KIT],
+      started: [{ conversation: FRESH_CODEX, role: KIT }],
+      wakes: [{ role: KIT }],
+    });
+    expect((await target("handoff", "complete", "ho-1")).json).toMatchObject({
+      duplicate: true,
+      started: [],
+    });
+    const store = Store.forLayout(TEST_CONTEXT, layout);
+    try {
+      expect(store.index.get("sessions", [KIT])).toMatchObject({
+        harness: "codex",
+        native_id: FRESH_CODEX,
+      });
+      const ready = store.events().find((event) => event.kind === "handoff.ready");
+      expect(ready?.actor).toMatchObject({ nativeId: FRESH_CODEX, role: KIT });
+    } finally {
+      store.close();
+    }
+    // Complete makes the target the role and fences out the source.
+    expect((await target("msg", "inbox")).json).toMatchObject({ role: KIT });
+    expect((await kit("msg", "inbox")).err).toBe('{"error":"caller-unbound"}\n');
+  });
+
+  it("refuses a second target session unless it takes the target over with --replace", async () => {
+    const { codex, kitTarget, layout, operator } = setup();
+    await operator("handoff", "open", "--harness", "codex", KIT);
+    const first = codex(FRESH_CODEX);
+    expect((await first("role", "join", KIT)).json).toMatchObject({ bound: true });
+    expect(JSON.parse((await kitTarget("role", "join", KIT)).err)).toEqual({
+      error: "handoff-target-bound",
+      reason: "take the target over with role join --replace",
+    });
+    expect(readRegistry(layout).roles[KIT]!.conversations.codex).toBe(FRESH_CODEX);
+    const replaced = await kitTarget("role", "join", KIT, "--replace");
+    expect(replaced.code, replaced.err).toBe(EXIT_OK);
+    expect(replaced.json).toMatchObject({ bound: true, replaced: { from: FRESH_CODEX } });
+    expect(readRegistry(layout).roles[KIT]!.conversations.codex).toBe(KIT_CODEX);
+    expect((await first("handoff", "send", "ho-1")).err).toBe('{"error":"caller-unbound"}\n');
+    expect((await operator("handoff", "show", "ho-1")).json).toMatchObject({
+      handoff: { roles: [{ role: KIT, target: KIT_CODEX }] },
+    });
+    // Without an open handoff to its harness, --replace still refuses the other harness.
+    await operator("handoff", "cancel", "ho-1");
+    expect((await first("role", "join", KIT, "--replace")).err).toContain(
+      '"error":"replace-other-harness"',
+    );
+  });
+});
+
+describe("handoff wait", () => {
+  function clock() {
+    let now = 0;
+    const slept: number[] = [];
+    return {
+      ports: (onSleep: () => Promise<unknown> = async () => {}) => ({
+        now: () => now,
+        sleep: async (ms: number) => {
+          slept.push(ms);
+          now += ms;
+          await onSleep();
+        },
+      }),
+      slept,
+    };
+  }
+
+  it("returns once the handoff reaches the state and times out with the last view", async () => {
+    const { kit, layout, operator } = setup();
+    await operator("handoff", "open", "--harness", "codex", KIT);
+    const context = { clock: TEST_CLOCK, env: {}, layout };
+    const ready = clock();
+    const reached = await storeHandoffWait(
+      context,
+      { id: "ho-1", timeoutMs: 60_000, until: "ready" },
+      ready.ports(() => kit("handoff", "ready")),
+    );
+    expect(reached).toMatchObject({ handoff: { state: "preparing" }, schema: 1 });
+    expect(reached).not.toHaveProperty("timedOut");
+    expect(ready.slept).toEqual([2000]);
+    const waiting = clock();
+    const timedOut = await storeHandoffWait(
+      context,
+      { id: "ho-1", timeoutMs: 5000, until: "sent" },
+      waiting.ports(),
+    );
+    expect(timedOut).toMatchObject({ handoff: { state: "preparing" }, timedOut: true });
+    expect(waiting.slept).toEqual([2000, 2000, 1000]);
+    await expect(
+      storeHandoffWait(context, { id: "ho-9", timeoutMs: 0, until: "sent" }, clock().ports()),
+    ).rejects.toMatchObject({ code: "handoff-missing" });
+  });
+
+  it("exits 1 on timeout, 3 once cancelled before the state and 0 when closed", async () => {
+    const { operator } = setup();
+    await operator("handoff", "open", "--harness", "codex", KIT);
+    const timedOut = await operator(
+      "handoff",
+      "wait",
+      "ho-1",
+      "--until",
+      "closed",
+      "--timeout",
+      "0",
+    );
+    expect(timedOut).toMatchObject({ code: 1, json: { timedOut: true } });
+    await operator("handoff", "cancel", "ho-1");
+    expect(await operator("handoff", "wait", "ho-1", "--until", "ready")).toMatchObject({
+      code: EXIT_REFUSED,
+      err: '{"error":"handoff-cancelled"}\n',
+    });
+    expect(await operator("handoff", "wait", "ho-1", "--until", "closed")).toMatchObject({
+      code: EXIT_OK,
+      json: { handoff: { state: "cancelled" } },
+    });
+    expect((await operator("handoff", "wait", "ho-1", "--until", "gone")).code).toBe(EXIT_USAGE);
+    expect(
+      (await operator("handoff", "wait", "ho-1", "--until", "ready", "--timeout", "2h")).code,
+    ).toBe(EXIT_USAGE);
+    expect((await operator("handoff", "wait", "ho-2", "--until", "ready")).err).toBe(
+      '{"error":"handoff-missing"}\n',
+    );
+  });
+});
+
 describe("handoff ready ADDRESS", () => {
   it("lets another session or the operator recover a role whose source session ended", async () => {
-    const { coordinator, layout, operator } = setup();
+    const { coordinator, kitTarget, layout, operator, techTarget } = setup();
     await operator("handoff", "open", "--harness", "codex", KIT, TECH_ROLE);
     const byPeer = await coordinator("handoff", "ready", KIT);
     expect(byPeer.code, byPeer.err).toBe(EXIT_OK);
@@ -908,6 +1078,8 @@ describe("handoff ready ADDRESS", () => {
     } finally {
       store.close();
     }
+    await kitTarget("role", "join", KIT);
+    await techTarget("role", "join", TECH_ROLE);
     expect((await operator("handoff", "complete", "ho-1")).json).toMatchObject({
       released: [TECH_ROLE, KIT],
     });

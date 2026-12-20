@@ -29,6 +29,7 @@ import {
   HANDOFF_ID_OPTIONS,
   HANDOFF_OPEN_OPTIONS,
   HANDOFF_READY_OPTIONS,
+  HANDOFF_WAIT_OPTIONS,
   JOIN_OPTIONS,
 } from "./store/session.ts";
 import {
@@ -257,6 +258,14 @@ export const SPECS = {
     options: HANDOFF_ID_OPTIONS,
     summary: "print a handoff, else the latest, with per-role ready times and its holds",
     values: { id: "ID" },
+  },
+  "handoff wait": {
+    forms: [["id", "until", "timeout?"]],
+    group: "session",
+    options: HANDOFF_WAIT_OPTIONS,
+    summary:
+      "wait until a handoff is ready, sent or closed; exit 1 on timeout, 3 once it is cancelled",
+    values: { id: "ID", timeout: "DURATION", until: "ready|sent|closed" },
   },
   "role join": {
     forms: [["[ADDRESS]"], ["ADDRESS", "default-role"], ["ADDRESS", "default-role?", "replace"]],

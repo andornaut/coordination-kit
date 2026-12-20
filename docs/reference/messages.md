@@ -16,10 +16,14 @@ coordination-kit msg close 00000000-0000-4000-8000-000000000001 --work dashboard
 [`msg send`](commands.md#msg-send) gives the recipient, sender, body and link options. Each
 message reports `senderVerification`:
 
-- `verified` when the sending session is bound to the sender role, and for the watchdog's own
-  reports.
+- `verified` when the sending session is bound to the sender role or is its
+  [handoff target](commands.md#identity), and for the watchdog's own reports.
 - `declared` for a `--from` sender without that session, such as a delivery runner, and for the
   operator. See [declared senders](../design/messages.md) for how a recipient weighs it.
+
+`fromConversation` is the conversation that sent a `verified` original, null for a `declared` one
+and for the watchdog. During a handoff the source and the target send as the same role, and this
+field tells them apart.
 
 A body is valid UTF-8, nonempty, at most 1 MiB and matches no
 [secret shape](store.md#message-lifecycle).

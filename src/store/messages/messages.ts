@@ -34,22 +34,28 @@ function parse<T>(value: Cell | undefined): T {
   return JSON.parse((value as string | undefined) ?? "null") as T;
 }
 
-/** Whether the session bound to the sender, or Coordination Kit itself, sent the original. */
-function verifiedSender(store: Pick<Store, "eventAt">, row: Row): boolean {
+/**
+ * Whether the session bound to the sender, or Coordination Kit itself, sent the original, and the
+ * conversation that sent it: null for a declared sender or Coordination Kit.
+ */
+function verifiedSender(
+  store: Pick<Store, "eventAt">,
+  row: Row,
+): { readonly verified: boolean; readonly conversation: string | null } {
   const event = store.eventAt(Number(row.sent_seq));
   const sender = row.from_role as string;
-  return (
-    event?.kind === "msg.sent" &&
-    event.actor.role === sender &&
-    ROLE.test(sender) &&
-    (isCanonicalUuid(event.actor.nativeId) || systemSender(event.actor, sender))
-  );
+  const sent = event?.kind === "msg.sent" && event.actor.role === sender && ROLE.test(sender);
+  const native = sent && isCanonicalUuid(event.actor.nativeId) ? event.actor.nativeId : null;
+  return {
+    conversation: native,
+    verified: native !== null || (sent && systemSender(event.actor, sender)),
+  };
 }
 
 type Reader = Pick<Store, "index" | "event" | "eventAt">;
 
 function rowView(store: Reader, row: Row, includeBody: boolean): MessageView {
-  const verified = verifiedSender(store, row);
+  const { conversation, verified } = verifiedSender(store, row);
   const nullable = (key: string) => (row[key] as string | null) ?? null;
   return {
     bodySha256: row.body_sha256 as string,
@@ -58,6 +64,7 @@ function rowView(store: Reader, row: Row, includeBody: boolean): MessageView {
     deliveredAt: nullable("delivered_at"),
     evidence: parse<string[]>(row.evidence ?? "[]"),
     from: row.from_role as string,
+    fromConversation: conversation,
     id: row.id as string,
     links: parse<MessageLink[]>(row.links),
     senderVerification: verified ? "verified" : "declared",

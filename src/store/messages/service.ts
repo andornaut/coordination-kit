@@ -7,7 +7,13 @@ import { isCanonicalUuid, NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { registeredRecipient, senderAddress } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
-import { identifyCaller, identifySession } from "../sessions/identity.ts";
+import type { Store } from "../db.ts";
+import {
+  identifyCaller,
+  identifyCallerOrTarget,
+  identifySession,
+  sessionOf,
+} from "../sessions/identity.ts";
 import {
   type Actor,
   type MessageLink,
@@ -45,18 +51,23 @@ export function keyedMessageId(sender: string, key: string): string {
 }
 
 /**
- * The sending actor. Without `from` it is the caller: the session's binding or the operator.
- * With `from` it is the sender that address names (see `senderAddress`), carrying the session's
- * native ID only when the session's binding is that role.
+ * The sending actor. Without `from` it is the caller: the session's binding, a handoff's target
+ * for its role, or the operator. With `from` it is the sender that address names (see
+ * `senderAddress`), carrying the session's native ID only when the session is that role.
  */
-function senderActor(context: StoreServiceContext, roles: Registry, from?: string): Actor {
+function senderActor(
+  context: StoreServiceContext,
+  roles: Registry,
+  store: Store,
+  from?: string,
+): Actor {
   if (from === undefined) {
-    return identifyCaller(roles, context.env);
+    return identifyCallerOrTarget(roles, context.env, store).actor;
   }
   const role = senderAddress(context.layout, from, "sender-invalid");
   let caller: Actor | undefined;
   try {
-    caller = identifyCaller(roles, context.env);
+    caller = identifyCallerOrTarget(roles, context.env, store).actor;
   } catch (error) {
     if (!(error instanceof StoreError)) {
       throw error;
@@ -96,9 +107,15 @@ export async function storeSend(
   const to = registeredRecipient(context.layout, roles, request.to, "recipient-unregistered", {
     defaultRole: request.defaultRole === true,
   });
-  const actor = senderActor(context, roles, request.from);
-  const id = request.key === undefined ? randomUUID() : keyedMessageId(actor.role!, request.key);
+  if (request.from !== undefined) {
+    senderAddress(context.layout, request.from, "sender-invalid");
+  }
+  if (request.key !== undefined) {
+    keyedMessageId("", request.key);
+  }
   return withStore(context, async (store) => {
+    const actor = senderActor(context, roles, store, request.from);
+    const id = request.key === undefined ? randomUUID() : keyedMessageId(actor.role!, request.key);
     const sent = sendMessage(store, actor, {
       body: request.body,
       id,
@@ -160,15 +177,22 @@ export async function storeInbox(
   );
 }
 
-/** The session role's messages as `msg inbox` lists them, recording nothing. */
+/**
+ * The session role's messages as `msg inbox` lists them, recording nothing. A handoff's target may
+ * peek at its role's inbox; only the role's bound session collects it.
+ */
 export async function storePeek(
   context: StoreServiceContext,
   selection: { readonly all?: boolean } = {},
 ): Promise<InboxOutput> {
-  const { role } = identifySession(registry(context), context.env);
+  const roles = registry(context);
+  if (sessionOf(context.env) === null) {
+    throw new StoreError("session-required");
+  }
   return withStore(
     context,
     (store) => {
+      const role = identifyCallerOrTarget(roles, context.env, store).actor.role!;
       const { messages } = peekInbox(store, role, selection);
       return { count: messages.length, messages, role, schema: 1 as const };
     },

@@ -82,6 +82,18 @@ describe("mixed harness CLI", () => {
       expect(ready.code, ready.stderr).toBe(0);
     }
     expect((await run(ws, ["handoff", "send", handoff.id])).code).toBe(0);
+    // Each target joins during the handoff; a Claude ID registered before it does not count.
+    for (const [game, first] of [
+      [ARCHIE, 1],
+      [CHIBI, 7],
+    ] as const) {
+      for (const { claude, role } of gameRoles(first, true)) {
+        const joined = await run(ws, ["role", "join", `${game}/${role}`], {
+          CLAUDE_CODE_SESSION_ID: claude!,
+        });
+        expect(joined.code, joined.stderr).toBe(0);
+      }
+    }
     const completed = await run(ws, ["handoff", "complete", handoff.id]);
     expect(completed.code, completed.stderr).toBe(0);
     expect(JSON.parse(completed.stdout).released).toHaveLength(6);

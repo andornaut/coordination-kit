@@ -49,6 +49,15 @@ plain shell, with neither variable set, is the operator, recorded as the reserve
   need a session and refuse a plain shell with `session-required`.
 - A session that matches no registered role is `caller-unbound`. With both session variables set,
   or a conversation bound to several roles, the caller is `caller-ambiguous`.
+- A handoff target is a session bound to no role whose conversation a target
+  [role join](#role-join) recorded for a role in an open (`preparing` or `sent`) handoff to the
+  session's harness, and which the registry still holds for that role on that harness. It acts as
+  the role only in [msg send](#msg-send) (verified, from the role), `msg inbox --peek`,
+  [handoff ready ADDRESS](#handoff-ready) for its own role, and [handoff send](#handoff-send) and
+  [handoff complete](#handoff-complete) of its own handoff. Every other command that acts as the
+  role, including `msg inbox` collection, `msg close` and `handoff cancel`, refuses it as
+  `caller-unbound`, as does `handoff ready ADDRESS` for another role. Read-only commands need no
+  identity.
 
 `msg send --from ADDRESS` is the one command that names its sender; see [msg send](#msg-send).
 
@@ -278,8 +287,13 @@ without an address is a usage error.
   the old conversation from then on. The `session.started` event records the replaced ID as
   `replaced` in both cases. A rebind of a role in an open handoff is `role-in-handoff`.
 - A role bound on the other harness moves only through a handoff: when an open handoff moves it to
-  the session's harness, the session is recorded as the handoff target and the role stays on its
-  source until [handoff complete](#handoff-complete). Otherwise it is `role-bound`, or
+  the session's harness, the session becomes the role's conversation on that harness and is
+  recorded as the handoff's target (a `handoff.target` event), and the role stays on its source
+  until [handoff complete](#handoff-complete), which starts the target's session. The output is
+  `{schema, role, harness, conversation, bound, registry: {revision}, handoff: {id, state}}`, where
+  `bound` is true when this join recorded the target. Another session already recorded as the
+  target in this handoff is `handoff-target-bound`; `--replace` takes the target over and adds
+  `replaced: {"from": OLD_ID}`. Without such a handoff it is `role-bound`, or
   `replace-other-harness` with `--replace`.
 - A session bound to another role is `caller-bound`. An address for a role the configuration does
   not declare is `role-unconfigured`. A held role is `session-held`. A registry changed since the
@@ -464,7 +478,8 @@ coordination-kit msg send --to ADDRESS [--default-role] [--from ADDRESS] [--key 
 Stores a message for the one registered role `--to` names, then attempts one guarded wake. The
 recipient is `APP/ROLE`, `APP` of a single-role app, or with `--default-role` the default role of
 `APP`; `--to APP` of an app with several roles is `role-ambiguous`. The sender is the session's
-binding, the operator at a plain shell, or the address `--from` names, which need not be configured
+binding or a [handoff target](#identity)'s role, the operator at a plain shell, or the address
+`--from` names, which need not be configured
 or registered: a configured app's address must name one of its roles, and any other well-formed
 address except a reserved `coordination-kit` one is a declared sender label. `--key` makes a
 retry the same message. `--body-file` is read relative to the working directory and must be UTF-8.
@@ -644,11 +659,14 @@ harness (`already-on-target`) and in no other open handoff (`handoff-conflict`).
 coordination-kit handoff ready [ADDRESS]
 ```
 
-Records a role ready in its open handoff and sets its handoff hold. Without an address, the role's
-own source session marks itself (a plain shell is `session-required`). With an address, any bound
-session or the operator recovers a role whose source session has ended; the event names the caller
-as actor. The role must be in an open handoff (`not-in-handoff`) that is still preparing
-(`handoff-not-preparing`), and still on its source harness (`not-source`).
+Records a role ready in its open handoff and sets its handoff hold. Without an address, a session
+marks its own role from its own harness: the source session marks itself, a handoff target is
+`not-source`, and a plain shell is `session-required`. With an address, any bound session, the
+operator or the role's own handoff target recovers a role whose source session has ended; the
+event names the caller as actor. The role must be in an open handoff (`not-in-handoff`) that is
+still preparing (`handoff-not-preparing`), and still on its source harness (`not-source`). Once a
+role is ready, its hold withholds every wake to it, so ask the source for its handoff note before
+anyone marks the role ready.
 
 ### handoff send
 
@@ -657,8 +675,8 @@ coordination-kit handoff send ID
 ```
 
 Marks the handoff sent once every role is ready (`handoff-not-ready` otherwise; a completed or
-cancelled handoff is `invalid-transition`). Each target session then runs
-[role join](#role-join) with the role's address on the target harness.
+cancelled handoff is `invalid-transition`). A target session joins with [role join](#role-join)
+and the role's address on the target harness, before or after the send.
 
 ### handoff complete
 
@@ -666,8 +684,12 @@ cancelled handoff is `invalid-transition`). Each target session then runs
 coordination-kit handoff complete ID
 ```
 
-Makes the target harness effective for every role, releases the handoff holds and wakes each role
-once. Every role needs a target conversation (`handoff-target-unbound`).
+Makes the target harness effective for every role, records each target's session start, releases
+the handoff holds and wakes each role once. Every role needs a target that a target
+[role join](#role-join) recorded during this handoff and that the registry still holds
+(`handoff-target-unbound`); a conversation left on the target harness from an earlier handoff does
+not count. The output adds `started: [{role, conversation, seq}]`, empty on a repeat, so the
+target needs no second `role join`.
 
 ### handoff cancel
 
@@ -675,7 +697,8 @@ once. Every role needs a target conversation (`handoff-target-unbound`).
 coordination-kit handoff cancel ID
 ```
 
-Keeps each role on its source harness, releases the handoff holds and wakes each role once.
+Keeps each role on its source harness, releases the handoff holds and wakes each role once. A
+handoff target cannot cancel (`caller-unbound`).
 
 ### handoff show
 
@@ -683,7 +706,40 @@ Keeps each role on its source harness, releases the handoff holds and wakes each
 coordination-kit handoff show [ID]
 ```
 
-Prints the handoff, else the latest one, with per-role ready times and its holds.
+Prints the handoff, else the latest one, with per-role ready times and recorded targets, and its
+holds:
+
+```text
+{schema, handoff: {id, scope, from, to, state, openedAt, updatedAt,
+                   roles: [{role, from, readyAt, hold, target}]} | null,
+ holds: [...]}
+```
+
+### handoff wait
+
+```text
+coordination-kit handoff wait ID --until ready|sent|closed [--timeout DURATION]
+```
+
+Reads the store every two seconds until the handoff reaches `--until`, then prints it as
+`handoff show ID` does and exits 0. `ready` is every role ready, or the handoff sent or completed;
+`sent` is sent or completed; `closed` is completed or cancelled. `--timeout` is a
+[duration](#durations), `10m` by default and at most `1h`; `0` reads once. On timeout it prints
+the last view with `timedOut: true` and exits 1. A missing handoff is `handoff-missing`, and one
+cancelled before reaching `ready` or `sent` is `handoff-cancelled` (exit 3). Needs no identity.
+
+### Target-driven handoff
+
+1. The coordinator opens the handoff: `handoff open --harness H ADDRESS...`.
+2. Each target session runs `role join ADDRESS` on the target harness.
+3. While the source session is live, the target asks it for a handoff note with
+   `msg send --to ADDRESS`, before anyone marks the role ready. The source writes the note to its
+   own address with `msg send --to ADDRESS --key handoff-note-<ID>` and runs `handoff ready`. Both
+   sides tell the messages apart by `fromConversation`.
+4. The target runs `handoff wait <ID> --until ready --timeout 10m`. On timeout, it runs
+   `handoff ready ADDRESS` for its source.
+5. The target runs `handoff send <ID>` and `handoff complete <ID>`, then rebuilds from the records
+   and the note, which `msg inbox` now collects.
 
 ## Work
 

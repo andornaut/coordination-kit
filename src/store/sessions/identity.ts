@@ -1,11 +1,13 @@
 // The writer fence: a caller is the registry role whose effective harness conversation ID equals
 // the session's native ID, or the operator when no session variable is set. A Claude subagent
 // shares its parent's session ID; a Codex child thread acts as the nearest spawn ancestor its
-// rollout proves bound on Codex.
+// rollout proves bound on Codex. A handoff target, the session a target join recorded for a role
+// in an open handoff to its harness, acts as that role only for the commands that accept it.
 import { codexSessionsDir, spawnAncestor } from "../../adapters/codex/lineage.ts";
 import { OPERATOR, WATCHDOG } from "../../core/address.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import type { Harness, Registry } from "../../registry/schema.ts";
+import type { Store } from "../db.ts";
 import { type Actor, StoreError } from "../types.ts";
 
 /** The environment variable each harness sets to the running conversation's native ID. */
@@ -115,6 +117,61 @@ export function identifyCaller(registry: Registry, env: NodeJS.ProcessEnv): Acto
     throw new StoreError("caller-ambiguous");
   }
   return matches[0]!;
+}
+
+/**
+ * The role whose open (`preparing` or `sent`) handoff to `harness` recorded `nativeId` as its
+ * target, else null. A conversation is the target of at most one role.
+ */
+function handoffTargetRole(store: Store, harness: Harness, nativeId: string): string | null {
+  const roles = store.index
+    .rows("handoff_roles")
+    .filter((item) => item.target === nativeId)
+    .filter((item) => {
+      const handoff = store.index.get("handoffs", [item.handoff as string]);
+      return (
+        handoff?.to_harness === harness &&
+        (handoff.state === "preparing" || handoff.state === "sent")
+      );
+    })
+    .map((item) => item.role as string);
+  return roles.length === 1 ? roles[0]! : null;
+}
+
+/** The caller and whether it acts as an open handoff's target rather than by its binding. */
+export interface Caller {
+  readonly actor: Actor;
+  readonly target: boolean;
+}
+
+/**
+ * `identifyCaller`, or for a session bound to no role, the role whose open handoff to the session's
+ * harness recorded the session as its target and whose registry binding on that harness is still
+ * the session. Only commands that let a target act call this; every other command refuses a target
+ * as `caller-unbound`.
+ */
+export function identifyCallerOrTarget(
+  registry: Registry,
+  env: NodeJS.ProcessEnv,
+  store: Store,
+): Caller {
+  try {
+    return { actor: identifyCaller(registry, env), target: false };
+  } catch (error) {
+    const session =
+      error instanceof StoreError && error.code === "caller-unbound" && sessionOf(env);
+    if (!session) {
+      throw error;
+    }
+    const role = handoffTargetRole(store, session.harness, session.nativeId);
+    if (
+      role === null ||
+      registry.roles[role]?.conversations[session.harness] !== session.nativeId
+    ) {
+      throw error;
+    }
+    return { actor: { nativeId: session.nativeId, role }, target: true };
+  }
 }
 
 /** The calling session's binding. A plain shell is `session-required`. */

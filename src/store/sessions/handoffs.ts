@@ -1,9 +1,9 @@
 // Sessions and harness handoffs over the store. `session.started` records a role's startup or
 // resume. A handoff record carries a scope of roles from one harness to the other: it opens
-// `preparing`, each role is marked ready from its source harness, by its own source session or by
-// another caller recovering it (which sets a role-scope hold so wakes are withheld while it sits
-// idle), `send` moves it to `sent` once every role is ready,
-// and `complete` or `cancel` closes it, releasing the handoff holds.
+// `preparing`, each role's target session joins and is recorded as its target, each role is marked
+// ready from its source harness, by its own source session or by another caller recovering it
+// (which sets a role-scope hold so wakes are withheld while it sits idle), `send` moves it to `sent`
+// once every role is ready, and `complete` or `cancel` closes it, releasing the handoff holds.
 import type { Harness } from "../../registry/schema.ts";
 import type { Store } from "../db.ts";
 import { type HoldView, listHolds } from "../decisions/questions.ts";
@@ -31,6 +31,8 @@ export interface HandoffRoleView {
   readonly readyAt: string | null;
   /** The role-scope hold `handoff ready` sets. */
   readonly hold: string;
+  /** The target conversation a target join recorded during this handoff, else null. */
+  readonly target: string | null;
 }
 
 export interface HandoffView {
@@ -87,6 +89,7 @@ function view(store: Store, row: ProjectionRow): HandoffView {
       hold: handoffHoldId(id, item.role as string),
       readyAt: (item.ready_at as string | null) ?? null,
       role: item.role as string,
+      target: (item.target as string | null) ?? null,
     }));
   return {
     from: row.from_harness as Harness,
@@ -124,6 +127,42 @@ export function openHandoffsFor(store: Store, role: string): HandoffView[] {
     )
     .sort((a, b) => Number(a.opened_seq) - Number(b.opened_seq))
     .map((row) => view(store, row));
+}
+
+/**
+ * Record `nativeId` as `role`'s target in its open handoff `handoff`. The same conversation again
+ * is a duplicate; another conversation in a taken slot is `handoff-target-bound` unless `replace`,
+ * which records the conversation it replaces.
+ */
+export function recordHandoffTarget(
+  store: Store,
+  actor: Actor,
+  input: {
+    readonly handoff: HandoffView;
+    readonly role: string;
+    readonly nativeId: string;
+    readonly replace: boolean;
+  },
+): { readonly duplicate: boolean; readonly replaced: string | null } {
+  const { handoff, nativeId, role } = input;
+  const { target } = handoff.roles.find((item) => item.role === role)!;
+  if (target === nativeId) {
+    return { duplicate: true, replaced: null };
+  }
+  ensure(target === null || input.replace, "handoff-target-bound");
+  store.append({
+    actor,
+    key: `handoff.target:${handoff.id}:${nativeId}:${role}`,
+    kind: "handoff.target",
+    payload: {
+      harness: handoff.to,
+      id: handoff.id,
+      nativeId,
+      ...(target === null ? {} : { replaced: target }),
+      role,
+    },
+  });
+  return { duplicate: false, replaced: target };
 }
 
 /** The handoff holds of a record, active and released. */
@@ -190,8 +229,10 @@ export function requireHandoff(store: Store, id: string): HandoffView {
 
 /**
  * Mark `role` ready from its source harness while its open handoff is preparing, and set its
- * role-scope hold. The actor is the caller: the role's own source session, or another session or
- * the operator recovering a handoff whose source session has ended. A repeat is a no-op.
+ * role-scope hold. The actor is the caller: the role's own source session, or another session, the
+ * operator or the role's target recovering a handoff whose source session has ended. `harness` is
+ * the source side's harness: the calling session's own for a session marking its own role, so a
+ * target is `not-source`. A repeat is a no-op.
  */
 export function readyHandoff(
   store: Store,
