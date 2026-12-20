@@ -428,7 +428,12 @@ async function startWorkspace(
     if (!pendingMistral.length) {
       return;
     }
-    const current = readRoleList(ports, root);
+    let current: RoleList;
+    try {
+      current = readRoleList(ports, root);
+    } catch {
+      return;
+    }
     if (current.revision === confirmedRoleList.revision) {
       return;
     }

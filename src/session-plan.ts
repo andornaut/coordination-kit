@@ -400,11 +400,16 @@ export function plan(
         proof.startTime === frontend.startTime
       );
     };
+    // Retain possible old argv owners from an exact managed Vibe marker. Without a current
+    // native proof they block an unsafe relaunch rather than becoming verified live sessions.
+    const mistralMarkerIds = new Set(panes.filter(managedMistral).map((pane) => pane.id));
     const sameConversation = (frontend: ProcessInfo) =>
       frontend.harness === harness &&
       (own(frontend.id) ||
         oldCodex(frontend.id) ||
-        (harness === "mistral" && panes.some((pane) => mistralMatches(pane, frontend))));
+        (harness === "mistral" &&
+          (mistralMarkerIds.has(frontend.id) ||
+            panes.some((pane) => mistralMatches(pane, frontend)))));
     const markedCodex = (pane: Pane) =>
       harness === "codex" &&
       typeof pane.id === "string" &&
@@ -446,6 +451,7 @@ export function plan(
         p.unreadable &&
         p.harness === harness &&
         (own(p.id) ||
+          (harness === "mistral" && mistralMarkerIds.has(p.id)) ||
           (!p.id &&
             (p.cwd === cwd ||
               live.some((pane) => pane.frontends.some((frontend) => frontend.pid === p.pid))))),

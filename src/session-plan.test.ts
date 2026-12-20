@@ -687,4 +687,23 @@ test("Vibe argv is a candidate until exact native pane, process start and cwd ar
   entry.mistralSession.startTime = "888";
   entry.mistralSession.cwd = "/other";
   assert.equal(observe().state, "blocked");
+  entry.mistralSession = null;
+  const prior = frontend.id!;
+  const dead = {
+    ...pane,
+    id: prior,
+    marker: marker(bindings.revision, "ops", "mistral", prior),
+    dead: true,
+    frontends: [],
+  };
+  const elsewhere = {
+    ...pane,
+    pane: "%9",
+    session: "unrelated",
+    name: "elsewhere",
+    frontends: [frontend],
+  };
+  const options = { roles: ["ops"], settings: workspaceDefaults };
+  assert.equal(plan(bindings, options, [dead, elsewhere], [frontend])[0]?.state, "blocked");
+  assert.equal(plan(bindings, options, [dead], [])[0]?.state, "dead");
 });
