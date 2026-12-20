@@ -10,7 +10,8 @@ description: Move workspace roles between Claude and Codex through the handoff p
 [coordination-session](https://github.com/andornaut/coordination-kit/blob/main/skills/coordination-session/SKILL.md)
 skill defines `role join`, parking and the handoff records; Workspace Kit's
 [handoff target steps](https://github.com/andornaut/workspace-kit/blob/main/docs/guides/operations.md#prepare-a-handoff-target)
-define launch and verification. `wk start` installs this skill; edit it only in Workspace Kit.
+define launch and verification. Target-driven handoffs require Coordination Kit 23.4 or later.
+`wk start` installs this skill; edit it only in Workspace Kit.
 
 ## Rules
 
@@ -35,10 +36,10 @@ define launch and verification. `wk start` installs this skill; edit it only in 
 5. Each target asks its live source once for a handoff note with `ck msg send --to ADDRESS`,
    before the source is ready. The source parks as coordination-session says, leaving its note
    open and ending with
-   `ck handoff ready`. The target runs `ck handoff wait ID --until ready --timeout 10m`, which
-   waits for every source to be ready. If a source has ended or cannot act, use
-   [recovery prepare](#recovery-prepare) after verifying the source's condition. A timeout alone
-   is insufficient. Sources stay idle so the handoff can be cancelled.
+   `ck handoff ready`. The target runs `ck handoff wait ID --until ready --timeout 2m`, which
+   waits for every source to be ready. On timeout, check each outstanding source. For a source
+   confirmed unavailable or ended, use [recovery prepare](#recovery-prepare). Continue waiting
+   for an active source. Sources stay idle so the handoff can be cancelled.
 
 ### Recovery prepare
 
