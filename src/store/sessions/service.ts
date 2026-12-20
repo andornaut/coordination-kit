@@ -11,6 +11,11 @@ import { performance } from "node:perf_hooks";
 import { claudeProjectsDir, clearPredecessor } from "../../adapters/claude/lineage.ts";
 import { verifyResetThread } from "../../adapters/codex/rebind.ts";
 import { connectControl } from "../../adapters/codex/rpc.ts";
+import {
+  MistralHookError,
+  mistralSessionEnd,
+  withMistralStart,
+} from "../../adapters/mistral/session.ts";
 import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
 import {
   AddressError,
@@ -18,6 +23,7 @@ import {
   resolveRecipient,
   resolveTargetList,
 } from "../../core/address.ts";
+import { isIgnored, systemGit } from "../../core/git.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import { roleWorkingDirectory } from "../../registry/roleDirectory.ts";
@@ -333,7 +339,7 @@ export async function storeRoleRebind(
     !isOperator(caller) &&
     (caller.role !== role ||
       caller.nativeId !== resolveConversation(roles, role) ||
-      sessionOf(context.env)?.nativeId !== caller.nativeId)
+      sessionOf(context.env, context.layout)?.nativeId !== caller.nativeId)
   ) {
     throw new StoreError("not-owner");
   }
@@ -447,6 +453,67 @@ export async function storeRoleRebind(
   });
 }
 
+/** Resolve a hook's exact configured role and ensure marker state stays in ignored storage. */
+function mistralHookRole(context: StoreServiceContext, address: string): string {
+  if (context.env.VIBE_SESSION === "1") {
+    throw new StoreError("caller-unbound");
+  }
+  const role = configuredRole(context, address);
+  if (role !== address) {
+    throw new StoreError("role-unconfigured");
+  }
+  if (!isIgnored(systemGit(context.env), context.layout.root, ".coordination-kit/")) {
+    throw new StoreError("state-not-ignored");
+  }
+  return role;
+}
+
+export async function storeMistralJoin(
+  context: StoreServiceContext,
+  request: Parameters<typeof storeJoin>[1] & { readonly address: string },
+  raw: unknown,
+): Promise<JoinOutput> {
+  const role = mistralHookRole(context, request.address);
+  try {
+    return await withMistralStart(context.layout, role, raw, async (marker, previous, source) => {
+      const roles = optionalRegistry(context);
+      registeredElsewhere(roles, role, marker.nativeId);
+      const current = roles?.roles[role] === undefined ? null : resolveConversation(roles, role);
+      const replace =
+        source === "clear" &&
+        previous !== null &&
+        previous.nativeId !== marker.nativeId &&
+        current === previous.nativeId &&
+        roles !== undefined &&
+        resolveHarness(roles, role) === "mistral";
+      if (source === "clear" && !replace && current !== marker.nativeId) {
+        throw new StoreError("caller-unbound");
+      }
+      return storeJoin(context, {
+        ...request,
+        replace,
+        ...(replace && previous !== null ? { mistralPrevious: previous.nativeId } : {}),
+      });
+    });
+  } catch (error) {
+    if (error instanceof MistralHookError) {
+      throw new StoreError(error.code);
+    }
+    throw error;
+  }
+}
+
+export function storeMistralEnd(context: StoreServiceContext, address: string, raw: unknown) {
+  try {
+    return mistralSessionEnd(context.layout, mistralHookRole(context, address), raw);
+  } catch (error) {
+    if (error instanceof MistralHookError) {
+      throw new StoreError(error.code);
+    }
+    throw error;
+  }
+}
+
 /**
  * Bind the calling session to the role `address` names and record its session start, or resume
  * the session's existing binding without an address. A plain shell is `session-required`.
@@ -469,13 +536,14 @@ export async function storeJoin(
     /** Resolve `APP` to the app's default role. */
     readonly defaultRole?: boolean;
     readonly replace?: boolean;
+    readonly mistralPrevious?: string;
     readonly version: string;
     readonly cwd: string;
     /** Runs once the role is known and before the join writes anything; a throw refuses it. */
     readonly prepare?: (role: string) => void;
   },
 ): Promise<JoinOutput> {
-  const session = sessionOf(context.env);
+  const session = sessionOf(context.env, context.layout);
   if (session === null) {
     throw new StoreError("session-required");
   }
@@ -489,7 +557,20 @@ export async function storeJoin(
           defaultRole: request.defaultRole === true,
           join: true,
         });
+  if (session.role !== undefined && target !== null && target !== session.role) {
+    throw new StoreError("caller-bound");
+  }
   const roles = optionalRegistry(context);
+  if (
+    request.mistralPrevious !== undefined &&
+    (roles === undefined ||
+      target === null ||
+      roles.roles[target] === undefined ||
+      resolveHarness(roles, target) !== "mistral" ||
+      resolveConversation(roles, target) !== request.mistralPrevious)
+  ) {
+    throw new StoreError("caller-unbound");
+  }
   const current = roles === undefined ? null : sessionRole(roles, context);
   const prepare = (role: string): void => request.prepare?.(role);
   if (current !== null) {
@@ -770,9 +851,9 @@ export async function storeHandoffReady(
     throw new StoreError("role-unregistered");
   }
   return withStore(context, (store) => {
-    const { actor, target } = identifyCallerOrTarget(roles, context.env, store);
+    const { actor, target } = identifyCallerOrTarget(roles, context.env, context.layout, store);
     if (role === undefined) {
-      const session = sessionOf(context.env);
+      const session = sessionOf(context.env, context.layout);
       if (session === null) {
         throw new StoreError("session-required");
       }
@@ -869,7 +950,7 @@ export async function storeHandoffMove(
 ): Promise<HandoffMoveOutput> {
   const roles = registry(context);
   return withStore(context, async (store) => {
-    const { actor, target } = identifyCallerOrTarget(roles, context.env, store);
+    const { actor, target } = identifyCallerOrTarget(roles, context.env, context.layout, store);
     const handoff = checkOrder(store, request.id, request.state);
     if (
       target &&

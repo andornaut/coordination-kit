@@ -70,14 +70,12 @@ describe("Mistral harness core", () => {
       problems: [{ code: "conversation-unknown" }],
     });
     expect((await run(["role", "join", ROLE], { VIBE_SESSION: "1" })).err).toContain(
-      "mistral-identity-unverified",
+      "caller-unbound",
     );
-    expect((await run(["msg", "inbox"], { VIBE_SESSION: "1" })).err).toContain(
-      "mistral-identity-unverified",
-    );
+    expect((await run(["msg", "inbox"], { VIBE_SESSION: "1" })).err).toContain("caller-unbound");
     expect(
       (await run(["handoff", "open", "--harness", "claude", ROLE], { VIBE_SESSION: "1" })).err,
-    ).toContain("mistral-identity-unverified");
+    ).toContain("caller-unbound");
     expect(
       (await run(["msg", "inbox"], { VIBE_SESSION: "1", CODEX_THREAD_ID: TECH_CODEX })).err,
     ).toContain("caller-ambiguous");

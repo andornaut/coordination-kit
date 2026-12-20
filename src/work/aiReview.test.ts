@@ -83,7 +83,7 @@ describe("AI work review", () => {
     const { input } = setup();
     const provider = vi.fn(() => ({ findings: [] }));
     expect(() => runAiReview({ ...input, env: { VIBE_SESSION: "1" } }, provider)).toThrow(
-      "mistral-identity-unverified",
+      "caller-unbound",
     );
     expect(() =>
       runAiReview({ ...input, env: {}, effectiveHarness: () => "mistral" }, provider),

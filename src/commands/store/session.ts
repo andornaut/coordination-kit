@@ -1,7 +1,7 @@
 // `role join [ADDRESS] [--replace]` and `handoff open|ready|send|complete|cancel|show|wait`. Each prints one
 // JSON object on stdout. A refusal prints one `{"error":CODE}` line on stderr and exits 3, a
 // transient failure exits 1 and a usage error exits 2.
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { parseArgs } from "node:util";
 
 import { parseAddress } from "../../core/address.ts";
@@ -21,6 +21,8 @@ import {
   storeHandoffShow,
   storeHandoffWait,
   storeJoin,
+  storeMistralEnd,
+  storeMistralJoin,
   storeRoleRebind,
 } from "../../store/sessions/service.ts";
 import { duration, required, text, Usage, verbFamily } from "../args.ts";
@@ -30,6 +32,7 @@ import { storeContext, storeVerb } from "./context.ts";
 
 export const JOIN_OPTIONS = {
   "default-role": { type: "boolean" },
+  "mistral-hook": { type: "boolean" },
   replace: { type: "boolean" },
 } as const;
 export const REBIND_OPTIONS = { from: { type: "string" }, to: { type: "string" } } as const;
@@ -65,6 +68,10 @@ export const roleJoin: Handler = joinVerb(
   ): Promise<JoinOutput & { instructions?: InstructionsRefresh; skillSync?: unknown }> => {
     const replace = values.replace === true;
     const defaultRole = values["default-role"] === true;
+    const mistralHook = values["mistral-hook"] === true;
+    if (mistralHook && (address === undefined || replace || defaultRole)) {
+      throw new Usage("--mistral-hook needs an exact ADDRESS without --replace or --default-role");
+    }
     if (address === undefined) {
       if (replace || defaultRole) {
         throw new Usage(`--${replace ? "replace" : "default-role"} needs ADDRESS`);
@@ -79,10 +86,10 @@ export const roleJoin: Handler = joinVerb(
     // The managed instructions of a standalone root refresh at the same point.
     const sync: { value: SkillSync | null } = { value: null };
     const refreshed: { value?: InstructionsRefresh } = {};
-    const joined = await storeJoin(context, {
+    const request = {
       cwd: context.cwd,
       ...(defaultRole ? { defaultRole } : {}),
-      prepare: (role) => {
+      prepare: (role: string) => {
         sync.value = syncJoinedSkills(
           context.io,
           roleWorkingDirectory(realpathSync(context.layout.root), context.layout.config, role),
@@ -96,7 +103,10 @@ export const roleJoin: Handler = joinVerb(
       replace,
       version: VERSION,
       ...(address === undefined ? {} : { address }),
-    });
+    };
+    const joined = mistralHook
+      ? await storeMistralJoin(context, { ...request, address: address! }, hookInput())
+      : await storeJoin(context, request);
     const output =
       refreshed.value === undefined ? joined : { ...joined, instructions: refreshed.value };
     return sync.value === null || !("session" in joined)
@@ -104,6 +114,22 @@ export const roleJoin: Handler = joinVerb(
       : { ...output, skillSync: sync.value };
   },
   "optional",
+);
+
+/** Read native hook JSON. A malformed startup still reaches the marker invalidation path. */
+function hookInput(): unknown {
+  try {
+    return JSON.parse(readFileSync(0, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+export const roleMistralSessionEnd: Handler = storeVerb(
+  "role mistral-session-end",
+  {},
+  (context, _values, [address]) => storeMistralEnd(context, address!, hookInput()),
+  1,
 );
 
 /** The operator's exact reset transition, observed by Workspace Kit. */

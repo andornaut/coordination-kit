@@ -62,12 +62,12 @@ function senderActor(
   from?: string,
 ): Actor {
   if (from === undefined) {
-    return identifyCallerOrTarget(roles, context.env, store).actor;
+    return identifyCallerOrTarget(roles, context.env, context.layout, store).actor;
   }
   const role = senderAddress(context.layout, from, "sender-invalid");
   let caller: Actor | undefined;
   try {
-    caller = identifyCallerOrTarget(roles, context.env, store).actor;
+    caller = identifyCallerOrTarget(roles, context.env, context.layout, store).actor;
   } catch (error) {
     if (!(error instanceof StoreError)) {
       throw error;
@@ -186,13 +186,13 @@ export async function storePeek(
   selection: { readonly all?: boolean } = {},
 ): Promise<InboxOutput> {
   const roles = registry(context);
-  if (sessionOf(context.env) === null) {
+  if (sessionOf(context.env, context.layout) === null) {
     throw new StoreError("session-required");
   }
   return withStore(
     context,
     (store) => {
-      const role = identifyCallerOrTarget(roles, context.env, store).actor.role!;
+      const role = identifyCallerOrTarget(roles, context.env, context.layout, store).actor.role!;
       const { messages } = peekInbox(store, role, selection);
       return { count: messages.length, messages, role, schema: 1 as const };
     },

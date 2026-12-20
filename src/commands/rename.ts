@@ -180,7 +180,7 @@ function authorize(
   step: Plan,
 ): Actor {
   if (registry === undefined) {
-    if (sessionOf(context.env) !== null) {
+    if (sessionOf(context.env, context.layout) !== null) {
       throw new StoreError("caller-unbound");
     }
     return OPERATOR_ACTOR;

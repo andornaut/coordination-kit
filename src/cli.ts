@@ -31,6 +31,7 @@ import {
   handoffShow,
   handoffWait,
   roleJoin,
+  roleMistralSessionEnd,
   roleRebind,
 } from "./commands/store/session.ts";
 import {
@@ -149,6 +150,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "role check": roleCheckCommand,
   "role join": roleJoin,
   "role list": roleListCommand,
+  "role mistral-session-end": roleMistralSessionEnd,
   "role rebind": roleRebind,
   "role rename": roleRename,
   status,

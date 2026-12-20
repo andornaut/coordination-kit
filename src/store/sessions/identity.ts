@@ -4,6 +4,7 @@
 // rollout proves bound on Codex. A handoff target, the session a target join recorded for a role
 // in an open handoff to its harness, acts as that role only for the commands that accept it.
 import { codexSessionsDir, spawnAncestor } from "../../adapters/codex/lineage.ts";
+import { mistralAncestor, mistralSession } from "../../adapters/mistral/session.ts";
 import { OPERATOR, WATCHDOG } from "../../core/address.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
@@ -45,21 +46,27 @@ function sessionIds(env: NodeJS.ProcessEnv): Partial<Record<Harness, string>> {
       ids[harness] = value;
     }
   }
-  // Vibe exports a presence marker. Native identity verification belongs here before any
-  // unidentified shell can assume operator authority.
-  if (env.VIBE_SESSION === "1") {
-    throw new StoreError(
-      Object.keys(ids).length === 0 ? "mistral-identity-unverified" : "caller-ambiguous",
-    );
-  }
   return ids;
 }
 
 /** The harness and native ID of the calling session, or null for a plain shell. */
 export function sessionOf(
   env: NodeJS.ProcessEnv,
-): { readonly harness: Harness; readonly nativeId: string } | null {
+  layout?: Layout,
+): { readonly harness: Harness; readonly nativeId: string; readonly role?: string } | null {
   const entries = Object.entries(sessionIds(env)) as [Harness, string][];
+  const ancestor = mistralAncestor();
+  if (env.VIBE_SESSION === "1" || ancestor !== null) {
+    if (entries.length !== 0) {
+      throw new StoreError("caller-ambiguous");
+    }
+    const marker =
+      layout === undefined || ancestor === null ? null : mistralSession(layout, ancestor);
+    if (marker === null) {
+      throw new StoreError("caller-unbound");
+    }
+    return { harness: "mistral", nativeId: marker.nativeId, role: marker.role };
+  }
   if (entries.length === 0) {
     return null;
   }
@@ -109,18 +116,19 @@ function codexAncestorRoles(
 export function identifyCaller(
   registry: Registry,
   env: NodeJS.ProcessEnv,
-  source: Layout | Store,
+  layout: Layout,
+  existingStore?: Store,
 ): Actor {
-  const ids = sessionIds(env);
-  if (Object.keys(ids).length === 0) {
+  const session = sessionOf(env, layout);
+  if (session === null) {
     return OPERATOR_ACTOR;
   }
-  if (Object.keys(ids).length > 1) {
-    throw new StoreError("caller-ambiguous");
+  let matches = boundRoles(registry, { [session.harness]: session.nativeId });
+  if (matches.length === 0 && session.harness === "codex") {
+    matches = codexAncestorRoles(registry, env, session.nativeId);
   }
-  let matches = boundRoles(registry, ids);
-  if (matches.length === 0) {
-    matches = codexAncestorRoles(registry, env, ids.codex);
+  if (session.role !== undefined && matches.some((match) => match.role !== session.role)) {
+    throw new StoreError("caller-unbound");
   }
   if (matches.length === 0) {
     throw new StoreError("caller-unbound");
@@ -131,7 +139,7 @@ export function identifyCaller(
   const caller = matches[0]!;
   // Selecting the registry harness precedes the durable completion. If the journal is still
   // open, the selected session remains a handoff target, including through Codex ancestry.
-  const store = source instanceof Store ? source : Store.readLayout({ env }, source);
+  const store = existingStore ?? Store.readLayout({ env }, layout);
   try {
     if (
       store !== null &&
@@ -142,7 +150,7 @@ export function identifyCaller(
       throw new StoreError("caller-unbound");
     }
   } finally {
-    if (!(source instanceof Store)) {
+    if (existingStore === undefined) {
       store?.close();
     }
   }
@@ -185,19 +193,21 @@ export interface Caller {
 export function identifyCallerOrTarget(
   registry: Registry,
   env: NodeJS.ProcessEnv,
+  layout: Layout,
   store: Store,
 ): Caller {
   try {
-    return { actor: identifyCaller(registry, env, store), target: false };
+    return { actor: identifyCaller(registry, env, layout, store), target: false };
   } catch (error) {
     const session =
-      error instanceof StoreError && error.code === "caller-unbound" && sessionOf(env);
+      error instanceof StoreError && error.code === "caller-unbound" && sessionOf(env, layout);
     if (!session) {
       throw error;
     }
     const role = handoffTargetRole(store, session.harness, session.nativeId);
     if (
       role === null ||
+      (session.role !== undefined && session.role !== role) ||
       registry.roles[role]?.conversations[session.harness] !== session.nativeId
     ) {
       throw error;
@@ -210,9 +220,9 @@ export function identifyCallerOrTarget(
 export function identifySession(
   registry: Registry,
   env: NodeJS.ProcessEnv,
-  source: Layout | Store,
+  layout: Layout,
 ): SessionActor {
-  const actor = identifyCaller(registry, env, source);
+  const actor = identifyCaller(registry, env, layout);
   if (actor.nativeId === null) {
     throw new StoreError("session-required");
   }

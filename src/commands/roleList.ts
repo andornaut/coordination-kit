@@ -4,6 +4,7 @@
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { type MistralSessionView, mistralSessionView } from "../adapters/mistral/session.ts";
 import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import { parseAddress, resolveTargetList, splitRoleKey } from "../core/address.ts";
 import { EXIT_OK, type Handler, jsonLine } from "../core/cli/io.ts";
@@ -42,6 +43,7 @@ export interface RoleListEntry {
   readonly clearedFrom: readonly string[];
   /** Proven Codex reset predecessors, oldest first. */
   readonly codexResetFrom: readonly string[];
+  readonly mistralSession: MistralSessionView | null;
   /** Where the role works: its app's directory in the app's primary checkout. */
   readonly cwd: string;
   /**
@@ -124,6 +126,10 @@ export function roleList(
       default: entry?.defaultRole === key,
       harness: resolveHarness(registry, key),
       instructions: roleInstructions(root, layout.config, key),
+      mistralSession:
+        record.conversations.mistral == null
+          ? null
+          : mistralSessionView(layout, key, record.conversations.mistral),
       role,
       short: entry?.short ?? app,
     };

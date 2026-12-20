@@ -13,7 +13,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
-import { CONFIG_FILE_NAME } from "../core/configuration/layout.ts";
+import { CONFIG_FILE_NAME, type Layout } from "../core/configuration/layout.ts";
 import {
   checkReviewStages,
   reviewerSkill,
@@ -53,6 +53,7 @@ interface ReviewInput {
   /** The item's work file, relative to the repository root: its content on `target` is the scope. */
   workFile: string;
   effectiveHarness?: () => Harness;
+  layout?: Layout;
 }
 
 interface Finding {
@@ -147,7 +148,7 @@ function exactInput(input: ReviewInput): ReviewInput {
 type ReviewHarness = Exclude<Harness, "mistral">;
 
 function reviewHarness(input: ReviewInput): ReviewHarness {
-  const session = sessionOf(input.env);
+  const session = sessionOf(input.env, input.layout);
   ensure(session !== null || input.effectiveHarness !== undefined, "caller-unidentified");
   const harness = session?.harness ?? input.effectiveHarness!();
   if (harness === "mistral") {

@@ -6,6 +6,7 @@ import { performance } from "node:perf_hooks";
 
 import { claudeProjectsDir, transcriptPath } from "../adapters/claude/lineage.ts";
 import { connectControl, type RpcClient } from "../adapters/codex/rpc.ts";
+import { mistralSessionView } from "../adapters/mistral/session.ts";
 import { resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import { resolveTargetList } from "../core/address.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, jsonLine, type Problem } from "../core/cli/io.ts";
@@ -172,7 +173,12 @@ export async function roleCheck(
       } else if (role.harness === "claude") {
         add(role, claudeFacts(env, conversation));
       } else {
-        add(role, { exists: null, problem: "conversation-unknown", socket: null });
+        const exists = mistralSessionView(layout, role.address, conversation) !== null;
+        add(role, {
+          exists: exists ? true : null,
+          problem: exists ? null : "conversation-unknown",
+          socket: null,
+        });
       }
     }
   } finally {

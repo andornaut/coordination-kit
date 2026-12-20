@@ -269,12 +269,23 @@ export const SPECS = {
     values: { id: "ID", timeout: "DURATION", until: "ready|sent|closed" },
   },
   "role join": {
-    forms: [["[ADDRESS]"], ["ADDRESS", "default-role"], ["ADDRESS", "default-role?", "replace"]],
+    forms: [
+      ["[ADDRESS]"],
+      ["ADDRESS", "default-role"],
+      ["ADDRESS", "default-role?", "replace"],
+      ["ADDRESS", "mistral-hook"],
+    ],
     group: "role",
     options: JOIN_OPTIONS,
     summary:
       "bind this session to a role, resume its binding or take over an ended session's role " +
       "with --replace, then record the session start and sync managed skills",
+  },
+  "role mistral-session-end": {
+    forms: [["ADDRESS"]],
+    group: "role",
+    options: {},
+    summary: "retire the exact Vibe session marker from the native session_end hook on stdin",
   },
   "role rebind": {
     forms: [["ADDRESS", "from", "to"]],

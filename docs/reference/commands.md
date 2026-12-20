@@ -60,10 +60,9 @@ plain shell, with neither variable set, is the operator, recorded as the reserve
   after the registry selects the target harness, the open handoff still limits the target to these
   commands. Retry `handoff complete` to finish activation. Read-only commands need no identity.
 
-Vibe's `VIBE_SESSION=1` identifies the Mistral harness only. Until exact native conversation
-identity is supported, a Vibe caller is refused with `mistral-identity-unverified`; a simultaneous
-Claude or Codex session ID is `caller-ambiguous`. Registry and handoff records support the
-`mistral` harness, and `role check` reports native existence as unknown. Mistral inbox wakes are
+Vibe's `VIBE_SESSION=1` identifies the Mistral harness only. A Vibe caller needs an active
+marker matching its live `vibe-rs` ancestor, native UUID, role and checkout. Unverified callers
+are `caller-unbound`; a simultaneous Claude or Codex session ID is `caller-ambiguous`. Mistral inbox wakes are
 `guarded` with `manual-inbox-required` when the binding and other guards clear. Pending originals
 remain in the inbox. Mistral AI review is unsupported; the review model map accepts Claude and Codex.
 
@@ -275,6 +274,7 @@ root without configuration is `config-missing`. A malformed address is a usage e
 coordination-kit role join [ADDRESS]
 coordination-kit role join ADDRESS --default-role
 coordination-kit role join ADDRESS [--default-role] --replace
+coordination-kit role join ADDRESS --mistral-hook
 ```
 
 Binds the calling session to the addressed role, or resumes the session's existing binding without
@@ -334,6 +334,22 @@ without an address is a usage error.
   `unchanged`, `skipped` (no file, no section, a tracked file or a shared workspace) or
   `markers-invalid` (markers that are not one valid pair, left as they are; the join proceeds).
 
+### role mistral-session-end
+
+```text
+coordination-kit role mistral-session-end ADDRESS
+```
+
+Vibe's main `session_end` hook passes its native JSON on stdin. Coordination Kit marks the exact
+matching process-generation, role and conversation marker inactive, retaining its predecessor
+for a subsequent clear. A delayed end for another conversation has no effect. The response is
+`{schema:1, role, conversation, retired}`, with `retired` true only if an active marker changed.
+
+The main `session_start` hook invokes `role join ADDRESS --mistral-hook` with its JSON on stdin.
+The hook must identify a root session, exact configured checkout and live `vibe-rs` ancestor.
+A verified `/clear` on the same process replaces the previous binding only if it still matches.
+An unsuccessful start leaves the predecessor inactive. Ordinary `role join` output is returned.
+
 ### role rebind
 
 ```text
@@ -374,7 +390,7 @@ folders from `root` as `<root>/.<kit>/` ([kit state](configuration.md#kit-state)
 ```text
 {schema, revision, root, stateDir, codexControlSocket,
  apps:  [{app, path, branch, short, name, instructions}],
- roles: [{address, app, short, role, default, harness, conversations: {claude, codex, mistral}, clearedFrom, codexResetFrom, cwd, instructions}]}
+ roles: [{address, app, short, role, default, harness, conversations: {claude, codex, mistral}, clearedFrom, codexResetFrom, mistralSession, cwd, instructions}]}
 ```
 
 `short` and `name` are the app's configured [short and display names](configuration.md#apps-and-roles),
@@ -387,7 +403,9 @@ without `roles`. Each is null when the file is missing. A session's instructions
 followed by the role's own. `codexControlSocket` is the control socket path when any registered
 role is on Codex or has a Codex conversation, else null; an invalid
 [socket setting](#codex-control-socket) refuses `codex-control-socket-invalid`, whose `reason`
-names the setting. A role's `conversations` include a handoff target's. Both lineage arrays are always present. `codexResetFrom` lists proven Codex reset predecessors,
+names the setting. A role's `conversations` include a handoff target's. `mistralSession` is `{nativeId,cwd,pid,startTime}` for exactly one live active marker matching
+the role's registered Mistral conversation, including a handoff target, or `null`.
+Both lineage arrays are always present. `codexResetFrom` lists proven Codex reset predecessors,
 oldest first. `clearedFrom` is the
 role's [clear chain](registry.md#clear-chain): the IDs its Claude binding was cleared from,
 oldest first, or `[]`; it is present for every role. An app's `branch` is its

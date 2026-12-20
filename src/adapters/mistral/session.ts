@@ -1,0 +1,328 @@
+// Vibe's native hook supplies the conversation ID. Linux ancestry ties its evidence to later
+// shell commands without reading transcripts, process arguments or process environments.
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+} from "node:fs";
+import { isAbsolute, join, relative, sep } from "node:path";
+
+import { type Layout, roleKeys } from "../../core/configuration/layout.ts";
+import { writeJsonDurable } from "../../core/files/durable.ts";
+import { withLock } from "../../core/files/lock.ts";
+import { isCanonicalUuid } from "../../core/ids.ts";
+import { isRecord } from "../../core/validate.ts";
+import { roleWorkingDirectory } from "../../registry/roleDirectory.ts";
+export class MistralHookError extends Error {
+  readonly code: "caller-bound" | "caller-unbound";
+
+  constructor(code: "caller-bound" | "caller-unbound") {
+    super(code);
+    this.code = code;
+  }
+}
+
+interface ProcessIdentity {
+  readonly pid: number;
+  readonly comm: string;
+  readonly parent: number;
+  readonly startTime: string;
+}
+
+/** Linux stat fields after the final closing parenthesis (comm can contain parentheses). */
+function processIdentity(pid: number): ProcessIdentity | null {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    const end = stat.lastIndexOf(")");
+    if (!stat.startsWith(`${pid} (`) || end < 0) {
+      return null;
+    }
+    const fields = stat
+      .slice(end + 2)
+      .trim()
+      .split(/\s+/u);
+    const parent = Number(fields[1]);
+    const startTime = fields[19];
+    if (
+      !Number.isSafeInteger(parent) ||
+      parent < 0 ||
+      startTime === undefined ||
+      !/^\d+$/u.test(startTime)
+    ) {
+      return null;
+    }
+    return { comm: stat.slice(String(pid).length + 2, end), parent, pid, startTime };
+  } catch {
+    return null;
+  }
+}
+
+/** The nearest live Vibe TUI ancestor of this CLI invocation. */
+export function mistralAncestor(): ProcessIdentity | null {
+  let pid = process.ppid;
+  const seen = new Set<number>();
+  while (pid > 0 && !seen.has(pid)) {
+    seen.add(pid);
+    const identity = processIdentity(pid);
+    if (identity === null) {
+      return null;
+    }
+    if (identity.comm === "vibe-rs") {
+      return identity;
+    }
+    pid = identity.parent;
+  }
+  return null;
+}
+
+export interface MistralSessionView {
+  readonly nativeId: string;
+  readonly cwd: string;
+  readonly pid: number;
+  readonly startTime: string;
+}
+
+interface MistralMarker extends MistralSessionView {
+  readonly schema: 1;
+  readonly role: string;
+  readonly active: boolean;
+}
+
+function markerDirectory(layout: Layout): string {
+  return join(layout.varDir, "mistral-sessions");
+}
+
+function checkout(layout: Layout, role: string): string | null {
+  try {
+    return roleKeys(layout.config).includes(role)
+      ? realpathSync(roleWorkingDirectory(realpathSync(layout.root), layout.config, role))
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function inside(cwd: string, path: string): boolean {
+  const part = relative(cwd, path);
+  return !isAbsolute(part) && part !== ".." && !part.startsWith(`..${sep}`);
+}
+
+/** Read a frontend's cwd, checking process identity again after the read. */
+function liveCwd(identity: ProcessIdentity): string | null {
+  try {
+    const actual = readlinkSync(`/proc/${identity.pid}/cwd`);
+    const current = processIdentity(identity.pid);
+    return current?.comm === "vibe-rs" && current.startTime === identity.startTime ? actual : null;
+  } catch {
+    return null;
+  }
+}
+
+function markerDirectoryExists(layout: Layout): boolean {
+  return (
+    lstatSync(layout.varDir, { throwIfNoEntry: false })?.isDirectory() === true &&
+    lstatSync(markerDirectory(layout), { throwIfNoEntry: false })?.isDirectory() === true
+  );
+}
+
+/** Read the marker for this process generation, including an inactive predecessor. */
+function readMarker(layout: Layout, identity: ProcessIdentity): MistralMarker | null {
+  try {
+    if (!markerDirectoryExists(layout)) {
+      return null;
+    }
+    const fd = openSync(
+      join(markerDirectory(layout), `${identity.pid}.json`),
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+    let value: unknown;
+    try {
+      const stat = fstatSync(fd);
+      if (!stat.isFile() || stat.size > 8192) {
+        return null;
+      }
+      value = JSON.parse(readFileSync(fd, "utf8"));
+    } finally {
+      closeSync(fd);
+    }
+    if (
+      !isRecord(value) ||
+      value.schema !== 1 ||
+      value.pid !== identity.pid ||
+      value.startTime !== identity.startTime ||
+      !isCanonicalUuid(value.nativeId) ||
+      typeof value.role !== "string" ||
+      typeof value.cwd !== "string" ||
+      typeof value.active !== "boolean" ||
+      !isAbsolute(value.cwd) ||
+      checkout(layout, value.role) !== value.cwd
+    ) {
+      return null;
+    }
+    return {
+      active: value.active,
+      cwd: value.cwd,
+      nativeId: value.nativeId,
+      pid: identity.pid,
+      role: value.role,
+      schema: 1,
+      startTime: identity.startTime,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function liveMarker(layout: Layout, identity: ProcessIdentity): MistralMarker | null {
+  const marker = readMarker(layout, identity);
+  const cwd = liveCwd(identity);
+  return marker?.active === true && cwd !== null && inside(marker.cwd, cwd) ? marker : null;
+}
+
+/** Later shell calls must run in the registered checkout, including its subdirectories. */
+export function mistralSession(layout: Layout, identity: ProcessIdentity): MistralMarker | null {
+  const marker = liveMarker(layout, identity);
+  try {
+    return marker !== null && inside(marker.cwd, realpathSync(process.cwd())) ? marker : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Exactly one live active marker for the role's registered conversation (including a target). */
+export function mistralSessionView(
+  layout: Layout,
+  role: string,
+  nativeId: string,
+): MistralSessionView | null {
+  try {
+    if (!markerDirectoryExists(layout)) {
+      return null;
+    }
+    const matches: MistralSessionView[] = [];
+    for (const name of readdirSync(markerDirectory(layout))) {
+      const match = /^([1-9]\d*)\.json$/u.exec(name);
+      if (match === null) {
+        continue;
+      }
+      const identity = processIdentity(Number(match[1]));
+      if (identity?.comm !== "vibe-rs") {
+        continue;
+      }
+      const marker = liveMarker(layout, identity);
+      if (marker?.role === role && marker.nativeId === nativeId) {
+        matches.push({ cwd: marker.cwd, nativeId, pid: marker.pid, startTime: marker.startTime });
+      }
+    }
+    return matches.length === 1 ? matches[0]! : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeMarker(layout: Layout, marker: MistralMarker): void {
+  writeJsonDurable(join(markerDirectory(layout), `${marker.pid}.json`), marker);
+}
+
+/** Serialize asynchronous start/end hooks so a stale end cannot overwrite a newer start. */
+function withHook<T>(layout: Layout, run: (identity: ProcessIdentity) => T): T {
+  const identity = mistralAncestor();
+  if (identity === null) {
+    throw new MistralHookError("caller-unbound");
+  }
+  if (lstatSync(layout.varDir, { throwIfNoEntry: false }) === undefined) {
+    mkdirSync(layout.varDir, { mode: 0o700, recursive: true });
+  }
+  if (!lstatSync(layout.varDir).isDirectory()) {
+    throw new MistralHookError("caller-unbound");
+  }
+  if (lstatSync(markerDirectory(layout), { throwIfNoEntry: false }) === undefined) {
+    mkdirSync(markerDirectory(layout), { mode: 0o700, recursive: true });
+  }
+  if (!markerDirectoryExists(layout)) {
+    throw new MistralHookError("caller-unbound");
+  }
+  return withLock(join(layout.varDir, "mistral-sessions.lock"), () => run(identity));
+}
+
+/** Invalidate the predecessor before validating a new main startup. Keep it for clear recovery. */
+export function withMistralStart<T>(
+  layout: Layout,
+  role: string,
+  raw: unknown,
+  joinRole: (marker: MistralMarker, previous: MistralMarker | null, source: string) => Promise<T>,
+): Promise<T> {
+  return withHook(layout, async (identity) => {
+    // Child session hooks carry a parent ID and cannot retire the main session marker.
+    if (isRecord(raw) && raw.parent_session_id != null) {
+      throw new MistralHookError("caller-unbound");
+    }
+    const previous = readMarker(layout, identity);
+    if (previous !== null && previous.role !== role) {
+      throw new MistralHookError("caller-bound");
+    }
+    if (previous !== null) {
+      writeMarker(layout, { ...previous, active: false });
+    }
+    const cwd = checkout(layout, role);
+    if (
+      cwd === null ||
+      !isRecord(raw) ||
+      raw.hook_event_name !== "session_start" ||
+      raw.parent_session_id !== null ||
+      !isCanonicalUuid(raw.session_id) ||
+      raw.cwd !== cwd ||
+      (raw.source !== "startup" && raw.source !== "resume" && raw.source !== "clear") ||
+      liveCwd(identity) !== cwd
+    ) {
+      throw new MistralHookError("caller-unbound");
+    }
+    const marker: MistralMarker = {
+      active: true,
+      cwd,
+      nativeId: raw.session_id,
+      pid: identity.pid,
+      role,
+      schema: 1,
+      startTime: identity.startTime,
+    };
+    writeMarker(layout, marker);
+    try {
+      return await joinRole(marker, previous, raw.source);
+    } catch (error) {
+      // Leave an inactive predecessor for a verified retry; ordinary shell calls stay fenced.
+      writeMarker(layout, { ...(previous ?? marker), active: false });
+      throw error;
+    }
+  });
+}
+
+/** A delayed end hook only retires the matching conversation in this process generation. */
+export function mistralSessionEnd(layout: Layout, role: string, raw: unknown) {
+  return withHook(layout, (identity) => {
+    if (
+      !isRecord(raw) ||
+      raw.hook_event_name !== "session_end" ||
+      raw.parent_session_id !== null ||
+      !isCanonicalUuid(raw.session_id)
+    ) {
+      throw new MistralHookError("caller-unbound");
+    }
+    const marker = readMarker(layout, identity);
+    if (marker !== null && marker.role !== role) {
+      throw new MistralHookError("caller-bound");
+    }
+    const retired = marker?.active === true && marker.nativeId === raw.session_id;
+    if (retired) {
+      writeMarker(layout, { ...marker, active: false });
+    }
+    return { conversation: raw.session_id, retired, role, schema: 1 as const };
+  });
+}

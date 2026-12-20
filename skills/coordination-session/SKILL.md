@@ -25,8 +25,8 @@ holds throughout.
 In the role's `cwd`, its app's primary checkout, run `ck role join ADDRESS` once
 ([role join](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#role-join)).
 A role bound to another conversation is refused: recover, replace or hand it off. Claude subagents
-and Codex child threads act as their parent's role and never join. Mistral Vibe sessions need
-verified native identity before joining; the presence marker alone grants no authority.
+and Codex child threads act as their parent's role and never join. Mistral Vibe uses the Workspace Kit main-session hook to join with verified native identity.
+The presence marker alone grants no authority.
 
 ## Recover (repair)
 

@@ -451,9 +451,10 @@ removed the receipt, it reuses the latest session for the current Codex binding.
 
 ### Mistral harness
 
-Mistral roles use the same registry, handoff, work and inbox records. Native identity must be
-verified before a Vibe session may act as a role. Until that adapter is available, its presence
-marker grants no role or operator authority. A bound Mistral recipient with clear guards records
+Mistral roles use the same registry, handoff, work and inbox records. The native startup hook records one marker per live
+Vibe TUI PID in `.coordination-kit/mistral-sessions/<pid>.json` with schema 1, `pid`, `startTime`
+(decimal string), `nativeId`, `cwd`, `role` and `active` (Boolean). Ordinary calls verify the live
+ancestor and checkout; inactive markers retain predecessors but convey no authority. A bound Mistral recipient with clear guards records
 `wake.guarded` with `manual-inbox-required`. This expected guard does not count toward the wake
 failure streak. There is no native delivery attempt.
 

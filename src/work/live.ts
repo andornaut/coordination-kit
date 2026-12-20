@@ -441,6 +441,7 @@ function reviewInput(context: WorkContext, at: Target, root: string) {
   const override = aiReviewOverride(at.file.fields["ai-review"]);
   return {
     effectiveHarness: () => resolveHarness(at.registry, at.owner),
+    layout: context.layout,
     ...(override === undefined ? {} : { override }),
     env: context.env,
     git: context.git,
