@@ -22,7 +22,7 @@ schema 2.
       "roles": ["planner", "builder"],
       "defaultRole": "planner"
     },
-    "workspace": { "path": "." }
+    "workspace": { "path": ".", "short": "work" }
   }
 }
 ```
@@ -67,10 +67,10 @@ Its key in `apps` is the app ID.
   apps may share a checkout. A project is one app at `"."`. A path that normalizes to the root,
   such as `./`, is the app at `.` everywhere: for owners outside every app in `status` and for
   [wake failure reports](#wake-failure-reports).
-- `name`: display name of at most 64 letters, digits, spaces, `.`, `_` and `-`, starting with a
-  letter or digit; default the app ID. `role list` reports it.
-- `short`: a short name other tools use in labels, such as Workspace Kit's window names; default
-  the app ID. It is a slug like an app ID. Two apps may not share one, and an app's `short` may not
+- `name`: display name of at most 32 letters, digits, spaces, `.`, `_` and `-`, starting with a
+  letter or digit. Defaults to the app ID if it fits; otherwise `name` is required. `role list` reports it.
+- `short`: a short name other tools use in labels, such as Workspace Kit's window names. It is a slug of
+  at most eight characters. Defaults to the app ID if it fits; otherwise `short` is required. Two apps may not share one, and an app's `short` may not
   be another app's ID (`config-invalid`). Coordination Kit only reports it, in
   [role list](commands.md#role-list); it is not an address.
 - `roles`: two or more role names. Omit it for a single-role app.
@@ -148,17 +148,19 @@ be the file of an app's instructions, as when a role is named like an app ID in 
   "schema": 2,
   "apps": {
     "ada-the-navigator": {
+      "short": "ada",
       "path": "../ada-the-navigator",
       "roles": ["art", "gameplay", "tech"],
       "defaultRole": "tech",
       "instructionsRoot": "../ada-the-navigator/docs/roles"
     },
     "archies-dog-walks": {
+      "short": "archie",
       "path": "../archies-dog-walks",
       "roles": ["art", "gameplay", "tech"],
       "defaultRole": "tech"
     },
-    "coordination-kit": { "path": "../coordination-kit" }
+    "coordination-kit": { "path": "../coordination-kit", "short": "ck" }
   }
 }
 ```

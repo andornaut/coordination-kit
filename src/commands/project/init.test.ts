@@ -152,6 +152,11 @@ describe("standalone init", () => {
     writeFileSync(join(root, ".gitignore"), IGNORE);
     const project = basename(root);
     expect(await run(init, root)).toMatchObject({
+      code: EXIT_USAGE,
+      err: expect.stringContaining(`/apps/${project}/short: is required`),
+    });
+    expect(existsSync(join(root, "coordination-kit.json"))).toBe(false);
+    expect(await run(init, root, "--short", "sample")).toMatchObject({
       code: EXIT_OK,
       json: {
         app: project,
@@ -180,9 +185,35 @@ describe("standalone init", () => {
       `\`node '/opt/kit'\\''s tools/dist/cli.js' --root ${root} COMMAND\``,
     );
     expect(readJson(join(root, "coordination-kit.json"))).toEqual({
-      apps: { [project]: { path: "." } },
+      apps: { [project]: { path: ".", short: "sample" } },
       schema: 2,
     });
+  });
+
+  it("requires explicit short and display names for a long app ID and preserves them on retry", async () => {
+    const root = fixture();
+    const id = "a".repeat(33);
+    const name = "N".repeat(32);
+    expect(await run(init, root, "--app", id)).toMatchObject({
+      code: EXIT_USAGE,
+      err: expect.stringContaining(`/apps/${id}/name: is required`),
+    });
+    expect(
+      await run(init, root, "--app", id, "--short", "ninechars", "--name", name),
+    ).toMatchObject({
+      code: EXIT_USAGE,
+      err: expect.stringContaining(`/apps/${id}/short: must be at most 8 characters`),
+    });
+    expect(existsSync(join(root, "coordination-kit.json"))).toBe(false);
+    expect(await run(init, root, "--app", id, "--short", "project", "--name", name)).toMatchObject({
+      code: EXIT_OK,
+      json: { app: id, roles: [id] },
+    });
+    expect(loadLayout(root).config.apps[id]).toMatchObject({ name, short: "project", roles: [id] });
+    expect(await run(init, root)).toMatchObject({ code: EXIT_OK, json: { duplicate: true } });
+    expect(await run(init, root, "--short", "other")).toMatchObject({ code: EXIT_REFUSED });
+    expect(await run(init, root, "--name", "Other")).toMatchObject({ code: EXIT_REFUSED });
+    expect(loadLayout(root).config.apps[id]).toMatchObject({ name, short: "project" });
   });
 
   it("scaffolds role instructions per declared role, preserves existing ones and passes check", async () => {
@@ -252,7 +283,7 @@ describe("standalone init", () => {
     const config = {
       apps: {
         example: { name: "Example", path: "../example" },
-        workspace: { path: "." },
+        workspace: { path: ".", short: "work" },
       },
       schema: 2,
     };
@@ -279,7 +310,16 @@ describe("standalone init", () => {
     mkdirSync(varDir);
     writeFileSync(join(varDir, "fixture"), "untouched");
     writeFileSync(ignore, `unrelated-pattern\n${IGNORE}`);
-    const args = ["--app", "sample-project", "--role", "maintainer", "--role", "reviewer"];
+    const args = [
+      "--app",
+      "sample-project",
+      "--short",
+      "sample",
+      "--role",
+      "maintainer",
+      "--role",
+      "reviewer",
+    ];
     const roles = ["sample-project/maintainer", "sample-project/reviewer"];
     expect(await run(init, root, ...args)).toMatchObject({
       code: EXIT_OK,

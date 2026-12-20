@@ -90,7 +90,7 @@ describe("createRegistry and readRegistry", () => {
 
 describe("app operations", () => {
   const config = validateConfig({
-    apps: { dashboard: { name: "Dashboard", path: "../dashboard" } },
+    apps: { dashboard: { name: "Dashboard", short: "dash", path: "../dashboard" } },
     schema: 2,
   });
   const operator = {

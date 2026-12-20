@@ -375,15 +375,16 @@ it("keeps a journal branch per app for apps sharing a checkout", async () => {
         apps: {
           alpha: { path: "apps/alpha", workSync: true },
           beta: { path: "apps/beta", workSync: true },
-          "game-coordinator": { path: "." },
+          "game-coordinator": { path: ".", short: "coord" },
           [GAME]: {
             defaultRole: "tech",
             name: "Sample",
+            short: "sample",
             path: `../${GAME}`,
             roles: ["art", "tech"],
             workSync: true,
           },
-          [KIT]: { path: `../${KIT}`, workSync: true },
+          [KIT]: { path: `../${KIT}`, short: "kit", workSync: true },
         },
         schema: 2,
       })}\n`,

@@ -17,10 +17,11 @@ import {
 
 const appConfig = {
   apps: {
-    coordinator: { path: "." },
+    coordinator: { path: ".", short: "coord" },
     dashboard: {
       defaultRole: "tech",
       name: "Dashboard",
+      short: "dash",
       path: "../dashboard",
       roles: ["operator", "tech"],
     },
@@ -69,7 +70,7 @@ describe("layout", () => {
   it("treats one app at the root as a single project", () => {
     const { root } = makeFixture();
     writeFixtureJson(join(root, "coordination-kit.json"), {
-      apps: { dashboard: { path: "." } },
+      apps: { dashboard: { path: ".", short: "dash" } },
       review: [],
       schema: 2,
     });

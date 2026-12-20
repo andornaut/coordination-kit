@@ -986,14 +986,15 @@ describe("apps sharing one checkout", () => {
         apps: {
           alpha: { path: "apps/alpha" },
           beta: { path: "apps/beta" },
-          "game-coordinator": { path: "." },
+          "game-coordinator": { path: ".", short: "coord" },
           [GAME]: {
             defaultRole: "tech",
             name: "Sample",
+            short: "sample",
             path: `../${GAME}`,
             roles: ["art", "tech"],
           },
-          [KIT]: { path: `../${KIT}` },
+          [KIT]: { path: `../${KIT}`, short: "kit" },
         },
         schema: 2,
       })}\n`,

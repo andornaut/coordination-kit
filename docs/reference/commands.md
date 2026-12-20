@@ -151,12 +151,14 @@ the running `dist/cli.js`, or 64 zeros from source.
 ### init
 
 ```text
-coordination-kit init [--app ID] [--role ROLE ...]
+coordination-kit init [--app ID] [--name NAME] [--short SHORT] [--role ROLE ...]
 ```
 
 Sets up the primary checkout as a standalone root with one app: writes `coordination-kit.json` with one app at
 `.` (its ID from `--app`, else the checkout directory name; several roles from `--role`, the
-first as `defaultRole`, else a single-role app), creates the registry and `docs/work/`, and prints
+first as `defaultRole`, else a single-role app). Supply `--short` for an ID over eight characters
+and `--name` for an ID over 32 characters; see [app name limits](configuration.md#apps-and-roles).
+It creates the registry and `docs/work/`, and prints
 the `defaultRole`, the `role join` command for each role and a `work list` command in
 `scaffold.next`, spelled with the running CLI entry and the absolute root. Unless the root `AGENTS.md` is tracked,
 it writes a managed `coordination-kit: standalone` section there and, when Git does not already

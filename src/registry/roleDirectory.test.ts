@@ -16,7 +16,7 @@ describe("role working directory", () => {
         ada: { defaultRole: "tech", path: "monorepo/ada", roles: ["art", "tech"] },
         game: { defaultRole: "tech", path: "../game", roles: ["art", "tech"] },
         kit: { path: "../kit" },
-        workspace: { path: "." },
+        workspace: { path: ".", short: "work" },
       },
       schema: 2,
     });

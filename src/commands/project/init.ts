@@ -24,7 +24,9 @@ import { command, INSTRUCTIONS, managedSection, newlineOf, withSection } from ".
 
 export const INIT_OPTIONS = {
   app: { type: "string" },
+  name: { type: "string" },
   role: { multiple: true, type: "string" },
+  short: { type: "string" },
 } as const;
 
 /** The primary checkout anchors the runtime state, including for registered linked worktrees. */
@@ -103,14 +105,19 @@ function seed(config: ProjectSettings): Omit<Registry, "revision" | "updatedAt">
   };
 }
 
-function proposedConfig(values: Values, defaultApp: string) {
-  const project = text(values, "app") ?? defaultApp;
+function proposedConfig(values: Values, defaultApp: string, existing?: ProjectSettings) {
+  const project = text(values, "app") ?? existing?.project.id ?? defaultApp;
+  const previous = existing?.apps[existing.project.id];
+  const name = text(values, "name") ?? previous?.name;
+  const short = text(values, "short") ?? previous?.short;
   try {
     // Several roles name the first as the default role `msg send --to APP` and `role join APP` use,
     // and keep their instructions in the default instructions root `docs/roles`.
     const roles = values.role as string[] | undefined;
     const app = {
       path: ".",
+      ...(name === undefined ? {} : { name }),
+      ...(short === undefined ? {} : { short }),
       ...(roles === undefined ? {} : { defaultRole: roles[0], roles }),
     };
     const source = {
@@ -136,7 +143,11 @@ function sameInit(
     (values.app === undefined || existing.project.id === config.project.id) &&
     (values.role === undefined ||
       (existing.project.roles.length === config.project.roles.length &&
-        existing.project.roles.every((role, index) => config.project.roles[index] === role)))
+        existing.project.roles.every((role, index) => config.project.roles[index] === role))) &&
+    (values.name === undefined ||
+      existing.apps[existing.project.id]!.name === config.apps[config.project.id]!.name) &&
+    (values.short === undefined ||
+      existing.apps[existing.project.id]!.short === config.apps[config.project.id]!.short)
   );
 }
 
@@ -296,7 +307,7 @@ export const init: Handler = (io, root, args) => {
     }
     assertStateIgnored(git, repo);
     const varDir = join(repo, STATE_DIR_NAME);
-    const requested = proposedConfig(values, configured?.project.id ?? basename(repo));
+    const requested = proposedConfig(values, basename(repo), configured);
     checkInit(configured, requested);
     scaffoldPlan(git, io.entry, repo, configured ?? requested.config);
     ensureProjectDirectory(varDir);

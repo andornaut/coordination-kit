@@ -4,7 +4,7 @@ import { validateConfig } from "./config.ts";
 
 const GAMES = {
   apps: {
-    "delivery-kit": { path: "../delivery-kit" },
+    "delivery-kit": { path: "../delivery-kit", short: "delivery" },
     dogs: {
       defaultRole: "tech",
       name: "Dogs",
@@ -12,7 +12,7 @@ const GAMES = {
       roles: ["art", "gameplay", "tech"],
       short: "dg",
     },
-    "games-workspace": { path: "." },
+    "games-workspace": { path: ".", short: "coord" },
   },
   schema: 2,
 };
@@ -33,7 +33,7 @@ describe("validateConfig", () => {
       name: "delivery-kit",
       path: "../delivery-kit",
       roles: ["delivery-kit"],
-      short: "delivery-kit",
+      short: "delivery",
       workSync: false,
     });
     expect(config).not.toHaveProperty("deprecated");
@@ -59,6 +59,45 @@ describe("validateConfig", () => {
     expect(
       validateConfig({ ...GAMES, apps: { ...GAMES.apps, dogs: synced } }).apps.dogs?.workSync,
     ).toBe(true);
+  });
+
+  it("validates effective name lengths without changing app IDs or role keys", () => {
+    const id = "a".repeat(33);
+    const short = "s".repeat(8);
+    const name = "N".repeat(32);
+    const config = validateConfig({
+      apps: {
+        [id]: { defaultRole: "tech", name, path: ".", roles: ["art", "tech"], short },
+        abcdefgh: { path: "../other" },
+        ["b".repeat(32)]: { path: "../long", short: "long" },
+      },
+      schema: 2,
+    });
+    expect(config.apps[id]).toMatchObject({
+      defaultRole: `${id}/tech`,
+      name,
+      roles: [`${id}/art`, `${id}/tech`],
+      short,
+    });
+    expect(config.apps.abcdefgh).toMatchObject({
+      name: "abcdefgh",
+      short: "abcdefgh",
+      roles: ["abcdefgh"],
+    });
+    expect(config.apps["b".repeat(32)]).toMatchObject({ name: "b".repeat(32), short: "long" });
+  });
+
+  it.each([
+    ["ninechars", { path: "." }, "/apps/ninechars/short: is required: app ID exceeds 8 characters"],
+    [
+      "a".repeat(33),
+      { path: ".", short: "long" },
+      `/apps/${"a".repeat(33)}/name: is required: app ID exceeds 32 characters`,
+    ],
+    ["a", { path: ".", short: "ninechars" }, "/apps/a/short: must be at most 8 characters"],
+    ["a", { path: ".", name: "N".repeat(33) }, "/apps/a/name: must be at most 32 characters"],
+  ])("refuses invalid effective labels on %s", (id, entry, message) => {
+    expect(() => validateConfig({ apps: { [id]: entry }, schema: 2 })).toThrow(message);
   });
 
   it("accepts default as an ordinary role name", () => {
@@ -124,7 +163,14 @@ describe("validateConfig", () => {
     [{ apps: { a: { defaultRole: "a", path: "." } }, schema: 2 }, "needs roles"],
     [
       {
-        apps: { "coordination-kit": { defaultRole: "x", path: ".", roles: ["operator", "x"] } },
+        apps: {
+          "coordination-kit": {
+            defaultRole: "x",
+            path: ".",
+            roles: ["operator", "x"],
+            short: "ck",
+          },
+        },
         schema: 2,
       },
       "coordination-kit/operator is reserved",

@@ -3,6 +3,7 @@
   "apps": {
     "dashboard": {
       "name": "Dashboard",
+      "short": "dash",
       "path": "../dashboard",
       "roles": ["planner", "builder"],
       "defaultRole": "planner"

@@ -85,13 +85,14 @@ export class Workspace {
       apps: {
         [this.game]: {
           name: "Fixture",
+          short: "fixture",
           path: `../${this.game}`,
           roles: ["art", "gameplay", "tech"],
           defaultRole: "tech",
         },
-        "game-coordinator": { path: "." },
+        "game-coordinator": { path: ".", short: "coord" },
         "art-kit": { path: "../art-kit" },
-        "delivery-kit": { path: "../delivery-kit" },
+        "delivery-kit": { path: "../delivery-kit", short: "delivery" },
         "game-kit": { path: "../game-kit" },
       },
     });

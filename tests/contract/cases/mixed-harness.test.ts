@@ -17,18 +17,22 @@ function configure(ws: Workspace): void {
     "art-kit": { conversations: { codex: uuid(90) } },
     "game-coordinator": { conversations: { codex: uuid(91) } },
   };
-  const apps: Record<string, unknown> = {};
+  const apps: Record<string, unknown> = {
+    "art-kit": { path: "../art-kit" },
+    "game-coordinator": { path: ".", short: "coord" },
+  };
   let index = 1;
-  for (const [id, name] of [
-    [ARCHIE, "Archie"],
-    [CHIBI, "Chibi"],
-    [ADA, "Ada the Navigator"],
+  for (const [id, name, short] of [
+    [ARCHIE, "Archie", "archie"],
+    [CHIBI, "Chibi", "chibi"],
+    [ADA, "Ada the Navigator", "ada"],
   ]) {
     apps[id!] = {
       defaultRole: "tech",
       name,
       path: `../${id}`,
       roles: ["art", "gameplay", "tech"],
+      short,
     };
     for (const role of ["art", "gameplay", "tech"]) {
       roles[`${id}/${role}`] = {

@@ -52,6 +52,7 @@ cat > coordination-kit.json <<'JSON'
   "apps": {
     "dashboard": {
       "name": "Dashboard",
+      "short": "dash",
       "path": "../dashboard",
       "roles": ["planner", "builder"],
       "defaultRole": "builder"

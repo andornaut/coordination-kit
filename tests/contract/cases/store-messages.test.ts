@@ -176,7 +176,7 @@ describe("store messages", () => {
       return JSON.parse(result.stdout) as Record<string, unknown>;
     };
     writeFileSync(join(ws.repo, ".gitignore"), "/.*-kit/\n.worktrees/\n");
-    expect((await inRepo({}, ["init"])).code).toBe(0);
+    expect((await inRepo({}, ["init", "--short", "fixture"])).code).toBe(0);
     const session = { CLAUDE_CODE_SESSION_ID: TECH };
     await ok(session, ["role", "join", ws.game]);
     // delivery-kit is neither configured nor registered here: a declared sender label.

@@ -107,7 +107,7 @@ describe("role list", () => {
         instructions: null,
         branch: "main",
         path: join(base, "archies-dog-walks"),
-        short: "archies-dog-walks",
+        short: "archie",
         name: "Archie",
       },
       {
@@ -123,7 +123,7 @@ describe("role list", () => {
         instructions: null,
         branch: "main",
         path: join(base, "chibis-way-home"),
-        short: "chibis-way-home",
+        short: "chibi",
         name: "Chibi",
       },
       {
@@ -131,7 +131,7 @@ describe("role list", () => {
         instructions: null,
         branch: "main",
         path: join(base, "delivery-kit"),
-        short: "delivery-kit",
+        short: "delivery",
         name: "delivery-kit",
       },
       {
@@ -139,7 +139,7 @@ describe("role list", () => {
         instructions: null,
         branch: "main",
         path: root,
-        short: "game-coordinator",
+        short: "coord",
         name: "game-coordinator",
       },
       {
@@ -163,7 +163,7 @@ describe("role list", () => {
         default: true,
         harness: "claude",
         role: "tech",
-        short: "archies-dog-walks",
+        short: "archie",
       },
       {
         address: "game-coordinator",
@@ -175,7 +175,7 @@ describe("role list", () => {
         default: true,
         harness: "claude",
         role: null,
-        short: "game-coordinator",
+        short: "coord",
       },
     ]);
   });
@@ -269,7 +269,7 @@ describe("role list", () => {
       json.roles.map(({ address, short }: { address: string; short: string }) => [address, short]),
     ).toEqual([
       ["archies-dog-walks/tech", "archie"],
-      ["game-coordinator", "game-coordinator"],
+      ["game-coordinator", "coord"],
     ]);
   });
 

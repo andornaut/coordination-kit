@@ -19,9 +19,9 @@ export const STATE_DIR_NAME = ".coordination-kit";
 
 /** A configured app with its roles as stored role keys. */
 export interface AppEntry extends AppRoles {
-  /** Display name, defaulting to the app ID. */
+  /** Display name of at most 32 characters, defaulting to the app ID when it fits. */
   readonly name: string;
-  /** Short name for other tools' labels, a slug defaulting to the app ID. */
+  /** Short name for other tools' labels, a slug of at most eight characters. */
   readonly short: string;
   /** The app's directory relative to the configuration root, inside some Git checkout. */
   readonly path: string;
@@ -51,7 +51,9 @@ export interface DeprecatedKey {
   readonly message: string;
 }
 
-const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
+const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]*$/;
+const MAX_NAME_LENGTH = 32;
+const MAX_SHORT_LENGTH = 8;
 
 /** Keys Coordination Kit still accepts, with the change that replaces each. */
 const DEPRECATED: Readonly<Record<string, string>> = {};
@@ -76,10 +78,18 @@ function checkApp(issues: Issues, id: string, value: unknown): AppEntry | undefi
   if (!checkObject(issues, at, shape, value)) {
     return undefined;
   }
-  if (value.name !== undefined) {
+  if (value.name === undefined && id.length > MAX_NAME_LENGTH) {
+    issues.add(`${at}/name`, `is required: app ID exceeds ${MAX_NAME_LENGTH} characters`);
+  } else if (typeof value.name === "string" && value.name.length > MAX_NAME_LENGTH) {
+    issues.add(`${at}/name`, `must be at most ${MAX_NAME_LENGTH} characters`);
+  } else if (value.name !== undefined) {
     checkName(issues, `${at}/name`, NAME_PATTERN, value.name);
   }
-  if (value.short !== undefined) {
+  if (value.short === undefined && id.length > MAX_SHORT_LENGTH) {
+    issues.add(`${at}/short`, `is required: app ID exceeds ${MAX_SHORT_LENGTH} characters`);
+  } else if (typeof value.short === "string" && value.short.length > MAX_SHORT_LENGTH) {
+    issues.add(`${at}/short`, `must be at most ${MAX_SHORT_LENGTH} characters`);
+  } else if (value.short !== undefined) {
     checkSlug(issues, `${at}/short`, "short name", value.short);
   }
   checkRelativePath(issues, `${at}/path`, value.path);

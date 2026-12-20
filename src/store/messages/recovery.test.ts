@@ -36,7 +36,7 @@ function configure(
 
 /** Move the root app away from `.`, so the workspace has no report recipient. */
 function withoutRootApp(apps: Record<string, Record<string, unknown>>): void {
-  apps["game-coordinator"] = { path: "../game-coordinator" };
+  apps["game-coordinator"] = { ...apps["game-coordinator"], path: "../game-coordinator" };
 }
 
 /** Make the role's Claude wake file unwritable, so each Claude wake fails. */

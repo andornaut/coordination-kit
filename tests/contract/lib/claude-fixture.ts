@@ -9,6 +9,13 @@ const CHIBI = "00000000-0000-4000-8000-000000000003";
 
 /** A Claude-harness game whose coordinator role holds RECIPIENT. */
 export function claudeGame(ws: Workspace): void {
+  ws.updateCoordinatorConfig({
+    apps: {
+      ...(ws.coordinatorConfig().apps as Record<string, unknown>),
+      "archie-tech": { path: ".", short: "archie" },
+      "chibi-tech": { path: ".", short: "chibi" },
+    },
+  });
   ws.writeRegistry({
     schema: 1,
     revision: 1,
