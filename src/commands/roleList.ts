@@ -16,7 +16,7 @@ import {
 } from "../core/configuration/workspaceWake.ts";
 import { systemGit } from "../core/git.ts";
 import { resolveHarness, UnknownRole } from "../registry/resolve.ts";
-import { roleWorkingDirectory } from "../registry/roleDirectory.ts";
+import { codexNativeDirectory, roleWorkingDirectory } from "../registry/roleDirectory.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
 import { ReasonedStoreError } from "../store/types.ts";
@@ -46,6 +46,8 @@ export interface RoleListEntry {
   readonly mistralSession: MistralSessionView | null;
   /** Where the role works: its app's directory in the app's primary checkout. */
   readonly cwd: string;
+  /** The saved Codex conversation directory used by the client to group conversations. */
+  readonly codexNativeCwd: string;
   /**
    * The declared role's own instructions file, or null when it is missing or the role is an app's
    * implicit one. A session's instructions are its app's followed by this file.
@@ -116,6 +118,7 @@ export function roleList(
       address: key,
       app,
       clearedFrom: record.clearedFrom ?? [],
+      codexNativeCwd: codexNativeDirectory(root, layout.config, key),
       codexResetFrom: record.codexResetFrom ?? [],
       conversations: {
         claude: record.conversations.claude ?? null,

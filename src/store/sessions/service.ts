@@ -27,7 +27,7 @@ import {
 import { isIgnored, systemGit } from "../../core/git.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
-import { roleWorkingDirectory } from "../../registry/roleDirectory.ts";
+import { codexNativeDirectory, roleWorkingDirectory } from "../../registry/roleDirectory.ts";
 import type { Harness, Registry, RegistryDraft } from "../../registry/schema.ts";
 import {
   applyHarness,
@@ -420,15 +420,16 @@ export async function storeRoleRebind(
     }
     let reason: string | null;
     try {
-      const cwd = realpathSync(
-        roleWorkingDirectory(realpathSync(context.layout.root), context.layout.config, role),
-      );
+      const root = realpathSync(context.layout.root);
+      const cwd = realpathSync(roleWorkingDirectory(root, context.layout.config, role));
+      const codexNativeCwd = realpathSync(codexNativeDirectory(root, context.layout.config, role));
       const client = await connectControl(
         performance.now() + 15_000,
         resolveCodexControlSocket({ env: context.env }).path,
       );
       try {
         reason = await verifyResetThread(client, {
+          codexNativeCwd,
           cwd,
           from,
           thread: to,

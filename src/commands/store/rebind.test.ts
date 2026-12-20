@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -29,11 +30,19 @@ const REF = { repository: GAME, id: "ar-0001" };
 const PROJECT = "00000000-0000-4000-8000-000000000071";
 const OTHER_PROJECT = "00000000-0000-4000-8000-000000000072";
 
-function setup() {
-  const fixture = storeFixture();
+function setup(role = ROLE) {
+  const fixture = storeFixture((roles) => {
+    if (role === "game-kit") {
+      roles[role] = { conversations: { codex: ART }, harness: "codex", ownership: "active" };
+      delete roles[ROLE];
+    }
+  });
+  if (role === "game-kit") {
+    mkdirSync(join(fixture.base, role), { recursive: true });
+  }
   const thread = {
     id: NEW,
-    cwd: join(fixture.base, GAME),
+    cwd: join(fixture.base, role === "game-kit" ? role : GAME),
     name: null,
     source: "cli",
     parentThreadId: null,
@@ -77,7 +86,7 @@ function setup() {
     return { code, err, json: out ? JSON.parse(out) : null };
   };
   const rebind = (from = ART, to = NEW, env: NodeJS.ProcessEnv = {}) =>
-    run(["role", "rebind", ROLE, "--from", from, "--to", to], env);
+    run(["role", "rebind", role, "--from", from, "--to", to], env);
   const read = <T>(fn: (store: Store) => T): T => {
     const store = Store.forLayout(TEST_CONTEXT, fixture.layout);
     try {
@@ -274,6 +283,25 @@ describe("role rebind", () => {
       expect(readRegistry(layout).roles[ROLE]?.conversations.codex).toBe(NEW);
     },
   );
+
+  it("rebinds a single-role app at the shared directory and preserves its checkout", async () => {
+    const { base, layout, native, rebind, root, run } = setup("game-kit");
+    const before = readRegistry(layout);
+    native({ cwd: root }, undefined, { cwd: root, projectId: PROJECT });
+    expect((await rebind()).code).toBe(0);
+    const { roles } = readRegistry(layout);
+    expect(roles["game-kit"]?.conversations.codex).toBe(NEW);
+    expect(roles[`${GAME}/tech`]).toEqual(before.roles[`${GAME}/tech`]);
+    expect((await run(["role", "list", "game-kit"])).json.roles).toMatchObject([
+      { cwd: join(base, "game-kit"), codexNativeCwd: root },
+    ]);
+  });
+
+  it.each([ROLE, "game-kit"])("refuses a directory outside the scope of %s", async (role) => {
+    const { base, native, rebind, root } = setup(role);
+    native({ cwd: role === ROLE ? root : join(base, GAME) });
+    expect((await rebind()).err).toContain("rebind-thread-unverified");
+  });
 
   it.each([
     [PROJECT, OTHER_PROJECT],

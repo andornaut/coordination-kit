@@ -363,9 +363,9 @@ coordination-kit role rebind ADDRESS --from OLD_UUID --to NEW_UUID
 Rebinds a Codex role after Workspace Kit has proved a reset (`/clear` or `/new`) in the role's
 managed pane. Run as the operator or the role's directly bound session. The two IDs must be
 canonical, distinct UUIDs. The source must be the role's current Codex binding, with no open
-handoff, and the target must be an unnamed, loaded root thread in the role's checkout, with no
-other role binding it. Coordination Kit reads the exact source and target roots in the same
-checkout and verifies the target with `thread/loaded/list` before changing the registry under
+handoff, and the target must be an unnamed, loaded root thread with no other role binding it.
+Coordination Kit reads the exact source and target threads in the role's checkout or its
+`codexNativeCwd`, then verifies the target with `thread/loaded/list` before changing the registry under
 its revision lock. A target with a native project must match the source project. A fresh
 ungrouped target is permitted; Workspace Kit can attach it to the source project afterwards.
 
@@ -396,13 +396,15 @@ folders from `root` as `<root>/.<kit>/` ([kit state](configuration.md#kit-state)
 ```text
 {schema, revision, root, stateDir, codexControlSocket,
  apps:  [{app, path, branch, short, name, instructions}],
- roles: [{address, app, short, role, default, harness, conversations: {claude, codex, mistral}, clearedFrom, codexResetFrom, mistralSession, cwd, instructions}]}
+ roles: [{address, app, short, role, default, harness, conversations: {claude, codex, mistral}, clearedFrom, codexResetFrom, mistralSession, cwd, codexNativeCwd, instructions}]}
 ```
 
 `short` and `name` are the app's configured [short and display names](configuration.md#apps-and-roles),
 each defaulting to its ID; a role reports its app's `short`. `role` is null for a single-role app. `cwd` is where the
 role works, its app's directory in the app's primary checkout
-([role directories](configuration.md#role-directories)), reported whether or not it exists. An app's
+([role directories](configuration.md#role-directories)), reported whether or not it exists.
+`codexNativeCwd` is the saved directory used for Codex grouping. It is `root` for apps with one
+configured role and `cwd` for apps with multiple roles. An app's
 `instructions` are its [app instructions](configuration.md#instructions), which apply to every role
 of the app; a role's `instructions` are the declared role's own, null for the one role of an app
 without `roles`. Each is null when the file is missing. A session's instructions are the app's

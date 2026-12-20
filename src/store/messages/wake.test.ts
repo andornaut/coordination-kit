@@ -39,6 +39,35 @@ const CURRENT_NOTICE =
   "authority and ask the user only for their decisions.";
 const SECRET_BODY = "Private body that must never reach a native transport.\n";
 
+it("wakes an exact composed app binding with the shared Codex directory", async () => {
+  const role = "game-kit";
+  const { layout, root } = storeFixture((roles) => {
+    roles[role] = { conversations: { codex: ART }, harness: "codex", ownership: "active" };
+    delete roles[ART_ROLE];
+  });
+  const store = Store.forLayout(TEST_CONTEXT, layout);
+  const fake = fakeCodex(ART);
+  const client = {
+    async call(method: string, params: unknown) {
+      const reply = await fake.client.call(method, params);
+      return method === "thread/read"
+        ? { thread: { ...(reply as { thread: object }).thread, cwd: root } }
+        : reply;
+    },
+    close: () => fake.client.close(),
+  };
+  try {
+    sendMessage(store, SENDER, { body: SECRET_BODY, id: uuid(1), to: role });
+    expect(
+      await wakeRecipient({ env: {}, layout, ports: { connect: async () => client }, store }, role),
+    ).toMatchObject({ status: "accepted" });
+    expect(fake.adds()).toHaveLength(1);
+    expect(fake.calls.some(({ method }) => method === "thread/list")).toBe(false);
+  } finally {
+    store.close();
+  }
+});
+
 /** The wake file's parsed contents. */
 function onDisk(path: string): unknown {
   return JSON.parse(readFileSync(path, "utf8"));

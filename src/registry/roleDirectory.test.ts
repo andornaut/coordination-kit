@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { validateConfig } from "../core/configuration/config.ts";
-import { roleWorkingDirectory } from "./roleDirectory.ts";
+import { codexNativeDirectory, roleWorkingDirectory } from "./roleDirectory.ts";
 
 describe("role working directory", () => {
   it("is the app's directory for every role, including a monorepo app's subdirectory", () => {
@@ -26,5 +26,9 @@ describe("role working directory", () => {
     expect(directory("kit")).toBe(join(base, "kit"));
     expect(directory("workspace")).toBe(root);
     expect(directory("ada/art")).toBe(join(root, "monorepo/ada"));
+    expect(codexNativeDirectory(root, config, "game/tech")).toBe(join(base, "game"));
+    expect(codexNativeDirectory(root, config, "kit")).toBe(root);
+    expect(codexNativeDirectory(root, config, "workspace")).toBe(root);
+    expect(codexNativeDirectory(root, config, "ada/art")).toBe(join(root, "monorepo/ada"));
   });
 });

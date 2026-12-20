@@ -7,8 +7,7 @@ import { splitRoleKey } from "../core/address.ts";
 import type { WorkspaceConfig } from "../core/configuration/config.ts";
 
 /**
- * Where a role works, `role join` syncs its skills and a wake looks for its Codex conversation: its
- * app's directory, absolute under `root`.
+ * Where a role works and `role join` syncs its skills: its app's directory, absolute under `root`.
  */
 export function roleWorkingDirectory(
   root: string,
@@ -16,4 +15,15 @@ export function roleWorkingDirectory(
   role: string,
 ): string {
   return resolve(root, config.apps[splitRoleKey(role).app]!.path);
+}
+
+/** Codex groups single-role apps by workspace directory and multi-role apps by their checkout. */
+export function codexNativeDirectory(
+  root: string,
+  config: Pick<WorkspaceConfig, "apps">,
+  role: string,
+): string {
+  return config.apps[splitRoleKey(role).app]!.roles.length === 1
+    ? root
+    : roleWorkingDirectory(root, config, role);
 }

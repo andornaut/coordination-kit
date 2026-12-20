@@ -1,4 +1,4 @@
-// A reset thread must be explicitly loaded, unnamed and rooted in the expected checkout.
+// A reset thread must be explicitly loaded, unnamed and in the role's native directory.
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { isRecord } from "../../core/validate.ts";
 import { isRootRecipient, readRecipient } from "./queue.ts";
@@ -6,12 +6,17 @@ import type { RpcClient } from "./rpc.ts";
 
 export async function verifyResetThread(
   client: RpcClient,
-  input: { readonly from: string; readonly thread: string; readonly cwd: string },
+  input: {
+    readonly from: string;
+    readonly thread: string;
+    readonly cwd: string;
+    readonly codexNativeCwd: string;
+  },
 ): Promise<string | null> {
   const predecessor = await readRecipient(client, input.from);
   if (
     !isRootRecipient(predecessor, input.from) ||
-    predecessor.cwd !== input.cwd ||
+    (predecessor.cwd !== input.cwd && predecessor.cwd !== input.codexNativeCwd) ||
     (predecessor.projectId != null && !isCanonicalUuid(predecessor.projectId))
   ) {
     return "predecessor does not match the role's exact checkout and root";
@@ -27,7 +32,7 @@ export async function verifyResetThread(
     return "thread is not unnamed";
   }
   if (
-    thread.cwd !== input.cwd ||
+    (thread.cwd !== input.cwd && thread.cwd !== input.codexNativeCwd) ||
     (thread.projectId != null && thread.projectId !== predecessor.projectId)
   ) {
     return "thread does not match the role's checkout and project";
