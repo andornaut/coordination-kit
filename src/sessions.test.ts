@@ -72,6 +72,12 @@ test("usage errors print the message and a help hint on stderr and exit 2", () =
     [["check", "--format=yaml"], "Unsupported --format yaml: only json is supported", "check"],
     [["start"], "start needs ADDRESS..., --all or --handoff ID", "start"],
     [["stop"], "stop needs ADDRESS... or --all", "stop"],
+    [
+      ["project-check", "--project", "00000000-0000-4000-8000-000000000010"],
+      "project-check needs ADDRESS...",
+      "project-check",
+    ],
+    [["project-assign", "example"], "project-assign needs --project UUID", "project-assign"],
     [["stop", "example", "--all"], "ADDRESS and --all cannot be combined", "stop"],
     [["status", "--all"], "Unknown option --all for status", "status"],
     [["help", "bogus"], "Unknown command: bogus"],
@@ -100,7 +106,15 @@ test("help COMMAND prints the help that COMMAND --help prints", () => {
   assert.equal(run("help"), top);
   assert.equal(run(), top);
   assert.equal(run("--root", "/nonexistent", "-h"), top);
-  for (const command of ["check", "status", "instructions", "start", "stop"]) {
+  for (const command of [
+    "check",
+    "status",
+    "instructions",
+    "start",
+    "stop",
+    "project-check",
+    "project-assign",
+  ]) {
     const help = run(command, "--help");
     assert.match(help, new RegExp(`^Usage: workspace-kit ${command}\\b`));
     assert.equal(run("help", command), help);
@@ -155,10 +169,14 @@ test("the CLI refuses an unknown ADDRESS with exit 3", (t) => {
   };
   writeFileSync(entry, `console.log(${JSON.stringify(JSON.stringify(roleList))});\n`);
   writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 6 }));
-  for (const command of ["check", "status", "instructions", "start", "stop"]) {
-    const result = spawnSync(process.execPath, [cli, command, "nobody", "--root", root], {
-      encoding: "utf8",
-    });
+  for (const command of ["check", "status", "instructions", "start", "stop", "project-check"]) {
+    const project =
+      command === "project-check" ? ["--project", "00000000-0000-4000-8000-000000000010"] : [];
+    const result = spawnSync(
+      process.execPath,
+      [cli, command, "nobody", "--root", root, ...project],
+      { encoding: "utf8" },
+    );
     assert.equal(result.status, 3, `${command} exits 3: ${result.stderr}`);
     assert.deepEqual(JSON.parse(result.stderr), {
       error: "unknown-address",

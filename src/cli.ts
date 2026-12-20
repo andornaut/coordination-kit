@@ -16,6 +16,7 @@ import {
 } from "./command-line.ts";
 import { errorMessage } from "./coordination-cli.ts";
 import { runHandoffOpen } from "./handoff-open.ts";
+import { runProjectCommand } from "./project-command.ts";
 import { runRebind } from "./rebind.ts";
 import { Refusal } from "./refusal.ts";
 import { runSessionCommand } from "./sessions.ts";
@@ -60,6 +61,9 @@ export async function main(args: string[], entry: string): Promise<number> {
     }
     if (request.command === "handoff-open") {
       return runHandoffOpen({}, request);
+    }
+    if (request.command === "project-check" || request.command === "project-assign") {
+      return await runProjectCommand({}, request);
     }
     if (request.command === "rebind") {
       return await runRebind({}, request);

@@ -34,7 +34,7 @@ const absolute = (value: unknown): value is string => text(value) && isAbsolute(
 const SLUG = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const slug = (value: unknown): value is string => typeof value === "string" && SLUG.test(value);
 /** Coordination Kit's canonical conversation ID: a lowercase UUID. */
-const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const conversationIds = (value: unknown): value is string[] =>
   Array.isArray(value) &&
   value.every((id) => typeof id === "string" && CONVERSATION_ID.test(id)) &&

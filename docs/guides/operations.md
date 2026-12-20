@@ -12,8 +12,9 @@ defines each command's options, report and exit status.
 | How would a handoff's target sessions launch?                                               | `workspace-kit status --handoff ID` |
 | Runner locks, idle state, package provenance and the last push's CI and deployment outcomes | Delivery Kit's `status --root ROOT` |
 
-`status` changes nothing. The native project, pending questions, quota, HOLD
-and Remote Control connection need your own native verification.
+`status` changes nothing. Pending questions, quota, HOLD and Remote Control
+connection need your own native verification. See
+[Verify native project membership](#verify-native-project-membership) for the project check.
 
 ## Start and recover sessions
 
@@ -42,14 +43,32 @@ state and wake outcome.
 ### Verify native project membership
 
 After startup, recovery or handoff, check the exact conversation in its native
-client. Where the client displays projects, verify membership in the requested
-project, using the conversation ID to distinguish sessions with identical names.
-Use a supported native project assignment action on the existing conversation
-if the client offers one independent of the working directory. Recheck project
-membership, conversation ID and the registered checkout. If membership or
-assignment is unavailable, report that limitation. Keep the registered checkout
-and existing conversation; the launcher only manages the role's working directory
-and tmux grouping.
+client. For Codex 0.179.0, use the existing native project UUID and the selected
+effective Codex role addresses to check membership:
+
+```sh
+workspace-kit project-check --project ID ADDRESS...
+```
+
+When the operator requests a project assignment, run the assignment once a
+compatible stable Coordination Kit 24.2.2 or later is installed, then check it again:
+
+```sh
+workspace-kit project-assign --project ID ADDRESS...
+workspace-kit project-check --project ID ADDRESS...
+```
+
+Verify `ok`, the project ID, each exact registered conversation ID and working
+directory in the report. After a handoff to Codex, run these commands once the
+handoff is complete and the target is effective. Use the native client to
+inspect held targets or other harnesses when supported. If membership or
+assignment is unavailable, report that limitation.
+
+Project assignment uses the native metadata API and preserves the registered
+checkout, existing conversations and unrelated project groups. Startup and
+recovery preserve current membership. Report membership that needs explicit
+reconciliation. See
+[project-check and project-assign](../reference/commands.md#project-check-and-project-assign).
 
 ### Recover a role
 
@@ -221,7 +240,10 @@ working directories and launch settings. A live frontend with a pending
 prompt or ambiguous identity is preserved. If a hand-started target cannot be
 verified, exit it normally when idle and clear the now-idle unmarked pane
 before retrying. A frontend in an unexpected tmux window is also preserved.
-Use `workspace-kit status ADDRESS` to verify the completed target.
+Use `workspace-kit status ADDRESS` to verify the completed target. Follow
+[Verify native project membership](#verify-native-project-membership) for any
+requested project. Preserve existing project membership and report any needed
+explicit reconciliation.
 
 ## Stop and restart a workspace
 

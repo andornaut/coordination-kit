@@ -1,10 +1,9 @@
-// Codex thread names through the Codex app-server control socket.
+// Codex app-server control socket and thread naming.
 //
 // `codex app-server proxy --sock SOCKET` copies stdio bytes to and from the control socket, which
 // speaks JSON-RPC in WebSocket text frames. The client upgrades the connection with an HTTP
-// request, sends `initialize` and the `initialized` notification, reads the thread with
-// `thread/read` and sets its name with `thread/name/set` only when the name differs. Server
-// notifications and server requests belong to other clients and are skipped.
+// request, sends `initialize` and the `initialized` notification, and exchanges bounded requests.
+// Server notifications and server requests belong to other clients and are skipped.
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 
@@ -152,10 +151,13 @@ class ControlClient {
   }
 
   private send(opcode: number, payload: Buffer): void {
+    if (this.failure) {
+      throw this.failure;
+    }
     this.transport.write(encodeFrame(opcode, payload, randomBytes(4)));
   }
 
-  private fail(error: Error): void {
+  fail(error: Error): void {
     this.failure ??= error;
     this.notify();
   }
@@ -225,9 +227,12 @@ class ControlClient {
   }
 
   private async until(ready: () => boolean): Promise<void> {
-    while (!ready()) {
+    while (true) {
       if (this.failure) {
         throw this.failure;
+      }
+      if (ready()) {
+        return;
       }
       // eslint-disable-next-line no-await-in-loop
       await new Promise<void>((resolve) => {
@@ -280,6 +285,41 @@ export function threadName(result: unknown): string | null {
   return name ?? null;
 }
 
+/** Open one bounded native exchange. Experimental methods are opt-in for this client only. */
+export async function withCodexControl<T>(
+  open: (socket: string) => Transport,
+  timeoutMs: number,
+  socket: string,
+  experimentalApi: boolean,
+  exchange: (client: Pick<ControlClient, "call">, initialized: unknown) => Promise<T>,
+): Promise<T> {
+  const transport = open(socket);
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const client = new ControlClient(transport);
+    const deadline = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        const error = new Error(`no answer from the Codex control socket within ${timeoutMs} ms`);
+        client.fail(error);
+        reject(error);
+      }, timeoutMs);
+    });
+    const connected = async (): Promise<T> => {
+      await client.upgrade();
+      const initialized = await client.call("initialize", {
+        clientInfo: { name: "workspace-kit", version: workspacePackage.version },
+        ...(experimentalApi ? { capabilities: { experimentalApi: true } } : {}),
+      });
+      client.notifyServer("initialized");
+      return exchange(client, initialized);
+    };
+    return await Promise.race([connected(), deadline]);
+  } finally {
+    clearTimeout(timer);
+    transport.close();
+  }
+}
+
 /**
  * Set a Codex thread's name unless it already has it. Rejects after `timeoutMs` or on any
  * transport, upgrade or JSON-RPC failure; the transport is closed either way.
@@ -292,21 +332,7 @@ export async function nameCodexThread(
   name: string,
   verify = false,
 ): Promise<NameStatus> {
-  const transport = open(socket);
-  let timer: NodeJS.Timeout | undefined;
-  const deadline = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`no answer from the Codex control socket within ${timeoutMs} ms`)),
-      timeoutMs,
-    );
-  });
-  const exchange = async (): Promise<NameStatus> => {
-    const client = new ControlClient(transport);
-    await client.upgrade();
-    await client.call("initialize", {
-      clientInfo: { name: "workspace-kit", version: workspacePackage.version },
-    });
-    client.notifyServer("initialized");
+  return withCodexControl(open, timeoutMs, socket, false, async (client) => {
     const read = async () => {
       const result = await client.call("thread/read", { threadId, includeTurns: false });
       if (verify && (result as { thread?: { id?: unknown } } | null)?.thread?.id !== threadId) {
@@ -323,13 +349,7 @@ export async function nameCodexThread(
       throw new Error("Codex thread name did not match after update");
     }
     return "set";
-  };
-  try {
-    return await Promise.race([exchange(), deadline]);
-  } finally {
-    clearTimeout(timer);
-    transport.close();
-  }
+  });
 }
 
 /** The default port: name threads through `codex app-server proxy`, within 15 seconds. */

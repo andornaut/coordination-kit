@@ -109,7 +109,11 @@ When its state is unknown or work remains in flight, resolve the specific blocke
 4. After a completed Codex handoff, run `wk start --handoff ID` from outside the selected target panes
    at an idle boundary (another session or a plain shell). This preserves or relaunches the exact
    accepted target with the configured launch mode and remote socket. Reconcile any reported blocked
-   target as the handoff target steps describe, then retry.
+   target as the handoff target steps describe, then retry. Verify any requested native project
+   with `wk project-check --project ID ADDRESS...` using its existing UUID and exact effective Codex
+   addresses. Preserve existing membership and report any needed explicit reconciliation. Run
+   `wk project-assign --project ID ADDRESS...` only when the operator requests that assignment
+   and the required stable Coordination Kit release is installed.
 5. Restart a stopped runner with `wk start --all` and check the next delivery with `dk status`.
    Report the effective harness and exact conversation, and any remaining concrete blocker.
 

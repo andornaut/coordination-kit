@@ -215,6 +215,8 @@ export interface Request {
   send: boolean;
   newConversation: boolean;
   pane?: string;
+  /** project-check and project-assign: the exact native Codex project ID. */
+  project?: string;
   /** handoff-open: the explicit target harness. */
   harness?: Harness;
 }

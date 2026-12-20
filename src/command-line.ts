@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-import { errorMessage, isHarness } from "./coordination-cli.ts";
+import { CONVERSATION_ID, errorMessage, isHarness } from "./coordination-cli.ts";
 import type { Request } from "./types.ts";
 
 // One table defines every command, its options and its help text.
@@ -50,6 +50,11 @@ interface CommandSpec {
 }
 
 export const options: Record<string, OptionSpec> = {
+  project: {
+    type: "string",
+    value: "ID",
+    description: "Exact native Codex project UUID.",
+  },
   harness: {
     type: "string",
     value: "HARNESS",
@@ -147,6 +152,24 @@ export const commands: Record<string, CommandSpec> = {
       "and wakes alone. For completed Codex handoffs, relaunch only exact accepted targets " +
       "whose frontend needs the configured launch mode or remote socket.",
   },
+  "project-check": {
+    addresses: "required",
+    options: ["project"],
+    title: "Check native Codex project membership for selected roles.",
+    description:
+      "Read-only. Verify each selected effective Codex role's exact registered thread " +
+      "and checkout on the workspace control socket. Print a report and exit 1 if a thread " +
+      "is outside the explicitly named project.",
+  },
+  "project-assign": {
+    addresses: "required",
+    options: ["project"],
+    title: "Assign the selected exact Codex threads to a native project.",
+    description:
+      "Assign only the explicitly selected effective Codex roles to the exact project ID. " +
+      "Requires a compatible Coordination Kit release and revalidates the registry before " +
+      "each assignment. Print verified native membership. No session launch or checkout change.",
+  },
   "handoff-open": {
     addresses: "required",
     options: ["harness"],
@@ -202,6 +225,9 @@ function synopsis(command: string): string {
   }
   if (command === "handoff-open") {
     return "handoff-open --harness HARNESS ADDRESS...";
+  }
+  if (command === "project-check" || command === "project-assign") {
+    return `${command} --project ID ADDRESS...`;
   }
   return {
     optional: `${command} [ADDRESS...]`,
@@ -387,6 +413,7 @@ function parseRequest(command: string, args: string[]): Request {
     newConversation: values.new === true,
     ...(typeof values.pane === "string" ? { pane: values.pane } : {}),
     ...(isHarness(values.harness) ? { harness: values.harness } : {}),
+    ...(typeof values.project === "string" ? { project: values.project } : {}),
   };
   if (request.help) {
     return request;
@@ -399,6 +426,12 @@ function parseRequest(command: string, args: string[]): Request {
   }
   if (command === "handoff-open" && !request.harness) {
     throw usage("handoff-open needs --harness claude, codex or mistral");
+  }
+  if (
+    (command === "project-check" || command === "project-assign") &&
+    (!request.project || !CONVERSATION_ID.test(request.project))
+  ) {
+    throw usage(`${command} needs --project UUID`);
   }
   if (values.handoff === "") {
     throw usage("--handoff needs an ID");

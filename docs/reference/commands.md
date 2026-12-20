@@ -10,16 +10,18 @@ workspace-kit --help
 workspace-kit --version [--json]
 ```
 
-| Command                                                      | Does                                                  | Without `ADDRESS`                                                                                                                                                            |
-| ------------------------------------------------------------ | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`check [ADDRESS...]`](#check)                               | Checks the configuration and kit installs             | Checks the session name and working directory of every registered role. With `ADDRESS`, only those roles'.                                                                   |
-| [`status [ADDRESS...]`](#status)                             | Reports sessions, role checks, wakes and the runner   | Reports every registered role, including unbound ones, or with `--handoff ID` the handoff's roles.                                                                           |
-| [`instructions ADDRESS...`](#instructions)                   | Writes, and with `--send` sends, startup instructions | A usage error. `--handoff ID` selects the handoff's roles.                                                                                                                   |
-| [`start ADDRESS...\|--all`](#start)                          | Launches sessions                                     | A usage error. `--all` selects every registered role and the workspace-managed runner, and resumes wakes after a verified start. `--handoff ID` selects the handoff's roles. |
-| [`handoff-open --harness HARNESS ADDRESS...`](#handoff-open) | Opens an explicitly scoped target pull                | A usage error.                                                                                                                                                               |
-| [`rebind --pane %ID`](#rebind)                               | Reconciles a managed Codex thread change              | Requires the exact tmux pane ID.                                                                                                                                             |
-| [`stop ADDRESS...\|--all`](#stop)                            | Exits sessions                                        | A usage error. `--all` pauses wakes, stops the managed runner and exits every session.                                                                                       |
-| [`help [COMMAND]`](#help)                                    | Prints help                                           | Prints the top-level help.                                                                                                                                                   |
+| Command                                                                       | Does                                                          | Without `ADDRESS`                                                                                                                                                            |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`check [ADDRESS...]`](#check)                                                | Checks the configuration and kit installs                     | Checks the session name and working directory of every registered role. With `ADDRESS`, only those roles'.                                                                   |
+| [`status [ADDRESS...]`](#status)                                              | Reports sessions, role checks, wakes and the runner           | Reports every registered role, including unbound ones, or with `--handoff ID` the handoff's roles.                                                                           |
+| [`instructions ADDRESS...`](#instructions)                                    | Writes, and with `--send` sends, startup instructions         | A usage error. `--handoff ID` selects the handoff's roles.                                                                                                                   |
+| [`start ADDRESS...\|--all`](#start)                                           | Launches sessions                                             | A usage error. `--all` selects every registered role and the workspace-managed runner, and resumes wakes after a verified start. `--handoff ID` selects the handoff's roles. |
+| [`handoff-open --harness HARNESS ADDRESS...`](#handoff-open)                  | Opens an explicitly scoped target pull                        | A usage error.                                                                                                                                                               |
+| [`project-check --project ID ADDRESS...`](#project-check-and-project-assign)  | Checks selected Codex sessions' native project membership     | A usage error.                                                                                                                                                               |
+| [`project-assign --project ID ADDRESS...`](#project-check-and-project-assign) | Assigns selected Codex sessions to an existing native project | A usage error.                                                                                                                                                               |
+| [`rebind --pane %ID`](#rebind)                                                | Reconciles a managed Codex thread change                      | Requires the exact tmux pane ID.                                                                                                                                             |
+| [`stop ADDRESS...\|--all`](#stop)                                             | Exits sessions                                                | A usage error. `--all` pauses wakes, stops the managed runner and exits every session.                                                                                       |
+| [`help [COMMAND]`](#help)                                                     | Prints help                                                   | Prints the top-level help.                                                                                                                                                   |
 
 `workspace-kit --help` lists the commands and `workspace-kit COMMAND --help`
 lists each command's options. An unknown command or option is a usage error.
@@ -47,6 +49,7 @@ roles and `APP/ROLE` selects one role. See Coordination Kit's
 | `-h`, `--help`      | All                               | Show the command's help, or the top-level help without a command.                                                                                                                                     |
 | `--all`             | `start`, `stop`                   | Select every registered role instead of `ADDRESS`.                                                                                                                                                    |
 | `--handoff ID`      | `status`, `instructions`, `start` | Select the target sessions of a Coordination Kit handoff; see [Handoff targets](#handoff-targets).                                                                                                    |
+| `--project ID`      | `project-check`, `project-assign` | The existing native Codex project UUID.                                                                                                                                                               |
 | `--harness HARNESS` | `handoff-open`                    | Target harness: claude, codex or mistral.                                                                                                                                                             |
 | `--send`            | `instructions`                    | Send the startup instructions after verifying the exact live session. Not with `--handoff`.                                                                                                           |
 | `--new`             | `start`                           | Create each Claude or Vibe conversation with its registered ID instead of resuming it. With `--handoff`, each Claude or Vibe target gets a fresh ID instead; see [Handoff targets](#handoff-targets). |
@@ -129,7 +132,7 @@ The handoff commands refuse with exit 3:
 ### Output and exit status
 
 Every command prints one JSON report on stdout, with `schema: 3` for
-`instructions`, Coordination Kit's `schema: 1` receipt for `handoff-open`, and `schema: 2` for the others. Only `help`, `--help` and
+`instructions`, `schema: 1` for `project-check`, `project-assign` and Coordination Kit's `handoff-open` receipt, and `schema: 2` for the others. Only `help`, `--help` and
 `--version` print text. A usage error prints two lines on stderr, the message
 and a hint, and never the full usage:
 
@@ -145,21 +148,23 @@ on stderr, and a refusal prints one JSON line on stderr.
 | Exit | Meaning                                                                                                                                                                                                                                                                                                    |
 | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0    | Success. `status` always exits 0 after printing its report, even with `complete: false`, and `instructions` does unless `--send` reports an orientation as `not-sent` or `unavailable`.                                                                                                                    |
-| 1    | `check`, `start` or `stop` lists [problems](#problems), `instructions --send` reports an orientation as `not-sent` or `unavailable`, or a command failed.                                                                                                                                                  |
+| 1    | `check`, `start` or `stop` lists [problems](#problems), `instructions --send` reports an orientation as `not-sent` or `unavailable`, a `project-check` reports a membership mismatch, or a command failed.                                                                                                 |
 | 2    | Usage error.                                                                                                                                                                                                                                                                                               |
 | 3    | Refusal: `workspace-kit.json` is missing (`{"error": "config-missing", "path": PATH}` on stderr), an `ADDRESS` is unknown (`{"error": "unknown-address", "address": ADDRESS}`) or a `--handoff` cannot be prepared ([Handoff targets](#handoff-targets)), the shape Coordination Kit and Delivery Kit use. |
 
-| Command        | Report                                                                                                                                                                                 |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `check`        | `ok`, `revision`, `kits`, `coordination.check`, `delivery` (`managed` and `check`), `problems` and `warnings`                                                                          |
-| `status`       | `complete`, `revision`, `verification`, `codexControlSocket`, `roleCheck`, `wakes`, `coordination`, `delivery` (`managed`, `runner` and `apps`), `sessions`, `problems` and `warnings` |
-| `instructions` | `revision`, `verification`, `codexControlSocket`, `sessions` with each role's `instructions` (`path` and `hash`) and, with `--send`, its `orientation`, `problems` and `warnings`      |
-| `start`        | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`), `skillSync`, `problems` and `warnings`                                                                           |
-| `stop`         | `sessions`, `runner`, `wakes`, `problems` and `warnings`                                                                                                                               |
+| Command                           | Report                                                                                                                                                                                 |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check`                           | `ok`, `revision`, `kits`, `coordination.check`, `delivery` (`managed` and `check`), `problems` and `warnings`                                                                          |
+| `status`                          | `complete`, `revision`, `verification`, `codexControlSocket`, `roleCheck`, `wakes`, `coordination`, `delivery` (`managed`, `runner` and `apps`), `sessions`, `problems` and `warnings` |
+| `instructions`                    | `revision`, `verification`, `codexControlSocket`, `sessions` with each role's `instructions` (`path` and `hash`) and, with `--send`, its `orientation`, `problems` and `warnings`      |
+| `start`                           | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`), `skillSync`, `problems` and `warnings`                                                                           |
+| `project-check`, `project-assign` | `revision`, `project`, `threads`, `ok`                                                                                                                                                 |
+| `stop`                            | `sessions`, `runner`, `wakes`, `problems` and `warnings`                                                                                                                               |
 
 `verification` in the `status` and `instructions` reports is a fixed note:
 the native project, pending questions, quota, HOLD and Remote Control
-connection need the caller's own native verification. In both reports, each `sessions` entry
+connection need separate verification. For Codex project membership, use
+[`project-check`](#project-check-and-project-assign). In both reports, each `sessions` entry
 includes the role's working directory, `cwd`, its tmux window, `name`, its
 [session title](../design/architecture.md#session-names), `title`: the Claude
 `--name` or the Codex thread name, and its harness's
@@ -470,6 +475,48 @@ pending prompts stay open: frontends of roles with a question in
 prompt. `runner` is `stopped`, `already-stopped` or `blocked`, or `null` when
 `stop` leaves the runner alone, and a blocked `stop` names the Delivery Kit
 failure in its `reason`.
+
+## project-check and project-assign
+
+```text
+workspace-kit project-check --project ID ADDRESS... [--root DIR]
+workspace-kit project-assign --project ID ADDRESS... [--root DIR]
+```
+
+Inspect or assign the native Codex project of explicitly selected sessions.
+Both commands require the UUID of an existing native project and one or more
+registered role addresses on their effective Codex harness. Each selected role
+must have a distinct registered thread ID on the workspace's Codex control
+socket. The commands support the native project API in Codex 0.179.0.
+
+`project-check` reads the project and each exact thread, including its saved
+working directory and project ID. It exits 1 for a membership mismatch and
+works with any supported Coordination Kit peer version.
+`project-assign` requires an explicit assignment request and a compatible
+stable Coordination Kit release at least 24.2.2. It checks the full selection first, then
+rechecks the registered bindings before changing the project ID of each
+selected thread as needed. It verifies the native thread ID, project ID and
+working directory after the update. A failure after an earlier change may
+leave a partially assigned selection. Repeat `project-check` on the same
+explicit scope to inspect it, then retry `project-assign` if needed.
+
+A completed native check or assignment prints one JSON report:
+
+```text
+{schema: 1, revision, project: {id, name},
+ threads: [{role, threadId, cwd, projectId, previousProjectId}], ok}
+```
+
+Exit 0 confirms the selection matches the requested project. Exit 1 indicates
+an observed mismatch or a native API failure. Exit 3 reports a structured refusal on stderr: `project-role-unverified`,
+`project-thread-ambiguous`, `project-socket-unavailable`,
+`project-assignment-unsupported` or `project-registry-changed`. The common
+`unknown-address` refusal applies to address selection.
+
+These commands leave the registered checkouts, conversation IDs, tmux windows
+and all other projects and sessions intact. `start` and `rebind` leave native
+project membership as it is. See
+[Verify native project membership](../guides/operations.md#verify-native-project-membership).
 
 ## rebind
 
