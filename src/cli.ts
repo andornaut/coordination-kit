@@ -31,6 +31,7 @@ import {
   handoffShow,
   handoffWait,
   roleJoin,
+  roleRebind,
 } from "./commands/store/session.ts";
 import {
   workAiReview,
@@ -148,6 +149,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "role check": roleCheckCommand,
   "role join": roleJoin,
   "role list": roleListCommand,
+  "role rebind": roleRebind,
   "role rename": roleRename,
   status,
   "store prune": storePruneCommand,

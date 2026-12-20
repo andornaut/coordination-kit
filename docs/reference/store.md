@@ -441,6 +441,14 @@ and appends the replaced ID to the role's [clear chain](registry.md#clear-chain)
 changed revision is `registry-conflict`. The output adds `rotation` with the old ID (`from`) and
 the new `revision`.
 
+### Codex reset rebind
+
+`role rebind ADDRESS --from OLD_UUID --to NEW_UUID` records a `session.started` event with
+`replaced` and key `session.started:rebind:NEW_UUID`. The registry's bounded `codexResetFrom`
+chain records the old ID alongside the binding update, under the same registry revision check.
+An exact retry can complete the event if the registry write survived an interrupted journal
+commit. Questions keep their original native prompt thread and role-owned state stays intact.
+
 ### Handoffs
 
 A handoff moves roles from their current harness to the other one. Any caller opens, sends,

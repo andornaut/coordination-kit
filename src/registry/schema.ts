@@ -57,6 +57,8 @@ export interface RoleRecord {
    * at most LINEAGE_DEPTH. Absent means none.
    */
   readonly clearedFrom?: readonly string[];
+  /** Proven Codex reset predecessors, oldest first, at most LINEAGE_DEPTH. */
+  readonly codexResetFrom?: readonly string[];
 }
 
 export interface Adoption {
@@ -129,7 +131,7 @@ function checkConversations(issues: Issues, at: string, value: unknown): void {
 
 function checkRole(issues: Issues, at: string, value: unknown): void {
   const shape = {
-    optional: ["branch", "phase", "activation", "harness", "clearedFrom"],
+    optional: ["branch", "phase", "activation", "harness", "clearedFrom", "codexResetFrom"],
     required: ["ownership", "conversations"],
   };
   if (!checkObject(issues, at, shape, value)) {
@@ -149,14 +151,16 @@ function checkRole(issues: Issues, at: string, value: unknown): void {
   if (value.activation !== undefined) {
     checkActivation(issues, `${at}/activation`, value.activation);
   }
-  const chain = value.clearedFrom;
-  if (chain !== undefined && checkArray(issues, `${at}/clearedFrom`, { unique: true }, chain)) {
-    if (chain.length > LINEAGE_DEPTH) {
-      issues.add(`${at}/clearedFrom`, `must hold at most ${LINEAGE_DEPTH} entries`);
+  for (const field of ["clearedFrom", "codexResetFrom"] as const) {
+    const chain = value[field];
+    if (chain !== undefined && checkArray(issues, `${at}/${field}`, { unique: true }, chain)) {
+      if (chain.length > LINEAGE_DEPTH) {
+        issues.add(`${at}/${field}`, `must hold at most ${LINEAGE_DEPTH} entries`);
+      }
+      chain.forEach((id, index) =>
+        checkString(issues, `${at}/${field}/${index}`, CONVERSATION_ID_PATTERN, id),
+      );
     }
-    chain.forEach((id, index) =>
-      checkString(issues, `${at}/clearedFrom/${index}`, CONVERSATION_ID_PATTERN, id),
-    );
   }
 }
 

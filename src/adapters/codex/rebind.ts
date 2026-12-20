@@ -1,0 +1,65 @@
+// A reset thread must be explicitly loaded, unnamed and rooted in the expected checkout.
+import { isCanonicalUuid } from "../../core/ids.ts";
+import { isRecord } from "../../core/validate.ts";
+import { isRootRecipient, readRecipient } from "./queue.ts";
+import type { RpcClient } from "./rpc.ts";
+
+export async function verifyResetThread(
+  client: RpcClient,
+  input: { readonly thread: string; readonly cwd: string; readonly project: string },
+): Promise<string | null> {
+  const thread = await readRecipient(client, input.thread);
+  if (
+    !isRootRecipient(thread, input.thread) ||
+    (thread.archived !== undefined && thread.archived !== false)
+  ) {
+    return "thread is not an exact live root";
+  }
+  if (thread.name !== null) {
+    return "thread is not unnamed";
+  }
+  if (
+    thread.cwd !== input.cwd ||
+    (thread.projectId != null && thread.projectId !== input.project)
+  ) {
+    return "thread does not match the role's checkout and project";
+  }
+  if (
+    !isRecord(thread.status) ||
+    (thread.status.type !== "idle" && thread.status.type !== "active")
+  ) {
+    return "thread is not loaded";
+  }
+  const cursors = new Set<string>();
+  let cursor: string | null = null;
+  for (let page = 0; page < 100; page++) {
+    // Each page depends on the previous cursor.
+    // eslint-disable-next-line no-await-in-loop
+    const result: unknown = await client.call("thread/loaded/list", {
+      limit: 100,
+      ...(cursor === null ? {} : { cursor }),
+    });
+    if (
+      !isRecord(result) ||
+      !Array.isArray(result.data) ||
+      !result.data.every(isCanonicalUuid) ||
+      result.truncated ||
+      result.hasMore
+    ) {
+      return "loaded thread inventory is unverified";
+    }
+    if (result.data.includes(input.thread)) {
+      return null;
+    }
+    const next: unknown = result.nextCursor;
+    if (next === null) {
+      return "thread is absent from the loaded inventory";
+    }
+    if (typeof next !== "string" || next === "" || cursors.has(next)) {
+      return "loaded thread inventory is unverified";
+    }
+    cursors.add(next);
+    cursor = next;
+  }
+  return "loaded thread inventory is unverified";
+}

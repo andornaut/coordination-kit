@@ -36,6 +36,8 @@ export interface RoleListEntry {
   readonly conversations: { readonly claude: string | null; readonly codex: string | null };
   /** The conversations the Claude binding was cleared from by /clear, oldest first. */
   readonly clearedFrom: readonly string[];
+  /** Proven Codex reset predecessors, oldest first. */
+  readonly codexResetFrom: readonly string[];
   /** Where the role works: its app's directory in the app's primary checkout. */
   readonly cwd: string;
   /**
@@ -108,6 +110,7 @@ export function roleList(
       address: key,
       app,
       clearedFrom: record.clearedFrom ?? [],
+      codexResetFrom: record.codexResetFrom ?? [],
       conversations: {
         claude: record.conversations.claude ?? null,
         codex: record.conversations.codex ?? null,

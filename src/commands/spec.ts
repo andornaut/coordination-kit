@@ -31,6 +31,7 @@ import {
   HANDOFF_READY_OPTIONS,
   HANDOFF_WAIT_OPTIONS,
   JOIN_OPTIONS,
+  REBIND_OPTIONS,
 } from "./store/session.ts";
 import {
   WORK_BLOCK_OPTIONS,
@@ -274,6 +275,13 @@ export const SPECS = {
     summary:
       "bind this session to a role, resume its binding or take over an ended session's role " +
       "with --replace, then record the session start and sync managed skills",
+  },
+  "role rebind": {
+    forms: [["ADDRESS", "from", "to"]],
+    group: "role",
+    options: REBIND_OPTIONS,
+    summary: "rebind a Codex role after a verified reset, as the operator",
+    values: { from: "OLD_UUID", to: "NEW_UUID" },
   },
   "role list": {
     forms: [["[ADDRESS...]"]],

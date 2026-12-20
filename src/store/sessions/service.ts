@@ -5,8 +5,13 @@
 // also run `handoff ready ADDRESS` for its own role and `handoff send|complete` for its own
 // handoff. `handoff show` and `handoff wait` take no caller.
 import { randomUUID } from "node:crypto";
+import { realpathSync } from "node:fs";
+import { performance } from "node:perf_hooks";
 
 import { claudeProjectsDir, clearPredecessor } from "../../adapters/claude/lineage.ts";
+import { verifyResetThread } from "../../adapters/codex/rebind.ts";
+import { connectControl } from "../../adapters/codex/rpc.ts";
+import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
 import {
   AddressError,
   parseAddress,
@@ -15,8 +20,14 @@ import {
 } from "../../core/address.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
+import { roleWorkingDirectory } from "../../registry/roleDirectory.ts";
 import type { Harness, Registry, RegistryDraft } from "../../registry/schema.ts";
-import { applyHarness, setClearedFrom, switchHarness } from "../../registry/selection.ts";
+import {
+  applyHarness,
+  setClearedFrom,
+  setCodexResetFrom,
+  switchHarness,
+} from "../../registry/selection.ts";
 import { createRegistry, RevisionConflict, updateRegistry } from "../../registry/store.ts";
 import { refusing } from "../addresses.ts";
 import { optionalRegistry, registry, type StoreServiceContext, withStore } from "../context.ts";
@@ -51,6 +62,7 @@ import {
 import {
   identifyCaller,
   identifyCallerOrTarget,
+  isOperator,
   type SessionActor,
   sessionOf,
 } from "./identity.ts";
@@ -240,6 +252,8 @@ async function rebind(
         (id) => id !== from && id !== session.nativeId,
       );
       setClearedFrom(record, cleared ? [...earlier, from] : []);
+    } else {
+      setCodexResetFrom(record, []);
     }
   });
   return { from, next };
@@ -261,6 +275,8 @@ function firstBind(
     draft.roles[role].conversations[session.harness] = session.nativeId;
     if (session.harness === "claude") {
       setClearedFrom(draft.roles[role], []);
+    } else {
+      setCodexResetFrom(draft.roles[role], []);
     }
     applyHarness(draft, [role], session.harness);
   };
@@ -287,6 +303,134 @@ function registeredElsewhere(roles: Registry | undefined, role: string, nativeId
   if (other) {
     throw new StoreError("caller-bound");
   }
+}
+
+/** Rebind a Codex role after Workspace Kit has observed a reset in its managed pane. */
+export async function storeRoleRebind(
+  context: StoreServiceContext,
+  request: {
+    readonly address: string;
+    readonly from: string;
+    readonly to: string;
+    readonly version: string;
+  },
+) {
+  const { from, to } = request;
+  if (!CONVERSATION_ID_PATTERN.test(from) || !CONVERSATION_ID_PATTERN.test(to) || from === to) {
+    throw new ReasonedStoreError(
+      "invalid-native-id",
+      "supply distinct canonical UUIDs for --from and --to",
+    );
+  }
+  const role = configuredRole(context, request.address);
+  const roles = registry(context);
+  const record = roles.roles[role];
+  if (record === undefined || resolveHarness(roles, role) !== "codex") {
+    throw new StoreError("rebind-not-codex");
+  }
+  const caller = identifyCaller(roles, context.env, context.layout);
+  if (
+    !isOperator(caller) &&
+    (caller.role !== role ||
+      caller.nativeId !== resolveConversation(roles, role) ||
+      sessionOf(context.env)?.nativeId !== caller.nativeId)
+  ) {
+    throw new StoreError("not-owner");
+  }
+  const current = resolveConversation(roles, role);
+  const key = `rebind:${to}`;
+  return withStore(context, async (store) => {
+    const check = () => {
+      if (registry(context).revision !== roles.revision) {
+        throw new StoreError("registry-conflict");
+      }
+      if (openHandoffsFor(store, role).length > 0) {
+        inHandoff();
+      }
+      registeredElsewhere(roles, role, to);
+      const prior = store.event(`session.started:${key}`);
+      const exact =
+        prior?.kind === "session.started" &&
+        prior.payload.role === role &&
+        prior.payload.harness === "codex" &&
+        prior.payload.nativeId === to &&
+        prior.payload.replaced === from;
+      if (
+        current === to &&
+        record.codexResetFrom?.at(-1) === from &&
+        (prior === undefined || exact)
+      ) {
+        return true;
+      }
+      if (current !== from || prior !== undefined || record.codexResetFrom?.includes(to)) {
+        throw new StoreError("rebind-source-mismatch");
+      }
+      return false;
+    };
+    const output = (revision: number, seq: number, duplicate: boolean) => ({
+      bound: !duplicate,
+      conversation: to,
+      duplicate,
+      harness: "codex" as const,
+      registry: { revision },
+      replaced: { from, revision },
+      role,
+      schema: 1 as const,
+      seq,
+    });
+    const start = () =>
+      recordSession(
+        store,
+        { nativeId: to, role },
+        {
+          harness: "codex",
+          key,
+          replaced: from,
+          version: request.version,
+        },
+      );
+    const retry = store.transaction(() => (check() ? start() : undefined));
+    if (retry !== undefined) {
+      return output(roles.revision, retry.seq, true);
+    }
+    let reason: string | null;
+    try {
+      const cwd = realpathSync(
+        roleWorkingDirectory(realpathSync(context.layout.root), context.layout.config, role),
+      );
+      const client = await connectControl(
+        performance.now() + 15_000,
+        resolveCodexControlSocket({ env: context.env }).path,
+      );
+      try {
+        reason = await verifyResetThread(client, {
+          cwd,
+          project: roles.host.nativeProjectId,
+          thread: to,
+        });
+      } finally {
+        client.close();
+      }
+    } catch {
+      throw new StoreError("rebind-native-unavailable");
+    }
+    if (reason !== null) {
+      throw new ReasonedStoreError("rebind-thread-unverified", reason);
+    }
+    return store.transaction(() => {
+      check();
+      const event = start();
+      const next = writeRegistry(context, roles, (draft) => {
+        const target = draft.roles[role]!;
+        target.conversations.codex = to;
+        setCodexResetFrom(target, [
+          ...(target.codexResetFrom ?? []).filter((id) => id !== from),
+          from,
+        ]);
+      });
+      return output(next.revision, event.seq, false);
+    });
+  });
 }
 
 /**
@@ -445,6 +589,8 @@ function joinHandoffTarget(
               draft.roles[role]!.conversations[session.harness] = session.nativeId;
               if (session.harness === "claude") {
                 setClearedFrom(draft.roles[role]!, []);
+              } else {
+                setCodexResetFrom(draft.roles[role]!, []);
               }
             });
       const recorded = recordHandoffTarget(

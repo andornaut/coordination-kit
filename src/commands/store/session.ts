@@ -21,6 +21,7 @@ import {
   storeHandoffShow,
   storeHandoffWait,
   storeJoin,
+  storeRoleRebind,
 } from "../../store/sessions/service.ts";
 import { duration, required, text, Usage, verbFamily } from "../args.ts";
 import { type SkillSync, syncJoinedSkills } from "../managedSkills.ts";
@@ -31,6 +32,7 @@ export const JOIN_OPTIONS = {
   "default-role": { type: "boolean" },
   replace: { type: "boolean" },
 } as const;
+export const REBIND_OPTIONS = { from: { type: "string" }, to: { type: "string" } } as const;
 export const HANDOFF_OPEN_OPTIONS = { harness: { type: "string" } } as const;
 export const HANDOFF_READY_OPTIONS = {} as const;
 export const HANDOFF_ID_OPTIONS = { id: { type: "string" } } as const;
@@ -102,6 +104,22 @@ export const roleJoin: Handler = joinVerb(
       : { ...output, skillSync: sync.value };
   },
   "optional",
+);
+
+/** The operator's exact reset transition, observed by Workspace Kit. */
+export const roleRebind: Handler = storeVerb(
+  "role rebind",
+  REBIND_OPTIONS,
+  (context, values, [address]) => {
+    parseAddress(address!);
+    return storeRoleRebind(context, {
+      address: address!,
+      from: required(values, "from"),
+      to: required(values, "to"),
+      version: VERSION,
+    });
+  },
+  1,
 );
 
 /** The number of `ADDRESS...` positionals, counted leniently; the strict parse reports errors. */

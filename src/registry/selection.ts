@@ -18,11 +18,23 @@ import { updateRegistry } from "./store.ts";
  * keeping the newest LINEAGE_DEPTH. An empty chain removes the field.
  */
 export function setClearedFrom(role: Mutable<RoleRecord>, chain: readonly string[]): void {
+  setLineage(role, "clearedFrom", chain);
+}
+
+export function setCodexResetFrom(role: Mutable<RoleRecord>, chain: readonly string[]): void {
+  setLineage(role, "codexResetFrom", chain);
+}
+
+function setLineage(
+  role: Mutable<RoleRecord>,
+  field: "clearedFrom" | "codexResetFrom",
+  chain: readonly string[],
+): void {
   const kept = chain.slice(-LINEAGE_DEPTH);
   if (kept.length === 0) {
-    delete role.clearedFrom;
+    delete role[field];
   } else {
-    role.clearedFrom = kept;
+    role[field] = kept;
   }
 }
 
@@ -42,6 +54,7 @@ export function applyHarness(
     }
     if ((role.harness ?? draft.harness) !== harness) {
       setClearedFrom(role, []);
+      setCodexResetFrom(role, []);
     }
     if (harness === draft.harness) {
       delete role.harness;

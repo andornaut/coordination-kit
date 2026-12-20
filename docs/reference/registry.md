@@ -4,14 +4,14 @@
 [state directory](configuration.md#state), normally `.coordination-kit/`, beside its lock
 `registry.lock`.
 
-| Field                             | Content                                                                                                                                                                   |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `schema`, `revision`, `updatedAt` | `1`, a non-negative integer incremented on every write, and a UTC timestamp.                                                                                              |
-| `harness`                         | `claude` or `codex`: the default harness for roles without an override.                                                                                                   |
-| `host`                            | `nativeProjectId` and `root` (relative to the root, normally `.`).                                                                                                        |
-| `roles.<key>`                     | `ownership`, `conversations` (`claude` and `codex`, each a canonical UUID or null), and optional `harness`, `branch`, `phase`, `activation` (`marker`) and `clearedFrom`. |
-| `operations.<app>`                | `busOwner` (a registered role key), optional `activation.marker` and `lastAdoption` (`at`, `version`, `cliSha256`, optional `integrity` and `evidenceRef`).               |
-| `transfers[]`                     | `marker`, `from`, `to`, `phase` (`source-held`, `accepted` or `active-confirmed`) and `roles`.                                                                            |
+| Field                             | Content                                                                                                                                                                                     |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`, `revision`, `updatedAt` | `1`, a non-negative integer incremented on every write, and a UTC timestamp.                                                                                                                |
+| `harness`                         | `claude` or `codex`: the default harness for roles without an override.                                                                                                                     |
+| `host`                            | `nativeProjectId` and `root` (relative to the root, normally `.`).                                                                                                                          |
+| `roles.<key>`                     | `ownership`, `conversations` (`claude` and `codex`, each a canonical UUID or null), and optional `harness`, `branch`, `phase`, `activation` (`marker`) and `clearedFrom`, `codexResetFrom`. |
+| `operations.<app>`                | `busOwner` (a registered role key), optional `activation.marker` and `lastAdoption` (`at`, `version`, `cliSha256`, optional `integrity` and `evidenceRef`).                                 |
+| `transfers[]`                     | `marker`, `from`, `to`, `phase` (`source-held`, `accepted` or `active-confirmed`) and `roles`.                                                                                              |
 
 - A role's working directory is derived from the configuration, never stored; see
   [role directories](configuration.md#role-directories). Any other field is `registry-invalid`.
@@ -69,6 +69,10 @@ A role's effective harness is its `harness` override, else the top-level `harnes
 equal to the default is removed. The other harness's conversation IDs stay in place. A changed
 revision during any of these writes is `registry-conflict`. See
 [sessions and handoffs](store.md#sessions-and-handoffs).
+
+`codexResetFrom` records proven Codex reset predecessors from `role rebind`, oldest first, at
+most 16, omitted when empty. An unrelated Codex binding change or harness flip clears the chain.
+The last entry proves the source of an exact retry after the registry has selected the new ID.
 
 ## Send-time resolution
 

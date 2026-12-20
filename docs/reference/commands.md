@@ -327,6 +327,28 @@ without an address is a usage error.
   `unchanged`, `skipped` (no file, no section, a tracked file or a shared workspace) or
   `markers-invalid` (markers that are not one valid pair, left as they are; the join proceeds).
 
+### role rebind
+
+```text
+coordination-kit role rebind ADDRESS --from OLD_UUID --to NEW_UUID
+```
+
+Rebinds a Codex role after Workspace Kit has proved a reset (`/clear` or `/new`) in the role's
+managed pane. Run as the operator or the role's directly bound session. The two IDs must be
+canonical, distinct UUIDs. The source must be the role's current Codex binding, with no open
+handoff, and the target must be an unnamed, loaded root thread in the role's checkout, with no
+other role binding it. Coordination Kit verifies the target with `thread/read` and
+`thread/loaded/list` before changing the registry under its revision lock.
+
+The response is `{schema, role, harness, conversation, bound, replaced: {from, revision},
+registry: {revision}, seq, duplicate}`. A change has `bound: true`, `duplicate: false`; an
+exact retry has `bound: false`, `duplicate: true` and returns the recorded session sequence.
+Retries require the target to be the current binding and the source to be its last recorded
+reset predecessor. A retry can repair a missing session event after a registry write.
+Holds, questions, work and other role fields are preserved. Workspace Kit owns the pane proof
+and title repair. An unproved thread is `rebind-thread-unverified`, an unavailable native probe
+is `rebind-native-unavailable`, and a changed source is `rebind-source-mismatch`.
+
 ### role list
 
 ```text
@@ -344,7 +366,7 @@ folders from `root` as `<root>/.<kit>/` ([kit state](configuration.md#kit-state)
 ```text
 {schema, revision, root, stateDir, codexControlSocket,
  apps:  [{app, path, branch, short, name, instructions}],
- roles: [{address, app, short, role, default, harness, conversations: {claude, codex}, clearedFrom, cwd, instructions}]}
+ roles: [{address, app, short, role, default, harness, conversations: {claude, codex}, clearedFrom, codexResetFrom, cwd, instructions}]}
 ```
 
 `short` and `name` are the app's configured [short and display names](configuration.md#apps-and-roles),
@@ -357,7 +379,8 @@ without `roles`. Each is null when the file is missing. A session's instructions
 followed by the role's own. `codexControlSocket` is the control socket path when any registered
 role is on Codex or has a Codex conversation, else null; an invalid
 [socket setting](#codex-control-socket) refuses `codex-control-socket-invalid`, whose `reason`
-names the setting. A role's `conversations` include a handoff target's. `clearedFrom` is the
+names the setting. A role's `conversations` include a handoff target's. Both lineage arrays are always present. `codexResetFrom` lists proven Codex reset predecessors,
+oldest first. `clearedFrom` is the
 role's [clear chain](registry.md#clear-chain): the IDs its Claude binding was cleared from,
 oldest first, or `[]`; it is present for every role. An app's `branch` is its
 checkout's [default branch](configuration.md#remote-and-default-branch). All paths are absolute.

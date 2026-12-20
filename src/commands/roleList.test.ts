@@ -158,6 +158,7 @@ describe("role list", () => {
         instructions: null,
         // A registry without the field reads as an empty chain.
         clearedFrom: [],
+        codexResetFrom: [],
         conversations: { claude: CLAUDE_TECH, codex: CODEX_TECH },
         cwd: join(base, "archies-dog-walks"),
         default: true,
@@ -170,6 +171,7 @@ describe("role list", () => {
         app: "game-coordinator",
         instructions: null,
         clearedFrom: [],
+        codexResetFrom: [],
         conversations: { claude: CLAUDE_COORDINATOR, codex: null },
         cwd: root,
         default: true,

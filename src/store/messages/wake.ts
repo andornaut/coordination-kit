@@ -41,6 +41,7 @@ import { isRecord } from "../../core/validate.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import { roleWorkingDirectory } from "../../registry/roleDirectory.ts";
 import type { Harness } from "../../registry/schema.ts";
+import { setCodexResetFrom } from "../../registry/selection.ts";
 import {
   readRegistry,
   RegistryInvalid,
@@ -579,6 +580,7 @@ function applyBinding(
         initial.revision,
         (draft) => {
           draft.roles[role]!.conversations.codex = conversation;
+          setCodexResetFrom(draft.roles[role]!, []);
         },
         { timeoutSeconds: 0 },
       ),
