@@ -186,12 +186,13 @@ an initial prompt that gives the exact role, workspace root and handoff ID and
 instructs the target to follow the handoff skill:
 
 ```sh
-codex --remote default -C CWD PROMPT
+codex -c 'tui.terminal_title=["thread-title","thread-id"]' \
+  --remote "unix://$SOCKET" -C "$CWD" "$MODE_FLAG" "$PROMPT"
 ```
 
-Use the configured launch mode and remote endpoint when they differ from
-the example. The
-target runs `role join ADDRESS` in that native conversation. Verify its exact
+Resolve `SOCKET` from `coordination-kit role list`, `CWD` from the role, and
+`MODE_FLAG` from the configured Codex launch mode (`--approve-for-me` or
+`--dangerously-bypass-approvals-and-sandbox`). The target runs `role join ADDRESS` in that native conversation. Verify its exact
 thread, pane, launch mode and remote connection. Preserve an existing target
 whose identity is uncertain.
 
