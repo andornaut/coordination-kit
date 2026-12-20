@@ -231,7 +231,7 @@ function target(context: WorkContext, item: ItemRef): Target {
 
 /** The caller, who must be the item's owner unless the caller is the operator. */
 function callerFor(context: WorkContext, at: Target): Actor {
-  const caller = identifyCaller(at.registry, context.env);
+  const caller = identifyCaller(at.registry, context.env, context.layout);
   if (!isOperator(caller) && caller.role !== at.owner) {
     throw new StoreError("not-owner");
   }

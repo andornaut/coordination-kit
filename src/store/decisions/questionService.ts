@@ -134,7 +134,7 @@ export async function storeQuestionOpen(
   },
 ): Promise<QuestionOutput> {
   const roles = registry(context);
-  const actor = identifySession(roles, context.env);
+  const actor = identifySession(roles, context.env, context.layout);
   const harness = resolveHarness(roles, actor.role);
   const { dependsOn, work, ...question } = request;
   const input = {
@@ -283,7 +283,7 @@ export function storeQuestionAnswer(
   command: AnswerCommand,
 ): Promise<AnswerOutput> {
   const roles = registry(context);
-  const actor = identifyCaller(roles, context.env);
+  const actor = identifyCaller(roles, context.env, context.layout);
   return withStore(context, async (store) => {
     // An unknown question is refused by the answer itself.
     const questionRole = questionOwner(store, id);
@@ -337,7 +337,7 @@ export async function storeQuestionCancel(
   id: string,
   reason: string,
 ): Promise<QuestionOutput & { readonly wake: OwnerWake }> {
-  const actor = identifyCaller(registry(context), context.env);
+  const actor = identifyCaller(registry(context), context.env, context.layout);
   return withStore(context, async (store) => {
     const result = cancelQuestion(store, actor, id, reason);
     return {
@@ -398,7 +398,7 @@ export async function storeHoldSet(
   context: StoreServiceContext,
   request: { readonly id?: string; readonly target: string; readonly reason: string },
 ): Promise<HoldOutput> {
-  const actor = identifyCaller(registry(context), context.env);
+  const actor = identifyCaller(registry(context), context.env, context.layout);
   const scope = holdTargetScope(context, actor.role!, request.target);
   return withStore(context, (store) => ({
     ...setHold(store, actor, {
@@ -418,7 +418,7 @@ export async function storeHoldRelease(
   context: StoreServiceContext,
   id: string,
 ): Promise<HoldOutput & { readonly wakes: readonly (OwnerWake & { readonly role: string })[] }> {
-  const actor = identifyCaller(registry(context), context.env);
+  const actor = identifyCaller(registry(context), context.env, context.layout);
   return withStore(context, async (store) => {
     const result = releaseHold(store, actor, id);
     const held = holdTarget(store, id);

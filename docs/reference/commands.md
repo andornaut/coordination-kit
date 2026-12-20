@@ -49,15 +49,16 @@ plain shell, with neither variable set, is the operator, recorded as the reserve
   need a session and refuse a plain shell with `session-required`.
 - A session that matches no registered role is `caller-unbound`. With both session variables set,
   or a conversation bound to several roles, the caller is `caller-ambiguous`.
-- A handoff target is a session bound to no role whose conversation a target
+- A handoff target is a session whose conversation a target
   [role join](#role-join) recorded for a role in an open (`preparing` or `sent`) handoff to the
   session's harness, and which the registry still holds for that role on that harness. It acts as
   the role only in [msg send](#msg-send) (verified, from the role), `msg inbox --peek`,
   [handoff ready ADDRESS](#handoff-ready) for its own role, and [handoff send](#handoff-send) and
   [handoff complete](#handoff-complete) of its own handoff. Every other command that acts as the
   role, including `msg inbox` collection, `msg close` and `handoff cancel`, refuses it as
-  `caller-unbound`, as does `handoff ready ADDRESS` for another role. Read-only commands need no
-  identity.
+  `caller-unbound`, as does `handoff ready ADDRESS` for another role. If completion is interrupted
+  after the registry selects the target harness, the open handoff still limits the target to these
+  commands. Retry `handoff complete` to finish activation. Read-only commands need no identity.
 
 `msg send --from ADDRESS` is the one command that names its sender; see [msg send](#msg-send).
 

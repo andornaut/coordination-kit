@@ -968,7 +968,7 @@ describe("target-driven handoff", () => {
   });
 
   it("rolls back completion and all target starts if a later start fails", async () => {
-    const { codex, layout, operator, techTarget } = setup();
+    const { codex, kit, layout, operator, tech, techTarget } = setup();
     await operator("handoff", "open", "--harness", "codex", KIT, TECH_ROLE);
     const target = codex(FRESH_CODEX);
     await target("role", "join", KIT);
@@ -996,6 +996,22 @@ describe("target-driven handoff", () => {
     expect((await operator("handoff", "show", "ho-1")).json).toMatchObject({
       handoff: { state: "sent" },
     });
+    // The registry selection has already reached disk, as it could after an interrupted commit.
+    expect(readRegistry(layout).roles[KIT]).toMatchObject({ harness: "codex" });
+    expect(readRegistry(layout).roles[TECH_ROLE]).toMatchObject({ harness: "codex" });
+    expect((await kit("msg", "inbox")).err).toBe('{"error":"caller-unbound"}\n');
+    expect((await tech("msg", "inbox")).err).toBe('{"error":"caller-unbound"}\n');
+    expect((await target("msg", "inbox")).err).toBe('{"error":"caller-unbound"}\n');
+    expect((await techTarget("question", "open", "--title", "Premature?")).err).toBe(
+      '{"error":"caller-unbound"}\n',
+    );
+    expect((await target("handoff", "cancel", "ho-1")).err).toBe('{"error":"caller-unbound"}\n');
+    expect((await target("role", "join")).err).toBe('{"error":"caller-unbound"}\n');
+    expect((await target("role", "join", KIT)).json).toMatchObject({
+      bound: false,
+      handoff: { state: "sent" },
+    });
+    expect((await target("msg", "inbox", "--peek")).json).toMatchObject({ role: KIT });
     const store = Store.forLayout(TEST_CONTEXT, layout);
     try {
       expect(store.index.get("sessions", [KIT])).toBeUndefined();
@@ -1003,10 +1019,12 @@ describe("target-driven handoff", () => {
     } finally {
       store.close();
     }
-    expect((await operator("handoff", "complete", "ho-1")).json).toMatchObject({
+    expect((await target("handoff", "complete", "ho-1")).json).toMatchObject({
       handoff: { state: "completed" },
       started: [{ role: TECH_ROLE }, { role: KIT }],
     });
+    expect((await target("msg", "inbox")).json).toMatchObject({ role: KIT });
+    expect((await techTarget("msg", "inbox")).json).toMatchObject({ role: TECH_ROLE });
     expect((await operator("handoff", "complete", "ho-1")).json).toMatchObject({
       duplicate: true,
       started: [],

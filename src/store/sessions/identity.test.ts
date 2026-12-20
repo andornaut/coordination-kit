@@ -15,36 +15,44 @@ import {
 } from "./identity.ts";
 
 describe("identifyCaller", () => {
-  const registry = () => readRegistry(storeFixture().layout);
-
   it("binds the role whose effective harness conversation equals the harness variable", () => {
-    const roles = registry();
-    expect(identifyCaller(roles, { CLAUDE_CODE_SESSION_ID: TECH })).toEqual({
+    const { layout } = storeFixture();
+    const roles = readRegistry(layout);
+    expect(identifyCaller(roles, { CLAUDE_CODE_SESSION_ID: TECH }, layout)).toEqual({
       nativeId: TECH,
       role: "archies-dog-walks/tech",
     });
-    expect(identifyCaller(roles, { CODEX_THREAD_ID: ART })).toEqual({
+    expect(identifyCaller(roles, { CODEX_THREAD_ID: ART }, layout)).toEqual({
       nativeId: ART,
       role: "archies-dog-walks/art",
     });
     // Both variables set is ambiguous, whether or not each binds a role.
     for (const codex of [TECH_CODEX, ART]) {
       expect(() =>
-        identifyCaller(roles, { CLAUDE_CODE_SESSION_ID: COORDINATOR, CODEX_THREAD_ID: codex }),
+        identifyCaller(
+          roles,
+          { CLAUDE_CODE_SESSION_ID: COORDINATOR, CODEX_THREAD_ID: codex },
+          layout,
+        ),
       ).toThrow("caller-ambiguous");
     }
   });
 
   it("is the operator without a session and refuses an unbound session", () => {
-    const roles = registry();
-    expect(identifyCaller(roles, {})).toEqual(OPERATOR_ACTOR);
-    expect(identifyCaller(roles, { CLAUDE_CODE_SESSION_ID: "" })).toEqual(OPERATOR_ACTOR);
-    expect(isOperator(identifyCaller(roles, {}))).toBe(true);
+    const { layout } = storeFixture();
+    const roles = readRegistry(layout);
+    expect(identifyCaller(roles, {}, layout)).toEqual(OPERATOR_ACTOR);
+    expect(identifyCaller(roles, { CLAUDE_CODE_SESSION_ID: "" }, layout)).toEqual(OPERATOR_ACTOR);
+    expect(isOperator(identifyCaller(roles, {}, layout))).toBe(true);
     // Tech's effective harness is Claude, so its Codex ID does not bind it; Art is on Codex.
-    expect(() => identifyCaller(roles, { CODEX_THREAD_ID: TECH_CODEX })).toThrow("caller-unbound");
-    expect(() => identifyCaller(roles, { CLAUDE_CODE_SESSION_ID: ART })).toThrow("caller-unbound");
-    expect(() => identifySession(roles, {})).toThrow("session-required");
-    expect(identifySession(roles, { CLAUDE_CODE_SESSION_ID: TECH }).role).toBe(
+    expect(() => identifyCaller(roles, { CODEX_THREAD_ID: TECH_CODEX }, layout)).toThrow(
+      "caller-unbound",
+    );
+    expect(() => identifyCaller(roles, { CLAUDE_CODE_SESSION_ID: ART }, layout)).toThrow(
+      "caller-unbound",
+    );
+    expect(() => identifySession(roles, {}, layout)).toThrow("session-required");
+    expect(identifySession(roles, { CLAUDE_CODE_SESSION_ID: TECH }, layout).role).toBe(
       "archies-dog-walks/tech",
     );
   });
@@ -56,9 +64,9 @@ describe("identifyCaller", () => {
         conversations: { claude: TECH },
       };
     });
-    expect(() => identifyCaller(readRegistry(layout), { CLAUDE_CODE_SESSION_ID: TECH })).toThrow(
-      "caller-ambiguous",
-    );
+    expect(() =>
+      identifyCaller(readRegistry(layout), { CLAUDE_CODE_SESSION_ID: TECH }, layout),
+    ).toThrow("caller-ambiguous");
   });
 });
 
@@ -82,14 +90,17 @@ describe("identifyCaller for a Codex child thread", () => {
   }
 
   it("acts as its parent's role only when the parent is bound on Codex", () => {
-    const roles = readRegistry(storeFixture().layout);
-    expect(identifyCaller(roles, { CODEX_HOME: codexHome(ART), CODEX_THREAD_ID: CHILD })).toEqual({
+    const { layout } = storeFixture();
+    const roles = readRegistry(layout);
+    expect(
+      identifyCaller(roles, { CODEX_HOME: codexHome(ART), CODEX_THREAD_ID: CHILD }, layout),
+    ).toEqual({
       nativeId: ART,
       role: "archies-dog-walks/art",
     });
     // Tech's Codex conversation is not its effective binding, so its child stays unbound.
     expect(() =>
-      identifyCaller(roles, { CODEX_HOME: codexHome(TECH_CODEX), CODEX_THREAD_ID: CHILD }),
+      identifyCaller(roles, { CODEX_HOME: codexHome(TECH_CODEX), CODEX_THREAD_ID: CHILD }, layout),
     ).toThrow("caller-unbound");
   });
 });

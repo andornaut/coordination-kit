@@ -181,9 +181,9 @@ function writeRegistry(
 }
 
 /** The role the calling session is bound to, or null when it is bound to none. */
-function sessionRole(roles: Registry, env: NodeJS.ProcessEnv): string | null {
+function sessionRole(roles: Registry, context: StoreServiceContext): string | null {
   try {
-    return identifyCaller(roles, env).role;
+    return identifyCaller(roles, context.env, context.layout).role;
   } catch (error) {
     if (error instanceof StoreError && error.code === "caller-unbound") {
       return null;
@@ -332,7 +332,7 @@ export async function storeJoin(
           join: true,
         });
   const roles = optionalRegistry(context);
-  const current = roles === undefined ? null : sessionRole(roles, context.env);
+  const current = roles === undefined ? null : sessionRole(roles, context);
   const prepare = (role: string): void => request.prepare?.(role);
   if (current !== null) {
     if (target !== null && target !== current) {
@@ -365,17 +365,17 @@ export async function storeJoin(
   }
   registeredElsewhere(roles, target, session.nativeId);
   const record = roles?.roles[target];
-  if (record === undefined || resolveConversation(roles!, target) === null) {
-    if (record !== undefined && resolveHarness(roles!, target) !== session.harness) {
-      const handoff = await withStore(
-        context,
-        (store) => openHandoffsFor(store, target).find((item) => item.to === session.harness),
-        { existingOnly: true },
-      );
-      if (handoff !== undefined) {
-        return joinHandoffTarget(context, roles!, session, target, request.replace === true);
-      }
+  if (record !== undefined) {
+    const handoff = await withStore(
+      context,
+      (store) => openHandoffsFor(store, target).find((item) => item.to === session.harness),
+      { existingOnly: true },
+    );
+    if (handoff !== undefined) {
+      return joinHandoffTarget(context, roles!, session, target, request.replace === true);
     }
+  }
+  if (record === undefined || resolveConversation(roles!, target) === null) {
     held(record);
     prepare(target);
     const next = firstBind(context, roles, session, target);
@@ -578,7 +578,7 @@ export async function storeHandoffOpen(
   request: { readonly addresses: readonly string[]; readonly to: Harness },
 ): Promise<HandoffOutput> {
   const roles = registry(context);
-  const actor = identifyCaller(roles, context.env);
+  const actor = identifyCaller(roles, context.env, context.layout);
   const names =
     request.addresses.length === 0
       ? Object.keys(roles.roles).filter((role) => resolveHarness(roles, role) !== request.to)

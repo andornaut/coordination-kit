@@ -5,9 +5,10 @@
 // in an open handoff to its harness, acts as that role only for the commands that accept it.
 import { codexSessionsDir, spawnAncestor } from "../../adapters/codex/lineage.ts";
 import { OPERATOR, WATCHDOG } from "../../core/address.ts";
+import type { Layout } from "../../core/configuration/layout.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import type { Harness, Registry } from "../../registry/schema.ts";
-import type { Store } from "../db.ts";
+import { Store } from "../db.ts";
 import { type Actor, StoreError } from "../types.ts";
 
 /** The environment variable each harness sets to the running conversation's native ID. */
@@ -98,7 +99,11 @@ function codexAncestorRoles(
  * several roles, is `caller-ambiguous`; a session that matches no registered role is
  * `caller-unbound`.
  */
-export function identifyCaller(registry: Registry, env: NodeJS.ProcessEnv): Actor {
+export function identifyCaller(
+  registry: Registry,
+  env: NodeJS.ProcessEnv,
+  source: Layout | Store,
+): Actor {
   const ids = sessionIds(env);
   if (Object.keys(ids).length === 0) {
     return OPERATOR_ACTOR;
@@ -116,7 +121,35 @@ export function identifyCaller(registry: Registry, env: NodeJS.ProcessEnv): Acto
   if (matches.length > 1) {
     throw new StoreError("caller-ambiguous");
   }
-  return matches[0]!;
+  const caller = matches[0]!;
+  // Selecting the registry harness precedes the durable completion. If the journal is still
+  // open, the selected session remains a handoff target, including through Codex ancestry.
+  const store = source instanceof Store ? source : Store.readLayout({ env }, source);
+  try {
+    if (
+      store !== null &&
+      openHandoffRoles(store, resolveHarness(registry, caller.role)).some(
+        (item) => item.role === caller.role,
+      )
+    ) {
+      throw new StoreError("caller-unbound");
+    }
+  } finally {
+    if (!(source instanceof Store)) {
+      store?.close();
+    }
+  }
+  return caller;
+}
+
+/** The role rows of open handoffs to `harness`. */
+function openHandoffRoles(store: Store, harness: Harness) {
+  return store.index.rows("handoff_roles").filter((item) => {
+    const handoff = store.index.get("handoffs", [item.handoff as string]);
+    return (
+      handoff?.to_harness === harness && (handoff.state === "preparing" || handoff.state === "sent")
+    );
+  });
 }
 
 /**
@@ -124,16 +157,8 @@ export function identifyCaller(registry: Registry, env: NodeJS.ProcessEnv): Acto
  * target, else null. A conversation is the target of at most one role.
  */
 function handoffTargetRole(store: Store, harness: Harness, nativeId: string): string | null {
-  const roles = store.index
-    .rows("handoff_roles")
+  const roles = openHandoffRoles(store, harness)
     .filter((item) => item.target === nativeId)
-    .filter((item) => {
-      const handoff = store.index.get("handoffs", [item.handoff as string]);
-      return (
-        handoff?.to_harness === harness &&
-        (handoff.state === "preparing" || handoff.state === "sent")
-      );
-    })
     .map((item) => item.role as string);
   return roles.length === 1 ? roles[0]! : null;
 }
@@ -156,7 +181,7 @@ export function identifyCallerOrTarget(
   store: Store,
 ): Caller {
   try {
-    return { actor: identifyCaller(registry, env), target: false };
+    return { actor: identifyCaller(registry, env, store), target: false };
   } catch (error) {
     const session =
       error instanceof StoreError && error.code === "caller-unbound" && sessionOf(env);
@@ -175,8 +200,12 @@ export function identifyCallerOrTarget(
 }
 
 /** The calling session's binding. A plain shell is `session-required`. */
-export function identifySession(registry: Registry, env: NodeJS.ProcessEnv): SessionActor {
-  const actor = identifyCaller(registry, env);
+export function identifySession(
+  registry: Registry,
+  env: NodeJS.ProcessEnv,
+  source: Layout | Store,
+): SessionActor {
+  const actor = identifyCaller(registry, env, source);
   if (actor.nativeId === null) {
     throw new StoreError("session-required");
   }

@@ -185,7 +185,7 @@ function authorize(
     }
     return OPERATOR_ACTOR;
   }
-  const actor = identifyCaller(registry, context.env);
+  const actor = identifyCaller(registry, context.env, context.layout);
   const own = step.roles.some((move) => move.from === actor.role || move.to === actor.role);
   if (actor.role !== OPERATOR && !own) {
     throw new ReasonedStoreError(

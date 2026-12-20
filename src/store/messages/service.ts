@@ -163,7 +163,7 @@ export async function storeInbox(
   context: StoreServiceContext,
   selection: { readonly all?: boolean },
 ): Promise<InboxOutput> {
-  const actor = identifySession(registry(context), context.env);
+  const actor = identifySession(registry(context), context.env, context.layout);
   return withStore(context, (store) =>
     store.transaction(() => {
       const inbox = readInbox(store, actor, selection);
@@ -243,7 +243,7 @@ export async function storeClose(
   input: CloseInput,
   additional: readonly string[] = [],
 ): Promise<WriteOutput | { readonly schema: 1; readonly results: readonly WriteResult[] }> {
-  const actor = identifyCaller(registry(context), context.env);
+  const actor = identifyCaller(registry(context), context.env, context.layout);
   return withStore(context, (store) =>
     store.transaction(() => {
       if (additional.length === 0) {
@@ -268,7 +268,7 @@ export async function storeTransfer(
   input: TransferInput,
 ): Promise<WriteOutput> {
   const roles = registry(context);
-  const actor = identifyCaller(roles, context.env);
+  const actor = identifyCaller(roles, context.env, context.layout);
   const authority = {
     registeredRoles: new Set(Object.keys(roles.roles)),
     workOwner: workTarget,
