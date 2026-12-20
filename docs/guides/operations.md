@@ -124,43 +124,76 @@ release.
 
 ## Prepare a handoff target
 
-Coordination Kit records the target when
-`coordination-kit role join ADDRESS` runs inside it before the handoff is sent;
-see Coordination Kit's
-[handoffs](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#handoffs).
-The `workspace-handoff` skill, which `start` installs in the workspace root,
-orders these steps with each source's parking and delivery; see
-[Managed skills](../design/architecture.md#managed-skills).
+A user request such as "hand off to Codex" authorizes the transfer through
+completion. The [workspace-handoff skill](../design/architecture.md#managed-skills),
+which `start` installs, coordinates the internal phases with Coordination Kit's
+[target-driven handoff](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#target-driven-handoff).
+Only the target needs quota to act. A source note is optional context for facts
+that the target cannot reconstruct from the work, Git and coordination records.
 
-1. The coordinator runs `coordination-kit handoff open --harness HARNESS ADDRESS...`.
-2. Inspect the targets with `workspace-kit status --handoff ID`, then for a
-   Claude handoff run `workspace-kit start --handoff ID --new`. Each target
-   gets a fresh Claude conversation, launched with `--session-id`, whether or
-   not the role already has one. The start report shows its `conversation` and
-   `registered: false`. For Codex, follow the steps below.
-3. The held startup instructions tell each target to run
-   `coordination-kit role join ADDRESS` using the workspace's installed CLI and retain the handoff
-   hold. Verify the recorded target and its exact live frontend, including the
-   configured launch mode and remote connection. `workspace-kit status --handoff ID`
-   reports known frontend facts; check hand-started Codex
-   targets through the native frontend where the report lacks verification.
-4. The targets request their sources' handoff notes and await readiness using
-   Coordination Kit's [target-driven handoff](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#target-driven-handoff).
-   The coordinating target sends and completes the handoff after every source
-   is ready and the work in the `workspace-handoff` skill is satisfied.
+The request can be made to the source (push) or the target (pull). For a push,
+the source opens the requested handoff and starts the target. For a pull, the
+target joins the existing open handoff or opens the requested transfer with
+`workspace-kit handoff-open --harness HARNESS ADDRESS...`, which takes exact
+explicit role addresses and uses the authorized launcher context. From Vibe,
+use the sanctioned operator-side launcher outside that process ancestry, such
+as the workspace coordinator. Both paths use the same target-led completion.
+A bare request to the workspace coordinator selects the roles still on another
+harness. A bare individual-role request selects that role. Explicit addresses
+override those defaults.
 
-To roll back before `handoff complete`, the coordinator runs
-`coordination-kit handoff cancel ID` and exits each started target frontend in
-its pane. Workspace Kit selects sessions on each role's registered harness,
-so it does not stop the targets of a cancelled handoff.
+1. Inspect `coordination-kit handoff show` for an interrupted transfer and reuse
+   it if the exact scope and harness match. Otherwise, open with
+   `coordination-kit handoff open --harness HARNESS ADDRESS...` from the bound
+   source, or `workspace-kit handoff-open --harness HARNESS ADDRESS...` for the
+   target. Use `mistral` for Vibe.
+2. Inspect the targets with `workspace-kit status --handoff ID`, then resume
+   existing registered targets with `workspace-kit start --handoff ID`.
+   `workspace-kit start --handoff ID --new` creates fresh Claude or Vibe
+   targets with `--session-id`. The start report names the new conversation.
+   For Codex, follow the steps below.
+3. The launcher passes held startup instructions as an initial prompt to
+   newly started Claude, Vibe and registered Codex targets. A Claude or Codex
+   target runs `coordination-kit role join ADDRESS` in its native session; a
+   managed Vibe target joins through its configured native session-start hook.
+   An already-running exact target follows the handoff skill when it receives
+   the request. If the current Vibe session lacks a target binding, use the
+   managed launcher to prepare or resume a target. Preserve an unverified
+   live frontend and report any unmet native step. Verify the recorded target,
+   checkout, launch mode and configured remote connection.
+4. The targets request any non-reconstructable context once, when the source
+   can act, and wait up to two minutes. A parked or ended source can be
+   recovered from the durable records without a reply. Verify a safe
+   boundary for outstanding source work before marking that source ready.
+   Once every role is ready, the target coordinating the handoff handles
+   the delivery step in the skill, then runs `handoff send ID` and
+   `handoff complete ID`. Each target collects its inbox, rebuilds its state
+   and presents any pending questions. Vibe collects its durable inbox
+   manually.
 
-Workspace Kit cannot create a Codex thread. For a Codex target with no
-registered conversation, `start --handoff ID --new` reports the role as
-blocked with the command to run: launch Codex in the role's tmux window and
-run `role join ADDRESS` there using the installed Coordination Kit CLI. A
-Codex target with a registered conversation is reported as blocked with
-`--new creates only Claude conversations`; prepare it with
-`workspace-kit start --handoff ID`, which resumes that conversation.
+To roll back before completion, the coordinator or authorized operator runs
+`coordination-kit handoff cancel ID` and exits each started target frontend
+normally at an idle boundary. Workspace Kit selects sessions on each role's
+registered harness, so `stop` still selects the sources.
+
+Workspace Kit can resume a registered Codex target with
+`workspace-kit start --handoff ID`. It reports the unmet native launch step
+when a fresh Codex target is required because there is no saved conversation
+before the first turn. As part of the same handoff request, prepare the target
+in its named tmux window with its
+registered checkout and configured launch mode. Start the native client with
+an initial prompt that gives the exact role, workspace root and handoff ID and
+instructs the target to follow the handoff skill:
+
+```sh
+codex --remote default -C CWD PROMPT
+```
+
+Use the configured launch mode and remote endpoint when they differ from
+the example. The
+target runs `role join ADDRESS` in that native conversation. Verify its exact
+thread, pane, launch mode and remote connection. Preserve an existing target
+whose identity is uncertain.
 
 After a completed Codex handoff, run `workspace-kit start --handoff ID` from
 outside the selected target panes (another session or a plain shell) when the
