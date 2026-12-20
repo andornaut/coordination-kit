@@ -200,12 +200,8 @@ export function mistralSession(layout: Layout, identity: ProcessIdentity): Mistr
   }
 }
 
-/** Exactly one live active marker for the role's registered conversation (including a target). */
-export function mistralSessionView(
-  layout: Layout,
-  role: string,
-  nativeId: string,
-): MistralSessionView | null {
+/** All live active markers for a native UUID, or null if the inventory cannot be read. */
+function liveMarkers(layout: Layout, nativeId: string): MistralMarker[] | null {
   try {
     if (!markerDirectoryExists(layout)) {
       return null;
@@ -225,13 +221,23 @@ export function mistralSessionView(
         matches.push(marker);
       }
     }
-    const match = matches[0];
-    return matches.length === 1 && match?.role === role
-      ? { cwd: match.cwd, nativeId, pid: match.pid, startTime: match.startTime }
-      : null;
+    return matches;
   } catch {
     return null;
   }
+}
+
+/** Exactly one live active marker for the role's registered conversation (including a target). */
+export function mistralSessionView(
+  layout: Layout,
+  role: string,
+  nativeId: string,
+): MistralSessionView | null {
+  const matches = liveMarkers(layout, nativeId);
+  const match = matches?.[0];
+  return matches?.length === 1 && match?.role === role
+    ? { cwd: match.cwd, nativeId, pid: match.pid, startTime: match.startTime }
+    : null;
 }
 
 /** Match the same process generation through the shared uniqueness check. */
@@ -293,7 +299,8 @@ export function withMistralStart<T>(
       !isCanonicalUuid(raw.session_id) ||
       raw.cwd !== cwd ||
       (raw.source !== "startup" && raw.source !== "resume" && raw.source !== "clear") ||
-      liveCwd(identity) !== cwd
+      liveCwd(identity) !== cwd ||
+      !inside(cwd, realpathSync(process.cwd()))
     ) {
       throw new MistralHookError("caller-unbound");
     }
@@ -306,17 +313,15 @@ export function withMistralStart<T>(
       schema: 1,
       startTime: identity.startTime,
     };
-    writeMarker(layout, marker);
-    try {
-      if (!uniqueLiveMarker(layout, marker)) {
-        throw new MistralHookError("caller-unbound");
-      }
-      return await joinRole(marker, previous, raw.source);
-    } catch (error) {
-      // Leave an inactive predecessor for a verified retry; ordinary shell calls stay fenced.
-      writeMarker(layout, { ...(previous ?? marker), active: false });
-      throw error;
+    if (liveMarkers(layout, marker.nativeId)?.length !== 0) {
+      throw new MistralHookError("caller-unbound");
     }
+    const predecessor =
+      previous !== null && liveMarkers(layout, previous.nativeId)?.length === 0 ? previous : null;
+    // Only a successful join can publish a marker or become a clear predecessor.
+    const result = await joinRole(marker, predecessor, raw.source);
+    writeMarker(layout, marker);
+    return result;
   });
 }
 

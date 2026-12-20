@@ -348,7 +348,8 @@ for a subsequent clear. A delayed end for another conversation has no effect. Th
 The main `session_start` hook invokes `role join ADDRESS --mistral-hook` with its JSON on stdin.
 The hook must identify a root session, exact configured checkout and live `vibe-rs` ancestor.
 A verified `/clear` on the same process replaces the previous binding only if it still matches.
-An unsuccessful start leaves the predecessor inactive. An authorized managed replacement adds
+Only a successful join writes a new marker. An unsuccessful start leaves any previously
+successful predecessor inactive. An authorized managed replacement adds
 `--replace` to the startup hook and follows the normal replacement rules. A second live active
 marker for the same native UUID blocks identity until the ambiguity clears. Ordinary `role join`
 output is returned.

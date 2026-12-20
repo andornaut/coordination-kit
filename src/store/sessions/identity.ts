@@ -4,7 +4,11 @@
 // rollout proves bound on Codex. A handoff target, the session a target join recorded for a role
 // in an open handoff to its harness, acts as that role only for the commands that accept it.
 import { codexSessionsDir, spawnAncestor } from "../../adapters/codex/lineage.ts";
-import { mistralAncestor, mistralSession } from "../../adapters/mistral/session.ts";
+import {
+  mistralAncestor,
+  mistralSession,
+  type MistralSessionView,
+} from "../../adapters/mistral/session.ts";
 import { OPERATOR, WATCHDOG } from "../../core/address.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
@@ -53,15 +57,20 @@ function sessionIds(env: NodeJS.ProcessEnv): Partial<Record<Harness, string>> {
 export function sessionOf(
   env: NodeJS.ProcessEnv,
   layout?: Layout,
+  verifiedHook?: MistralSessionView & { readonly role: string },
 ): { readonly harness: Harness; readonly nativeId: string; readonly role?: string } | null {
   const entries = Object.entries(sessionIds(env)) as [Harness, string][];
   const ancestor = mistralAncestor();
-  if (env.VIBE_SESSION === "1" || ancestor !== null) {
+  if (env.VIBE_SESSION === "1" || ancestor !== null || verifiedHook !== undefined) {
     if (entries.length !== 0) {
       throw new StoreError("caller-ambiguous");
     }
     const marker =
-      layout === undefined || ancestor === null ? null : mistralSession(layout, ancestor);
+      layout === undefined || ancestor === null
+        ? null
+        : verifiedHook?.pid === ancestor.pid && verifiedHook.startTime === ancestor.startTime
+          ? verifiedHook
+          : mistralSession(layout, ancestor);
     if (marker === null) {
       throw new StoreError("caller-unbound");
     }
@@ -118,8 +127,8 @@ export function identifyCaller(
   env: NodeJS.ProcessEnv,
   layout: Layout,
   existingStore?: Store,
+  session = sessionOf(env, layout),
 ): Actor {
-  const session = sessionOf(env, layout);
   if (session === null) {
     return OPERATOR_ACTOR;
   }

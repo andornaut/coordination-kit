@@ -200,9 +200,13 @@ function writeRegistry(
 }
 
 /** The role the calling session is bound to, or null when it is bound to none. */
-function sessionRole(roles: Registry, context: StoreServiceContext): string | null {
+function sessionRole(
+  roles: Registry,
+  context: StoreServiceContext,
+  session: Session,
+): string | null {
   try {
-    return identifyCaller(roles, context.env, context.layout).role;
+    return identifyCaller(roles, context.env, context.layout, undefined, session).role;
   } catch (error) {
     if (error instanceof StoreError && error.code === "caller-unbound") {
       return null;
@@ -490,11 +494,15 @@ export async function storeMistralJoin(
       if (source === "clear" && !clear && request.replace !== true && current !== marker.nativeId) {
         throw new StoreError("caller-unbound");
       }
-      return storeJoin(context, {
-        ...request,
-        replace: request.replace === true || clear,
-        ...(clear && previous !== null ? { mistralPrevious: previous.nativeId } : {}),
-      });
+      return storeJoin(
+        context,
+        {
+          ...request,
+          replace: request.replace === true || clear,
+          ...(clear && previous !== null ? { mistralPrevious: previous.nativeId } : {}),
+        },
+        sessionOf(context.env, context.layout, marker),
+      );
     });
   } catch (error) {
     if (error instanceof MistralHookError) {
@@ -543,8 +551,8 @@ export async function storeJoin(
     /** Runs once the role is known and before the join writes anything; a throw refuses it. */
     readonly prepare?: (role: string) => void;
   },
+  session = sessionOf(context.env, context.layout),
 ): Promise<JoinOutput> {
-  const session = sessionOf(context.env, context.layout);
   if (session === null) {
     throw new StoreError("session-required");
   }
@@ -572,7 +580,7 @@ export async function storeJoin(
   ) {
     throw new StoreError("caller-unbound");
   }
-  const current = roles === undefined ? null : sessionRole(roles, context);
+  const current = roles === undefined ? null : sessionRole(roles, context, session);
   const prepare = (role: string): void => request.prepare?.(role);
   if (current !== null) {
     if (target !== null && target !== current) {

@@ -19,7 +19,7 @@ const path = require("node:path");
 const [cli, root, cwd, role, first, second, third, mode, childScript] = process.argv.slice(1);
 process.title = "vibe-rs";
 const markerPath = path.join(root, ".coordination-kit", "mistral-sessions", process.pid + ".json");
-const marker = () => JSON.parse(fs.readFileSync(markerPath, "utf8"));
+const marker = () => fs.existsSync(markerPath) ? JSON.parse(fs.readFileSync(markerPath, "utf8")) : null;
 const run = (args, input, shell = false, where = cwd) => {
   const env = { HOME: process.env.HOME, PATH: process.env.PATH, ...(shell ? { VIBE_SESSION: "1" } : {}) };
   const result = spawnSync(process.execPath, [cli, "--root", root, ...args], { cwd: where, env, input: input ? JSON.stringify(input) : undefined, encoding: "utf8" });
@@ -93,9 +93,12 @@ const duplicateChild =
   String.raw`
 process.on("message", action => {
   if (action === "start") process.send({ reply: start(first, "resume"), marker: marker() });
+  if (action === "clear") process.send({ reply: start(second, "clear"), marker: marker() });
   if (action === "activate") {
     // Simulate two active markers from an older writer before the uniqueness fence.
-    fs.writeFileSync(markerPath, JSON.stringify({ ...marker(), active: true }));
+    const stat = fs.readFileSync("/proc/self/stat", "utf8");
+    const startTime = stat.slice(stat.lastIndexOf(")") + 2).trim().split(/\s+/)[19];
+    fs.writeFileSync(markerPath, JSON.stringify({ schema: 1, role, cwd, nativeId: first, pid: process.pid, startTime, active: true }));
     process.send({ reply: inbox() });
   }
   if (action === "end") process.send({ reply: end(first) });
@@ -118,6 +121,8 @@ const { once } = require("node:events");
   try {
     report.duplicate = await ask("start");
     report.duplicateInbox = await ask("inbox");
+    report.rejectedClear = await ask("clear");
+    report.afterRejectedClear = run(["role", "list", role]);
     report.firstInbox = inbox();
     report.ambiguousChild = await ask("activate");
     report.ambiguousParent = inbox();
@@ -289,7 +294,7 @@ describe("Mistral native hook wire", () => {
     expect(result.status, result.stderr).toBe(0);
     const report = JSON.parse(result.stdout);
     expect(report.refused.err).toContain("role-bound");
-    expect(report.inactive.active).toBe(false);
+    expect(report.inactive).toBeNull();
     expect(report.refusedInbox.err).toContain("caller-unbound");
     expect(report.start.json).toMatchObject({ conversation: FIRST, replaced: { from: SECOND } });
     expect(report.marker.active).toBe(true);
@@ -403,8 +408,11 @@ describe("Mistral native hook wire", () => {
     const report = JSON.parse(result.stdout);
     expect(report.first.code).toBe(0);
     expect(report.duplicate.reply.err).toContain("caller-unbound");
-    expect(report.duplicate.marker.active).toBe(false);
+    expect(report.duplicate.marker).toBeNull();
     expect(report.duplicateInbox.reply.err).toContain("caller-unbound");
+    expect(report.rejectedClear.reply.err).toContain("caller-unbound");
+    expect(report.rejectedClear.marker).toBeNull();
+    expect(report.afterRejectedClear.json.roles[0].mistralSession.nativeId).toBe(FIRST);
     expect(report.firstInbox.code).toBe(0);
     expect(report.ambiguousChild.reply.err).toContain("caller-unbound");
     expect(report.ambiguousParent.err).toContain("caller-unbound");
