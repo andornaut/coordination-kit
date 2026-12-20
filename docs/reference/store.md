@@ -223,8 +223,11 @@ refusal is logged as `guarded` and leaves nothing outstanding.
 In a standalone project, whose one app is at `.`, a Codex wake first reads the bound thread. When
 that thread is archived, the wake looks for exactly one live root thread in the role's working
 directory, its app's directory ([role directories](configuration.md#role-directories)), with the
-archived thread's name that takes direct input, rebinds the role's Codex conversation to
-it under a revision-checked registry write and wakes it. Any doubt leaves the binding unchanged and
+archived thread's name and native project membership that takes direct input, rebinds the role's Codex conversation to
+it under a revision-checked registry write and wakes it. Project membership comes from the exact
+predecessor read or its verified archived inventory row. The complete inventory may contain other
+projects; only candidates in the predecessor's project count. Ungrouped predecessors match only
+ungrouped candidates. A contradictory read and archive membership guards recovery. Any doubt leaves the binding unchanged and
 guards the wake with a `codex-*` reason, such as `codex-replacement-missing` or
 `codex-replacement-ambiguous`: `codex-inventory-unverified` when the control connection or a thread
 listing fails, `codex-control-socket-invalid` for an invalid socket path, `codex-project-unverified`
@@ -446,6 +449,8 @@ the new `revision`.
 `role rebind ADDRESS --from OLD_UUID --to NEW_UUID` records a `session.started` event with
 `replaced` and key `session.started:rebind:NEW_UUID`. The registry's bounded `codexResetFrom`
 chain records the old ID alongside the binding update, under the same registry revision check.
+The exact source thread supplies its native project membership. The target must have the same
+membership or be ungrouped, and both roots must match the role's checkout.
 An exact retry can complete a missing event after an interrupted journal commit. If pruning
 removed the receipt, it reuses the latest session for the current Codex binding. Questions keep their original native prompt thread and role-owned state stays intact.
 

@@ -364,8 +364,10 @@ Rebinds a Codex role after Workspace Kit has proved a reset (`/clear` or `/new`)
 managed pane. Run as the operator or the role's directly bound session. The two IDs must be
 canonical, distinct UUIDs. The source must be the role's current Codex binding, with no open
 handoff, and the target must be an unnamed, loaded root thread in the role's checkout, with no
-other role binding it. Coordination Kit verifies the target with `thread/read` and
-`thread/loaded/list` before changing the registry under its revision lock.
+other role binding it. Coordination Kit reads the exact source and target roots in the same
+checkout and verifies the target with `thread/loaded/list` before changing the registry under
+its revision lock. A target with a native project must match the source project. A fresh
+ungrouped target is permitted; Workspace Kit can attach it to the source project afterwards.
 
 The response is `{schema, role, harness, conversation, bound, replaced: {from, revision},
 registry: {revision}, seq, duplicate}`. A change has `bound: true`, `duplicate: false`; an

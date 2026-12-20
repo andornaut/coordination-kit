@@ -13,19 +13,13 @@ export class ThreadInventoryError extends Error {
   }
 }
 
-interface Scope {
-  readonly cwd: string;
-  readonly project: string;
+interface ThreadIdentity {
+  readonly name: string | null;
+  readonly project: string | null;
 }
 
-function inScope(scope: Scope, thread: Record<string, unknown>): boolean {
-  return (
-    thread.cwd === scope.cwd && (thread.projectId == null || thread.projectId === scope.project)
-  );
-}
-
-async function inventory(client: RpcClient, scope: Scope, archived: boolean) {
-  const names = new Map<string, string | null>();
+async function inventory(client: RpcClient, cwd: string, archived: boolean) {
+  const threads = new Map<string, ThreadIdentity>();
   const cursors = new Set<string>();
   let cursor: string | null = null;
   for (let page = 0; page < 100; page++) {
@@ -33,7 +27,7 @@ async function inventory(client: RpcClient, scope: Scope, archived: boolean) {
     // eslint-disable-next-line no-await-in-loop
     const result: unknown = await client.call("thread/list", {
       archived,
-      cwd: scope.cwd,
+      cwd,
       limit: 100,
       modelProviders: [],
       sourceKinds: ROOT_SOURCES,
@@ -53,18 +47,19 @@ async function inventory(client: RpcClient, scope: Scope, archived: boolean) {
         !isRecord(row) ||
         !isCanonicalUuid(row.id) ||
         !isRootRecipient(row, row.id) ||
-        !inScope(scope, row) ||
-        names.has(row.id) ||
+        row.cwd !== cwd ||
+        (row.projectId != null && !isCanonicalUuid(row.projectId)) ||
+        threads.has(row.id) ||
         (row.archived !== undefined && row.archived !== archived) ||
         (row.name !== null && typeof row.name !== "string")
       ) {
         throw new ThreadInventoryError("unverified thread inventory");
       }
-      names.set(row.id, row.name);
+      threads.set(row.id, { name: row.name, project: row.projectId ?? null });
     }
     const next: unknown = result.nextCursor;
     if (next === null) {
-      return names;
+      return threads;
     }
     if (typeof next !== "string" || !next || cursors.has(next)) {
       break;
@@ -77,7 +72,7 @@ async function inventory(client: RpcClient, scope: Scope, archived: boolean) {
 
 export async function standaloneWakeBinding(
   client: RpcClient,
-  scope: Scope,
+  cwd: string,
   current: string,
 ): Promise<{ conversation: string } | { reason: string }> {
   // An ordinary wake only probes direct input. A refused read can trigger a lookup,
@@ -101,23 +96,33 @@ export async function standaloneWakeBinding(
       original.canAcceptDirectInput == null &&
       isRecord(original.status) &&
       original.status.type === "notLoaded";
-    if ((!unloaded && original.canAcceptDirectInput !== false) || !inScope(scope, original)) {
+    if (
+      (!unloaded && original.canAcceptDirectInput !== false) ||
+      original.cwd !== cwd ||
+      (original.projectId != null && !isCanonicalUuid(original.projectId))
+    ) {
       return { reason: "codex-recipient-unverified" };
     }
   }
-  const archived = await inventory(client, scope, true);
-  const live = await inventory(client, scope, false);
+  const archived = await inventory(client, cwd, true);
+  const live = await inventory(client, cwd, false);
   if (live.has(current)) {
     return archived.has(current) ? { reason: "codex-archive-conflict" } : { conversation: current };
   }
-  if (!archived.has(current)) {
+  const predecessor = archived.get(current);
+  if (
+    predecessor === undefined ||
+    (original !== null && (original.projectId ?? null) !== predecessor.project)
+  ) {
     return { reason: "codex-archive-unverified" };
   }
-  const name = archived.get(current);
+  const { name, project } = predecessor;
   if (!name?.trim() || (original?.name !== undefined && original.name !== name)) {
     return { reason: "codex-archive-title-unverified" };
   }
-  const matches = [...live].filter(([, title]) => title === name);
+  const matches = [...live].filter(
+    ([, candidate]) => candidate.name === name && candidate.project === project,
+  );
   if (!matches.length) {
     return { reason: "codex-replacement-missing" };
   }
@@ -131,7 +136,8 @@ export async function standaloneWakeBinding(
   const thread = await readRecipient(client, conversation);
   if (
     !isRootRecipient(thread, conversation) ||
-    !inScope(scope, thread) ||
+    thread.cwd !== cwd ||
+    (thread.projectId ?? null) !== project ||
     thread.name !== name ||
     (thread.archived !== undefined && thread.archived !== false)
   ) {

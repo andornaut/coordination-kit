@@ -430,7 +430,7 @@ export async function storeRoleRebind(
       try {
         reason = await verifyResetThread(client, {
           cwd,
-          project: roles.host.nativeProjectId,
+          from,
           thread: to,
         });
       } finally {

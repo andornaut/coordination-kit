@@ -6,8 +6,16 @@ import type { RpcClient } from "./rpc.ts";
 
 export async function verifyResetThread(
   client: RpcClient,
-  input: { readonly thread: string; readonly cwd: string; readonly project: string },
+  input: { readonly from: string; readonly thread: string; readonly cwd: string },
 ): Promise<string | null> {
+  const predecessor = await readRecipient(client, input.from);
+  if (
+    !isRootRecipient(predecessor, input.from) ||
+    predecessor.cwd !== input.cwd ||
+    (predecessor.projectId != null && !isCanonicalUuid(predecessor.projectId))
+  ) {
+    return "predecessor does not match the role's exact checkout and root";
+  }
   const thread = await readRecipient(client, input.thread);
   if (
     !isRootRecipient(thread, input.thread) ||
@@ -20,7 +28,7 @@ export async function verifyResetThread(
   }
   if (
     thread.cwd !== input.cwd ||
-    (thread.projectId != null && thread.projectId !== input.project)
+    (thread.projectId != null && thread.projectId !== predecessor.projectId)
   ) {
     return "thread does not match the role's checkout and project";
   }

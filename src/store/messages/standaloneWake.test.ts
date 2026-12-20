@@ -17,6 +17,9 @@ import { wakeRecipient, wakeState } from "./wake.ts";
 
 const role = "sample/builder";
 const sender = { nativeId: COORDINATOR, role: "sample/reviewer" };
+const PROJECT = "00000000-0000-4000-8000-000000000071";
+const OTHER_PROJECT = "00000000-0000-4000-8000-000000000072";
+const OTHER_THREAD = "00000000-0000-4000-8000-000000000073";
 
 // One initialized project with both roles bound; each case works on its own copy.
 let template: string;
@@ -48,12 +51,12 @@ function setup(unloaded?: "null" | "missing") {
   const send = (id: string) => sendMessage(store, sender, { to: role, id, body: "private" });
   send("00000000-0000-4000-8000-000000000001");
   const native = fakeCodex(TECH_CODEX);
-  const thread = (id: string) => ({
+  const thread = (id: string, projectId?: string | null) => ({
     id,
     name: "Build",
     cwd,
     source: unloaded ? "vscode" : "cli",
-    ...(unloaded ? { projectId: null } : {}),
+    ...(projectId !== undefined ? { projectId } : unloaded ? { projectId: null } : {}),
     parentThreadId: null,
   });
   const state = {
@@ -61,6 +64,7 @@ function setup(unloaded?: "null" | "missing") {
     unavailable: false,
     refused: false,
     listed: 0,
+    readProjects: new Map<string, string | null>(),
     archived: [thread(TECH), thread(ART)],
     live: [thread(TECH_CODEX)],
     next: [] as ReturnType<typeof thread>[],
@@ -102,7 +106,7 @@ function setup(unloaded?: "null" | "missing") {
         if (unloaded && id === TECH) {
           return Promise.resolve({
             thread: {
-              ...thread(id),
+              ...thread(id, state.readProjects.get(id)),
               ...(unloaded === "null" ? { canAcceptDirectInput: null } : {}),
               status: { type: "notLoaded" },
             },
@@ -110,7 +114,7 @@ function setup(unloaded?: "null" | "missing") {
         }
         return Promise.resolve({
           thread: {
-            ...thread(id),
+            ...thread(id, state.readProjects.get(id)),
             canAcceptDirectInput: id !== TECH ? !state.unavailable : state.healthy,
             status: { type: "idle" },
           },
@@ -172,6 +176,53 @@ describe("standalone Codex wake recovery", () => {
       expect(adds().map((p) => p.threadId)).toEqual([TECH_CODEX]);
     },
   );
+  it.each([false, true])(
+    "recovers the exact native group with refused predecessor read %s",
+    async (refused) => {
+      const { adds, before, layout, state, thread, wake } = setup("null");
+      state.refused = refused;
+      state.archived = [thread(TECH, PROJECT), thread(ART, OTHER_PROJECT)];
+      state.live = [thread(OTHER_THREAD, OTHER_PROJECT), thread(TECH_CODEX, PROJECT)];
+      state.readProjects.set(TECH, PROJECT);
+      state.readProjects.set(TECH_CODEX, PROJECT);
+      expect((await wake()).status).toBe("accepted");
+      expect(readRegistry(layout).roles[role]?.conversations.codex).toBe(TECH_CODEX);
+      expect(readRegistry(layout).host).toEqual(before.host);
+      expect(adds().map((p) => p.threadId)).toEqual([TECH_CODEX]);
+    },
+  );
+  it("selects an ungrouped replacement only from the ungrouped namesakes", async () => {
+    const { adds, state, thread, wake } = setup("null");
+    state.live.unshift(thread(OTHER_THREAD, OTHER_PROJECT));
+    expect((await wake()).status).toBe("accepted");
+    expect(adds().map((p) => p.threadId)).toEqual([TECH_CODEX]);
+  });
+  it.each([
+    ["grouped-to-other", PROJECT, OTHER_PROJECT, OTHER_PROJECT, "codex-replacement-missing"],
+    ["grouped-to-null", PROJECT, null, null, "codex-replacement-missing"],
+    ["null-to-grouped", null, OTHER_PROJECT, OTHER_PROJECT, "codex-replacement-missing"],
+    ["changed-replacement", PROJECT, PROJECT, OTHER_PROJECT, "codex-replacement-unverified"],
+  ] as const)(
+    "refuses %s archive candidates",
+    async (_scenario, project, listedProject, readProject, reason) => {
+      const { adds, before, layout, state, thread, wake } = setup("null");
+      state.archived = [thread(TECH, project)];
+      state.live = [thread(TECH_CODEX, listedProject)];
+      state.readProjects.set(TECH, project);
+      state.readProjects.set(TECH_CODEX, readProject);
+      expect(await wake()).toMatchObject({ reason, status: "guarded" });
+      expect(readRegistry(layout)).toEqual(before);
+      expect(adds()).toEqual([]);
+    },
+  );
+  it("refuses a predecessor whose exact read disagrees with the archived project", async () => {
+    const { adds, before, layout, state, thread, wake } = setup("null");
+    state.archived = [thread(TECH, PROJECT)];
+    state.readProjects.set(TECH, OTHER_PROJECT);
+    expect(await wake()).toMatchObject({ reason: "codex-archive-unverified", status: "guarded" });
+    expect(readRegistry(layout)).toEqual(before);
+    expect(adds()).toEqual([]);
+  });
   it.each([
     ["not-ready", "codex-replacement-input-unavailable"],
     ["hold-race", "recipient-hold-active"],

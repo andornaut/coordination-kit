@@ -513,11 +513,7 @@ async function checkStandaloneBinding(
       }
       throw error;
     }
-    const result = await standaloneWakeBinding(
-      client,
-      { cwd, project: registry.host.nativeProjectId },
-      initial.conversation,
-    );
+    const result = await standaloneWakeBinding(client, cwd, initial.conversation);
     if ("reason" in result) {
       return { reason: result.reason };
     }

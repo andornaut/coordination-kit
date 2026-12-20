@@ -13,6 +13,8 @@
 | `operations.<app>`                | `busOwner` (a registered role key), optional `activation.marker` and `lastAdoption` (`at`, `version`, `cliSha256`, optional `integrity` and `evidenceRef`).                                         |
 | `transfers[]`                     | `marker`, `from`, `to`, `phase` (`source-held`, `accepted` or `active-confirmed`) and `roles`.                                                                                                      |
 
+- `host.nativeProjectId` is existing registry metadata. Codex recovery and reset verification
+  derive the native project from the exact predecessor thread.
 - A role's working directory is derived from the configuration, never stored; see
   [role directories](configuration.md#role-directories). Any other field is `registry-invalid`.
 - A role key has the address shape: `APP` for a single-role app and `APP/ROLE` otherwise, with
@@ -62,8 +64,8 @@ Configuration and events name roles, never conversation IDs. Only these write bi
 - [`role rename`](commands.md#role-rename) renames role keys, `operations` app IDs, bus owners and transfer
   roles, keeping each binding.
 - In a project with one app at `.`, a wake to a Codex role whose conversation is archived rebinds
-  the role to the one live Codex conversation in its working directory with the same name, when that
-  conversation accepts input.
+  the role to the one live Codex conversation in its working directory with the same name and
+  native project membership, when that conversation accepts input.
 
 A role's effective harness is its `harness` override, else the top-level `harness`. An override
 equal to the default is removed. The other harness's conversation IDs stay in place. A changed

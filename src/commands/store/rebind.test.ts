@@ -26,6 +26,8 @@ const ROLE = `${GAME}/art`;
 const NEW = "00000000-0000-4000-8000-0000000000e1";
 const NEXT = "00000000-0000-4000-8000-0000000000e2";
 const REF = { repository: GAME, id: "ar-0001" };
+const PROJECT = "00000000-0000-4000-8000-000000000071";
+const OTHER_PROJECT = "00000000-0000-4000-8000-000000000072";
 
 function setup() {
   const fixture = storeFixture();
@@ -41,10 +43,21 @@ function setup() {
   function native(
     change: Record<string, unknown> = {},
     loaded: unknown = { data: [NEW], nextCursor: null },
+    predecessor: Record<string, unknown> = {},
   ) {
-    const call = vi.fn(async (method: string) =>
-      method === "thread/read" ? { thread: { ...thread, ...change } } : loaded,
-    );
+    let firstRead = true;
+    const call = vi.fn(async (method: string, params: unknown) => {
+      if (method !== "thread/read") {
+        return loaded;
+      }
+      if (firstRead) {
+        firstRead = false;
+        return {
+          thread: { ...thread, id: (params as { threadId: string }).threadId, ...predecessor },
+        };
+      }
+      return { thread: { ...thread, ...change } };
+    });
     const close = vi.fn();
     vi.mocked(connectControl).mockResolvedValueOnce({ call, close });
     return { call, close };
@@ -110,6 +123,7 @@ describe("role rebind", () => {
       },
     });
     expect(rpc.call.mock.calls).toEqual([
+      ["thread/read", { includeTurns: false, threadId: ART }],
       ["thread/read", { includeTurns: false, threadId: NEW }],
       ["thread/loaded/list", { limit: 100 }],
     ]);
@@ -249,6 +263,56 @@ describe("role rebind", () => {
     expect(read((store) => store.events())).toEqual([]);
   });
 
+  it.each([null, PROJECT])(
+    "rebinds a grouped predecessor to target project %s",
+    async (projectId) => {
+      const { layout, native, rebind } = setup();
+      const before = readRegistry(layout);
+      native({ projectId }, undefined, { projectId: PROJECT });
+      expect((await rebind()).code).toBe(0);
+      expect(readRegistry(layout).host).toEqual(before.host);
+      expect(readRegistry(layout).roles[ROLE]?.conversations.codex).toBe(NEW);
+    },
+  );
+
+  it.each([
+    [PROJECT, OTHER_PROJECT],
+    [null, PROJECT],
+  ] as const)("refuses a reset from project %s to %s", async (projectId, targetProject) => {
+    const { layout, native, read, rebind } = setup();
+    const before = readRegistry(layout);
+    native({ projectId: targetProject }, undefined, { projectId });
+    expect((await rebind()).err).toContain("rebind-thread-unverified");
+    expect(readRegistry(layout)).toEqual(before);
+    expect(read((store) => store.events())).toEqual([]);
+  });
+
+  it.each([{ id: NEXT }, { cwd: "/wrong" }, { parentThreadId: NEW }, { projectId: "bad" }])(
+    "refuses an unverified predecessor %j",
+    async (predecessor) => {
+      const { layout, native, read, rebind } = setup();
+      const before = readRegistry(layout);
+      native({}, undefined, predecessor);
+      expect((await rebind()).err).toContain("rebind-thread-unverified");
+      expect(readRegistry(layout)).toEqual(before);
+      expect(read((store) => store.events())).toEqual([]);
+    },
+  );
+
+  it("refuses a fresh reset when the predecessor cannot be read", async () => {
+    const { layout, read, rebind } = setup();
+    const before = readRegistry(layout);
+    vi.mocked(connectControl).mockResolvedValueOnce({
+      call: async () => {
+        throw new Error("predecessor unavailable");
+      },
+      close: () => {},
+    });
+    expect((await rebind()).err).toContain("rebind-native-unavailable");
+    expect(readRegistry(layout)).toEqual(before);
+    expect(read((store) => store.events())).toEqual([]);
+  });
+
   it("refuses stale, malformed, cross-role and unlisted threads and an open handoff", async () => {
     const { layout, native, rebind, run } = setup();
     const before = readRegistry(layout);
@@ -268,11 +332,11 @@ describe("role rebind", () => {
   it("rejects a registry revision change while proving the thread", async () => {
     const { base, layout, read, rebind } = setup();
     vi.mocked(connectControl).mockResolvedValueOnce({
-      call: async (method) => {
+      call: async (method, params) => {
         if (method === "thread/read") {
           return {
             thread: {
-              id: NEW,
+              id: (params as { threadId: string }).threadId,
               name: null,
               cwd: join(base, GAME),
               source: "cli",
