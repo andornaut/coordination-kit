@@ -204,6 +204,8 @@ export function normaliseRoleList(raw: unknown): RoleList {
         (harness) => conversations[harness] === null || text(conversations[harness]),
       ) ||
       !conversationIds(entry.clearedFrom) ||
+      (entry.codexResetFrom !== undefined &&
+        (!conversationIds(entry.codexResetFrom) || entry.codexResetFrom.length > 16)) ||
       !absolute(entry.cwd)
     ) {
       throw invalid(address);
@@ -225,6 +227,9 @@ export function normaliseRoleList(raw: unknown): RoleList {
         codex: conversations.codex as string | null,
       },
       clearedFrom: [...entry.clearedFrom],
+      ...(entry.codexResetFrom === undefined
+        ? {}
+        : { codexResetFrom: [...(entry.codexResetFrom as string[])] }),
       cwd: entry.cwd,
       roleInstructions,
     };

@@ -40,6 +40,8 @@ export interface RoleEntry {
   conversations: Record<Harness, string | null>;
   /** The Claude conversations the role's binding was cleared from with `/clear`, oldest first. */
   clearedFrom: string[];
+  /** The prior Codex conversations accepted by native reset, oldest first. */
+  codexResetFrom?: string[];
   /** The role's working directory: its app's directory in the app's primary checkout. */
   cwd: string;
   /**
@@ -104,6 +106,7 @@ export interface ProcessInfo {
   remoteRequested?: boolean;
   /** The launch mode the command line requests, null when it requests no known mode. */
   mode?: LaunchMode | null;
+  threadTitleConfigured?: true;
   unreadable?: string;
   cwd?: string;
 }
@@ -117,6 +120,8 @@ export interface Pane {
   role?: string | null | undefined;
   harness?: string | null | undefined;
   id?: string | null | undefined;
+  marker?: string;
+  title?: string;
   frontends: ProcessInfo[];
 }
 
@@ -165,6 +170,8 @@ export interface Session {
   remoteRequested?: boolean;
   /** Live only: the launch mode the frontend's command line requests, null for none known. */
   requestedMode?: LaunchMode | null;
+  threadTitleConfigured?: true;
+  hookReason?: string;
   missingMarkers?: boolean;
   pane?: string;
   shell?: boolean;
@@ -193,6 +200,7 @@ export interface Request {
   handoff: string | undefined;
   send: boolean;
   newConversation: boolean;
+  pane?: string;
 }
 
 /** A Coordination Kit handoff: its ID, state, target harness and roles. */
@@ -242,6 +250,7 @@ export type CodexThreadNamePort = (
   socket: string,
   threadId: string,
   name: string,
+  verify?: boolean,
 ) => Promise<NameStatus>;
 
 export type Tmux = (args: string[]) => string;

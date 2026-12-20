@@ -290,6 +290,7 @@ export async function nameCodexThread(
   socket: string,
   threadId: string,
   name: string,
+  verify = false,
 ): Promise<NameStatus> {
   const transport = open(socket);
   let timer: NodeJS.Timeout | undefined;
@@ -306,11 +307,21 @@ export async function nameCodexThread(
       clientInfo: { name: "workspace-kit", version: workspacePackage.version },
     });
     client.notifyServer("initialized");
-    const current = threadName(await client.call("thread/read", { threadId, includeTurns: false }));
+    const read = async () => {
+      const result = await client.call("thread/read", { threadId, includeTurns: false });
+      if (verify && (result as { thread?: { id?: unknown } } | null)?.thread?.id !== threadId) {
+        throw new Error("thread/read did not confirm the exact conversation");
+      }
+      return threadName(result);
+    };
+    const current = await read();
     if (current === name) {
       return "unchanged";
     }
     await client.call("thread/name/set", { threadId, name });
+    if (verify && (await read()) !== name) {
+      throw new Error("Codex thread name did not match after update");
+    }
     return "set";
   };
   try {
@@ -322,5 +333,5 @@ export async function nameCodexThread(
 }
 
 /** The default port: name threads through `codex app-server proxy`, within 15 seconds. */
-export const codexThreadName: CodexThreadNamePort = (socket, threadId, name) =>
-  nameCodexThread(codexProxy, 15000, socket, threadId, name);
+export const codexThreadName: CodexThreadNamePort = (socket, threadId, name, verify) =>
+  nameCodexThread(codexProxy, 15000, socket, threadId, name, verify);

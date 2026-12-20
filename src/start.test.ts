@@ -8,6 +8,7 @@ import { test, type TestContext } from "vitest";
 import { parseCommand } from "./command-line.ts";
 import { normaliseRoleList, selectedRoles } from "./coordination-cli.ts";
 import { assertNotifyAddresses, workspaceDk } from "./delivery-runner.ts";
+import { launchSession } from "./sessions.ts";
 import { classifyPane, confirmChannelPrompts, main, reconcileRunner } from "./start.ts";
 import {
   coordinationKit,
@@ -661,8 +662,8 @@ test("start names each Codex thread it launches or keeps, and a failure only add
         },
       ] as Session[];
     },
-    codexThreadName: async (...args: string[]) => {
-      named.push(args);
+    codexThreadName: async (socketArg: string, id: string, title: string) => {
+      named.push([socketArg, id, title]);
       if (naming.failure) {
         throw naming.failure;
       }
@@ -706,4 +707,75 @@ test("start names each Codex thread it launches or keeps, and a failure only add
       subject: "reporting/reviewer",
     },
   ]);
+});
+
+test("an occupied title hook reports a problem and keeps every exact live frontend", async (t) => {
+  const state = {
+    revision: 4,
+    roles: [
+      roleEntry("first", { conversations: { codex: codexId } }),
+      roleEntry("second", { conversations: { codex: "98765432-1234-1234-1234-123456789abc" } }),
+    ],
+    codexControlSocket: "/fixture/socket",
+  };
+  const workspace = workspacePorts(t, state);
+  const seen: string[] = [];
+  const writes: string[][] = [];
+  const reports: string[] = [];
+  const ports: Ports = {
+    ...workspace,
+    readFile: () => JSON.stringify({ schema: 6 }),
+    launchSessions: async (_ports, request) => {
+      const role = request.addresses[0]!;
+      seen.push(role);
+      const first = role === "first";
+      const session: Session = {
+        role,
+        cwd: workspace.root,
+        harness: "codex",
+        id: codexId,
+        mode: "auto",
+        state: "live",
+        pane: first ? "%1" : "%2",
+        threadTitleConfigured: true,
+        title: role,
+      };
+      return [
+        launchSession(
+          session,
+          state.codexControlSocket,
+          null,
+          (args) => {
+            writes.push(args);
+            if (first && args[0] === "show-options" && args.at(-1) === "pane-title-changed[1000]") {
+              return "occupied";
+            }
+            if (first && args[0] === "show-options" && args.at(-1) === "@codex_thread_short") {
+              return "stale";
+            }
+            return "";
+          },
+          workspace.root,
+        ),
+      ];
+    },
+    codexThreadName: async () => "unchanged",
+    output: (value) => reports.push(value),
+  };
+  assert.equal(await main(ports, ["--root", workspace.root, "first", "second"]), 1);
+  assert.deepEqual(seen, ["first", "second"]);
+  const report = JSON.parse(reports[0]!);
+  assert.deepEqual(
+    report.sessions.map((session: { state: string }) => session.state),
+    ["live", "live"],
+  );
+  assert.deepEqual(
+    report.problems.map((problem: { code: string }) => problem.code),
+    ["codex-pane-hook-failed"],
+  );
+  assert.match(report.problems[0].message, /already occupied/);
+  assert.ok(
+    writes.some((args) => args[0] === "set-option" && args[3] === "%1" && args.at(-1) === ""),
+  );
+  assert.ok(writes.some((args) => args[0] === "set-hook" && args[3] === "%2"));
 });

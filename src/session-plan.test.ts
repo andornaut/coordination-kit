@@ -5,6 +5,7 @@ import { test } from "vitest";
 import { normaliseRoleList, readRoleList } from "./coordination-cli.ts";
 import {
   appForRole,
+  CODEX_TITLE_CONFIG,
   identity,
   launchArgs,
   marker,
@@ -447,6 +448,8 @@ test("launches each harness in its mode, with explicit Claude features", () => {
   };
   const codex = (mode: string[]) => [
     "codex",
+    "-c",
+    CODEX_TITLE_CONFIG,
     "resume",
     ...mode,
     "--remote",
@@ -505,8 +508,21 @@ test("identity reads the launch mode from the frontend command line", () => {
   const codex = ["codex", "-c", "model=x", "resume", "--remote", `unix://${socket}`, id];
   assert.equal(mode([...codex, "--dangerously-bypass-approvals-and-sandbox"]), "bypass");
   // The launch puts the mode option right after `resume`.
-  const launched = identity(socket, ["codex", "resume", "--approve-for-me", ...codex.slice(4)]);
-  assert.deepEqual(launched, { harness: "codex", id, remoteRequested: true, mode: "auto" });
+  const launched = identity(socket, [
+    "codex",
+    "-c",
+    CODEX_TITLE_CONFIG,
+    "resume",
+    "--approve-for-me",
+    ...codex.slice(4),
+  ]);
+  assert.deepEqual(launched, {
+    harness: "codex",
+    id,
+    remoteRequested: true,
+    mode: "auto",
+    threadTitleConfigured: true,
+  });
   assert.equal(mode(codex), null);
   assert.equal(
     mode([...codex, "--approve-for-me", "--dangerously-bypass-approvals-and-sandbox"]),

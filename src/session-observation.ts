@@ -90,6 +90,8 @@ const PANE_FIELDS = [
   "@session-harness",
   "@agent-thread-id",
   "pane_current_command",
+  "@session-marker",
+  "pane_title",
 ];
 const PANE_SEPARATOR = " | ";
 
@@ -122,8 +124,19 @@ export function inspectPanes(all: ProcessInfo[], tmux: Tmux = runTmux): Pane[] {
       const fields = line.includes("\t")
         ? line.split("\t")
         : line.split(PANE_SEPARATOR).map((field) => field.replace(/\\(.)/gu, "$1"));
-      const [pane = "", session = "", name = "", dead, pid, role, harness, id, command = ""] =
-        fields;
+      const [
+        pane = "",
+        session = "",
+        name = "",
+        dead,
+        pid,
+        role,
+        harness,
+        id,
+        command = "",
+        marker = "",
+        title = "",
+      ] = fields;
       if (fields.length !== PANE_FIELDS.length || !/^%\d+$/.test(pane)) {
         throw new Error("tmux returned an invalid pane inventory");
       }
@@ -141,6 +154,8 @@ export function inspectPanes(all: ProcessInfo[], tmux: Tmux = runTmux): Pane[] {
         role,
         harness,
         id,
+        marker,
+        title,
         frontends: all.filter((p) => descendants.has(p.pid) && p.harness),
       };
     });

@@ -35,6 +35,7 @@ export type ProblemCode =
   // start
   | "skills-install-failed"
   | "codex-thread-name-failed"
+  | "codex-pane-hook-failed"
   | "wakes-not-resumed";
 
 export interface Problem {

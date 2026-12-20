@@ -366,10 +366,11 @@ test("pane observation decodes printable tmux fields and keeps exact frontend ow
   const { frontend } = workspace(t);
   const pane = inspectPanes([frontend], (argv) => {
     assert.match(String(argv.at(-1)), /#\{q:pane_id\} \| #\{q:session_name\}/);
-    return String.raw`%1 | fixture | other\ \|\ window | 0 | 42 |  |  |  | codex`;
+    return String.raw`%1 | fixture | other\ \|\ window | 0 | 42 |  |  |  | codex |  | native\ \|\ title`;
   })[0]!;
   assert.equal(pane.pane, "%1");
   assert.equal(pane.name, "other | window");
+  assert.equal(pane.title, "native | title");
   assert.deepEqual(pane.frontends, [frontend]);
 });
 

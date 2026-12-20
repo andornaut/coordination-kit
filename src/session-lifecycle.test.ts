@@ -492,7 +492,10 @@ test("Bash wrapper descendants are inspected without pane_start_command or termi
   const panes = inspectPanes(all, (args) => {
     assert.equal(args.includes("capture-pane"), false);
     assert.equal(args.join(" ").includes("pane_start_command"), false);
-    return "%1\tcodex-fixture\tcoordinator\t0\t40\t\t\t\tcodex\n%2\tcodex-fixture\tshell\t0\t50\t\t\t\tbash";
+    return (
+      "%1\tcodex-fixture\tcoordinator\t0\t40\t\t\t\tcodex\t\tfixture-title\n" +
+      "%2\tcodex-fixture\tshell\t0\t50\t\t\t\tbash\t\tfixture-shell"
+    );
   });
   assert.deepEqual(panes[0]!.frontends, [frontend]);
   assert.deepEqual(

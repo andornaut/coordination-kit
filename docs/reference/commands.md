@@ -16,6 +16,7 @@ workspace-kit --version [--json]
 | [`status [ADDRESS...]`](#status)           | Reports sessions, role checks, wakes and the runner   | Reports every registered role, including unbound ones, or with `--handoff ID` the handoff's roles.                                                                           |
 | [`instructions ADDRESS...`](#instructions) | Writes, and with `--send` sends, startup instructions | A usage error. `--handoff ID` selects the handoff's roles.                                                                                                                   |
 | [`start ADDRESS...\|--all`](#start)        | Launches sessions                                     | A usage error. `--all` selects every registered role and the workspace-managed runner, and resumes wakes after a verified start. `--handoff ID` selects the handoff's roles. |
+| [`rebind --pane %ID`](#rebind)             | Reconciles a managed Codex thread change              | Requires the exact tmux pane ID.                                                                                                                                             |
 | [`stop ADDRESS...\|--all`](#stop)          | Exits sessions                                        | A usage error. `--all` pauses wakes, stops the managed runner and exits every session.                                                                                       |
 | [`help [COMMAND]`](#help)                  | Prints help                                           | Prints the top-level help.                                                                                                                                                   |
 
@@ -194,6 +195,7 @@ Workspace Kit's own codes.
 | `wake-channel-stale`            | `status`                                  | A role's wake channel runs a Coordination Kit that is no longer installed.                 |
 | `runner-blocked`                | `start`, `stop`                           | Delivery Kit's runner is blocked.                                                          |
 | `skills-install-failed`         | `start`                                   | The [skill sync](#managed-skills) failed. The message gives the reason.                    |
+| `codex-pane-hook-failed`        | `start`                                   | A Codex title event hook could not be installed. The live frontend is preserved.           |
 | `codex-thread-name-failed`      | `start`                                   | A Codex thread was not named.                                                              |
 | `wakes-not-resumed`             | `start`                                   | `start --all` kept the wake pause because it could not verify every session or the runner. |
 
@@ -438,6 +440,32 @@ pending prompts stay open: frontends of roles with a question in
 prompt. `runner` is `stopped`, `already-stopped` or `blocked`, or `null` when
 `stop` leaves the runner alone, and a blocked `stop` names the Delivery Kit
 failure in its `reason`.
+
+## rebind
+
+```text
+workspace-kit rebind --pane %ID [--root DIR]
+```
+
+Reconciles a Codex thread change in one verified managed pane. `start` installs a
+pane-local title event hook and invokes the same command for the initial attach.
+The command needs Coordination Kit 24.1 or later for a new binding.
+
+A fresh unnamed thread must expose the full UUID and matching truncated ID in
+its pane title. The command checks the exact pane, registered role, process,
+control socket, checkout and recorded reset lineage, then calls Coordination
+Kit's `role rebind`. Coordination Kit owns native verification and the binding
+change. Workspace Kit repairs the pane markers and thread name and sets
+`@codex_thread_short` to the final 12 hexadecimal digits of the verified ID.
+The option is empty when the current ID is unknown. A tmux title format should also
+hide the option for a dead pane (`#{?pane_dead,,#{@codex_thread_short}}`) because
+a process can die without emitting a final title. Coordination Kit retains at most
+16 prior reset IDs. If the original resume ID falls outside that lineage, the
+command refuses further changes in that frontend. Exit it at an idle boundary
+and resume the current registered ID with `start ADDRESS`. The hook keeps other local
+hook entries and reports a conflict if installation would shadow an inherited
+hook. A hook failure appears in the `start` report while the frontend and other
+selected launches continue. `status` reads these facts without rebinding.
 
 ## help
 

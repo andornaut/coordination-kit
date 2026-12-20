@@ -164,6 +164,7 @@ export interface RoleResult {
   /** The Codex thread name outcome: `set`, `unchanged` or `failed` with `nameReason`. */
   nameStatus?: NameStatus | "failed";
   nameReason?: string;
+  hookReason?: string;
 }
 
 /** The actions after which a session runs: launched, kept, or kept with repaired markers. */
@@ -240,6 +241,7 @@ export async function launchRole(
     state: session.observedState ?? session.state,
     action: session.action,
     pane: session.pane,
+    ...(session.hookReason ? { hookReason: session.hookReason } : {}),
     ...(session.registered === false ? { conversation: session.id, registered: false } : {}),
     ...(await nameThread(
       ports.codexThreadName ?? codexThreadName,
@@ -442,7 +444,19 @@ async function startWorkspace(
   };
   const runner = manageRunner ? reconcileRunner(runnerPorts, root, deliveryNotify) : null;
   const report = mergePrompts(roleResults, prompts);
-  const problems = [...blockedProblems(report, runner), ...threadNameProblems(report)];
+  const problems = [
+    ...blockedProblems(report, runner),
+    ...threadNameProblems(report),
+    ...report
+      .filter((result) => result.hookReason)
+      .map((result) =>
+        problem(
+          "codex-pane-hook-failed",
+          `${result.role}: Codex title hook not installed: ${result.hookReason}`,
+          result.role,
+        ),
+      ),
+  ];
   const finish = (wakes: Json, code: number) => {
     ports.output(formatReport(report, runner, wakes, problems, synced.skillSync));
     return code;

@@ -12,6 +12,7 @@ import {
 import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { installCodexPaneHook, setCodexThreadShort } from "./codex-pane.ts";
 import {
   EXIT_OK,
   EXIT_PROBLEMS,
@@ -82,15 +83,23 @@ export function lockFailure(path: string, error: unknown): Error {
   return new Error(`Resume lock failed: flock could not lock ${path}: ${detail}`);
 }
 
-export async function resumeLock<T>(path: string, action: () => T | Promise<T>): Promise<T> {
+export async function resumeLock<T>(
+  path: string,
+  action: () => T | Promise<T>,
+  waitSeconds = 0,
+): Promise<T> {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const fd = openSync(path, "a", 0o600);
   try {
     // flock's duplicated descriptor shares this open-file description until close/exit.
     try {
-      execFileSync("flock", ["--nonblock", "3"], {
-        stdio: ["ignore", "pipe", "pipe", fd],
-      });
+      execFileSync(
+        "flock",
+        [...(waitSeconds ? ["--wait", String(waitSeconds)] : ["--nonblock"]), "3"],
+        {
+          stdio: ["ignore", "pipe", "pipe", fd],
+        },
+      );
     } catch (error) {
       throw lockFailure(path, error);
     }
@@ -209,18 +218,47 @@ export function windowPlacement(tmux: Tmux, tmuxSession: string, name: string): 
   return last?.[0] ? ["-a", "-t", last[0]] : ["-t", `${tmuxSession}:`];
 }
 
+function prepareCodexPaneHook(
+  root: string,
+  pane: string,
+  tmux: Tmux,
+  clear: boolean,
+): string | undefined {
+  try {
+    if (clear) {
+      setCodexThreadShort(tmux, pane, null);
+    }
+    installCodexPaneHook(tmux, pane, root);
+    return undefined;
+  } catch (error) {
+    // Keep the exact frontend even when an inherited or occupied hook prevents observation.
+    try {
+      setCodexThreadShort(tmux, pane, null);
+    } catch {
+      /* Report the original failure. */
+    }
+    return errorMessage(error);
+  }
+}
+
 export function launchSession(
   session: Session,
   socket: string | null,
   handoffMarker?: string | null,
   tmux: Tmux = runTmux,
+  root?: string,
 ): Session {
   if (session.state === "live") {
     if (session.missingMarkers) {
       markPane(session, handoffMarker, tmux);
     }
+    const hookReason =
+      root && session.harness === "codex" && session.threadTitleConfigured && session.pane
+        ? prepareCodexPaneHook(root, session.pane, tmux, false)
+        : undefined;
     return {
       ...session,
+      ...(hookReason ? { hookReason } : {}),
       action: session.missingMarkers ? "markers-repaired" : "preserved",
     };
   }
@@ -273,9 +311,11 @@ export function launchSession(
     ]);
   }
   markPane({ ...session, pane }, handoffMarker, tmux);
+  const hookReason =
+    root && session.harness === "codex" ? prepareCodexPaneHook(root, pane, tmux, true) : undefined;
   tmux(["set-option", "-w", "-t", pane, "automatic-rename", "off"]);
   tmux(["set-option", "-w", "-t", pane, "allow-rename", "off"]);
-  return { ...session, pane, action: "launch-requested" };
+  return { ...session, pane, ...(hookReason ? { hookReason } : {}), action: "launch-requested" };
 }
 
 /**
@@ -578,6 +618,7 @@ async function sessionReport(
           socketPath,
           held ? handoff?.id : null,
           tmux,
+          root,
         );
         const observe = () => observeSession(session.role);
         const started = result.action === "launch-requested" && !held;

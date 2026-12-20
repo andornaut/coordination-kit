@@ -15,6 +15,7 @@ import {
   UsageError,
 } from "./command-line.ts";
 import { errorMessage } from "./coordination-cli.ts";
+import { runRebind } from "./rebind.ts";
 import { Refusal } from "./refusal.ts";
 import { runSessionCommand } from "./sessions.ts";
 import { runStart } from "./start.ts";
@@ -55,6 +56,9 @@ export async function main(args: string[], entry: string): Promise<number> {
     }
     if (request.command === "start") {
       return await runStart({}, request);
+    }
+    if (request.command === "rebind") {
+      return await runRebind({}, request);
     }
     if (request.command === "stop") {
       return await runStop({}, request);

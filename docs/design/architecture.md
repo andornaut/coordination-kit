@@ -72,7 +72,9 @@ A Claude frontend, pane marker or exited shell's marker whose ID is the
 registered conversation or in `clearedFrom` belongs to the role's session: a
 live session is kept and its markers are rewritten to the registered ID, and a
 relaunch resumes the registered ID. Any other ID still blocks the role. Codex
-sessions match only their registered conversation.
+sessions recognize a previous resume ID only when it is in Coordination Kit's
+`codexResetFrom` lineage and the exact managed pane corroborates the current
+registered thread with its title and markers.
 
 `check` reports two selected roles whose names collide in one tmux session.
 `start` places a new window at its alphabetical place; see
@@ -86,6 +88,13 @@ with the control socket that `role list` reports, upgrades the connection to a
 WebSocket, sends `initialize` and the `initialized` notification, reads the
 thread with `thread/read` and sends `thread/name/set` only when the thread has
 another name. Workspace Kit cannot create a Codex thread.
+
+Codex launches request `tui.terminal_title=["thread-title","thread-id"]`.
+An unnamed `/clear` or `/new` target emits its full UUID and the independent
+29-character ID prefix. A named thread emits its name and prefix. The
+[rebind command](../reference/commands.md#rebind) uses the complete unnamed
+UUID for a reset and lets Coordination Kit verify native ownership. The pane
+option `@codex_thread_short` exposes only the verified final 12 digits.
 
 ### Working directories
 

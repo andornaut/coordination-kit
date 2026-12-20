@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { codexTitleMatches } from "./codex-title.ts";
 import { resolveAddresses, roleEntry } from "./coordination-cli.ts";
 import { coordinationCommand } from "./installed-kits.ts";
 import type {
@@ -52,6 +53,19 @@ export function marker(revision: number, role: string, harness: string, id: stri
     .slice(0, 20)}`;
 }
 
+/** Existing markers include the registry revision at which they were written. */
+export function managedCodexMarker(pane: Pane, role: string, ids: ReadonlySet<string>): boolean {
+  const revision = /^sessions-r(\d+)-[0-9a-f]{20}$/.exec(pane.marker ?? "")?.[1];
+  return (
+    revision !== undefined &&
+    pane.role === role &&
+    pane.harness === "codex" &&
+    typeof pane.id === "string" &&
+    ids.has(pane.id) &&
+    [...ids].some((id) => pane.marker === marker(Number(revision), role, "codex", id))
+  );
+}
+
 export function quote(value: unknown): string {
   return `'${String(value).replaceAll("'", "'\\''")}'`;
 }
@@ -67,11 +81,15 @@ const MODE_ARGS: Record<Harness, Record<LaunchMode, string[]>> = {
   codex: { bypass: ["--dangerously-bypass-approvals-and-sandbox"], auto: ["--approve-for-me"] },
 };
 
+export const CODEX_TITLE_CONFIG = 'tui.terminal_title=["thread-title","thread-id"]';
+
 export function launchArgs(session: LaunchTarget, socket: string | null): string[] {
   if (session.harness === "codex") {
     // identity expects `resume` right after the global options, so the mode option follows it.
     return [
       "codex",
+      "-c",
+      CODEX_TITLE_CONFIG,
       "resume",
       ...MODE_ARGS.codex[session.mode],
       "--remote",
@@ -135,7 +153,12 @@ export function modeMatches(
 }
 
 /** Session fields Workspace Kit uses internally and leaves out of reports. */
-const INTERNAL_FIELDS = new Set(["missingMarkers", "remoteRequested", "requestedMode"]);
+const INTERNAL_FIELDS = new Set([
+  "missingMarkers",
+  "remoteRequested",
+  "requestedMode",
+  "threadTitleConfigured",
+]);
 
 /** A session as reports show it: without the internal fields. */
 export function reportedSession(session: unknown): unknown {
@@ -150,6 +173,7 @@ export interface FrontendIdentity {
   id: string | undefined;
   remoteRequested: boolean;
   mode: LaunchMode | null;
+  threadTitleConfigured?: true;
 }
 
 /** The value of OPTION in ARGV, given as `OPTION VALUE` or `OPTION=VALUE`. */
@@ -203,6 +227,10 @@ export function identity(socket: string | null, argv: string[]): FrontendIdentit
       ? {
           harness: "codex",
           id: ids[0],
+          ...(argv.filter((arg) => arg.startsWith("tui.terminal_title=")).length === 1 &&
+          argv.includes(CODEX_TITLE_CONFIG)
+            ? { threadTitleConfigured: true as const }
+            : {}),
           remoteRequested: optionValue(argv, "--remote") === `unix://${socket}`,
           mode: requestedMode(
             argv.includes("--dangerously-bypass-approvals-and-sandbox"),
@@ -309,8 +337,20 @@ export function plan(
     }
     const own = (candidate: string | null | undefined) =>
       isSessionConversation(record, harness, id, candidate);
+    const oldCodex = (candidate: string | null | undefined) =>
+      harness === "codex" &&
+      id === record.conversations.codex &&
+      typeof candidate === "string" &&
+      (record.codexResetFrom ?? []).includes(candidate);
     const sameConversation = (frontend: ProcessInfo) =>
-      frontend.harness === harness && own(frontend.id);
+      frontend.harness === harness && (own(frontend.id) || oldCodex(frontend.id));
+    const markedCodex = (pane: Pane) =>
+      harness === "codex" &&
+      typeof pane.id === "string" &&
+      (own(pane.id) || oldCodex(pane.id)) &&
+      pane.session === tmuxSession &&
+      pane.name === name &&
+      managedCodexMarker(pane, role, new Set([id, ...(record.codexResetFrom ?? [])]));
     const previous = options.previousSession;
     const isPreviousPane = (pane: Pane) =>
       previous?.state === "live" &&
@@ -321,6 +361,7 @@ export function plan(
     const relevant = panes.filter(
       (p) =>
         own(p.id) ||
+        oldCodex(p.id) ||
         isPreviousPane(p) ||
         (p.session === tmuxSession &&
           ((p.role === role && p.harness === harness) || p.name === name)) ||
@@ -329,6 +370,7 @@ export function plan(
     const owners = processes.filter(sameConversation);
     const verifiedShell = (pane: Pane) =>
       (pane.role === role && pane.harness === harness && own(pane.id)) ||
+      markedCodex(pane) ||
       (isPreviousPane(pane) &&
         (!pane.role || pane.role === role) &&
         (!pane.harness || pane.harness === harness) &&
@@ -369,11 +411,17 @@ export function plan(
       state = "dead";
     } else if (first) {
       const matchesRoot = (frontend: ProcessInfo) =>
-        sameConversation(frontend) && frontend.cwd === cwd;
+        sameConversation(frontend) &&
+        frontend.cwd === cwd &&
+        (harness !== "codex" ||
+          (!frontend.threadTitleConfigured && !oldCodex(frontend.id)) ||
+          (frontend.threadTitleConfigured &&
+            codexTitleMatches(first.title, id) &&
+            (!oldCodex(frontend.id) || (markedCodex(first) && frontend.remoteRequested === true))));
       state =
         first.frontends.filter(matchesRoot).length === 1 &&
         first.frontends.every(matchesRoot) &&
-        (!first.id || own(first.id)) &&
+        (!first.id || own(first.id) || markedCodex(first)) &&
         (!first.role || first.role === role) &&
         (!first.harness || first.harness === harness)
           ? "live"
@@ -399,6 +447,9 @@ export function plan(
         ? {
             remoteRequested: first.frontends[0]?.remoteRequested === true,
             requestedMode: first.frontends[0]?.mode ?? null,
+            ...(first.frontends[0]?.threadTitleConfigured
+              ? { threadTitleConfigured: true as const }
+              : {}),
             // Markers that name a cleared conversation are repaired to the current one.
             missingMarkers: first.role !== role || !first.harness || first.id !== id,
           }

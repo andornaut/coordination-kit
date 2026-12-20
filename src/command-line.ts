@@ -50,6 +50,11 @@ interface CommandSpec {
 }
 
 export const options: Record<string, OptionSpec> = {
+  pane: {
+    type: "string",
+    value: "%ID",
+    description: "Exact tmux pane ID of the managed Codex frontend.",
+  },
   handoff: {
     type: "string",
     value: "ID",
@@ -137,6 +142,14 @@ export const commands: Record<string, CommandSpec> = {
       "and wakes alone. For completed Codex handoffs, relaunch only exact accepted targets " +
       "whose frontend needs the configured launch mode or remote socket.",
   },
+  rebind: {
+    addresses: "optional",
+    options: ["pane"],
+    title: "Observe an exact managed Codex pane after a native thread change.",
+    description:
+      "Reconcile the pane with Coordination Kit when Codex starts an unnamed thread, " +
+      "and refresh its verified short thread ID. Installed as a pane-local title event handler.",
+  },
   stop: {
     addresses: "all",
     options: ["all"],
@@ -169,6 +182,9 @@ function spec(command: string): CommandSpec {
 function synopsis(command: string): string {
   if (command === "help") {
     return "help [COMMAND]";
+  }
+  if (command === "rebind") {
+    return "rebind --pane %ID";
   }
   return {
     optional: `${command} [ADDRESS...]`,
@@ -239,9 +255,7 @@ export function helpText(command?: string): string {
     "",
     wrap(description, 0),
     "",
-    "Arguments:",
-    wrap(ADDRESS, 11, "  ADDRESS "),
-    "",
+    ...(command === "rebind" ? [] : ["Arguments:", wrap(ADDRESS, 11, "  ADDRESS "), ""]),
     "Options:",
     ...[...names, ...GLOBAL_OPTIONS].map(optionLine),
   ].join("\n");
@@ -354,9 +368,16 @@ function parseRequest(command: string, args: string[]): Request {
     handoff: text(values.handoff),
     send: values.send === true,
     newConversation: values.new === true,
+    ...(typeof values.pane === "string" ? { pane: values.pane } : {}),
   };
   if (request.help) {
     return request;
+  }
+  if (
+    command === "rebind" &&
+    (!request.pane || !/^%\d+$/.test(request.pane) || positionals.length)
+  ) {
+    throw usage("rebind needs --pane %ID and no ADDRESS");
   }
   if (values.handoff === "") {
     throw usage("--handoff needs an ID");
