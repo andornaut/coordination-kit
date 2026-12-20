@@ -66,45 +66,56 @@ markers to the new ID, and resumes the new ID on the next launch.
 
 ## Prepare a handoff target
 
-Coordination Kit registers a handoff target only when `coordination-kit role
-join ADDRESS` runs inside the target session; see Coordination Kit's
+Coordination Kit 23.4 or later records the target when
+`coordination-kit role join ADDRESS` runs inside it before the handoff is sent;
+see Coordination Kit's
 [handoffs](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#handoffs).
-The `workspace-handoff` skill, which `start` installs in the workspace
-root, orders these steps with each source's parking and delivery; see
+The `workspace-handoff` skill, which `start` installs in the workspace root,
+orders these steps with each source's parking and delivery; see
 [Managed skills](../design/architecture.md#managed-skills).
-Prepare a Claude target in this order:
 
-1. `coordination-kit handoff open --harness HARNESS ADDRESS...`, then
-   `coordination-kit handoff ready`.
-2. `workspace-kit start --handoff ID --new`, after inspecting the targets with
-   `workspace-kit status --handoff ID`. Each target gets a fresh Claude
-   conversation, launched with `--session-id`, whether or not the role already
-   has one. The start report shows it as `conversation` with
-   `registered: false`, and the held startup instructions tell the session to
-   first run the installed Coordination Kit CLI as
-   `node 'CLI' --root 'ROOT' role join ADDRESS`, where `CLI` is the `bin` entry of
-   the Coordination Kit installed at the workspace root
-   (`node_modules/@andornaut/coordination-kit/dist/cli.js`), and keep the
-   handoff hold.
-3. Verify the targets with `workspace-kit status --handoff ID`: each target
-   is `live` on the target harness in its window, and the report adds no
-   `remote-configuration-mismatch` or `mode-mismatch` problem.
-4. `coordination-kit handoff send ID`. The target session runs `role join ADDRESS`.
-5. `coordination-kit handoff complete ID`, then `workspace-kit status ADDRESS`
-   reports the roles live on the target harness.
+1. The coordinator runs `coordination-kit handoff open --harness HARNESS ADDRESS...`.
+2. Inspect the targets with `workspace-kit status --handoff ID`, then for a
+   Claude handoff run `workspace-kit start --handoff ID --new`. Each target
+   gets a fresh Claude conversation, launched with `--session-id`, whether or
+   not the role already has one. The start report shows its `conversation` and
+   `registered: false`. For Codex, follow the steps below.
+3. The held startup instructions tell each target to run
+   `coordination-kit role join ADDRESS` using the workspace's installed CLI and retain the handoff
+   hold. Verify the recorded target and its exact live frontend, including the
+   configured launch mode and remote connection. `workspace-kit status --handoff ID`
+   reports known frontend facts; check hand-started Codex
+   targets through the native frontend where the report lacks verification.
+4. The targets request their sources' handoff notes and await readiness using
+   Coordination Kit's [target-driven handoff](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#target-driven-handoff).
+   The coordinating target sends and completes the handoff after every source
+   is ready and the work in the `workspace-handoff` skill is satisfied.
 
-To roll back before `handoff complete`, run `coordination-kit handoff cancel
-ID` and exit each started target frontend in its pane. Workspace Kit selects
-sessions on each role's registered harness, so it does not stop the targets of
-a cancelled handoff.
+To roll back before `handoff complete`, the coordinator runs
+`coordination-kit handoff cancel ID` and exits each started target frontend in
+its pane. Workspace Kit selects sessions on each role's registered harness,
+so it does not stop the targets of a cancelled handoff.
 
 Workspace Kit cannot create a Codex thread. For a Codex target with no
 registered conversation, `start --handoff ID --new` reports the role as
 blocked with the command to run: launch Codex in the role's tmux window and
-run `node 'CLI' --root 'ROOT' role join ADDRESS` there. A Codex target with a
-registered conversation is reported as blocked with
+run `role join ADDRESS` there using the installed Coordination Kit CLI. A
+Codex target with a registered conversation is reported as blocked with
 `--new creates only Claude conversations`; prepare it with
 `workspace-kit start --handoff ID`, which resumes that conversation.
+
+After a completed Codex handoff, run `workspace-kit start --handoff ID` from
+outside the selected target panes (another session or a plain shell) when the
+frontends are idle. To select
+particular roles, add their addresses. The command requires each target
+conversation recorded during the handoff to match the current registry. It
+keeps correctly configured frontends and relaunches missing, exited or
+verified incompatible frontends with their exact registered conversations,
+working directories and launch settings. A live frontend with a pending
+prompt or ambiguous identity is preserved. If a hand-started target cannot be
+verified, exit it normally when idle and clear the now-idle unmarked pane
+before retrying. A frontend in an unexpected tmux window is also preserved.
+Use `workspace-kit status ADDRESS` to verify the completed target.
 
 ## Stop and restart a workspace
 

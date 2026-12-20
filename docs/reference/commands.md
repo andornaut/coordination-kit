@@ -62,7 +62,8 @@ sessions are on the handoff's target harness. Without `ADDRESS`, the command
 selects every role of the handoff. Each `ADDRESS` must name only roles of the
 handoff.
 
-A handoff target is held: `start --handoff` skips the role check, sends no
+A target of a `preparing` or `sent` handoff is held: `start --handoff` skips
+the role check, sends no
 startup instructions, leaves the runner and wakes alone and records the
 handoff ID on each launched pane as `@session-handoff-marker`. The startup
 instructions that `start --handoff` and `instructions --handoff` write tell
@@ -73,19 +74,33 @@ as `start --handoff` would launch them.
 whether or not the role has a registered Claude conversation. It launches the
 session with `claude --session-id NEW` and reports the role with
 `conversation` and `registered: false`. Its startup instructions tell the
-session to first run `role join ADDRESS`, which registers the new conversation.
+session to first run `role join ADDRESS`, which registers the new conversation
+before the handoff is sent.
 Workspace Kit cannot create a Codex thread: `--new` reports a Codex target
 with no registered conversation as blocked with the command to run, and any
 other Codex target as blocked with `--new creates only Claude conversations`.
 
-Only a `preparing` or `sent` handoff has targets to prepare. The command
-refuses with exit 3:
+For a completed Codex handoff, `start --handoff ID [ADDRESS...]` requires
+Coordination Kit 23.4 or later and a recorded accepted target conversation
+for each role. Each selected target must still match its effective Codex
+binding. The command keeps an exact live frontend with the configured
+remote socket and launch mode, or exits an exact incompatible frontend
+through the same guards as `stop` and resumes the accepted conversation in
+its named window. Missing or exited targets are launched normally. A pending
+prompt, ambiguous frontend or unexpected tmux window blocks relaunch.
+The command leaves the runner and wakes alone. Invoke it from outside the
+selected target panes at an idle boundary; see
+[Prepare a handoff target](../guides/operations.md#prepare-a-handoff-target).
+Use `status ADDRESS...` after completion.
 
-| Refusal                                                                                   | When                                           |
-| ----------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| `{"error": "handoff-closed", "handoff": ID, "state": STATE, "reason": TEXT}`              | The handoff is `completed` or `cancelled`.     |
-| `{"error": "address-not-in-handoff", "address": ADDRESS, "handoff": ID}`                  | An `ADDRESS` names a role outside the handoff. |
-| `{"error": CODE, "handoff": ID}`, with Coordination Kit's code, such as `handoff-missing` | Coordination Kit refuses `handoff show ID`.    |
+The handoff commands refuse with exit 3:
+
+| Refusal                                                                                   | When                                                                                                                 |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `{"error": "handoff-closed", "handoff": ID, "state": STATE, "reason": TEXT}`              | The handoff is cancelled, or completed except for `start --handoff ID` without `--new` on a completed Codex handoff. |
+| `{"error": "handoff-target-unverified", "handoff": ID}`                                   | A completed Codex handoff lacks exact accepted target conversation IDs.                                              |
+| `{"error": "address-not-in-handoff", "address": ADDRESS, "handoff": ID}`                  | An `ADDRESS` names a role outside the handoff.                                                                       |
+| `{"error": CODE, "handoff": ID}`, with Coordination Kit's code, such as `handoff-missing` | Coordination Kit refuses `handoff show ID`.                                                                          |
 
 ### Output and exit status
 
@@ -358,7 +373,7 @@ leaves the runner alone and keeps the wake pause.
 | Live session      | Kept. One whose frontend lacks its [remote configuration](configuration.md#remote-configuration) or [launch mode](configuration.md#launch-mode-match) is reported as blocked, and `start --all` keeps the wake pause.                                                                                                                                               |
 | Guard             | Runs `coordination-kit role check ADDRESS` before each launch. A role that fails it, or whose working directory is missing, is reported as blocked without launching it.                                                                                                                                                                                            |
 | Launch            | In the role's [working directory](../design/architecture.md#working-directories) and its tmux window named after its [session name](../design/architecture.md#session-names), with `claude --resume` or `codex resume` and the option of its [launch mode](configuration.md#launch-modes). Codex uses the control socket that `coordination-kit role list` reports. |
-| Window placement  | A session missing from an existing tmux session gets a new window at its alphabetical place by window name: before the first window, in index order, whose name sorts after it, or after the last window. Existing windows are never moved, renumbered or restarted.                                                                                                |
+| Window placement  | A session missing from an existing tmux session gets a new window at its alphabetical place by window name: before the first window, in index order, whose name sorts after it, or after the last window. Existing windows are never moved or renumbered. A completed Codex handoff may relaunch its exact target.                                                  |
 | Claude prompt     | Watches each launched Claude pane for up to 60 seconds for Claude's development-channels warning ("Loading development channels"). When the warning names exactly the `coordination-kit` server and has the local-development option selected, sends Enter to confirm it.                                                                                           |
 | Codex thread name | Names the thread of each launched or kept Codex session with its [session title](../design/architecture.md#codex-thread-names). Each such role reports `nameStatus`: `set`, `unchanged`, or `failed` with `nameReason`.                                                                                                                                             |
 | Instructions      | Sends each launched session its [startup instructions](../design/architecture.md#startup-instructions) after verifying the exact live binding.                                                                                                                                                                                                                      |
@@ -371,8 +386,8 @@ the timeout. A Codex thread name failure never blocks the launch: `start` adds
 a `codex-thread-name-failed` problem with the message
 `ROLE: Codex thread name not set: REASON` and exits 1.
 
-`--handoff ID` prepares the held [handoff targets](#handoff-targets) on the
-handoff's target harness. `--new` creates each Claude conversation with its
+`--handoff ID` prepares held [handoff targets](#handoff-targets) or relaunches
+accepted targets of a completed Codex handoff when needed. `--new` creates each Claude conversation with its
 registered ID, launched with `--session-id`; with `--handoff`, each Claude
 target gets a fresh ID instead, as [Handoff targets](#handoff-targets)
 describes. Without both `--handoff` and `--new`, a role with no conversation on
