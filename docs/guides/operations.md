@@ -62,7 +62,9 @@ Verify `ok`, the project ID, each exact registered conversation ID and working
 directory in the report. After a handoff to Codex, run these commands once the
 handoff is complete and the target is effective. Use the native client to
 inspect held targets or other harnesses when supported. If membership or
-assignment is unavailable, report that limitation.
+assignment is unavailable, report that limitation. Codex may reject assignment
+for an empty conversation created by `/clear` or `/new`. Retry assignment after
+its first durable turn.
 
 Project assignment uses the native metadata API and preserves the registered
 checkout, existing conversations and unrelated project groups. Startup and
