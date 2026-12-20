@@ -23,7 +23,7 @@ import {
   workspaceLayout,
 } from "./coordination-cli.ts";
 import type { Refusal } from "./refusal.ts";
-import { coordinationKit, roleEntry } from "./testing/coordination-kit.ts";
+import { coordinationKit, type FixtureRole, roleEntry } from "./testing/coordination-kit.ts";
 import type { Env, ProcessResult } from "./types.ts";
 
 const id = "12345678-1234-1234-1234-123456789abc";
@@ -111,8 +111,22 @@ const captured = JSON.parse(
 ) as Record<string, ProcessResult & { stdout: string }>;
 const capturedJson = (name: string): unknown => JSON.parse(captured[name]!.stdout);
 
-test("real Coordination Kit 23.3.0 role list output is accepted with instructions and cleared IDs", () => {
-  const list = normaliseRoleList(capturedJson("role-list"));
+// Adapt historical test data only, retaining its instructions, cleared IDs and other facts.
+// The runtime reader requires the current three-harness contract.
+function currentRoleListFixture(raw: unknown): unknown {
+  const list = raw as { roles: FixtureRole[] };
+  return {
+    ...list,
+    roles: list.roles.map((role) => ({
+      ...role,
+      conversations: { ...role.conversations, mistral: null },
+      mistralSession: null,
+    })),
+  };
+}
+
+test("role list retains captured instructions and cleared IDs with current Mistral fields", () => {
+  const list = normaliseRoleList(currentRoleListFixture(capturedJson("role-list")));
   assert.deepEqual(
     Object.values(list.apps).map(({ app, instructions }) => [app, instructions]),
     [
@@ -143,7 +157,7 @@ test("real Coordination Kit 23.3.0 role list output is accepted with instruction
 });
 
 test("real Coordination Kit 23.3.0 status output gives role counts, stale channels and the wake pause", () => {
-  const list = normaliseRoleList(capturedJson("role-list"));
+  const list = normaliseRoleList(currentRoleListFixture(capturedJson("role-list")));
   const store = normaliseCoordinationStatus(capturedJson("status"));
   assert.deepEqual(store, {
     status: "available",
@@ -643,7 +657,15 @@ test("completed Codex handoff accepts the recorded target from Coordination Kit 
     "ho-1",
     true,
   );
-  const roles = readRoleList({ ck: () => fixture["role-list"]! }, "/scratch/ws");
+  const roles = readRoleList(
+    {
+      ck: () => ({
+        status: 0,
+        stdout: JSON.stringify(currentRoleListFixture(JSON.parse(fixture["role-list"]!.stdout!))),
+      }),
+    },
+    "/scratch/ws",
+  );
   assert.deepEqual(handoff, {
     id: "ho-1",
     state: "completed",
@@ -663,18 +685,66 @@ test("completed Codex handoff accepts the recorded target from Coordination Kit 
   );
 });
 
-test("role list normalizes Mistral conversation bindings and older two-harness records", () => {
+test("role list requires the current Mistral binding and native proof fields", () => {
   const raw = output();
   const role = raw.roles[0]!;
   delete role.conversations.mistral;
-  assert.equal(normaliseRoleList(raw).roles[role.address]?.conversations.mistral, null);
-  role.harness = "mistral";
   assert.throws(() => normaliseRoleList(raw), /Unexpected coordination-kit role list output/);
+  role.harness = "mistral";
   role.conversations.mistral = id;
   assert.equal(normaliseRoleList(raw).roles[role.address]?.harness, "mistral");
   assert.equal(normaliseRoleList(raw).roles[role.address]?.conversations.mistral, id);
   role.conversations.mistral = "not-a-uuid";
   assert.throws(() => normaliseRoleList(raw), /Unexpected coordination-kit role list output/);
+  role.conversations.mistral = id;
+  delete role.mistralSession;
+  assert.throws(() => normaliseRoleList(raw), /Unexpected coordination-kit role list output/);
+  role.mistralSession = { nativeId: id, cwd: "/games", pid: 12, startTime: "1001" };
+  assert.deepEqual(normaliseRoleList(raw).roles[role.address]?.mistralSession, role.mistralSession);
+  role.mistralSession = { nativeId: id, cwd: "/games", pid: 12, startTime: 1001 };
+  assert.throws(() => normaliseRoleList(raw), /Unexpected coordination-kit role list output/);
+  assert.throws(
+    () => normaliseRoleList(capturedJson("role-list")),
+    /Unexpected coordination-kit role list output/,
+  );
+});
+
+test("real Coordination Kit 24.2.0 role list records exact Vibe proof across handoff, clear and exit", () => {
+  // Captured from the disposable Vibe 3.2.7 native frontend integration, source CK 43babfa.
+  const raw = JSON.parse(
+    readFileSync(
+      new URL("./testing/coordination-kit-24.2.0-role-list.json", import.meta.url),
+      "utf8",
+    ),
+  ) as Record<string, unknown>;
+  const stages = ["initial", "held", "active", "cleared", "inactive"].map((stage) =>
+    normaliseRoleList(raw[stage]),
+  );
+  const [initial, held, active, cleared, inactive] = stages.map(
+    (stage) => stage.roles["vibe-fixture"]!,
+  );
+  assert.equal(initial!.harness, "claude");
+  assert.equal(initial!.conversations.mistral, null);
+  assert.equal(initial!.mistralSession, null);
+  assert.equal(held!.harness, "claude");
+  assert.ok(held!.mistralSession);
+  assert.equal(held!.mistralSession.nativeId, held!.conversations.mistral);
+  assert.equal(held!.mistralSession.cwd, held!.cwd);
+  assert.equal(active!.harness, "mistral");
+  assert.deepEqual(active!.mistralSession, held!.mistralSession);
+  assert.equal(active!.conversations.mistral, held!.conversations.mistral);
+  assert.ok(cleared!.mistralSession);
+  assert.equal(cleared!.mistralSession.nativeId, cleared!.conversations.mistral);
+  assert.notEqual(cleared!.conversations.mistral, active!.conversations.mistral);
+  assert.equal(cleared!.mistralSession.pid, held!.mistralSession.pid);
+  assert.equal(cleared!.mistralSession.startTime, held!.mistralSession.startTime);
+  assert.equal(inactive!.conversations.mistral, cleared!.conversations.mistral);
+  assert.equal(inactive!.mistralSession, null);
+  assert.equal(stages[4]!.revision, stages[3]!.revision);
+  for (const stage of stages) {
+    assert.equal(stage.roles.coordinator!.conversations.mistral, null);
+    assert.equal(stage.roles.coordinator!.mistralSession, null);
+  }
 });
 
 test("only the exact fresh Vibe target binding permits one revision change", () => {

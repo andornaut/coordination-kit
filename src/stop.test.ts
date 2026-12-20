@@ -153,7 +153,7 @@ test("stop verifies a normal exit when draft and question visibility is unavaila
   for (const harness of ["codex", "claude"]) {
     const { calls, frontend, output, pane, ports, root, state } = workspace(t);
     state.roles[0]!.harness = harness;
-    state.roles[0]!.conversations = { claude: null, codex: null, [harness]: id };
+    state.roles[0]!.conversations = { claude: null, codex: null, mistral: null, [harness]: id };
     frontend.harness = harness;
     let live = true;
     const unmarked = {

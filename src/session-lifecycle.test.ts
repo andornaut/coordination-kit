@@ -162,7 +162,7 @@ test("status reports Coordination Kit's role check and wakes beside the session 
       ["status", "--format", "json"],
     ],
   );
-  state.roles[0]!.conversations = { claude: target, codex: null };
+  state.roles[0]!.conversations = { claude: target, codex: null, mistral: null };
   assert.equal(await main(ports, ["status", "--root", root, "coordinator"]), 0);
   assert.equal(report.roleCheck.passed, false);
   assert.equal(report.sessions[0].state, "unbound");
@@ -400,7 +400,7 @@ test("--new is limited to launching Claude sessions", async (t) => {
 test("--handoff --new launches a fresh Claude handoff target that joins first", async (t) => {
   const { ck, root, state } = startupFixture(t);
   // The coordinator is registered on Codex only; Claude is the handoff target.
-  state.roles[0]!.conversations = { codex: id, claude: null };
+  state.roles[0]!.conversations = { codex: id, claude: null, mistral: null };
   state.handoffs = {
     "ho-1": { state: "preparing", to: "claude", roles: ["coordinator"] },
     "ho-2": { state: "sent", to: "codex", roles: ["coordinator"] },
@@ -442,7 +442,7 @@ test("--handoff --new launches a fresh Claude handoff target that joins first", 
   assert.equal(session.orientation.state, "not-sent");
 
   // A Codex target cannot be created, and --new needs --handoff.
-  state.roles[0]!.conversations = { codex: null, claude: target };
+  state.roles[0]!.conversations = { codex: null, claude: target, mistral: null };
   await assert.rejects(
     launch(ports, ["--new", "--handoff", "ho-2", "--root", root, "coordinator"]),
     (error: Error) =>
@@ -452,13 +452,13 @@ test("--handoff --new launches a fresh Claude handoff target that joins first", 
       ),
   );
   // A registered Codex target is refused too: --new creates only Claude and Mistral conversations.
-  state.roles[0]!.conversations = { codex: id, claude: target };
+  state.roles[0]!.conversations = { codex: id, claude: target, mistral: null };
   await assert.rejects(
     launch(ports, ["--new", "--handoff", "ho-2", "--root", root, "coordinator"]),
     /--new creates only Claude and Mistral conversations/,
   );
   state.roles[0]!.harness = "claude";
-  state.roles[0]!.conversations = { codex: id, claude: null };
+  state.roles[0]!.conversations = { codex: id, claude: null, mistral: null };
   await assert.rejects(
     launch(ports, ["--new", "--root", root, "coordinator"]),
     /coordinator: no registered claude conversation$/,

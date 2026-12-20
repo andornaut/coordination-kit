@@ -204,15 +204,9 @@ export function normaliseRoleList(raw: unknown): RoleList {
       !isHarness(entry.harness) ||
       !isObject(conversations) ||
       !HARNESSES.every(
-        (harness) =>
-          conversations[harness] === null ||
-          text(conversations[harness]) ||
-          (harness === "mistral" &&
-            entry.harness !== "mistral" &&
-            conversations.mistral === undefined),
+        (harness) => conversations[harness] === null || text(conversations[harness]),
       ) ||
-      (conversations.mistral !== undefined &&
-        conversations.mistral !== null &&
+      (conversations.mistral !== null &&
         !(
           typeof conversations.mistral === "string" && CONVERSATION_ID.test(conversations.mistral)
         )) ||
@@ -225,12 +219,7 @@ export function normaliseRoleList(raw: unknown): RoleList {
     }
     const native = entry.mistralSession;
     let mistralSession: MistralSessionProof | null = null;
-    if (native === undefined) {
-      // A legacy two-harness role list has no Vibe binding or native proof.
-      if (entry.harness === "mistral" || conversations.mistral != null) {
-        throw invalid(address);
-      }
-    } else if (native !== null) {
+    if (native !== null) {
       if (
         !isObject(native) ||
         typeof native.nativeId !== "string" ||
@@ -266,7 +255,7 @@ export function normaliseRoleList(raw: unknown): RoleList {
       conversations: {
         claude: conversations.claude as string | null,
         codex: conversations.codex as string | null,
-        mistral: (conversations.mistral ?? null) as string | null,
+        mistral: conversations.mistral as string | null,
       },
       clearedFrom: [...entry.clearedFrom],
       mistralSession,
