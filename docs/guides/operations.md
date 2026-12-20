@@ -66,7 +66,7 @@ markers to the new ID, and resumes the new ID on the next launch.
 
 ## Prepare a handoff target
 
-Coordination Kit 23.4 or later records the target when
+Coordination Kit records the target when
 `coordination-kit role join ADDRESS` runs inside it before the handoff is sent;
 see Coordination Kit's
 [handoffs](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#handoffs).

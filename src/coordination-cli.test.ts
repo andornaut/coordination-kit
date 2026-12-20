@@ -624,26 +624,30 @@ test("handoff show yields an open handoff's target harness and roles, and refuse
   );
 });
 
-test("completed Codex handoff accepts the recorded target from Coordination Kit 23.4", () => {
+test("completed Codex handoff accepts the recorded target from Coordination Kit 24.0.0", () => {
   const fixture = JSON.parse(
-    readFileSync(new URL("./testing/coordination-kit-23.4.0.json", import.meta.url), "utf8"),
+    readFileSync(new URL("./testing/coordination-kit-24.0.0.json", import.meta.url), "utf8"),
   ) as Record<string, ProcessResult>;
   const handoff = readHandoff(
     { ck: () => fixture["handoff-show-completed"]! },
-    "/workspace",
+    "/scratch/ws",
     "ho-1",
     true,
   );
-  const roles = readRoleList({ ck: () => fixture["role-list"]! }, "/workspace");
+  const roles = readRoleList({ ck: () => fixture["role-list"]! }, "/scratch/ws");
   assert.deepEqual(handoff, {
     id: "ho-1",
     state: "completed",
     to: "codex",
-    roles: ["operator"],
-    targets: { operator: id },
+    roles: ["workspace-kit"],
+    targets: { "workspace-kit": id },
   });
-  assert.equal(roles.roles.operator?.conversations.codex, handoff.targets?.operator);
-  assert.equal(roles.roles.operator?.harness, handoff.to);
+  assert.equal(
+    roles.roles["workspace-kit"]?.conversations.codex,
+    handoff.targets?.["workspace-kit"],
+  );
+  assert.equal(roles.roles["workspace-kit"]?.harness, handoff.to);
+  assert.equal(roles.roles["workspace-kit"]?.short, "ws-kit");
   assert.throws(
     () => normaliseHandoff(capturedJson("handoff-show-completed"), "ho-2", true),
     (error: Refusal) => error.code === "handoff-closed",

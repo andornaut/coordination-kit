@@ -1,12 +1,12 @@
-// A Coordination Kit 23.3 CLI port that serves its JSON output from a mutable state.
+// A Coordination Kit CLI port that serves its JSON output from a mutable state.
 import { join } from "node:path";
 
 import type { CkPort, ProcessResult } from "../types.ts";
 
 /**
  * A role list entry. Tests may set any field, including invalid values. `short` defaults to the
- * app ID, as in Coordination Kit, and `instructions`, the role instructions file, to null, a role
- * without role instructions.
+ * app ID, and `instructions`, the role instructions file, to null, a role without role
+ * instructions.
  */
 export interface FixtureRole {
   address: string;

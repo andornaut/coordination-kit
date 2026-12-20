@@ -1,0 +1,12 @@
+{
+  "handoff-show-completed": {
+    "status": 0,
+    "stdout": "{\"schema\":1,\"handoff\":{\"from\":\"claude\",\"id\":\"ho-1\",\"openedAt\":\"2026-12-20T01:44:53.453Z\",\"roles\":[{\"from\":\"claude\",\"hold\":\"handoff-ho-1-workspace-kit\",\"readyAt\":\"2026-12-20T01:44:53.521Z\",\"role\":\"workspace-kit\",\"target\":\"12345678-1234-1234-1234-123456789abc\"}],\"scope\":[\"workspace-kit\"],\"state\":\"completed\",\"to\":\"codex\",\"updatedAt\":\"2026-12-20T01:44:53.585Z\"},\"holds\":[{\"id\":\"handoff-ho-1-workspace-kit\",\"reason\":\"handoff ho-1 to codex\",\"releasedAt\":\"2026-12-20T01:44:53.585Z\",\"role\":\"workspace-kit\",\"scope\":\"role\",\"setAt\":\"2026-12-20T01:44:53.521Z\",\"state\":\"released\"}]}\n",
+    "stderr": ""
+  },
+  "role-list": {
+    "status": 0,
+    "stdout": "{\"schema\":1,\"apps\":[{\"app\":\"workspace-kit\",\"branch\":\"main\",\"instructions\":null,\"name\":\"workspace-kit\",\"path\":\"/scratch/ws\",\"short\":\"ws-kit\"}],\"codexControlSocket\":\"/tmp/.codex/app-server-control/app-server-control.sock\",\"revision\":4,\"roles\":[{\"address\":\"workspace-kit\",\"app\":\"workspace-kit\",\"clearedFrom\":[],\"conversations\":{\"claude\":\"11111111-2222-4333-8444-555555555555\",\"codex\":\"12345678-1234-1234-1234-123456789abc\"},\"cwd\":\"/scratch/ws\",\"default\":true,\"harness\":\"codex\",\"instructions\":null,\"role\":null,\"short\":\"ws-kit\"}],\"root\":\"/scratch/ws\",\"stateDir\":\"/scratch/ws/.coordination-kit\"}\n",
+    "stderr": ""
+  }
+}

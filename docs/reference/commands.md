@@ -81,7 +81,7 @@ with no registered conversation as blocked with the command to run, and any
 other Codex target as blocked with `--new creates only Claude conversations`.
 
 For a completed Codex handoff, `start --handoff ID [ADDRESS...]` requires
-Coordination Kit 23.4 or later and a recorded accepted target conversation
+a recorded accepted target conversation
 for each role. Each selected target must still match its effective Codex
 binding. The command keeps an exact live frontend with the configured
 remote socket and launch mode, or exits an exact incompatible frontend

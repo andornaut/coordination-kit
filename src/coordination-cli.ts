@@ -116,7 +116,7 @@ export function instructionsPath(entry: Record<string, unknown>): string | null 
 }
 
 /**
- * Normalise `role list` output (Coordination Kit 23.3):
+ * Normalise `role list` output (Coordination Kit 24):
  *
  *   {"schema": 1, "revision": N, "root": ABS, "stateDir": ABS, "codexControlSocket": ABS|null,
  *    "apps": [{"app", "name", "path": ABS, "branch", "short", "instructions": ABS|null}],
