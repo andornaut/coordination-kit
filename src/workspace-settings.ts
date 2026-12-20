@@ -16,7 +16,7 @@ export class ConfigMissing extends Refusal {
 }
 
 /**
- * Read workspace-kit.json at the workspace root: `{schema: 5, namespace, harnesses: {claude,
+ * Read workspace-kit.json at the workspace root: `{schema: 6, tmuxSessionSuffix, harnesses: {claude,
  * codex}, delivery}`. Every key is optional except the schema.
  */
 export function readWorkspaceSettings(
@@ -56,10 +56,10 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   if (!isObject(metadata)) {
     throw new Error(`${file}: expected an object`);
   }
-  if (metadata.schema !== 5) {
-    throw new Error(`${file}: schema must be 5`);
+  if (metadata.schema !== 6) {
+    throw new Error(`${file}: schema must be 6`);
   }
-  const extra = unknownKeys(metadata, ["schema", "namespace", "harnesses", "delivery"]);
+  const extra = unknownKeys(metadata, ["schema", "tmuxSessionSuffix", "harnesses", "delivery"]);
   if (extra.length) {
     throw new Error(`${file}: unknown settings ${extra.join(", ")}`);
   }
@@ -82,9 +82,9 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   const tmuxName = (value: unknown): value is string =>
     typeof value === "string" && TMUX_NAME.test(value);
   const inferred = basename(root).replaceAll(/[^A-Za-z0-9_-]/g, "-");
-  const { namespace = tmuxName(inferred) ? inferred : "workspace" } = metadata;
-  if (!tmuxName(namespace)) {
-    throw new Error(`${file}: invalid namespace: ${TMUX_NAME_RULE}`);
+  const { tmuxSessionSuffix = tmuxName(inferred) ? inferred : "workspace" } = metadata;
+  if (!tmuxName(tmuxSessionSuffix)) {
+    throw new Error(`${file}: invalid tmuxSessionSuffix: ${TMUX_NAME_RULE}`);
   }
   if (!isObject(harnesses) || unknownKeys(harnesses, ["claude", "codex"]).length) {
     throw new Error(`${file}: harnesses must contain only claude and codex`);
@@ -101,7 +101,7 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
     throw new Error(`${file}: harnesses.codex must contain only mode`);
   }
   return {
-    namespace,
+    tmuxSessionSuffix,
     claude: { mode: launchMode(file, "claude", claude.mode), remoteControl },
     codex: { mode: launchMode(file, "codex", codex.mode) },
     deliveryManaged: managed,

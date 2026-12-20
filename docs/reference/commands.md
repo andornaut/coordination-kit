@@ -204,7 +204,7 @@ workspace-kit check [ADDRESS...] [--root DIR]
 ```
 
 Checks configuration. It validates `workspace-kit.json`, including its
-[namespace](configuration.md#namespace), and checks that:
+[`tmuxSessionSuffix`](configuration.md#tmuxsessionsuffix), and checks that:
 
 - Coordination Kit, Delivery Kit and Workspace Kit are installed and readable
   at the workspace root and inside the

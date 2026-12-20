@@ -88,7 +88,7 @@ const pane: Pane = {
   frontends: [frontend],
 };
 const settings: SessionSettings = {
-  namespace: "fixture",
+  tmuxSessionSuffix: "fixture",
   claude: { mode: "auto", remoteControl: true },
   codex: { mode: "auto" },
 };
@@ -556,10 +556,10 @@ test("a missing session joins its existing tmux session", () => {
 
 // workspace-kit.json with the fixture session settings.
 function writeWorkspace(root: string) {
-  const { claude, codex, namespace } = settings;
+  const { claude, codex, tmuxSessionSuffix } = settings;
   writeFileSync(
     join(root, "workspace-kit.json"),
-    JSON.stringify({ schema: 5, namespace, harnesses: { claude, codex } }),
+    JSON.stringify({ schema: 6, tmuxSessionSuffix, harnesses: { claude, codex } }),
   );
 }
 
@@ -1057,7 +1057,7 @@ test("Claude instructions send needs Remote Control only when harnesses.claude.r
       wake: { status: "accepted" },
     })),
     readWorkspaceSettings: () => ({
-      namespace: "fixture",
+      tmuxSessionSuffix: "fixture",
       claude: { mode: "auto", remoteControl },
       codex: { mode: "auto" },
       deliveryManaged: false,

@@ -166,7 +166,7 @@ test(
           ...workspace,
           readFile: () =>
             JSON.stringify({
-              schema: 5,
+              schema: 6,
               delivery: { managed: true, notify: ["sample"] },
             }),
           launchSessions: async (_ports, request) => {
@@ -362,7 +362,7 @@ test("handoff preparation launches the target harness without runners or wakes",
   const result = await main(
     {
       ...ports,
-      readFile: () => JSON.stringify({ schema: 5, delivery: { managed: true } }),
+      readFile: () => JSON.stringify({ schema: 6, delivery: { managed: true } }),
       dk: () => assert.fail("held preparation contacted a runner"),
       launchSessions: async (_ports, request) => {
         requests.push(request);
@@ -409,7 +409,7 @@ test("start reports the fresh conversation of an unregistered handoff target", a
   const result = await main(
     {
       ...ports,
-      readFile: () => JSON.stringify({ schema: 5 }),
+      readFile: () => JSON.stringify({ schema: 6 }),
       launchSessions: async (_ports, request) => {
         return [
           {
@@ -449,7 +449,7 @@ test("start launches only roles whose role check passes, one check per role", as
     {
       ...ports,
       ck,
-      readFile: () => JSON.stringify({ schema: 5 }),
+      readFile: () => JSON.stringify({ schema: 6 }),
       launchSessions: async (_ports, request) => {
         launched.push(request.addresses[0]);
         return [{ role: request.addresses[0], state: "live" }] as Session[];
@@ -503,7 +503,7 @@ test("an unscoped start skips unbound roles and a selected one is blocked", asyn
   const output: string[] = [];
   const ports = {
     ...workspacePorts(t, state),
-    readFile: () => JSON.stringify({ schema: 5 }),
+    readFile: () => JSON.stringify({ schema: 6 }),
     launchSessions: async (_ports: Ports, request: ResolvedRequest) => {
       launched.push(request.addresses[0]);
       if (request.addresses[0] === "unbound") {
@@ -535,7 +535,7 @@ test("start rejects an invalid workspace-kit.json before reconciling sessions or
       },
       ["--all", "--root", workspace.root],
     ),
-    /schema must be 5/,
+    /schema must be 6/,
   );
 });
 
@@ -574,7 +574,7 @@ test("start passes the role list revision on and a scoped start leaves the runne
   const result = await main(
     {
       ...ports,
-      readFile: () => JSON.stringify({ schema: 5, delivery: { managed: true } }),
+      readFile: () => JSON.stringify({ schema: 6, delivery: { managed: true } }),
       dk: () => assert.fail("a scoped start contacted the runner"),
       launchSessions: async ({ ck }, request, revision) => {
         assert.equal(ck, ports.ck);
@@ -605,7 +605,7 @@ test("start syncs the managed skills first and a failed sync launches nothing", 
     main(
       {
         ...ports,
-        readFile: () => JSON.stringify({ schema: 5 }),
+        readFile: () => JSON.stringify({ schema: 6 }),
         launchSessions: async (_ports, request) => {
           launches += 1;
           return [{ role: request.addresses[0], state: "live" }] as Session[];
@@ -645,7 +645,7 @@ test("start names each Codex thread it launches or keeps, and a failure only add
   const output: string[] = [];
   const ports = {
     ...workspacePorts(t, state),
-    readFile: () => JSON.stringify({ schema: 5 }),
+    readFile: () => JSON.stringify({ schema: 6 }),
     launchSessions: async (_ports: Ports, request: ResolvedRequest) => {
       const role = String(request.addresses[0]);
       const codex = role === "reporting/reviewer";

@@ -16,8 +16,8 @@ workspace's Delivery Kit runner.
 
 ```json
 {
-  "schema": 5,
-  "namespace": "games",
+  "schema": 6,
+  "tmuxSessionSuffix": "games",
   "harnesses": {
     "claude": { "mode": "auto", "remoteControl": true },
     "codex": { "mode": "auto" }
@@ -31,24 +31,26 @@ workspace's Delivery Kit runner.
 
 ## Keys
 
-`schema` must be 5. Every other key is optional. An unknown key at the top
+`schema` must be 6. Every other key is optional. An unknown key at the top
 level, in `harnesses`, in either harness or in `delivery` is refused.
+To upgrade from schema 5, rename `namespace` to `tmuxSessionSuffix` and set
+`schema` to 6, preserving the suffix value.
 
 | Key                              | Default                   | Meaning                                                                         |
 | -------------------------------- | ------------------------- | ------------------------------------------------------------------------------- |
-| `schema`                         | None, required            | `5`.                                                                            |
-| `namespace`                      | The root's directory name | The tmux sessions `claude-NAMESPACE` and `codex-NAMESPACE`.                     |
+| `schema`                         | None, required            | `6`.                                                                            |
+| `tmuxSessionSuffix`              | The root's directory name | The tmux sessions `claude-SUFFIX` and `codex-SUFFIX`.                           |
 | `harnesses.claude.mode`          | `auto`                    | The Claude [launch mode](#launch-modes): `bypass` or `auto`.                    |
 | `harnesses.claude.remoteControl` | `false`                   | `true` launches Claude with `--remote-control`. Codex is unaffected.            |
 | `harnesses.codex.mode`           | `auto`                    | The Codex [launch mode](#launch-modes): `bypass` or `auto`.                     |
 | `delivery.managed`               | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner. |
 | `delivery.notify`                | `[]`                      | Distinct extra app or role addresses for runner reports, one `--notify` each.   |
 
-### namespace
+### tmuxSessionSuffix
 
-`namespace` must be a valid tmux name: a letter or digit followed by letters,
+`tmuxSessionSuffix` must be a valid tmux name: a letter or digit followed by letters,
 digits, hyphens or underscores. Any other character, including `.`, is a
-settings error, which `check` reports. Without `namespace`, Workspace Kit
+settings error, which `check` reports. Without `tmuxSessionSuffix`, Workspace Kit
 takes the root's directory name and replaces every other character with a
 hyphen, so `my.app` becomes `my-app`. It uses `workspace` when the result does
 not start with a letter or digit. Window names come from

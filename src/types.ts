@@ -82,8 +82,8 @@ export interface CodexSettings {
 
 /** The resolved settings that shape sessions; see readWorkspaceSettings. */
 export interface SessionSettings {
-  /** The workspace namespace, a valid tmux name. */
-  namespace: string;
+  /** The suffix of the workspace's Claude and Codex tmux sessions. */
+  tmuxSessionSuffix: string;
   claude: ClaudeSettings;
   codex: CodexSettings;
 }

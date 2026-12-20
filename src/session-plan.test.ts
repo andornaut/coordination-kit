@@ -21,7 +21,7 @@ const root = "/fixture";
 const socket = "/tmp/control.sock";
 // Resolved settings, as readWorkspaceSettings returns them for a root named "workspace".
 const workspaceDefaults: SessionSettings = {
-  namespace: "workspace",
+  tmuxSessionSuffix: "workspace",
   claude: { mode: "auto", remoteControl: false },
   codex: { mode: "auto" },
 };
@@ -59,7 +59,7 @@ const roleList = normaliseRoleList({
 });
 
 test("uses exact app membership and names sessions after app short names", () => {
-  const settings = { ...workspaceDefaults, namespace: "team" };
+  const settings = { ...workspaceDefaults, tmuxSessionSuffix: "team" };
   const sessions = plan(roleList, { roles, settings }, [], []);
   assert.deepEqual(
     sessions.map(({ appId, cwd, name, role, title, tmuxSession }) => ({
@@ -200,31 +200,31 @@ test("requires an exact registered role while preserving the existing pane bindi
   assert.deepEqual(calls[0], ["set-option", "-p", "-t", "%8", "@session-role", "ops"]);
 });
 
-test("reads schema 5 settings with defaults for every key but the schema", () => {
+test("reads schema 6 settings with defaults for every key but the schema", () => {
   const settings = (metadata: unknown) =>
     readWorkspaceSettings("/workspace", () => JSON.stringify(metadata));
   const notify = ["games-workspace"];
-  assert.deepEqual(settings({ schema: 5, delivery: { managed: true, notify } }), {
+  assert.deepEqual(settings({ schema: 6, delivery: { managed: true, notify } }), {
     ...workspaceDefaults,
     deliveryManaged: true,
     deliveryNotify: notify,
   });
-  const defaults = settings({ schema: 5 });
+  const defaults = settings({ schema: 6 });
   assert.equal(defaults.deliveryManaged, false);
   assert.deepEqual(defaults.deliveryNotify, []);
-  assert.deepEqual(settings({ schema: 5, harnesses: {}, delivery: {} }), defaults);
+  assert.deepEqual(settings({ schema: 6, harnesses: {}, delivery: {} }), defaults);
   assert.deepEqual(
-    settings({ schema: 5, harnesses: { claude: {}, codex: {} }, delivery: {} }),
+    settings({ schema: 6, harnesses: { claude: {}, codex: {} }, delivery: {} }),
     defaults,
   );
   assert.deepEqual(
     settings({
-      schema: 5,
-      namespace: "games",
+      schema: 6,
+      tmuxSessionSuffix: "games",
       harnesses: { claude: { mode: "bypass", remoteControl: true }, codex: { mode: "bypass" } },
     }),
     {
-      namespace: "games",
+      tmuxSessionSuffix: "games",
       claude: { mode: "bypass", remoteControl: true },
       codex: { mode: "bypass" },
       deliveryManaged: false,
@@ -236,30 +236,34 @@ test("reads schema 5 settings with defaults for every key but the schema", () =>
 test("rejects other schemas, unknown keys and invalid values", () => {
   const settings = (metadata: unknown) =>
     readWorkspaceSettings("/workspace", () => JSON.stringify(metadata));
-  for (const other of [{}, { schema: 4 }, { schema: 6 }]) {
-    assert.throws(() => settings(other), /schema must be 5/);
+  for (const other of [{}, { schema: 4 }, { schema: 5 }, { schema: 7 }]) {
+    assert.throws(() => settings(other), /schema must be 6/);
   }
   assert.throws(
     () => readWorkspaceSettings("/workspace", () => "{"),
     /\/workspace\/workspace-kit\.json: invalid JSON: /,
   );
-  for (const key of ["tmux", "claude", "codex"]) {
-    assert.throws(() => settings({ schema: 5, [key]: {} }), new RegExp(`unknown settings ${key}`));
+  for (const key of ["tmux", "claude", "codex", "namespace"]) {
+    assert.throws(() => settings({ schema: 6, [key]: {} }), new RegExp(`unknown settings ${key}`));
   }
   assert.throws(
-    () => settings({ schema: 5, delivery: { startup: "coordinator" } }),
+    () => settings({ schema: 6, tmuxSessionSuffix: "games", namespace: "games" }),
+    /unknown settings namespace/,
+  );
+  assert.throws(
+    () => settings({ schema: 6, delivery: { startup: "coordinator" } }),
     /only managed/,
   );
-  assert.throws(() => settings({ schema: 5, delivery: null }), /delivery must contain/);
+  assert.throws(() => settings({ schema: 6, delivery: null }), /delivery must contain/);
   assert.throws(
-    () => settings({ schema: 5, delivery: { managed: "coordinator" } }),
+    () => settings({ schema: 6, delivery: { managed: "coordinator" } }),
     /delivery\.managed must be true or false/,
   );
   assert.throws(
-    () => settings({ schema: 5, delivery: { notify: ["a", "a"] } }),
+    () => settings({ schema: 6, delivery: { notify: ["a", "a"] } }),
     /delivery\.notify must be a list of distinct addresses/,
   );
-  const harnesses = (value: unknown) => settings({ schema: 5, harnesses: value });
+  const harnesses = (value: unknown) => settings({ schema: 6, harnesses: value });
   for (const value of [null, { gemini: {} }]) {
     assert.throws(() => harnesses(value), /harnesses must contain only claude and codex$/);
   }
@@ -286,13 +290,14 @@ test("rejects other schemas, unknown keys and invalid values", () => {
   }
 });
 
-test("settings apply the tmux name rule to the namespace", () => {
-  const settings = (root: string, namespace?: unknown) =>
-    readWorkspaceSettings(root, () => JSON.stringify({ schema: 5, namespace })).namespace;
-  for (const namespace of ["my.app", "games: ada", 4]) {
+test("settings apply the tmux name rule to the tmux session suffix", () => {
+  const settings = (root: string, tmuxSessionSuffix?: unknown) =>
+    readWorkspaceSettings(root, () => JSON.stringify({ schema: 6, tmuxSessionSuffix }))
+      .tmuxSessionSuffix;
+  for (const tmuxSessionSuffix of ["my.app", "games: ada", 4]) {
     assert.throws(
-      () => settings("/workspace", namespace),
-      /invalid namespace: use letters, digits, hyphens or underscores/,
+      () => settings("/workspace", tmuxSessionSuffix),
+      /invalid tmuxSessionSuffix: use letters, digits, hyphens or underscores/,
     );
   }
   assert.equal(settings("/srv/my.app"), "my-app");
@@ -320,7 +325,7 @@ test("rejects duplicate launch targets", () => {
   );
 });
 
-test("ignores role names in other namespaces but preserves exact or ambiguous frontends", () => {
+test("ignores role names in other tmux sessions but preserves exact or ambiguous frontends", () => {
   const options = { roles: ["maintainer"], settings: workspaceDefaults };
   const nativeId = roleList.roles.maintainer!.conversations.codex;
   const other = {
@@ -518,10 +523,10 @@ test("the title names Claude, its Remote Control and the Codex thread; windows k
   const id = "20000000-0000-4000-8000-000000000001";
   bindings.roles.maintainer!.harness = "claude";
   bindings.roles.maintainer!.conversations.claude = id;
-  // Both harnesses use the role's window name as the title, independent of the namespace.
+  // Both harnesses use the role's window name as the title, independent of the tmux session suffix.
   const readSettings = (claude = {}) =>
     readWorkspaceSettings(root, () =>
-      JSON.stringify({ schema: 5, namespace: "ops", harnesses: { claude } }),
+      JSON.stringify({ schema: 6, tmuxSessionSuffix: "ops", harnesses: { claude } }),
     );
   const select = (settings: SessionSettings, panes: Pane[] = [], processes: ProcessInfo[] = []) =>
     plan(bindings, { roles: ["maintainer", "ops"], settings }, panes, processes);

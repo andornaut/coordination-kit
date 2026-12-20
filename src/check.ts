@@ -31,11 +31,11 @@ export function sessionProblems(
   roles: string[],
 ): Problem[] {
   const problems: Problem[] = [];
-  const { namespace } = settings;
+  const { tmuxSessionSuffix } = settings;
   const targets = new Map<string, string>();
   for (const role of roles) {
     const entry = roleEntry(roleList, role);
-    const target = `${entry.harness}-${namespace}:${sessionName(entry)}`;
+    const target = `${entry.harness}-${tmuxSessionSuffix}:${sessionName(entry)}`;
     const other = targets.get(target);
     if (other === undefined) {
       targets.set(target, role);

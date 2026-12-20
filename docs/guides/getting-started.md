@@ -36,7 +36,7 @@ Run the setup from the workspace's primary Git checkout.
    - give each declared role its role instructions in the directory that
      `instructionsRoot` names, by default `docs/roles`; see
      [Startup instructions](../design/architecture.md#startup-instructions).
-4. Create `workspace-kit.json` at the workspace root with `"schema": 5` and any
+4. Create `workspace-kit.json` at the workspace root with `"schema": 6` and any
    [settings](../reference/configuration.md) the workspace needs. Ignore the
    kits' state folders in Git with `/.*-kit/`.
 5. Choose who runs delivery:

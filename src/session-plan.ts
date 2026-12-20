@@ -258,7 +258,7 @@ export function plan(
     throw new Error("Select at least one ADDRESS");
   }
   const { settings } = options;
-  const { namespace } = settings;
+  const { tmuxSessionSuffix } = settings;
   const roles = resolveAddresses(roleList, options.roles);
   const targets = new Set<string>();
   return roles.map((role): Session => {
@@ -270,7 +270,7 @@ export function plan(
     const id = freshId ?? record.conversations[harness];
     const { cwd } = record;
     const appId = appForRole(record);
-    const tmuxSession = `${harness}-${namespace}`;
+    const tmuxSession = `${harness}-${tmuxSessionSuffix}`;
     const name = sessionName(record);
     // Remote Control is a Claude launch option. Codex attaches to the control socket instead.
     const remoteControl = harness === "claude" && settings.claude.remoteControl;

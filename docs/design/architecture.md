@@ -49,15 +49,15 @@ app ID, such as `workspace-kit`.
 }
 ```
 
-The session name names the role's tmux window in `claude-NAMESPACE` or
-`codex-NAMESPACE`, with the namespace from
-[`namespace`](../reference/configuration.md#namespace). The session name also sets:
+The session name names the role's tmux window in `claude-SUFFIX` or
+`codex-SUFFIX`, with the suffix from
+[`tmuxSessionSuffix`](../reference/configuration.md#tmuxsessionsuffix). The session name also sets:
 
 - its Claude `--name`;
 - its Claude Remote Control title;
 - its Codex thread name.
 
-With the namespace `games`, the role `ada-the-navigator/tech` runs in the
+With the suffix `games`, the role `ada-the-navigator/tech` runs in the
 window `ada-tech` of `claude-games` with the title `ada-tech`, and the
 single-role app `workspace-kit` runs in the window `workspace-kit` with the
 title `workspace-kit`. Workspace Kit identifies a live session by its
