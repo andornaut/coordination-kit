@@ -14,7 +14,7 @@ import {
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import type { Harness, Registry, RegistryDraft } from "../../registry/schema.ts";
-import { applyHarness, switchHarness } from "../../registry/selection.ts";
+import { applyHarness, setClearedFrom, switchHarness } from "../../registry/selection.ts";
 import { createRegistry, RevisionConflict, updateRegistry } from "../../registry/store.ts";
 import { refusing } from "../addresses.ts";
 import { optionalRegistry, registry, type StoreServiceContext, withStore } from "../context.ts";
@@ -198,14 +198,16 @@ function clearedFrom(context: StoreServiceContext, roles: Registry, session: Ses
 
 /**
  * Rebind `role`, bound on the session's harness to another conversation, to the session: after a
- * Claude /clear the transcript proves, or with `role join --replace`. The role must not be held
- * (`session-held`) or in an open handoff (`refuse`).
+ * Claude /clear the transcript proves (`cleared`), which appends the replaced conversation to the
+ * role's /clear chain, or with `role join --replace`, which empties a Claude chain. The role must
+ * not be held (`session-held`) or in an open handoff (`refuse`).
  */
 async function rebind(
   context: StoreServiceContext,
   roles: Registry,
   session: Session,
   role: string,
+  cleared: boolean,
   refuse: () => never,
   prepare: (role: string) => void,
 ): Promise<{ readonly from: string; readonly next: Registry }> {
@@ -219,7 +221,14 @@ async function rebind(
   prepare(role);
   const from = resolveConversation(roles, role)!;
   const next = writeRegistry(context, roles, (draft) => {
-    draft.roles[role]!.conversations[session.harness] = session.nativeId;
+    const record = draft.roles[role]!;
+    record.conversations[session.harness] = session.nativeId;
+    if (session.harness === "claude") {
+      const earlier = (record.clearedFrom ?? []).filter(
+        (id) => id !== from && id !== session.nativeId,
+      );
+      setClearedFrom(record, cleared ? [...earlier, from] : []);
+    }
   });
   return { from, next };
 }
@@ -238,6 +247,9 @@ function firstBind(
   const bind = (draft: RegistryDraft) => {
     draft.roles[role] ??= { conversations: {}, ownership: "active" };
     draft.roles[role].conversations[session.harness] = session.nativeId;
+    if (session.harness === "claude") {
+      setClearedFrom(draft.roles[role], []);
+    }
     applyHarness(draft, [role], session.harness);
   };
   if (roles !== undefined) {
@@ -326,7 +338,15 @@ export async function storeJoin(
     if (cleared === null) {
       unbound();
     }
-    const { from, next } = await rebind(context, roles!, session, cleared!.role, unbound, prepare);
+    const { from, next } = await rebind(
+      context,
+      roles!,
+      session,
+      cleared!.role,
+      true,
+      unbound,
+      prepare,
+    );
     return startSession(context, next, cleared!.role, request, {
       rotation: { from, revision: next.revision },
     });
@@ -344,7 +364,15 @@ export async function storeJoin(
     if (!sameHarness) {
       roleElsewhere("replace-other-harness");
     }
-    const { from, next } = await rebind(context, roles!, session, target, inHandoff, prepare);
+    const { from, next } = await rebind(
+      context,
+      roles!,
+      session,
+      target,
+      false,
+      inHandoff,
+      prepare,
+    );
     return startSession(context, next, target, request, {
       replaced: { from, revision: next.revision },
     });
@@ -354,7 +382,7 @@ export async function storeJoin(
     if (cleared?.role !== target) {
       roleBound();
     }
-    const { from, next } = await rebind(context, roles!, session, target, inHandoff, prepare);
+    const { from, next } = await rebind(context, roles!, session, target, true, inHandoff, prepare);
     return startSession(context, next, target, request, {
       rotation: { from, revision: next.revision },
     });
@@ -381,6 +409,9 @@ async function joinHandoffTarget(
   const next = bound
     ? writeRegistry(context, roles, (draft) => {
         draft.roles[role]!.conversations[session.harness] = session.nativeId;
+        if (session.harness === "claude") {
+          setClearedFrom(draft.roles[role]!, []);
+        }
       })
     : roles;
   return {

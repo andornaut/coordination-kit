@@ -326,7 +326,7 @@ folders from `root` as `<root>/.<kit>/` ([kit state](configuration.md#kit-state)
 ```text
 {schema, revision, root, stateDir, codexControlSocket,
  apps:  [{app, path, branch, short, name, instructions}],
- roles: [{address, app, short, role, default, harness, conversations: {claude, codex}, cwd, instructions}]}
+ roles: [{address, app, short, role, default, harness, conversations: {claude, codex}, clearedFrom, cwd, instructions}]}
 ```
 
 `short` and `name` are the app's configured [short and display names](configuration.md#apps-and-roles),
@@ -339,7 +339,9 @@ without `roles`. Each is null when the file is missing. A session's instructions
 followed by the role's own. `codexControlSocket` is the control socket path when any registered
 role is on Codex or has a Codex conversation, else null; an invalid
 [socket setting](#codex-control-socket) refuses `codex-control-socket-invalid`, whose `reason`
-names the setting. A role's `conversations` include a handoff target's. An app's `branch` is its
+names the setting. A role's `conversations` include a handoff target's. `clearedFrom` is the
+role's [clear chain](registry.md#clear-chain): the IDs its Claude binding was cleared from,
+oldest first, or `[]`; it is present for every role. An app's `branch` is its
 checkout's [default branch](configuration.md#remote-and-default-branch). All paths are absolute.
 
 ### role check

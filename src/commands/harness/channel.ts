@@ -16,7 +16,7 @@ import { type Layout, loadLayout, roleKeys } from "../../core/configuration/layo
 import { withWorkspaceWake } from "../../core/configuration/workspaceWake.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
-import type { Registry } from "../../registry/schema.ts";
+import { LINEAGE_DEPTH, type Registry } from "../../registry/schema.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { sessionOf } from "../../store/sessions/identity.ts";
 import { StoreError } from "../../store/types.ts";
@@ -40,8 +40,6 @@ function boundConversation(registry: Registry, conversation: string): ChannelBin
   return roles.length === 1 ? { conversation, role: roles[0]! } : null;
 }
 
-/** The most /clear steps followed from a launch conversation to a bound one. */
-const LINEAGE_DEPTH = 16;
 /** While unresolved, the transcript lineage is scanned at most this often. */
 const LINEAGE_SCAN_MS = 60_000;
 /** Once resolved, the role's binding is compared with the status file at most this often. */

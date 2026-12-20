@@ -90,6 +90,26 @@ describe("switchHarness", () => {
     expect(readRegistry(layout).revision).toBe(back.revision);
   });
 
+  it("empties the /clear chain of a role whose effective harness changes", () => {
+    const layout = setup();
+    const chain = ["00000000-0000-4000-8000-000000000901"];
+    const seeded = updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
+      draft.roles[`${ARCHIE}/tech`]!.clearedFrom = chain;
+      draft.roles["chibis-way-home/tech"]!.clearedFrom = chain;
+    });
+    const moved = switchHarness(
+      TEST_CLOCK,
+      layout,
+      seeded,
+      [`${ARCHIE}/tech`, "chibis-way-home/tech"],
+      "codex",
+    );
+    expect(moved).toBe(seeded);
+    const next = switchHarness(TEST_CLOCK, layout, seeded, [`${ARCHIE}/tech`], "claude");
+    expect(Object.hasOwn(next.roles[`${ARCHIE}/tech`]!, "clearedFrom")).toBe(false);
+    expect(next.roles["chibis-way-home/tech"]!.clearedFrom).toEqual(chain);
+  });
+
   it("refuses a stale revision and leaves the file unchanged", () => {
     const layout = setup();
     const stale = readRegistry(layout);

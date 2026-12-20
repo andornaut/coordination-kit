@@ -431,7 +431,8 @@ A Claude `/clear` starts a new conversation ID, which the fence refuses as `call
   (`session-held`) and in no open handoff (`role-in-handoff` with an address, else
   `caller-unbound`).
 
-The rebind writes `roles.<role>.conversations.claude` under the registry revision `role join` read; a
+The rebind writes `roles.<role>.conversations.claude` under the registry revision `role join` read,
+and appends the replaced ID to the role's [clear chain](registry.md#clear-chain); a
 changed revision is `registry-conflict`. The output adds `rotation` with the old ID (`from`) and
 the new `revision`.
 

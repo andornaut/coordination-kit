@@ -30,6 +30,7 @@ const TECH_ROLE = "archies-dog-walks/tech";
 const STRANGER = "00000000-0000-4000-8000-0000000000e9";
 const FRESH_CODEX = "00000000-0000-4000-8000-0000000000ea";
 const CLEARED = "00000000-0000-4000-8000-0000000000f1";
+const CLEARED_AGAIN = "00000000-0000-4000-8000-0000000000f2";
 
 function cli(root: string, cwd: string, env: NodeJS.ProcessEnv) {
   return async (...argv: string[]) => {
@@ -366,18 +367,25 @@ function clearSetup() {
     ...fixture,
     cleared: cli(fixture.root, fixture.base, { ...env, PATH: process.env.PATH }),
     env,
-    /** Write CLEARED's transcript in `project`, derived from `from`. */
-    transcript(from: string, project = "project-a", via = "clear") {
+    /** A Claude caller `id` with the fixture's config directory. */
+    claudeAt: (id: string) =>
+      cli(fixture.root, fixture.base, {
+        ...env,
+        CLAUDE_CODE_SESSION_ID: id,
+        PATH: process.env.PATH,
+      }),
+    /** Write the transcript of `session`, CLEARED by default, in `project`, derived from `from`. */
+    transcript(from: string, project = "project-a", via = "clear", session = CLEARED) {
       const dir = join(config, "projects", project);
       mkdirSync(dir, { recursive: true });
       const header = {
-        sessionId: CLEARED,
+        sessionId: session,
         sessions: [{ id: from, type: "claude_code_session", via }],
         type: "derived-from",
         v: 1,
       };
       writeFileSync(
-        join(dir, `${CLEARED}.jsonl`),
+        join(dir, `${session}.jsonl`),
         `${JSON.stringify(header)}\n${JSON.stringify({ type: "user" })}\n`,
       );
     },
@@ -477,6 +485,45 @@ describe("role join after /clear", () => {
     const [error, reason] = err.split(": ");
     expect(JSON.parse(refused.err)).toEqual(reason === undefined ? { error } : { error, reason });
     expect(readRegistry(fixture.layout)).toEqual(before);
+  });
+
+  it("records each proven /clear in order and empties the chain on --replace", async () => {
+    const { base, claude, claudeAt, cleared, layout, root, transcript } = clearSetup();
+    const operator = cli(root, base, {
+      CODEX_CONTROL_SOCKET: "/run/fixture/codex.sock",
+      PATH: process.env.PATH,
+    });
+    const chain = () => readRegistry(layout).roles[KIT]!.clearedFrom;
+    const listed = async () => {
+      const result = await operator("role", "list", KIT);
+      expect(result.err).toBe("");
+      return (result.json as { roles: { clearedFrom: string[] }[] }).roles[0]!.clearedFrom;
+    };
+    expect(await listed()).toEqual([]);
+    transcript(KIT_CLAUDE);
+    expect((await cleared("role", "join")).code).toBe(EXIT_OK);
+    expect(chain()).toEqual([KIT_CLAUDE]);
+    transcript(CLEARED, "project-a", "clear", CLEARED_AGAIN);
+    expect((await claudeAt(CLEARED_AGAIN)("role", "join", KIT)).code).toBe(EXIT_OK);
+    expect(chain()).toEqual([KIT_CLAUDE, CLEARED]);
+    expect(await listed()).toEqual([KIT_CLAUDE, CLEARED]);
+    expect((await claude(STRANGER)("role", "join", KIT, "--replace")).code).toBe(EXIT_OK);
+    expect(Object.hasOwn(readRegistry(layout).roles[KIT]!, "clearedFrom")).toBe(false);
+    expect(await listed()).toEqual([]);
+  });
+
+  it("keeps the newest 16 predecessors", async () => {
+    const { cleared, layout, transcript } = clearSetup();
+    const older = Array.from(
+      { length: 16 },
+      (_, n) => `00000000-0000-4000-8000-${String(900 + n).padStart(12, "0")}`,
+    );
+    updateRegistry(TEST_CLOCK, layout, readRegistry(layout).revision, (draft) => {
+      draft.roles[KIT]!.clearedFrom = older;
+    });
+    transcript(KIT_CLAUDE);
+    expect((await cleared("role", "join")).code).toBe(EXIT_OK);
+    expect(readRegistry(layout).roles[KIT]!.clearedFrom).toEqual([...older.slice(1), KIT_CLAUDE]);
   });
 
   it("refuses registry-conflict when the registry changed after the read", async () => {

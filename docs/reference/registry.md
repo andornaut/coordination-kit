@@ -4,14 +4,14 @@
 [state directory](configuration.md#state), normally `.coordination-kit/`, beside its lock
 `registry.lock`.
 
-| Field                             | Content                                                                                                                                                     |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `schema`, `revision`, `updatedAt` | `1`, a non-negative integer incremented on every write, and a UTC timestamp.                                                                                |
-| `harness`                         | `claude` or `codex`: the default harness for roles without an override.                                                                                     |
-| `host`                            | `nativeProjectId` and `root` (relative to the root, normally `.`).                                                                                          |
-| `roles.<key>`                     | `ownership`, `conversations` (`claude` and `codex`, each a canonical UUID or null), and optional `harness`, `branch`, `phase` and `activation` (`marker`).  |
-| `operations.<app>`                | `busOwner` (a registered role key), optional `activation.marker` and `lastAdoption` (`at`, `version`, `cliSha256`, optional `integrity` and `evidenceRef`). |
-| `transfers[]`                     | `marker`, `from`, `to`, `phase` (`source-held`, `accepted` or `active-confirmed`) and `roles`.                                                              |
+| Field                             | Content                                                                                                                                                                   |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`, `revision`, `updatedAt` | `1`, a non-negative integer incremented on every write, and a UTC timestamp.                                                                                              |
+| `harness`                         | `claude` or `codex`: the default harness for roles without an override.                                                                                                   |
+| `host`                            | `nativeProjectId` and `root` (relative to the root, normally `.`).                                                                                                        |
+| `roles.<key>`                     | `ownership`, `conversations` (`claude` and `codex`, each a canonical UUID or null), and optional `harness`, `branch`, `phase`, `activation` (`marker`) and `clearedFrom`. |
+| `operations.<app>`                | `busOwner` (a registered role key), optional `activation.marker` and `lastAdoption` (`at`, `version`, `cliSha256`, optional `integrity` and `evidenceRef`).               |
+| `transfers[]`                     | `marker`, `from`, `to`, `phase` (`source-held`, `accepted` or `active-confirmed`) and `roles`.                                                                            |
 
 - A role's working directory is derived from the configuration, never stored; see
   [role directories](configuration.md#role-directories). Any other field is `registry-invalid`.
@@ -30,6 +30,16 @@
   entry per role; the first `role join` without a registry seeds the session's harness and the
   joined role.
 
+## Clear chain
+
+`clearedFrom` lists the conversations the role's Claude binding was cleared from by proven `/clear`
+rebinds, oldest first: distinct canonical UUIDs, at most 16, keeping the newest. A Claude process
+keeps the ID it was launched with after `/clear`, so a running session whose launch ID is the
+current Claude conversation or in this list is the role's session. Every other change of the
+Claude binding (a first bind, `role join --replace`, a handoff target's join on Claude) and every
+change of the role's effective harness removes the field. An absent field is an empty chain;
+registries written before 23.3.0 have none, and nothing migrates them.
+
 ## How bindings change
 
 Configuration and events name roles, never conversation IDs. Only these write bindings:
@@ -39,7 +49,8 @@ Configuration and events name roles, never conversation IDs. Only these write bi
   `ownership: "active"`. With no registry yet, it writes the first one, with the session's harness
   as the default.
 - `role join` after a Claude `/clear` replaces the cleared role's `conversations.claude` once the
-  transcript proves the lineage. See [rebind after /clear](store.md#rebind-after-clear).
+  transcript proves the lineage, and appends the replaced ID to the role's `clearedFrom`. See
+  [rebind after /clear](store.md#rebind-after-clear).
 - `role join ADDRESS --replace` replaces the role's conversation on its effective harness with the
   calling session's, for a session that has ended. Its `session.started` event records the
   replaced ID.

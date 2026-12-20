@@ -3,10 +3,33 @@
 import type { Clock } from "../core/clock.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { resolveHarness } from "./resolve.ts";
-import type { Harness, Registry, RegistryDraft } from "./schema.ts";
+import {
+  type Harness,
+  LINEAGE_DEPTH,
+  type Mutable,
+  type Registry,
+  type RegistryDraft,
+  type RoleRecord,
+} from "./schema.ts";
 import { updateRegistry } from "./store.ts";
 
-/** Make `harness` effective for each listed role, as an override only when it differs. */
+/**
+ * Record `chain`, the conversations the role's Claude binding was cleared from, oldest first,
+ * keeping the newest LINEAGE_DEPTH. An empty chain removes the field.
+ */
+export function setClearedFrom(role: Mutable<RoleRecord>, chain: readonly string[]): void {
+  const kept = chain.slice(-LINEAGE_DEPTH);
+  if (kept.length === 0) {
+    delete role.clearedFrom;
+  } else {
+    role.clearedFrom = kept;
+  }
+}
+
+/**
+ * Make `harness` effective for each listed role, as an override only when it differs. A role whose
+ * effective harness changes loses its /clear chain.
+ */
 export function applyHarness(
   draft: RegistryDraft,
   roles: readonly string[],
@@ -16,6 +39,9 @@ export function applyHarness(
     const role = draft.roles[key];
     if (role === undefined) {
       continue;
+    }
+    if ((role.harness ?? draft.harness) !== harness) {
+      setClearedFrom(role, []);
     }
     if (harness === draft.harness) {
       delete role.harness;

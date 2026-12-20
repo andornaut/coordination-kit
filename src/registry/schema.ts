@@ -20,6 +20,12 @@ import {
 export const HARNESSES = ["claude", "codex"] as const;
 export type Harness = (typeof HARNESSES)[number];
 
+/**
+ * The most /clear steps followed from a launch conversation to a bound one, and the most
+ * predecessors a role's Claude binding records.
+ */
+export const LINEAGE_DEPTH = 16;
+
 export const TRANSFER_PHASES = ["source-held", "accepted", "active-confirmed"] as const;
 export type TransferPhase = (typeof TRANSFER_PHASES)[number];
 
@@ -46,6 +52,11 @@ export interface RoleRecord {
   readonly conversations: Readonly<Partial<Record<Harness, string | null>>>;
   readonly phase?: string;
   readonly activation?: Activation;
+  /**
+   * The conversations the Claude binding was cleared from by proven /clear rebinds, oldest first,
+   * at most LINEAGE_DEPTH. Absent means none.
+   */
+  readonly clearedFrom?: readonly string[];
 }
 
 export interface Adoption {
@@ -118,7 +129,7 @@ function checkConversations(issues: Issues, at: string, value: unknown): void {
 
 function checkRole(issues: Issues, at: string, value: unknown): void {
   const shape = {
-    optional: ["branch", "phase", "activation", "harness"],
+    optional: ["branch", "phase", "activation", "harness", "clearedFrom"],
     required: ["ownership", "conversations"],
   };
   if (!checkObject(issues, at, shape, value)) {
@@ -137,6 +148,15 @@ function checkRole(issues: Issues, at: string, value: unknown): void {
   }
   if (value.activation !== undefined) {
     checkActivation(issues, `${at}/activation`, value.activation);
+  }
+  const chain = value.clearedFrom;
+  if (chain !== undefined && checkArray(issues, `${at}/clearedFrom`, { unique: true }, chain)) {
+    if (chain.length > LINEAGE_DEPTH) {
+      issues.add(`${at}/clearedFrom`, `must hold at most ${LINEAGE_DEPTH} entries`);
+    }
+    chain.forEach((id, index) =>
+      checkString(issues, `${at}/clearedFrom/${index}`, CONVERSATION_ID_PATTERN, id),
+    );
   }
 }
 

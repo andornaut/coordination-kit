@@ -183,6 +183,23 @@ describe("updateRegistry", () => {
     expect(readdirSync(layout.varDir).sort()).toEqual(["registry.json", "registry.lock"]);
   });
 
+  it("accepts a /clear chain of at most 16 distinct conversation IDs", () => {
+    const layout = setup();
+    const id = (n: number) => `00000000-0000-4000-8000-${String(900 + n).padStart(12, "0")}`;
+    const chain = (length: number) => Array.from({ length }, (_, n) => id(n));
+    const next = updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
+      draft.roles["game-coordinator"]!.clearedFrom = chain(16);
+    });
+    expect(readRegistry(layout).roles["game-coordinator"]!.clearedFrom).toEqual(chain(16));
+    for (const invalid of [chain(17), [id(1), id(1)], ["not-an-id"], "x"]) {
+      expect(() =>
+        updateRegistry(TEST_CLOCK, layout, next.revision, (draft) => {
+          (draft.roles["game-coordinator"] as { clearedFrom: unknown }).clearedFrom = invalid;
+        }),
+      ).toThrow(ValidationError);
+    }
+  });
+
   it("serializes concurrent writers in separate processes without losing an update", async () => {
     const layout = setup();
     const writers = 6;
