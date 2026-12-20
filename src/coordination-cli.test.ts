@@ -17,6 +17,7 @@ import {
   readHandoff,
   readRoleList,
   roleCheck,
+  roleCheckBlock,
   staleChannelProblems,
   wakeControl,
   workspaceLayout,
@@ -693,4 +694,36 @@ test("only the exact fresh Vibe target binding permits one revision change", () 
   after.roles["ada/tech"]!.cwd = before.roles["ada/tech"]!.cwd;
   after.revision++;
   assert.equal(exactMistralFreshBinding(before, after, "games-workspace", id), false);
+});
+
+test("only the exact inactive Mistral binding can pass the resume guard", () => {
+  const role = "games-workspace";
+  const facts = { address: role, harness: "mistral", conversation: id, bound: true, exists: null };
+  const issue = { code: "conversation-unknown", message: "Unknown conversation", subject: role };
+  const report = {
+    schema: 1,
+    ok: false,
+    revision: 7,
+    roles: [facts],
+    problems: [issue],
+    warnings: [],
+  };
+  const expected = { revision: 7, conversation: id };
+  const reply = (raw: unknown) => ({ ck: () => ({ status: 1, stdout: JSON.stringify(raw) }) });
+  assert.equal(roleCheckBlock(reply(report), "/games", role, expected), null);
+  assert.ok(roleCheckBlock(reply(report), "/games", role));
+  for (const changed of [
+    { revision: 8 },
+    { roles: [{ ...facts, address: "other" }] },
+    { roles: [{ ...facts, harness: "claude" }] },
+    { roles: [{ ...facts, conversation: "other" }] },
+    { roles: [{ ...facts, bound: false }] },
+    { roles: [{ ...facts, exists: false }] },
+    { roles: [facts, facts] },
+    { problems: [{ ...issue, code: "conversation-missing" }] },
+    { problems: [{ ...issue, subject: "other" }] },
+    { problems: [issue, issue] },
+  ]) {
+    assert.ok(roleCheckBlock(reply({ ...report, ...changed }), "/games", role, expected));
+  }
 });

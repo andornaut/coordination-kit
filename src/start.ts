@@ -201,7 +201,7 @@ async function nameThread(
 type LaunchOptions = Pick<ResolvedRequest, "handoff" | "newConversation">;
 
 // Launch one role's session in its working directory with every start port. Without a handoff,
-// Coordination Kit's role check must pass first.
+// Coordination Kit's role check must pass or confirm an exact saved Vibe binding.
 export async function launchRole(
   ports: Ports & { launchSessions: NonNullable<Ports["launchSessions"]> },
   roleList: RoleList,
@@ -210,7 +210,12 @@ export async function launchRole(
 ): Promise<RoleResult> {
   const { revision, root } = roleList;
   if (!options.handoff || options.handoff.state === "completed") {
-    const block = roleCheckBlock(ports, root, role);
+    const entry = roleEntry(roleList, role);
+    const mistralResume =
+      !options.handoff && entry.harness === "mistral" && entry.conversations.mistral
+        ? { revision, conversation: entry.conversations.mistral }
+        : undefined;
+    const block = roleCheckBlock(ports, root, role, mistralResume);
     if (block) {
       return { role, state: "blocked", ...block };
     }

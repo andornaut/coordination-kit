@@ -827,3 +827,67 @@ test("Mistral handoff startup carries the exact fresh target revision to the nex
     [true, true],
   );
 });
+
+test("an inactive bound Vibe session reaches the exact resume planner with its revision", async (t) => {
+  const conversation = "12345678-1234-1234-1234-123456789abc";
+  const workspace = workspacePorts(t, {
+    revision: 8,
+    roles: [roleEntry("vibe", { harness: "mistral", conversations: { mistral: conversation } })],
+  });
+  const fact = {
+    address: "vibe",
+    harness: "mistral",
+    conversation,
+    bound: true,
+    exists: null,
+    socket: null,
+  };
+  const issue = {
+    code: "conversation-unknown",
+    message: "Conversation existence unknown",
+    subject: "vibe",
+  };
+  const requests: { request: ResolvedRequest; revision: number | undefined }[] = [];
+  const output: string[] = [];
+  const code = await main(
+    {
+      ...workspace,
+      readFile: () => JSON.stringify({ schema: 6 }),
+      ck: (root, args, env) =>
+        args.join(" ") === "role check vibe"
+          ? {
+              status: 1,
+              stdout: JSON.stringify({
+                schema: 1,
+                ok: false,
+                revision: 8,
+                roles: [fact],
+                problems: [issue],
+                warnings: [],
+              }),
+            }
+          : workspace.ck(root, args, env),
+      launchSessions: async (_ports, request, revision) => {
+        requests.push({ request, revision });
+        return [
+          {
+            role: "vibe",
+            harness: "mistral",
+            id: conversation,
+            state: "dead",
+            observedState: "live",
+            action: "launch-requested",
+          },
+        ] as Session[];
+      },
+      output: (text) => output.push(text),
+    },
+    ["--root", workspace.root, "vibe"],
+  );
+  assert.equal(code, 0);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0]?.revision, 8);
+  assert.deepEqual(requests[0]?.request.addresses, ["vibe"]);
+  assert.equal(requests[0]?.request.newConversation, false);
+  assert.equal(JSON.parse(output[0]!).sessions[0].state, "live");
+});

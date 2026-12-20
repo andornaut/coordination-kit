@@ -675,12 +675,38 @@ export interface RoleCheckBlock {
  * otherwise {reason, roleCheck} with the printed JSON, or null JSON when the
  * check itself failed to run.
  */
-export function roleCheckBlock(ports: Ports, root: string, role: string): RoleCheckBlock | null {
+export function roleCheckBlock(
+  ports: Ports,
+  root: string,
+  role: string,
+  mistralResume?: { revision: number; conversation: string },
+): RoleCheckBlock | null {
   try {
-    const result = roleCheck(ports, root, [role]);
-    return result.passed
-      ? null
-      : { reason: "coordination-kit role check failed", roleCheck: result.report };
+    const { passed, report } = roleCheck(ports, root, [role]);
+    if (passed) {
+      return null;
+    }
+    // Vibe only proves a conversation while its native frontend is active. An exact bound
+    // conversation with unknown existence may resume; the session planner still fences owners,
+    // and startup must observe the live native hook before it reports a live frontend.
+    const [entry] = report.roles;
+    const [issue] = report.problems;
+    if (
+      mistralResume &&
+      report.revision === mistralResume.revision &&
+      report.roles.length === 1 &&
+      entry?.address === role &&
+      entry.harness === "mistral" &&
+      entry.conversation === mistralResume.conversation &&
+      entry.bound === true &&
+      entry.exists === null &&
+      report.problems.length === 1 &&
+      issue?.code === "conversation-unknown" &&
+      issue.subject === role
+    ) {
+      return null;
+    }
+    return { reason: "coordination-kit role check failed", roleCheck: report };
   } catch (error) {
     return { reason: errorMessage(error), roleCheck: null };
   }
