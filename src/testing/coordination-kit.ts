@@ -1,4 +1,4 @@
-// A Coordination Kit 23 CLI port that serves its JSON output from a mutable state.
+// A Coordination Kit 23.3 CLI port that serves its JSON output from a mutable state.
 import { join } from "node:path";
 
 import type { CkPort, ProcessResult } from "../types.ts";
@@ -17,6 +17,7 @@ export interface FixtureRole {
   cwd: string;
   instructions: string | null;
   conversations: Record<string, string | null>;
+  clearedFrom: string[];
   [field: string]: unknown;
 }
 
@@ -33,6 +34,7 @@ export function roleEntry(
     harness: "codex",
     cwd: "/workspace",
     instructions: null,
+    clearedFrom: [],
     ...fields,
     short: String(fields.short ?? fields.app ?? address),
     conversations: { claude: null, codex: null, ...fields.conversations },

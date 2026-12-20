@@ -38,6 +38,8 @@ export interface RoleEntry {
   role: string | null;
   harness: Harness;
   conversations: Record<Harness, string | null>;
+  /** The Claude conversations the role's binding was cleared from with `/clear`, oldest first. */
+  clearedFrom: string[];
   /** The role's working directory: its app's directory in the app's primary checkout. */
   cwd: string;
   /**

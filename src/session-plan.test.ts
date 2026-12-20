@@ -335,6 +335,84 @@ test("ignores role names in other namespaces but preserves exact or ambiguous fr
   assert.equal(plan(roleList, options, [{ ...pane, role: "ops" }], [owner])[0]?.state, "blocked");
 });
 
+test("a Claude session on a cleared conversation is the role's session", () => {
+  const current = "20000000-0000-4000-8000-000000000002";
+  const cleared = "20000000-0000-4000-8000-000000000001";
+  const other = "20000000-0000-4000-8000-000000000009";
+  const bindings = structuredClone(roleList);
+  const record = bindings.roles.maintainer!;
+  record.harness = "claude";
+  record.conversations.claude = current;
+  record.clearedFrom = [cleared];
+  const options = { roles: ["maintainer"], settings: workspaceDefaults };
+  const frontend = (conversation: string): ProcessInfo => ({
+    pid: 42,
+    ...identity(socket, ["claude", "--resume", conversation, "--permission-mode", "auto"]),
+    cwd: "/fixture/project-a",
+  });
+  const pane = (conversation: string, frontends: ProcessInfo[]): Pane => ({
+    pane: "%3",
+    session: "claude-workspace",
+    name: "ada-maintainer",
+    dead: false,
+    shell: frontends.length === 0,
+    role: "maintainer",
+    harness: "claude",
+    id: conversation,
+    frontends,
+  });
+  const select = (panes: Pane[], processes: ProcessInfo[] = []) =>
+    plan(bindings, options, panes, processes)[0]!;
+  const tmux = (calls: string[][]) => (args: string[]) => {
+    calls.push(args);
+    return "";
+  };
+
+  // A live frontend still resumed on the cleared ID is live; its markers move to the current ID.
+  const live = select([pane(cleared, [frontend(cleared)])], [frontend(cleared)]);
+  assert.equal(live.state, "live");
+  assert.equal(live.id, current);
+  assert.equal(live.missingMarkers, true);
+  const repairs: string[][] = [];
+  assert.equal(launchSession(live, socket, null, tmux(repairs)).action, "markers-repaired");
+  assert.deepEqual(
+    repairs.find((args) => args.includes("@agent-thread-id")),
+    ["set-option", "-p", "-t", "%3", "@agent-thread-id", current],
+  );
+  assert.equal(
+    select([pane(current, [frontend(cleared)])], [frontend(cleared)]).missingMarkers,
+    false,
+  );
+
+  // A shell left with cleared-ID markers is dead and relaunches on the current ID.
+  const dead = select([pane(cleared, [])]);
+  assert.equal(dead.state, "dead");
+  const relaunch: string[][] = [];
+  launchSession(dead, socket, null, tmux(relaunch));
+  assert.equal(relaunch[0]![0], "respawn-pane");
+  assert.match(relaunch[0]!.at(-1)!, new RegExp(`'--resume' '${current}'`));
+  assert.ok(!relaunch[0]!.at(-1)!.includes(cleared));
+
+  // Any other ID still blocks, and a fresh ID does not take the cleared ones.
+  assert.match(
+    String(select([pane(other, [frontend(other)])], [frontend(other)]).reason),
+    /Live pane identity is ambiguous/,
+  );
+  assert.equal(select([pane(other, [])]).state, "blocked");
+  assert.match(
+    String(select([{ ...pane(other, []), dead: true, shell: false }]).reason),
+    /Dead session lacks exact/,
+  );
+  assert.equal(select([{ ...pane(cleared, []), dead: true, shell: false }]).state, "dead");
+  const fresh = plan(
+    bindings,
+    { ...options, fresh: { maintainer: other } },
+    [pane(cleared, [])],
+    [],
+  )[0]!;
+  assert.equal(fresh.state, "blocked");
+});
+
 test("launches each harness in its mode, with explicit Claude features", () => {
   const session = {
     role: "maintainer",

@@ -32,6 +32,12 @@ const absolute = (value: unknown): value is string => text(value) && isAbsolute(
 /** Coordination Kit's slug rule, which app IDs, role names and short names follow. */
 const SLUG = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const slug = (value: unknown): value is string => typeof value === "string" && SLUG.test(value);
+/** Coordination Kit's canonical conversation ID: a lowercase UUID. */
+const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const conversationIds = (value: unknown): value is string[] =>
+  Array.isArray(value) &&
+  value.every((id) => typeof id === "string" && CONVERSATION_ID.test(id)) &&
+  new Set(value).size === value.length;
 export const isHarness = (value: unknown): value is Harness =>
   typeof value === "string" && HARNESSES.includes(value);
 
@@ -110,18 +116,21 @@ export function instructionsPath(entry: Record<string, unknown>): string | null 
 }
 
 /**
- * Normalise `role list` output (Coordination Kit 23):
+ * Normalise `role list` output (Coordination Kit 23.3):
  *
  *   {"schema": 1, "revision": N, "root": ABS, "stateDir": ABS, "codexControlSocket": ABS|null,
  *    "apps": [{"app", "name", "path": ABS, "branch", "short", "instructions": ABS|null}],
  *    "roles": [{"address", "app", "short", "role", "default", "harness",
- *      "conversations": {"claude", "codex"}, "cwd": ABS, "instructions": ABS|null}]}
+ *      "conversations": {"claude", "codex"}, "clearedFrom": [UUID...], "cwd": ABS,
+ *      "instructions": ABS|null}]}
  *
  * `short` is the app's short name, a slug that is unique among the apps; a role reports its
  * app's. A role's `cwd` is its app's directory in the app's primary checkout, the app's `path`,
  * where its session runs; it is derived and may not exist. An app's `instructions` are its app
  * instructions, for every role of the app, and a role's `instructions` are the declared role's own
  * role instructions, null for the role of an app without declared roles; see instructionsPath.
+ * A role's `clearedFrom` lists the distinct Claude conversations its binding was cleared from with
+ * `/clear`, oldest first, and is empty for none.
  * Workspace Kit ignores `name`, `path`, `branch` and `default`. Returns the fields with
  * `apps` keyed by app and `roles` keyed by address.
  */
@@ -194,6 +203,7 @@ export function normaliseRoleList(raw: unknown): RoleList {
       !HARNESSES.every(
         (harness) => conversations[harness] === null || text(conversations[harness]),
       ) ||
+      !conversationIds(entry.clearedFrom) ||
       !absolute(entry.cwd)
     ) {
       throw invalid(address);
@@ -214,6 +224,7 @@ export function normaliseRoleList(raw: unknown): RoleList {
         claude: conversations.claude as string | null,
         codex: conversations.codex as string | null,
       },
+      clearedFrom: [...entry.clearedFrom],
       cwd: entry.cwd,
       roleInstructions,
     };

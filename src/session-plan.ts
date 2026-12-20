@@ -223,6 +223,27 @@ export function identity(socket: string | null, argv: string[]): FrontendIdentit
   return null;
 }
 
+/**
+ * Whether CANDIDATE names the conversation of a role's session on HARNESS, whose ID is ID: it is
+ * ID, or, when ID is the role's registered Claude conversation, a conversation the binding was
+ * cleared from with `/clear`. A cleared Claude session keeps the old ID in its command line and
+ * pane markers.
+ */
+export function isSessionConversation(
+  record: RoleEntry,
+  harness: Harness,
+  id: string,
+  candidate: string | null | undefined,
+): boolean {
+  return (
+    candidate === id ||
+    (harness === "claude" &&
+      id === record.conversations.claude &&
+      typeof candidate === "string" &&
+      record.clearedFrom.includes(candidate))
+  );
+}
+
 export interface PlanOptions {
   roles?: string[];
   /** The target harness of a --handoff; each role's registered harness without one. */
@@ -295,18 +316,20 @@ export function plan(
       }
       return { ...session, state: "unbound", reason };
     }
+    const own = (candidate: string | null | undefined) =>
+      isSessionConversation(record, harness, id, candidate);
     const sameConversation = (frontend: ProcessInfo) =>
-      frontend.harness === harness && frontend.id === id;
+      frontend.harness === harness && own(frontend.id);
     const previous = options.previousSession;
     const isPreviousPane = (pane: Pane) =>
       previous?.state === "live" &&
       previous.role === role &&
       previous.harness === harness &&
-      previous.id === id &&
+      own(previous.id) &&
       previous.pane === pane.pane;
     const relevant = panes.filter(
       (p) =>
-        p.id === id ||
+        own(p.id) ||
         isPreviousPane(p) ||
         (p.session === tmuxSession &&
           ((p.role === role && p.harness === harness) || p.name === name)) ||
@@ -314,11 +337,11 @@ export function plan(
     );
     const owners = processes.filter(sameConversation);
     const verifiedShell = (pane: Pane) =>
-      (pane.role === role && pane.harness === harness && pane.id === id) ||
+      (pane.role === role && pane.harness === harness && own(pane.id)) ||
       (isPreviousPane(pane) &&
         (!pane.role || pane.role === role) &&
         (!pane.harness || pane.harness === harness) &&
-        (!pane.id || pane.id === id));
+        (!pane.id || own(pane.id)));
     let state: SessionState = "missing";
     let reason;
     const live = relevant.filter((p) => !p.dead);
@@ -327,7 +350,7 @@ export function plan(
       (p) =>
         p.unreadable &&
         p.harness === harness &&
-        (p.id === id ||
+        (own(p.id) ||
           (!p.id &&
             (p.cwd === cwd ||
               live.some((pane) => pane.frontends.some((frontend) => frontend.pid === p.pid))))),
@@ -353,7 +376,7 @@ export function plan(
       state =
         first.frontends.filter(matchesRoot).length === 1 &&
         first.frontends.every(matchesRoot) &&
-        (!first.id || first.id === id) &&
+        (!first.id || own(first.id)) &&
         (!first.role || first.role === role) &&
         (!first.harness || first.harness === harness)
           ? "live"
@@ -379,7 +402,8 @@ export function plan(
         ? {
             remoteRequested: first.frontends[0]?.remoteRequested === true,
             requestedMode: first.frontends[0]?.mode ?? null,
-            missingMarkers: first.role !== role || !first.harness || !first.id,
+            // Markers that name a cleared conversation are repaired to the current one.
+            missingMarkers: first.role !== role || !first.harness || first.id !== id,
           }
         : {}),
       ...(pane ? { pane: pane.pane } : {}),

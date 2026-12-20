@@ -66,6 +66,17 @@ app with the short name `games` runs in the window `games` with the title
 `games`. Workspace Kit identifies a live session by its conversation ID and
 pane markers, never by its title.
 
+### Cleared Claude sessions
+
+After `/clear`, a Claude frontend keeps its launch ID in its command line and
+its pane markers name that ID, while `role join` binds the role to the new
+conversation and `role list` reports the old ID in the role's `clearedFrom`.
+A Claude frontend, pane marker or exited shell's marker whose ID is the
+registered conversation or in `clearedFrom` belongs to the role's session: a
+live session is kept and its markers are rewritten to the registered ID, and a
+relaunch resumes the registered ID. Any other ID still blocks the role. Codex
+sessions match only their registered conversation.
+
 `check` reports two selected roles whose names collide in one tmux session.
 `start` places a new window at its alphabetical place; see
 [start](../reference/commands.md#start).
@@ -234,7 +245,7 @@ imports no Coordination Kit modules and reads none of its files.
 
 | Command                         | Workspace Kit uses                                                                                                                                                                                                               |
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `role list`                     | Revision, workspace root, state directory, Codex control socket, each app's short name and app instructions, and each role's app, short name, role, harness, conversations, `cwd` and role instructions                          |
+| `role list`                     | Revision, workspace root, state directory, Codex control socket, each app's short name and app instructions, and each role's app, short name, role, harness, conversations, `clearedFrom`, `cwd` and role instructions           |
 | `check`                         | Part of `check`: each app's work files and documentation, whose problems and warnings `check` lists                                                                                                                              |
 | `role check [ADDRESS...]`       | The identity part of `status`, whose problems `status` lists, and the guard before each launch by `start` and each `instructions --send`: the role is bound, its conversation exists on its harness and the Codex socket answers |
 | `question list --state pending` | Roles whose frontends `stop` must leave open                                                                                                                                                                                     |

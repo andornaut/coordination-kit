@@ -108,7 +108,7 @@ const captured = JSON.parse(
 ) as Record<string, ProcessResult & { stdout: string }>;
 const capturedJson = (name: string): unknown => JSON.parse(captured[name]!.stdout);
 
-test("real Coordination Kit 23.3.0 role list output is accepted with instructions", () => {
+test("real Coordination Kit 23.3.0 role list output is accepted with instructions and cleared IDs", () => {
   const list = normaliseRoleList(capturedJson("role-list"));
   assert.deepEqual(
     Object.values(list.apps).map(({ app, instructions }) => [app, instructions]),
@@ -119,16 +119,22 @@ test("real Coordination Kit 23.3.0 role list output is accepted with instruction
     ],
   );
   assert.deepEqual(
-    Object.values(list.roles).map(({ address, cwd, roleInstructions }) => [
+    Object.values(list.roles).map(({ address, clearedFrom, cwd, roleInstructions }) => [
       address,
       cwd,
       roleInstructions,
+      clearedFrom,
     ]),
     [
-      ["ada/art", "/workspace/ada", "/workspace/docs/roles/art.md"],
-      ["ada/tech", "/workspace/ada", "/workspace/docs/roles/tech.md"],
-      ["kit", "/workspace/kit", null],
-      ["workspace", "/workspace", null],
+      [
+        "ada/art",
+        "/workspace/ada",
+        "/workspace/docs/roles/art.md",
+        ["33333333-4444-4555-8666-777777777777"],
+      ],
+      ["ada/tech", "/workspace/ada", "/workspace/docs/roles/tech.md", []],
+      ["kit", "/workspace/kit", null, []],
+      ["workspace", "/workspace", null, []],
     ],
   );
 });
@@ -345,6 +351,9 @@ test("role list output that breaks the contract is refused", () => {
     [roles({ ...kit, app: null }), /games-workspace/],
     [roles({ ...kit, harness: "other" }), /games-workspace/],
     [roles({ ...kit, conversations: { claude: id } }), /games-workspace/],
+    [roles({ ...kit, clearedFrom: undefined }), /games-workspace/],
+    [roles({ ...kit, clearedFrom: [id.toUpperCase()] }), /games-workspace/],
+    [roles({ ...kit, clearedFrom: [id, id] }), /games-workspace/],
     [roles({ ...kit, cwd: "." }), /games-workspace/],
     [roles({ ...kit, cwd: undefined }), /games-workspace/],
     [

@@ -57,6 +57,13 @@ which conversation is bound, and replacing one that is gone with
 4. The session rebuilds its state from `git worktree list`, `work list` and
    `status ADDRESS`, as its startup instructions say.
 
+### After `/clear`
+
+`/clear` gives a Claude session a new conversation. Run
+`coordination-kit role join` in the session to bind the role to it. Workspace
+Kit then keeps the running session as the role's session, rewrites its pane
+markers to the new ID, and resumes the new ID on the next launch.
+
 ## Prepare a handoff target
 
 Coordination Kit registers a handoff target only when `coordination-kit role
