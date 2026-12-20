@@ -5,7 +5,7 @@
 | Target               | Does                                                                                      |
 | -------------------- | ----------------------------------------------------------------------------------------- |
 | `make`, `make check` | Complete verification: types, lint, build, unit and contract tests and package inspection |
-| `make lint`          | Types, Prettier, ESLint with import rules, Markdown lint and packaged docs                |
+| `make lint`          | Types, Prettier, ESLint, Markdown lint, packaged docs and ShellCheck                      |
 | `make test`          | Build, then unit and contract tests                                                       |
 | `make build`         | Build, then package inspection                                                            |
 
@@ -15,7 +15,9 @@ the host creates a temporary working-tree snapshot from tracked files and untrac
 not ignore. It includes staged and unstaged edits and omits deleted files. The container mounts that
 snapshot read-only and runs as the host user with four CPUs, a fixed 4 GiB memory ceiling, a
 read-only root filesystem and no capabilities. It copies the snapshot into tmpfs, installs the
-dependencies with `npm ci`, then runs the npm scripts below. `npm run verify` runs `make check`.
+dependencies with `npm ci`, then runs the npm scripts below. The lint and check targets also
+run ShellCheck on the admission script from the same read-only snapshot.
+`npm run verify` runs `make check`.
 
 WORKAROUND: a root override keeps `markdownlint-cli2` on a patched `katex` for
 [GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7), because
