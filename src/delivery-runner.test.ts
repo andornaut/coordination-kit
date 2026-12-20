@@ -84,7 +84,7 @@ test("status reads the Delivery Kit 23 runner with idle, notify and its resident
       identityStatus: "current",
       deliveryKitVersion: "23.0.0",
     },
-    apps: [{ app: "qual" }],
+    apps: [{ app: "qual", deliveryMode: null, initialEnabled: null, desiredState: "enabled" }],
   });
   assert.deepEqual(deliveryDiagnostics({ ...replay("dk-status-stopped"), env }, root).runner, {
     status: "not running",
@@ -107,10 +107,59 @@ test("status reports the last push's CI and deployment, and only known states", 
     return deliveryDiagnostics({ dk: () => result, env }, root).apps;
   };
   assert.deepEqual(outcome({ pushSha, ci: "superseded", deployment: "skipped", lastDeployedSha }), [
-    { app: "qual", outcome: { pushSha, ci: "superseded", deployment: "skipped", lastDeployedSha } },
+    {
+      app: "qual",
+      deliveryMode: null,
+      initialEnabled: null,
+      desiredState: "enabled",
+      outcome: { pushSha, ci: "superseded", deployment: "skipped", lastDeployedSha },
+    },
   ]);
   assert.deepEqual(outcome({ pushSha, ci: "success", deployment: "disabled" }), [
-    { app: "qual", outcome: { pushSha, ci: "success", deployment: null, lastDeployedSha: null } },
+    {
+      app: "qual",
+      deliveryMode: null,
+      initialEnabled: null,
+      desiredState: "enabled",
+      outcome: { pushSha, ci: "success", deployment: null, lastDeployedSha: null },
+    },
+  ]);
+});
+
+test("status distinguishes configured delivery from persisted runtime controls", () => {
+  const status = JSON.parse(captured["dk-status-running"]!.stdout);
+  status.apps = [
+    {
+      appId: "scheduled",
+      deliveryMode: "scheduled",
+      initialEnabled: true,
+      control: { desired: { state: "paused" } },
+    },
+    {
+      appId: "resumed",
+      deliveryMode: "one-off",
+      initialEnabled: false,
+      control: { desired: { state: "enabled" } },
+    },
+    {
+      appId: "unclaimed",
+      deliveryMode: "one-off",
+      initialEnabled: false,
+      control: { desired: null },
+    },
+    {
+      appId: "invalid",
+      deliveryMode: "unknown",
+      initialEnabled: "false",
+      control: { desired: { state: "unknown" } },
+    },
+  ];
+  const result = { status: 0, stdout: JSON.stringify(status), stderr: "" };
+  assert.deepEqual(deliveryDiagnostics({ dk: () => result, env }, root).apps, [
+    { app: "scheduled", deliveryMode: "scheduled", initialEnabled: true, desiredState: "paused" },
+    { app: "resumed", deliveryMode: "one-off", initialEnabled: false, desiredState: "enabled" },
+    { app: "unclaimed", deliveryMode: "one-off", initialEnabled: false, desiredState: null },
+    { app: "invalid", deliveryMode: null, initialEnabled: null, desiredState: null },
   ]);
 });
 

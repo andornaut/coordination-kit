@@ -400,7 +400,7 @@ function observeRunner(runner: RunnerStatus) {
 }
 
 /**
- * Observe the workspace runner and each delivery app's last outcome with one
+ * Observe the workspace runner and each delivery app's mode, control and last outcome with one
  * `status --root ROOT`. Returns {runner, apps}; the runner is
  * {status: "unavailable", reason} when the call or its output fails.
  */
@@ -416,9 +416,18 @@ export function deliveryDiagnostics(ports: Ports, root: string): { runner: Json;
       apps: apps
         .filter((entry) => isObject(entry) && typeof entry.appId === "string")
         .map((entry) => {
-          const { appId, delivery } = entry as Json;
+          const { appId, control, delivery, deliveryMode, initialEnabled } = entry as Json;
+          const desired =
+            isObject(control) && isObject(control.desired) ? control.desired.state : null;
           const outcome = deliveryOutcome(delivery);
-          return { app: appId, ...(outcome ? { outcome } : {}) };
+          return {
+            app: appId,
+            deliveryMode:
+              deliveryMode === "scheduled" || deliveryMode === "one-off" ? deliveryMode : null,
+            initialEnabled: typeof initialEnabled === "boolean" ? initialEnabled : null,
+            desiredState: desired === "enabled" || desired === "paused" ? desired : null,
+            ...(outcome ? { outcome } : {}),
+          };
         }),
     };
   } catch (error) {

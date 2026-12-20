@@ -288,8 +288,12 @@ workspace-kit status [ADDRESS...] [--handoff ID] [--root DIR]
 Reports runtime only and changes nothing: each selected session's tmux pane,
 frontend and conversation, `coordination-kit role check` with its problems, the
 workspace wake pause, each role's [coordination counts](#coordination-counts), and
-`delivery-kit status --root ROOT` for the runner with each delivery app's last
-`outcome`.
+`delivery-kit status --root ROOT` for the runner and each delivery app.
+
+Each delivery app reports its configured `deliveryMode` (`scheduled` or `one-off`),
+`initialEnabled` setting, persisted `desiredState` (`enabled` or `paused`), and
+last `outcome` where available. Mode and control fields are `null` when unavailable.
+An initially paused app may have an enabled persisted control after resuming.
 
 `status --handoff ID` reports the handoff's
 [target sessions](#handoff-targets) as they would launch on its target

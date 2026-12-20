@@ -580,6 +580,9 @@ test("status reports the workspace's delivery runner and each app's last outcome
     apps: [
       {
         app: "example",
+        deliveryMode: null,
+        initialEnabled: null,
+        desiredState: null,
         outcome: {
           pushSha,
           ci: "success",
