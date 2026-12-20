@@ -23,6 +23,7 @@ import {
 import {
   countCoordination,
   errorMessage,
+  pendingQuestionRoles,
   readCoordinationStore,
   readRoleList,
   resolveRequest,
@@ -34,6 +35,7 @@ import {
   workspaceLayout,
 } from "./coordination-cli.ts";
 import { deliveryDiagnostics } from "./delivery-runner.ts";
+import { stopFrontend } from "./frontend-stop.ts";
 import { installedMessaging } from "./installed-kits.ts";
 import { type Problem, problem } from "./problems.ts";
 import { orientationId, queueOrientation, startupInstructions } from "./session-instructions.ts";
@@ -359,7 +361,17 @@ async function sessionReport(
   const roles = selectedRoles(roleList, request);
   // A handoff target is held: its startup instructions keep the handoff hold and nothing is sent
   // to it.
-  const held = handoff !== null;
+  const relaunch = handoff?.state === "completed";
+  const held = handoff !== null && !relaunch;
+  if (
+    relaunch &&
+    roles.some((role) => {
+      const entry = roleEntry(roleList, role);
+      return entry.harness !== "codex" || entry.conversations.codex !== handoff.targets?.[role];
+    })
+  ) {
+    throw new Error("Completed handoff no longer matches the registered Codex targets");
+  }
   // Each Claude handoff target gets a fresh conversation ID, registered or not; Coordination Kit
   // registers it when that session runs role join.
   const create = command === "launch" && request.newConversation && held;
@@ -378,6 +390,7 @@ async function sessionReport(
     includeUnbound: command === "status",
     harness: handoff?.to,
     settings,
+    requireNamedPane: relaunch,
   };
   if (expectedRevision !== undefined && roleList.revision !== expectedRevision) {
     throw new Error("Registry changed; re-plan");
@@ -388,7 +401,7 @@ async function sessionReport(
   };
   // status reports a failed tmux inspection instead of failing; see unreadablePanes.
   const inspection: { failure?: string } = {};
-  const snapshot = () => {
+  const snapshot = (previousSession?: Session) => {
     const all = (ports.processes ?? (() => processes("/proc", socketPath)))();
     let panes: Pane[];
     try {
@@ -401,9 +414,10 @@ async function sessionReport(
       panes = [];
     }
     const current = exactRoleList();
-    return current ? plan(current, options, panes, all) : null;
+    return current ? plan(current, { ...options, previousSession }, panes, all) : null;
   };
-  const observeSession = (role: string) => snapshot()?.find((session) => session.role === role);
+  const observeSession = (role: string, previous?: Session) =>
+    snapshot(previous)?.find((session) => session.role === role);
   const planned = snapshot();
   if (!planned) {
     throw new Error("Registry changed; re-plan");
@@ -432,7 +446,7 @@ async function sessionReport(
   // Whether status read every source it reports for the selected roles.
   let complete = inspection.failure === undefined || sessions.every((s) => s.state === "unbound");
   for (const session of sessions) {
-    if (session.state === "live" && !remoteMatches(settings, session)) {
+    if (!relaunch && session.state === "live" && !remoteMatches(settings, session)) {
       problems.push(
         problem(
           "remote-configuration-mismatch",
@@ -441,7 +455,7 @@ async function sessionReport(
         ),
       );
     }
-    if (session.state === "live" && !modeMatches(settings, session)) {
+    if (!relaunch && session.state === "live" && !modeMatches(settings, session)) {
       problems.push(
         problem(
           "mode-mismatch",
@@ -515,7 +529,13 @@ async function sessionReport(
   }
   if (command === "launch") {
     if (problems.length) {
-      throw new Error(problems.map(({ message }) => message).join("; "));
+      throw new Error(
+        problems.map(({ message }) => message).join("; ") +
+          (relaunch
+            ? "; if a hand-started frontend cannot be verified, exit it normally and remove " +
+              "its idle unmarked pane before retrying"
+            : ""),
+      );
     }
     const lockPath = resolve(layout.stateDir, "session-resume.lock");
     const tmux = ports.tmux ?? runTmux;
@@ -525,6 +545,30 @@ async function sessionReport(
         if (!fresh) {
           throw new Error("Registry changed; re-plan");
         }
+        if (
+          relaunch &&
+          fresh.state === "live" &&
+          (!remoteMatches(settings, fresh) || !modeMatches(settings, fresh))
+        ) {
+          const previous = fresh;
+          const pending = (ports.pendingRoles ?? pendingQuestionRoles)(ports, root);
+          // eslint-disable-next-line no-await-in-loop
+          const stopped = await stopFrontend(
+            previous,
+            (session) => observeSession(session.role, session),
+            ports,
+            pending,
+          );
+          if (stopped.state !== "stopped") {
+            throw new Error(
+              stopped.reason ?? `${fresh.role}: relaunch could not stop the exact frontend`,
+            );
+          }
+          fresh = observeSession(session.role, previous);
+          if (!fresh || !["missing", "dead"].includes(fresh.state ?? "")) {
+            throw new Error(`${session.role}: stopped frontend could not be verified for relaunch`);
+          }
+        }
         const instructions = startupInstructions(layout, roleList, fresh, held, true);
         if (fresh.state !== "live") {
           fresh = roleChannel(layout, true, fresh);
@@ -532,7 +576,7 @@ async function sessionReport(
         const result = launchSession(
           request.newConversation ? { ...fresh, create: true } : fresh,
           socketPath,
-          handoff?.id,
+          held ? handoff?.id : null,
           tmux,
         );
         const observe = () => observeSession(session.role);

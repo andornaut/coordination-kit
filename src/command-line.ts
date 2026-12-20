@@ -134,7 +134,8 @@ export const commands: Record<string, CommandSpec> = {
       "after verifying them all. With ADDRESS, leave the runner and wakes alone. " +
       "--handoff prepares held handoff targets: it skips the role check, sends no startup " +
       "instructions, marks each launched pane with the handoff ID and leaves the runner " +
-      "and wakes alone.",
+      "and wakes alone. For completed Codex handoffs, relaunch only exact accepted targets " +
+      "whose frontend needs the configured launch mode or remote socket.",
   },
   stop: {
     addresses: "all",

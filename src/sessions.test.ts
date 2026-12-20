@@ -27,7 +27,15 @@ import {
 import { main as sessions, roleChannel } from "./sessions.ts";
 import { main as start } from "./start.ts";
 import { coordinationKit, type FixtureState, roleEntry } from "./testing/coordination-kit.ts";
-import type { Harness, Layout, Ports, ResolvedRequest, Session } from "./types.ts";
+import type {
+  Harness,
+  Layout,
+  Pane,
+  Ports,
+  ProcessInfo,
+  ResolvedRequest,
+  Session,
+} from "./types.ts";
 import { ConfigMissing } from "./workspace-settings.ts";
 
 function workspace(test: TestContext) {
@@ -700,4 +708,90 @@ test("start passes the registered role key to the nested session command", async
     problems: [],
     warnings: [],
   });
+});
+
+test("completed Codex handoff relaunches its exact target once and preserves a correct frontend", async (t) => {
+  const layout = workspace(t);
+  const { root } = layout;
+  const id = "12345678-1234-1234-1234-123456789abc";
+  installMessagingFixture(layout, "23.4.0");
+  writeFileSync(
+    join(root, "workspace-kit.json"),
+    JSON.stringify({ schema: 5, namespace: "fixture" }),
+  );
+  const state: FixtureState = {
+    revision: 4,
+    roles: [roleEntry("operator", { cwd: root, conversations: { codex: id } })],
+    handoffs: {
+      "ho-1": { state: "completed", to: "codex", roles: ["operator"], targets: { operator: id } },
+    },
+    codexControlSocket: "/tmp/control.sock",
+  };
+  const frontend: ProcessInfo = {
+    pid: 42,
+    harness: "codex",
+    id,
+    cwd: root,
+    remoteRequested: false,
+    mode: "auto",
+  };
+  const pane: Pane = {
+    pane: "%1",
+    session: "codex-fixture",
+    name: "operator",
+    frontends: [frontend],
+  };
+  let live = true;
+  const calls: string[][] = [];
+  const output: string[] = [];
+  const ports: Ports = {
+    ck: coordinationKit(state),
+    processes: () => (live ? [frontend] : []),
+    panes: () => [{ ...pane, frontends: live ? [frontend] : [], shell: !live }],
+    tmux: (args) => {
+      calls.push(args);
+      if (args[0] === "if-shell") {
+        live = false;
+      }
+      if (args[0] === "respawn-pane") {
+        live = true;
+        frontend.remoteRequested = true;
+      }
+      return "";
+    },
+    wakePaused: () => false,
+    sleep: async () => {},
+    startupWait: async () => {},
+    codexThreadName: async () => "unchanged",
+    output: (value) => output.push(value),
+    dk: () => assert.fail("completed handoff leaves delivery alone"),
+    setWakePaused: () => assert.fail("completed handoff leaves wake control alone"),
+  };
+  const args = ["--root", root, "--handoff", "ho-1"];
+  frontend.id = undefined;
+  assert.equal(await start(ports, args), 1);
+  assert.match(output.at(-1)!, /Live pane identity is ambiguous/);
+  Object.assign(frontend, { id });
+  pane.name = "unrelated";
+  assert.equal(await start(ports, args), 1);
+  assert.match(output.at(-1)!, /outside its named pane/);
+  pane.name = "operator";
+  state.questions = [{ id: "q-operator-1", role: "operator", state: "pending" }];
+  assert.equal(await start(ports, args), 1);
+  assert.match(output.at(-1)!, /pending prompt/);
+  assert.equal(calls.filter(([cmd]) => cmd === "if-shell").length, 0);
+  state.questions = [];
+  assert.equal(await start(ports, args), 0);
+  const respawns = calls.filter(([cmd]) => cmd === "respawn-pane");
+  assert.equal(respawns.length, 1);
+  assert.match(respawns[0]!.at(-1)!, new RegExp(id));
+  assert.equal(respawns[0]![3], "%1");
+  assert.equal(respawns[0]![5], root);
+  assert.equal(await start(ports, args), 0);
+  assert.equal(calls.filter(([cmd]) => cmd === "respawn-pane").length, 1);
+  state.roles![0]!.conversations.codex = "87654321-1234-1234-1234-123456789abc";
+  assert.equal(await start(ports, args), 1);
+  assert.match(output.at(-1)!, /no longer matches/);
+  delete state.handoffs!["ho-1"]!.targets;
+  await assert.rejects(start(ports, args), /no exact accepted target/);
 });

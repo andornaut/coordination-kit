@@ -291,9 +291,10 @@ export function resolveAddresses(roleList: RoleList, addresses: string[]): strin
  *    "holds": [...]}
  *
  * `state` is preparing, sent, completed or cancelled. Returns the handoff's ID, state, target
- * harness and role addresses; a completed or cancelled handoff is refused as handoff-closed.
+ * harness and role addresses. Only start may opt into a completed Codex handoff, requiring its
+ * accepted target conversations. Other closed states are refused.
  */
-export function normaliseHandoff(raw: unknown, id: string): Handoff {
+export function normaliseHandoff(raw: unknown, id: string, completed = false): Handoff {
   const handoff = isObject(raw) && raw.schema === 1 ? raw.handoff : undefined;
   if (
     !isObject(handoff) ||
@@ -304,6 +305,32 @@ export function normaliseHandoff(raw: unknown, id: string): Handoff {
     !(handoff.roles as unknown[]).every((entry) => isObject(entry) && text(entry.role))
   ) {
     throw new Error("Unexpected coordination-kit handoff show output");
+  }
+  if (completed && handoff.state === "completed" && handoff.to === "codex") {
+    const targets = Object.fromEntries(
+      (handoff.roles as { role: string; target?: unknown }[]).map(({ role, target }) => [
+        role,
+        target,
+      ]),
+    );
+    if (
+      Object.keys(targets).length === 0 ||
+      Object.keys(targets).length !== handoff.roles.length ||
+      !Object.values(targets).every(
+        (target): target is string => typeof target === "string" && CONVERSATION_ID.test(target),
+      )
+    ) {
+      throw new Refusal("handoff-target-unverified", `Handoff ${id} has no exact accepted target`, {
+        handoff: id,
+      });
+    }
+    return {
+      id,
+      state: "completed",
+      to: "codex",
+      roles: Object.keys(targets),
+      targets: targets as Record<string, string>,
+    };
   }
   if (handoff.state !== "preparing" && handoff.state !== "sent") {
     throw new HandoffClosed(id, handoff.state);
@@ -320,7 +347,7 @@ export function normaliseHandoff(raw: unknown, id: string): Handoff {
  * Read the handoff ID with `handoff show ID`. Coordination Kit's refusal, such as
  * handoff-missing, is Workspace Kit's refusal with the handoff ID.
  */
-export function readHandoff(ports: Ports, root: string, id: string): Handoff {
+export function readHandoff(ports: Ports, root: string, id: string, completed = false): Handoff {
   const result = runCk(ports, root, ["handoff", "show", id]);
   if (result.status === 3 && !result.error) {
     // The refusal is the last line on stderr.
@@ -343,7 +370,7 @@ export function readHandoff(ports: Ports, root: string, id: string): Handoff {
   } catch {
     throw new Error("coordination-kit handoff show printed invalid JSON");
   }
-  return normaliseHandoff(output, id);
+  return normaliseHandoff(output, id, completed);
 }
 
 /**
@@ -375,7 +402,10 @@ export function resolveRequest(ports: Ports, root: string, request: Request): Re
     root: request.root,
     send,
     newConversation,
-    handoff: request.handoff === undefined ? null : readHandoff(ports, root, request.handoff),
+    handoff:
+      request.handoff === undefined
+        ? null
+        : readHandoff(ports, root, request.handoff, command === "start" && !newConversation),
   };
 }
 

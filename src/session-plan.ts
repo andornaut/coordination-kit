@@ -245,6 +245,7 @@ export interface PlanOptions {
   fresh?: Record<string, string>;
   settings: SessionSettings;
   previousSession?: Session | undefined;
+  requireNamedPane?: boolean;
 }
 
 export function plan(
@@ -348,6 +349,12 @@ export function plan(
     if (unreadableOwner) {
       state = "blocked";
       reason = `Cannot read ${unreadableOwner.unreadable} for possible owner PID ${unreadableOwner.pid}`;
+    } else if (
+      options.requireNamedPane &&
+      relevant.some((p) => p.session !== tmuxSession || p.name !== name)
+    ) {
+      state = "blocked";
+      reason = "Exact owner is outside its named pane; preserve it";
     } else if (relevant.length > 1 || owners.length > 1) {
       state = "blocked";
       reason = "Multiple candidate panes or frontend processes";

@@ -23,6 +23,7 @@ import {
   startRunner,
   workspaceDk,
 } from "./delivery-runner.ts";
+import { classifyPane, type PaneKind } from "./frontend-stop.ts";
 import { BUNDLED_SKILLS, type SkillSync, startSkillSync } from "./managed-skills.ts";
 import { type Problem, problem } from "./problems.ts";
 import { observeRegisteredSessions, runTmux } from "./session-observation.ts";
@@ -48,8 +49,6 @@ import type {
 import { withWorkspaceLifecycle, workspaceWakeControl } from "./workspace-lifecycle.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
-const OPTION = "1. I am using this for local development";
-
 export function runnerRunning(status: RunnerStatus): boolean {
   return status.runnerLockHeld || status.loopLockHeld;
 }
@@ -74,28 +73,7 @@ export function verifyStarted(status: RunnerStatus, expectedPid: number | undefi
   return problems;
 }
 
-type PaneKind = "channels" | "other-prompt" | "trust" | "none";
-
-// Classifies captured pane text; only the exact development channel dialog is confirmable.
-export function classifyPane(text: string, channel: string | undefined): PaneKind {
-  const lines = text.split("\n").map((line) => line.trim());
-  if (lines.some((line) => line.includes("Loading development channels"))) {
-    const highlighted = lines.some((line) => line === `❯ ${OPTION}`);
-    const channels = lines.filter((line) => line.startsWith("Channels:"));
-    const exactChannel =
-      channel && channels.length === 1 && channels[0] === `Channels: server:${channel}`;
-    const pointers = lines.filter((line) => line.includes("❯")).length;
-    const draft = lines.some((line) => /^[│|]?\s*>\s*\S/.test(line));
-    return highlighted && exactChannel && pointers === 1 && !draft ? "channels" : "other-prompt";
-  }
-  if (/trust (?:this folder|the files)|Do you trust/i.test(text)) {
-    return "trust";
-  }
-  if (lines.some((line) => /^❯\s*\d+\.\s/.test(line))) {
-    return "other-prompt";
-  }
-  return "none";
-}
+export { classifyPane };
 
 const PROMPT_REASONS: Partial<Record<PaneKind, string>> = {
   trust: "Directory-trust prompt is waiting for the user",
@@ -229,7 +207,7 @@ export async function launchRole(
   role: string,
 ): Promise<RoleResult> {
   const { revision, root } = roleList;
-  if (!options.handoff) {
+  if (!options.handoff || options.handoff.state === "completed") {
     const block = roleCheckBlock(ports, root, role);
     if (block) {
       return { role, state: "blocked", ...block };

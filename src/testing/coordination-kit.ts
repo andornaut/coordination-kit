@@ -76,10 +76,11 @@ export interface FixtureHandoff {
   state: string;
   to: string;
   roles: string[];
+  targets?: Record<string, string>;
 }
 
 /** `handoff show ID` output as Coordination Kit 23 prints it, with fixed times. */
-export function handoffShow(id: string, { roles, state, to }: FixtureHandoff): unknown {
+export function handoffShow(id: string, { roles, state, targets, to }: FixtureHandoff): unknown {
   const from = to === "claude" ? "codex" : "claude";
   const at = "2026-12-18T05:32:30.091Z";
   return {
@@ -93,6 +94,7 @@ export function handoffShow(id: string, { roles, state, to }: FixtureHandoff): u
         hold: `handoff-${id}-${role.replaceAll("/", "-")}`,
         readyAt: null,
         role,
+        ...(targets ? { target: targets[role] } : {}),
       })),
       scope: roles,
       state,

@@ -195,18 +195,20 @@ export interface Request {
   newConversation: boolean;
 }
 
-/** An open Coordination Kit handoff: its ID, state, target harness and roles. */
+/** A Coordination Kit handoff: its ID, state, target harness and roles. */
 export interface Handoff {
   id: string;
-  state: "preparing" | "sent";
+  state: "preparing" | "sent" | "completed";
   to: Harness;
   roles: string[];
+  /** Exact accepted conversation IDs, present for completed Codex handoffs. */
+  targets?: Record<string, string>;
 }
 
 /**
  * A request with its handoff read from Coordination Kit. With a handoff, the sessions are its
- * held targets: on its target harness, marked with its ID, with no startup instructions sent and
- * no runner or wake change.
+ * held targets until completion, with no runner or wake change. A completed Codex handoff
+ * permits relaunch of its exact accepted targets.
  */
 export type ResolvedRequest = Omit<Request, "handoff" | "help"> & { handoff: Handoff | null };
 
