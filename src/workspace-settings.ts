@@ -17,7 +17,7 @@ export class ConfigMissing extends Refusal {
 
 /**
  * Read workspace-kit.json at the workspace root: `{schema: 6, tmuxSessionSuffix, harnesses: {claude,
- * codex}, delivery}`. Every key is optional except the schema.
+ * codex, mistral}, delivery}`. Every key is optional except the schema.
  */
 export function readWorkspaceSettings(
   root: string,
@@ -86,10 +86,10 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   if (!tmuxName(tmuxSessionSuffix)) {
     throw new Error(`${file}: invalid tmuxSessionSuffix: ${TMUX_NAME_RULE}`);
   }
-  if (!isObject(harnesses) || unknownKeys(harnesses, ["claude", "codex"]).length) {
-    throw new Error(`${file}: harnesses must contain only claude and codex`);
+  if (!isObject(harnesses) || unknownKeys(harnesses, ["claude", "codex", "mistral"]).length) {
+    throw new Error(`${file}: harnesses must contain only claude, codex and mistral`);
   }
-  const { claude = {}, codex = {} } = harnesses;
+  const { claude = {}, codex = {}, mistral = {} } = harnesses;
   if (!isObject(claude) || unknownKeys(claude, ["mode", "remoteControl"]).length) {
     throw new Error(`${file}: harnesses.claude must contain only mode and remoteControl`);
   }
@@ -100,10 +100,14 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   if (!isObject(codex) || unknownKeys(codex, ["mode"]).length) {
     throw new Error(`${file}: harnesses.codex must contain only mode`);
   }
+  if (!isObject(mistral) || unknownKeys(mistral, ["mode"]).length) {
+    throw new Error(`${file}: harnesses.mistral must contain only mode`);
+  }
   return {
     tmuxSessionSuffix,
     claude: { mode: launchMode(file, "claude", claude.mode), remoteControl },
     codex: { mode: launchMode(file, "codex", codex.mode) },
+    mistral: { mode: launchMode(file, "mistral", mistral.mode) },
     deliveryManaged: managed,
     deliveryNotify: notify as string[],
   };

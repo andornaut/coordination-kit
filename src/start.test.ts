@@ -779,3 +779,51 @@ test("an occupied title hook reports a problem and keeps every exact live fronte
   );
   assert.ok(writes.some((args) => args[0] === "set-hook" && args[3] === "%2"));
 });
+
+test("Mistral handoff startup carries the exact fresh target revision to the next selected role", async (t) => {
+  const state: FixtureState = {
+    revision: 10,
+    roles: [
+      roleEntry("first", { harness: "claude", conversations: { claude: claudeId } }),
+      roleEntry("second", { harness: "codex", conversations: { codex: codexId } }),
+    ],
+    handoffs: { "ho-1": { state: "preparing", to: "mistral", roles: ["first", "second"] } },
+  };
+  const workspace = workspacePorts(t, state);
+  const revisions: number[] = [];
+  const output: string[] = [];
+  const targets = ["12345678-1234-1234-1234-123456789abc", "98765432-1234-1234-1234-123456789abc"];
+  const code = await main(
+    {
+      ...workspace,
+      readFile: () => JSON.stringify({ schema: 6 }),
+      launchSessions: async (_ports, request, revision) => {
+        revisions.push(revision!);
+        const role = request.addresses[0]!;
+        const fresh = targets[revisions.length - 1]!;
+        const entry = state.roles!.find((r) => r.address === role)!;
+        entry.conversations.mistral = fresh;
+        workspace.ck.state.revision = workspace.ck.state.revision! + 1;
+        return [
+          {
+            role,
+            harness: "mistral",
+            id: fresh,
+            registered: true,
+            state: "live",
+            action: "launch-requested",
+          },
+        ] as Session[];
+      },
+      output: (text) => output.push(text),
+      dk: () => assert.fail("handoff touched runner"),
+    },
+    ["--root", workspace.root, "--handoff", "ho-1", "--new"],
+  );
+  assert.equal(code, 0);
+  assert.deepEqual(revisions, [10, 11]);
+  assert.deepEqual(
+    JSON.parse(output[0]!).sessions.map((session: { registered: boolean }) => session.registered),
+    [true, true],
+  );
+});

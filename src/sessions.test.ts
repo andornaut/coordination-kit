@@ -795,3 +795,25 @@ test("completed Codex handoff relaunches its exact target once and preserves a c
   delete state.handoffs!["ho-1"]!.targets;
   await assert.rejects(start(ports, args), /no exact accepted target/);
 });
+
+test("Mistral startup orientation is stored and reports manual inbox collection", () => {
+  const messageId = "12345678-1234-1234-1234-123456789abc";
+  const sent = queueOrientation(
+    {
+      ck: () => ({
+        status: 0,
+        stdout: JSON.stringify({
+          message: { id: messageId, state: "sent", senderVerification: "verified" },
+          wake: { status: "guarded" },
+        }),
+      }),
+    },
+    "/workspace",
+    { role: "kit", harness: "mistral", id: messageId },
+    { path: "/workspace/brief", hash: "fixture" },
+  );
+  assert.equal(sent.state, "sent");
+  assert.equal(sent.wake, "guarded");
+  assert.equal(sent.id, messageId);
+  assert.match(sent.nextAction ?? "", /coordination-kit msg inbox/);
+});

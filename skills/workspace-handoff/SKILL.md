@@ -1,6 +1,6 @@
 ---
 name: workspace-handoff
-description: Move workspace roles between Claude and Codex through the handoff phases prepare, send, complete and cancel. Use when asked to hand off roles, or to prepare, send, complete or cancel a handoff. Not for recovering a role on its current harness (Coordination Kit's coordination-session skill).
+description: Move workspace roles between Claude, Codex and Vibe through the handoff phases prepare, send, complete and cancel. Use when asked to hand off roles, or to prepare, send, complete or cancel a handoff. Not for recovering a role on its current harness (Coordination Kit's coordination-session skill).
 ---
 
 # Workspace handoff
@@ -24,17 +24,21 @@ define launch and verification. Use Coordination Kit 24 or later for target-driv
 
 ## Prepare
 
-1. Check quota on both harnesses. If the target has none, report it and start nothing.
+1. Check quota on the source and target harnesses. If the target has none, report it and start nothing.
 2. The coordinator opens the handoff for the target harness and selected addresses with `ck handoff open`.
 3. Inspect the targets with `wk status --handoff ID`. `wk start --handoff ID --new` starts one
-   fresh conversation per Claude target; start Codex targets as the handoff target steps say.
+   fresh conversation per Claude or Vibe target; start Codex targets as the handoff target steps say.
    Start the workspace coordinator's target, the root app's role, last.
-4. Each target runs `ck role join ADDRESS` before the handoff is sent and keeps the handoff hold.
+4. Each Claude or Codex target runs `ck role join ADDRESS` before the handoff is sent.
+   A Vibe target (`mistral`) joins through its configured native `session_start` hook.
+   Each target keeps the handoff hold.
    Verify the target conversation recorded for each role and its frontend, pane, launch mode and
    remote configuration. Use native verification for a hand-started Codex target where Workspace
    Kit cannot establish those facts.
 5. Each target asks its live source once for a handoff note with `ck msg send --to ADDRESS`,
-   before the source is ready. The source parks as coordination-session says, leaving its note
+   before the source is ready. A Vibe source has manual inbox collection; confirm that it reads
+   the request from its native session. A missing native wake does not establish source unavailability.
+   The source parks as coordination-session says, leaving its note
    open and ending with
    `ck handoff ready`. The target runs `ck handoff wait ID --until ready --timeout 2m`, which
    waits for every source to be ready. On timeout, check each outstanding source. For a source
@@ -74,7 +78,7 @@ Cancel waits until the source can act again.
 
 1. Recheck scope, bindings and acceptance, then the coordinating target runs
    `ck handoff complete ID`. Coordination Kit starts each accepted target's session.
-2. Each target collects its handoff message, rebuilds the role's state and presents recorded
+2. Each target collects its handoff message (Vibe runs `ck msg inbox` manually), rebuilds the role's state and presents recorded
    pending questions again.
 3. Exit each source frontend in its pane at an idle boundary; `wk stop` now selects the
    target. A moving coordinator's source exits last.

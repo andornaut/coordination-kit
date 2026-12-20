@@ -24,8 +24,8 @@ and commands select them by [address](../reference/commands.md#addresses).
 
 ## Sessions
 
-Each role runs one frontend, Claude or Codex as its registered harness, in a
-tmux window.
+Each role runs one frontend for its registered harness (Claude, Codex or
+Vibe, selected as `mistral`) in a tmux window.
 
 ### Session names
 
@@ -49,8 +49,8 @@ app ID, such as `workspace-kit`.
 }
 ```
 
-The session name names the role's tmux window in `claude-SUFFIX` or
-`codex-SUFFIX`, with the suffix from
+The session name names the role's tmux window in `claude-SUFFIX`,
+`codex-SUFFIX` or `mistral-SUFFIX`, with the suffix from
 [`tmuxSessionSuffix`](../reference/configuration.md#tmuxsessionsuffix). The session name also sets:
 
 - its Claude `--name`;
@@ -60,8 +60,8 @@ The session name names the role's tmux window in `claude-SUFFIX` or
 With the suffix `games`, the role `ada-the-navigator/tech` runs in the
 window `ada-tech` of `claude-games` with the title `ada-tech`, and the
 single-role app `workspace-kit` runs in the window `workspace-kit` with the
-title `workspace-kit`. Workspace Kit identifies a live session by its
-conversation ID and pane markers, never by its title.
+title `workspace-kit`. Workspace Kit identifies a live session by its verified conversation and
+owned pane. Vibe keeps the managed tmux window name; it has no launch-title flag.
 
 ### Cleared Claude sessions
 
@@ -96,6 +96,17 @@ An unnamed `/clear` or `/new` target emits its full UUID and the independent
 UUID for a reset and lets Coordination Kit verify native ownership. The pane
 option `@codex_thread_short` exposes only the verified final 12 digits.
 
+### Vibe native sessions
+
+Vibe starts with `--session-id` or resumes with `--resume`, and requests the
+registered checkout through `--workdir`. A saved session can retain its
+original native checkout even when the frontend's process directory differs.
+Workspace Kit therefore requires Coordination Kit's active native hook proof
+of the current ID, PID, process start time and checkout, as well as the exact
+managed tmux pane and frontend checkout. A launch argument alone is insufficient,
+including after `/clear`. The native end hook invalidates old proof before a
+replacement is accepted. See [Vibe hook setup](../guides/operations.md).
+
 ### Working directories
 
 Every role session, in a single-role or multi-role app, runs in its app's
@@ -128,6 +139,9 @@ only live facts:
 - its working directory;
 - for a held handoff target, the instruction to preserve the hold, and for a
   fresh target with no registered conversation, the `role join` to run first.
+
+For Vibe, the orientation is stored in the durable inbox and the session must
+collect it manually.
 
 The startup instructions list no other roles; a session reads them from
 `coordination-kit role list`.
@@ -225,9 +239,9 @@ The runner reports are described under [status](../reference/commands.md#status)
 Workspace Kit ships agent skills in its package under `skills/`, and every
 `start` installs them in the workspace root before launching sessions:
 
-| Skill               | Covers                                                                                                                                                           |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `workspace-handoff` | Moving roles between Claude and Codex in the phases prepare, send, complete and cancel, with Coordination Kit, Delivery Kit and Workspace Kit commands together. |
+| Skill               | Covers                                                                                                                                                    |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workspace-handoff` | Moving roles between harnesses in the phases prepare, send, complete and cancel, with Coordination Kit, Delivery Kit and Workspace Kit commands together. |
 
 Recovering a role on its current harness is not part of it; see
 [Recover a role](../guides/operations.md#recover-a-role) and Coordination

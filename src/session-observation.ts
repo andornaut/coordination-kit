@@ -51,10 +51,14 @@ export function processes(proc: string, socket: string | null): ProcessInfo[] {
     if (stat == null) {
       continue;
     }
-    const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    const ppid = Number(fields[1]);
+    const startTime = fields[19];
     const comm = stat.slice(stat.indexOf("(") + 1, stat.lastIndexOf(")"));
     const entry = { pid: Number(pid), ppid };
-    if (!isHarness(comm)) {
+    const harness =
+      comm === "vibe-rs" ? "mistral" : isHarness(comm) && comm !== "mistral" ? comm : null;
+    if (!harness) {
       all.push(entry);
       continue;
     }
@@ -68,11 +72,14 @@ export function processes(proc: string, socket: string | null): ProcessInfo[] {
     }
     const frontend =
       cmdline === undefined
-        ? { harness: comm, unreadable: "command line" }
+        ? { harness, unreadable: "command line" }
         : identity(socket, cmdline.split("\0").filter(Boolean));
     all.push({
       ...entry,
       ...frontend,
+      ...(harness === "mistral" && typeof startTime === "string" && /^\d+$/.test(startTime)
+        ? { startTime }
+        : {}),
       ...(cwd === undefined ? { unreadable: "working directory" } : { cwd }),
     });
   }

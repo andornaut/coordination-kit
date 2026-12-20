@@ -2,7 +2,7 @@
 
 import type { Problem } from "./problems.ts";
 
-export type Harness = "claude" | "codex";
+export type Harness = "claude" | "codex" | "mistral";
 export type Env = Record<string, string | undefined>;
 export type Json = Record<string, unknown>;
 
@@ -30,6 +30,13 @@ export interface AppEntry {
   instructions: string | null;
 }
 
+export interface MistralSessionProof {
+  nativeId: string;
+  cwd: string;
+  pid: number;
+  startTime: string;
+}
+
 export interface RoleEntry {
   address: string;
   app: string;
@@ -42,6 +49,8 @@ export interface RoleEntry {
   clearedFrom: string[];
   /** The prior Codex conversations accepted by native reset, oldest first. */
   codexResetFrom?: string[];
+  /** Current native Vibe hook evidence reported by Coordination Kit. */
+  mistralSession: MistralSessionProof | null;
   /** The role's working directory: its app's directory in the app's primary checkout. */
   cwd: string;
   /**
@@ -77,17 +86,18 @@ export interface ClaudeSettings {
   remoteControl: boolean;
 }
 
-/** `harnesses.codex` in workspace-kit.json, resolved. */
-export interface CodexSettings {
+/** Harnesses with a launch mode and no Remote Control option. */
+export interface ModeSettings {
   mode: LaunchMode;
 }
 
 /** The resolved settings that shape sessions; see readWorkspaceSettings. */
 export interface SessionSettings {
-  /** The suffix of the workspace's Claude and Codex tmux sessions. */
+  /** The suffix of the workspace's harness tmux sessions. */
   tmuxSessionSuffix: string;
   claude: ClaudeSettings;
-  codex: CodexSettings;
+  codex: ModeSettings;
+  mistral: ModeSettings;
 }
 
 /** workspace-kit.json with every default applied. */
@@ -101,6 +111,8 @@ export interface WorkspaceSettings extends SessionSettings {
 export interface ProcessInfo {
   pid?: number;
   ppid?: number;
+  /** Linux process start ticks, observed for the Vibe frontend. */
+  startTime?: string;
   harness?: string;
   id?: string | null | undefined;
   remoteRequested?: boolean;
@@ -178,7 +190,7 @@ export interface Session {
   marker?: string;
   create?: boolean;
   /** False for a fresh handoff target that Coordination Kit has not registered yet. */
-  registered?: false;
+  registered?: boolean;
   channelConfig?: string;
   channelServer?: string;
   action?: string;

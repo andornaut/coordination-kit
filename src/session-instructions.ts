@@ -60,15 +60,25 @@ export function startupInstructions(
     "Startup orientation. Follow the registered scope; keep pending questions, WIP and holds.",
     // A fresh handoff target joins its role before anything else.
     ...(session.registered === false
-      ? [
-          `Not registered yet: first run ${command} role join ${session.role} and keep the handoff hold.`,
-        ]
+      ? session.harness === "mistral"
+        ? [
+            "Fresh Vibe handoff target. Its session_start hook joins the role. Keep the handoff hold.",
+          ]
+        : [
+            `Not registered yet: first run ${command} role join ${session.role} and keep the handoff hold.`,
+          ]
       : []),
     `Role ${session.role} on ${session.harness}, conversation ${session.id}, ` +
       `registry revision ${roleList.revision}.`,
     `CLI: ${command}`,
     `State: git worktree list, work list and status ${session.role}.`,
     `Working directory: ${session.cwd}`,
+    ...(session.harness === "mistral"
+      ? [
+          `${held ? "After handoff completion, collect" : "Collect"} pending messages manually ` +
+            `with ${command} msg inbox.`,
+        ]
+      : []),
     ...(held ? ["Keep the handoff hold."] : []),
     "",
   ].join("\n");
@@ -178,6 +188,12 @@ export function queueOrientation(
       senderVerification: (message.senderVerification as string | undefined) ?? "unknown",
       wake: (wake.status as string | undefined) ?? "unknown",
       handling: "unverified",
+      ...(session.harness === "mistral" &&
+      typeof message.id === "string" &&
+      typeof message.state === "string" &&
+      wake.status !== "accepted"
+        ? { nextAction: "Run coordination-kit msg inbox from the verified Mistral session" }
+        : {}),
     };
   } catch (error) {
     return {

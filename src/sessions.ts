@@ -24,6 +24,7 @@ import {
 import {
   countCoordination,
   errorMessage,
+  exactMistralFreshBinding,
   pendingQuestionRoles,
   readCoordinationStore,
   readRoleList,
@@ -184,18 +185,22 @@ export function roleChannel<S extends Pick<Session, "harness" | "id">>(
   return { ...session, channelConfig: path, channelServer: server };
 }
 
-export function markPane(
-  session: Session,
-  handoffMarker?: string | null,
-  tmux: Tmux = runTmux,
-): void {
-  for (const [key, value] of Object.entries({
+function paneMarkers(session: Session, handoffMarker?: string | null) {
+  return {
     "session-role": session.role,
     "session-harness": session.harness,
     "agent-thread-id": session.id,
     "session-marker": session.marker,
     ...(handoffMarker ? { "session-handoff-marker": handoffMarker } : {}),
-  })) {
+  };
+}
+
+export function markPane(
+  session: Session,
+  handoffMarker?: string | null,
+  tmux: Tmux = runTmux,
+): void {
+  for (const [key, value] of Object.entries(paneMarkers(session, handoffMarker))) {
     tmux(["set-option", "-p", "-t", String(session.pane), `@${key}`, String(value)]);
   }
 }
@@ -266,11 +271,37 @@ export function launchSession(
     throw new Error(`${session.role}: ${session.reason}`);
   }
   // Quote every token, including the working directory and exact native ID.
-  const launch = ["env", `CODEX_CONTROL_SOCKET=${socket}`, ...launchArgs(session, socket)]
-    .map(quote)
-    .join(" ");
+  const launchEnv =
+    session.harness === "mistral" && root
+      ? [
+          "-u",
+          "CODEX_THREAD_ID",
+          "-u",
+          "CLAUDE_CODE_SESSION_ID",
+          "-u",
+          "VIBE_SESSION",
+          "-u",
+          "WORKSPACE_KIT_MISTRAL_ROLE",
+          `COORDINATION_KIT_ROOT=${root}`,
+          `WORKSPACE_KIT_MISTRAL_ROLE=${session.role}`,
+        ]
+      : [`CODEX_CONTROL_SOCKET=${socket}`];
+  const launch = ["env", ...launchEnv, ...launchArgs(session, socket)].map(quote).join(" ");
   // Preserve early trust/authentication exits for inspection without answering dialogs.
-  const command = `tmux set-option -p -t "$TMUX_PANE" remain-on-exit on && exec ${launch}`;
+  // Vibe's session_start hook may run before the launcher gets its pane ID. Mark its scope
+  // in the pane shell before exec so the native hook can verify the actual owner.
+  const beforeLaunch =
+    session.harness === "mistral"
+      ? Object.entries(paneMarkers(session, handoffMarker)).map(
+          ([key, value]) =>
+            `tmux set-option -p -t "$TMUX_PANE" ${quote(`@${key}`)} ${quote(value)}`,
+        )
+      : [];
+  const command = [
+    'tmux set-option -p -t "$TMUX_PANE" remain-on-exit on',
+    ...beforeLaunch,
+    `exec ${launch}`,
+  ].join(" && ");
   let pane = String(session.pane);
   if (session.state === "dead") {
     // -k replaces only an idle shell left in an exact session.
@@ -412,13 +443,13 @@ async function sessionReport(
   ) {
     throw new Error("Completed handoff no longer matches the registered Codex targets");
   }
-  // Each Claude handoff target gets a fresh conversation ID, registered or not; Coordination Kit
+  // Each Claude or Mistral handoff target gets a fresh conversation ID; Coordination Kit
   // registers it when that session runs role join.
   const create = command === "launch" && request.newConversation && held;
   const fresh: Record<string, string> = {};
   for (const role of create ? roles : []) {
     const entry = roleEntry(roleList, role);
-    if ((handoff?.to ?? entry.harness) === "claude") {
+    if ((handoff?.to ?? entry.harness) !== "codex") {
       fresh[role] = randomUUID();
     }
   }
@@ -435,9 +466,26 @@ async function sessionReport(
   if (expectedRevision !== undefined && roleList.revision !== expectedRevision) {
     throw new Error("Registry changed; re-plan");
   }
+  let acceptedRoleList = roleList;
   const exactRoleList = () => {
     const current = readRoleList(ports, root);
-    return current.revision === roleList.revision ? current : null;
+    if (current.revision === acceptedRoleList.revision) {
+      return current;
+    }
+    const role = roles.length === 1 ? roles[0] : undefined;
+    const freshId = role ? fresh[role] : undefined;
+    if (
+      held &&
+      create &&
+      handoff?.to === "mistral" &&
+      role &&
+      freshId &&
+      exactMistralFreshBinding(acceptedRoleList, current, role, freshId)
+    ) {
+      acceptedRoleList = current;
+      return current;
+    }
+    return null;
   };
   // status reports a failed tmux inspection instead of failing; see unreadablePanes.
   const inspection: { failure?: string } = {};
@@ -464,8 +512,8 @@ async function sessionReport(
   }
   let sessions: Session[] =
     inspection.failure === undefined ? planned : unreadablePanes(planned, inspection.failure);
-  if (request.newConversation && sessions.some((session) => session.harness !== "claude")) {
-    throw new Error("--new creates only Claude conversations");
+  if (request.newConversation && sessions.some((session) => session.harness === "codex")) {
+    throw new Error("--new creates only Claude and Mistral conversations");
   }
   if (command === "instructions") {
     sessions = sessions.map((session) => ({
@@ -622,10 +670,13 @@ async function sessionReport(
         );
         const observe = () => observeSession(session.role);
         const started = result.action === "launch-requested" && !held;
-        const observed = started
-          ? // eslint-disable-next-line no-await-in-loop
-            await observeStartup(result, observe, ports.startupWait)
-          : observe();
+        const waitForVibeTarget =
+          held && result.action === "launch-requested" && fresh.harness === "mistral";
+        const observed =
+          started || waitForVibeTarget
+            ? // eslint-disable-next-line no-await-in-loop
+              await observeStartup(result, observe, ports.startupWait)
+            : observe();
         const orientation =
           started &&
           observed?.state === "live" &&
@@ -656,6 +707,13 @@ async function sessionReport(
               };
         sessions[index] = {
           ...result,
+          ...(held &&
+          create &&
+          fresh.harness === "mistral" &&
+          result.id &&
+          acceptedRoleList.roles[session.role]?.conversations.mistral === result.id
+            ? { registered: true }
+            : {}),
           instructions,
           orientation,
           observedState: observed?.state ?? "unverified",

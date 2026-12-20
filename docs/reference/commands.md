@@ -39,15 +39,15 @@ roles and `APP/ROLE` selects one role. See Coordination Kit's
 
 ### Options
 
-| Option          | Commands                          | Meaning                                                                                                                                                                               |
-| --------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--root DIR`    | All                               | The workspace root; see [Root](#root).                                                                                                                                                |
-| `--format json` | All                               | The output format. JSON is the only format, so it changes nothing. Any other value is a usage error.                                                                                  |
-| `-h`, `--help`  | All                               | Show the command's help, or the top-level help without a command.                                                                                                                     |
-| `--all`         | `start`, `stop`                   | Select every registered role instead of `ADDRESS`.                                                                                                                                    |
-| `--handoff ID`  | `status`, `instructions`, `start` | Select the target sessions of a Coordination Kit handoff; see [Handoff targets](#handoff-targets).                                                                                    |
-| `--send`        | `instructions`                    | Send the startup instructions after verifying the exact live session. Not with `--handoff`.                                                                                           |
-| `--new`         | `start`                           | Create each Claude conversation with its registered ID instead of resuming it. With `--handoff`, each Claude target gets a fresh ID instead; see [Handoff targets](#handoff-targets). |
+| Option          | Commands                          | Meaning                                                                                                                                                                                               |
+| --------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--root DIR`    | All                               | The workspace root; see [Root](#root).                                                                                                                                                                |
+| `--format json` | All                               | The output format. JSON is the only format, so it changes nothing. Any other value is a usage error.                                                                                                  |
+| `-h`, `--help`  | All                               | Show the command's help, or the top-level help without a command.                                                                                                                                     |
+| `--all`         | `start`, `stop`                   | Select every registered role instead of `ADDRESS`.                                                                                                                                                    |
+| `--handoff ID`  | `status`, `instructions`, `start` | Select the target sessions of a Coordination Kit handoff; see [Handoff targets](#handoff-targets).                                                                                                    |
+| `--send`        | `instructions`                    | Send the startup instructions after verifying the exact live session. Not with `--handoff`.                                                                                                           |
+| `--new`         | `start`                           | Create each Claude or Vibe conversation with its registered ID instead of resuming it. With `--handoff`, each Claude or Vibe target gets a fresh ID instead; see [Handoff targets](#handoff-targets). |
 
 `--root`, `--format`, `--help` and `--version` are global: they may come
 before or after the command, anywhere before `--`.
@@ -77,9 +77,13 @@ session with `claude --session-id NEW` and reports the role with
 `conversation` and `registered: false`. Its startup instructions tell the
 session to first run `role join ADDRESS`, which registers the new conversation
 before the handoff is sent.
+A Mistral target (`vibe`) also receives a fresh UUID with `--session-id NEW`;
+its configured native `session_start` hook joins the role.
+`status --handoff` verifies the hook-reported native ID, process start time and
+checkout against the exact target pane.
 Workspace Kit cannot create a Codex thread: `--new` reports a Codex target
 with no registered conversation as blocked with the command to run, and any
-other Codex target as blocked with `--new creates only Claude conversations`.
+other Codex target as blocked with `--new creates only Claude and Mistral conversations`.
 
 For a completed Codex handoff, `start --handoff ID [ADDRESS...]` requires
 a recorded accepted target conversation
@@ -370,15 +374,15 @@ the workspace [manages it](../design/architecture.md#runner-lifecycle) and it
 is missing, and resumes wakes after verifying every session. With `ADDRESS` it
 leaves the runner alone and keeps the wake pause.
 
-| Step              | Behaviour                                                                                                                                                                                                                                                                                                                                                           |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Live session      | Kept. One whose frontend lacks its [remote configuration](configuration.md#remote-configuration) or [launch mode](configuration.md#launch-mode-match) is reported as blocked, and `start --all` keeps the wake pause.                                                                                                                                               |
-| Guard             | Runs `coordination-kit role check ADDRESS` before each launch. A role that fails it, or whose working directory is missing, is reported as blocked without launching it.                                                                                                                                                                                            |
-| Launch            | In the role's [working directory](../design/architecture.md#working-directories) and its tmux window named after its [session name](../design/architecture.md#session-names), with `claude --resume` or `codex resume` and the option of its [launch mode](configuration.md#launch-modes). Codex uses the control socket that `coordination-kit role list` reports. |
-| Window placement  | A session missing from an existing tmux session gets a new window at its alphabetical place by window name: before the first window, in index order, whose name sorts after it, or after the last window. Existing windows are never moved or renumbered. A completed Codex handoff may relaunch its exact target.                                                  |
-| Claude prompt     | Watches each launched Claude pane for up to 60 seconds for Claude's development-channels warning ("Loading development channels"). When the warning names exactly the `coordination-kit` server and has the local-development option selected, sends Enter to confirm it.                                                                                           |
-| Codex thread name | Names the thread of each launched or kept Codex session with its [session title](../design/architecture.md#codex-thread-names). Each such role reports `nameStatus`: `set`, `unchanged`, or `failed` with `nameReason`.                                                                                                                                             |
-| Instructions      | Sends each launched session its [startup instructions](../design/architecture.md#startup-instructions) after verifying the exact live binding.                                                                                                                                                                                                                      |
+| Step              | Behaviour                                                                                                                                                                                                                                                                                                                                                                             |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Live session      | Kept. One whose frontend lacks its [remote configuration](configuration.md#remote-configuration) or [launch mode](configuration.md#launch-mode-match) is reported as blocked, and `start --all` keeps the wake pause.                                                                                                                                                                 |
+| Guard             | Runs `coordination-kit role check ADDRESS` before each launch. A role that fails it, or whose working directory is missing, is reported as blocked without launching it.                                                                                                                                                                                                              |
+| Launch            | In the role's [working directory](../design/architecture.md#working-directories) and its tmux window named after its [session name](../design/architecture.md#session-names), with `claude --resume`, `codex resume` or `vibe --resume`, and the option of its [launch mode](configuration.md#launch-modes). Codex uses the control socket that `coordination-kit role list` reports. |
+| Window placement  | A session missing from an existing tmux session gets a new window at its alphabetical place by window name: before the first window, in index order, whose name sorts after it, or after the last window. Existing windows are never moved or renumbered. A completed Codex handoff may relaunch its exact target.                                                                    |
+| Claude prompt     | Watches each launched Claude pane for up to 60 seconds for Claude's development-channels warning ("Loading development channels"). When the warning names exactly the `coordination-kit` server and has the local-development option selected, sends Enter to confirm it.                                                                                                             |
+| Codex thread name | Names the thread of each launched or kept Codex session with its [session title](../design/architecture.md#codex-thread-names). Each such role reports `nameStatus`: `set`, `unchanged`, or `failed` with `nameReason`.                                                                                                                                                               |
+| Instructions      | Sends each launched session its [startup instructions](../design/architecture.md#startup-instructions) after verifying the exact live binding.                                                                                                                                                                                                                                        |
 
 The development-channels warning is the only prompt Workspace Kit answers. A
 launched Claude role is reported as blocked when the pane shows a
@@ -389,8 +393,8 @@ a `codex-thread-name-failed` problem with the message
 `ROLE: Codex thread name not set: REASON` and exits 1.
 
 `--handoff ID` prepares held [handoff targets](#handoff-targets) or relaunches
-accepted targets of a completed Codex handoff when needed. `--new` creates each Claude conversation with its
-registered ID, launched with `--session-id`; with `--handoff`, each Claude
+accepted targets of a completed Codex handoff when needed. `--new` creates each Claude or Vibe conversation with its
+registered ID, launched with `--session-id`; with `--handoff`, each Claude or Vibe
 target gets a fresh ID instead, as [Handoff targets](#handoff-targets)
 describes. Without both `--handoff` and `--new`, a role with no conversation on
 the target harness is reported as blocked. `--new` never creates a Codex

@@ -25,6 +25,7 @@ const workspaceDefaults: SessionSettings = {
   tmuxSessionSuffix: "workspace",
   claude: { mode: "auto", remoteControl: false },
   codex: { mode: "auto" },
+  mistral: { mode: "auto" },
 };
 const roles = ["maintainer", "other/editor", "ops"];
 const apps: Record<string, string> = { maintainer: "first", "other/editor": "second" };
@@ -228,6 +229,7 @@ test("reads schema 6 settings with defaults for every key but the schema", () =>
       tmuxSessionSuffix: "games",
       claude: { mode: "bypass", remoteControl: true },
       codex: { mode: "bypass" },
+      mistral: { mode: "auto" },
       deliveryManaged: false,
       deliveryNotify: [],
     },
@@ -266,7 +268,7 @@ test("rejects other schemas, unknown keys and invalid values", () => {
   );
   const harnesses = (value: unknown) => settings({ schema: 6, harnesses: value });
   for (const value of [null, { gemini: {} }]) {
-    assert.throws(() => harnesses(value), /harnesses must contain only claude and codex$/);
+    assert.throws(() => harnesses(value), /harnesses must contain only claude, codex and mistral$/);
   }
   for (const claude of [null, { model: "opus" }]) {
     assert.throws(
@@ -278,10 +280,13 @@ test("rejects other schemas, unknown keys and invalid values", () => {
     () => harnesses({ claude: { remoteControl: "yes" } }),
     /harnesses\.claude\.remoteControl must be true or false/,
   );
+  for (const mistral of [null, { remoteControl: true }]) {
+    assert.throws(() => harnesses({ mistral }), /harnesses\.mistral must contain only mode$/);
+  }
   for (const codex of [null, { remoteControl: true }]) {
     assert.throws(() => harnesses({ codex }), /harnesses\.codex must contain only mode$/);
   }
-  for (const harness of ["claude", "codex"]) {
+  for (const harness of ["claude", "codex", "mistral"]) {
     for (const mode of ["full-auto", null]) {
       assert.throws(
         () => harnesses({ [harness]: { mode } }),
@@ -600,4 +605,86 @@ test("the title names Claude, its Remote Control and the Codex thread; windows k
   );
   const [inactive] = select(settings, [{ ...pane, dead: true, frontends: [] }]);
   assert.deepEqual(inactive, { ...claude, state: "dead", pane: "%8" });
+});
+
+test("Vibe launch uses its native ID and supported approval mode without Remote Control", () => {
+  const id = "12345678-1234-1234-1234-123456789abc";
+  const target = { role: "ops", harness: "mistral" as const, mode: "auto" as const, id, cwd: root };
+  assert.deepEqual(launchArgs(target, socket), [
+    "vibe",
+    "--resume",
+    id,
+    "--approval-policy",
+    "smart-approve",
+    "--workdir",
+    root,
+  ]);
+  assert.deepEqual(launchArgs({ ...target, create: true, mode: "bypass" }, socket), [
+    "vibe",
+    "--session-id",
+    id,
+    "--approval-policy",
+    "auto-approve",
+    "--workdir",
+    root,
+  ]);
+  assert.deepEqual(identity(socket, launchArgs(target, socket)), {
+    harness: "mistral",
+    id,
+    remoteRequested: false,
+    mode: "auto",
+  });
+  assert.equal(
+    identity(socket, ["vibe-rs", "--resume", id, "--approval-policy", "auto-approve"])?.mode,
+    "bypass",
+  );
+  assert.equal(
+    readWorkspaceSettings(root, () =>
+      JSON.stringify({ schema: 6, harnesses: { mistral: { mode: "bypass" } } }),
+    ).mistral.mode,
+    "bypass",
+  );
+});
+
+test("Vibe argv is a candidate until exact native pane, process start and cwd are corroborated", () => {
+  const bindings = structuredClone(roleList);
+  const entry = bindings.roles.ops!;
+  const current = "12345678-1234-1234-1234-123456789abc";
+  entry.harness = "mistral";
+  entry.conversations.mistral = current;
+  const frontend: ProcessInfo = {
+    harness: "mistral",
+    id: current,
+    pid: 42,
+    startTime: "888",
+    cwd: root,
+    mode: "auto",
+  };
+  const pane: Pane = {
+    pane: "%1",
+    session: "mistral-workspace",
+    name: "ops",
+    role: "ops",
+    harness: "mistral",
+    id: current,
+    marker: marker(bindings.revision, "ops", "mistral", current),
+    frontends: [frontend],
+  };
+  const observe = () =>
+    plan(bindings, { roles: ["ops"], settings: workspaceDefaults }, [pane], [frontend])[0]!;
+  assert.equal(observe().state, "blocked");
+  entry.mistralSession = {
+    nativeId: current,
+    cwd: root,
+    pid: 42,
+    startTime: "888",
+  };
+  assert.equal(observe().state, "live");
+  frontend.id = "87654321-1234-1234-1234-123456789abc"; // stale argv after /clear
+  assert.equal(observe().state, "live");
+  entry.mistralSession.startTime = "889";
+  assert.equal(observe().state, "blocked");
+  entry.mistralSession.startTime = "888";
+  entry.mistralSession.cwd = "/other";
+  assert.equal(observe().state, "blocked");
 });

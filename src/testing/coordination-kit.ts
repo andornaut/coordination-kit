@@ -35,9 +35,10 @@ export function roleEntry(
     cwd: "/workspace",
     instructions: null,
     clearedFrom: [],
+    mistralSession: null,
     ...fields,
     short: String(fields.short ?? fields.app ?? address),
-    conversations: { claude: null, codex: null, ...fields.conversations },
+    conversations: { claude: null, codex: null, mistral: null, ...fields.conversations },
   };
 }
 

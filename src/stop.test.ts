@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "vitest";
 
 import { inspectPanes } from "./session-observation.ts";
+import { marker } from "./session-plan.ts";
 import { main as start } from "./start.ts";
 import { main as stop } from "./stop.ts";
 import {
@@ -388,4 +389,45 @@ test("stop refuses before pausing wakes when the role list revision changes", as
     /Registry changed; re-plan before retrying stop/,
   );
   assert.deepEqual(calls, []);
+});
+
+test("stop uses the verified current Vibe hook after reset, never an old argv alone", async (t) => {
+  const { frontend, output, pane, ports, root, state } = workspace(t);
+  const current = "abcdefab-1234-1234-1234-123456789abc";
+  const role = state.roles[0]!;
+  role.harness = "mistral";
+  role.conversations.mistral = current;
+  role.mistralSession = { nativeId: current, cwd: "/wrong", pid: 42, startTime: "1234" };
+  Object.assign(frontend, { harness: "mistral", startTime: "1234" });
+  Object.assign(pane, {
+    session: "mistral-fixture",
+    harness: "mistral",
+    marker: marker(state.revision, "operator", "mistral", id),
+  });
+  let live = true;
+  const presses: string[][] = [];
+  const selected: Ports = {
+    ...ports,
+    processes: () => (live ? [frontend] : []),
+    panes: () => [{ ...pane, dead: !live, frontends: live ? [frontend] : [] }],
+    tmux: (args) => {
+      if (args[0] === "if-shell") {
+        presses.push(args);
+        if (presses.length === 2) {
+          live = false;
+          role.mistralSession = null;
+        }
+      }
+      return "";
+    },
+  };
+  const args = ["--root", root, "operator"];
+  assert.equal(await stop(selected, args), 1);
+  assert.equal(presses.length, 0);
+  role.mistralSession = { nativeId: current, cwd: root, pid: 42, startTime: "1234" };
+  assert.equal(await stop(selected, args), 0);
+  assert.equal(presses.length, 2);
+  assert.match(presses[0]![4]!, /pane_current_command},vibe-rs/);
+  assert.equal(role.conversations.mistral, current);
+  assert.equal(JSON.parse(output.at(-1)!).sessions[0].state, "stopped");
 });

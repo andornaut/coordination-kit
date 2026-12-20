@@ -7,6 +7,7 @@ import {
   ckJson,
   coordinationCheck,
   countCoordination,
+  exactMistralFreshBinding,
   normaliseCoordinationStatus,
   normaliseHandoff,
   normaliseQuestionList,
@@ -72,6 +73,7 @@ test("role list output is keyed by address and supplies the layout", () => {
   assert.deepEqual(list.roles["games-workspace"]?.conversations, {
     claude: id,
     codex: null,
+    mistral: null,
   });
   assert.equal(list.roles["games-workspace"]?.app, "games-workspace");
   assert.equal(list.codexControlSocket, "/run/codex.sock");
@@ -374,7 +376,13 @@ test("role list output that breaks the contract is refused", () => {
 test("the CLI port runs as the workspace operator and reports failures", () => {
   const seen: unknown[] = [];
   const ports = {
-    env: { PATH: "/bin", CLAUDE_CODE_SESSION_ID: "a", CODEX_THREAD_ID: "b" },
+    env: {
+      PATH: "/bin",
+      CLAUDE_CODE_SESSION_ID: "a",
+      CODEX_THREAD_ID: "b",
+      VIBE_SESSION: "1",
+      WORKSPACE_KIT_MISTRAL_ROLE: "old",
+    },
     ck: (root: string, args: string[], env?: Env) => {
       seen.push({ root, args, env });
       return { status: 0, stdout: JSON.stringify(output()) };
@@ -652,4 +660,37 @@ test("completed Codex handoff accepts the recorded target from Coordination Kit 
     () => normaliseHandoff(capturedJson("handoff-show-completed"), "ho-2", true),
     (error: Refusal) => error.code === "handoff-closed",
   );
+});
+
+test("role list normalizes Mistral conversation bindings and older two-harness records", () => {
+  const raw = output();
+  const role = raw.roles[0]!;
+  delete role.conversations.mistral;
+  assert.equal(normaliseRoleList(raw).roles[role.address]?.conversations.mistral, null);
+  role.harness = "mistral";
+  assert.throws(() => normaliseRoleList(raw), /Unexpected coordination-kit role list output/);
+  role.conversations.mistral = id;
+  assert.equal(normaliseRoleList(raw).roles[role.address]?.harness, "mistral");
+  assert.equal(normaliseRoleList(raw).roles[role.address]?.conversations.mistral, id);
+  role.conversations.mistral = "not-a-uuid";
+  assert.throws(() => normaliseRoleList(raw), /Unexpected coordination-kit role list output/);
+});
+
+test("only the exact fresh Vibe target binding permits one revision change", () => {
+  const before = normaliseRoleList(output());
+  const after = structuredClone(before);
+  after.revision++;
+  after.roles["games-workspace"]!.conversations.mistral = id;
+  after.roles["games-workspace"]!.mistralSession = {
+    nativeId: id,
+    cwd: "/games",
+    pid: 1,
+    startTime: "100",
+  };
+  assert.equal(exactMistralFreshBinding(before, after, "games-workspace", id), true);
+  after.roles["ada/tech"]!.cwd = "/unexpected";
+  assert.equal(exactMistralFreshBinding(before, after, "games-workspace", id), false);
+  after.roles["ada/tech"]!.cwd = before.roles["ada/tech"]!.cwd;
+  after.revision++;
+  assert.equal(exactMistralFreshBinding(before, after, "games-workspace", id), false);
 });

@@ -6,6 +6,7 @@ import { codexThreadName } from "./codex-thread-name.ts";
 import { EXIT_OK, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
 import {
   errorMessage,
+  exactMistralFreshBinding,
   readRoleList,
   resolveRequest,
   roleCheckBlock,
@@ -160,7 +161,7 @@ export interface RoleResult {
   roleCheck?: unknown;
   prompt?: string | undefined;
   conversation?: string | null;
-  registered?: false;
+  registered?: boolean;
   /** The Codex thread name outcome: `set`, `unchanged` or `failed` with `nameReason`. */
   nameStatus?: NameStatus | "failed";
   nameReason?: string;
@@ -242,7 +243,9 @@ export async function launchRole(
     action: session.action,
     pane: session.pane,
     ...(session.hookReason ? { hookReason: session.hookReason } : {}),
-    ...(session.registered === false ? { conversation: session.id, registered: false } : {}),
+    ...(session.registered !== undefined
+      ? { conversation: session.id, registered: session.registered }
+      : {}),
     ...(await nameThread(
       ports.codexThreadName ?? codexThreadName,
       roleList.codexControlSocket,
@@ -419,15 +422,42 @@ async function startWorkspace(
   // Only start --all manages the runner and resumes wakes; --all excludes --handoff.
   const manageRunner = deliveryManaged && options.all;
   const roleResults: RoleResult[] = [];
+  const pendingMistral: RoleResult[] = [];
+  let confirmedRoleList = roleList;
+  const refreshMistral = () => {
+    if (!pendingMistral.length) {
+      return;
+    }
+    const current = readRoleList(ports, root);
+    if (current.revision === confirmedRoleList.revision) {
+      return;
+    }
+    const exact = pendingMistral.find(
+      (result) =>
+        typeof result.conversation === "string" &&
+        exactMistralFreshBinding(confirmedRoleList, current, result.role, result.conversation),
+    );
+    if (exact) {
+      confirmedRoleList = current;
+      exact.registered = true;
+      pendingMistral.splice(pendingMistral.indexOf(exact), 1);
+    }
+  };
   for (const role of roles) {
-    const entry = roleEntry(roleList, role);
+    refreshMistral();
+    const entry = roleEntry(confirmedRoleList, role);
     const harness = options.handoff?.to ?? entry.harness;
     // start --all skips roles that Coordination Kit has not bound.
     if (options.all && entry.conversations[harness] === null) {
       roleResults.push({ role, harness, state: "unbound", action: "none" });
     } else {
       // eslint-disable-next-line no-await-in-loop
-      roleResults.push(await launchRole(ports, roleList, options, role));
+      const result = await launchRole(ports, confirmedRoleList, options, role);
+      roleResults.push(result);
+      if (options.newConversation && options.handoff?.to === "mistral" && result.conversation) {
+        pendingMistral.push(result);
+        refreshMistral();
+      }
     }
   }
   const channel = CHANNEL_SERVER;

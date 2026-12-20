@@ -9,8 +9,8 @@ and the instructions directory, `instructionsRoot`, are set in
 
 ## Example
 
-This example names the tmux sessions `claude-games` and `codex-games`, titles
-sessions such as `ada-tech`, launches Claude and Codex in `auto` mode
+This example names the tmux sessions `claude-games`, `codex-games` and
+`mistral-games`, titles sessions such as `ada-tech`, launches Claude, Codex and Vibe in `auto` mode
 and Claude with Remote Control, and lets Workspace Kit start and stop the
 workspace's Delivery Kit runner.
 
@@ -20,7 +20,8 @@ workspace's Delivery Kit runner.
   "tmuxSessionSuffix": "games",
   "harnesses": {
     "claude": { "mode": "auto", "remoteControl": true },
-    "codex": { "mode": "auto" }
+    "codex": { "mode": "auto" },
+    "mistral": { "mode": "auto" }
   },
   "delivery": {
     "managed": true,
@@ -32,17 +33,18 @@ workspace's Delivery Kit runner.
 ## Keys
 
 `schema` must be 6. Every other key is optional. An unknown key at the top
-level, in `harnesses`, in either harness or in `delivery` is refused.
+level, in `harnesses`, in any harness or in `delivery` is refused.
 To upgrade from schema 5, rename `namespace` to `tmuxSessionSuffix` and set
 `schema` to 6, preserving the suffix value.
 
 | Key                              | Default                   | Meaning                                                                         |
 | -------------------------------- | ------------------------- | ------------------------------------------------------------------------------- |
 | `schema`                         | None, required            | `6`.                                                                            |
-| `tmuxSessionSuffix`              | The root's directory name | The tmux sessions `claude-SUFFIX` and `codex-SUFFIX`.                           |
+| `tmuxSessionSuffix`              | The root's directory name | The tmux sessions `claude-SUFFIX`, `codex-SUFFIX` and `mistral-SUFFIX`.         |
 | `harnesses.claude.mode`          | `auto`                    | The Claude [launch mode](#launch-modes): `bypass` or `auto`.                    |
-| `harnesses.claude.remoteControl` | `false`                   | `true` launches Claude with `--remote-control`. Codex is unaffected.            |
+| `harnesses.claude.remoteControl` | `false`                   | `true` launches Claude with `--remote-control`. Other harnesses are unaffected. |
 | `harnesses.codex.mode`           | `auto`                    | The Codex [launch mode](#launch-modes): `bypass` or `auto`.                     |
+| `harnesses.mistral.mode`         | `auto`                    | The Vibe [launch mode](#launch-modes): `bypass` or `auto`.                      |
 | `delivery.managed`               | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner. |
 | `delivery.notify`                | `[]`                      | Distinct extra app or role addresses for runner reports, one `--notify` each.   |
 
@@ -59,7 +61,8 @@ not start with a letter or digit. Window names come from
 
 ### harnesses
 
-`harnesses` holds one object per harness, `claude` and `codex`.
+`harnesses` holds one object per harness, `claude`, `codex` and `mistral`
+(Vibe).
 `harnesses.claude.remoteControl: true` adds `--remote-control TITLE` to each
 Claude launch, with the title described under
 [Session names](../design/architecture.md#session-names). A live Claude
@@ -74,19 +77,19 @@ Workspace Kit does not configure:
 
 ### Launch modes
 
-`harnesses.claude.mode` and `harnesses.codex.mode` set the option each launch
-adds. Any other
+Each `harnesses.*.mode` sets the option its launch adds. Any other
 value is a settings error.
 
-| Mode     | Claude                           | Codex                                        |
-| -------- | -------------------------------- | -------------------------------------------- |
-| `bypass` | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` |
-| `auto`   | `--permission-mode auto`         | `--approve-for-me`                           |
+| Mode     | Claude                           | Codex                                        | Vibe (`mistral`)                  |
+| -------- | -------------------------------- | -------------------------------------------- | --------------------------------- |
+| `bypass` | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` | `--approval-policy auto-approve`  |
+| `auto`   | `--permission-mode auto`         | `--approve-for-me`                           | `--approval-policy smart-approve` |
 
 `bypass` disables the harness's permission prompts, and for Codex also its
 sandbox, so the session runs every command without confirmation. `auto`
 routes permission requests through the harness's automatic review, and Codex
-keeps its workspace-write sandbox. A live frontend must match its mode; see
+keeps its workspace-write sandbox. Vibe uses its native approval policy;
+Workspace Kit never adds `--trust`. A live frontend must match its mode; see
 [Launch mode match](#launch-mode-match).
 
 ### delivery
@@ -103,10 +106,11 @@ entry.
 A live frontend matches its remote configuration when its command line has the
 remote option its launch would give it:
 
-| Harness | Matches when                                                                                                           |
-| ------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Claude  | `harnesses.claude.remoteControl` is `false` or omitted, or it is `true` and the frontend runs with `--remote-control`. |
-| Codex   | The frontend runs with `--remote unix://SOCKET`, where `SOCKET` is the Codex control socket that `role list` reports.  |
+| Harness          | Matches when                                                                                                           |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Claude           | `harnesses.claude.remoteControl` is `false` or omitted, or it is `true` and the frontend runs with `--remote-control`. |
+| Codex            | The frontend runs with `--remote unix://SOCKET`, where `SOCKET` is the Codex control socket that `role list` reports.  |
+| Vibe (`mistral`) | Local frontend only. Remote Control and automatic native inbox wakes are unavailable.                                  |
 
 Workspace Kit keeps a live frontend that does not match and never restarts it:
 
@@ -126,10 +130,11 @@ receives its startup instructions without Remote Control.
 
 Workspace Kit reads a live frontend's mode from its command line:
 
-| Harness | `bypass`                                                                  | `auto`                   |
-| ------- | ------------------------------------------------------------------------- | ------------------------ |
-| Claude  | `--dangerously-skip-permissions` or `--permission-mode bypassPermissions` | `--permission-mode auto` |
-| Codex   | `--dangerously-bypass-approvals-and-sandbox`                              | `--approve-for-me`       |
+| Harness          | `bypass`                                                                  | `auto`                            |
+| ---------------- | ------------------------------------------------------------------------- | --------------------------------- |
+| Claude           | `--dangerously-skip-permissions` or `--permission-mode bypassPermissions` | `--permission-mode auto`          |
+| Codex            | `--dangerously-bypass-approvals-and-sandbox`                              | `--approve-for-me`                |
+| Vibe (`mistral`) | `--approval-policy auto-approve`                                          | `--approval-policy smart-approve` |
 
 A frontend matches when it runs in the configured mode of its harness. One
 with options for neither mode, or for both, has no known mode and matches

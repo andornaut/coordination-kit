@@ -70,7 +70,7 @@ export function quote(value: unknown): string {
   return `'${String(value).replaceAll("'", "'\\''")}'`;
 }
 
-// Both harnesses start in the role's working directory without --add-dir: an added directory in
+// The harnesses start in the role's working directory without --add-dir: an added directory in
 // another repository raises a Claude directory-trust prompt, and Codex resume rejects the flag.
 export type LaunchTarget = Pick<Session, "cwd" | "harness" | "id" | "mode" | "role"> &
   Partial<Session>;
@@ -79,6 +79,10 @@ export type LaunchTarget = Pick<Session, "cwd" | "harness" | "id" | "mode" | "ro
 const MODE_ARGS: Record<Harness, Record<LaunchMode, string[]>> = {
   claude: { bypass: ["--dangerously-skip-permissions"], auto: ["--permission-mode", "auto"] },
   codex: { bypass: ["--dangerously-bypass-approvals-and-sandbox"], auto: ["--approve-for-me"] },
+  mistral: {
+    bypass: ["--approval-policy", "auto-approve"],
+    auto: ["--approval-policy", "smart-approve"],
+  },
 };
 
 export const CODEX_TITLE_CONFIG = 'tui.terminal_title=["thread-title","thread-id"]';
@@ -97,6 +101,16 @@ export function launchArgs(session: LaunchTarget, socket: string | null): string
       "-C",
       session.cwd,
       session.id ?? "",
+    ];
+  }
+  if (session.harness === "mistral") {
+    return [
+      "vibe",
+      session.create ? "--session-id" : "--resume",
+      session.id ?? "",
+      ...MODE_ARGS.mistral[session.mode],
+      "--workdir",
+      session.cwd,
     ];
   }
   if (session.harness !== "claude") {
@@ -139,6 +153,7 @@ export function remoteMatches(
   session: Pick<Session, "harness" | "remoteRequested">,
 ): boolean {
   return (
+    session.harness === "mistral" ||
     session.remoteRequested === true ||
     (session.harness === "claude" && !settings.claude.remoteControl)
   );
@@ -211,6 +226,21 @@ export function identity(socket: string | null, argv: string[]): FrontendIdentit
           ),
         }
       : null;
+  }
+  if (binary === "vibe" || binary === "vibe-rs") {
+    const fresh = optionValue(argv, "--session-id");
+    const resume = optionValue(argv, "--resume");
+    const id = fresh ?? resume;
+    if ((fresh && resume) || !id || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) {
+      return null;
+    }
+    const approval = optionValue(argv, "--approval-policy");
+    return {
+      harness: "mistral",
+      id,
+      remoteRequested: false,
+      mode: requestedMode(approval === "auto-approve", approval === "smart-approve"),
+    };
   }
   if (binary === "codex") {
     let command = 1;
@@ -342,8 +372,39 @@ export function plan(
       id === record.conversations.codex &&
       typeof candidate === "string" &&
       (record.codexResetFrom ?? []).includes(candidate);
+    const managedMistral = (pane: Pane): boolean => {
+      const revision = /^sessions-r(\d+)-[0-9a-f]{20}$/.exec(pane.marker ?? "")?.[1];
+      return (
+        harness === "mistral" &&
+        pane.session === tmuxSession &&
+        pane.name === name &&
+        pane.role === role &&
+        pane.harness === "mistral" &&
+        typeof pane.id === "string" &&
+        revision !== undefined &&
+        pane.marker === marker(Number(revision), role, "mistral", pane.id)
+      );
+    };
+    const mistralMatches = (pane: Pane, frontend: ProcessInfo): boolean => {
+      const proof = record.mistralSession;
+      return (
+        harness === "mistral" &&
+        proof !== null &&
+        managedMistral(pane) &&
+        proof.nativeId === id &&
+        proof.cwd === cwd &&
+        frontend.harness === "mistral" &&
+        frontend.cwd === cwd &&
+        proof.pid === frontend.pid &&
+        /^\d+$/.test(proof.startTime) &&
+        proof.startTime === frontend.startTime
+      );
+    };
     const sameConversation = (frontend: ProcessInfo) =>
-      frontend.harness === harness && (own(frontend.id) || oldCodex(frontend.id));
+      frontend.harness === harness &&
+      (own(frontend.id) ||
+        oldCodex(frontend.id) ||
+        (harness === "mistral" && panes.some((pane) => mistralMatches(pane, frontend))));
     const markedCodex = (pane: Pane) =>
       harness === "codex" &&
       typeof pane.id === "string" &&
@@ -371,6 +432,7 @@ export function plan(
     const verifiedShell = (pane: Pane) =>
       (pane.role === role && pane.harness === harness && own(pane.id)) ||
       markedCodex(pane) ||
+      (pane.dead === true && managedMistral(pane)) ||
       (isPreviousPane(pane) &&
         (!pane.role || pane.role === role) &&
         (!pane.harness || pane.harness === harness) &&
@@ -413,6 +475,7 @@ export function plan(
       const matchesRoot = (frontend: ProcessInfo) =>
         sameConversation(frontend) &&
         frontend.cwd === cwd &&
+        (harness !== "mistral" || mistralMatches(first, frontend)) &&
         (harness !== "codex" ||
           (!frontend.threadTitleConfigured && !oldCodex(frontend.id)) ||
           (frontend.threadTitleConfigured &&
@@ -421,13 +484,19 @@ export function plan(
       state =
         first.frontends.filter(matchesRoot).length === 1 &&
         first.frontends.every(matchesRoot) &&
-        (!first.id || own(first.id) || markedCodex(first)) &&
+        (!first.id ||
+          own(first.id) ||
+          markedCodex(first) ||
+          first.frontends.some((frontend) => mistralMatches(first, frontend))) &&
         (!first.role || first.role === role) &&
         (!first.harness || first.harness === harness)
           ? "live"
           : "blocked";
       if (state === "blocked") {
-        reason = "Live pane identity is ambiguous; preserve it";
+        reason =
+          harness === "mistral"
+            ? "Vibe native session identity is unverified; preserve it"
+            : "Live pane identity is ambiguous; preserve it";
       }
     } else if (owners.length) {
       state = "blocked";

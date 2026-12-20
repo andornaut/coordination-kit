@@ -11,6 +11,7 @@ import type {
   Handoff,
   Harness,
   Layout,
+  MistralSessionProof,
   Ports,
   ProcessResult,
   Request,
@@ -24,7 +25,7 @@ import type {
 // Workspace Kit reads Coordination Kit state only through the installed CLI.
 // Each normalise function below is the one place that knows a command's JSON shape.
 
-const HARNESSES: readonly string[] = ["claude", "codex"];
+const HARNESSES: readonly string[] = ["claude", "codex", "mistral"];
 export const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
@@ -75,6 +76,8 @@ export function operatorEnv(env: Env): Env {
   const result = { ...env };
   delete result.CLAUDE_CODE_SESSION_ID;
   delete result.CODEX_THREAD_ID;
+  delete result.VIBE_SESSION;
+  delete result.WORKSPACE_KIT_MISTRAL_ROLE;
   return result;
 }
 
@@ -121,7 +124,7 @@ export function instructionsPath(entry: Record<string, unknown>): string | null 
  *   {"schema": 1, "revision": N, "root": ABS, "stateDir": ABS, "codexControlSocket": ABS|null,
  *    "apps": [{"app", "name", "path": ABS, "branch", "short", "instructions": ABS|null}],
  *    "roles": [{"address", "app", "short", "role", "default", "harness",
- *      "conversations": {"claude", "codex"}, "clearedFrom": [UUID...], "cwd": ABS,
+ *      "conversations": {"claude", "codex", "mistral"}, "clearedFrom": [UUID...], "cwd": ABS,
  *      "instructions": ABS|null}]}
  *
  * `short` is the app's short name, a slug that is unique among the apps; a role reports its
@@ -201,14 +204,52 @@ export function normaliseRoleList(raw: unknown): RoleList {
       !isHarness(entry.harness) ||
       !isObject(conversations) ||
       !HARNESSES.every(
-        (harness) => conversations[harness] === null || text(conversations[harness]),
+        (harness) =>
+          conversations[harness] === null ||
+          text(conversations[harness]) ||
+          (harness === "mistral" &&
+            entry.harness !== "mistral" &&
+            conversations.mistral === undefined),
       ) ||
+      (conversations.mistral !== undefined &&
+        conversations.mistral !== null &&
+        !(
+          typeof conversations.mistral === "string" && CONVERSATION_ID.test(conversations.mistral)
+        )) ||
       !conversationIds(entry.clearedFrom) ||
       (entry.codexResetFrom !== undefined &&
         (!conversationIds(entry.codexResetFrom) || entry.codexResetFrom.length > 16)) ||
       !absolute(entry.cwd)
     ) {
       throw invalid(address);
+    }
+    const native = entry.mistralSession;
+    let mistralSession: MistralSessionProof | null = null;
+    if (native === undefined) {
+      // A legacy two-harness role list has no Vibe binding or native proof.
+      if (entry.harness === "mistral" || conversations.mistral != null) {
+        throw invalid(address);
+      }
+    } else if (native !== null) {
+      if (
+        !isObject(native) ||
+        typeof native.nativeId !== "string" ||
+        !CONVERSATION_ID.test(native.nativeId) ||
+        !absolute(native.cwd) ||
+        typeof native.pid !== "number" ||
+        !Number.isSafeInteger(native.pid) ||
+        native.pid <= 0 ||
+        typeof native.startTime !== "string" ||
+        !/^\d+$/.test(native.startTime)
+      ) {
+        throw invalid(address);
+      }
+      mistralSession = {
+        nativeId: native.nativeId,
+        cwd: native.cwd,
+        pid: native.pid,
+        startTime: native.startTime,
+      };
     }
     let roleInstructions: string | null;
     try {
@@ -225,8 +266,10 @@ export function normaliseRoleList(raw: unknown): RoleList {
       conversations: {
         claude: conversations.claude as string | null,
         codex: conversations.codex as string | null,
+        mistral: (conversations.mistral ?? null) as string | null,
       },
       clearedFrom: [...entry.clearedFrom],
+      mistralSession,
       ...(entry.codexResetFrom === undefined
         ? {}
         : { codexResetFrom: [...(entry.codexResetFrom as string[])] }),
@@ -244,6 +287,39 @@ export function readRoleList(ports: Ports, root: string): RoleList {
     throw new Error(`coordination-kit role list reported root ${roleList.root} for ${root}`);
   }
   return roleList;
+}
+
+/** Only an exact fresh Mistral target join may advance the nested launch revision. */
+export function exactMistralFreshBinding(
+  before: RoleList,
+  after: RoleList,
+  role: string,
+  id: string,
+): boolean {
+  const previous = before.roles[role];
+  const current = after.roles[role];
+  if (
+    !previous ||
+    !current ||
+    previous.harness === "mistral" ||
+    previous.conversations.mistral === id ||
+    current.conversations.mistral !== id ||
+    after.revision !== before.revision + 1
+  ) {
+    return false;
+  }
+  // Native proof is dynamic and independent of the registry revision.
+  const comparable = (list: RoleList) => {
+    const copy = structuredClone(list);
+    for (const entry of Object.values(copy.roles)) {
+      entry.mistralSession = null;
+    }
+    return copy;
+  };
+  const expected = comparable(before);
+  expected.revision = after.revision;
+  expected.roles[role]!.conversations.mistral = id;
+  return JSON.stringify(expected) === JSON.stringify(comparable(after));
 }
 
 /**

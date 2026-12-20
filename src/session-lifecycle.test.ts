@@ -12,6 +12,7 @@ import { cliCommand, installedMessaging } from "./installed-kits.ts";
 import type { Refusal } from "./refusal.ts";
 import { operatorMessageId, queueOrientation } from "./session-instructions.ts";
 import { inspectPanes, processes } from "./session-observation.ts";
+import { marker } from "./session-plan.ts";
 import {
   launchSession,
   launchSessions,
@@ -91,6 +92,7 @@ const settings: SessionSettings = {
   tmuxSessionSuffix: "fixture",
   claude: { mode: "auto", remoteControl: true },
   codex: { mode: "auto" },
+  mistral: { mode: "auto" },
 };
 const session = (): Session => ({
   role: "coordinator",
@@ -449,11 +451,11 @@ test("--handoff --new launches a fresh Claude handoff target that joins first", 
           `and run ${ckCommand} role join coordinator there`,
       ),
   );
-  // A registered Codex target is refused too: --new creates only Claude conversations.
+  // A registered Codex target is refused too: --new creates only Claude and Mistral conversations.
   state.roles[0]!.conversations = { codex: id, claude: target };
   await assert.rejects(
     launch(ports, ["--new", "--handoff", "ho-2", "--root", root, "coordinator"]),
-    /--new creates only Claude conversations/,
+    /--new creates only Claude and Mistral conversations/,
   );
   state.roles[0]!.harness = "claude";
   state.roles[0]!.conversations = { codex: id, claude: null };
@@ -1063,6 +1065,7 @@ test("Claude instructions send needs Remote Control only when harnesses.claude.r
       tmuxSessionSuffix: "fixture",
       claude: { mode: "auto", remoteControl },
       codex: { mode: "auto" },
+      mistral: { mode: "auto" },
       deliveryManaged: false,
       deliveryNotify: [],
     }),
@@ -1166,4 +1169,96 @@ test("help comes from the command table without inspecting the workspace", async
   assert.match(output, /Usage: workspace-kit check \[ADDRESS\.\.\.\] \[options\]/);
   assert.doesNotMatch(output, /--send|--new|--handoff|--all/);
   assert.match(output, /--root DIR/);
+});
+
+test("Vibe native frontend candidate carries the Linux process start ticks", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "vibe-proc-"));
+  t.onTestFinished(() => rmSync(dir, { recursive: true }));
+  mkdirSync(join(dir, "42"));
+  const fields = Array<string>(20).fill("0");
+  fields[0] = "S";
+  fields[1] = "41";
+  fields[19] = "98765";
+  writeFileSync(join(dir, "42/stat"), `42 (vibe-rs) ${fields.join(" ")}`);
+  writeFileSync(
+    join(dir, "42/cmdline"),
+    ["vibe", "--resume", id, "--approval-policy", "smart-approve", ""].join("\0"),
+  );
+  symlinkSync("/repo", join(dir, "42/cwd"));
+  assert.deepEqual(processes(dir, null), [
+    {
+      pid: 42,
+      ppid: 41,
+      harness: "mistral",
+      id,
+      mode: "auto",
+      remoteRequested: false,
+      cwd: "/repo",
+      startTime: "98765",
+    },
+  ]);
+});
+
+test("fresh Vibe handoff accepts only the auto-joined exact target revision", async (t) => {
+  const { ck, root, state } = startupFixture(t);
+  state.handoffs = { "ho-1": { state: "preparing", to: "mistral", roles: ["coordinator"] } };
+  const revision = state.revision;
+  let currentPane: Pane | undefined;
+  let currentFrontend: ProcessInfo | undefined;
+  let report: any;
+  await launch(
+    {
+      ck,
+      processes: () => (currentFrontend ? [currentFrontend] : []),
+      panes: () => (currentPane ? [currentPane] : []),
+      tmux: (args) => {
+        if (args[0] !== "new-session") {
+          return "";
+        }
+        const command = args.at(-1)!;
+        const targetId = /'--session-id' '([^']+)'/.exec(command)?.[1];
+        assert.ok(targetId);
+        assert.match(command, /WORKSPACE_KIT_MISTRAL_ROLE=coordinator/);
+        assert.match(command, /COORDINATION_KIT_ROOT=/);
+        assert.match(command, /'-u' 'VIBE_SESSION'/);
+        assert.match(command, /@session-role/);
+        state.roles[0]!.conversations.mistral = targetId;
+        state.roles[0]!.mistralSession = {
+          nativeId: targetId,
+          cwd: root,
+          pid: 42,
+          startTime: "1234",
+        };
+        state.revision++;
+        currentFrontend = {
+          harness: "mistral",
+          id: targetId,
+          pid: 42,
+          startTime: "1234",
+          cwd: root,
+          mode: "auto",
+        };
+        currentPane = {
+          pane: "%1",
+          session: "mistral-fixture",
+          name: "coordinator",
+          role: "coordinator",
+          harness: "mistral",
+          id: targetId,
+          marker: marker(revision, "coordinator", "mistral", targetId),
+          frontends: [currentFrontend],
+        };
+        return "%1";
+      },
+      startupWait: async () => {},
+      output: (text) => (report = JSON.parse(text)),
+    },
+    ["--new", "--handoff", "ho-1", "--root", root, "coordinator"],
+  );
+  const result = report.sessions[0];
+  assert.equal(result.registered, true);
+  assert.equal(result.observedState, "live");
+  assert.equal(result.orientation.state, "not-sent");
+  assert.equal(state.roles[0]!.harness, "codex");
+  assert.equal(result.id, state.roles[0]!.conversations.mistral);
 });
