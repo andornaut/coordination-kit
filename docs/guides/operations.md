@@ -66,13 +66,14 @@ markers to the new ID, and resumes the new ID on the next launch.
 
 ### Configure Mistral Vibe's identity hooks
 
-Install the qualified Vibe CLI and configure its model in Vibe's own
+Install [Mistral Vibe](https://docs.mistral.ai/vibe/code/cli/work-with-cli)
+(qualified with version 3.2.7) and configure its model in Vibe's own
 configuration. Workspace Kit runs Vibe on the `mistral` harness in the
 role's registered checkout. It passes `COORDINATION_KIT_ROOT` and
 `WORKSPACE_KIT_MISTRAL_ROLE` to the session and leaves the user's model
 and tool settings to Vibe.
 
-Add the following entry to Vibe's existing user `hooks.toml` (normally
+Add the following entries to Vibe's existing user `hooks.toml` (normally
 `~/.vibe/hooks.toml`, or under `VIBE_HOME` if set). Keep existing entries.
 A trusted project's hook with the same name takes precedence, so keep
 this name unique. See [Vibe hooks](https://docs.mistral.ai/vibe/code/cli/hooks).
