@@ -655,7 +655,7 @@ test("start names each Codex thread it launches or keeps, and a failure only add
           harness: codex ? "codex" : "claude",
           id: codex ? codexId : claudeId,
           name: codex ? "reporting-reviewer" : "reporting-operator",
-          title: codex ? "games: reporting-reviewer" : "games: reporting-operator",
+          title: codex ? "reporting-reviewer" : "reporting-operator",
           state: codex ? "live" : "missing",
           action: codex ? "preserved" : "launch-requested",
         },
@@ -672,7 +672,7 @@ test("start names each Codex thread it launches or keeps, and a failure only add
   };
   const args = ["--root", ports.root, "reporting"];
   assert.equal(await main(ports, args), 0);
-  assert.deepEqual(named, [[socket, codexId, "games: reporting-reviewer"]]);
+  assert.deepEqual(named, [[socket, codexId, "reporting-reviewer"]]);
   const report = JSON.parse(output[0]!);
   assert.deepEqual(
     report.sessions.map(({ nameStatus, role }: { nameStatus?: string; role: string }) => [

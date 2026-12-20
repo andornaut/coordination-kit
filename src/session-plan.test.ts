@@ -77,7 +77,7 @@ test("uses exact app membership and names sessions after app short names", () =>
         cwd: "/fixture/project-a",
         tmuxSession: "codex-team",
         name: "ada-maintainer",
-        title: "team: ada-maintainer",
+        title: "ada-maintainer",
       },
       {
         role: "ops",
@@ -85,7 +85,7 @@ test("uses exact app membership and names sessions after app short names", () =>
         cwd: "/fixture",
         tmuxSession: "codex-team",
         name: "ops",
-        title: "team: ops",
+        title: "ops",
       },
       {
         role: "other/editor",
@@ -93,7 +93,7 @@ test("uses exact app membership and names sessions after app short names", () =>
         cwd: "/fixture/project-b",
         tmuxSession: "codex-team",
         name: "second-editor",
-        title: "team: second-editor",
+        title: "second-editor",
       },
     ],
   );
@@ -417,7 +417,7 @@ test("launches each harness in its mode, with explicit Claude features", () => {
   const session = {
     role: "maintainer",
     name: "ada-maintainer",
-    title: "workspace: ada-maintainer",
+    title: "ada-maintainer",
     id: roleList.roles.maintainer!.conversations.codex,
     cwd: "/fixture/project-a",
     mode: "auto" as const,
@@ -500,7 +500,7 @@ test("the title names Claude, its Remote Control and the Codex thread; windows k
   const id = "20000000-0000-4000-8000-000000000001";
   bindings.roles.maintainer!.harness = "claude";
   bindings.roles.maintainer!.conversations.claude = id;
-  // The namespace equals the ops role's session name, so its title is that name alone.
+  // Both harnesses use the role's window name as the title, independent of the namespace.
   const readSettings = (claude = {}) =>
     readWorkspaceSettings(root, () =>
       JSON.stringify({ schema: 5, namespace: "ops", harnesses: { claude } }),
@@ -514,21 +514,21 @@ test("the title names Claude, its Remote Control and the Codex thread; windows k
     "--resume",
     id,
     "--name",
-    "ops: ada-maintainer",
+    "ada-maintainer",
     "--permission-mode",
     "auto",
   ];
   assert.equal(claude.tmuxSession, "claude-ops");
   assert.equal(claude.name, "ada-maintainer");
-  assert.equal(claude.title, "ops: ada-maintainer");
+  assert.equal(claude.title, "ada-maintainer");
   assert.equal(claude.effectiveHarness, "claude");
   assert.deepEqual(launchArgs(claude, socket), [
     ...localArgs,
     "--remote-control",
-    "ops: ada-maintainer",
+    "ada-maintainer",
   ]);
   assert.equal(claude.remoteControl, true);
-  assert.equal(claude.remoteControlTitle, "ops: ada-maintainer");
+  assert.equal(claude.remoteControlTitle, "ada-maintainer");
   // Codex attaches to the control socket; Remote Control is not part of its session.
   assert.equal(codex.harness, "codex");
   assert.equal(codex.tmuxSession, "codex-ops");

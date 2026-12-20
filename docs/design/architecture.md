@@ -53,15 +53,14 @@ whose ID should not name its sessions:
 
 The session name names the role's tmux window in `claude-NAMESPACE` or
 `codex-NAMESPACE`, with the namespace from
-[`namespace`](../reference/configuration.md#namespace). The session title,
-`NAMESPACE: NAME`, or `NAME` alone when the name is the namespace, is:
+[`namespace`](../reference/configuration.md#namespace). The session name also sets:
 
 - its Claude `--name`;
 - its Claude Remote Control title;
 - its Codex thread name.
 
 With the namespace `games`, the role `ada-the-navigator/tech` runs in the
-window `ada-tech` of `claude-games` with the title `games: ada-tech`, and an
+window `ada-tech` of `claude-games` with the title `ada-tech`, and an
 app with the short name `games` runs in the window `games` with the title
 `games`. Workspace Kit identifies a live session by its conversation ID and
 pane markers, never by its title.

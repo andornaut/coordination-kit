@@ -10,7 +10,7 @@ and the instructions directory, `instructionsRoot`, are set in
 ## Example
 
 This example names the tmux sessions `claude-games` and `codex-games`, titles
-sessions such as `games: ada-tech`, launches Claude and Codex in `auto` mode
+sessions such as `ada-tech`, launches Claude and Codex in `auto` mode
 and Claude with Remote Control, and lets Workspace Kit start and stop the
 workspace's Delivery Kit runner.
 
@@ -34,15 +34,15 @@ workspace's Delivery Kit runner.
 `schema` must be 5. Every other key is optional. An unknown key at the top
 level, in `harnesses`, in either harness or in `delivery` is refused.
 
-| Key                              | Default                   | Meaning                                                                                       |
-| -------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------- |
-| `schema`                         | None, required            | `5`.                                                                                          |
-| `namespace`                      | The root's directory name | The tmux sessions `claude-NAMESPACE` and `codex-NAMESPACE`, and the prefix of session titles. |
-| `harnesses.claude.mode`          | `auto`                    | The Claude [launch mode](#launch-modes): `bypass` or `auto`.                                  |
-| `harnesses.claude.remoteControl` | `false`                   | `true` launches Claude with `--remote-control`. Codex is unaffected.                          |
-| `harnesses.codex.mode`           | `auto`                    | The Codex [launch mode](#launch-modes): `bypass` or `auto`.                                   |
-| `delivery.managed`               | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner.               |
-| `delivery.notify`                | `[]`                      | Distinct extra app or role addresses for runner reports, one `--notify` each.                 |
+| Key                              | Default                   | Meaning                                                                         |
+| -------------------------------- | ------------------------- | ------------------------------------------------------------------------------- |
+| `schema`                         | None, required            | `5`.                                                                            |
+| `namespace`                      | The root's directory name | The tmux sessions `claude-NAMESPACE` and `codex-NAMESPACE`.                     |
+| `harnesses.claude.mode`          | `auto`                    | The Claude [launch mode](#launch-modes): `bypass` or `auto`.                    |
+| `harnesses.claude.remoteControl` | `false`                   | `true` launches Claude with `--remote-control`. Codex is unaffected.            |
+| `harnesses.codex.mode`           | `auto`                    | The Codex [launch mode](#launch-modes): `bypass` or `auto`.                     |
+| `delivery.managed`               | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner. |
+| `delivery.notify`                | `[]`                      | Distinct extra app or role addresses for runner reports, one `--notify` each.   |
 
 ### namespace
 

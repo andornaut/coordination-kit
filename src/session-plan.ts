@@ -46,14 +46,6 @@ export function sessionName(entry: RoleEntry): string {
   );
 }
 
-/**
- * The name a harness shows for a session: its Claude `--name` and Remote Control title, and its
- * Codex thread name. It is `NAMESPACE: NAME`, or NAME alone when NAME is the namespace.
- */
-export function sessionTitle(namespace: string, name: string): string {
-  return name === namespace ? name : `${namespace}: ${name}`;
-}
-
 export function marker(revision: number, role: string, harness: string, id: string): string {
   return `sessions-r${revision}-${createHash("sha256")
     .update(JSON.stringify([role, harness, id]))
@@ -280,7 +272,6 @@ export function plan(
     const appId = appForRole(record);
     const tmuxSession = `${harness}-${namespace}`;
     const name = sessionName(record);
-    const title = sessionTitle(namespace, name);
     // Remote Control is a Claude launch option. Codex attaches to the control socket instead.
     const remoteControl = harness === "claude" && settings.claude.remoteControl;
     const { mode } = settings[harness];
@@ -298,9 +289,9 @@ export function plan(
       cwd,
       tmuxSession,
       name,
-      title,
+      title: name,
       ...(freshId ? { registered: false as const } : {}),
-      ...(remoteControl ? { remoteControl: true, remoteControlTitle: title } : {}),
+      ...(remoteControl ? { remoteControl: true, remoteControlTitle: name } : {}),
       mode,
     };
     // Coordination Kit owns bindings: an unbound role has no session to inspect.
