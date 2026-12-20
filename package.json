@@ -1,6 +1,6 @@
 {
   "name": "@andornaut/coordination-kit",
-  "version": "24.2.0",
+  "version": "24.2.1",
   "description": "App and role coordination, durable messaging and agent task tracking.",
   "license": "MIT",
   "type": "module",
