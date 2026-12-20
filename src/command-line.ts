@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-import { errorMessage } from "./coordination-cli.ts";
+import { errorMessage, isHarness } from "./coordination-cli.ts";
 import type { Request } from "./types.ts";
 
 // One table defines every command, its options and its help text.
@@ -50,6 +50,11 @@ interface CommandSpec {
 }
 
 export const options: Record<string, OptionSpec> = {
+  harness: {
+    type: "string",
+    value: "HARNESS",
+    description: "Target harness: claude, codex or mistral.",
+  },
   pane: {
     type: "string",
     value: "%ID",
@@ -142,6 +147,15 @@ export const commands: Record<string, CommandSpec> = {
       "and wakes alone. For completed Codex handoffs, relaunch only exact accepted targets " +
       "whose frontend needs the configured launch mode or remote socket.",
   },
+  "handoff-open": {
+    addresses: "required",
+    options: ["harness"],
+    title: "Open a handoff for an explicitly authorized target pull.",
+    description:
+      "Internal handoff workflow command. Resolve the selected addresses to exact registered " +
+      "roles and open a Coordination Kit handoff using the workspace operator context. " +
+      "Print the Coordination Kit receipt. Requires explicit ADDRESS and --harness.",
+  },
   rebind: {
     addresses: "optional",
     options: ["pane"],
@@ -185,6 +199,9 @@ function synopsis(command: string): string {
   }
   if (command === "rebind") {
     return "rebind --pane %ID";
+  }
+  if (command === "handoff-open") {
+    return "handoff-open --harness HARNESS ADDRESS...";
   }
   return {
     optional: `${command} [ADDRESS...]`,
@@ -369,6 +386,7 @@ function parseRequest(command: string, args: string[]): Request {
     send: values.send === true,
     newConversation: values.new === true,
     ...(typeof values.pane === "string" ? { pane: values.pane } : {}),
+    ...(isHarness(values.harness) ? { harness: values.harness } : {}),
   };
   if (request.help) {
     return request;
@@ -378,6 +396,9 @@ function parseRequest(command: string, args: string[]): Request {
     (!request.pane || !/^%\d+$/.test(request.pane) || positionals.length)
   ) {
     throw usage("rebind needs --pane %ID and no ADDRESS");
+  }
+  if (command === "handoff-open" && !request.harness) {
+    throw usage("handoff-open needs --harness claude, codex or mistral");
   }
   if (values.handoff === "") {
     throw usage("--handoff needs an ID");
@@ -396,7 +417,8 @@ function parseRequest(command: string, args: string[]): Request {
     throw usage(`${command} needs ADDRESS...${handoffOption || " or --all"}`);
   }
   if (addresses === "required" && !positionals.length && !handoff) {
-    throw usage(`${command} needs ADDRESS... or --handoff ID`);
+    const handoffOption = spec(command).options.includes("handoff") ? " or --handoff ID" : "";
+    throw usage(`${command} needs ADDRESS...${handoffOption}`);
   }
   if (request.send && handoff) {
     throw usage("--send and --handoff cannot be combined");

@@ -10,15 +10,16 @@ workspace-kit --help
 workspace-kit --version [--json]
 ```
 
-| Command                                    | Does                                                  | Without `ADDRESS`                                                                                                                                                            |
-| ------------------------------------------ | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`check [ADDRESS...]`](#check)             | Checks the configuration and kit installs             | Checks the session name and working directory of every registered role. With `ADDRESS`, only those roles'.                                                                   |
-| [`status [ADDRESS...]`](#status)           | Reports sessions, role checks, wakes and the runner   | Reports every registered role, including unbound ones, or with `--handoff ID` the handoff's roles.                                                                           |
-| [`instructions ADDRESS...`](#instructions) | Writes, and with `--send` sends, startup instructions | A usage error. `--handoff ID` selects the handoff's roles.                                                                                                                   |
-| [`start ADDRESS...\|--all`](#start)        | Launches sessions                                     | A usage error. `--all` selects every registered role and the workspace-managed runner, and resumes wakes after a verified start. `--handoff ID` selects the handoff's roles. |
-| [`rebind --pane %ID`](#rebind)             | Reconciles a managed Codex thread change              | Requires the exact tmux pane ID.                                                                                                                                             |
-| [`stop ADDRESS...\|--all`](#stop)          | Exits sessions                                        | A usage error. `--all` pauses wakes, stops the managed runner and exits every session.                                                                                       |
-| [`help [COMMAND]`](#help)                  | Prints help                                           | Prints the top-level help.                                                                                                                                                   |
+| Command                                                      | Does                                                  | Without `ADDRESS`                                                                                                                                                            |
+| ------------------------------------------------------------ | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`check [ADDRESS...]`](#check)                               | Checks the configuration and kit installs             | Checks the session name and working directory of every registered role. With `ADDRESS`, only those roles'.                                                                   |
+| [`status [ADDRESS...]`](#status)                             | Reports sessions, role checks, wakes and the runner   | Reports every registered role, including unbound ones, or with `--handoff ID` the handoff's roles.                                                                           |
+| [`instructions ADDRESS...`](#instructions)                   | Writes, and with `--send` sends, startup instructions | A usage error. `--handoff ID` selects the handoff's roles.                                                                                                                   |
+| [`start ADDRESS...\|--all`](#start)                          | Launches sessions                                     | A usage error. `--all` selects every registered role and the workspace-managed runner, and resumes wakes after a verified start. `--handoff ID` selects the handoff's roles. |
+| [`handoff-open --harness HARNESS ADDRESS...`](#handoff-open) | Opens an explicitly scoped target pull                | A usage error.                                                                                                                                                               |
+| [`rebind --pane %ID`](#rebind)                               | Reconciles a managed Codex thread change              | Requires the exact tmux pane ID.                                                                                                                                             |
+| [`stop ADDRESS...\|--all`](#stop)                            | Exits sessions                                        | A usage error. `--all` pauses wakes, stops the managed runner and exits every session.                                                                                       |
+| [`help [COMMAND]`](#help)                                    | Prints help                                           | Prints the top-level help.                                                                                                                                                   |
 
 `workspace-kit --help` lists the commands and `workspace-kit COMMAND --help`
 lists each command's options. An unknown command or option is a usage error.
@@ -39,21 +40,36 @@ roles and `APP/ROLE` selects one role. See Coordination Kit's
 
 ### Options
 
-| Option          | Commands                          | Meaning                                                                                                                                                                                               |
-| --------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--root DIR`    | All                               | The workspace root; see [Root](#root).                                                                                                                                                                |
-| `--format json` | All                               | The output format. JSON is the only format, so it changes nothing. Any other value is a usage error.                                                                                                  |
-| `-h`, `--help`  | All                               | Show the command's help, or the top-level help without a command.                                                                                                                                     |
-| `--all`         | `start`, `stop`                   | Select every registered role instead of `ADDRESS`.                                                                                                                                                    |
-| `--handoff ID`  | `status`, `instructions`, `start` | Select the target sessions of a Coordination Kit handoff; see [Handoff targets](#handoff-targets).                                                                                                    |
-| `--send`        | `instructions`                    | Send the startup instructions after verifying the exact live session. Not with `--handoff`.                                                                                                           |
-| `--new`         | `start`                           | Create each Claude or Vibe conversation with its registered ID instead of resuming it. With `--handoff`, each Claude or Vibe target gets a fresh ID instead; see [Handoff targets](#handoff-targets). |
+| Option              | Commands                          | Meaning                                                                                                                                                                                               |
+| ------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--root DIR`        | All                               | The workspace root; see [Root](#root).                                                                                                                                                                |
+| `--format json`     | All                               | The output format. JSON is the only format, so it changes nothing. Any other value is a usage error.                                                                                                  |
+| `-h`, `--help`      | All                               | Show the command's help, or the top-level help without a command.                                                                                                                                     |
+| `--all`             | `start`, `stop`                   | Select every registered role instead of `ADDRESS`.                                                                                                                                                    |
+| `--handoff ID`      | `status`, `instructions`, `start` | Select the target sessions of a Coordination Kit handoff; see [Handoff targets](#handoff-targets).                                                                                                    |
+| `--harness HARNESS` | `handoff-open`                    | Target harness: claude, codex or mistral.                                                                                                                                                             |
+| `--send`            | `instructions`                    | Send the startup instructions after verifying the exact live session. Not with `--handoff`.                                                                                                           |
+| `--new`             | `start`                           | Create each Claude or Vibe conversation with its registered ID instead of resuming it. With `--handoff`, each Claude or Vibe target gets a fresh ID instead; see [Handoff targets](#handoff-targets). |
 
 `--root`, `--format`, `--help` and `--version` are global: they may come
 before or after the command, anywhere before `--`.
 `workspace-kit --root DIR status` and `workspace-kit status --root DIR` are
 the same. Each other option belongs to the commands listed above.
 `--version` takes only `--json`.
+
+### Handoff-open
+
+```text
+workspace-kit handoff-open --harness HARNESS ADDRESS... [--root DIR]
+```
+
+Internal workflow command for a target pull authorized by the operator.
+The handoff skill expands the requested scope to exact roles.
+The command requires an explicit target and scope, resolves addresses using
+the installed Coordination Kit, opens the handoff through Workspace Kit's
+operator context and prints the Coordination Kit receipt unchanged.
+Existing open handoffs conflict with a new open; read the existing handoff
+before retrying. The command never selects implicit scope.
 
 ### Handoff targets
 
@@ -110,7 +126,7 @@ The handoff commands refuse with exit 3:
 ### Output and exit status
 
 Every command prints one JSON report on stdout, with `schema: 3` for
-`instructions` and `schema: 2` for the others. Only `help`, `--help` and
+`instructions`, Coordination Kit's `schema: 1` receipt for `handoff-open`, and `schema: 2` for the others. Only `help`, `--help` and
 `--version` print text. A usage error prints two lines on stderr, the message
 and a hint, and never the full usage:
 

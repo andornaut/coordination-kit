@@ -213,6 +213,8 @@ export interface Request {
   send: boolean;
   newConversation: boolean;
   pane?: string;
+  /** handoff-open: the explicit target harness. */
+  harness?: Harness;
 }
 
 /** A Coordination Kit handoff: its ID, state, target harness and roles. */

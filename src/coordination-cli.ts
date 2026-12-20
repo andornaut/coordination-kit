@@ -93,9 +93,33 @@ export function processFailure(result: ProcessResult, fallback = `exit ${result.
   return result.stderr?.trim() || result.error?.message || fallback;
 }
 
-export function ckJson(ports: Ports, root: string, args: string[]): unknown {
+export function ckJson(
+  ports: Ports,
+  root: string,
+  args: string[],
+  preserveRefusal = false,
+): unknown {
   const command = `coordination-kit ${args.slice(0, 2).join(" ")}`;
   const result = runCk(ports, root, args);
+  if (preserveRefusal && result.status === 3 && !result.error) {
+    // The refusal is the last line on stderr.
+    let refusal: unknown;
+    try {
+      refusal = JSON.parse((result.stderr ?? "").trim().split("\n").at(-1) ?? "");
+    } catch {
+      refusal = null;
+    }
+    if (isObject(refusal) && text(refusal.error)) {
+      const { error, ...details } = refusal;
+      throw new Refusal(
+        error,
+        `${command} refused`,
+        Object.fromEntries(
+          Object.entries(details).filter((entry): entry is [string, string] => text(entry[1])),
+        ),
+      );
+    }
+  }
   if (result.error || result.status !== 0) {
     throw new Error(`${command} failed: ${processFailure(result)}`);
   }
