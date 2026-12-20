@@ -51,8 +51,9 @@ A [handoff](../reference/store.md#handoffs) moves roles from Claude to Codex or 
    with its next action and the inbox IDs that matter
    (`ck msg send --to ADDRESS --key handoff-note-ID --body-file FILE`), leaves it open and runs
    `ck handoff ready`, which holds the role.
-4. The target runs `ck handoff wait ID --until ready --timeout 10m`, and on timeout
-   `ck handoff ready ADDRESS` for an ended source.
+4. The target runs `ck handoff wait ID --until ready --timeout 10m`, and runs
+   `ck handoff ready ADDRESS` only after ascertaining that its source session has ended. A timeout
+   alone is insufficient.
 5. The target runs `ck handoff send ID`, then `ck handoff complete ID`, which starts its session.
 
 `ck handoff cancel ID` keeps every role on its source harness. No checkpoint moves with a role.

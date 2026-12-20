@@ -214,7 +214,7 @@ export function renamePayload(renames: Renames, kind: string, payload: JsonObjec
 
 /**
  * Event keys that embed a name: `work.*:APP:WORK_ID`, `handoff.ready:ID:ROLE` and
- * `handoff.target:ID:CONVERSATION:ROLE`.
+ * `handoff.target:ID:CONVERSATION:TRANSITION:ROLE` (older keys omit `TRANSITION`).
  */
 export function renameKey(renames: Renames, event: Pick<StoredEvent, "key" | "kind">): string {
   const { key, kind } = event;

@@ -68,8 +68,9 @@ The target session drives the handoff.
    `ck msg send --to ADDRESS --key handoff-note-ID` (its next action and the inbox IDs that
    matter), leaves it open, then parks with `ck handoff ready`. `fromConversation` tells the two
    sides' messages apart.
-4. **Wait.** The target runs `ck handoff wait ID --until ready --timeout 10m`. On timeout, or with
-   an ended source, it runs `ck handoff ready ADDRESS`.
+4. **Wait.** The target runs `ck handoff wait ID --until ready --timeout 10m`. It runs
+   `ck handoff ready ADDRESS` only after ascertaining that the source session has ended. A timeout
+   alone is insufficient.
 5. **Send and complete.** The target rechecks scope and bindings, then runs `ck handoff send ID`
    and `ck handoff complete ID`, which starts its session. It collects the note with
    `ck msg inbox`, rebuilds the role's state and resumes only approved work.

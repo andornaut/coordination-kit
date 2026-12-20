@@ -294,7 +294,7 @@ function registeredElsewhere(roles: Registry | undefined, role: string, nativeId
  * the session's existing binding without an address. A plain shell is `session-required`.
  *
  * - A role with no conversation on its effective harness is bound to the session, which also
- *   makes the session's harness the role's harness (`bound`).
+ *   makes the session's harness the role's harness (`bound`), unless joining as a handoff target.
  * - A role bound to another conversation is `role-bound`, unless a Claude /clear transcript
  *   proves the session succeeds that binding (rebound, with `rotation`), `replace` takes it over
  *   on the same harness (rebound, with `replaced`), or an open handoff moves the role to the
@@ -366,6 +366,16 @@ export async function storeJoin(
   registeredElsewhere(roles, target, session.nativeId);
   const record = roles?.roles[target];
   if (record === undefined || resolveConversation(roles!, target) === null) {
+    if (record !== undefined && resolveHarness(roles!, target) !== session.harness) {
+      const handoff = await withStore(
+        context,
+        (store) => openHandoffsFor(store, target).find((item) => item.to === session.harness),
+        { existingOnly: true },
+      );
+      if (handoff !== undefined) {
+        return joinHandoffTarget(context, roles!, session, target, request.replace === true);
+      }
+    }
     held(record);
     prepare(target);
     const next = firstBind(context, roles, session, target);
@@ -415,43 +425,45 @@ function joinHandoffTarget(
   role: string,
   replace: boolean,
 ): Promise<HandoffTargetOutput> {
-  return withStore(context, (store) => {
-    const handoff = openHandoffsFor(store, role).find((item) => item.to === session.harness);
-    if (handoff === undefined) {
-      roleElsewhere(replace ? "replace-other-harness" : "role-bound");
-    }
-    const { target } = handoff.roles.find((item) => item.role === role)!;
-    if (target !== null && target !== session.nativeId && !replace) {
-      throw new ReasonedStoreError(
-        "handoff-target-bound",
-        "take the target over with role join --replace",
+  return withStore(context, (store) =>
+    store.transaction(() => {
+      const handoff = openHandoffsFor(store, role).find((item) => item.to === session.harness);
+      if (handoff === undefined) {
+        roleElsewhere(replace ? "replace-other-harness" : "role-bound");
+      }
+      const { target } = handoff.roles.find((item) => item.role === role)!;
+      if (target !== null && target !== session.nativeId && !replace) {
+        throw new ReasonedStoreError(
+          "handoff-target-bound",
+          "take the target over with role join --replace",
+        );
+      }
+      const next =
+        roles.roles[role]!.conversations[session.harness] === session.nativeId
+          ? roles
+          : writeRegistry(context, roles, (draft) => {
+              draft.roles[role]!.conversations[session.harness] = session.nativeId;
+              if (session.harness === "claude") {
+                setClearedFrom(draft.roles[role]!, []);
+              }
+            });
+      const recorded = recordHandoffTarget(
+        store,
+        { nativeId: session.nativeId, role },
+        { handoff, nativeId: session.nativeId, replace, role },
       );
-    }
-    const next =
-      roles.roles[role]!.conversations[session.harness] === session.nativeId
-        ? roles
-        : writeRegistry(context, roles, (draft) => {
-            draft.roles[role]!.conversations[session.harness] = session.nativeId;
-            if (session.harness === "claude") {
-              setClearedFrom(draft.roles[role]!, []);
-            }
-          });
-    const recorded = recordHandoffTarget(
-      store,
-      { nativeId: session.nativeId, role },
-      { handoff, nativeId: session.nativeId, replace, role },
-    );
-    return {
-      bound: !recorded.duplicate,
-      conversation: session.nativeId,
-      handoff: { id: handoff.id, state: handoff.state },
-      harness: session.harness,
-      registry: { revision: next.revision },
-      ...(recorded.replaced === null ? {} : { replaced: { from: recorded.replaced } }),
-      role,
-      schema: 1,
-    };
-  });
+      return {
+        bound: !recorded.duplicate,
+        conversation: session.nativeId,
+        handoff: { id: handoff.id, state: handoff.state },
+        harness: session.harness,
+        registry: { revision: next.revision },
+        ...(recorded.replaced === null ? {} : { replaced: { from: recorded.replaced } }),
+        role,
+        schema: 1,
+      };
+    }),
+  );
 }
 
 /**
@@ -705,24 +717,27 @@ export async function storeHandoffMove(
     ) {
       throw new StoreError("caller-unbound");
     }
-    const next = selectHarnesses(context, roles, handoff, request.state);
-    const result = moveHandoff(store, actor, request.id, request.state);
-    // The target's session starts with the move, as its `role join` would record it afterwards.
-    const started =
-      request.state === "completed" && !result.duplicate
-        ? handoff.roles.map(({ role, target: conversation }) => {
-            const event = recordSession(
-              store,
-              { nativeId: conversation!, role },
-              {
-                harness: handoff.to,
-                key: `handoff:${handoff.id}:${role}`,
-                version: request.version,
-              },
-            );
-            return { conversation: conversation!, role, seq: event.seq };
-          })
-        : [];
+    const { next, result, started } = store.transaction(() => {
+      const next = selectHarnesses(context, roles, handoff, request.state);
+      const result = moveHandoff(store, actor, request.id, request.state);
+      // The target's session starts with the move, as its `role join` would record it afterwards.
+      const started =
+        request.state === "completed" && !result.duplicate
+          ? handoff.roles.map(({ role, target: conversation }) => {
+              const event = recordSession(
+                store,
+                { nativeId: conversation!, role },
+                {
+                  harness: handoff.to,
+                  key: `handoff:${handoff.id}:${role}`,
+                  version: request.version,
+                },
+              );
+              return { conversation: conversation!, role, seq: event.seq };
+            })
+          : [];
+      return { next, result, started };
+    });
     const wakes = [];
     for (const role of result.released) {
       // One guarded wake per released role, each on its own fresh registry read.

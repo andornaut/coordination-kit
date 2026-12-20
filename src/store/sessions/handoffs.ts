@@ -4,6 +4,7 @@
 // ready from its source harness, by its own source session or by another caller recovering it
 // (which sets a role-scope hold so wakes are withheld while it sits idle), `send` moves it to `sent`
 // once every role is ready, and `complete` or `cancel` closes it, releasing the handoff holds.
+import { sha256Hex } from "../../core/ids.ts";
 import type { Harness } from "../../registry/schema.ts";
 import type { Store } from "../db.ts";
 import { type HoldView, listHolds } from "../decisions/questions.ts";
@@ -150,9 +151,12 @@ export function recordHandoffTarget(
     return { duplicate: true, replaced: null };
   }
   ensure(target === null || input.replace, "handoff-target-bound");
+  const prior = store
+    .events({ kinds: ["handoff.target"] })
+    .findLast((event) => event.payload.id === handoff.id && event.payload.role === role);
   store.append({
     actor,
-    key: `handoff.target:${handoff.id}:${nativeId}:${role}`,
+    key: `handoff.target:${handoff.id}:${nativeId}:${prior === undefined ? "first" : sha256Hex(prior.key)}:${role}`,
     kind: "handoff.target",
     payload: {
       harness: handoff.to,

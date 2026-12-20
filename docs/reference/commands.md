@@ -275,7 +275,8 @@ alone of an app with several roles is `role-ambiguous`, and `--default-role` wit
 without an address is a usage error.
 
 - A role with no conversation on its effective harness is bound to the session, and the session's
-  harness becomes the role's harness. The first bind creates the registry.
+  harness becomes the role's harness. An open handoff to the joining harness records the target
+  instead and keeps the source harness effective until completion. The first bind creates the registry.
 - The registry stores no directory for the role: it works in its app's directory in the primary
   checkout ([role directories](configuration.md#role-directories)), whatever directory the session
   joins from, including a linked worktree.
@@ -736,8 +737,9 @@ cancelled before reaching `ready` or `sent` is `handoff-cancelled` (exit 3). Nee
    `msg send --to ADDRESS`, before anyone marks the role ready. The source writes the note to its
    own address with `msg send --to ADDRESS --key handoff-note-<ID>` and runs `handoff ready`. Both
    sides tell the messages apart by `fromConversation`.
-4. The target runs `handoff wait <ID> --until ready --timeout 10m`. On timeout, it runs
-   `handoff ready ADDRESS` for its source.
+4. The target runs `handoff wait <ID> --until ready --timeout 10m`. It may run
+   `handoff ready ADDRESS` only after ascertaining that its source session has ended. A timeout
+   alone is insufficient.
 5. The target runs `handoff send <ID>` and `handoff complete <ID>`, then rebuilds from the records
    and the note, which `msg inbox` now collects.
 

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { main } from "../../cli.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
@@ -946,6 +946,73 @@ describe("target-driven handoff", () => {
     expect((await kit("msg", "inbox")).err).toBe('{"error":"caller-unbound"}\n');
   });
 
+  it("records an unbound source role's target without activating it", async () => {
+    const { codex, layout, operator } = setup();
+    updateRegistry(TEST_CLOCK, layout, readRegistry(layout).revision, (draft) => {
+      delete draft.roles[KIT]!.conversations.claude;
+    });
+    await operator("handoff", "open", "--harness", "codex", KIT);
+    const target = codex(FRESH_CODEX);
+    expect((await target("role", "join", KIT)).json).toMatchObject({
+      bound: true,
+      handoff: { id: "ho-1", state: "preparing" },
+    });
+    expect(readRegistry(layout).roles[KIT]).not.toHaveProperty("harness");
+    expect((await target("msg", "inbox")).err).toBe('{"error":"caller-unbound"}\n');
+    const store = Store.forLayout(TEST_CONTEXT, layout);
+    try {
+      expect(store.index.get("sessions", [KIT])).toBeUndefined();
+    } finally {
+      store.close();
+    }
+  });
+
+  it("rolls back completion and all target starts if a later start fails", async () => {
+    const { codex, layout, operator, techTarget } = setup();
+    await operator("handoff", "open", "--harness", "codex", KIT, TECH_ROLE);
+    const target = codex(FRESH_CODEX);
+    await target("role", "join", KIT);
+    await techTarget("role", "join", TECH_ROLE);
+    await operator("handoff", "ready", KIT);
+    await operator("handoff", "ready", TECH_ROLE);
+    await operator("handoff", "send", "ho-1");
+    const append = Store.prototype.append;
+    const failure = vi.spyOn(Store.prototype, "append").mockImplementation(function (
+      this: Store,
+      input,
+    ) {
+      if (input.kind === "session.started" && input.payload.role === KIT) {
+        throw new Error("injected start failure");
+      }
+      return append.call(this, input);
+    });
+    try {
+      expect((await operator("handoff", "complete", "ho-1")).err).toContain(
+        "injected start failure",
+      );
+    } finally {
+      failure.mockRestore();
+    }
+    expect((await operator("handoff", "show", "ho-1")).json).toMatchObject({
+      handoff: { state: "sent" },
+    });
+    const store = Store.forLayout(TEST_CONTEXT, layout);
+    try {
+      expect(store.index.get("sessions", [KIT])).toBeUndefined();
+      expect(store.index.get("sessions", [TECH_ROLE])).toBeUndefined();
+    } finally {
+      store.close();
+    }
+    expect((await operator("handoff", "complete", "ho-1")).json).toMatchObject({
+      handoff: { state: "completed" },
+      started: [{ role: TECH_ROLE }, { role: KIT }],
+    });
+    expect((await operator("handoff", "complete", "ho-1")).json).toMatchObject({
+      duplicate: true,
+      started: [],
+    });
+  });
+
   it("refuses a second target session unless it takes the target over with --replace", async () => {
     const { codex, kitTarget, layout, operator } = setup();
     await operator("handoff", "open", "--harness", "codex", KIT);
@@ -964,6 +1031,14 @@ describe("target-driven handoff", () => {
     expect((await operator("handoff", "show", "ho-1")).json).toMatchObject({
       handoff: { roles: [{ role: KIT, target: KIT_CODEX }] },
     });
+    const returned = await first("role", "join", KIT, "--replace");
+    expect(returned.json).toMatchObject({ bound: true, replaced: { from: KIT_CODEX } });
+    expect(readRegistry(layout).roles[KIT]!.conversations.codex).toBe(FRESH_CODEX);
+    expect((await first("role", "join", KIT, "--replace")).json).toMatchObject({ bound: false });
+    expect((await operator("handoff", "show", "ho-1")).json).toMatchObject({
+      handoff: { roles: [{ role: KIT, target: FRESH_CODEX }] },
+    });
+    expect((await kitTarget("handoff", "send", "ho-1")).err).toBe('{"error":"caller-unbound"}\n');
     // Without an open handoff to its harness, --replace still refuses the other harness.
     await operator("handoff", "cancel", "ho-1");
     expect((await first("role", "join", KIT, "--replace")).err).toContain(
