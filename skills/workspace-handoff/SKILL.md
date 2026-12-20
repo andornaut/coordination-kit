@@ -80,9 +80,9 @@ When its state is unknown or work remains in flight, resolve the specific blocke
 - The target reconstructs its work and holds from the records. Send a note only for additional
   context. Use the existing work or question record or a separate `handoff-recovery-ID` note,
   recording new WIP paths or branch when needed. Keep this separate from the optional source note.
-- For an ended source, the role's target can run `ck handoff ready ADDRESS`. A bound source-side
-  coordinator or the authorized operator shell records readiness for a verified parked source whose
-  frontend remains. Leave the source quiescent until completion or cancellation.
+- Once the source is verified ended or safely parked, its target runs `ck handoff ready ADDRESS`.
+  For a different role, record readiness through the authorized operator or coordinator after the
+  same verification. Leave the source quiescent until completion or cancellation.
 
 ## Send
 
