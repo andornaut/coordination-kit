@@ -4,14 +4,14 @@
 [state directory](configuration.md#state), normally `.coordination-kit/`, beside its lock
 `registry.lock`.
 
-| Field                             | Content                                                                                                                                                                                     |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `schema`, `revision`, `updatedAt` | `1`, a non-negative integer incremented on every write, and a UTC timestamp.                                                                                                                |
-| `harness`                         | `claude` or `codex`: the default harness for roles without an override.                                                                                                                     |
-| `host`                            | `nativeProjectId` and `root` (relative to the root, normally `.`).                                                                                                                          |
-| `roles.<key>`                     | `ownership`, `conversations` (`claude` and `codex`, each a canonical UUID or null), and optional `harness`, `branch`, `phase`, `activation` (`marker`) and `clearedFrom`, `codexResetFrom`. |
-| `operations.<app>`                | `busOwner` (a registered role key), optional `activation.marker` and `lastAdoption` (`at`, `version`, `cliSha256`, optional `integrity` and `evidenceRef`).                                 |
-| `transfers[]`                     | `marker`, `from`, `to`, `phase` (`source-held`, `accepted` or `active-confirmed`) and `roles`.                                                                                              |
+| Field                             | Content                                                                                                                                                                                             |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`, `revision`, `updatedAt` | `1`, a non-negative integer incremented on every write, and a UTC timestamp.                                                                                                                        |
+| `harness`                         | `claude`, `codex` or `mistral`: the default harness for roles without an override.                                                                                                                  |
+| `host`                            | `nativeProjectId` and `root` (relative to the root, normally `.`).                                                                                                                                  |
+| `roles.<key>`                     | `ownership`, `conversations` (`claude`, `codex`, `mistral`, each a canonical UUID or null), and optional `harness`, `branch`, `phase`, `activation` (`marker`) and `clearedFrom`, `codexResetFrom`. |
+| `operations.<app>`                | `busOwner` (a registered role key), optional `activation.marker` and `lastAdoption` (`at`, `version`, `cliSha256`, optional `integrity` and `evidenceRef`).                                         |
+| `transfers[]`                     | `marker`, `from`, `to`, `phase` (`source-held`, `accepted` or `active-confirmed`) and `roles`.                                                                                                      |
 
 - A role's working directory is derived from the configuration, never stored; see
   [role directories](configuration.md#role-directories). Any other field is `registry-invalid`.

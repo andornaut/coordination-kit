@@ -449,6 +449,14 @@ chain records the old ID alongside the binding update, under the same registry r
 An exact retry can complete a missing event after an interrupted journal commit. If pruning
 removed the receipt, it reuses the latest session for the current Codex binding. Questions keep their original native prompt thread and role-owned state stays intact.
 
+### Mistral harness
+
+Mistral roles use the same registry, handoff, work and inbox records. Native identity must be
+verified before a Vibe session may act as a role. Until that adapter is available, its presence
+marker grants no role or operator authority. A bound Mistral recipient with clear guards records
+`wake.guarded` with `manual-inbox-required`. This expected guard does not count toward the wake
+failure streak. There is no native delivery attempt.
+
 ### Handoffs
 
 A handoff moves roles from their current harness to the other one. Any caller opens, sends,

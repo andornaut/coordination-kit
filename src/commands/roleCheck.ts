@@ -169,8 +169,10 @@ export async function roleCheck(
         // One serial call per role over the shared connection.
         // eslint-disable-next-line no-await-in-loop
         add(role, await codexFacts(codex, conversation));
-      } else {
+      } else if (role.harness === "claude") {
         add(role, claudeFacts(env, conversation));
+      } else {
+        add(role, { exists: null, problem: "conversation-unknown", socket: null });
       }
     }
   } finally {

@@ -225,13 +225,17 @@ function sameTarget(context: WakeContext, role: string, target: Target): boolean
 }
 
 const WORKSPACE_WAKE_PAUSED = "workspace-wake-paused";
+const MANUAL_INBOX_REQUIRED = "manual-inbox-required";
 
 function checkStoreGuard(context: WakeContext, role: string, harness: Harness): WakeGuard {
   if (workspaceWakePaused(context.layout)) {
     return { reason: WORKSPACE_WAKE_PAUSED, status: "blocked" };
   }
   context.store.refresh();
-  return (context.ports?.storeGuard ?? questionHoldGuard)(context.store, role, harness);
+  const guard = (context.ports?.storeGuard ?? questionHoldGuard)(context.store, role, harness);
+  return harness === "mistral" && guard.status === "clear"
+    ? { reason: MANUAL_INBOX_REQUIRED, status: "blocked" }
+    : guard;
 }
 
 const SYSTEM: Actor = { nativeId: null, role: null };
@@ -446,7 +450,12 @@ const codexWake: WakeAdapter = async (context, role, target, wake, attempt) => {
   };
 };
 
-const ADAPTERS: Readonly<Record<Harness, WakeAdapter>> = { claude: claudeWake, codex: codexWake };
+const ADAPTERS: Readonly<Record<Harness, WakeAdapter>> = {
+  claude: claudeWake,
+  codex: codexWake,
+  mistral: () =>
+    Promise.resolve({ blocker: null, detail: MANUAL_INBOX_REQUIRED, outcome: "guarded" }),
+};
 
 // Native reads run outside both writer locks. Apply their result only to the original
 // pending wake under the journal writer, taking the registry lock without waiting.

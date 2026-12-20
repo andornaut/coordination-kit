@@ -252,7 +252,7 @@ async function rebind(
         (id) => id !== from && id !== session.nativeId,
       );
       setClearedFrom(record, cleared ? [...earlier, from] : []);
-    } else {
+    } else if (session.harness === "codex") {
       setCodexResetFrom(record, []);
     }
   });
@@ -275,7 +275,7 @@ function firstBind(
     draft.roles[role].conversations[session.harness] = session.nativeId;
     if (session.harness === "claude") {
       setClearedFrom(draft.roles[role], []);
-    } else {
+    } else if (session.harness === "codex") {
       setCodexResetFrom(draft.roles[role], []);
     }
     applyHarness(draft, [role], session.harness);
@@ -603,7 +603,7 @@ function joinHandoffTarget(
               draft.roles[role]!.conversations[session.harness] = session.nativeId;
               if (session.harness === "claude") {
                 setClearedFrom(draft.roles[role]!, []);
-              } else {
+              } else if (session.harness === "codex") {
                 setCodexResetFrom(draft.roles[role]!, []);
               }
             });

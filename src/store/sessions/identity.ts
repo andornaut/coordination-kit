@@ -12,7 +12,7 @@ import { Store } from "../db.ts";
 import { type Actor, StoreError } from "../types.ts";
 
 /** The environment variable each harness sets to the running conversation's native ID. */
-export const NATIVE_ID_VARIABLES: Readonly<Record<Harness, string>> = {
+const NATIVE_ID_VARIABLES: Readonly<Partial<Record<Harness, string>>> = {
   claude: "CLAUDE_CODE_SESSION_ID",
   codex: "CODEX_THREAD_ID",
 };
@@ -44,6 +44,13 @@ function sessionIds(env: NodeJS.ProcessEnv): Partial<Record<Harness, string>> {
     if (value !== undefined && value !== "") {
       ids[harness] = value;
     }
+  }
+  // Vibe exports a presence marker. Native identity verification belongs here before any
+  // unidentified shell can assume operator authority.
+  if (env.VIBE_SESSION === "1") {
+    throw new StoreError(
+      Object.keys(ids).length === 0 ? "mistral-identity-unverified" : "caller-ambiguous",
+    );
   }
   return ids;
 }

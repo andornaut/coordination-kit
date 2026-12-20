@@ -79,6 +79,7 @@ const RECENT_FAILURES = 20;
  * app, and a workspace wake pause. These wakes are expected to wait, so they never count.
  */
 const EXPECTED_GUARDS: ReadonlySet<string | null> = new Set([
+  "manual-inbox-required",
   "recipient-hold-active",
   "recipient-question-pending",
   "workspace-wake-paused",

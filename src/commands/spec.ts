@@ -222,7 +222,7 @@ export const SPECS = {
     options: HANDOFF_OPEN_OPTIONS,
     summary:
       "open a handoff to a harness for the addressed roles, or every role on the other harness",
-    values: { harness: "claude|codex" },
+    values: { harness: "claude|codex|mistral" },
   },
   "handoff ready": {
     forms: [["[ADDRESS]"]],

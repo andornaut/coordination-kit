@@ -20,14 +20,14 @@ const FAKE_TOOLS = ["claude", "docker", "gh", "git"] as const;
 
 export interface RoleRecord {
   ownership?: string;
-  conversations: { claude?: string | null; codex?: string | null };
+  conversations: { claude?: string | null; codex?: string | null; mistral?: string | null };
   [key: string]: unknown;
 }
 
 export interface Registry {
   schema: 1;
   revision: number;
-  harness: "claude" | "codex";
+  harness: "claude" | "codex" | "mistral";
   roles: Record<string, RoleRecord>;
   [key: string]: unknown;
 }

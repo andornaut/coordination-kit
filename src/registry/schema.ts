@@ -17,7 +17,7 @@ import {
   Issues,
 } from "../core/validate.ts";
 
-export const HARNESSES = ["claude", "codex"] as const;
+export const HARNESSES = ["claude", "codex", "mistral"] as const;
 export type Harness = (typeof HARNESSES)[number];
 
 /**

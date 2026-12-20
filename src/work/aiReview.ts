@@ -24,8 +24,8 @@ import { withLock } from "../core/files/lock.ts";
 import type { GitRunner } from "../core/git.ts";
 import { GIT_OBJECT_ID } from "../core/ids.ts";
 import { isObject, Issues } from "../core/validate.ts";
-import { type Harness, HARNESSES } from "../registry/schema.ts";
-import { NATIVE_ID_VARIABLES } from "../store/sessions/identity.ts";
+import type { Harness } from "../registry/schema.ts";
+import { sessionOf } from "../store/sessions/identity.ts";
 import { ensure, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
 import { errorText, failureReason } from "./failure.ts";
 
@@ -144,14 +144,19 @@ function exactInput(input: ReviewInput): ReviewInput {
   return { ...input, git, root };
 }
 
-function reviewHarness(input: ReviewInput): Harness {
-  const callers = HARNESSES.filter((name) => input.env[NATIVE_ID_VARIABLES[name]]);
-  ensure(callers.length <= 1, "caller-ambiguous");
-  if (callers[0]) {
-    return callers[0];
+type ReviewHarness = Exclude<Harness, "mistral">;
+
+function reviewHarness(input: ReviewInput): ReviewHarness {
+  const session = sessionOf(input.env);
+  ensure(session !== null || input.effectiveHarness !== undefined, "caller-unidentified");
+  const harness = session?.harness ?? input.effectiveHarness!();
+  if (harness === "mistral") {
+    throw new ReasonedStoreError(
+      "ai-review-harness-unsupported",
+      "Mistral AI review is not supported",
+    );
   }
-  ensure(input.effectiveHarness !== undefined, "caller-unidentified");
-  return input.effectiveHarness();
+  return harness;
 }
 
 function policy(input: ReviewInput, gating: boolean) {
@@ -376,7 +381,7 @@ function validFinding(value: unknown): value is Finding {
 
 function runProvider(
   scratchRoot: string,
-  harness: Harness,
+  harness: ReviewHarness,
   model: string,
   prompt: string,
   env?: NodeJS.ProcessEnv,

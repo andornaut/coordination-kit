@@ -60,6 +60,13 @@ plain shell, with neither variable set, is the operator, recorded as the reserve
   after the registry selects the target harness, the open handoff still limits the target to these
   commands. Retry `handoff complete` to finish activation. Read-only commands need no identity.
 
+Vibe's `VIBE_SESSION=1` identifies the Mistral harness only. Until exact native conversation
+identity is supported, a Vibe caller is refused with `mistral-identity-unverified`; a simultaneous
+Claude or Codex session ID is `caller-ambiguous`. Registry and handoff records support the
+`mistral` harness, and `role check` reports native existence as unknown. Mistral inbox wakes are
+`guarded` with `manual-inbox-required` when the binding and other guards clear. Pending originals
+remain in the inbox. Mistral AI review is unsupported; the review model map accepts Claude and Codex.
+
 `msg send --from ADDRESS` is the one command that names its sender; see [msg send](#msg-send).
 
 ### Addresses
@@ -367,7 +374,7 @@ folders from `root` as `<root>/.<kit>/` ([kit state](configuration.md#kit-state)
 ```text
 {schema, revision, root, stateDir, codexControlSocket,
  apps:  [{app, path, branch, short, name, instructions}],
- roles: [{address, app, short, role, default, harness, conversations: {claude, codex}, clearedFrom, codexResetFrom, cwd, instructions}]}
+ roles: [{address, app, short, role, default, harness, conversations: {claude, codex, mistral}, clearedFrom, codexResetFrom, cwd, instructions}]}
 ```
 
 `short` and `name` are the app's configured [short and display names](configuration.md#apps-and-roles),
@@ -584,7 +591,7 @@ Each `--option-json` is one choice, a label or `{"label": TEXT, "description": T
 optional description.
 `--message` links a collected original for a later `msg close --question`. `--depends-on` fences
 those work items until the question closes and is recorded as the question's `dependsOn`, from
-either harness; a Codex session's question also has `codex` with its thread. `--work` names the item the answer's decision line goes to, which
+each supported harness; a Codex session's question also has `codex` with its thread. `--work` names the item the answer's decision line goes to, which
 must belong to the session role's app (`work-app-mismatch`). Needs a session.
 
 ### question answer
@@ -673,7 +680,7 @@ records and holds.
 ### handoff open
 
 ```text
-coordination-kit handoff open --harness claude|codex [ADDRESS...]
+coordination-kit handoff open --harness claude|codex|mistral [ADDRESS...]
 ```
 
 Opens a handoff with a generated ID `ho-<n>` to the harness `--harness` names for the addressed

@@ -33,7 +33,11 @@ export interface RoleListEntry {
   readonly role: string | null;
   readonly default: boolean;
   readonly harness: string;
-  readonly conversations: { readonly claude: string | null; readonly codex: string | null };
+  readonly conversations: {
+    readonly claude: string | null;
+    readonly codex: string | null;
+    readonly mistral: string | null;
+  };
   /** The conversations the Claude binding was cleared from by /clear, oldest first. */
   readonly clearedFrom: readonly string[];
   /** Proven Codex reset predecessors, oldest first. */
@@ -114,6 +118,7 @@ export function roleList(
       conversations: {
         claude: record.conversations.claude ?? null,
         codex: record.conversations.codex ?? null,
+        mistral: record.conversations.mistral ?? null,
       },
       cwd: roleWorkingDirectory(root, layout.config, key),
       default: entry?.defaultRole === key,

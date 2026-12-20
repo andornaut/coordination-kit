@@ -159,7 +159,7 @@ describe("role list", () => {
         // A registry without the field reads as an empty chain.
         clearedFrom: [],
         codexResetFrom: [],
-        conversations: { claude: CLAUDE_TECH, codex: CODEX_TECH },
+        conversations: { claude: CLAUDE_TECH, codex: CODEX_TECH, mistral: null },
         cwd: join(base, "archies-dog-walks"),
         default: true,
         harness: "claude",
@@ -172,7 +172,7 @@ describe("role list", () => {
         instructions: null,
         clearedFrom: [],
         codexResetFrom: [],
-        conversations: { claude: CLAUDE_COORDINATOR, codex: null },
+        conversations: { claude: CLAUDE_COORDINATOR, codex: null, mistral: null },
         cwd: root,
         default: true,
         harness: "claude",

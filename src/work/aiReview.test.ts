@@ -79,6 +79,18 @@ afterEach(() => {
 });
 
 describe("AI work review", () => {
+  it("refuses Mistral AI review before invoking any provider", () => {
+    const { input } = setup();
+    const provider = vi.fn(() => ({ findings: [] }));
+    expect(() => runAiReview({ ...input, env: { VIBE_SESSION: "1" } }, provider)).toThrow(
+      "mistral-identity-unverified",
+    );
+    expect(() =>
+      runAiReview({ ...input, env: {}, effectiveHarness: () => "mistral" }, provider),
+    ).toThrow("ai-review-harness-unsupported");
+    expect(provider).not.toHaveBeenCalled();
+  });
+
   it("inherits the project default and honors both item overrides", () => {
     const { config, input } = setup();
     const item = input;

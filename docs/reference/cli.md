@@ -39,7 +39,7 @@ No kit has a `migrate` command. A migration is a one-off script run in a planned
 | `APP` or `APP/ROLE`                       | address            | ADDR, role key                               |
 | Persisted harness record                  | conversation       | session ID, thread, binding                  |
 | Running frontend in a tmux pane           | session            | pane, frontend, live session                 |
-| `claude` or `codex`                       | harness            | positional `claude` or `codex`               |
+| `claude`, `codex` or `mistral`            | harness            | positional `claude`, `codex` or `mistral`    |
 | The root's delivery process               | runner             | root, delivery or managed runner             |
 | One authorized delivery                   | delivery (`--key`) | departure, one-off delivery, request receipt |
 | Recorded withholding of wakes or work     | hold               | `--held`                                     |

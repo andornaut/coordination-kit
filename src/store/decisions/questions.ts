@@ -500,6 +500,7 @@ function validatePromptRespondent(store: Store, row: Row, by: string): void {
   ensure(
     harness !== "claude" &&
       harness !== "codex" &&
+      harness !== "mistral" &&
       readCodexQuestion(store, row.id as string) === undefined,
     "invalid-by",
   );

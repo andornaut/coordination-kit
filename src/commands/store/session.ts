@@ -137,7 +137,7 @@ function positionalCount(args: readonly string[]): number {
 }
 
 /**
- * `handoff open --harness claude|codex [ADDRESS...]`: no address opens it for every role not on
+ * `handoff open --harness claude|codex|mistral [ADDRESS...]`: no address opens it for every role not on
  * the harness.
  */
 export const handoffOpen: Handler = (io, root, args) =>

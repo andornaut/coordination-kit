@@ -1,6 +1,6 @@
 ---
 name: coordination-session
-description: Bind, recover (repair) or replace a Coordination Kit role's session, or hand roles between Claude and Codex (prepare, send, complete, cancel). Use when a role's session starts, resumes, has ended, or must move harness. Not for inbox wakes or work (coordination-lifecycle).
+description: Bind, recover (repair) or replace a Coordination Kit role's session, or hand roles between supported harnesses (prepare, send, complete, cancel). Use when a role's session starts, resumes, has ended, or must move harness. Not for inbox wakes or work (coordination-lifecycle).
 ---
 
 # Coordination session
@@ -25,7 +25,8 @@ holds throughout.
 In the role's `cwd`, its app's primary checkout, run `ck role join ADDRESS` once
 ([role join](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#role-join)).
 A role bound to another conversation is refused: recover, replace or hand it off. Claude subagents
-and Codex child threads act as their parent's role and never join.
+and Codex child threads act as their parent's role and never join. Mistral Vibe sessions need
+verified native identity before joining; the presence marker alone grants no authority.
 
 ## Recover (repair)
 
