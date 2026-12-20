@@ -169,8 +169,8 @@ export interface Session {
   /** The tmux window name. */
   name?: string;
   /**
-   * The name the harness shows: the Claude `--name` and Remote Control title, or the Codex thread
-   * name. Equal to the tmux window name.
+   * The Claude launch title or the Codex thread name. The Claude title includes its group;
+   * Codex keeps the tmux window name.
    */
   title?: string;
   /** Claude only: launch with `--remote-control`. Codex sessions omit it. */

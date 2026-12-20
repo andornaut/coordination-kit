@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { codexTitleMatches } from "./codex-title.ts";
 import { resolveAddresses, roleEntry } from "./coordination-cli.ts";
 import { coordinationCommand } from "./installed-kits.ts";
+import { sessionGroup } from "./session-group.ts";
 import type {
   Harness,
   LaunchMode,
@@ -338,6 +339,9 @@ export function plan(
     const appId = appForRole(record);
     const tmuxSession = `${harness}-${tmuxSessionSuffix}`;
     const name = sessionName(record);
+    const group = harness === "claude" ? sessionGroup(roleList, record) : null;
+    const label = group === record.app && record.role !== null ? record.role : name;
+    const title = group && group !== label ? `${group} / ${label}` : name;
     // Remote Control is a Claude launch option. Codex attaches to the control socket instead.
     const remoteControl = harness === "claude" && settings.claude.remoteControl;
     const { mode } = settings[harness];
@@ -355,9 +359,9 @@ export function plan(
       cwd,
       tmuxSession,
       name,
-      title: name,
+      title,
       ...(freshId ? { registered: false as const } : {}),
-      ...(remoteControl ? { remoteControl: true, remoteControlTitle: name } : {}),
+      ...(remoteControl ? { remoteControl: true, remoteControlTitle: title } : {}),
       mode,
     };
     // Coordination Kit owns bindings: an unbound role has no session to inspect.

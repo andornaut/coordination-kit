@@ -569,12 +569,11 @@ test("identity reads the launch mode from the frontend command line", () => {
   assert.equal(modeMatches(settings, { harness: "codex", requestedMode: null }), false);
 });
 
-test("the title names Claude, its Remote Control and the Codex thread; windows keep the name", () => {
+test("Claude launches with a grouped local and Remote Control title, and Codex keeps its name", () => {
   const bindings = structuredClone(roleList);
   const id = "20000000-0000-4000-8000-000000000001";
   bindings.roles.maintainer!.harness = "claude";
   bindings.roles.maintainer!.conversations.claude = id;
-  // Both harnesses use the role's window name as the title, independent of the tmux session suffix.
   const readSettings = (claude = {}) =>
     readWorkspaceSettings(root, () =>
       JSON.stringify({ schema: 6, tmuxSessionSuffix: "ops", harnesses: { claude } }),
@@ -588,21 +587,21 @@ test("the title names Claude, its Remote Control and the Codex thread; windows k
     "--resume",
     id,
     "--name",
-    "ada-maintainer",
+    "ops / ada-maintainer",
     "--permission-mode",
     "auto",
   ];
   assert.equal(claude.tmuxSession, "claude-ops");
   assert.equal(claude.name, "ada-maintainer");
-  assert.equal(claude.title, "ada-maintainer");
+  assert.equal(claude.title, "ops / ada-maintainer");
   assert.equal(claude.effectiveHarness, "claude");
   assert.deepEqual(launchArgs(claude, socket), [
     ...localArgs,
     "--remote-control",
-    "ada-maintainer",
+    "ops / ada-maintainer",
   ]);
   assert.equal(claude.remoteControl, true);
-  assert.equal(claude.remoteControlTitle, "ada-maintainer");
+  assert.equal(claude.remoteControlTitle, "ops / ada-maintainer");
   // Codex attaches to the control socket; Remote Control is not part of its session.
   assert.equal(codex.harness, "codex");
   assert.equal(codex.tmuxSession, "codex-ops");
@@ -623,6 +622,7 @@ test("the title names Claude, its Remote Control and the Codex thread; windows k
     name: claude.name,
     role: claude.role,
     harness: claude.harness,
+    title: "ada-maintainer",
     id,
     dead: false,
     frontends: [frontend],
@@ -635,6 +635,23 @@ test("the title names Claude, its Remote Control and the Codex thread; windows k
   );
   const [inactive] = select(settings, [{ ...pane, dead: true, frontends: [] }]);
   assert.deepEqual(inactive, { ...claude, state: "dead", pane: "%8" });
+});
+
+test("a Claude role in a multi-role app uses the app and role in its display title", () => {
+  const bindings = structuredClone(roleList);
+  const maintainer = bindings.roles.maintainer!;
+  maintainer.harness = "claude";
+  maintainer.conversations.claude = "20000000-0000-4000-8000-000000000001";
+  bindings.roles["first/reviewer"] = {
+    ...maintainer,
+    address: "first/reviewer",
+    role: "reviewer",
+  };
+  const [session] = plan(bindings, { roles: ["maintainer"], settings: workspaceDefaults }, [], []);
+  assert.equal(session?.title, "first / maintainer");
+  assert.equal(session?.name, "ada-maintainer");
+  assert.equal(session?.cwd, "/fixture/project-a");
+  assert.equal(session?.id, maintainer.conversations.claude);
 });
 
 test("Vibe launch uses its native ID and supported approval mode without Remote Control", () => {
