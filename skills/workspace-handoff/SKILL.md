@@ -24,8 +24,9 @@ define launch and verification. `wk start` installs this skill; edit it only in 
 ## Prepare
 
 1. Open the handoff for the target harness and selected addresses with `ck handoff open`.
-2. Each source parks as coordination-session says, ending with `ck handoff ready`. For a
-   source that cannot act, use the [recovery prepare](#recovery-prepare).
+2. Ask each source to park as coordination-session says, ending with `ck handoff ready`, and to
+   reply READY. A source that has not replied READY within two minutes cannot act: use the
+   [recovery prepare](#recovery-prepare).
 3. When `workspace-kit.json` sets `delivery.managed` and every role is ready, deliver each
    delivery app named in the handoff's selected addresses whose `main` is ahead of
    `origin/main` with `dk delivery ship APP --key KEY`,
@@ -35,8 +36,8 @@ define launch and verification. `wk start` installs this skill; edit it only in 
 
 ### Recovery prepare
 
-Only with the user's approval, prepare a crashed, out-of-quota or unreachable source from its
-records, without typing into or exiting its pane.
+The user's handoff request authorizes this for a crashed, out-of-quota, unreachable or silent
+source. Prepare it from its records, without typing into or exiting its pane.
 
 1. Read `git worktree list`, `ck work list`, `ck status ADDRESS` and the pane's scrollback.
 2. Keep uncommitted tracked changes without touching the tree: `git stash create`, then
