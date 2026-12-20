@@ -42,8 +42,11 @@ export async function projectCodexThreads(
   }
   return withCodexControl(open, timeoutMs, socket, true, async (client, initialized) => {
     const userAgent = (initialized as { userAgent?: unknown } | null)?.userAgent;
-    // The experimental project contract is qualified against app-server 0.179.0.
-    if (typeof userAgent !== "string" || !/^workspace-kit\/0\.179\.0(?:\s|$)/.test(userAgent)) {
+    // The qualified server identifies its originator as workspace-kit or codex-tui.
+    if (
+      typeof userAgent !== "string" ||
+      !/^(?:workspace-kit|codex-tui)\/0\.179\.0(?:\s|$)/.test(userAgent)
+    ) {
       throw new Error("Codex project operations require the qualified app-server 0.179.0");
     }
     const result = await client.call("project/read", { projectId });

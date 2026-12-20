@@ -395,6 +395,9 @@ test("project calls refuse unsupported server versions with no project or thread
     "workspace-kit/0.179.00",
     "workspace-kit/0.179.0-rc.1",
     "workspace-kit/0.180.0",
+    "codex-tui/0.179.00",
+    "codex-tui/0.179.0-rc.1",
+    "codex-tui/0.180.0",
     "other/0.179.0",
     "other workspace-kit/0.179.0",
   ]) {
@@ -409,6 +412,25 @@ test("project calls refuse unsupported server versions with no project or thread
     assert.deepEqual(server.messages, readMessages.slice(0, 2));
     assert.equal(server.closed(), true);
   }
+});
+
+test("project calls accept the qualified Codex TUI daemon originator", async () => {
+  const server = projectServer(({ id, method }) =>
+    method === "initialize"
+      ? [{ id, result: { ...initialized, userAgent: "codex-tui/0.179.0 (Linux; x86_64)" } }]
+      : undefined,
+  );
+  const result = await projectCodexThreads(
+    () => server.transport,
+    1000,
+    socket,
+    projectId,
+    targets,
+    false,
+  );
+  assert.deepEqual(server.messages, readMessages);
+  assert.equal(result.project.id, projectId);
+  assert.equal(server.closed(), true);
 });
 
 test("project and all thread preflight mismatches prevent every assignment", async () => {
