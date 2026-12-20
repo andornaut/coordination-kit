@@ -36,12 +36,11 @@ export function appForRole(entry: RoleEntry): string | null {
 
 /**
  * The name of a role's session, which names its tmux window. A role of an app with named roles is
- * `<short>-<role>`, and the role of a single-role app is `<short>`, where `<short>` is the app's
- * short name from `role list`.
+ * `<short>-<role>`, and the role of a single-role app is the app ID.
  */
 export function sessionName(entry: RoleEntry): string {
   return tmuxName(
-    entry.role === null ? entry.short : `${entry.short}-${entry.role}`,
+    entry.role === null ? entry.app : `${entry.short}-${entry.role}`,
     `session name for ${entry.address}`,
   );
 }

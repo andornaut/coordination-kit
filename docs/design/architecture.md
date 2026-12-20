@@ -29,12 +29,10 @@ tmux window.
 
 ### Session names
 
-A role's session name comes from its app's short name, the `short` of the app
-in `coordination-kit.json`, which defaults to the app ID and which `role list`
-reports. A role of an app with named roles is named `<short>-<role>`, such as
-`ada-tech`, and the role of a single-role app, such as a kit or the workspace
-role, is named `<short>`, such as `workspace-kit`. Set `short` for an app
-whose ID should not name its sessions:
+A role of an app with named roles is named `<short>-<role>`, such as
+`ada-tech`, using the `short` from `coordination-kit.json` that `role list`
+reports. A single-role app, such as a kit or the workspace role, uses its
+app ID, such as `workspace-kit`.
 
 ```json
 {
@@ -60,10 +58,10 @@ The session name names the role's tmux window in `claude-NAMESPACE` or
 - its Codex thread name.
 
 With the namespace `games`, the role `ada-the-navigator/tech` runs in the
-window `ada-tech` of `claude-games` with the title `ada-tech`, and an
-app with the short name `games` runs in the window `games` with the title
-`games`. Workspace Kit identifies a live session by its conversation ID and
-pane markers, never by its title.
+window `ada-tech` of `claude-games` with the title `ada-tech`, and the
+single-role app `workspace-kit` runs in the window `workspace-kit` with the
+title `workspace-kit`. Workspace Kit identifies a live session by its
+conversation ID and pane markers, never by its title.
 
 ### Cleared Claude sessions
 

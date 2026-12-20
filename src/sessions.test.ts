@@ -361,19 +361,19 @@ test("check validates configuration and kit installs without inspecting sessions
     },
   ]);
 
-  // ops's short name is example/tech's session name; example/tech has no working directory.
+  // The single-role app ID is example/tech's session name; example/tech has no working directory.
   write({ schema: 5 });
   const missing = join(root, "tech");
   state.roles.push(
     roleEntry("example/tech", { app: "example", role: "tech", cwd: missing }),
-    roleEntry("ops", { app: "ops", short: "example-tech", cwd: root }),
+    roleEntry("example-tech", { short: "ops", cwd: root }),
   );
   check(ports, args);
   assert.deepEqual(report.problems, [
     {
       code: "session-name-collision",
-      message: `example/tech and ops both use the tmux window codex-${basename(root)}:example-tech`,
-      subject: "ops",
+      message: `example-tech and example/tech both use the tmux window codex-${basename(root)}:example-tech`,
+      subject: "example/tech",
     },
     {
       code: "working-directory-missing",
@@ -381,7 +381,7 @@ test("check validates configuration and kit installs without inspecting sessions
       subject: "example/tech",
     },
   ]);
-  check(ports, [...args, "ops", "operator"]);
+  check(ports, [...args, "example-tech", "operator"]);
   assert.deepEqual(report.problems, []);
   state.roles.splice(1);
 

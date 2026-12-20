@@ -103,13 +103,13 @@ test("uses exact app membership and names sessions after app short names", () =>
   assert.equal(appForRole(roleList.roles.ops!), null);
 });
 
-test("a single-role app's session is its short name and a named role's is short-role", () => {
+test("a single-role app's session is its app ID and a named role's is short-role", () => {
   // The fixture port lists every app, kits and the workspace role included.
   const ck = coordinationKit({
     revision: 1,
     roles: [
-      roleEntry("delivery-kit", { cwd: "/games/delivery-kit" }),
-      roleEntry("games-workspace", { cwd: "/games" }),
+      roleEntry("delivery-kit", { short: "dk", cwd: "/games/delivery-kit" }),
+      roleEntry("games-workspace", { short: "games", cwd: "/games" }),
       roleEntry("archies-dog-walks/tech", {
         app: "archies-dog-walks",
         short: "archie",
@@ -125,7 +125,7 @@ test("a single-role app's session is its short name and a named role's is short-
       name: "delivery-kit",
       path: "/games/delivery-kit",
       branch: "main",
-      short: "delivery-kit",
+      short: "dk",
       instructions: null,
     },
     {
@@ -133,7 +133,7 @@ test("a single-role app's session is its short name and a named role's is short-
       name: "games-workspace",
       path: "/games",
       branch: "main",
-      short: "games-workspace",
+      short: "games",
       instructions: null,
     },
     {
@@ -145,11 +145,18 @@ test("a single-role app's session is its short name and a named role's is short-
       instructions: null,
     },
   ]);
-  assert.deepEqual(Object.values(games.roles).map(sessionName), [
-    "delivery-kit",
-    "games-workspace",
-    "archie-tech",
-  ]);
+  const names = ["delivery-kit", "games-workspace", "archie-tech"];
+  assert.deepEqual(Object.values(games.roles).map(sessionName), names);
+  const sessions = plan(
+    games,
+    { roles: Object.keys(games.roles), settings: workspaceDefaults, includeUnbound: true },
+    [],
+    [],
+  );
+  assert.deepEqual(
+    sessions.map(({ name, title }) => [name, title]),
+    names.toSorted().map((name) => [name, name]),
+  );
 });
 
 test("requires an exact registered role while preserving the existing pane binding", () => {
@@ -293,11 +300,22 @@ test("settings apply the tmux name rule to the namespace", () => {
 });
 
 test("rejects duplicate launch targets", () => {
-  const colliding = structuredClone(roleList);
-  colliding.apps.ops!.short = "ada-maintainer";
-  colliding.roles.ops!.short = "ada-maintainer";
+  const ck = coordinationKit({
+    revision: 1,
+    roles: [
+      roleEntry("ada/maintainer", { app: "ada", role: "maintainer", cwd: root }),
+      roleEntry("ada-maintainer", { short: "ada-main", cwd: root }),
+    ],
+  });
+  const colliding = readRoleList({ ck }, root);
   assert.throws(
-    () => plan(colliding, { roles, settings: workspaceDefaults }, [], []),
+    () =>
+      plan(
+        colliding,
+        { roles: Object.keys(colliding.roles), settings: workspaceDefaults, includeUnbound: true },
+        [],
+        [],
+      ),
     /Duplicate launch target codex-workspace:ada-maintainer/,
   );
 });

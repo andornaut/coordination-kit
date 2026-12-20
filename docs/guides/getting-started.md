@@ -31,7 +31,7 @@ Run the setup from the workspace's primary Git checkout.
    for app configuration and registry bindings, and its
    [work-file guide](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/work-files.md)
    for work records. In `coordination-kit.json`:
-   - give each app whose ID should not name its sessions a `short` name; see
+   - set `short` and `name` as required by Coordination Kit; see
      [Session names](../design/architecture.md#session-names);
    - give each declared role its role instructions in the directory that
      `instructionsRoot` names, by default `docs/roles`; see

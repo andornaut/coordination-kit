@@ -21,7 +21,7 @@ export type DkPort = (args: string[], env?: Env) => ProcessResult;
 
 export interface AppEntry {
   app: string;
-  /** The app's short name, which names its sessions. */
+  /** The app's short name, which names sessions of its declared roles. */
   short: string;
   /**
    * The absolute path of the app instructions, `null` when the file is missing or no instructions
