@@ -52,7 +52,7 @@ request authorizes all phases for the selected roles and destination harness.
    `ck role join ADDRESS` (Vibe joins through its native startup hook).
 3. Inspect `git worktree list`, `ck work list`, `ck status ADDRESS` and inbox originals. Request
    a note only for necessary ephemeral information; an available source can leave it open using
-   `ck msg send --to ADDRESS --key handoff-note-ID`. Preserve worktrees, WIP, blockers, independent
+   `ck msg send --to ADDRESS --key handoff-note-ID --body-file FILE`. Preserve worktrees, WIP, blockers, independent
    holds and pending questions.
 4. A cooperating source parks its work and workers at a safe boundary, then runs `ck handoff ready`.
    If it is unavailable, Workspace Kit verifies that the exact source has ended or is safely parked.

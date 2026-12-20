@@ -480,8 +480,8 @@ records its own readiness, or another caller, including its target, recovers it.
   the target (`already-on-target`). New IDs are `ho-<n>`, numbered past every stored `ho-<n>`.
 - `handoff ready` marks the role's one open handoff (`not-in-handoff` without one): the calling
   session's own role, or the addressed role. With an address, any bound session or the operator
-  recovers a role whose source session has ended, and the `handoff.ready` and `hold.set` events
-  name that caller as actor; the hold records its `handoff`. Without an address the calling
+  recovers a role whose exact source has ended or is verified safely parked. The `handoff.ready`
+  and `hold.set` events name that caller as actor; the hold records its `handoff`. Without an address the calling
   session's own harness must be the role's source, and with one the role's effective harness
   (`not-source`). The hold withholds wakes while the role sits idle on its source.
 - A target `role join` appends `handoff.target` `{id, role, nativeId, harness, replaced?}`. A second

@@ -799,7 +799,7 @@ A user request authorizes the entire handoff for the selected roles and destinat
    conversation (Vibe joins through its native startup hook).
 3. Recover state from worktrees, work, questions, holds and inbox originals. Request a handoff
    note only for necessary ephemeral information. A source can send such a note with
-   `msg send --to ADDRESS --key handoff-note-ID` before parking.
+   `msg send --to ADDRESS --key handoff-note-ID --body-file FILE` before parking.
 4. A cooperating source parks at a safe boundary and runs `handoff ready`. For an unavailable
    source, Workspace Kit verifies the exact source ended or is safely parked. Its target runs
    `handoff ready ADDRESS` without requiring a response from the source. Use an authorized

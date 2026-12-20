@@ -68,7 +68,7 @@ phase approvals.
    within the authorized scope, with `--replace`.
 3. **Park.** Inspect durable work, questions, holds, originals and worktrees. Request a source note
    only for ephemeral information needed to recover state. If available, the source records that
-   information before parking, using `ck msg send --to ADDRESS --key handoff-note-ID` and leaving
+   information before parking, using `ck msg send --to ADDRESS --key handoff-note-ID --body-file FILE` and leaving
    it open. The source stops starting work, parks its workers and runs `ck handoff ready` at a
    safe boundary. An unavailable source needs no response or credits. Workspace Kit verifies
    that the exact source has ended or is safely parked before the target runs
