@@ -446,8 +446,8 @@ the new `revision`.
 `role rebind ADDRESS --from OLD_UUID --to NEW_UUID` records a `session.started` event with
 `replaced` and key `session.started:rebind:NEW_UUID`. The registry's bounded `codexResetFrom`
 chain records the old ID alongside the binding update, under the same registry revision check.
-An exact retry can complete the event if the registry write survived an interrupted journal
-commit. Questions keep their original native prompt thread and role-owned state stays intact.
+An exact retry can complete a missing event after an interrupted journal commit. If pruning
+removed the receipt, it reuses the latest session for the current Codex binding. Questions keep their original native prompt thread and role-owned state stays intact.
 
 ### Handoffs
 

@@ -342,7 +342,8 @@ other role binding it. Coordination Kit verifies the target with `thread/read` a
 
 The response is `{schema, role, harness, conversation, bound, replaced: {from, revision},
 registry: {revision}, seq, duplicate}`. A change has `bound: true`, `duplicate: false`; an
-exact retry has `bound: false`, `duplicate: true` and returns the recorded session sequence.
+exact retry has `bound: false`, `duplicate: true` and returns the recorded session sequence,
+or the current session sequence if pruning removed the original receipt.
 Retries require the target to be the current binding and the source to be its last recorded
 reset predecessor. A retry can repair a missing session event after a registry write.
 Holds, questions, work and other role fields are preserved. Workspace Kit owns the pane proof

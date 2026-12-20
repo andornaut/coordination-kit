@@ -389,9 +389,23 @@ export async function storeRoleRebind(
           version: request.version,
         },
       );
-    const retry = store.transaction(() => (check() ? start() : undefined));
-    if (retry !== undefined) {
-      return output(roles.revision, retry.seq, true);
+    const retrySeq = store.transaction(() => {
+      if (!check()) {
+        return undefined;
+      }
+      const prior = store.event(`session.started:${key}`);
+      if (prior !== undefined) {
+        return prior.seq;
+      }
+      // Prune keeps the latest session per role, so a later join may replace the reset receipt.
+      const latest = store.index.get("sessions", [role]);
+      if (latest?.harness === "codex" && latest.native_id === to) {
+        return Number(latest.seq);
+      }
+      return start().seq;
+    });
+    if (retrySeq !== undefined) {
+      return output(roles.revision, retrySeq, true);
     }
     let reason: string | null;
     try {

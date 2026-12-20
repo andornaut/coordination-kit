@@ -180,6 +180,41 @@ describe("role rebind", () => {
     expect((await run(["role", "list", ROLE])).json.roles[0]).toMatchObject({ codexResetFrom: [] });
   });
 
+  it("reuses the current session when pruning removed the reset receipt", async () => {
+    const { layout, native, read, rebind, run } = setup();
+    native();
+    expect((await rebind()).code).toBe(0);
+    const joined = await run(["role", "join", ROLE], { CODEX_THREAD_ID: NEW });
+    expect(joined.code).toBe(0);
+    expect((await run(["store", "prune"])).code).toBe(0);
+    const before = read((store) => ({
+      events: store.events(),
+      head: store.head(),
+      latest: store.index.get("sessions", [ROLE]),
+    }));
+    expect(read((store) => store.event(`session.started:rebind:${NEW}`))).toBeUndefined();
+    expect(before.latest).toMatchObject({ harness: "codex", native_id: NEW });
+    expect(before.events).toHaveLength(1);
+    expect(before.events[0]!.key).not.toBe(`session.started:rebind:${NEW}`);
+    const registry = readRegistry(layout);
+    expect((await rebind()).json).toMatchObject({
+      bound: false,
+      conversation: NEW,
+      duplicate: true,
+      seq: before.latest!.seq,
+    });
+    expect(
+      read((store) => ({
+        events: store.events(),
+        head: store.head(),
+        latest: store.index.get("sessions", [ROLE]),
+      })),
+    ).toEqual(before);
+    expect(readRegistry(layout)).toEqual(registry);
+    expect(connectControl).toHaveBeenCalledTimes(1);
+    expect((await rebind(NEXT, NEW)).err).toContain("rebind-source-mismatch");
+  });
+
   it("repairs an interrupted session receipt only for the exact registry predecessor", async () => {
     const { layout, read, rebind } = setup();
     updateRegistry(TEST_CLOCK, layout, readRegistry(layout).revision, (draft) => {
