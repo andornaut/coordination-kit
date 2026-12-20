@@ -42,23 +42,28 @@ Messages are still stored and inboxes stay readable. `ck wake resume` restarts w
 
 ## Move roles between harnesses
 
-A [handoff](../reference/store.md#handoffs) moves roles from Claude to Codex or back:
+A [handoff](../reference/store.md#handoffs) moves roles between supported harnesses. The user's
+request authorizes all phases for the selected roles and destination harness.
 
-1. `ck handoff open --harness HARNESS [ADDRESS...]`.
-2. A new session on the target harness runs `ck role join ADDRESS` for each role.
-3. The target asks a live source for its handoff note with `ck msg send --to ADDRESS`. The source
-   records each blocker with `ck work block ID --reason TEXT`, sends the note to its own address
-   with its next action and the inbox IDs that matter
-   (`ck msg send --to ADDRESS --key handoff-note-ID --body-file FILE`), leaves it open and runs
-   `ck handoff ready`, which holds the role.
-4. The target runs `ck handoff wait ID --until ready --timeout 10m`, and runs
-   `ck handoff ready ADDRESS` only after ascertaining that its source session has ended. A timeout
-   alone is insufficient.
-5. The target runs `ck handoff send ID`, then `ck handoff complete ID`, which starts its session.
+1. A bound source runs `ck handoff open --harness HARNESS ADDRESS...`. For a pull from an unbound
+   target, Workspace Kit opens the same scope from an authorized operator context outside agent
+   ancestry. Omit addresses only for an authorized workspace-wide move.
+2. Launch and verify only the selected targets through Workspace Kit. Each runs
+   `ck role join ADDRESS` (Vibe joins through its native startup hook).
+3. Inspect `git worktree list`, `ck work list`, `ck status ADDRESS` and inbox originals. Request
+   a note only for necessary ephemeral information; an available source can leave it open using
+   `ck msg send --to ADDRESS --key handoff-note-ID`. Preserve worktrees, WIP, blockers, independent
+   holds and pending questions.
+4. A cooperating source parks its work and workers at a safe boundary, then runs `ck handoff ready`.
+   If it is unavailable, Workspace Kit verifies that the exact source has ended or is safely parked.
+   Its target runs `ck handoff ready ADDRESS` without requiring the source to answer or have credits.
+   Use an authorized operator context for other roles. A timeout, exhausted quota or missing
+   visibility alone is insufficient. `ck handoff wait ID --until ready` observes readiness.
+5. After rechecking scope, readiness and verified target bindings, the target runs
+   `ck handoff send ID` and `ck handoff complete ID`, which starts the targets' sessions.
+   Collect the inbox and resume approved work within existing holds and question gates.
 
-`ck handoff cancel ID` keeps every role on its source harness. No checkpoint moves with a role.
-The target collects the note with `ck msg inbox` and rebuilds the rest from `git worktree list`,
-`ck work list` and `ck status ADDRESS`. See the
+`ck handoff cancel ID` keeps every role on its source harness. See the
 [target-driven handoff](../reference/commands.md#target-driven-handoff).
 
 ## Rename an app or a role

@@ -888,6 +888,61 @@ describe("role join from a linked worktree", () => {
 });
 
 describe("target-driven handoff", () => {
+  it("lets a bound source open its own handoff and the target complete without a note", async () => {
+    const { codex, kit } = setup();
+    const opened = await kit("handoff", "open", "--harness", "codex", KIT);
+    expect(opened.code, opened.err).toBe(EXIT_OK);
+    expect(opened.json).toMatchObject({ handoff: { id: "ho-1", scope: [KIT] } });
+    const target = codex(FRESH_CODEX);
+    expect((await target("role", "join", KIT)).code).toBe(EXIT_OK);
+    expect((await kit("handoff", "ready")).code).toBe(EXIT_OK);
+    expect((await target("handoff", "send", "ho-1")).code).toBe(EXIT_OK);
+    expect((await target("handoff", "complete", "ho-1")).json).toMatchObject({
+      handoff: { state: "completed" },
+      started: [{ role: KIT, conversation: FRESH_CODEX }],
+    });
+  });
+
+  it("completes an operator-opened pull without a source response and preserves existing state", async () => {
+    const { codex, coordinator, kit, layout, operator } = setup();
+    expect((await operator("hold", "set", "h-independent", KIT, "--reason", "Pause")).code).toBe(
+      EXIT_OK,
+    );
+    expect((await kit("question", "open", "q-existing", "--title", "Proceed?")).code).toBe(EXIT_OK);
+    const original = await coordinator("msg", "send", "--to", KIT, "--body", "Existing original");
+    expect(original.code, original.err).toBe(EXIT_OK);
+    const holds = await operator("hold", "list", KIT, "--state", "active");
+    const questions = await operator("question", "list", KIT, "--state", "pending");
+    expect(holds.json).toMatchObject({ holds: [{ id: "h-independent", state: "active" }] });
+    expect(questions.json).toMatchObject({ questions: [{ id: "q-existing", role: KIT }] });
+
+    // The source is unavailable from this point. The verified parking check belongs to the launcher.
+    const target = codex(FRESH_CODEX);
+    expect((await target("handoff", "open", "--harness", "codex", KIT)).err).toBe(
+      '{"error":"caller-unbound"}\n',
+    );
+    expect((await operator("handoff", "open", "--harness", "codex", KIT)).json).toMatchObject({
+      handoff: { id: "ho-1", scope: [KIT], state: "preparing" },
+    });
+    expect((await target("role", "join", KIT)).code).toBe(EXIT_OK);
+    expect((await target("msg", "inbox", "--peek")).json).toMatchObject({ count: 1, role: KIT });
+    expect((await target("handoff", "ready", KIT)).code).toBe(EXIT_OK);
+    expect((await target("handoff", "send", "ho-1")).code).toBe(EXIT_OK);
+    expect((await target("handoff", "complete", "ho-1")).json).toMatchObject({
+      handoff: { state: "completed" },
+      released: [KIT],
+      started: [{ role: KIT, conversation: FRESH_CODEX }],
+    });
+    expect(readRegistry(layout).roles[KIT]).toMatchObject({ harness: "codex" });
+    expect(await operator("hold", "list", KIT, "--state", "active")).toEqual(holds);
+    expect(await operator("question", "list", KIT, "--state", "pending")).toEqual(questions);
+    expect((await target("msg", "inbox")).json).toMatchObject({
+      count: 1,
+      messages: [{ body: "Existing original" }],
+      role: KIT,
+    });
+  });
+
   it("lets the recorded target message, ready its source, send and complete", async () => {
     const { codex, kit, layout, operator } = setup();
     await operator("handoff", "open", "--harness", "codex", KIT);

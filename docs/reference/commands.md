@@ -708,7 +708,9 @@ coordination-kit handoff open --harness claude|codex|mistral [ADDRESS...]
 Opens a handoff with a generated ID `ho-<n>` to the harness `--harness` names for the addressed
 roles, where `APP` names every role of the app, or without an address for every registered role not
 yet on that harness. Every addressed role must be registered (`role-unregistered`), on the other
-harness (`already-on-target`) and in no other open handoff (`handoff-conflict`).
+harness (`already-on-target`) and in no other open handoff (`handoff-conflict`). A bound source
+or an operator can open it. An unbound target is `caller-unbound`; Workspace Kit opens it on
+the authorized target's behalf from an operator context outside agent ancestry.
 
 ### handoff ready
 
@@ -719,11 +721,12 @@ coordination-kit handoff ready [ADDRESS]
 Records a role ready in its open handoff and sets its handoff hold. Without an address, a session
 marks its own role from its own harness: the source session marks itself, a handoff target is
 `not-source`, and a plain shell is `session-required`. With an address, any bound session, the
-operator or the role's own handoff target recovers a role whose source session has ended; the
-event names the caller as actor. The role must be in an open handoff (`not-in-handoff`) that is
-still preparing (`handoff-not-preparing`), and still on its source harness (`not-source`). Once a
-role is ready, its hold withholds every wake to it, so ask the source for its handoff note before
-anyone marks the role ready.
+operator or the role's own handoff target can recover a role after verifying that its source
+has ended or is safely parked. The event names the caller as actor. Workspace Kit verifies
+source runtime facts; a timeout, exhausted quota or missing visibility alone is insufficient.
+The role must be in an open handoff (`not-in-handoff`) that is still preparing
+(`handoff-not-preparing`), and still on its source harness (`not-source`). Its hold withholds
+source wakes, so collect any needed ephemeral source information before recording readiness.
 
 ### handoff send
 
@@ -788,17 +791,23 @@ cancelled before reaching `ready` or `sent` is `handoff-cancelled` (exit 3). Nee
 
 ### Target-driven handoff
 
-1. The coordinator opens the handoff: `handoff open --harness H ADDRESS...`.
-2. Each target session runs `role join ADDRESS` on the target harness.
-3. While the source session is live, the target asks it for a handoff note with
-   `msg send --to ADDRESS`, before anyone marks the role ready. The source writes the note to its
-   own address with `msg send --to ADDRESS --key handoff-note-<ID>` and runs `handoff ready`. Both
-   sides tell the messages apart by `fromConversation`.
-4. The target runs `handoff wait <ID> --until ready --timeout 10m`. It may run
-   `handoff ready ADDRESS` only after ascertaining that its source session has ended. A timeout
-   alone is insufficient.
-5. The target runs `handoff send <ID>` and `handoff complete <ID>`, then rebuilds from the records
-   and the note, which `msg inbox` now collects.
+A user request authorizes the entire handoff for the selected roles and destination harness.
+
+1. A bound source opens the handoff with `handoff open --harness H ADDRESS...`, or Workspace Kit
+   opens it for an unbound target from an authorized operator context outside agent ancestry.
+2. Workspace Kit launches the selected targets. Each target joins and verifies its recorded
+   conversation (Vibe joins through its native startup hook).
+3. Recover state from worktrees, work, questions, holds and inbox originals. Request a handoff
+   note only for necessary ephemeral information. A source can send such a note with
+   `msg send --to ADDRESS --key handoff-note-ID` before parking.
+4. A cooperating source parks at a safe boundary and runs `handoff ready`. For an unavailable
+   source, Workspace Kit verifies the exact source ended or is safely parked. Its target runs
+   `handoff ready ADDRESS` without requiring a response from the source. Use an authorized
+   operator context for other roles. `handoff wait ID --until ready` observes readiness; a timeout
+   alone is insufficient to recover a source.
+5. The target rechecks scope, readiness and bindings, runs `handoff send ID` and
+   `handoff complete ID`, then collects its inbox and resumes approved work subject to independent
+   holds and pending questions.
 
 ## Work
 
