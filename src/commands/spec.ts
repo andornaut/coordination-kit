@@ -4,6 +4,7 @@ import { type CommandSpec, formSynopsis, usageText } from "../core/cli/usage.ts"
 import { CHECK_OPTIONS } from "./check.ts";
 import { INIT_OPTIONS } from "./project/init.ts";
 import { RENAME_OPTIONS } from "./rename.ts";
+import { RETIRE_OPTIONS } from "./retire.ts";
 import { ROLE_CHECK_OPTIONS } from "./roleCheck.ts";
 import { ROLE_LIST_OPTIONS, WAKE_OPTIONS } from "./roleList.ts";
 import { STATUS_SPEC } from "./status.ts";
@@ -307,6 +308,14 @@ export const SPECS = {
     summary:
       "rename an app (APP NEW) or one of its roles (APP/ROLE APP/NEW) in the configuration, " +
       "the registry, the store's history and the work files' owners",
+  },
+  "role retire": {
+    forms: [["APP"]],
+    group: "role",
+    options: RETIRE_OPTIONS,
+    summary:
+      "remove an app with nothing in flight from the configuration and the registry, keeping " +
+      "its store history",
   },
   "role check": {
     forms: [["[ADDRESS...]"]],

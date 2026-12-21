@@ -41,6 +41,16 @@ export class ReasonedStoreError extends StoreError {
   }
 }
 
+/** A refusal whose line adds fields after its reason, such as the blockers it names. */
+export class DetailedStoreError extends ReasonedStoreError {
+  readonly details: JsonObject;
+
+  constructor(code: string, reason: string, details: JsonObject) {
+    super(code, reason);
+    this.details = details;
+  }
+}
+
 /** `text` as a refusal reason: one line of printable ASCII, at most 260 characters. */
 export function reasonLine(text: string): string {
   const line = text

@@ -18,6 +18,7 @@ import { renameRegistry } from "../registry/store.ts";
 import { optionalRegistry, type StoreServiceContext, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
 import { RENAME_KIND, renamedKey, renameEventKey, type RenameStep } from "../store/renames.ts";
+import { retiredApps } from "../store/retirements.ts";
 import { openHandoffsFor } from "../store/sessions/handoffs.ts";
 import { identifyCaller, OPERATOR_ACTOR, sessionOf } from "../store/sessions/identity.ts";
 import { type Actor, ReasonedStoreError, StoreError } from "../store/types.ts";
@@ -47,6 +48,7 @@ function former(steps: readonly RenameStep[], name: string): boolean {
 function plan(
   config: WorkspaceConfig,
   steps: readonly RenameStep[],
+  retired: ReadonlySet<string>,
   from: string,
   to: string,
 ): Plan {
@@ -83,7 +85,8 @@ function plan(
     }
     throw new StoreError("rename-unknown");
   }
-  if (configured(to) || former(steps, to)) {
+  // A retired app keeps its history under its name, which only that app may take again.
+  if (configured(to) || former(steps, to) || (kind === "app" && retired.has(to))) {
     throw new ReasonedStoreError("rename-target-exists", to);
   }
   const roles = config.apps[app]!.roles.filter(
@@ -236,7 +239,7 @@ export async function renameIdentity(
   const configBytes = readFileSync(layout.configFile);
   let recorded: { readonly actor: Actor; readonly step: RenameStep } | undefined;
   const output = await withStore(context, (store) => {
-    const step = plan(layout.config, store.renameSteps(), from, to);
+    const step = plan(layout.config, store.renameSteps(), retiredApps(store), from, to);
     // A resumed rename reads a registry that may still hold the former keys.
     const registry = step.resumed ? formerRegistry(layout) : optionalRegistry(context);
     const actor = authorize(context, registry, step);

@@ -6,6 +6,7 @@ import { check } from "./commands/check.ts";
 import { wakeServe } from "./commands/harness/channel.ts";
 import { init } from "./commands/project/init.ts";
 import { roleRename } from "./commands/rename.ts";
+import { roleRetire } from "./commands/retire.ts";
 import { roleCheckCommand } from "./commands/roleCheck.ts";
 import { roleListCommand, wakePause, wakeResume } from "./commands/roleList.ts";
 import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
@@ -153,6 +154,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "role mistral-session-end": roleMistralSessionEnd,
   "role rebind": roleRebind,
   "role rename": roleRename,
+  "role retire": roleRetire,
   status,
   "store prune": storePruneCommand,
   "store rebuild": storeRebuildCommand,

@@ -256,10 +256,14 @@ export function collectInventory(context: StatusContext, root: string): WorkInve
   const listed = new Set(
     reports.flatMap(({ items }) => items.map(({ app, id }) => `${app}\n${id}`)),
   );
-  // A record whose work file left the default branch, or whose app cannot be read.
+  // A record whose work file left the default branch, or whose app cannot be read. A retired app
+  // that is not configured again lists none.
   const recordOnly = [...storeWork.records.values()].flatMap((record) => {
-    const app = named(record.repository)?.id ?? record.repository;
-    return listed.has(`${app}\n${record.id}`) || listed.has(`${record.repository}\n${record.id}`)
+    const configured = named(record.repository);
+    const app = configured?.id ?? record.repository;
+    return listed.has(`${app}\n${record.id}`) ||
+      listed.has(`${record.repository}\n${record.id}`) ||
+      (configured === undefined && storeWork.retired.has(record.repository))
       ? []
       : [
           inventoryItem(app, record.id, record, {
@@ -364,6 +368,7 @@ function scopeOf<T extends ScopeApp>(
 function storeViews(
   scope: Scope<ScopeApp>,
   storeWork: StoreWorkSnapshot,
+  configured: ReadonlySet<string>,
 ): Pick<StatusReport, "activeHolds" | "pendingQuestions" | "staleChannels" | "unread"> {
   const { all, inScope, nameInScope } = scope;
   const activeHolds = storeWork.holds.filter((hold) => {
@@ -384,7 +389,10 @@ function storeViews(
     pendingQuestions: storeWork.questions.filter(
       ({ role, state }) => state === "pending" && inScope(role),
     ),
-    staleChannels: storeWork.staleChannels.filter(({ role }) => inScope(role)),
+    // A role no longer configured has no channel to restart.
+    staleChannels: storeWork.staleChannels.filter(
+      ({ role }) => configured.has(role) && inScope(role),
+    ),
     unread: storeWork.unread.filter(({ to }) => inScope(to)),
   };
 }
@@ -405,7 +413,11 @@ export function collectStatus(
     .map(([id, entry]) => ({ id, roles: entry.roles }));
   const storeWork = readStoreWork(context.io.env, layout);
   return {
-    ...storeViews(scopeOf(layout, apps, address), storeWork),
+    ...storeViews(
+      scopeOf(layout, apps, address),
+      storeWork,
+      new Set(apps.flatMap(({ roles }) => roles)),
+    ),
     complete: storeWork.state.status !== "unavailable",
     filters: { address },
     root: layout.root,

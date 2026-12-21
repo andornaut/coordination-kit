@@ -86,6 +86,20 @@ To rename the workspace coordinator, the app at `.`, rename its app. It keeps re
 4. Run `ck role join` in the coordinator's session: it prints the new role. Messages, questions,
    holds and work recorded as `game-coordinator` read as `games-workspace`.
 
+## Move an app to another root
+
+An app belongs to [one root](../reference/configuration.md#one-root-per-app). To move it:
+
+1. Settle what keeps it in this root: end its sessions, release the holds on it, answer or cancel
+   its questions, finish or cancel its handoffs, close the messages to it and finish or cancel its
+   started work. `ck role retire APP` refuses with `retire-blocked` and lists each one left.
+2. From a plain shell or the coordinator's session, run `ck role retire APP`, then commit
+   `coordination-kit.json`. The app's history stays readable in this root's store.
+3. Add the app to the other root's `coordination-kit.json`, commit it, and run `ck role join ADDRESS`
+   in each role's new session there. The app's work files stay in its checkout, so that root's
+   `work list` reads them.
+4. Update the scripts, instructions and other kits' configuration that name the former root.
+
 ## Fix the skill layout
 
 `role join` installs the managed skills only into the
@@ -108,7 +122,7 @@ events.
 Setup and everyday coordination do not need it. `ck store prune` holds the writer lock while it
 writes a fresh journal of the events that still carry live state and swaps it in. Open messages,
 outstanding wakes, each role's latest session, open work records and the finish of each finished
-item, and every question, decision, hold, handoff and rename stay. Closed messages, settled wakes,
+item, and every question, decision, hold, handoff, rename and retirement stay. Closed messages, settled wakes,
 earlier sessions and the other events of finished work go. Writers that meet the lock wait, then
 retry on the transient `journal-busy`. An interrupted prune leaves the old or the new journal
 whole; the next command finishes or discards the swap.

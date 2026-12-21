@@ -27,8 +27,8 @@
   entry records a binding; it never proves that a session is running.
 - Every writer holds `registry.lock`, rejects a changed `revision`, validates the result, writes
   durably and increments `revision`. Coordination Kit seeds the registry at revision 1 and
-  otherwise writes only role entries and bindings, harness overrides and the keys `role rename`
-  changes, preserving every other field. `init` seeds `harness` `codex` and an unbound `active`
+  otherwise writes only role entries and bindings, harness overrides, the keys `role rename`
+  changes and the entries `role retire` removes, preserving every other field. `init` seeds `harness` `codex` and an unbound `active`
   entry per role; the first `role join` without a registry seeds the session's harness and the
   joined role.
 
@@ -63,6 +63,8 @@ Configuration and events name roles, never conversation IDs. Only these write bi
   role of the handoff; [`handoff cancel`](commands.md#handoff-cancel) restores each source.
 - [`role rename`](commands.md#role-rename) renames role keys, `operations` app IDs, bus owners and transfer
   roles, keeping each binding.
+- [`role retire`](commands.md#role-retire) removes an app's role keys with their bindings, its
+  `operations` entry and its roles in confirmed transfers.
 - In a project with one app at `.`, a wake to a Codex role whose conversation is archived rebinds
   the role to the one live Codex conversation in its working directory with the same name and
   native project membership, when that conversation accepts input.

@@ -28,7 +28,7 @@ import {
   RevisionConflict,
 } from "../registry/store.ts";
 import { StatusUsageError } from "../status/collect.ts";
-import { type JsonObject, reasonLine, StoreError } from "../store/types.ts";
+import { DetailedStoreError, type JsonObject, reasonLine, StoreError } from "../store/types.ts";
 
 export type Values = Record<string, string | boolean | string[] | undefined>;
 
@@ -316,7 +316,12 @@ export const TRANSIENT_CODES: ReadonlySet<string> = new Set([
 /** How the one exit-code rule reports an error. */
 export type Failure =
   | { readonly exit: typeof EXIT_USAGE }
-  | { readonly exit: typeof EXIT_REFUSED; readonly code: string; readonly reason?: string }
+  | {
+      readonly exit: typeof EXIT_REFUSED;
+      readonly code: string;
+      readonly reason?: string;
+      readonly details?: JsonObject;
+    }
   | { readonly exit: typeof EXIT_INVALID; readonly message: string };
 
 /** A refusal's short reason: one line of printable ASCII. */
@@ -325,10 +330,13 @@ const REASON = /^[\x20-\x7e]{1,260}$/u;
 /** The refusal code and short reason of a domain error, or undefined for anything else. */
 function refusalOf(
   error: unknown,
-): { readonly code: string; readonly reason?: string } | undefined {
+): { readonly code: string; readonly reason?: string; readonly details?: JsonObject } | undefined {
   if (error instanceof StoreError) {
     const reason = "reason" in error && typeof error.reason === "string" ? error.reason : "";
-    return REASON.test(reason) ? { code: error.code, reason } : { code: error.code };
+    const details = error instanceof DetailedStoreError ? { details: error.details } : {};
+    return REASON.test(reason)
+      ? { code: error.code, reason, ...details }
+      : { code: error.code, ...details };
   }
   if (error instanceof AddressError) {
     return { code: "address-unknown" };
@@ -408,11 +416,10 @@ export function fail(io: Io, error: unknown, printUsage?: (error: unknown) => nu
     case EXIT_USAGE:
       return printUsage === undefined ? usage(io, null, {}, error) : printUsage(error);
     case EXIT_REFUSED:
-      return refuse(
-        io,
-        failure.code,
-        failure.reason === undefined ? {} : { reason: failure.reason },
-      );
+      return refuse(io, failure.code, {
+        ...(failure.reason === undefined ? {} : { reason: failure.reason }),
+        ...failure.details,
+      });
     default:
       io.err(`coordination-kit: ${failure.message}\n`);
       return EXIT_INVALID;

@@ -122,7 +122,7 @@ stderr: [check](#check) and [role check](#role-check) with problems,
 [work transition](#sync-after-a-transition) whose sync needs handling. [status](#status) exits 0 whenever it prints a report and
 marks a partial one with `complete: false`. Retry only a transient exit 1, which prints on stderr. A refusal line may add
 `reason`, a short hint such as `{"error":"session-held","reason":"phase held"}`; `question answer`
-also adds `pending`.
+also adds `pending`, and `role retire` adds `app` and `blockers`.
 
 These codes are transient and exit 1 rather than 3:
 
@@ -131,7 +131,7 @@ These codes are transient and exit 1 rather than 3:
 | `journal-busy`                                  | The store is locked by another writer.                                    |
 | `registry-unavailable`, `registry-conflict`     | The registry cannot be read, or changed during the command.               |
 | `app-git-failed`                                | Git could not read an app's checkout; `reason` names the failure.         |
-| `config-conflict`                               | `coordination-kit.json` changed during [role rename](#role-rename).       |
+| `config-conflict`                               | `coordination-kit.json` changed during `role rename` or `role retire`.    |
 | `forge-cli-unavailable`, `forge-request-failed` | The forge CLI is missing or its request failed.                           |
 | `work-remote-unreachable`                       | `work sync` could not reach the remote.                                   |
 | `work-push-unconfirmed`                         | The journal branch kept moving while `work sync` pushed.                  |
@@ -486,9 +486,9 @@ never configured again.
   errors.
 - Refusals (exit 3): `rename-reserved`, either name is `coordination-kit/operator` or
   `coordination-kit/watchdog`; `rename-unknown`, `FROM` is not configured, or was renamed to
-  another name; `rename-target-exists` with `TO` as `reason`, `TO` is configured or is a former
-  name; `rename-handoff-open` with the role, a renamed role is in an open handoff or an unfinished
-  registry transfer.
+  another name; `rename-target-exists` with `TO` as `reason`, `TO` is configured, is a former
+  name or is a [retired](#role-retire) app; `rename-handoff-open` with the role, a renamed role is
+  in an open handoff or an unfinished registry transfer.
 - `config-conflict` and `registry-conflict` (exit 1): the configuration or registry changed
   during the command; run it again.
 
@@ -496,6 +496,78 @@ The configuration is written first and the journal last. When the command stops 
 it again: with `TO` configured and `FROM` not, it finishes the registry, the work files and the
 journal record and reports `resumed: true`. Prints `{schema, kind, from, to, roles: [{from, to}],
 config, registry: {revision} | null, workFiles: [{path, from, to}], resumed}`.
+
+### role retire
+
+```text
+coordination-kit role retire APP
+```
+
+Removes an app from this root, for an app that has moved to another root or ended:
+
+- `coordination-kit.json`: the app's entry.
+- The registry: the app's role keys and `operations` entry, and its roles in confirmed transfers.
+- The store: an `app.retired` event with the app and its role keys. The app's history stays in the
+  journal and reads as before; [work list](#work-list) omits its records, and a send to it is
+  refused with `recipient-unregistered`, as for any address the configuration does not name.
+- The state directory: the roles' channel status and wake files, which the channel server and
+  wakes write again for a configured role.
+
+Work files, instructions files and the app's checkout are unchanged. The app may be configured
+again, in this root or another: its history then reads again, and a later retirement records
+another event.
+
+- Only the operator or a session of the app at `.` may retire; another session is refused with
+  `retire-not-authorized`. `APP/ROLE` is a usage error.
+- Refusals (exit 3): `retire-unknown`, `APP` is not configured and nothing remains of an earlier
+  retirement; `retire-root-app`, `APP` is the app at `.`; `retire-bus-owner`, a role of `APP` owns
+  another app's bus, with `reason` `ROLE owns OTHER`.
+- `retire-blocked` (exit 3) names everything that keeps the app from retiring. `reason` lists
+  each blocker as `KIND ID`, and the line adds `app` and `blockers`, each `{id, kind, settle}`
+  where `settle` says how to clear it:
+
+  | Kind              | ID              | Blocks while                                                                      |
+  | ----------------- | --------------- | --------------------------------------------------------------------------------- |
+  | `session`         | `ROLE`          | The role's session runs: see below.                                               |
+  | `session-unknown` | `ROLE`          | The Codex control socket does not answer, so whether the session runs is unknown. |
+  | `hold`            | hold ID         | An active hold is owned by a role of the app or holds one, the app or its work.   |
+  | `question`        | question ID     | A role of the app has a pending question.                                         |
+  | `handoff`         | handoff ID      | A role of the app is in an open handoff.                                          |
+  | `transfer`        | transfer marker | A role of the app is in a registry transfer that is not `active-confirmed`.       |
+  | `message`         | message ID      | A message to a role of the app is not closed, collected or not.                   |
+  | `work`            | `APP:WORK_ID`   | A work item of the app, or owned by one of its roles, is started and unfinished.  |
+
+  A session runs on the role's effective harness when: on Claude, the PID in the role's channel
+  status file is alive and its command line is still the recorded channel server's; on Mistral, a
+  live session marker names the role's conversation; on Codex, the app server lists the role's
+  thread as loaded.
+
+  ```json
+  {
+    "error": "retire-blocked",
+    "reason": "hold h-1; work game:g-0001",
+    "app": "game",
+    "blockers": [
+      { "id": "h-1", "kind": "hold", "settle": "hold release h-1" },
+      {
+        "id": "game:g-0001",
+        "kind": "work",
+        "settle": "work verify game:g-0001, or work cancel game:g-0001"
+      }
+    ]
+  }
+  ```
+
+- `config-conflict` and `registry-conflict` (exit 1): the configuration or registry changed
+  during the command; run it again.
+
+The command records the retirement in `.coordination-kit/retire/APP.json` before it writes the
+configuration, then removes the app from the registry, records the event last and removes the
+record. When it stops in between, run it again: with the record present it finishes the
+registry, the event and the files and reports `resumed: true`. An app removed from the
+configuration by hand while the registry keeps its keys retires with the checks above. Prints
+`{schema, app, roles, config, registry: {revision} | null, event: {key, seq}, removed, resumed}`,
+where `removed` lists the files removed.
 
 ### wake pause
 
@@ -862,7 +934,8 @@ coordination-kit work list --state closed [--since ISO_TIMESTAMP] [--audit]
 Lists the open work of every configured app: each item with its app, title, owner, milestone,
 `blocked`, `closedAt` and `commit`. An open item is a work file on the default branch, joined with
 its [store work record](store.md), whose milestone is not `done`, `declined`, `cancelled` or
-`superseded`. A store record without a work file keeps its item. Prints
+`superseded`. A store record without a work file keeps its item, except the records of an app
+[retired](#role-retire) and not configured again. Prints
 `{schema, status, match: null, query: null, items, apps, store, complete}`.
 
 With `TEXT`, lists the items, open or closed, whose ID or title matches it: an exact ID first, then

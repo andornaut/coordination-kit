@@ -244,18 +244,18 @@ function renamedKeys<T>(
 }
 
 /**
- * Rename registry role keys, app operations, bus owners and transfer roles under the registry lock,
- * once `layout.config` names them. The registry may still hold the former keys, so it is read
- * without the configuration check. `expectedRevision` refuses a changed registry with
- * RevisionConflict; undefined finishes an interrupted rename. Returns the registry, unchanged when
- * it already records the current names, or undefined when there is none.
+ * Apply `change` to the registry under the registry lock, once `layout.config` names the result.
+ * The registry may still hold keys the configuration no longer declares, so it is read without the
+ * configuration check. `expectedRevision` refuses a changed registry with RevisionConflict;
+ * undefined finishes an interrupted command. Returns the registry, unchanged when `change` changes
+ * nothing, or undefined when there is none.
  */
-export function renameRegistry(
+function rewriteRegistry(
   clock: Clock,
   layout: Layout,
   expectedRevision: number | undefined,
-  renames: RegistryRenames,
-  options: UpdateOptions = {},
+  change: (draft: RegistryDraft) => void,
+  options: UpdateOptions,
 ): Registry | undefined {
   return lockAndWrite(layout, options, () => {
     const value = readJsonIfExists(layout.registryFile);
@@ -267,18 +267,100 @@ export function renameRegistry(
       throw new RevisionConflict(expectedRevision, current.revision);
     }
     const draft = structuredClone(current) as RegistryDraft;
-    draft.roles = renamedKeys(draft.roles, renames.role);
-    draft.operations = renamedKeys(draft.operations, renames.app);
-    for (const operation of Object.values(draft.operations)) {
-      operation.busOwner = renames.role(operation.busOwner);
-    }
-    for (const transfer of draft.transfers) {
-      transfer.roles = transfer.roles.map(renames.role);
-    }
+    change(draft);
     if (isDeepStrictEqual(draft, current)) {
       return validateRegistry(layout.config, current);
     }
     const next = reviseRegistry(clock, layout, current, current.revision, () => draft);
     return persist(layout, options, next);
   });
+}
+
+/**
+ * Rename registry role keys, app operations, bus owners and transfer roles under the registry lock,
+ * once `layout.config` names them; see `rewriteRegistry`.
+ */
+export function renameRegistry(
+  clock: Clock,
+  layout: Layout,
+  expectedRevision: number | undefined,
+  renames: RegistryRenames,
+  options: UpdateOptions = {},
+): Registry | undefined {
+  return rewriteRegistry(
+    clock,
+    layout,
+    expectedRevision,
+    (draft) => {
+      draft.roles = renamedKeys(draft.roles, renames.role);
+      draft.operations = renamedKeys(draft.operations, renames.app);
+      for (const operation of Object.values(draft.operations)) {
+        operation.busOwner = renames.role(operation.busOwner);
+      }
+      for (const transfer of draft.transfers) {
+        transfer.roles = transfer.roles.map(renames.role);
+      }
+    },
+    options,
+  );
+}
+
+/** Whether a registry role key belongs to `app`: the app itself or `APP/ROLE`. */
+export function appKey(app: string, key: string): boolean {
+  return key === app || key.startsWith(`${app}/`);
+}
+
+/**
+ * Remove an app's role keys and `operations` entry, and its roles from confirmed transfers, under
+ * the registry lock, once `layout.config` no longer names the app; see `rewriteRegistry`. A
+ * transfer left without roles is removed.
+ */
+export function retireRegistry(
+  clock: Clock,
+  layout: Layout,
+  expectedRevision: number | undefined,
+  app: string,
+  options: UpdateOptions = {},
+): Registry | undefined {
+  return rewriteRegistry(
+    clock,
+    layout,
+    expectedRevision,
+    (draft) => withoutApp(draft, app),
+    options,
+  );
+}
+
+/** Remove the app's entries from a registry draft, as `retireRegistry` does. */
+export function withoutApp(draft: RegistryDraft, app: string): RegistryDraft {
+  draft.roles = Object.fromEntries(
+    Object.entries(draft.roles).filter(([key]) => !appKey(app, key)),
+  );
+  draft.operations = Object.fromEntries(
+    Object.entries(draft.operations).filter(([name]) => name !== app),
+  );
+  draft.transfers = draft.transfers
+    .map((transfer) => ({ ...transfer, roles: transfer.roles.filter((key) => !appKey(app, key)) }))
+    .filter((transfer) => transfer.roles.length > 0);
+  return draft;
+}
+
+/**
+ * Refuse, before anything is written, a registry that retiring `app` would leave invalid under
+ * `layout.config`: RegistryRoleUnconfigured for another stale role key, else RegistryInvalid.
+ */
+export function checkRetirement(layout: Layout, registry: Registry, app: string): void {
+  const draft = withoutApp(structuredClone(registry) as RegistryDraft, app);
+  const keys = new Set(roleKeys(layout.config));
+  const stale = Object.keys(draft.roles).find((key) => !keys.has(key));
+  if (stale !== undefined) {
+    throw new RegistryRoleUnconfigured(layout.registryFile, stale);
+  }
+  try {
+    validateRegistry(layout.config, draft);
+  } catch (error) {
+    throw error instanceof ValidationError
+      ? new RegistryInvalid(layout.registryFile, error.issues)
+      : error;
+  }
 }

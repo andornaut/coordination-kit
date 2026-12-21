@@ -12,6 +12,7 @@ import {
   staleChannels,
   unreadMessages,
 } from "../store/messages/wakeEvidence.ts";
+import { retiredApps } from "../store/retirements.ts";
 import { StoreError, type UnreadMessage } from "../store/types.ts";
 import { readWorkRecords, type WorkRecord } from "../store/work-records/work.ts";
 
@@ -26,6 +27,8 @@ export interface StoreWorkSnapshot {
   readonly records: ReadonlyMap<string, WorkRecord>;
   readonly questions: readonly QuestionView[];
   readonly holds: readonly HoldView[];
+  /** The apps the journal records as retired. */
+  readonly retired: ReadonlySet<string>;
   readonly unread: readonly UnreadMessage[];
   /** Roles whose latest wake was refused because their channel server is stale. */
   readonly staleChannels: readonly StaleChannel[];
@@ -44,6 +47,7 @@ function empty(state: StoreSourceState, failure?: unknown): StoreWorkSnapshot {
     holds: [],
     questions: [],
     records: new Map(),
+    retired: new Set(),
     staleChannels: [],
     state,
     unread: [],
@@ -55,6 +59,7 @@ export function snapshotStoreWork(store: Store): StoreWorkSnapshot {
     holds: listHolds(store, { states: ["active"] }),
     questions: listQuestions(store),
     records: readWorkRecords(store),
+    retired: retiredApps(store),
     staleChannels: staleChannels(store),
     state: { status: "available" },
     unread: unreadMessages(store, null),

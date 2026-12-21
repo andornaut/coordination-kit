@@ -4,8 +4,8 @@
 // the binding the server serves, the CLI version and dist digest it loaded and its launch
 // command, so both can report what a session is running and whether its channel follows the
 // current binding without contacting it.
-import { mkdirSync, readFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { mkdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 
 import { ROLE_KEY_PATTERN } from "../../core/address.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
@@ -27,7 +27,7 @@ interface ChannelStatus {
   readonly argv: readonly string[];
 }
 
-function channelStatusPath(layout: Layout, role: string): string {
+export function channelStatusPath(layout: Layout, role: string): string {
   if (!ROLE_KEY_PATTERN.test(role)) {
     throw new Error("channel status needs a role name");
   }
@@ -117,4 +117,51 @@ export function channelServerStale(layout: Layout, role: string): boolean {
   }
   const digest = installedDigest(entry);
   return digest !== null && digest !== status.distSha256;
+}
+
+/** `path` as the process with working directory `cwd` reads it, or null when it cannot. */
+function resolvedFrom(cwd: string | null, path: string): string | null {
+  try {
+    return realpathSync(cwd === null ? path : resolve(cwd, path));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether the role's channel server still runs: the recorded PID is alive and is still that
+ * server, its command line ending with the recorded script and arguments. A reused PID runs
+ * another command. Linux only: without `/proc` no server counts as running.
+ */
+export function channelServerLive(layout: Layout, role: string): boolean {
+  const status = readChannelStatus(layout, role);
+  if (status === null || status.argv.length < 2) {
+    return false;
+  }
+  let cmdline: string[];
+  try {
+    cmdline = readFileSync(`/proc/${status.pid}/cmdline`, "utf8").split("\0");
+  } catch {
+    return false;
+  }
+  if (cmdline.at(-1) === "") {
+    cmdline.pop();
+  }
+  const args = status.argv.slice(2);
+  const at = cmdline.length - args.length - 1;
+  if (at < 1 || cmdline.slice(at + 1).some((arg, index) => arg !== args[index])) {
+    return false;
+  }
+  const script = cmdline[at]!;
+  if (script === status.argv[1]) {
+    return true;
+  }
+  let cwd: string | null;
+  try {
+    cwd = readlinkSync(`/proc/${status.pid}/cwd`);
+  } catch {
+    cwd = null;
+  }
+  const recorded = resolvedFrom(null, status.argv[1]!);
+  return recorded !== null && resolvedFrom(cwd, script) === recorded;
 }

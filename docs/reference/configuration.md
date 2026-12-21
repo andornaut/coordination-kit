@@ -184,7 +184,8 @@ An app belongs to exactly one root. An app whose directory is not the root itsel
 its own `coordination-kit.json`, either in its directory or at the top of its checkout: that would
 make it a second root with its own journal and registry. [check](commands.md#check) reports such an
 app with an `app-root-conflict` problem naming it and exits 1. Remove the
-app's own file, or remove the app from one of the two configurations.
+app's own file, or remove the app from one of the two roots with
+[role retire](commands.md#role-retire).
 
 ## Wake failure reports
 

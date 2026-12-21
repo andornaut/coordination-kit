@@ -17,6 +17,9 @@ in memory from committed events whenever the store opens. Events keep the names 
 Projections and event reads map former app IDs and role keys through each later `name.renamed`
 event that [role rename](commands.md#role-rename) records, including names inside event keys such
 as `work.started:APP:WORK_ID`. An event recorded after a rename keeps the name it recorded.
+An `app.retired` event, which [role retire](commands.md#role-retire) records with the app and its
+role keys, changes no projection: the retired app's history stays readable, and
+[work list](commands.md#work-list) omits its records while the app is not configured.
 
 ## Filesystem layout
 
@@ -107,7 +110,7 @@ Coordination Kit writes these kinds:
 | Holds     | `hold.set`, `hold.released`                                                                                                             |
 | Sessions  | `session.started`, `handoff.opened`, `handoff.ready`, `handoff.target`, `handoff.state`                                                 |
 | Work      | `work.started`, `work.blocked`, `work.unblocked`, `work.ready`, `work.finished`                                                         |
-| Names     | `name.renamed`                                                                                                                          |
+| Names     | `name.renamed`, `app.retired`                                                                                                           |
 
 A kind without a projection is still stored and chained, so a later projection can read it on its
 next rebuild.
