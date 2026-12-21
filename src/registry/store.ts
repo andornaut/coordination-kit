@@ -311,7 +311,7 @@ export function appKey(app: string, key: string): boolean {
 }
 
 /**
- * Remove an app's role keys and `operations` entry, and its roles from confirmed transfers, under
+ * Remove an app's role keys and `operations` entry, and its roles from every transfer, under
  * the registry lock, once `layout.config` no longer names the app; see `rewriteRegistry`. A
  * transfer left without roles is removed.
  */

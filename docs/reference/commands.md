@@ -506,7 +506,7 @@ coordination-kit role retire APP
 Removes an app from this root, for an app that has moved to another root or ended:
 
 - `coordination-kit.json`: the app's entry.
-- The registry: the app's role keys and `operations` entry, and its roles in confirmed transfers.
+- The registry: the app's role keys and `operations` entry, and its roles in transfers.
 - The store: an `app.retired` event with the app and its role keys. The app's history stays in the
   journal and reads as before; [work list](#work-list) omits its records, and a send to it is
   refused with `recipient-unregistered`, as for any address the configuration does not name.
@@ -526,16 +526,15 @@ another event.
   each blocker as `KIND ID`, and the line adds `app` and `blockers`, each `{id, kind, settle}`
   where `settle` says how to clear it:
 
-  | Kind              | ID              | Blocks while                                                                      |
-  | ----------------- | --------------- | --------------------------------------------------------------------------------- |
-  | `session`         | `ROLE`          | The role's session runs: see below.                                               |
-  | `session-unknown` | `ROLE`          | The Codex control socket does not answer, so whether the session runs is unknown. |
-  | `hold`            | hold ID         | An active hold is owned by a role of the app or holds one, the app or its work.   |
-  | `question`        | question ID     | A role of the app has a pending question.                                         |
-  | `handoff`         | handoff ID      | A role of the app is in an open handoff.                                          |
-  | `transfer`        | transfer marker | A role of the app is in a registry transfer that is not `active-confirmed`.       |
-  | `message`         | message ID      | A message to a role of the app is not closed, collected or not.                   |
-  | `work`            | `APP:WORK_ID`   | A work item of the app, or owned by one of its roles, is started and unfinished.  |
+  | Kind              | ID            | Blocks while                                                                      |
+  | ----------------- | ------------- | --------------------------------------------------------------------------------- |
+  | `session`         | `ROLE`        | The role's session runs: see below.                                               |
+  | `session-unknown` | `ROLE`        | The Codex control socket does not answer, so whether the session runs is unknown. |
+  | `hold`            | hold ID       | An active hold is owned by a role of the app or holds one, the app or its work.   |
+  | `question`        | question ID   | A role of the app has a pending question.                                         |
+  | `handoff`         | handoff ID    | A role of the app is in an open handoff.                                          |
+  | `message`         | message ID    | A message to a role of the app is not closed, collected or not.                   |
+  | `work`            | `APP:WORK_ID` | A work item of the app, or owned by one of its roles, is started and unfinished.  |
 
   A session runs on the role's effective harness when: on Claude, the PID in the role's channel
   status file is alive and its command line is still the recorded channel server's; on Mistral, a

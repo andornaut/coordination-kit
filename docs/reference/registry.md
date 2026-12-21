@@ -64,7 +64,7 @@ Configuration and events name roles, never conversation IDs. Only these write bi
 - [`role rename`](commands.md#role-rename) renames role keys, `operations` app IDs, bus owners and transfer
   roles, keeping each binding.
 - [`role retire`](commands.md#role-retire) removes an app's role keys with their bindings, its
-  `operations` entry and its roles in confirmed transfers.
+  `operations` entry and its roles in transfers.
 - In a project with one app at `.`, a wake to a Codex role whose conversation is archived rebinds
   the role to the one live Codex conversation in its working directory with the same name and
   native project membership, when that conversation accepts input.

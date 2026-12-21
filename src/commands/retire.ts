@@ -49,14 +49,7 @@ const PROBE_MS = 5000;
 /** One thing that keeps the app from retiring, and the command that settles it. */
 export interface Blocker {
   readonly kind:
-    | "handoff"
-    | "hold"
-    | "message"
-    | "question"
-    | "session"
-    | "session-unknown"
-    | "transfer"
-    | "work";
+    "handoff" | "hold" | "message" | "question" | "session" | "session-unknown" | "work";
   readonly id: string;
   readonly settle: string;
 }
@@ -200,7 +193,7 @@ async function codexLiveness(client: RpcClient | null, thread: string): Promise<
  * live Mistral marker, or a Codex thread loaded in the app server. An unanswered Codex socket
  * leaves the session unknown, never stopped.
  */
-export async function sessionBlockers(
+async function sessionBlockers(
   context: StoreServiceContext,
   registry: Registry | undefined,
   roles: readonly string[],
@@ -251,12 +244,8 @@ export async function sessionBlockers(
   }
 }
 
-/** The store and registry state that keeps the app from retiring. */
-export function storeBlockers(
-  store: Store,
-  registry: Registry | undefined,
-  plan: Pick<Plan, "app" | "roles">,
-): Blocker[] {
+/** The store state that keeps the app from retiring. */
+function storeBlockers(store: Store, plan: Pick<Plan, "app" | "roles">): Blocker[] {
   const { app, roles } = plan;
   const blockers: Blocker[] = [];
   for (const hold of listHolds(store, { states: ["active"] })) {
@@ -286,18 +275,6 @@ export function storeBlockers(
       kind: "handoff",
       settle: `handoff complete ${id}, or handoff cancel ${id}`,
     });
-  }
-  for (const transfer of registry?.transfers ?? []) {
-    if (
-      transfer.phase !== "active-confirmed" &&
-      transfer.roles.some((role) => roles.includes(role))
-    ) {
-      blockers.push({
-        id: transfer.marker,
-        kind: "transfer",
-        settle: `finish registry transfer ${transfer.marker}`,
-      });
-    }
   }
   for (const role of roles) {
     for (const row of messageRows(store, role, OPEN_MESSAGE_STATES)) {
@@ -404,7 +381,7 @@ export async function retireApp(context: StoreServiceContext, app: string): Prom
   const written = await withStore(context, (store) =>
     store.transaction(() => {
       if (!resumed) {
-        refuseBlockers(app, [...sessions, ...storeBlockers(store, registry, step)]);
+        refuseBlockers(app, [...sessions, ...storeBlockers(store, step)]);
       }
       const marker: Marker = step.marker ?? {
         app,

@@ -129,6 +129,23 @@ describe("role retire", () => {
     const operator = cli(root);
     updateRegistry(TEST_CLOCK, layout, 1, (registry) => {
       registry.operations[SAMPLE] = { busOwner: ROLES.tech };
+      // Transfers are records no command finishes: an unconfirmed one does not block.
+      registry.transfers.push(
+        {
+          from: "claude",
+          marker: "transfer-1",
+          phase: "accepted",
+          roles: [ROLES.tech, ROLES.coordinator],
+          to: "codex",
+        },
+        {
+          from: "claude",
+          marker: "transfer-2",
+          phase: "accepted",
+          roles: [ROLES.tech],
+          to: "codex",
+        },
+      );
     });
     append(root, [
       ...work(SAMPLE, "sg-0001", ROLES.tech, true),
@@ -197,6 +214,9 @@ describe("role retire", () => {
     const registry = readRegistry(loadLayout(root));
     expect(Object.keys(registry.roles).sort()).toEqual([ROLES.coordinator, KIT]);
     expect(registry.operations).toEqual({});
+    expect(registry.transfers).toMatchObject([
+      { marker: "transfer-1", roles: [ROLES.coordinator] },
+    ]);
     expect(existsSync(join(layout.varDir, "wake", "roles", SAMPLE))).toBe(false);
     expect(existsSync(join(layout.varDir, "retire", `${SAMPLE}.json`))).toBe(false);
 
@@ -364,21 +384,6 @@ describe("role retire blockers", () => {
         );
       },
       "handoff complete ",
-    ],
-    [
-      "transfer",
-      ({ layout }) => {
-        updateRegistry(TEST_CLOCK, layout, 1, (registry) => {
-          registry.transfers.push({
-            from: "claude",
-            marker: "transfer-1",
-            phase: "accepted",
-            roles: [TECH_ROLE],
-            to: "codex",
-          });
-        });
-      },
-      "finish registry transfer transfer-1",
     ],
     [
       "message",
