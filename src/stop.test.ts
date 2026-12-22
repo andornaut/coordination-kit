@@ -251,10 +251,23 @@ test("stop finds a Vibe session by the evidence of its hook, after a reset too",
   const [member] = state.crews[0]!.sessions;
   member!.conversation = id(5);
   assert.equal((await run(stop, "ada")).code, 1, "no evidence of the new conversation");
-  member!.mistralSession = { ...(member!.mistralSession as object), nativeId: id(5) };
+  member!.frontend = { ...(member!.frontend as object), conversation: id(5) };
   const { code, report } = await run(stop, "ada");
   assert.equal(code, 0, JSON.stringify(report.problems));
   assert.equal(client("ada").running, false);
+});
+
+test("stop waits for Pi's turn and ends Pi with a signal, not with keys", async (t) => {
+  const { client, clock, run, signals } = workspace(t, (dir) => [crew("ada", { cwd: dir })]);
+  assert.equal((await run(start, "--harness", "pi")).code, 0);
+  client("ada").dialog = "── ⠸ Working ─────";
+  const began = clock.now();
+  clock.at(began + 5000, () => (client("ada").dialog = null));
+  const { code, report } = await run(stop, "ada");
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.ok(clock.now() - began >= 5000);
+  assert.equal(report.sessions[0].endedBy, "sigterm");
+  assert.deepEqual([client("ada").received, signals.length], [["SIGTERM"], 1]);
 });
 
 test("stop --all pauses wakes, then stops the sessions and then the runner", async (t) => {

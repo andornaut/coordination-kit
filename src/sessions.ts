@@ -20,6 +20,7 @@ import {
   errorMessage,
   IDENTITY_VARIABLES,
   joinCrew,
+  piExtension,
   readCoordinationStore,
   readCrewList,
   selectedCrews,
@@ -260,9 +261,12 @@ export function launchSession(
   const launchEnv = [
     // The tmux server can have the environment of the session that started it.
     ...IDENTITY_VARIABLES.flatMap((name) => ["-u", name]),
-    ...(session.harness === "mistral"
-      ? [`COORDINATION_KIT_ROOT=${root}`, `WORKSPACE_KIT_MISTRAL_CREW=${session.crew}`]
-      : [`CODEX_CONTROL_SOCKET=${socket}`]),
+    ...{
+      claude: [`CODEX_CONTROL_SOCKET=${socket}`],
+      codex: [`CODEX_CONTROL_SOCKET=${socket}`],
+      mistral: [`COORDINATION_KIT_ROOT=${root}`, `WORKSPACE_KIT_MISTRAL_CREW=${session.crew}`],
+      pi: [`COORDINATION_KIT_ROOT=${root}`],
+    }[session.harness],
   ];
   const launch = ["env", ...launchEnv, ...launchArgs(session, socket)].map(quote).join(" ");
   // Preserve early trust/authentication exits for inspection without answering dialogs.
@@ -452,7 +456,7 @@ function sessionProblems(
 }
 
 /** The session NAME observed with a crew list read now, or undefined when its record changed. */
-function observeCurrent(
+export function observeCurrent(
   { current, ports, settings }: GroupingContext,
   name: string,
 ): Session | undefined {
@@ -515,6 +519,13 @@ export function workOf({ sessions }: Pick<CrewCheckReport, "sessions">, name: st
   return { items, lost };
 }
 
+interface LaunchRequest {
+  create: boolean;
+  name: string;
+  /** Wait for the launched session, when that takes more than its process. */
+  settle?: () => Promise<Session | undefined>;
+}
+
 /**
  * Keep the session NAME when it is live, else launch it, and CREATE its conversation or resume it. A
  * Claude session that starts in another directory or registers with Remote Control gets its
@@ -522,7 +533,7 @@ export function workOf({ sessions }: Pick<CrewCheckReport, "sessions">, name: st
  */
 export async function launchPlanned(
   context: GroupingContext,
-  { create, name }: { create: boolean; name: string },
+  { create, name, settle }: LaunchRequest,
 ): Promise<Session> {
   const { crewList, ports, stateDir } = context;
   const { codexControlSocket, root } = crewList;
@@ -539,13 +550,19 @@ export async function launchPlanned(
   let target = planned;
   let work = owedInstructions(stateDir, planned.conversation);
   if (planned.state !== "live") {
+    // Before the join, because a launch without it cannot be verified.
+    const extension = planned.harness === "pi" ? piExtension(ports, root) : undefined;
     work = joinCrew(ports, root, planned);
     oweInstructions(stateDir, planned.conversation, work);
     // A regroup that was scheduled for the earlier frontend ended with it.
     rmSync(frontendFile(stateDir, planned.conversation, "regroup.json"), { force: true });
     target = writeLaunchSettings(
       { stateDir },
-      wakeServer({ root, stateDir }, true, { ...planned, ...(create ? { create } : {}) }),
+      wakeServer({ root, stateDir }, true, {
+        ...planned,
+        ...(create ? { create } : {}),
+        ...(extension ? { extension } : {}),
+      }),
       startupInstructions(crewList, planned, work).path,
       ports.env ?? process.env,
     );
@@ -555,7 +572,9 @@ export async function launchPlanned(
   const moving = launched && (target.launchCwd !== undefined || target.remoteControl === true);
   const observe = () => observeCurrent(context, name);
   const observed =
-    launched && !moving ? await observeStartup(result, observe, ports.startupWait) : observe();
+    launched && !moving
+      ? await (settle?.() ?? observeStartup(result, observe, ports.startupWait))
+      : observe();
   const grouping: Pick<Session, "groupingStatus" | "groupingReason"> = {};
   if (
     observed?.state === "live" &&

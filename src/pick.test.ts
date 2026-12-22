@@ -9,7 +9,7 @@ import { coordinationKit, crew } from "./testing/coordination-kit.ts";
 import type { Pane, Ports } from "./types.ts";
 
 const root = realpathSync(".");
-const nativeId = "12345678-1234-1234-1234-123456789abc";
+const conversation = "12345678-1234-1234-1234-123456789abc";
 
 function fixture() {
   const ck = coordinationKit({
@@ -19,7 +19,7 @@ function fixture() {
       crew(
         "utility",
         { cwd: "/utility", codexNativeCwd: root },
-        { harness: "claude", conversation: nativeId },
+        { harness: "claude", conversation },
         { harness: "claude", conversation: "22222222-1234-1234-1234-123456789abc" },
       ),
       crew("game/art", { cwd: "/game" }),
@@ -34,7 +34,7 @@ function fixture() {
     pane: "%1",
     tmuxSession: "claude-test",
     window: "utility",
-    frontends: [{ harness: "claude", conversation: nativeId, cwd: "/utility", pid: 123 }],
+    frontends: [{ harness: "claude", conversation, cwd: "/utility", pid: 123 }],
   };
   const output: string[] = [];
   const switches: string[][] = [];
@@ -46,6 +46,7 @@ function fixture() {
       claude: { mode: "auto", remoteControl: false },
       codex: { mode: "auto" },
       mistral: { mode: "auto" },
+      pi: { mode: "bypass" },
       stopTimeoutSeconds: 60,
       deliveryManaged: false,
       deliveryNotify: [],

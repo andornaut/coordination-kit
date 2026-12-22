@@ -28,7 +28,7 @@ Every action is a command. The package ships no agent skill, and the
 
 A crew is the scope that sessions join: an inbox, a queue of work items and a
 lead, which is the first session. Any number of sessions can join a crew, from
-any harness (Claude, Codex or Vibe, selected as `mistral`), and several from
+any harness (Claude, Codex, Pi, or Vibe, selected as `mistral`), and several from
 one harness. All sessions of a crew work in the same checkout.
 
 A session is one conversation of one harness. It keeps its crew while it is
@@ -68,10 +68,11 @@ crew's name, such as `ada-tech` for the crew `tech` of the app with the short
 name `ada`, or the app's ID for an app with one crew, such as `workspace-kit`.
 Each later one adds a number, such as `ada-tech-2`.
 
-The name is the tmux window in `claude-SUFFIX`, `codex-SUFFIX` or
-`mistral-SUFFIX`, with the suffix from
+The name is the tmux window in `claude-SUFFIX`, `codex-SUFFIX`,
+`mistral-SUFFIX` or `pi-SUFFIX`, with the suffix from
 [`tmuxSessionSuffix`](../reference/configuration.md#tmuxsessionsuffix). It is
-also the Claude launch and Remote Control title and the Codex thread name. With
+also the Claude launch and Remote Control title, the Codex thread name and the
+Pi session name. With
 the suffix `games`, the Claude session `ada-tech` runs in the window `ada-tech`
 of `claude-games`, and the Codex session `ada-tech-2` in the window
 `ada-tech-2` of `codex-games`.
@@ -101,7 +102,7 @@ current conversation.
 
 `start` creates a conversation where a crew needs another session, and joins it
 to the crew before the launch. Claude and Vibe take a fresh ID with
-`--session-id`. For Codex, Workspace Kit creates the thread through the control
+`--session-id`, and so does Pi, whose option also reopens a conversation. For Codex, Workspace Kit creates the thread through the control
 socket without a model turn, once Codex [trusts](#directory-trust) the crew's
 directories. It calls `thread/start`, then `thread/name/set`, because
 Codex saves only a thread that has content, and then a `thread/read` of its
@@ -166,6 +167,20 @@ of the current ID, PID, process start time and checkout, as well as the exact
 managed tmux pane and frontend checkout. A launch argument alone is insufficient,
 including after `/clear`. The native end hook invalidates old proof before a
 replacement is accepted. See [Vibe hook setup](../guides/operations.md).
+
+### Pi sessions
+
+Pi overwrites its command line, so neither the arguments nor the process name
+shows which conversation a pane runs. Workspace Kit launches Pi with
+Coordination Kit's extension, which records the conversation, process and
+directory, delivers wakes and follows `/new`. A session is live only with that
+proof, in its managed pane and checkout.
+
+Pi asks whether to trust a project with `.pi` resources or `.agents/skills`
+before it loads the extension, so `start` answers that question, when the user
+agrees, before it waits for the proof. It waits up to 30 seconds. `stop` waits
+for the turn and then sends SIGTERM, on which Pi ends its session cleanly; its
+exit keys can be bound differently.
 
 ### Working directories
 
@@ -249,6 +264,7 @@ session's group and corrects it. `start`, `status` and
 | ------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | Claude  | The Git repository of the directory in which it registered Remote Control     | Disconnect and reconnect Remote Control in the launch directory, through the session's pane                       |
 | Codex   | The conversation's native directory, which `crew list` gives as its app needs | Set the directory through the control socket while no turn runs (state `idle` or `systemError`), and read it back |
+| Pi      | None, reported as `unsupported`                                               | None                                                                                                              |
 | Vibe    | None, reported as `unsupported`                                               | None                                                                                                              |
 
 Claude shows a registration only in its pane, as the session URL in

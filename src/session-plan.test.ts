@@ -26,6 +26,7 @@ const workspaceDefaults: SessionSettings & { stopTimeoutSeconds: number } = {
   claude: { mode: "auto", remoteControl: false },
   codex: { mode: "auto" },
   mistral: { mode: "auto" },
+  pi: { mode: "bypass" },
   stopTimeoutSeconds: 60,
 };
 const read = (...crews: FixtureCrew[]) =>
@@ -287,6 +288,7 @@ test("reads schema 6 settings with defaults for every key but the schema", () =>
       claude: { mode: "bypass", remoteControl: true },
       codex: { mode: "bypass" },
       mistral: { mode: "auto" },
+      pi: { mode: "bypass" },
       stopTimeoutSeconds: 0,
       deliveryManaged: false,
       deliveryNotify: [],
@@ -504,12 +506,12 @@ test("Vibe launch uses its native ID and supported approval mode without Remote 
 });
 
 test("Vibe argv is a candidate until exact native pane, process start and cwd are corroborated", () => {
-  const proof = { nativeId: id(1), cwd, pid: 42, startTime: "420" };
+  const proof = { conversation: id(1), cwd, pid: 42, startTime: "420" };
   const { pane, process } = run("ada", "mistral", id(1), 42);
-  const observeVibe = (mistralSession: unknown, runs = [{ pane, process }]) =>
+  const observeVibe = (frontend: unknown, runs = [{ pane, process }]) =>
     observe(
       runs,
-      read(crew("ada", { cwd }, { harness: "mistral", conversation: id(1), mistralSession })),
+      read(crew("ada", { cwd }, { harness: "mistral", conversation: id(1), frontend })),
       ["ada"],
     )[0]?.state;
   assert.equal(observeVibe(null), "blocked");
@@ -535,4 +537,38 @@ test("Vibe argv is a candidate until exact native pane, process start and cwd ar
     "blocked",
   );
   assert.equal(observeVibe(null, [{ pane: dead, process: {} }]), "dead");
+});
+
+test("a Pi session is identified only by the proof of its process", () => {
+  const target = { name: "ada", harness: "pi" as const, mode: "bypass" as const, cwd };
+  assert.deepEqual(
+    launchArgs({ ...target, conversation: id(1), extension: "/kit/pi.js" }, socket),
+    ["pi", "--session-id", id(1), "--name", "ada", "--extension", "/kit/pi.js"],
+  );
+  assert.throws(() => launchArgs({ ...target, conversation: id(1) }, socket), /extension/);
+  const proof = { conversation: id(1), cwd, pid: 42, startTime: "420" };
+  const { pane, process } = run("ada", "pi", id(1), 42);
+  // Pi blanks its command line.
+  Object.assign(process, identity(socket, ["pi"]));
+  assert.equal(process.conversation, undefined);
+  const observePi = (frontend: unknown, runs = [{ pane, process }]) =>
+    observe(runs, read(crew("ada", { cwd }, { harness: "pi", conversation: id(1), frontend })), [
+      "ada",
+    ])[0]!;
+  assert.equal(observePi(proof).state, "live");
+  for (const other of [
+    null,
+    { ...proof, startTime: "421" },
+    { ...proof, cwd: "/other" },
+    { ...proof, conversation: id(2) },
+  ]) {
+    assert.equal(observePi(other).state, "blocked");
+  }
+  // At the trust question nothing is proven, and stop still finds the frontend in its own pane.
+  assert.equal(observePi(null).owner?.pid, 42);
+  const unmarked = { ...pane, name: "", conversation: "", marker: "" };
+  assert.equal(observePi(null, [{ pane: unmarked, process }]).owner, undefined);
+  // The proven process outside its pane is not started a second time.
+  const elsewhere = { ...pane, pane: "%9", tmuxSession: "unrelated", window: "x", name: "" };
+  assert.equal(observePi(proof, [{ pane: elsewhere, process }]).state, "blocked");
 });

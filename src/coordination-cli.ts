@@ -12,9 +12,9 @@ import type {
   CrewEntry,
   CrewList,
   Env,
+  FrontendProof,
   Harness,
   Layout,
-  MistralSessionProof,
   Ports,
   ProcessResult,
   Request,
@@ -25,7 +25,7 @@ import type {
 // Workspace Kit reads Coordination Kit state only through the installed CLI.
 // Each normalise function below is the one place that knows a command's JSON shape.
 
-const HARNESSES: readonly string[] = ["claude", "codex", "mistral"];
+const HARNESSES: readonly string[] = ["claude", "codex", "mistral", "pi"];
 export const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
@@ -83,6 +83,9 @@ export const IDENTITY_VARIABLES = [
   "CODEX_THREAD_ID",
   "VIBE_SESSION",
   "WORKSPACE_KIT_MISTRAL_CREW",
+  "PI_SESSION_ID",
+  "PI_SESSION_FILE",
+  "PI_ROAM_SESSION_ID",
 ];
 
 /** Workspace Kit acts for the workspace, never as the calling conversation. */
@@ -121,14 +124,14 @@ export const ckJson = (ports: Ports, root: string, args: string[]): unknown =>
 const isConversation = (value: unknown): value is string =>
   typeof value === "string" && CONVERSATION_ID.test(value);
 
-/** The Vibe hook evidence of a session, null without any and undefined when it is malformed. */
-function mistralProof(value: unknown): MistralSessionProof | null | undefined {
+/** The proof of a session's frontend, null without any and undefined when it is malformed. */
+function frontendProof(value: unknown): FrontendProof | null | undefined {
   if (value === null) {
     return null;
   }
   if (
     !isObject(value) ||
-    !isConversation(value.nativeId) ||
+    !isConversation(value.conversation) ||
     !absolute(value.cwd) ||
     !Number.isSafeInteger(value.pid) ||
     Number(value.pid) <= 0 ||
@@ -137,8 +140,8 @@ function mistralProof(value: unknown): MistralSessionProof | null | undefined {
   ) {
     return undefined;
   }
-  const { cwd, nativeId, startTime } = value;
-  return { nativeId, cwd, pid: Number(value.pid), startTime };
+  const { conversation, cwd, startTime } = value;
+  return { conversation, cwd, pid: Number(value.pid), startTime };
 }
 
 /**
@@ -149,7 +152,8 @@ function mistralProof(value: unknown): MistralSessionProof | null | undefined {
  *    "crews": [{"address", "app", "short", "crew", "default", "base", "cwd": ABS,
  *      "codexNativeCwd": ABS, "claudeLaunchCwd": ABS, "instructions": ABS|null,
  *      "sessions": [{"name", "harness", "conversation": UUID, "lead", "joinedAt",
- *        "clearedFrom": [UUID...], "codexResetFrom": [UUID...], "mistralSession"}]}]}
+ *        "clearedFrom": [UUID...], "codexResetFrom": [UUID...],
+ *        "frontend": {"conversation": UUID, "cwd": ABS, "pid", "startTime"}|null}]}]}
  *
  * A crew's `cwd` is its app's directory in the app's primary checkout, where its sessions work; it is
  * derived and may not exist. `codexNativeCwd` and `claudeLaunchCwd` are the root or `cwd`, and the
@@ -231,7 +235,7 @@ export function normaliseCrewList(raw: unknown): CrewList {
     };
     crews[address] = crew;
     for (const [index, member] of (entry.sessions as unknown[]).entries()) {
-      const mistralSession = isObject(member) ? mistralProof(member.mistralSession) : undefined;
+      const frontend = isObject(member) ? frontendProof(member.frontend) : undefined;
       if (
         !isObject(member) ||
         !slug(member.name) ||
@@ -242,7 +246,7 @@ export function normaliseCrewList(raw: unknown): CrewList {
         member.lead !== (index === 0) ||
         !conversationIds(member.clearedFrom) ||
         !conversationIds(member.codexResetFrom) ||
-        mistralSession === undefined
+        frontend === undefined
       ) {
         throw invalid(`${address}: session ${isObject(member) ? String(member.name) : index}`);
       }
@@ -258,7 +262,7 @@ export function normaliseCrewList(raw: unknown): CrewList {
         lead: index === 0,
         clearedFrom: [...clearedFrom],
         codexResetFrom: [...codexResetFrom],
-        mistralSession,
+        frontend,
         ...directories,
       };
     }
@@ -272,6 +276,19 @@ export function normaliseCrewList(raw: unknown): CrewList {
     }
   }
   return { revision, root, stateDir, codexControlSocket, apps, crews, sessions };
+}
+
+/** The absolute path of the extension that identifies and wakes a Pi session. */
+export function piExtension(ports: Ports, root: string): string {
+  if (ports.piExtension) {
+    return ports.piExtension(root);
+  }
+  const result = runCk(ports, root, ["harness", "extension", "pi"]);
+  const path = result.stdout?.trim();
+  if (result.status !== 0 || !absolute(path) || path.includes("\n")) {
+    throw new Error(`coordination-kit harness extension pi failed: ${processFailure(result)}`);
+  }
+  return path;
 }
 
 /** Read the crew list for this workspace. */
@@ -290,8 +307,8 @@ export function readCrewList(ports: Ports, root: string): CrewList {
 export function sameSession(before: CrewList, after: CrewList, name: string): boolean {
   const facts = ({ codexControlSocket, sessions }: CrewList) => {
     const entry = Object.hasOwn(sessions, name) ? sessions[name] : undefined;
-    // The lead changes when another session leaves, and the Vibe evidence when a frontend starts.
-    return entry && JSON.stringify([codexControlSocket, { ...entry, lead: 0, mistralSession: 0 }]);
+    // The lead changes when another session leaves, and the proof when a frontend starts.
+    return entry && JSON.stringify([codexControlSocket, { ...entry, lead: 0, frontend: 0 }]);
   };
   const planned = facts(before);
   return planned !== undefined && planned === facts(after);
@@ -555,8 +572,9 @@ export function launchDecision(
         `Run coordination-kit crew leave ${name}, then start to create another session`,
     };
   }
-  // Vibe proves a conversation only while its frontend runs, so an unknown one resumes.
-  if (entry.exists === null && harness !== "mistral") {
+  // Vibe proves a conversation only while its frontend runs, so an unknown one resumes. Pi resumes or
+  // creates one by the same option.
+  if (entry.exists === null && harness !== "mistral" && harness !== "pi") {
     return { reason: `Whether conversation ${conversation} exists is unknown` };
   }
   return { create: harness !== "codex" && (fresh || entry.exists === false) };

@@ -36,17 +36,17 @@ workspace's Delivery Kit runner.
 `schema` must be 6. Every other key is optional. An unknown key at the top
 level, in `harnesses`, in any harness or in `delivery` is refused.
 
-| Key                              | Default                   | Meaning                                                                         |
-| -------------------------------- | ------------------------- | ------------------------------------------------------------------------------- |
-| `schema`                         | None, required            | `6`.                                                                            |
-| `tmuxSessionSuffix`              | The root's directory name | The tmux sessions `claude-SUFFIX`, `codex-SUFFIX` and `mistral-SUFFIX`.         |
-| `stopTimeoutSeconds`             | `60`                      | How long [`stop`](#stoptimeoutseconds) waits for a running turn.                |
-| `harnesses.claude.mode`          | `auto`                    | The Claude [launch mode](#launch-modes): `bypass` or `auto`.                    |
-| `harnesses.claude.remoteControl` | `false`                   | `true` launches Claude with `--remote-control`. Other harnesses are unaffected. |
-| `harnesses.codex.mode`           | `auto`                    | The Codex [launch mode](#launch-modes): `bypass` or `auto`.                     |
-| `harnesses.mistral.mode`         | `auto`                    | The Vibe [launch mode](#launch-modes): `bypass` or `auto`.                      |
-| `delivery.managed`               | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner. |
-| `delivery.notify`                | `[]`                      | Distinct extra app or crew addresses for runner reports, one `--notify` each.   |
+| Key                              | Default                   | Meaning                                                                              |
+| -------------------------------- | ------------------------- | ------------------------------------------------------------------------------------ |
+| `schema`                         | None, required            | `6`.                                                                                 |
+| `tmuxSessionSuffix`              | The root's directory name | The tmux sessions `claude-SUFFIX`, `codex-SUFFIX`, `mistral-SUFFIX` and `pi-SUFFIX`. |
+| `stopTimeoutSeconds`             | `60`                      | How long [`stop`](#stoptimeoutseconds) waits for a running turn.                     |
+| `harnesses.claude.mode`          | `auto`                    | The Claude [launch mode](#launch-modes): `bypass` or `auto`.                         |
+| `harnesses.claude.remoteControl` | `false`                   | `true` launches Claude with `--remote-control`. Other harnesses are unaffected.      |
+| `harnesses.codex.mode`           | `auto`                    | The Codex [launch mode](#launch-modes): `bypass` or `auto`.                          |
+| `harnesses.mistral.mode`         | `auto`                    | The Vibe [launch mode](#launch-modes): `bypass` or `auto`.                           |
+| `delivery.managed`               | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner.      |
+| `delivery.notify`                | `[]`                      | Distinct extra app or crew addresses for runner reports, one `--notify` each.        |
 
 ### tmuxSessionSuffix
 
@@ -67,7 +67,8 @@ running turn to end before it interrupts the turn. The steps after it take up to
 ### harnesses
 
 `harnesses` holds one object per harness, `claude`, `codex` and `mistral`
-(Vibe).
+(Vibe). Pi has no setting here: it has no permission prompts, so a Pi session runs
+every command without confirmation.
 `harnesses.claude.remoteControl: true` adds `--remote-control NAME` to each
 Claude launch, with the name described under
 [Session names](../design/architecture.md#session-names). A live Claude
@@ -119,6 +120,7 @@ remote option its launch would give it:
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Claude           | `harnesses.claude.remoteControl` is `false` or omitted, or it is `true` and the frontend runs with `--remote-control`. |
 | Codex            | The frontend runs with `--remote unix://SOCKET`, where `SOCKET` is the Codex control socket that `crew list` reports.  |
+| Pi               | Always. Wakes arrive through Coordination Kit's extension.                                                             |
 | Vibe (`mistral`) | Local frontend only. Remote Control and automatic native inbox wakes are unavailable.                                  |
 
 Workspace Kit keeps a live frontend that does not match and never restarts it:
@@ -142,6 +144,7 @@ Workspace Kit reads a live frontend's mode from its command line:
 | ---------------- | ------------------------------------------------------------------------- | --------------------------------- |
 | Claude           | `--dangerously-skip-permissions` or `--permission-mode bypassPermissions` | `--permission-mode auto`          |
 | Codex            | `--dangerously-bypass-approvals-and-sandbox`                              | `--approve-for-me`                |
+| Pi               | Always                                                                    | Not available                     |
 | Vibe (`mistral`) | `--approval-policy auto-approve`                                          | `--approval-policy smart-approve` |
 
 A frontend matches when it runs in the configured mode of its harness. One

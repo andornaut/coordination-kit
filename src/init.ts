@@ -38,7 +38,12 @@ const ARCHIVES = {
     `v${workspacePackage.version}/workspace-kit-${workspacePackage.version}.tgz`,
 };
 
-const CLIENTS: Record<Harness, string> = { claude: "claude", codex: "codex", mistral: "vibe" };
+const CLIENTS: Record<Harness, string> = {
+  claude: "claude",
+  codex: "codex",
+  mistral: "vibe",
+  pi: "pi",
+};
 
 /** The resolved directory when it is the top of a primary Git checkout, else a refusal. */
 function primaryCheckout(path: string): string {

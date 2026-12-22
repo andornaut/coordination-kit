@@ -124,6 +124,7 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
     claude: { mode: launchMode(file, "claude", claude.mode), remoteControl },
     codex: { mode: launchMode(file, "codex", codex.mode) },
     mistral: { mode: launchMode(file, "mistral", mistral.mode) },
+    pi: { mode: "bypass" },
     deliveryManaged: managed,
     deliveryNotify: notify as string[],
   };

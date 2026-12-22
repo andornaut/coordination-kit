@@ -64,7 +64,8 @@ function show({ ports }: GroupingContext, { harness, pane }: Session): Shown {
       return { busy, draft: Boolean(typed), dialog: obstacle !== null };
     }
     const text = ports.tmux(["capture-pane", "-p", "-t", pane]);
-    return { busy: /\besc to interrupt\b/i.test(text), draft: false, dialog: false };
+    const turn = harness === "pi" ? /^─+ \S Working ─/m : /\besc to interrupt\b/i;
+    return { busy: turn.test(text), draft: false, dialog: false };
   } catch {
     return { busy: false, draft: false, dialog: false };
   }
@@ -205,7 +206,10 @@ class Stopper {
     const { dialog, draft } = shown!;
     const { conversation } = frontend;
     const endedBy =
-      session.pane && (await this.#exit(session, idle && !draft && !dialog))
+      // Pi's exit keys depend on the user's key bindings, and it ends cleanly on SIGTERM.
+      session.pane &&
+      session.harness !== "pi" &&
+      (await this.#exit(session, idle && !draft && !dialog))
         ? "exit"
         : (await this.#signal(session, conversation, "SIGTERM", STEP_MS))
           ? "sigterm"

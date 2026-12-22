@@ -177,18 +177,26 @@ const codex: HarnessGrouping = {
   apply: applyCodex,
 };
 
-const VIBE_GROUP: Group = {
-  state: "unsupported",
-  directory: null,
-  reason: "Vibe has no session groups",
-};
-const vibe: HarnessGrouping = {
-  inspect: async () => VIBE_GROUP,
-  obstacle: async () => null,
-  apply: async () => ({ action: "unchanged", group: VIBE_GROUP }),
-};
+/** The grouping of CLIENT, which has no session groups. */
+function ungrouped(client: string): HarnessGrouping {
+  const group: Group = {
+    state: "unsupported",
+    directory: null,
+    reason: `${client} has no session groups`,
+  };
+  return {
+    inspect: async () => group,
+    obstacle: async () => null,
+    apply: async () => ({ action: "unchanged", group }),
+  };
+}
 
-const GROUPINGS: Record<Harness, HarnessGrouping> = { claude, codex, mistral: vibe };
+const GROUPINGS: Record<Harness, HarnessGrouping> = {
+  claude,
+  codex,
+  mistral: ungrouped("Vibe"),
+  pi: ungrouped("Pi"),
+};
 
 export const groupingFor = (harness: Harness): HarnessGrouping => GROUPINGS[harness];
 

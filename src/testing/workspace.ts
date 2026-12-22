@@ -96,7 +96,9 @@ const frontendArgs = (command: string): string[] => {
   const quoted = [...command.slice(command.indexOf("exec ")).matchAll(/'((?:[^']|'\\'')*)'/g)].map(
     ([, value = ""]) => value.replaceAll("'\\''", "'"),
   );
-  return quoted.slice(quoted.findIndex((value) => ["claude", "codex", "vibe"].includes(value)));
+  return quoted.slice(
+    quoted.findIndex((value) => ["claude", "codex", "pi", "vibe"].includes(value)),
+  );
 };
 
 /**
@@ -141,7 +143,8 @@ export function workspace(
   let report: any;
 
   const launch = (args: string[], pane: Pane): string => {
-    const found = identity(SOCKET, frontendArgs(args.at(-1)!))!;
+    const argv = frontendArgs(args.at(-1)!);
+    const found = identity(SOCKET, argv)!;
     const process: ProcessInfo = {
       pid: ++pids,
       ppid: 1,
@@ -159,13 +162,14 @@ export function workspace(
     } else {
       clients[at] = client;
     }
-    if (found.harness === "mistral") {
-      // The Vibe hook records the session.
+    if (found.harness === "mistral" || found.harness === "pi") {
+      // The Vibe hook or the Pi extension records the session.
+      const conversation = found.conversation ?? argv[argv.indexOf("--session-id") + 1];
       const member = state.crews
         .flatMap(({ sessions }) => sessions)
-        .find(({ conversation }) => conversation === found.conversation)!;
+        .find((session) => session.conversation === conversation)!;
       const { cwd, pid, startTime } = process;
-      member.mistralSession = { nativeId: found.conversation, cwd, pid, startTime };
+      member.frontend = { conversation, cwd, pid, startTime };
     }
     hooks.launch?.(client);
     return pane.pane;
@@ -231,6 +235,7 @@ export function workspace(
       signals.push([pid, signal]);
       clients.find((client) => client.running && client.process.pid === pid)!.receive(signal);
     },
+    piExtension: () => "/kit/pi.js",
     codexServerStart: () => {},
     codexTrust: async () => true,
     codexThreadStart: async () => id(900 + ++created),

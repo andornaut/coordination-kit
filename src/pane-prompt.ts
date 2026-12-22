@@ -57,7 +57,7 @@ export function classifyPane(text: string): PaneKind {
     return highlighted && exactChannel && pointers === 1 && !draft ? "channels" : "other-prompt";
   }
   if (
-    /trust (?:this folder|the files)|Do you trust/i.test(text) ||
+    /trust (?:this folder|the files|project folder\?)|Do you trust/i.test(text) ||
     (lines.includes(MOVE_DIALOG.title) && lines.some((line) => line.endsWith(MOVE_DIALOG.no)))
   ) {
     return "trust";

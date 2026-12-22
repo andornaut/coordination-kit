@@ -239,6 +239,7 @@ test("start creates the first session of each crew, and repeating it changes not
     ["claude", "--session-id"],
     ["codex", "resume"],
     ["mistral", "--session-id"],
+    ["pi", "--session-id"],
   ]) {
     const { ck, clients, launches, root, run, sent, state } = workspace(t, (dir) => [
       crew("ada/tech", { cwd: join(dir, "ada") }),
@@ -258,7 +259,9 @@ test("start creates the first session of each crew, and repeating it changes not
     ]);
     for (const [index, { process }] of clients.entries()) {
       const [member] = state.crews[index]!.sessions;
-      assert.equal(member!.conversation, process.conversation);
+      if (harness !== "pi") {
+        assert.equal(member!.conversation, process.conversation);
+      }
       assert.equal(member!.harness, harness);
       assert.ok(launches()[index]!.at(-1)!.includes(`'${option}'`));
     }
@@ -548,10 +551,71 @@ test("a launch that is refused or cannot be verified is blocked and not instruct
   assert.equal(report.sessions[0].orientation.state, "not-sent");
   // Vibe needs the evidence of its hook.
   state.crews[0]!.sessions[0]!.harness = "mistral";
-  onLaunch(() => (state.crews[0]!.sessions[0]!.mistralSession = null));
+  onLaunch(() => (state.crews[0]!.sessions[0]!.frontend = null));
   const vibe = await run(start, "--harness", "mistral");
   assert.match(vibe.report.problems[0].message, /Vibe native session identity is unverified/);
   assert.deepEqual(sent, []);
+});
+
+/** Pi's question whether to trust DIRECTORY, wrapped to 80 columns. */
+const piQuestion = (directory: string): string =>
+  [
+    "─".repeat(80),
+    " Trust project folder?",
+    ` ${directory}`,
+    " This allows pi to load .pi settings and resources, install missing project",
+    " packages, and execute project extensions.",
+    " → Trust",
+    `   Trust parent folder (${join(directory, "..")})`,
+    "   Trust (this session only)",
+    "   Do not trust",
+    "   Do not trust (this session only)",
+    " ↑↓ navigate  enter select  escape/ctrl+c cancel",
+  ].join("\n");
+
+test("Pi's trust question is answered only when the user agrees, and holds back its identity", async (t) => {
+  const { client, launches, onLaunch, ports, root, run, sent, state } = workspace(t, (dir) => [
+    crew("ada", { cwd: dir }),
+  ]);
+  // Pi loads the extension, which proves the session, only after the answer.
+  let asked = root;
+  onLaunch((launched) => {
+    const [member] = state.crews[0]!.sessions;
+    const proof = member!.frontend;
+    member!.frontend = null;
+    launched.dialog = piQuestion(asked);
+    const receive = launched.receive.bind(launched);
+    launched.receive = (key) => {
+      receive(key);
+      if (key === "Enter") {
+        member!.frontend = proof;
+      }
+    };
+  });
+  const PI = ["--harness", "pi"];
+  const refused = await run(start, ...PI);
+  assert.deepEqual(codes(refused.report), ["directory-not-trusted"]);
+  assert.match(refused.report.problems[0].message, /Ask the user whether to trust .* --trust /);
+  assert.deepEqual([client("ada").received, sent.length], [[], 0]);
+
+  // The next start goes on at the question that the first one left.
+  const agreed = await run(start, ...PI, "--trust", root);
+  assert.equal(agreed.code, 0, JSON.stringify(agreed.report.problems));
+  assert.deepEqual(client("ada").received, ["Enter"]);
+  assert.deepEqual([launches().length, sent.length], [1, 1]);
+
+  // A question about another directory is the user's.
+  client("ada").exit();
+  asked = join(root, "elsewhere");
+  const other = await run(start, ...PI, "--trust", root);
+  assert.match(other.report.problems[0].message, /Directory-trust prompt is waiting for the user/);
+  assert.deepEqual(client("ada").received, []);
+
+  // The answer at the terminal starts the session at once.
+  client("ada").exit();
+  asked = root;
+  ports.ask = async () => "y";
+  assert.equal((await run(start, ...PI)).code, 0);
 });
 
 test("a frontend that shows only after a moment is still verified and instructed", async (t) => {

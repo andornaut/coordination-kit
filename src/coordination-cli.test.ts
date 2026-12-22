@@ -68,7 +68,7 @@ test("the crew list is keyed by crew and session and supplies the layout", () =>
     lead: false,
     clearedFrom: [],
     codexResetFrom: [id(9)],
-    mistralSession: null,
+    frontend: null,
     cwd: "/ada",
     codexNativeCwd: "/ada",
     claudeLaunchCwd: "/ada",
@@ -77,7 +77,7 @@ test("the crew list is keyed by crew and session and supplies the layout", () =>
 });
 
 test("a crew list that breaks the contract is refused", () => {
-  const proof = { nativeId: id(1), cwd: "/games", pid: 12, startTime: "1001" };
+  const proof = { conversation: id(1), cwd: "/games", pid: 12, startTime: "1001" };
   for (const [change, detail] of [
     [(value) => (value.schema = 2), /schema/],
     [(value) => (value.revision = -1), /revision/],
@@ -102,9 +102,9 @@ test("a crew list that breaks the contract is refused", () => {
     [(value) => (value.crews[0].sessions[0].lead = false), /games: session games/],
     [(value) => (value.crews[0].sessions[0].clearedFrom = [id(5), id(5)]), /session games/],
     [(value) => delete value.crews[0].sessions[0].codexResetFrom, /session games/],
-    [(value) => delete value.crews[0].sessions[0].mistralSession, /session games/],
+    [(value) => delete value.crews[0].sessions[0].frontend, /session games/],
     [
-      (value) => (value.crews[0].sessions[0].mistralSession = { ...proof, startTime: 1001 }),
+      (value) => (value.crews[0].sessions[0].frontend = { ...proof, startTime: 1001 }),
       /session games/,
     ],
   ] as [(value: any) => unknown, RegExp][]) {
@@ -119,8 +119,8 @@ test("a crew list that breaks the contract is refused", () => {
     );
   }
   const valid = raw();
-  valid.crews[0].sessions[0].mistralSession = proof;
-  assert.deepEqual(normaliseCrewList(valid).sessions.games?.mistralSession, proof);
+  valid.crews[0].sessions[0].frontend = proof;
+  assert.deepEqual(normaliseCrewList(valid).sessions.games?.frontend, proof);
 });
 
 test("sessions are selected by name, crew, harness or all of them", () => {

@@ -28,6 +28,7 @@ import {
 } from "./delivery-runner.ts";
 import { owedInstructions } from "./owed-instructions.ts";
 import { classifyPane, PROMPT_REASONS, showsDialog, trustSelection } from "./pane-prompt.ts";
+import { settlePi } from "./pi-start.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
 import {
   CODEX_NOT_IDLE,
@@ -296,7 +297,14 @@ async function startSession(
     if (harness === "codex" && ["dead", "missing"].includes(context.observe(name)?.state ?? "")) {
       await trustCodex(context.ports, context.crewList, crew, trust);
     }
-    session = await launchPlanned(context, { create, name });
+    if (harness === "pi") {
+      await settlePi(context, name, trust, true);
+    }
+    session = await launchPlanned(context, {
+      create,
+      name,
+      ...(harness === "pi" ? { settle: () => settlePi(context, name, trust) } : {}),
+    });
   } catch (error) {
     const problemCode = problemCodeOf(error);
     return {
@@ -668,6 +676,7 @@ export async function runStart(ports: Ports, request: Request): Promise<number> 
         claude: [claudeLaunchCwd, cwd],
         codex: codexDirectories(before, crew),
         mistral: [],
+        pi: [cwd],
       }[harness];
     });
     const trust = new Trust("ask" in ports ? ports.ask : terminalQuestion(), request, directories);

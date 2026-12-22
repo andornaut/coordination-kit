@@ -11,7 +11,7 @@ export interface FixtureSession {
   joinedAt: string;
   clearedFrom: string[];
   codexResetFrom: string[];
-  mistralSession: unknown;
+  frontend: unknown;
 }
 
 /** A `crew list` entry. */
@@ -38,7 +38,7 @@ const session = (name: string, fields: Partial<FixtureSession>): FixtureSession 
   joinedAt: "2026-12-20T00:00:00.000Z",
   clearedFrom: [],
   codexResetFrom: [],
-  mistralSession: null,
+  frontend: null,
   ...fields,
 });
 
@@ -157,7 +157,7 @@ function crewCheck(state: FixtureState, addresses: string[]) {
           harness,
           conversation,
           exists:
-            harness === "mistral" || code === "codex-socket-unavailable"
+            harness === "mistral" || harness === "pi" || code === "codex-socket-unavailable"
               ? null
               : code === undefined,
           running: null,

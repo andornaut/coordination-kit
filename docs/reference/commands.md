@@ -57,7 +57,7 @@ one of three ways:
 | `--format json`        | All                                                                               | The output format. JSON is the only format, so it changes nothing. Any other value is a usage error.   |
 | `-h`, `--help`         | All                                                                               | Show the command's help, or the top-level help without a command.                                      |
 | `--crew CREW`, `--all` | All that select sessions                                                          | See [Selection](#selection).                                                                           |
-| `--harness HARNESS`    | `start`, and all that select sessions except `project-check` and `project-assign` | `claude`, `codex` or `mistral`. `start` requires it, and elsewhere it limits the selection.            |
+| `--harness HARNESS`    | `start`, and all that select sessions except `project-check` and `project-assign` | `claude`, `codex`, `mistral` or `pi`. `start` requires it, and elsewhere it limits the selection.      |
 | `--app PATH`           | `init`                                                                            | The primary checkout of an app. Can be given more than once.                                           |
 | `--count N`            | `start`                                                                           | The least number of sessions of the harness in each crew, from 1 to 99. Defaults to 1.                 |
 | `--trust PATH`         | `start`                                                                           | The user agrees that the harness trusts exactly this [directory](#trust). Can be given more than once. |
@@ -419,15 +419,15 @@ resumes paused wakes after verifying every selected session.
 | Instructions              | Sends each launched session its [startup instructions](../design/architecture.md#startup-instructions) once it is verified.                                                                                                                                                                                                                                |
 
 Each entry of `sessions` has `name`, `crew`, `harness`, `state`, and `created`,
-which is `true` when the launch began a new Claude or Vibe conversation. Its
+which is `true` when the launch began a new Claude, Pi or Vibe conversation. Its
 `action` is `launch-requested`, `preserved`, `markers-repaired`, or `continued`
 for a Claude session that an earlier `start` left before its checkout.
 
 ### Trust
 
 `--trust PATH` says that the user agreed that this harness trusts PATH, with any
-skills and plugins in it. When Claude
-or Codex does not trust a directory that `--trust` did not name, `start` asks on
+skills and plugins in it. When Claude, Codex
+or Pi does not trust a directory that `--trust` did not name, `start` asks on
 stderr when stdin and stderr are a terminal. One question lists the directories
 of the selected sessions, for Codex only those that it does not trust, and only `y` or `yes` agrees. Without a terminal the
 session is not started and `directory-not-trusted` gives the command to run once
@@ -442,7 +442,8 @@ yes, the directory-trust prompt. A launched Claude session is blocked when the
 pane shows any other prompt, when the pane is unavailable, or when the warning does not
 appear, or is still shown, after 60 seconds.
 
-A Vibe session is live only when its
+A Pi session is blocked when it does not
+[prove itself](../design/architecture.md#pi-sessions) within 30 seconds. A Vibe session is live only when its
 [hook](../guides/operations.md#configure-mistral-vibes-identity-hooks) has proven
 it. It gets no wake, so its orientation names `coordination-kit msg inbox`.
 

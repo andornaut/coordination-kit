@@ -99,7 +99,7 @@ export const options: Record<string, OptionSpec> = {
   harness: {
     type: "string",
     value: "HARNESS",
-    description: "claude, codex or mistral. Except in start, it limits the selection.",
+    description: "claude, codex, mistral or pi. Except in start, it limits the selection.",
   },
   crew: {
     type: "string",
@@ -459,7 +459,7 @@ function parseRequest(command: string, args: string[]): Request {
   ].map(text);
   const all = values.all === true;
   if (harness !== undefined && !isHarness(harness)) {
-    throw usage(`Unknown harness ${harness}: use claude, codex or mistral`);
+    throw usage(`Unknown harness ${harness}: use claude, codex, mistral or pi`);
   }
   if (!/^[1-9]\d?$/.test(count)) {
     throw usage("--count must be a whole number from 1 to 99");
@@ -495,7 +495,7 @@ function parseRequest(command: string, args: string[]): Request {
     throw usage(`${command} needs --project UUID`);
   }
   if (selects === "crews" && harness === undefined) {
-    throw usage(`${command} needs --harness claude, codex or mistral`);
+    throw usage(`${command} needs --harness claude, codex, mistral or pi`);
   }
   if (selects === "optional" || selects === "required") {
     const filtered = crew !== undefined || harness !== undefined;

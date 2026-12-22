@@ -78,8 +78,8 @@ export function checkoutPathReason(cwd: string): string | null {
 export type LaunchTarget = Pick<Session, "conversation" | "cwd" | "harness" | "mode" | "name"> &
   Partial<Session>;
 
-/** The command-line option that requests each launch mode, per harness. */
-const MODE_ARGS: Record<Harness, Record<LaunchMode, string[]>> = {
+/** The command-line option that requests each launch mode, per harness that has them. */
+const MODE_ARGS: Record<Exclude<Harness, "pi">, Record<LaunchMode, string[]>> = {
   claude: { bypass: ["--dangerously-skip-permissions"], auto: ["--permission-mode", "auto"] },
   codex: { bypass: ["--dangerously-bypass-approvals-and-sandbox"], auto: ["--approve-for-me"] },
   mistral: {
@@ -114,6 +114,17 @@ export function launchArgs(session: LaunchTarget, socket: string | null): string
       ...MODE_ARGS.mistral[session.mode],
       "--workdir",
       session.cwd,
+    ];
+  }
+  if (session.harness === "pi") {
+    if (session.extension === undefined) {
+      throw new Error(`${session.name}: Pi needs Coordination Kit's extension`);
+    }
+    // The option reopens the conversation in the working directory, or creates it.
+    return [
+      "pi",
+      ...["--session-id", session.conversation, "--name", session.name],
+      ...["--extension", session.extension],
     ];
   }
   if (session.harness !== "claude") {
@@ -160,6 +171,7 @@ export function remoteMatches(
 ): boolean {
   return (
     session.harness === "mistral" ||
+    session.harness === "pi" ||
     session.remoteRequested === true ||
     (session.harness === "claude" && !settings.claude.remoteControl)
   );
@@ -251,6 +263,10 @@ export function identity(socket: string | null, argv: string[]): FrontendIdentit
       mode: requestedMode(approval === "auto-approve", approval === "smart-approve"),
     };
   }
+  if (binary === "pi") {
+    // Pi blanks its arguments, so only Coordination Kit's proof names the conversation.
+    return { harness: "pi", conversation: undefined, remoteRequested: false, mode: "bypass" };
+  }
   if (binary === "codex") {
     let command = 1;
     while (["-c", "--config"].includes(argv[command] ?? "")) {
@@ -315,7 +331,7 @@ function planSession(
   panes: Pane[],
   processes: ProcessInfo[],
 ): Session {
-  const { claudeLaunchCwd, conversation, crew, cwd, harness, lead, mistralSession, name } = entry;
+  const { claudeLaunchCwd, conversation, crew, cwd, harness, lead, name } = entry;
   const launchCwd = harness === "claude" && claudeLaunchCwd !== cwd ? claudeLaunchCwd : undefined;
   const tmuxSession = `${harness}-${settings.tmuxSessionSuffix}`;
   const session: Session = {
@@ -336,15 +352,16 @@ function planSession(
     typeof candidate === "string" && lineage.has(candidate);
   const inWindow = (pane: Pane) => pane.tmuxSession === tmuxSession && pane.window === name;
   const managed = (pane: Pane) => inWindow(pane) && managedPane(pane, name, harness, lineage);
-  // The Vibe hook proves the frontend of the current conversation, whatever its command line says.
+  // Coordination Kit proves the frontend of the current conversation of Vibe and Pi, whatever its
+  // command line says.
+  const needsProof = harness === "mistral" || harness === "pi";
+  const proof = needsProof && entry.frontend?.conversation === conversation ? entry.frontend : null;
+  const proves = (frontend: ProcessInfo): boolean =>
+    frontend.harness === harness &&
+    proof?.pid === frontend.pid &&
+    proof?.startTime === frontend.startTime;
   const proven = (pane: Pane, frontend: ProcessInfo): boolean =>
-    harness === "mistral" &&
-    managed(pane) &&
-    frontend.harness === "mistral" &&
-    mistralSession?.nativeId === conversation &&
-    mistralSession.cwd === cwd &&
-    mistralSession.pid === frontend.pid &&
-    mistralSession.startTime === frontend.startTime;
+    managed(pane) && proves(frontend) && proof?.cwd === cwd;
   // Without a current proof, an old Vibe conversation in the session's own pane blocks a relaunch.
   const marked = new Set(
     harness === "mistral" ? panes.filter(managed).map((pane) => pane.conversation) : [],
@@ -353,6 +370,7 @@ function planSession(
     frontend.harness === harness &&
     (own(frontend.conversation) ||
       (frontend.conversation !== undefined && marked.has(frontend.conversation)) ||
+      (harness === "pi" && proves(frontend)) ||
       panes.some((pane) => proven(pane, frontend)));
   const candidates = panes.filter(
     (pane) =>
@@ -378,7 +396,7 @@ function planSession(
     frontend !== undefined &&
     ownFrontend(frontend) &&
     frontend.cwd === directory &&
-    (harness !== "mistral" || proven(first, frontend)) &&
+    (!needsProof || proven(first, frontend)) &&
     (harness !== "codex" || codexTitled(first, frontend)) &&
     (!first.conversation || own(first.conversation) || proven(first, frontend)) &&
     (!first.name || first.name === name) &&
@@ -434,8 +452,8 @@ function planSession(
         };
       }
       return blocked(
-        harness === "mistral"
-          ? "Vibe native session identity is unverified; preserve it"
+        needsProof
+          ? `${harness === "pi" ? "Pi" : "Vibe"} native session identity is unverified; preserve it`
           : "Live pane identity is ambiguous; preserve it",
       );
     }
@@ -450,7 +468,18 @@ function planSession(
       : blocked("The dead pane does not belong to this session");
   };
   const result = outcome();
-  const named = processes.filter((found) => found.harness === harness && own(found.conversation));
+  // Without its proof, as at the trust question, the Pi in the session's own pane is still its frontend.
+  const piOwner = (found: ProcessInfo): boolean =>
+    harness === "pi" &&
+    (proves(found) ||
+      (proof === null &&
+        panes.some(
+          ({ frontends, ...rest }) =>
+            managed({ frontends, ...rest }) && frontends.length === 1 && frontends[0] === found,
+        )));
+  const named = processes.filter(
+    (found) => found.harness === harness && (own(found.conversation) || piOwner(found)),
+  );
   const [owner] = named;
   // Keys reach the one frontend of a pane, never a client that another one runs as a child.
   const ownerPane = panes.find(

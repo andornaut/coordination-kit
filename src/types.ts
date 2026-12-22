@@ -2,7 +2,7 @@
 
 import type { Problem, ProblemCode } from "./problems.ts";
 
-export type Harness = "claude" | "codex" | "mistral";
+export type Harness = "claude" | "codex" | "mistral" | "pi";
 export type Env = Record<string, string | undefined>;
 export type Json = Record<string, unknown>;
 
@@ -24,8 +24,9 @@ export interface AppEntry {
   instructions: string | null;
 }
 
-export interface MistralSessionProof {
-  nativeId: string;
+/** The process that Coordination Kit has proven to run a conversation. */
+export interface FrontendProof {
+  conversation: string;
   cwd: string;
   pid: number;
   startTime: string;
@@ -69,8 +70,8 @@ export interface SessionEntry extends Directories {
   clearedFrom: string[];
   /** The Codex conversations this one was reset from, oldest first. */
   codexResetFrom: string[];
-  /** Native Vibe hook evidence of the running session. */
-  mistralSession: MistralSessionProof | null;
+  /** The proof of a running Vibe or Pi session, whose command line does not show it. */
+  frontend: FrontendProof | null;
 }
 
 export interface CrewList {
@@ -112,6 +113,8 @@ export interface SessionSettings {
   claude: ClaudeSettings;
   codex: ModeSettings;
   mistral: ModeSettings;
+  /** Pi has no permission prompts, so its mode is fixed. */
+  pi: ModeSettings;
 }
 
 /** workspace-kit.json with every default applied. */
@@ -218,6 +221,8 @@ export interface Session {
   marker?: string;
   create?: boolean;
   channelConfig?: string;
+  /** Coordination Kit's extension for a Pi session. */
+  extension?: string;
   /** The `--settings` file of a session with a `launchCwd`. */
   settingsFile?: string;
   /** The work items at the launch. */
@@ -378,6 +383,8 @@ export interface Ports {
   codexInterrupt?: (socket: string, conversation: string) => Promise<boolean>;
   /** Install kit archives at the root; see installKits. */
   installKits?: (root: string, archives: string[], env: Env) => void;
+  /** The path of Coordination Kit's extension for Pi; see piExtension. */
+  piExtension?: (root: string) => string;
   /** Send a signal to a process. */
   signal?: (pid: number, signal: "SIGTERM" | "SIGKILL") => void;
 }
