@@ -38,7 +38,7 @@ import { deliveryDiagnostics } from "./delivery-runner.ts";
 import { installedMessaging } from "./installed-kits.ts";
 import { namePrompt } from "./pane-prompt.ts";
 import { frontendFile, writePrivate } from "./private-file.ts";
-import { type Problem, problem, type ProblemCode } from "./problems.ts";
+import { type Problem, problem, type ProblemCode, restartCommands } from "./problems.ts";
 import {
   type GroupingContext,
   groupingContext,
@@ -453,7 +453,7 @@ function sessionProblems(
     problems.push(
       problem(
         "remote-configuration-mismatch",
-        `${name}: live frontend lacks matching remote configuration; preserved`,
+        `${name}: live frontend lacks matching remote configuration. To apply it, ${restartCommands(session)}`,
         name,
       ),
     );
@@ -462,7 +462,7 @@ function sessionProblems(
     problems.push(
       problem(
         "mode-mismatch",
-        `${name}: live frontend does not run in the configured ${mode} mode; preserved`,
+        `${name}: live frontend does not run in the configured ${mode} mode. To apply it, ${restartCommands(session)}`,
         name,
       ),
     );
@@ -766,7 +766,7 @@ async function statusReport(context: GroupingContext, request: Request) {
       ),
     );
   }
-  problems.push(...staleServerProblems(store, names));
+  problems.push(...staleServerProblems(crewList, store, names));
   return {
     schema: 3,
     complete,

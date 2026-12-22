@@ -593,7 +593,8 @@ test("status reports the workspace's delivery runner and each app's last outcome
       code: "wake-server-stale",
       message:
         "example-ops: the wake server runs a Coordination Kit that is no longer installed; " +
-        "reconnect /mcp or restart the session",
+        "reconnect /mcp in the session, or run workspace-kit stop example-ops, " +
+        "then workspace-kit start example/ops --harness codex",
       subject: "example-ops",
     },
   ]);

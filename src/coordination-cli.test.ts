@@ -220,10 +220,10 @@ test("the store gives crew counts, stale wake servers and the wake pause", () =>
       "ada/art": { pendingQuestions: 0, activeHolds: 1, unread: 0 },
     },
   });
-  const [stale, ...others] = staleServerProblems(store, ["ada-tech", "ada-tech-2"]);
+  const [stale, ...others] = staleServerProblems(list(), store, ["ada-tech", "ada-tech-2"]);
   assert.deepEqual([stale?.code, stale?.subject], ["wake-server-stale", "ada-tech-2"]);
   assert.deepEqual(others, []);
-  assert.deepEqual(staleServerProblems(store, ["ada-tech"]), []);
+  assert.deepEqual(staleServerProblems(list(), store, ["ada-tech"]), []);
 });
 
 test("an unavailable or unexpected Coordination Kit status leaves the store unknown", () => {

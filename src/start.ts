@@ -468,7 +468,8 @@ async function reachCheckout(
           : (pane.session?.problemCode ?? "session-blocked"),
       reason: [
         exited
-          ? `Frontend exited before it ${launchCwd ? "reached its checkout" : "was ready"}`
+          ? `Frontend exited before it ${launchCwd ? "reached its checkout" : "was ready"}. ` +
+            `Run workspace-kit start ${result.crew} --harness claude`
           : pane.session?.reason,
         exited ? "" : errorMessage(error),
       ]
@@ -648,7 +649,12 @@ export async function runStart(ports: Ports, request: Request): Promise<number> 
         wakes = { paused: false, resumed: true };
       } catch (error) {
         const reason = errorMessage(error);
-        problems.push(problem("wakes-not-resumed", `wakes not resumed: ${reason}`));
+        problems.push(
+          problem(
+            "wakes-not-resumed",
+            `wakes not resumed: ${reason}. Run workspace-kit start --harness ${harness} again`,
+          ),
+        );
         wakes = { paused: true, resumed: false, reason };
       }
     }

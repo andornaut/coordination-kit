@@ -446,7 +446,9 @@ function planSession(
         launchCwd === undefined ? undefined : [launchCwd, groupDirectory(launchCwd)].find(runsIn);
       if (stranded !== undefined) {
         return {
-          ...blocked(`Frontend is in ${stranded}, not its checkout ${cwd}; preserve it`),
+          ...blocked(
+            `Frontend is in ${stranded}, not its checkout ${cwd}. Run workspace-kit regroup ${name}`,
+          ),
           problemCode: "checkout-not-reached",
         };
       }

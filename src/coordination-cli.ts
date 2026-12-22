@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { isAbsolute, resolve } from "node:path";
 
 import { type InstalledCli, installedMessaging } from "./installed-kits.ts";
-import { normaliseProblems, type Problem, problem } from "./problems.ts";
+import { normaliseProblems, type Problem, problem, restartCommands } from "./problems.ts";
 import { Refusal } from "./refusal.ts";
 import type {
   AppEntry,
@@ -750,7 +750,11 @@ export function readCoordinationStore(ports: Ports, root: string): CoordinationS
 }
 
 /** A problem for each of the sessions NAMES whose wake server runs replaced code. */
-export function staleServerProblems(store: CoordinationStore, names: string[]): Problem[] {
+export function staleServerProblems(
+  crewList: CrewList,
+  store: CoordinationStore,
+  names: string[],
+): Problem[] {
   const stale = new Set(store.staleServers.map(({ session }) => session));
   return names
     .filter((name) => stale.has(name))
@@ -758,7 +762,7 @@ export function staleServerProblems(store: CoordinationStore, names: string[]): 
       problem(
         "wake-server-stale",
         `${name}: the wake server runs a Coordination Kit that is no longer installed; ` +
-          "reconnect /mcp or restart the session",
+          `reconnect /mcp in the session, or ${restartCommands(sessionEntry(crewList, name))}`,
         name,
       ),
     );
