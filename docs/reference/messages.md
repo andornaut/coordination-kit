@@ -20,8 +20,6 @@ goes to one of:
   offered to the crew's lead;
 - an item, `--to APP:WORK_ID`: it goes to the crew that owns the open item and is offered to the
   item's assignee, else the lead;
-- every session of a crew, `--broadcast CREW`: a notice each session that was in the crew when it
-  was sent takes on its own. It stays `sent` until each has taken it, then closes;
 - one session, `--session NAME`: it is offered to and wakes only that session. Only the operator or
   a session of the app at `.` may send it, for a tool that launches the session.
 
@@ -62,7 +60,7 @@ Without `--key` each send stores a new message with a random ID.
 
 `msg send` exits 0 for a stored message or a duplicate, and otherwise follows the
 [exit status rule](commands.md#output-and-exit-status): 2 for usage, including a malformed address
-or key, not exactly one of `--to`, `--broadcast` and `--session`, `--default-crew` without
+or key, not exactly one of `--to` and `--session`, `--default-crew` without
 `--to APP` and an unreadable `--body-file`; 3 for a refusal;
 and 1 for a transient failure, such as `journal-busy` or `registry-unavailable`, which a retry may
 clear.
@@ -71,10 +69,9 @@ The refusal codes for exit 3 are:
 
 | Code                         | Cause                                                                        |
 | ---------------------------- | ---------------------------------------------------------------------------- |
-| `recipient-unregistered`     | `--to` or `--broadcast` names an unknown app or crew.                        |
+| `recipient-unregistered`     | `--to` names an unknown app or crew.                                         |
 | `crew-ambiguous`             | `--to APP` without `--default-crew` names an app with several crews.         |
 | `work-not-open`              | `--to APP:WORK_ID` names an item without an open work file.                  |
-| `crew-empty`                 | `--broadcast` names a crew without sessions.                                 |
 | `session-unknown`            | `--session` names no session.                                                |
 | `crew-not-authorized`        | `--session` from a caller other than the operator or the app at `.`.         |
 | `sender-invalid`             | `--from` names a reserved identity, or no single configured crew of its app. |
@@ -153,10 +150,9 @@ evidence. An answer wakes the session that asked, else the crew's lead.
 
 ## Wake notices
 
-`msg send` marks the crew wake-pending and attempts one wake, or one per recipient of a
-broadcast. A wake outcome never changes message state. A wake goes to one running session of the
-crew: the addressed session alone for `--session` and each broadcast recipient, else the item's
-assignee or the lead first; see [wakes](store.md#wakes). A wake for a Claude session writes its [wake file](#wake-files), which its
+`msg send` marks the crew wake-pending and attempts one wake. A wake outcome never changes message
+state. A wake goes to one running session of the crew: the addressed session alone for
+`--session`, else the item's assignee or the lead first; see [wakes](store.md#wakes). A wake for a Claude session writes its [wake file](#wake-files), which its
 [wake server](#wake-channel) announces. A wake for a Codex session adds one input to the
 conversation's queue through the Codex control socket. Both carry the same notice, text format
 `action-v5`, which names the exact command: `node`, the CLI path and `--root`, quoted for a shell.
@@ -171,7 +167,7 @@ open claim still verifies after the CLI path or root changes.
 
 The send reports its attempt as `wake.status`: `accepted`, `refused`, `failed` or `ambiguous`;
 `coalesced` when an outstanding wake already covers the message's sender; or `none` when no wake
-is due. A broadcast reports its first `accepted` wake, else its last. A sender the outstanding wake
+is due. A sender the outstanding wake
 does not cover gets a new wake, so an accepted wake that never reached the conversation holds back
 only further messages from the senders it covers.
 A refused wake leaves the messages in the inbox. [Wakes](store.md#wakes) gives the conditions,

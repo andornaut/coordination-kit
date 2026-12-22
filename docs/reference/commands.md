@@ -349,7 +349,7 @@ coordination-kit crew leave [SESSION]
 ```
 
 Removes the calling session, or the named one, from its crew and removes its wake files. The store
-records the leave: the open messages sent to that session alone close, it leaves each broadcast,
+records the leave: the open messages sent to that session alone close,
 the messages it had taken return to `sent` and wake a running session of the crew, its items have no
 session, and its pending questions pass to the lead. Prints
 `{schema: 1, session, crew, lead}`, where `lead` is the crew's lead afterwards or null. A session
@@ -624,16 +624,15 @@ Wakes for a server that has not are refused with `wake-server-stale`; see
 ```text
 coordination-kit msg send --to ADDRESS|APP:WORK_ID [--default-crew] [--from ADDRESS] [--key KEY] --body-file FILE [--link KIND:ID ...]
 coordination-kit msg send --to ADDRESS|APP:WORK_ID [--default-crew] [--from ADDRESS] [--key KEY] --body TEXT [--link KIND:ID ...]
-coordination-kit msg send --broadcast CREW [--from ADDRESS] [--key KEY] --body TEXT [--link KIND:ID ...]
 coordination-kit msg send --session NAME [--from ADDRESS] [--key KEY] --body TEXT [--link KIND:ID ...]
 ```
 
-Stores a message for a crew, an item, every session of a crew or one session, then attempts its
-wakes; see [send a message](messages.md#send-a-message) for who is offered it. A crew is
+Stores a message for a crew, an item or one session, then attempts its
+wake; see [send a message](messages.md#send-a-message) for who is offered it. A crew is
 `APP/CREW`, `APP` of a single-crew app, or with `--default-crew` the default crew of `APP`; `--to
 APP` of an app with several crews is `crew-ambiguous`. `--to APP:WORK_ID` addresses the crew that
 owns the open item. `--session` is for the operator or a session of the app at `.`. The message
-records `session`, `item` and `broadcast`. The sender is the calling session's crew, the operator at
+records `session` and `item`. The sender is the calling session's crew, the operator at
 a plain shell, or the address
 `--from` names, which need not be configured
 or registered: a configured app's address must name one of its crews, and any other well-formed

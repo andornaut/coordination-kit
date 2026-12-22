@@ -37,7 +37,6 @@ import { storeContext, storeVerb, workReference } from "./context.ts";
 export const MSG_SEND_OPTIONS = {
   body: { type: "string" },
   "body-file": { type: "string" },
-  broadcast: { type: "string" },
   "default-crew": { type: "boolean" },
   from: { type: "string" },
   key: { type: "string" },
@@ -103,11 +102,8 @@ function sendRequest(args: readonly string[]) {
     throw new Usage("--key takes 1 to 256 letters, digits, '.', '_', ':' or '-'");
   }
   const from = text(values, "from");
-  const given = (["to", "broadcast", "session"] as const).filter(
-    (name) => values[name] !== undefined,
-  );
-  if (given.length !== 1) {
-    throw new Usage("give exactly one of --to, --broadcast or --session", {
+  if ((values.to === undefined) === (values.session === undefined)) {
+    throw new Usage("give exactly one of --to or --session", {
       kind: "missing",
       name: "to",
     });
@@ -118,16 +114,13 @@ function sendRequest(args: readonly string[]) {
     throw new Usage("--default-crew needs --to APP", "option-value");
   }
   const session = text(values, "session");
-  const broadcast = text(values, "broadcast");
   const target: Addressee =
     session !== undefined
       ? { session }
-      : broadcast !== undefined
-        ? { broadcast: wellFormedAddress(broadcast) }
-        : {
-            to: to!.includes(":") ? to! : wellFormedAddress(to!),
-            ...(defaultCrew ? { defaultCrew } : {}),
-          };
+      : {
+          to: to!.includes(":") ? to! : wellFormedAddress(to!),
+          ...(defaultCrew ? { defaultCrew } : {}),
+        };
   return {
     body,
     file,

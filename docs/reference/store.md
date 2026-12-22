@@ -114,8 +114,8 @@ next rebuild.
 
 Projections, rebuilt from the events:
 
-- `messages`: one row per message: sender, crew, the session or item it was sent to, the remaining
-  recipients of a broadcast, body and `body_sha256`, links, state (`sent`, `taken` or `closed`), the
+- `messages`: one row per message: sender, crew, the session or item it was sent to, body and
+  `body_sha256`, links, state (`sent`, `taken` or `closed`), the
   session that took it, take and close times, work ID, successor, evidence and transfer.
 - `wake_state`, `wake_failures`, `wakes` and `message_wakes`: per crew, whether a wake is pending
   and which is outstanding, and the refused and failed wakes since the last inbox read;
@@ -133,12 +133,11 @@ Projections, rebuilt from the events:
    or not. See [send a message](messages.md#send-a-message).
 2. It then attempts its [wakes](#wakes). The wake outcome never changes the message.
 3. A session's `msg inbox` takes the messages offered to it in one `msg.taken` event, which also
-   clears a wake that went to that session. A read with nothing new writes nothing. A broadcast
-   stays `sent` until each recipient has taken it, then closes.
+   clears a wake that went to that session. A read with nothing new writes nothing.
 4. The message stays open until a session of the crew closes it with `msg close` or
    `msg close --continue`.
-5. `crew leave` records `session.left`: the open messages sent to that session alone close, it
-   leaves each broadcast, the messages it had taken return to `sent`, and its pending questions pass
+5. `crew leave` records `session.left`: the open messages sent to that session alone close, the
+   messages it had taken return to `sent`, and its pending questions pass
    to the lead.
 
 `msg inbox --peek`, `msg show` and `msg history` read without recording anything; see
@@ -184,7 +183,7 @@ include `event-kind:message-transfer-accepted`, `message:<message ID>` and the t
 
 A wake carries no message payload: it is a fixed [notice](messages.md#wake-notices) telling a
 session to read its inbox, and it grants no authority. It goes to one session of the crew: for a
-message to one session or a broadcast recipient, that session alone; otherwise the session the
+message to one session, that session alone; otherwise the session the
 messages are offered to. That is the addressee, the item's assignee, the asker of an answered
 question or else the lead, when it is known to run or is a Codex session whose state is unknown;
 else the longest-joined session that is; else the addressee. A Claude session without a wake server

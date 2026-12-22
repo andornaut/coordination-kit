@@ -5,9 +5,9 @@ import { randomUUID } from "node:crypto";
 
 import { crewKeys } from "../../core/configuration/config.ts";
 import { isCanonicalUuid, NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
-import { crewSessions, sessionNamed } from "../../registry/crews.ts";
+import { sessionNamed } from "../../registry/crews.ts";
 import type { Registry } from "../../registry/schema.ts";
-import { registeredCrew, registeredRecipient, senderAddress } from "../addresses.ts";
+import { registeredRecipient, senderAddress } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
 import { identifyCaller, identifySession, rootCaller } from "../sessions/identity.ts";
@@ -78,12 +78,11 @@ function senderActor(context: StoreServiceContext, crews: Registry, from?: strin
     : { conversation: null, crew };
 }
 
-/** Exactly one addressee: a crew, an item of a crew, one session, or every session of a crew. */
+/** Exactly one addressee: a crew, an item of a crew or one session. */
 export type Addressee =
   | { readonly to: string; readonly defaultCrew?: boolean }
   | { readonly crew: string; readonly item: string }
-  | { readonly session: string }
-  | { readonly broadcast: string };
+  | { readonly session: string };
 
 type SendRequest = Addressee & {
   readonly from?: string;
@@ -103,7 +102,6 @@ interface Addressed {
   readonly to: string;
   readonly session?: string;
   readonly item?: string;
-  readonly broadcast?: readonly string[];
 }
 
 /** The crew and the stored addressee fields of a send. */
@@ -117,14 +115,6 @@ function addressed(context: StoreServiceContext, crews: Registry, request: Addre
     }
     return { session: record.name, to: record.crew };
   }
-  if ("broadcast" in request) {
-    const to = registeredCrew(layout, request.broadcast, "recipient-unregistered");
-    const broadcast = crewSessions(crews, to).map(({ name }) => name);
-    if (broadcast.length === 0) {
-      throw new ReasonedStoreError("crew-empty", to);
-    }
-    return { broadcast, to };
-  }
   if ("item" in request) {
     return { item: request.item, to: request.crew };
   }
@@ -135,15 +125,12 @@ function addressed(context: StoreServiceContext, crews: Registry, request: Addre
   };
 }
 
-/** The wakes a message needs: one per broadcast recipient, else one aimed at its addressee. */
-function wakeAims(store: Store, target: Addressed): WakeAim[] {
-  if (target.broadcast !== undefined) {
-    return target.broadcast.map((session) => ({ session }));
-  }
+/** The wake of a message: to its session, else preferring its item's assignee. */
+function wakeAim(store: Store, target: Addressed): WakeAim {
   if (target.session !== undefined) {
-    return [{ session: target.session }];
+    return { session: target.session };
   }
-  return [target.item === undefined ? {} : { prefer: itemAssignee(store, target.item) }];
+  return target.item === undefined ? {} : { prefer: itemAssignee(store, target.item) };
 }
 
 /**
@@ -173,15 +160,10 @@ export async function storeSend(
       ...target,
     });
     const ports = wakeContext(context, store);
-    let attempt: WakeStatus | undefined;
-    if (!sent.duplicate || retryWakeNeeded(ports, target.to, id)) {
-      for (const aim of wakeAims(store, target)) {
-        // Each broadcast recipient is woken in turn; the first accepted wake is reported.
-        // eslint-disable-next-line no-await-in-loop
-        const { status } = await wakeRecipient(ports, target.to, aim);
-        attempt = attempt === "accepted" ? attempt : status;
-      }
-    }
+    const attempt =
+      !sent.duplicate || retryWakeNeeded(ports, target.to, id)
+        ? (await wakeRecipient(ports, target.to, wakeAim(store, target))).status
+        : undefined;
     const message = messageStatus(store, id);
     const evidence = messageWake(store, id, message.to, message.state);
     const previous: WakeStatus =

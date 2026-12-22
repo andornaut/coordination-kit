@@ -198,6 +198,8 @@ describe("msg send", () => {
       ["--to", TECH_CREW, "--body", "x", "--intent", "unblock"],
       ["--to", TECH_CREW, "--body", "x", "--id", ID],
       [ID, "--to", TECH_CREW, "--body", "x"],
+      ["--broadcast", TECH_CREW, "--body", "x"],
+      ["--to", TECH_CREW, "--session", "archie-tech", "--body", "x"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
       const result = await shell("msg", "send", ...argv);

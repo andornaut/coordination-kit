@@ -125,8 +125,6 @@ export interface MessageView {
   readonly session: string | null;
   /** The `APP:WORK_ID` item it was sent to, else null. */
   readonly item: string | null;
-  /** Whether it is a notice every session of the crew takes on its own. */
-  readonly broadcast: boolean;
   readonly state: MessageState;
   readonly createdAt: string;
   /** The session that has the message, while it is taken. */

@@ -254,17 +254,14 @@ const SYSTEM: Actor = { conversation: null, crew: null };
 
 /**
  * Untaken messages, less generated work notices whose work moved on. With `session`, only those
- * that session may take: not sent to another session alone, and broadcasts it has not taken.
+ * that session may take: not sent to another session alone.
  */
 function untakenIds(store: Store, crew: string, session: string | null): string[] {
   return messageRows(store, crew, ["sent"])
     .filter(
       (row) =>
         isCurrentWorkAction(store, row) &&
-        (session === null ||
-          ((row.session == null || row.session === session) &&
-            (row.recipients == null ||
-              (JSON.parse(row.recipients as string) as string[]).includes(session)))),
+        (session === null || row.session == null || row.session === session),
     )
     .map(({ id }) => id as string);
 }

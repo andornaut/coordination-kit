@@ -102,15 +102,14 @@ export const SPECS = {
     forms: [
       ["to", "default-crew?", "from?", "key?", "body-file", "link?"],
       ["to", "default-crew?", "from?", "key?", "body", "link?"],
-      ["broadcast", "from?", "key?", "body", "link?"],
       ["session", "from?", "key?", "body", "link?"],
     ],
     group: "msg",
     options: MSG_SEND_OPTIONS,
     summary:
-      "store a message from your crew, the operator or --from to a crew, an item, every session of " +
-      "a crew or one session, then attempt its wakes; exit 3 is a permanent refusal",
-    values: { broadcast: "CREW", session: "NAME", to: "ADDRESS|APP:WORK_ID" },
+      "store a message from your crew, the operator or --from to a crew, an item or one session, " +
+      "then attempt its wake; exit 3 is a permanent refusal",
+    values: { session: "NAME", to: "ADDRESS|APP:WORK_ID" },
   },
   "msg inbox": INBOX,
   "msg show": {

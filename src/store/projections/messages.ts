@@ -24,7 +24,6 @@ function sent(index: ProjectionIndex, event: StoredEvent): void {
     id,
     item: text(p, "item"),
     links: json(p, "links"),
-    recipients: p.broadcast === undefined ? null : json(p, "broadcast"),
     sent_seq: event.seq,
     session: text(p, "session"),
     state: "sent",
@@ -55,17 +54,6 @@ function updateMessage(
   });
 }
 
-/** A broadcast without `session` among its recipients, closed once none is left. */
-function withoutRecipient(event: StoredEvent, row: ProjectionRow, session: string): ProjectionRow {
-  const recipients = (JSON.parse(row.recipients as string) as string[]).filter(
-    (name) => name !== session,
-  );
-  return {
-    recipients: JSON.stringify(recipients),
-    ...(recipients.length === 0 ? { closed_at: event.at, state: "closed" } : {}),
-  };
-}
-
 /** Clear the crew's pending flag once nothing waits, and a wake that went to `session`. */
 function settleWake(index: ProjectionIndex, crew: string, session: string | null): void {
   const row = index.get("wake_state", [crew]);
@@ -86,10 +74,10 @@ function taken(index: ProjectionIndex, event: StoredEvent): void {
     const row = index.get("messages", [id]);
     if (row?.to_crew === crew && isOpenMessageState(row.state)) {
       updateMessage(index, event, id, row, {
+        state: "taken",
+        taken_at: event.at,
+        taken_by: session,
         taken_seq: event.seq,
-        ...(row.recipients == null
-          ? { state: "taken", taken_at: event.at, taken_by: session }
-          : withoutRecipient(event, row, session)),
       });
     }
   }
@@ -98,8 +86,8 @@ function taken(index: ProjectionIndex, event: StoredEvent): void {
 }
 
 /**
- * A session left its crew: messages sent to it alone close, it leaves each broadcast, and what it
- * had taken returns to `sent`.
+ * A session left its crew: messages sent to it alone close, and what it had taken returns to
+ * `sent`.
  */
 function left(index: ProjectionIndex, event: StoredEvent): void {
   const crew = text(event.payload, "crew")!;
@@ -111,8 +99,6 @@ function left(index: ProjectionIndex, event: StoredEvent): void {
     const id = row.id as string;
     if (row.session === session) {
       updateMessage(index, event, id, row, { closed_at: event.at, state: "closed" });
-    } else if (row.recipients != null) {
-      updateMessage(index, event, id, row, withoutRecipient(event, row, session));
     } else if (row.taken_by === session) {
       updateMessage(index, event, id, row, { state: "sent", taken_at: null, taken_by: null });
     }

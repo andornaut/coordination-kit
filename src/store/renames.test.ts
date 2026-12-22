@@ -81,13 +81,8 @@ describe("renameEvent", () => {
       event("question.answered", "k2", { by: "user", crew: "game-coordinator" }),
     );
     expect(answer.payload).toEqual({ by: "user", crew: "games-workspace" });
-    const broadcast = {
-      broadcast: ["dog-tech", "dog-art"],
-      session: "dog-tech-2",
-      to: "dogs/tech",
-    };
-    expect(renameEvent(renames, event("msg.sent", "m-3", broadcast)).payload).toEqual({
-      broadcast: ["dog-eng", "dog-art"],
+    const toSession = { session: "dog-tech-2", to: "dogs/tech" };
+    expect(renameEvent(renames, event("msg.sent", "m-3", toSession)).payload).toEqual({
       session: "dog-eng-2",
       to: "dogs/eng",
     });

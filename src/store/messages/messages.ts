@@ -69,7 +69,6 @@ function rowView(store: Reader, row: Row, includeBody: boolean): MessageView {
   const nullable = (key: string) => (row[key] as string | null) ?? null;
   return {
     bodySha256: row.body_sha256 as string,
-    broadcast: row.recipients != null,
     closedAt: nullable("closed_at"),
     createdAt: row.created_at as string,
     evidence: parse<string[]>(row.evidence ?? "[]"),
@@ -121,8 +120,6 @@ export interface SendInput {
   readonly session?: string;
   /** The `APP:WORK_ID` item of the crew it is for. */
   readonly item?: string;
-  /** The sessions of the crew that each take a broadcast. */
-  readonly broadcast?: readonly string[];
 }
 
 export interface SendResult {
@@ -148,8 +145,7 @@ export function sendMessage(store: Store, actor: Actor, input: SendInput): SendR
         existing.from_crew === actor.crew &&
           existing.to_crew === input.to &&
           (existing.session ?? null) === (input.session ?? null) &&
-          (existing.item ?? null) === (input.item ?? null) &&
-          (existing.recipients != null) === (input.broadcast !== undefined),
+          (existing.item ?? null) === (input.item ?? null),
         "id-conflict",
       );
       return { duplicate: true, message: rowView(store, existing, false) };
@@ -174,7 +170,6 @@ export function sendMessage(store: Store, actor: Actor, input: SendInput): SendR
         to: input.to,
         ...(input.session === undefined ? {} : { session: input.session }),
         ...(input.item === undefined ? {} : { item: input.item }),
-        ...(input.broadcast === undefined ? {} : { broadcast: [...input.broadcast] }),
       },
     });
     return { duplicate: false, message: rowView(store, messageRow(store, input.id)!, false) };
@@ -204,10 +199,9 @@ export async function crewState(
 }
 
 /**
- * Whether the open message is offered to `caller`. A broadcast is offered to each recipient that
- * has not taken it, a message to one session to that session. Any other message stays with the
- * session that took it while that session may hold it. Else it goes to the `offerTarget` of its
- * addressee, the item's assignee or else the lead.
+ * Whether the open message is offered to `caller`. A message to one session is offered to that
+ * session. Any other message stays with the session that took it while that session may hold it.
+ * Else it goes to the `offerTarget` of its addressee, the item's assignee or else the lead.
  */
 function offered(
   store: Reader,
@@ -216,9 +210,6 @@ function offered(
   sessions: readonly string[],
   state: (name: string) => RunState,
 ): boolean {
-  if (row.recipients != null) {
-    return parse<string[]>(row.recipients).includes(caller);
-  }
   if (row.session != null) {
     return row.session === caller;
   }

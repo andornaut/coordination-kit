@@ -432,23 +432,14 @@ describe("message lifecycle", () => {
     store.close();
   });
 
-  it("offers a message to one session only to it, and a broadcast to each recipient once", () => {
+  it("offers a message to one session only to it", () => {
     const store = open();
     const crew = { running: new Map([["tech", true]]), sessions: () => ["tech", "tech-2"] };
     sendMessage(store, COORDINATOR, { body: "You.", id: ID, session: "tech-2", to: TECH.crew });
-    sendMessage(store, COORDINATOR, {
-      body: "All.",
-      broadcast: ["tech", "tech-2"],
-      id: OTHER,
-      to: TECH.crew,
-    });
     const take = (session: string) =>
       takeInbox(store, { ...TECH, session }, crew).messages.map(({ id }) => id);
-    expect(take("tech")).toEqual([OTHER]);
     expect(take("tech")).toEqual([]);
-    expect(messageStatus(store, OTHER)).toMatchObject({ broadcast: true, state: "sent" });
-    expect(take("tech-2")).toEqual([ID, OTHER]);
-    expect(messageStatus(store, OTHER).state).toBe("closed");
+    expect(take("tech-2")).toEqual([ID]);
     expect(messageStatus(store, ID)).toMatchObject({ session: "tech-2", state: "taken" });
     store.close();
   });

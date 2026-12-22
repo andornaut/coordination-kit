@@ -152,8 +152,8 @@ const APP_FIELDS = new Set(["app", "game", "pairedRepository", "repository"]);
 /** Fields whose string value is a work reference, `APP:WORK_ID`. */
 const WORK_FIELDS = new Set(["dependsOn", "item", "parent", "work"]);
 
-/** Fields whose string value is a session name, and arrays of session names. */
-const SESSION_FIELDS = new Set(["broadcast", "lead", "session"]);
+/** Fields whose string value is a session name. */
+const SESSION_FIELDS = new Set(["lead", "session"]);
 
 /** Arrays of crew keys, or of objects with a `crew`. */
 const CREW_LISTS = new Set(["claudeCrews", "crews"]);
