@@ -4,6 +4,7 @@
 
 - Node.js 24.24 or later, Git, tmux, `flock` and the agent harnesses that you use.
 - A Git repository for the workspace root and a primary Git checkout of each app.
+  Each app needs at least one commit and one Git remote, or `check` reports a problem.
 
 ## Install and register the workspace
 
