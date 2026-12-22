@@ -78,7 +78,8 @@ interface GroupedSpec extends CommandSpec {
     | "check"
     | "crew"
     | "app"
-    | "wake";
+    | "wake"
+    | "harness";
 }
 const INBOX = {
   forms: [["peek?"]],
@@ -225,7 +226,7 @@ export const SPECS = {
     summary:
       "join this session to a crew or resume its membership and record its start; with " +
       "--harness and --conversation, do so for another session",
-    values: { conversation: "ID", harness: "claude|codex|mistral" },
+    values: { conversation: "ID", harness: "claude|codex|mistral|pi|pi-roam" },
   },
   "crew leave": {
     forms: [["[SESSION]"]],
@@ -302,6 +303,28 @@ export const SPECS = {
     options: { poll: { type: "string" } },
     summary:
       "the stdio server your Claude session starts; emits one notification per wake of the session",
+  },
+  "harness wakes": {
+    forms: [["harness", "conversation", "from?", "poll?"]],
+    group: "harness",
+    options: {
+      conversation: { type: "string" },
+      from: { type: "string" },
+      harness: { type: "string" },
+      poll: { type: "string" },
+    },
+    summary:
+      "the wake relay a Pi session's extension or the Pi Roam plugin starts; prints one JSON " +
+      "line per wake of the session until its input ends",
+    values: { conversation: "ID", from: "ID", harness: "pi|pi-roam" },
+  },
+  "harness extension": {
+    forms: [["HARNESS"]],
+    group: "harness",
+    options: {},
+    summary:
+      "print the absolute path of what HARNESS loads: the extension file (pi) or plugin " +
+      "folder (pi-roam)",
   },
   status: STATUS_SPEC,
   check: {

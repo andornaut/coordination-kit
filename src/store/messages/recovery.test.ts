@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { runningServer } from "../../adapters/claude/testFixture.ts";
-import { wakeFilePath } from "../../adapters/claude/wakeFile.ts";
+import { wakeFilePath } from "../../adapters/shared/wakeFile.ts";
 import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
 import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import { coordinatorConfig, TEST_CONTEXT, writeFixtureJson } from "../../core/testFixtures.ts";

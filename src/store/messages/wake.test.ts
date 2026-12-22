@@ -4,10 +4,10 @@ import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { runningServer, writeTranscript } from "../../adapters/claude/testFixture.ts";
-import { wakeFilePath, wakeText } from "../../adapters/claude/wakeFile.ts";
-import { writeWakeServerStatus } from "../../adapters/claude/wakeServer.ts";
 import { codexQueueTransport } from "../../adapters/codex/queue.ts";
 import { NativeTimeout, RpcError } from "../../adapters/codex/rpc.ts";
+import { wakeFilePath, wakeText } from "../../adapters/shared/wakeFile.ts";
+import { writeWakeServerStatus } from "../../adapters/shared/wakeServer.ts";
 import type { Clock } from "../../core/clock.ts";
 import {
   setWorkspaceWakePaused,

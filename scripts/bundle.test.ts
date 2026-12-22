@@ -10,6 +10,10 @@ import { packagedDocs } from "./docs-check.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const METADATA = ["LICENSE", "SOURCE_COMMIT", "package.json", ...packagedDocs(root)];
+/** The extension and plugin files Pi and Pi Roam load. */
+const LOADED = (
+  JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { files: string[] }
+).files.filter((path) => path.startsWith("extensions/"));
 
 beforeAll(() => {
   if (!existsSync(join(root, "dist/cli.js"))) {
@@ -43,7 +47,7 @@ describe("dist/cli.js", () => {
 });
 
 describe("packed package", () => {
-  it("contains exactly the CLI bundle and metadata", () => {
+  it("contains exactly the CLI bundle, the files Pi loads and metadata", () => {
     const [pack] = JSON.parse(
       execFileSync("npm", ["pack", "--dry-run", "--json", "--offline", "--ignore-scripts"], {
         cwd: root,
@@ -53,9 +57,12 @@ describe("packed package", () => {
     ) as [{ files: { path: string }[] }];
     const files = pack.files.map((file) => file.path).sort();
     const dist = files.filter((path) => path.startsWith("dist/"));
-    expect(files.filter((path) => !path.startsWith("dist/") && !METADATA.includes(path))).toEqual(
-      [],
-    );
+    expect(
+      files.filter(
+        (path) => !path.startsWith("dist/") && !METADATA.includes(path) && !LOADED.includes(path),
+      ),
+    ).toEqual([]);
+    expect(LOADED.filter((path) => !files.includes(path))).toEqual([]);
     expect(METADATA.filter((path) => path.startsWith("docs/") && !files.includes(path))).toEqual(
       [],
     );

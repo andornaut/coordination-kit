@@ -13,8 +13,8 @@ import {
   wakeServerPath,
   wakeText,
   writeWakeFile,
-} from "../../adapters/claude/wakeFile.ts";
-import { readWakeServerStatus, writeWakeServerStatus } from "../../adapters/claude/wakeServer.ts";
+} from "../../adapters/shared/wakeFile.ts";
+import { readWakeServerStatus, writeWakeServerStatus } from "../../adapters/shared/wakeServer.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE, type Io } from "../../core/cli/io.ts";
 import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import { TEST_CLOCK } from "../../core/testFixtures.ts";

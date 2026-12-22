@@ -4,10 +4,10 @@ import { join } from "node:path";
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import * as wakeFiles from "../adapters/claude/wakeFile.ts";
-import { wakeFilePath, wakeServerPath, writeWakeFile } from "../adapters/claude/wakeFile.ts";
-import { wakeServerLive, writeWakeServerStatus } from "../adapters/claude/wakeServer.ts";
 import type { RpcClient } from "../adapters/codex/rpc.ts";
+import * as wakeFiles from "../adapters/shared/wakeFile.ts";
+import { wakeFilePath, wakeServerPath, writeWakeFile } from "../adapters/shared/wakeFile.ts";
+import { wakeServerLive, writeWakeServerStatus } from "../adapters/shared/wakeServer.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import * as durable from "../core/files/durable.ts";

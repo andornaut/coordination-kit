@@ -6,6 +6,7 @@ import { join, relative, resolve } from "node:path";
 
 import { type MistralSessionView, mistralSessionView } from "../adapters/mistral/session.ts";
 import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
+import { liveFrontend } from "../adapters/shared/wakeServer.ts";
 import { parseAddress, splitCrewKey } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { crewKeys } from "../core/configuration/config.ts";
@@ -22,7 +23,7 @@ import {
   crewWorkingDirectory,
 } from "../registry/crewDirectory.ts";
 import { crewSessions, sessionBase } from "../registry/crews.ts";
-import type { Harness, Registry } from "../registry/schema.ts";
+import type { Harness, Registry, SessionRecord } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
 import { ReasonedStoreError } from "../store/types.ts";
 import { listApps } from "../work/apps.ts";
@@ -42,7 +43,23 @@ export interface CrewListSession {
   readonly clearedFrom: readonly string[];
   /** Proven Codex reset predecessors, oldest first. */
   readonly codexResetFrom: readonly string[];
-  readonly mistralSession: MistralSessionView | null;
+  /** The running frontend process of a Mistral or Pi session; null for other harnesses. */
+  readonly frontend: MistralSessionView | null;
+}
+
+function frontendOf(
+  layout: Layout,
+  crew: string,
+  session: SessionRecord,
+): MistralSessionView | null {
+  switch (session.harness) {
+    case "mistral":
+      return mistralSessionView(layout, crew, session.conversation);
+    case "pi":
+      return liveFrontend(layout, session.name, session.conversation);
+    default:
+      return null;
+  }
 }
 
 export interface CrewListEntry {
@@ -126,13 +143,10 @@ export function crewList(layout: Layout, registry: Registry, env: NodeJS.Process
           clearedFrom: session.clearedFrom ?? [],
           codexResetFrom: session.codexResetFrom ?? [],
           conversation: session.conversation,
+          frontend: frontendOf(layout, key, session),
           harness: session.harness,
           joinedAt: session.joinedAt,
           lead: index === 0,
-          mistralSession:
-            session.harness === "mistral"
-              ? mistralSessionView(layout, key, session.conversation)
-              : null,
           name: session.name,
         })),
         short: entry.short,

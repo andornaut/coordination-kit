@@ -57,6 +57,18 @@ describe("identifyCaller", () => {
   });
 });
 
+describe("sessionOf for Pi", () => {
+  const PI = "01900000-0000-7000-8000-0000000000c1";
+
+  it("reads PI_SESSION_ID for pi and PI_ROAM_SESSION_ID for pi-roam, and refuses both", () => {
+    expect(sessionOf({ PI_SESSION_ID: PI })).toEqual({ conversation: PI, harness: "pi" });
+    expect(sessionOf({ PI_ROAM_SESSION_ID: PI })).toEqual({ conversation: PI, harness: "pi-roam" });
+    expect(() => sessionOf({ PI_ROAM_SESSION_ID: PI, PI_SESSION_ID: PI })).toThrow(
+      "caller-ambiguous",
+    );
+  });
+});
+
 describe("identifyCaller for a Codex child thread", () => {
   const CHILD = "01900000-0000-7000-8000-0000000000b1";
 

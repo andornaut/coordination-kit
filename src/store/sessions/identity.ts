@@ -18,6 +18,8 @@ import { type Actor, ReasonedStoreError, StoreError } from "../types.ts";
 const CONVERSATION_VARIABLES: Readonly<Partial<Record<Harness, string>>> = {
   claude: "CLAUDE_CODE_SESSION_ID",
   codex: "CODEX_THREAD_ID",
+  pi: "PI_SESSION_ID",
+  "pi-roam": "PI_ROAM_SESSION_ID",
 };
 
 /** Coordination Kit's own sender writes as the watchdog, with no conversation ID and no worker. */
@@ -119,7 +121,7 @@ function codexAncestor(
 
 /**
  * The calling session, or the operator without a session. A Codex child thread acts as its nearest
- * spawn ancestor registered on Codex. Both session variables set is `caller-ambiguous`; a session
+ * spawn ancestor registered on Codex. More than one session variable set is `caller-ambiguous`; a session
  * that is not registered is `caller-unbound`.
  */
 export function identifyCaller(

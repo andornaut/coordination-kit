@@ -1,0 +1,147 @@
+// What `wake serve` (Claude) and `harness wakes` (Pi) share: each finds its session again at every
+// poll, so a rename, a reset or a later join applies, records its status, waits while another
+// server of the session lives, and replaces itself with a newly installed CLI.
+import { writeSync } from "node:fs";
+
+import {
+  CAN_REPLACE,
+  inheritedState,
+  replacementCheck,
+  replaceProcess,
+} from "../../adapters/shared/replacement.ts";
+import { wakeFilePath, WakeWatcher } from "../../adapters/shared/wakeFile.ts";
+import {
+  type Frontend,
+  readWakeServerStatus,
+  wakeServerLive,
+  writeWakeServerStatus,
+} from "../../adapters/shared/wakeServer.ts";
+import type { Io } from "../../core/cli/io.ts";
+import { cliIdentity, SOURCE_DIGEST } from "../../core/cli/version.ts";
+import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
+import type { Registry, SessionRecord } from "../../registry/schema.ts";
+import { readRegistry } from "../../registry/store.ts";
+
+const PAUSE = new Int32Array(new SharedArrayBuffer(4));
+
+/** stdout carries only protocol lines. A synchronous write surfaces a closed channel at once. */
+export function writeStdoutLine(line: string): void {
+  const bytes = Buffer.from(line, "utf8");
+  let offset = 0;
+  while (offset < bytes.length) {
+    try {
+      offset += writeSync(1, bytes, offset);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EAGAIN") {
+        throw error;
+      }
+      Atomics.wait(PAUSE, 0, 0, 10);
+    }
+  }
+}
+
+export interface SessionWatch {
+  readonly wake: WakeWatcher;
+  /** Whether the client completed the MCP handshake with the server this one replaced. */
+  readonly initialized: boolean;
+  /** Called on every timed poll that holds no partial input; may replace the process. */
+  readonly replace?: (initialized: boolean) => void;
+}
+
+export interface WatchOptions {
+  /** The conversation the server was started for. */
+  readonly launch: string;
+  /** The session that has `conversation` now. */
+  readonly find: (registry: Registry, conversation: string) => SessionRecord | undefined;
+  /** The Pi process that started the server. */
+  readonly frontend?: Frontend;
+  /** Milliseconds since the epoch, for `startedAt`; defaults to `Date.now`. */
+  readonly now?: () => number;
+}
+
+export function watchSession(io: Io, root: string, options: WatchOptions): SessionWatch {
+  const inherited = inheritedState(io.env);
+  // Read before serving: a later install would put its digest under this process's name.
+  const identity = cliIdentity(io.entry);
+  const entry = process.argv[1];
+  const replaceable =
+    CAN_REPLACE && entry !== undefined && identity.distSha256 !== SOURCE_DIGEST
+      ? replacementCheck(entry, identity.distSha256)
+      : null;
+  const now = options.now ?? Date.now;
+  let startedAt: string | undefined;
+  // The status names the session's conversation as last read; a failure never stops the server.
+  let reported: string | undefined;
+  const report = (layout: Layout, session: SessionRecord): void => {
+    const key = `${session.name}:${session.crew}:${session.conversation}`;
+    if (key === reported) {
+      return;
+    }
+    startedAt ??= new Date(now()).toISOString();
+    if (
+      writeWakeServerStatus(layout, {
+        argv: process.argv,
+        conversation: session.conversation,
+        crew: session.crew,
+        distSha256: identity.distSha256,
+        ...(options.frontend === undefined ? {} : { frontend: options.frontend }),
+        pid: process.pid,
+        ...(replaceable === null ? {} : { replaces: true as const }),
+        schema: 3,
+        session: session.name,
+        startedAt,
+        version: identity.version,
+      })
+    ) {
+      reported = key;
+    }
+  };
+  let name: string | undefined;
+  let known = inherited?.conversation ?? options.launch;
+  const locate = (): string => {
+    const layout = loadLayout(root);
+    const session = options.find(readRegistry(layout), known);
+    if (session === undefined) {
+      throw new Error(`no session has the conversation ${known}`);
+    }
+    name = session.name;
+    known = session.conversation;
+    // One server per session: while another process's server lives, this one waits.
+    if (
+      readWakeServerStatus(layout, session.name)?.pid !== process.pid &&
+      wakeServerLive(layout, session.name)
+    ) {
+      reported = undefined;
+      throw new Error(`another wake server serves ${session.name}`);
+    }
+    report(layout, session);
+    return wakeFilePath(layout, session.name);
+  };
+  try {
+    locate();
+  } catch {
+    // The session may not be recorded yet; each poll tries again.
+  }
+  // A replaced server's last announced seq applies only to the same session's file.
+  const seen =
+    inherited?.session !== undefined && inherited.session === name ? inherited.seen : undefined;
+  const wake = new WakeWatcher(locate, seen ?? undefined);
+  return {
+    initialized: inherited?.initialized ?? false,
+    ...(replaceable === null
+      ? {}
+      : {
+          replace: (initialized: boolean) => {
+            if (replaceable()) {
+              replaceProcess(io.env, {
+                conversation: known,
+                initialized,
+                seen: wake.seen ?? null,
+                ...(name === undefined ? {} : { session: name }),
+              });
+            }
+          },
+        }),
+    wake,
+  };
+}

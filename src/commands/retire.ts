@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-import { sessionWakeFiles } from "../adapters/claude/wakeFile.ts";
+import { sessionWakeFiles } from "../adapters/shared/wakeFile.ts";
 import { parseAddress } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { validateConfig } from "../core/configuration/config.ts";

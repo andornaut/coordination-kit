@@ -7,7 +7,7 @@
 import { existsSync, lstatSync, readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { sessionWakeFiles } from "../adapters/claude/wakeFile.ts";
+import { sessionWakeFiles } from "../adapters/shared/wakeFile.ts";
 import { parseAddress, RESERVED_CREWS } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { validateConfig, type WorkspaceConfig } from "../core/configuration/config.ts";

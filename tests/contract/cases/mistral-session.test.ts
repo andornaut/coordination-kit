@@ -142,11 +142,11 @@ function runFixture(ws: Workspace, script: string, ...extra: string[]) {
 }
 
 /** The Mistral live session of the crew's first session in a `crew list` result. */
-function mistralSession(list: { json: { crews: Record<string, unknown>[] } }, crew: string) {
+function frontend(list: { json: { crews: Record<string, unknown>[] } }, crew: string) {
   const found = list.json.crews.find(({ address }) => address === crew) as {
-    sessions: { mistralSession: Record<string, unknown> | null }[];
+    sessions: { frontend: Record<string, unknown> | null }[];
   };
-  return found.sessions[0]!.mistralSession;
+  return found.sessions[0]!.frontend;
 }
 
 describe("Mistral native hook wire", () => {
@@ -175,7 +175,7 @@ describe("Mistral native hook wire", () => {
     });
     expect(report.child.err).toContain("caller-unbound");
     expect(report.afterChild).toEqual(report.marker);
-    expect(mistralSession(report.list, crew)).toEqual({
+    expect(frontend(report.list, crew)).toEqual({
       conversation: FIRST,
       cwd: ws.repo,
       pid: report.marker.pid,
@@ -227,11 +227,11 @@ describe("Mistral native hook wire", () => {
     expect(report.duplicateInbox.reply.err).toContain("caller-unbound");
     expect(report.rejectedClear.reply.err).toContain("caller-unbound");
     expect(report.rejectedClear.marker).toBeNull();
-    expect(mistralSession(report.afterRejectedClear, crew)!.conversation).toBe(FIRST);
+    expect(frontend(report.afterRejectedClear, crew)!.conversation).toBe(FIRST);
     expect(report.firstInbox.code).toBe(0);
     expect(report.ambiguousChild.reply.err).toContain("caller-unbound");
     expect(report.ambiguousParent.err).toContain("caller-unbound");
-    expect(mistralSession(report.ambiguousList, crew)).toBeNull();
+    expect(frontend(report.ambiguousList, crew)).toBeNull();
     expect(report.childEnd.reply.json.retired).toBe(true);
     expect(report.restoredParent.code).toBe(0);
     expect(report.parentEnd.json.retired).toBe(true);

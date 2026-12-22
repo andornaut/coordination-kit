@@ -1,8 +1,8 @@
 // Wake server: a stdio MCP server started by the recipient Claude session itself. It answers
 // the MCP handshake and, after `notifications/initialized`, emits one notification per increase of
 // the conversation's wake file seq. A wake carries no payload: the recipient pulls its messages.
+import { wakeText, type WakeWatcher } from "../shared/wakeFile.ts";
 import { initializeResult, wakeNotification } from "./protocol.ts";
-import { wakeText, type WakeWatcher } from "./wakeFile.ts";
 
 /** Writes one complete line synchronously; throws when the channel output is unusable. */
 export type LineWriter = (line: string) => void;

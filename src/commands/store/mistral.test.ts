@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { wakeFilePath } from "../../adapters/claude/wakeFile.ts";
+import { wakeFilePath } from "../../adapters/shared/wakeFile.ts";
 import { TEST_CONTEXT, TEST_HOST } from "../../core/testFixtures.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { Store } from "../../store/db.ts";
@@ -42,7 +42,7 @@ describe("Mistral harness core", () => {
     const before = readRegistry(layout);
     const { crews } = (await run(["crew", "list"])).json as { crews: CrewListEntry[] };
     expect(crews.find(({ address }: { address: string }) => address === CREW)).toMatchObject({
-      sessions: [{ conversation: VIBE, harness: "mistral", mistralSession: null }],
+      sessions: [{ conversation: VIBE, harness: "mistral", frontend: null }],
     });
     expect((await run(["crew", "check", CREW])).json).toMatchObject({
       // No start hook has run for it yet.

@@ -87,6 +87,16 @@ function checkPackage(
   });
   if (version.status !== 0 || version.stdout.trim() !== manifest.version)
     throw new Error("package CLI version differs from package.json");
+  for (const harness of ["pi"]) {
+    const extension = spawnSync(
+      process.execPath,
+      [join(pkg, "dist/cli.js"), "harness", "extension", harness],
+      { encoding: "utf8" },
+    );
+    const path = extension.stdout.trim();
+    if (extension.status !== 0 || dirname(dirname(path)) !== pkg || !existsSync(path))
+      throw new Error(`package harness extension ${harness} is not a packaged file`);
+  }
   if (JSON.stringify(manifest.exports) !== JSON.stringify({ "./package.json": "./package.json" }))
     throw new Error("package must export only its metadata");
   if (existsSync(join(pkg, "dist", "chunks")) || existsSync(join(pkg, "dist", "types")))

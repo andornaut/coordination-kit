@@ -146,16 +146,16 @@ function exactInput(input: ReviewInput): ReviewInput {
   return { ...input, git, root };
 }
 
-type ReviewHarness = Exclude<Harness, "mistral">;
+type ReviewHarness = Extract<Harness, "claude" | "codex">;
 
 function reviewHarness(input: ReviewInput): ReviewHarness {
   const session = sessionOf(input.env, input.layout);
   const harness = session?.harness ?? input.leadHarness?.();
   ensure(harness !== undefined, "caller-unidentified");
-  if (harness === "mistral") {
+  if (harness !== "claude" && harness !== "codex") {
     throw new ReasonedStoreError(
       "ai-review-harness-unsupported",
-      "Mistral AI review is not supported",
+      "AI review runs only from Claude and Codex",
     );
   }
   return harness;

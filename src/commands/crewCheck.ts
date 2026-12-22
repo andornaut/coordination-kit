@@ -137,6 +137,9 @@ export async function crewCheck(
         // One serial call per session over the shared connection.
         // eslint-disable-next-line no-await-in-loop
         exists = client == null ? null : await codexExists(client, conversation);
+      } else if (harness !== "mistral") {
+        // Pi keeps a session's file only after its first turn, in a place Coordination Kit does not read.
+        exists = null;
       } else if (session.hookedAt === undefined) {
         // A Vibe conversation exists once its start hook has run.
         exists = false;
@@ -151,7 +154,11 @@ export async function crewCheck(
           message: `${name}: its harness has no such conversation`,
           subject: name,
         });
-      } else if (exists === null && harness !== "mistral" && client !== null) {
+      } else if (
+        exists === null &&
+        (harness === "claude" || harness === "codex") &&
+        client !== null
+      ) {
         warnings.push({
           code: "conversation-unknown",
           kind: "session",

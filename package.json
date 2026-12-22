@@ -15,6 +15,7 @@
   },
   "files": [
     "dist",
+    "extensions/pi.ts",
     "README.md",
     "docs/README.md",
     "docs/guides/README.md",

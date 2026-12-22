@@ -1,18 +1,11 @@
 // A durable send may wake its recipient crew with a fixed inbox notice. The wake goes to the
 // session the messages are offered to: the addressee when it is known to run, else the
 // longest-joined session that is, else the addressee; a stopped one leaves the messages waiting.
-// One adapter per harness delivers it: Claude through the session's wake file, which its wake
-// server announces, and Codex through one control-socket queue add.
+// One adapter per harness delivers it: Claude, Pi and Pi Roam through the session's wake file, which
+// its wake server announces, and Codex through one control-socket queue add.
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 
-import {
-  isWakeText,
-  WAKE_TEXT_FORMAT,
-  wakeText,
-  writeWakeFile,
-} from "../../adapters/claude/wakeFile.ts";
-import { wakeServerStale } from "../../adapters/claude/wakeServer.ts";
 import {
   queueEntries,
   type QueueEntry,
@@ -26,6 +19,13 @@ import {
   type TransportReceipt,
 } from "../../adapters/codex/queue.ts";
 import { NativeTimeout, type RpcClient, RpcError } from "../../adapters/codex/rpc.ts";
+import {
+  isWakeText,
+  WAKE_TEXT_FORMAT,
+  wakeText,
+  writeWakeFile,
+} from "../../adapters/shared/wakeFile.ts";
+import { wakeServerStale } from "../../adapters/shared/wakeServer.ts";
 import { command } from "../../core/cli/command.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { withWorkspaceWake, workspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
@@ -297,7 +297,7 @@ export function outstandingWake(
 /** The guard reason of a Claude wake whose wake server runs code no longer installed. */
 export const WAKE_SERVER_STALE = "wake-server-stale";
 
-const claudeWake: WakeAdapter = (context, crew, target, wake) => {
+const fileWake: WakeAdapter = (context, crew, target, wake) => {
   const guard = checkStoreGuard(context, crew, target);
   if (guard.status !== "clear") {
     return Promise.resolve({
@@ -466,8 +466,10 @@ const codexWake: WakeAdapter = async (context, crew, target, wake, attempt) => {
 
 /** The wake of each harness but Mistral, whose sessions `checkStoreGuard` refuses. */
 const ADAPTERS: Readonly<Record<Exclude<Harness, "mistral">, WakeAdapter>> = {
-  claude: claudeWake,
+  claude: fileWake,
   codex: codexWake,
+  pi: fileWake,
+  "pi-roam": fileWake,
 };
 
 /**
@@ -571,7 +573,7 @@ async function wakeOnce(
       outstanding !== null &&
       (newSender(store, outstanding, later(outstanding)) ||
         ("session" in target &&
-          target.harness === "claude" &&
+          target.harness !== "codex" &&
           wakeServerStale(context.layout, target.session, Date.parse(store.now()))))
     ) {
       // An accepted wake may never have reached the conversation: a sender it does not cover, or

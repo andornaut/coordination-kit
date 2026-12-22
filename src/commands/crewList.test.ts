@@ -150,7 +150,7 @@ describe("crew list", () => {
       clearedFrom: [],
       codexResetFrom: [],
       joinedAt: TEST_NOW,
-      mistralSession: null,
+      frontend: null,
     };
     expect(crew("archies-dog-walks/tech")).toEqual({
       address: "archies-dog-walks/tech",

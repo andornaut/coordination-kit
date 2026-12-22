@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { command } from "../../core/cli/command.ts";
-import { claudeFixture } from "./testFixture.ts";
+import { claudeFixture } from "../claude/testFixture.ts";
 import {
   isWakeText,
   wakeFilePath,

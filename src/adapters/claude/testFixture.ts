@@ -13,7 +13,7 @@ import { CLAUDE_COORDINATOR, makeFixture, TEST_NOW } from "../../core/testFixtur
 import { sessionNamed } from "../../registry/crews.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { fixtureSessions, registerSessions } from "../../registry/testRegistry.ts";
-import { type WakeServerStatus, writeWakeServerStatus } from "./wakeServer.ts";
+import { type WakeServerStatus, writeWakeServerStatus } from "../shared/wakeServer.ts";
 
 export const RECIPIENT = CLAUDE_COORDINATOR;
 

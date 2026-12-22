@@ -1,17 +1,26 @@
 // The wake server's status file: `.coordination-kit/wake/NAME.server.json`, written when
-// `wake serve` finds its session and rewritten when the session's conversation changes. It names
-// the session and conversation the server serves, the CLI version and dist digest it loaded and
-// its launch command, so a reader can tell whether the session runs and what code its server runs
-// without contacting it.
+// `wake serve` (Claude) or `harness wakes` (Pi) finds its session and rewritten when the session's
+// conversation changes. It names the session and conversation the server serves, the CLI version
+// and dist digest it loaded, its launch command and, for Pi, the frontend process that started it,
+// so a reader can tell whether the session runs and what code its server runs without contacting
+// it.
 import { mkdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import { SOURCE_DIGEST } from "../../core/cli/version.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { readJsonIfExists, writeJsonDurable } from "../../core/files/durable.ts";
 import { isCanonicalUuid, sha256Hex } from "../../core/ids.ts";
 import { isRecord } from "../../core/validate.ts";
+import { processIdentity } from "./process.ts";
 import { wakeServerPath } from "./wakeFile.ts";
+
+/** The Pi process that started the server: its process generation and working directory. */
+export interface Frontend {
+  readonly pid: number;
+  readonly startTime: string;
+  readonly cwd: string;
+}
 
 export interface WakeServerStatus {
   readonly schema: 3;
@@ -27,6 +36,20 @@ export interface WakeServerStatus {
   readonly argv: readonly string[];
   /** Present when the server replaces itself with a newly installed CLI. */
   readonly replaces?: true;
+  /** Present for a Pi session's server. */
+  readonly frontend?: Frontend;
+}
+
+function isFrontend(value: unknown): value is Frontend {
+  return (
+    isRecord(value) &&
+    Number.isSafeInteger(value.pid) &&
+    (value.pid as number) > 0 &&
+    typeof value.startTime === "string" &&
+    /^\d+$/u.test(value.startTime) &&
+    typeof value.cwd === "string" &&
+    isAbsolute(value.cwd)
+  );
 }
 
 /** Write the status atomically; a failure never stops the channel. */
@@ -60,7 +83,8 @@ export function readWakeServerStatus(layout: Layout, session: string): WakeServe
     !Number.isSafeInteger(value.pid) ||
     typeof value.startedAt !== "string" ||
     !Array.isArray(value.argv) ||
-    !value.argv.every((item) => typeof item === "string")
+    !value.argv.every((item) => typeof item === "string") ||
+    (value.frontend !== undefined && !isFrontend(value.frontend))
   ) {
     return null;
   }
@@ -175,4 +199,26 @@ export function wakeServerLive(layout: Layout, session: string): boolean {
   }
   const recorded = resolvedFrom(null, status.argv[1]!);
   return recorded !== null && resolvedFrom(cwd, script) === recorded;
+}
+
+/**
+ * The frontend of the session's server while both run and the server serves `conversation`, as
+ * `crew list` shows it; else null.
+ */
+export function liveFrontend(
+  layout: Layout,
+  session: string,
+  conversation: string,
+): (Frontend & { readonly conversation: string }) | null {
+  const status = readWakeServerStatus(layout, session);
+  const frontend = status?.frontend;
+  if (
+    frontend === undefined ||
+    status!.conversation !== conversation ||
+    processIdentity(frontend.pid)?.startTime !== frontend.startTime ||
+    !wakeServerLive(layout, session)
+  ) {
+    return null;
+  }
+  return { conversation, cwd: frontend.cwd, pid: frontend.pid, startTime: frontend.startTime };
 }

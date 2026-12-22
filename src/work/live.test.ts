@@ -4,7 +4,7 @@ import { basename, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { runningServer } from "../adapters/claude/testFixture.ts";
-import { wakeFilePath } from "../adapters/claude/wakeFile.ts";
+import { wakeFilePath } from "../adapters/shared/wakeFile.ts";
 import { main } from "../cli.ts";
 import { classify } from "../commands/args.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";

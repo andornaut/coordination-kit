@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { runningServer, writeTranscript } from "../../adapters/claude/testFixture.ts";
-import { sessionWakeFiles, wakeFilePath, wakeServerPath } from "../../adapters/claude/wakeFile.ts";
+import { sessionWakeFiles, wakeFilePath, wakeServerPath } from "../../adapters/shared/wakeFile.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
 import { makeFixture, TEST_CLOCK } from "../../core/testFixtures.ts";

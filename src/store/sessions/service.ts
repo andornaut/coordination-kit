@@ -4,13 +4,14 @@
 import { randomUUID } from "node:crypto";
 import { realpathSync, rmSync } from "node:fs";
 
-import { sessionWakeFiles } from "../../adapters/claude/wakeFile.ts";
 import { verifyResetThread } from "../../adapters/codex/rebind.ts";
 import {
   MistralHookError,
   mistralSessionEnd,
   withMistralStart,
 } from "../../adapters/mistral/session.ts";
+import { sessionWakeFiles } from "../../adapters/shared/wakeFile.ts";
+import { type Frontend, readWakeServerStatus } from "../../adapters/shared/wakeServer.ts";
 import { isIgnored, systemGit } from "../../core/git.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import { codexNativeDirectory, crewWorkingDirectory } from "../../registry/crewDirectory.ts";
@@ -599,4 +600,52 @@ export async function storeSessionRebind(
       return output(next.revision, event.seq, false);
     });
   });
+}
+
+/**
+ * `harness wakes --harness pi --conversation TO --from FROM`: move the Pi session that has FROM to
+ * TO after `/new`. The same frontend process proves it: the session's server recorded `frontend`
+ * while it served FROM. A TO that a session already has needs nothing.
+ */
+export async function storeFrontendRebind(
+  context: StoreServiceContext,
+  request: {
+    readonly harness: Harness;
+    readonly from: string;
+    readonly to: string;
+    readonly frontend: Pick<Frontend, "pid" | "startTime">;
+    readonly version: string;
+  },
+): Promise<{ readonly session: string } | null> {
+  const { from, frontend, harness, to } = request;
+  const crews = registry(context);
+  if (sessionWithConversation(crews, harness, to) !== undefined) {
+    return null;
+  }
+  const record = sessionWithConversation(crews, harness, from);
+  if (record === undefined) {
+    throw new StoreError("rebind-source-mismatch");
+  }
+  const status = readWakeServerStatus(context.layout, record.name);
+  if (
+    status?.conversation !== from ||
+    status.frontend?.pid !== frontend.pid ||
+    status.frontend.startTime !== frontend.startTime
+  ) {
+    throw new StoreError("rebind-frontend-mismatch");
+  }
+  const { crew, name } = record;
+  return withStore(context, (store) =>
+    store.transaction(() => {
+      recordSession(
+        store,
+        { conversation: to, crew },
+        { harness, key: `rebind:${to}`, replaced: from, session: name, version: request.version },
+      );
+      writeRegistry(context, crews, (draft) => {
+        moveSession(draft, name, to, { field: "clearedFrom", from: [from] });
+      });
+      return { session: name };
+    }),
+  );
 }

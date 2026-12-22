@@ -13,7 +13,7 @@ import {
   Issues,
 } from "../core/validate.ts";
 
-export const HARNESSES = ["claude", "codex", "mistral"] as const;
+export const HARNESSES = ["claude", "codex", "mistral", "pi", "pi-roam"] as const;
 export type Harness = (typeof HARNESSES)[number];
 
 /**
@@ -43,8 +43,8 @@ export interface SessionRecord {
   readonly conversation: string;
   readonly joinedAt: string;
   /**
-   * The conversations a Claude session was cleared from by proven /clear rebinds, oldest first,
-   * at most LINEAGE_DEPTH. Absent means none.
+   * The conversations a session was cleared from by proven rebinds (Claude /clear, Mistral clear,
+   * Pi /new), oldest first, at most LINEAGE_DEPTH. Absent means none.
    */
   readonly clearedFrom?: readonly string[];
   /** Proven Codex reset predecessors, oldest first, at most LINEAGE_DEPTH. */

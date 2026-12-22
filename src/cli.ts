@@ -6,6 +6,7 @@ import { check } from "./commands/check.ts";
 import { crewCheckCommand } from "./commands/crewCheck.ts";
 import { crewListCommand, wakePause, wakeResume } from "./commands/crewList.ts";
 import { wakeServe } from "./commands/harness/channel.ts";
+import { harnessExtension, harnessWakes } from "./commands/harness/pi.ts";
 import { init } from "./commands/project/init.ts";
 import { appRename, crewRename } from "./commands/rename.ts";
 import { appRetire } from "./commands/retire.ts";
@@ -106,7 +107,7 @@ const USAGE = [
   "  Setup               init",
   "  Work                work, check, status",
   "  Coordination        msg, question, hold",
-  "  Sessions            crew, session, app, wake",
+  "  Sessions            crew, session, app, wake, harness",
   "  Maintenance         store",
   "",
   "Use help TOPIC for a topic's verbs or help TOPIC VERB for one command's syntax.",
@@ -124,6 +125,8 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "crew leave": crewLeave,
   "crew list": crewListCommand,
   "crew rename": crewRename,
+  "harness extension": harnessExtension,
+  "harness wakes": harnessWakes,
   "hold list": holdList,
   "hold release": holdRelease,
   "hold set": holdSet,

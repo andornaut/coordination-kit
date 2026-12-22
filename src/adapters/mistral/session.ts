@@ -20,47 +20,14 @@ import { withLock } from "../../core/files/lock.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { isRecord } from "../../core/validate.ts";
 import { crewWorkingDirectory } from "../../registry/crewDirectory.ts";
+import { type ProcessIdentity, processIdentity } from "../shared/process.ts";
+
 export class MistralHookError extends Error {
   readonly code: "caller-bound" | "caller-unbound";
 
   constructor(code: "caller-bound" | "caller-unbound") {
     super(code);
     this.code = code;
-  }
-}
-
-interface ProcessIdentity {
-  readonly pid: number;
-  readonly comm: string;
-  readonly parent: number;
-  readonly startTime: string;
-}
-
-/** Linux stat fields after the final closing parenthesis (comm can contain parentheses). */
-function processIdentity(pid: number): ProcessIdentity | null {
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    const end = stat.lastIndexOf(")");
-    if (!stat.startsWith(`${pid} (`) || end < 0) {
-      return null;
-    }
-    const fields = stat
-      .slice(end + 2)
-      .trim()
-      .split(/\s+/u);
-    const parent = Number(fields[1]);
-    const startTime = fields[19];
-    if (
-      !Number.isSafeInteger(parent) ||
-      parent < 0 ||
-      startTime === undefined ||
-      !/^\d+$/u.test(startTime)
-    ) {
-      return null;
-    }
-    return { comm: stat.slice(String(pid).length + 2, end), parent, pid, startTime };
-  } catch {
-    return null;
   }
 }
 

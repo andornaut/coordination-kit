@@ -7,7 +7,7 @@
 import { SLUG_PATTERN, splitCrewKey } from "../../core/address.ts";
 import { isCanonicalUuid, WORK_ID } from "../../core/ids.ts";
 import { privateText } from "../../core/privateText.ts";
-import type { Harness } from "../../registry/schema.ts";
+import { type Harness, HARNESSES } from "../../registry/schema.ts";
 import type { Store } from "../db.ts";
 import { sha256 } from "../eventCodec.ts";
 import { isOpenMessageState } from "../messages/states.ts";
@@ -508,9 +508,7 @@ function validatePromptRespondent(store: Store, row: Row, by: string): void {
   const opening = store.eventAt(Number(row.opened_seq));
   const harness = opening?.payload.harness;
   ensure(
-    harness !== "claude" &&
-      harness !== "codex" &&
-      harness !== "mistral" &&
+    !(HARNESSES as readonly unknown[]).includes(harness) &&
       readCodexQuestion(store, row.id as string) === undefined,
     "invalid-by",
   );
