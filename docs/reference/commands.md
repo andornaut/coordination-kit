@@ -227,10 +227,10 @@ judgement: act within the approved scope and ask the user for their decisions; t
 another agent as a peer request, doing it without asking when it is in approved scope, reversible
 and without external side effects, and asking when its scope is unclear or it is consequential and
 not already approved; changes without a work item, the user's own included, are normal, so build on
-commits and leave uncommitted changes you did not make alone; and use a work item only when work
-gets its own branch, goes to another agent or must survive a restart, not for a small fix or
-request. Each [crew join](#crew-join) refreshes an existing section, so it
-follows a kit upgrade without rerunning `init`.
+commits and leave uncommitted changes you did not make alone; use a work item only when work gets
+its own branch, goes to another agent or must survive a restart, not for a small fix or request; and
+message another workspace with `msg send --workspace`. Each [crew join](#crew-join) refreshes an
+existing section, so it follows a kit upgrade without rerunning `init`.
 
 `init` never creates or edits `.gitignore`. Git must already ignore the
 [state folder](configuration.md#kit-state) `.coordination-kit/`, which the store requires;
@@ -298,7 +298,7 @@ root, store       {status: available | absent | unavailable, reason?}; reason is
                   refusal code, or store-unreadable for any other failure
 filters           {address}
 pendingQuestions  [{id, crew, session, title, work, options, state, openedAt, ...}]
-unread            [{id, from, to, session, wake}]
+unread            [{id, from, fromRoot, to, session, wake}]
 activeHolds       [{id, crew, scope, source, reason, state, setAt, releasedAt}]; scope is crew,
                   crew:ADDRESS, app:APP or work:APP:WORK_ID
 staleServers      [{session, crew, wake, at}]: sessions whose latest wake was refused with
@@ -722,6 +722,9 @@ coordination-kit msg send --to ADDRESS|APP:WORK_ID [--default-crew] [--from ADDR
 coordination-kit msg send --to ADDRESS|APP:WORK_ID [--default-crew] [--from ADDRESS] [--key KEY] --body TEXT [--link KIND:ID ...] [--fyi]
 coordination-kit msg send --session NAME [--from ADDRESS] [--key KEY] --body-file FILE [--link KIND:ID ...] [--fyi]
 coordination-kit msg send --session NAME [--from ADDRESS] [--key KEY] --body TEXT [--link KIND:ID ...] [--fyi]
+coordination-kit msg send --workspace PATH [--to ADDRESS] [--key KEY] --body-file FILE [--link KIND:ID ...] [--fyi]
+coordination-kit msg send --workspace PATH [--to ADDRESS] [--key KEY] --body TEXT [--link KIND:ID ...] [--fyi]
+coordination-kit msg send --workspace PATH --session NAME [--key KEY] --body TEXT [--link KIND:ID ...] [--fyi]
 ```
 
 Stores a message for a crew, an item or one session, then attempts its
@@ -739,6 +742,8 @@ retry the same message. `--body-file` is read relative to the working directory 
 `--fyi` marks a message [for information only](messages.md#messages-for-information-only). Prints
 `{schema, message, duplicate, wake}`, and exits 0 for a stored message or a duplicate. See
 [send a message](messages.md#send-a-message) for keys, attribution and the refusal codes.
+`--workspace PATH` sends to the root at PATH on this machine instead; see
+[messages to another workspace](messages.md#messages-to-another-workspace).
 
 ### msg inbox
 
@@ -775,7 +780,9 @@ Next, once handled: msg close 00000000-0000-4000-8000-000000000001
 Only the listing itself has unindented lines, so a body cannot imitate another message. In a body,
 CR, VT, FF, NEL, LS and PS become line breaks, and other control characters except the tab print as
 `\xNN`, which looks the same as those four characters written in the body; `--format json` has the
-exact body. `Item` is the item the message was sent to and `Links` its links.
+exact body. `Item` is the item the message was sent to and `Links` its links. A message from a
+session of another workspace reads `From: CREW in PATH`, followed by
+`Reply: msg send --workspace PATH --to CREW --body TEXT`.
 
 A message for information only is closed by the read, also when the output is then lost.
 Until a [store prune](#store-prune), [msg history](#msg-history) still lists it and
@@ -795,6 +802,7 @@ coordination-kit msg show ID
 
 Prints one message with its body, its first wake and its latest wake diagnostics (`outcome`,
 `reason`, `blocker`, `nextAction`) for any caller, a plain shell included, and records nothing.
+`--format text` prints the message as `msg inbox` does, with its `State` and `Wake` outcome.
 
 ### msg close
 

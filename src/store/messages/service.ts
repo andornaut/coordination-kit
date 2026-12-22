@@ -1,17 +1,24 @@
 // Store the message before attempting a wake. The sender is the calling session's crew, the
-// operator at a plain shell, or an explicitly named `--from` sender, which need not be configured
-// or registered; recipients act as their session.
+// operator at a plain shell, an explicitly named `--from` sender, which need not be configured
+// or registered, or a sender in another workspace; recipients act as their session.
 import { randomUUID } from "node:crypto";
 
+import { ELSEWHERE } from "../../core/address.ts";
 import { isCanonicalUuid, NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
 import { sessionNamed } from "../../registry/crews.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { registeredRecipient, senderAddress } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
-import { identifyCaller, identifySession, rootCaller } from "../sessions/identity.ts";
+import {
+  identifyCaller,
+  identifySession,
+  OPERATOR_ACTOR,
+  rootCaller,
+} from "../sessions/identity.ts";
 import {
   type Actor,
   DetailedStoreError,
+  ensure,
   type MessageLink,
   type MessageView,
   type MessageWakeView,
@@ -27,6 +34,7 @@ import {
   messageStatus,
   messageWithBody,
   offeredIds,
+  type Origin,
   sendMessage,
   takeInbox,
   type WriteResult,
@@ -76,6 +84,8 @@ export type Addressee =
 
 type SendRequest = Addressee & {
   readonly from?: string;
+  /** A sender in another workspace: a session's crew and root, or the operator, who has no root. */
+  readonly elsewhere?: Origin | "operator";
   readonly key?: string;
   readonly body: string;
   readonly links?: readonly MessageLink[];
@@ -95,11 +105,21 @@ interface Addressed {
   readonly item?: string;
 }
 
-/** The crew and the stored addressee fields of a send. */
-function addressed(context: StoreServiceContext, crews: Registry, request: Addressee): Addressed {
+/**
+ * The crew and the stored addressee fields of a send. A session of the root app, or anyone from
+ * another workspace, may address one session.
+ */
+function addressed(
+  context: StoreServiceContext,
+  crews: Registry,
+  request: Addressee,
+  elsewhere: boolean,
+): Addressed {
   const { layout } = context;
   if ("session" in request) {
-    rootCaller(layout, identifyCaller(crews, context.env, layout));
+    if (!elsewhere) {
+      rootCaller(layout, identifyCaller(crews, context.env, layout));
+    }
     const record = sessionNamed(crews, request.session);
     if (record === undefined) {
       throw new ReasonedStoreError("session-unknown", request.session);
@@ -127,22 +147,33 @@ export async function storeSend(
   request: SendRequest,
 ): Promise<SendOutput> {
   const crews = registry(context);
-  const target = addressed(context, crews, request);
+  const { elsewhere } = request;
+  const target = addressed(context, crews, request, elsewhere !== undefined);
   if (request.from !== undefined) {
+    ensure(elsewhere === undefined, "sender-invalid");
     senderAddress(context.layout, request.from, "sender-invalid");
   }
   if (request.key !== undefined && !MESSAGE_KEY.test(request.key)) {
     throw new StoreError("invalid-key");
   }
   return withStore(context, async (store) => {
-    const actor = senderActor(context, crews, request.from);
-    const id = request.key === undefined ? randomUUID() : keyedMessageId(actor.crew!, request.key);
+    const origin = typeof elsewhere === "object" ? elsewhere : undefined;
+    const actor: Actor =
+      elsewhere === undefined
+        ? senderActor(context, crews, request.from)
+        : origin === undefined
+          ? OPERATOR_ACTOR
+          : { conversation: null, crew: ELSEWHERE };
+    // A key is the sender's own: a session elsewhere keys it by its root and crew.
+    const sender = origin === undefined ? actor.crew! : JSON.stringify([origin.root, origin.crew]);
+    const id = request.key === undefined ? randomUUID() : keyedMessageId(sender, request.key);
     const sent = sendMessage(store, actor, {
       body: request.body,
       fyi: request.fyi === true,
       id,
       links: request.links ?? [],
       ...target,
+      ...(origin === undefined ? {} : { origin }),
     });
     const ports = wakeContext(context, store);
     const attempt =

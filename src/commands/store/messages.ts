@@ -1,14 +1,24 @@
 // The `msg` verbs. Identity comes from the calling session: `msg inbox` needs one, and a plain
 // shell writes as the operator. `msg send` alone names its sender explicitly with `--from`; a
-// duplicate send exits 0 like a stored one.
+// duplicate send exits 0 like a stored one. `msg send --workspace PATH` writes into the store of
+// another root on this machine and attempts the wake there, under that root's registry and pause.
 import { isUtf8 } from "node:buffer";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 import { AddressError, parseAddress } from "../../core/address.ts";
 import { EXIT_OK, type Handler, jsonLine } from "../../core/cli/io.ts";
+import {
+  ConfigInvalid,
+  ConfigMissing,
+  type Layout,
+  loadLayout,
+} from "../../core/configuration/layout.ts";
 import { systemGit } from "../../core/git.ts";
-import { historyCrews } from "../../store/addresses.ts";
+import { RegistryCrewUnconfigured, RegistryInvalid } from "../../registry/store.ts";
+import { historyCrews, rootRecipient } from "../../store/addresses.ts";
+import { registry, type StoreServiceContext } from "../../store/context.ts";
+import type { Origin } from "../../store/messages/messages.ts";
 import {
   type Addressee,
   MESSAGE_KEY,
@@ -18,7 +28,8 @@ import {
   storePeekMessage,
   storeSend,
 } from "../../store/messages/service.ts";
-import { type MessageLink, StoreError } from "../../store/types.ts";
+import { identifyCaller, withoutSession } from "../../store/sessions/identity.ts";
+import { type MessageLink, ReasonedStoreError, reasonLine, StoreError } from "../../store/types.ts";
 import { openWorkTarget } from "../../work/live.ts";
 import {
   errorMessage,
@@ -26,13 +37,14 @@ import {
   isoInstant,
   parseOptions,
   refuseBlankValues,
+  systemClock,
   text,
   Usage,
   usage,
   type Values,
 } from "../args.ts";
 import { storeContext, storeVerb, workReference } from "./context.ts";
-import { closeText, inboxText } from "./messageText.ts";
+import { closeText, inboxText, showText } from "./messageText.ts";
 
 export const MSG_SEND_OPTIONS = {
   body: { type: "string" },
@@ -44,6 +56,7 @@ export const MSG_SEND_OPTIONS = {
   link: { multiple: true, type: "string" },
   session: { type: "string" },
   to: { type: "string" },
+  workspace: { type: "string" },
 } as const;
 
 export const MSG_CLOSE_OPTIONS = {
@@ -100,35 +113,124 @@ function sendRequest(args: readonly string[]) {
     throw new Usage("--key takes 1 to 256 letters, digits, '.', '_', ':' or '-'");
   }
   const from = text(values, "from");
-  if ((values.to === undefined) === (values.session === undefined)) {
+  const workspace = text(values, "workspace");
+  const to = text(values, "to");
+  const session = text(values, "session");
+  if (to !== undefined && session !== undefined) {
+    throw new Usage("give only one of --to or --session");
+  }
+  if (to === undefined && session === undefined && workspace === undefined) {
     throw new Usage("give exactly one of --to or --session", {
       kind: "missing",
       name: "to",
     });
   }
-  const to = text(values, "to");
   const defaultCrew = values["default-crew"] === true;
   if (defaultCrew && (to === undefined || to.includes(":") || parseAddress(to).crew !== null)) {
     throw new Usage("--default-crew needs --to APP", "option-value");
   }
-  const session = text(values, "session");
-  const target: Addressee =
+  const linked = links(values);
+  if (workspace !== undefined) {
+    // A work item lives in the sender's root, which the other workspace's commands do not read.
+    if (from !== undefined || to?.includes(":") === true || linked.some(isWork)) {
+      throw new Usage(
+        "--workspace takes no --from, no APP:WORK_ID recipient and no work link",
+        "option-value",
+      );
+    }
+  }
+  const target: Addressee | undefined =
     session !== undefined
       ? { session }
-      : {
-          to: to!.includes(":") ? to! : wellFormedAddress(to!),
-          ...(defaultCrew ? { defaultCrew } : {}),
-        };
+      : to === undefined
+        ? undefined
+        : {
+            to: to.includes(":") ? to : wellFormedAddress(to),
+            ...(defaultCrew ? { defaultCrew } : {}),
+          };
   return {
     body,
     file,
     send: {
       fyi: values.fyi === true,
-      links: links(values),
+      links: linked,
       ...(from === undefined ? {} : { from: wellFormedAddress(from) }),
       ...(key === undefined ? {} : { key }),
     },
     target,
+    workspace,
+  };
+}
+
+const isWork = ({ kind }: MessageLink) => kind === "work";
+
+/** Errors of a root this version cannot read: its configuration, registry or journal. */
+const UNREADABLE_CODES = new Set(["chain-broken", "journal-chain-broken", "journal-corrupt"]);
+
+/** `error` from the root at `path`, as `workspace-unreadable` when this version cannot read it. */
+function fromWorkspace(path: string, error: unknown): unknown {
+  const named = (cause: string) =>
+    new ReasonedStoreError("workspace-unreadable", reasonLine(`${path}: ${cause}`));
+  if (error instanceof ConfigInvalid || error instanceof RegistryInvalid) {
+    return named(error.issues.join("; "));
+  }
+  if (error instanceof RegistryCrewUnconfigured) {
+    return named(`a session of the unconfigured crew ${error.key}`);
+  }
+  if (error instanceof StoreError && UNREADABLE_CODES.has(error.code)) {
+    return named(error.code);
+  }
+  return error;
+}
+
+/** The layout of the root at `path`: `workspace-missing` without one there. */
+function workspaceLayout(path: string): Layout {
+  try {
+    return loadLayout(path);
+  } catch (error) {
+    if (error instanceof ConfigMissing) {
+      throw new ReasonedStoreError("workspace-missing", reasonLine(path));
+    }
+    throw fromWorkspace(path, error);
+  }
+}
+
+/**
+ * The sender of a message to another workspace: the calling session's crew in its own root, else
+ * the operator, also for a session that root does not have or a caller without a root.
+ */
+function origin(io: Parameters<Handler>[0], own: Layout | null): Origin | "operator" {
+  if (own === null) {
+    return "operator";
+  }
+  try {
+    const context = { clock: systemClock, env: io.env, layout: own };
+    const actor = identifyCaller(registry(context), io.env, own);
+    return actor.conversation === null ? "operator" : { crew: actor.crew!, root: own.root };
+  } catch {
+    return "operator";
+  }
+}
+
+/**
+ * The context of the workspace at `path` for a send from elsewhere. Its wakes name that root's own
+ * installed Coordination Kit where it has one; the caller's session variables are left out, since
+ * that root does not have the session.
+ */
+function workspaceContext(io: Parameters<Handler>[0], layout: Layout): StoreServiceContext {
+  const entry = join(
+    layout.root,
+    "node_modules",
+    "@andornaut",
+    "coordination-kit",
+    "dist",
+    "cli.js",
+  );
+  return {
+    clock: systemClock,
+    env: withoutSession(io.env),
+    layout,
+    ...(existsSync(entry) ? { entry } : {}),
   };
 }
 
@@ -160,7 +262,6 @@ export const msgSend: Handler = async (io, root, args) => {
     return usage(io, "msg send", MSG_SEND_OPTIONS, error);
   }
   try {
-    const context = storeContext(io, root);
     let text = request.body;
     if (bytes !== undefined) {
       if (!isUtf8(bytes)) {
@@ -168,10 +269,38 @@ export const msgSend: Handler = async (io, root, args) => {
       }
       text = bytes.toString("utf8");
     }
+    const body = text!;
+    let own: Layout | null = null;
+    if (request.workspace !== undefined) {
+      const path = resolve(io.cwd, request.workspace);
+      const layout = workspaceLayout(path);
+      try {
+        own = loadLayout(root);
+      } catch {
+        // No root of its own: the operator.
+      }
+      if (own === null || realpathSync(own.root) !== realpathSync(layout.root)) {
+        const context = workspaceContext(io, layout);
+        try {
+          const result = await storeSend(context, {
+            ...request.send,
+            ...(request.target ?? { to: rootRecipient(layout) }),
+            body,
+            elsewhere: origin(io, own),
+          });
+          io.out(jsonLine(result));
+          return EXIT_OK;
+        } catch (error) {
+          throw fromWorkspace(path, error);
+        }
+      }
+    }
+    // A send without --workspace, or to the caller's own root.
+    const context = storeContext(io, root);
     const result = await storeSend(context, {
       ...request.send,
-      ...addressee(context, request.target),
-      body: text!,
+      ...addressee(context, request.target ?? { to: rootRecipient(context.layout) }),
+      body,
     });
     io.out(jsonLine(result));
     return EXIT_OK;
@@ -237,4 +366,6 @@ export const msgShow: Handler = storeVerb(
   MSG_SHOW_OPTIONS,
   (context, _values, [id]) => storePeekMessage(context, id!),
   1,
+  undefined,
+  showText,
 );

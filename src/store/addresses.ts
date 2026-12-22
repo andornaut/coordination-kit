@@ -10,8 +10,8 @@ import {
   resolveTargetList,
   splitCrewKey,
 } from "../core/address.ts";
-import type { Layout } from "../core/configuration/layout.ts";
-import { ReasonedStoreError, StoreError } from "./types.ts";
+import { type Layout, rootApp } from "../core/configuration/layout.ts";
+import { DetailedStoreError, ReasonedStoreError, StoreError } from "./types.ts";
 
 /**
  * Refuse an unknown app or crew with `code` and an ambiguous `APP` with `crew-ambiguous`; rethrow
@@ -95,4 +95,18 @@ export function registeredRecipient(
   options: { readonly defaultCrew?: boolean } = {},
 ): string {
   return refusing(code, () => resolveRecipient(layout.config.apps, value, options));
+}
+
+/**
+ * The recipient of a message from another workspace without `--to`: the default crew, or only
+ * crew, of the app at `.`. Without one app there it is `recipient-required`, naming the crews.
+ */
+export function rootRecipient(layout: Pick<Layout, "config">): string {
+  const app = rootApp(layout);
+  if (app === null) {
+    throw new DetailedStoreError("recipient-required", "no app at the root: give --to", {
+      crews: Object.values(layout.config.apps).flatMap(({ crews }) => crews),
+    });
+  }
+  return layout.config.apps[app]!.defaultCrew;
 }

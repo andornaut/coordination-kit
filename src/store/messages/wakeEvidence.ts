@@ -2,7 +2,7 @@ import type { Store } from "../db.ts";
 import type { ProjectionRow } from "../projectionIndex.ts";
 import { safeWakeBlocker, safeWakeReason } from "../projections/messageWake.ts";
 import type { MessageState, MessageWakeView, UnreadMessage } from "../types.ts";
-import { messageRow, waitingRows } from "./messages.ts";
+import { messageRow, senderOf, waitingRows } from "./messages.ts";
 
 type Reader = Pick<Store, "index">;
 
@@ -147,11 +147,16 @@ export function unreadMessages(store: Reader, crew: string | null): UnreadMessag
       latest.set(id, row);
     }
   }
-  return unread.map(({ from_crew, id, session, to_crew }) => ({
-    from: from_crew as string,
-    id: id as string,
-    session: (session as string | null) ?? null,
-    to: to_crew as string,
-    wake: evidence(store, to_crew as string, "sent", withAttempt(store, latest.get(id as string))),
+  return unread.map((row) => ({
+    ...senderOf(row),
+    id: row.id as string,
+    session: (row.session as string | null) ?? null,
+    to: row.to_crew as string,
+    wake: evidence(
+      store,
+      row.to_crew as string,
+      "sent",
+      withAttempt(store, latest.get(row.id as string)),
+    ),
   }));
 }

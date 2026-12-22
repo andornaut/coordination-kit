@@ -34,10 +34,37 @@ Each message reports `senderVerification`:
   operator. See [declared senders](../design/messages.md) for how a recipient weighs it.
 
 `fromConversation` is the conversation that sent a `verified` message, null for a `declared` one
-and for the watchdog.
+and for the watchdog. `fromRoot` is the root of the other workspace whose crew `from` is, null for a
+message from this root.
 
 A body is valid UTF-8, nonempty, at most 1 MiB and matches no
 [secret shape](store.md#message-lifecycle).
+
+### Messages to another workspace
+
+`msg send --workspace PATH` stores the message in the store of the root at PATH, the folder with
+its `coordination-kit.json`, absolute or relative to the working directory, on the same machine. It
+attempts the wake there under that root's registry and [wake pause](commands.md#wake-pause). No
+list or configuration names the workspaces, and nothing checks the sender.
+
+- Without `--to` or `--session`, the message goes to the default crew, or only crew, of the app at
+  `.` there; without one app at `.` it is `recipient-required`, which lists the crews.
+- From a registered session, the sender is that session's crew and its own root: the target
+  stores `from` as the reserved `coordination-kit/workspace` with `fromCrew` and `fromRoot` beside
+  it, so no reader there takes the crew for one of its own. `msg inbox` and `msg show` print
+  `From: CREW in PATH` and the reply command, and JSON gives `from` and `fromRoot`. The message is
+  `declared`.
+- From a plain shell, a session that its root does not have, or a folder without a root, the
+  sender is the operator, with no root.
+- `--key`, `--body-file` and `--fyi` work as within a root; a key is the sender's own in its root.
+  `--from`, an `APP:WORK_ID` recipient and a `work` link are usage errors.
+- A PATH that is the caller's own root sends as without `--workspace`.
+- A configuration, registry or journal this version cannot read is `workspace-unreadable`, naming
+  the path and the problem; nothing is stored. A Coordination Kit from 27.0.0 on reads a stored
+  message as one from `coordination-kit/workspace`.
+
+A Codex wake there names that root's installed `node_modules/@andornaut/coordination-kit` when it
+has one.
 
 ### Messages for information only
 
@@ -55,7 +82,7 @@ only messages for information only.
 `--key KEY` makes a send safe to retry. A key is 1 to 256 characters from `A-Z`, `a-z`, `0-9` and
 `.`, `_`, `:`, `-`. The message ID is the UUIDv5, in the URL namespace, of
 `coordination-kit:msg:SENDER:KEY`, where `SENDER` is the sender's crew address, also with
-`--session`. So:
+`--session`, and for a session of another workspace the JSON array `["ROOT","CREW"]`. So:
 
 - the same sender, key and addressee again returns the stored message with `duplicate: true` and
   exit 0 without storing it again. The first write wins: a different body, links or `--fyi` on a
@@ -73,7 +100,7 @@ Without `--key` each send stores a new message with a random ID.
 
 `msg send` exits 0 for a stored message or a duplicate, and otherwise follows the
 [exit status rule](commands.md#output-and-exit-status): 2 for usage, including a malformed address
-or key, not exactly one of `--to` and `--session`, `--default-crew` without
+or key, not exactly one of `--to` and `--session` without `--workspace`, `--default-crew` without
 `--to APP` and an unreadable `--body-file`; 3 for a refusal;
 and 1 for a transient failure, such as `journal-busy` or `registry-unavailable`, which a retry may
 clear.
@@ -97,6 +124,9 @@ The refusal codes for exit 3 are:
 | `secret-shaped-body`         | The body matches a secret shape.                                             |
 | `invalid-link`               | A link kind or reference is malformed.                                       |
 | `registry-crew-unconfigured` | The registry has a crew key the configuration no longer declares.            |
+| `workspace-missing`          | `--workspace` names a folder without `coordination-kit.json`.                |
+| `workspace-unreadable`       | This version cannot read the configuration, registry or journal there.       |
+| `recipient-required`         | `--workspace` without `--to` names a root without one app at `.`.            |
 
 A runner without a session sends as its own address, configured or not:
 

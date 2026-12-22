@@ -1,6 +1,7 @@
-// The text forms of `msg inbox` and `msg close`, which agents read by default.
+// The text forms of `msg inbox` and `msg close`, which agents read by default, and of `msg show`.
+import { shellWord } from "../../core/cli/command.ts";
 import type { CloseOutput, InboxOutput } from "../../store/messages/service.ts";
-import type { MessageView } from "../../store/types.ts";
+import type { MessageView, MessageWakeView } from "../../store/types.ts";
 
 const LINE_BREAK = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/u;
 
@@ -21,15 +22,26 @@ function indented(body: string): string[] {
     });
 }
 
-function messageLines(message: MessageView, position: string): string[] {
+/** The sender: a crew of this root, or of another workspace's root. */
+function sender({ from, fromRoot }: Pick<MessageView, "from" | "fromRoot">): string {
+  return fromRoot === null ? from : `${from} in ${fromRoot}`;
+}
+
+function messageLines(message: MessageView, position: string | null): string[] {
   const links = message.links.map(({ kind, ref }) => `${kind}:${ref}`);
+  const { from, fromRoot } = message;
   return [
     "",
-    `Message ${position}${message.fyi ? ", for information only" : ""}${
+    `Message${position === null ? "" : ` ${position}`}${message.fyi ? ", for information only" : ""}${
       message.state === "closed" ? ", closed" : ""
     }`,
     `ID: ${message.id}`,
-    `From: ${message.from} (${message.senderVerification})`,
+    fromRoot === null
+      ? `From: ${from} (${message.senderVerification})`
+      : `From: ${sender(message)}`,
+    ...(fromRoot === null
+      ? []
+      : [`Reply: msg send --workspace ${shellWord(fromRoot)} --to ${from} --body TEXT`]),
     `Sent: ${message.createdAt}`,
     ...(message.item === null ? [] : [`Item: ${message.item}`]),
     ...(links.length === 0 ? [] : [`Links: ${links.join(", ")}`]),
@@ -57,17 +69,31 @@ export function inboxText({ crew, messages, others, session }: InboxOutput): str
   ];
   if (others.length > 0) {
     lines.push("", "Other open messages of the crew:");
-    for (const { from, fyi, id, session, takenBy } of others) {
+    for (const other of others) {
+      const { fyi, id, session, takenBy } = other;
       const holder =
         takenBy !== null
           ? `taken by ${takenBy}`
           : session !== null
             ? `for ${session}`
             : "not taken";
-      lines.push(`${id} from ${from}, ${holder}${fyi ? ", for information only" : ""}`);
+      lines.push(`${id} from ${sender(other)}, ${holder}${fyi ? ", for information only" : ""}`);
     }
   }
   lines.push(...nextLines(messages));
+  return `${lines.join("\n")}\n`;
+}
+
+/** One message with its body and the state of its wake. */
+export function showText({
+  message,
+  wake,
+}: {
+  readonly message: MessageView;
+  readonly wake: MessageWakeView;
+}): string {
+  const lines = messageLines(message, null).slice(1);
+  lines.splice(lines.indexOf("Body:"), 0, `State: ${message.state}`, `Wake: ${wake.outcome}`);
   return `${lines.join("\n")}\n`;
 }
 

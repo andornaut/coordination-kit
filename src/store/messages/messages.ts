@@ -2,6 +2,7 @@
 // by the session that reads it with `msg inbox`, then closed by any session of the crew or the
 // operator. Every function trusts its `actor`; the CLI resolves it from the calling session, an
 // explicit sender, or the operator. Wakes are separate and never change message state.
+import { ELSEWHERE } from "../../core/address.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { crewSessions } from "../../registry/crews.ts";
 import type { Registry } from "../../registry/schema.ts";
@@ -61,6 +62,20 @@ function verifiedSender(
 
 type Reader = Pick<Store, "index" | "event" | "eventAt">;
 
+/** The sender as reads show it: a crew of this root, or a crew of `fromRoot`, another workspace. */
+export function senderOf(row: Row): { readonly from: string; readonly fromRoot: string | null } {
+  const fromRoot = (row.from_root as string | null | undefined) ?? null;
+  return {
+    from: (fromRoot === null ? row.from_crew : row.from_sender) as string,
+    fromRoot,
+  };
+}
+
+/** One value per sender, for telling senders apart. */
+export function senderKey(row: Row | undefined): string | undefined {
+  return row === undefined ? undefined : JSON.stringify(senderOf(row));
+}
+
 function rowView(store: Reader, row: Row, includeBody: boolean): MessageView {
   const { conversation, verified } = verifiedSender(store, row);
   const nullable = (key: string) => (row[key] as string | null) ?? null;
@@ -69,7 +84,7 @@ function rowView(store: Reader, row: Row, includeBody: boolean): MessageView {
     closedAt: nullable("closed_at"),
     createdAt: row.created_at as string,
     evidence: parse<string[]>(row.evidence ?? "[]"),
-    from: row.from_crew as string,
+    ...senderOf(row),
     fromConversation: conversation,
     fyi: row.fyi === 1,
     id: row.id as string,
@@ -128,6 +143,14 @@ export interface SendInput {
   readonly item?: string;
   /** For information only. */
   readonly fyi?: boolean;
+  /** The sending session's crew and root in another workspace; the actor is then `ELSEWHERE`. */
+  readonly origin?: Origin;
+}
+
+/** A session of another workspace: its crew and the absolute path of its root. */
+export interface Origin {
+  readonly crew: string;
+  readonly root: string;
 }
 
 export interface SendResult {
@@ -146,11 +169,19 @@ export function sendMessage(store: Store, actor: Actor, input: SendInput): SendR
   ensure(actor.crew !== null && CREW.test(actor.crew), "invalid-actor");
   ensure(isCanonicalUuid(input.id), "invalid-id");
   ensure(CREW.test(input.to), "invalid-crew");
+  const { origin } = input;
+  ensure(
+    (origin === undefined) === (actor.crew !== ELSEWHERE) &&
+      (origin === undefined || (CREW.test(origin.crew) && origin.root.startsWith("/"))),
+    "invalid-actor",
+  );
   return store.transaction(() => {
     const existing = messageRow(store, input.id);
     if (existing !== undefined) {
       ensure(
         existing.from_crew === actor.crew &&
+          (existing.from_root ?? null) === (origin?.root ?? null) &&
+          (existing.from_sender ?? null) === (origin?.crew ?? null) &&
           existing.to_crew === input.to &&
           (existing.session ?? null) === (input.session ?? null) &&
           (existing.item ?? null) === (input.item ?? null),
@@ -173,6 +204,8 @@ export function sendMessage(store: Store, actor: Actor, input: SendInput): SendR
         bodySha256: sha256(input.body),
         createdAt: at,
         from: actor.crew,
+        // Flat fields: a rename here maps `from`, `to` and `crew`, never another root's crew.
+        ...(origin === undefined ? {} : { fromCrew: origin.crew, fromRoot: origin.root }),
         id: input.id,
         links: links as unknown as Json,
         to: input.to,

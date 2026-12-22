@@ -215,6 +215,8 @@ describe("standalone init", () => {
         "  and ask only when they conflict with its intent.",
         "- Use a work item when work gets its own branch, goes to another agent or must survive a",
         "  restart. A small fix the user asks for, or a small request from another agent, needs none.",
+        "- Message another workspace on this machine with `msg send --workspace PATH --body TEXT`,",
+        "  PATH being the folder of its coordination-kit.json.",
         "<!-- END coordination-kit: standalone -->",
         "",
       ].join("\n"),

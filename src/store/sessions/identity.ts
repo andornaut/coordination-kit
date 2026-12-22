@@ -19,6 +19,15 @@ const CONVERSATION_VARIABLES: Readonly<Partial<Record<Harness, string>>> = {
   "pi-roam": "PI_ROAM_SESSION_ID",
 };
 
+/** `env` without the variables that name a calling session, so it reads as the operator's. */
+export function withoutSession(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const rest = { ...env };
+  for (const name of [...Object.values(CONVERSATION_VARIABLES), "VIBE_SESSION"]) {
+    delete rest[name];
+  }
+  return rest;
+}
+
 /** Coordination Kit's own sender writes as the watchdog, with no conversation ID and no worker. */
 export function systemSender(actor: Actor, sender: string | null): boolean {
   return (

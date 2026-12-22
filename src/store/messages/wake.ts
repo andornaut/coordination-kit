@@ -42,7 +42,7 @@ import {
   type WakeGuard,
   type WakeOutcome,
 } from "../types.ts";
-import { crewRunState, type CrewState, offeredIds, waitingRows } from "./messages.ts";
+import { crewRunState, type CrewState, offeredIds, senderKey, waitingRows } from "./messages.ts";
 import { reportWakeFailures } from "./recovery.ts";
 import { OPEN_MESSAGE_STATES } from "./states.ts";
 import { isCurrentWorkAction } from "./workActions.ts";
@@ -668,11 +668,11 @@ function newSender(
     store.index
       .rows("message_wakes")
       .filter(({ wake_id }) => wake_id === outstanding.id)
-      .map(({ message_id }) => store.index.get("messages", [message_id as string])?.from_crew),
+      .map(({ message_id }) => senderKey(store.index.get("messages", [message_id as string]))),
   );
   return (
     covered.size > 0 &&
-    later.some((id) => !covered.has(store.index.get("messages", [id])?.from_crew))
+    later.some((id) => !covered.has(senderKey(store.index.get("messages", [id]))))
   );
 }
 

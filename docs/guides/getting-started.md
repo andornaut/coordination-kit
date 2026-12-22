@@ -176,6 +176,18 @@ ck msg inbox
 acting on messages, run `ck msg close ID...` with their exact IDs. A message stays open, and `msg inbox` keeps
 printing it, until you close it. See the [messages reference](../reference/messages.md).
 
+### Message another workspace
+
+To reach a workspace on the same machine, name the folder of its `coordination-kit.json`:
+
+```sh
+ck msg send --workspace ../other-workspace --body "The schema change is merged."
+```
+
+Without `--to` it goes to the default crew of that workspace's app at `.`. A message from a
+session prints there as `From: CREW in PATH`, with the reply command; see
+[messages to another workspace](../reference/messages.md#messages-to-another-workspace).
+
 ## Share work through Git
 
 [Git work sync](standalone.md#share-work-through-git) shares work metadata across checkouts, in

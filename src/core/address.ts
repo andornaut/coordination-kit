@@ -18,10 +18,15 @@ export const OPERATOR = "coordination-kit/operator";
 /** The sender of the reports Coordination Kit stores itself: a reserved crew of its own app. */
 export const WATCHDOG = "coordination-kit/watchdog";
 /**
+ * The stored sender of a message from a session of another workspace, whose crew and root the
+ * message records beside it, so no reader takes that crew for one of this root.
+ */
+export const ELSEWHERE = "coordination-kit/workspace";
+/**
  * Reserved identities are crews of the coordination-kit app. No app may declare, bind or send as
  * them, and `coordination-kit` alone addresses only that app's configured crews.
  */
-export const RESERVED_CREWS: readonly string[] = [OPERATOR, WATCHDOG];
+export const RESERVED_CREWS: readonly string[] = [ELSEWHERE, OPERATOR, WATCHDOG];
 
 /**
  * A bad address: `malformed` when the value is not `APP` or `APP/CREW` (a usage error), `unknown`

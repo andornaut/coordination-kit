@@ -107,6 +107,8 @@ export interface MessageLink {
 export interface MessageView {
   readonly id: string;
   readonly from: string;
+  /** The root of the workspace whose crew `from` is, when it is another one; else null. */
+  readonly fromRoot: string | null;
   /**
    * The conversation that sent a `verified` message: the sender's bound session. Null for a
    * `declared` sender and for Coordination Kit itself.
@@ -182,6 +184,7 @@ export interface MessageWakeView {
 export interface UnreadMessage {
   readonly id: string;
   readonly from: string;
+  readonly fromRoot: string | null;
   readonly to: string;
   readonly session: string | null;
   readonly wake: MessageWakeView;

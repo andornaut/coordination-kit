@@ -104,14 +104,18 @@ export const SPECS = {
       ["to", "default-crew?", "from?", "key?", "body", "link?", "fyi?"],
       ["session", "from?", "key?", "body-file", "link?", "fyi?"],
       ["session", "from?", "key?", "body", "link?", "fyi?"],
+      ["workspace", "to?", "key?", "body-file", "link?", "fyi?"],
+      ["workspace", "to?", "key?", "body", "link?", "fyi?"],
+      ["workspace", "session", "key?", "body", "link?", "fyi?"],
     ],
     group: "msg",
     options: MSG_SEND_OPTIONS,
     summary:
       "store a message from your crew, the operator or --from to a crew, an item or one session, " +
       "then attempt its wake; --fyi marks it as information only, which wakes nobody and closes " +
-      "when read; exit 3 is a permanent refusal",
-    values: { session: "NAME", to: "ADDRESS|APP:WORK_ID" },
+      "when read; --workspace sends to the root at PATH on this machine, by default to the " +
+      "default crew of its app at the root; exit 3 is a permanent refusal",
+    values: { session: "NAME", to: "ADDRESS|APP:WORK_ID", workspace: "PATH" },
   },
   "msg inbox": INBOX,
   "msg show": {
@@ -119,6 +123,7 @@ export const SPECS = {
     group: "msg",
     options: MSG_SHOW_OPTIONS,
     summary: "read one message with its body and wake diagnostics, without recording anything",
+    text: true,
   },
   "msg close": {
     forms: [["ID...", "work?", "superseded-by?", "question?", "evidence?"]],
