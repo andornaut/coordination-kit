@@ -53,6 +53,7 @@ describe("dispatcher", () => {
     expect(JSON.parse(json.out)).toEqual({
       schema: 1,
       version: VERSION,
+      interface: 0,
       distSha256: "0".repeat(64),
     });
     // Global options go anywhere before --, in either form.

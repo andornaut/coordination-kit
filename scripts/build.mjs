@@ -4,10 +4,13 @@ import { chmodSync, readFileSync } from "node:fs";
 
 import { build } from "vite";
 
-const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+const { coordinationKitInterface, version } = JSON.parse(readFileSync("package.json", "utf8"));
 const COMMON = {
   configFile: false,
-  define: { __CK_VERSION__: JSON.stringify(version) },
+  define: {
+    __CK_INTERFACE__: JSON.stringify(coordinationKitInterface),
+    __CK_VERSION__: JSON.stringify(version),
+  },
   logLevel: "warn",
   ssr: { noExternal: true, target: "node" },
 };

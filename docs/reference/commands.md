@@ -24,7 +24,7 @@ their value as `--NAME VALUE` or `--NAME=VALUE`.
 | `--root DIR`          | The root, else a nonempty `COORDINATION_KIT_ROOT`, else the working directory.                      |
 | `--format json\|text` | JSON by default, but text for `msg inbox` and `msg close`. `status` and `work list` also have text. |
 | `-h`, `--help`        | The help of the command or topic the other words name.                                              |
-| `--version [--json]`  | The version; with `--json` or `--format json`, `{"schema":1,"version":V,"distSha256":H}`.           |
+| `--version [--json]`  | The version; with `--json` or `--format json`, `{schema, version, interface, distSha256}`.          |
 
 `--format` takes only `json` or `text`; any other value, and `text` for a command without a text
 form, is a usage error. `help [WORDS...]` prints the help the words name.
@@ -148,8 +148,48 @@ semicolons.
 Options parse strictly. An unknown option, a missing or blank value, an extra positional argument
 or a single-value option given twice is a usage error. Only options shown with `...` repeat.
 
-`--version` prints the version. In `{"schema":1,"version":V,"distSha256":H}`, `H` is the sha256 of
-the running `dist/cli.js`, or 64 zeros from source.
+`--version` prints the version. In `{"schema":1,"version":V,"interface":N,"distSha256":H}`, `N` is the
+[interface](#interface) and `H` the sha256 of the running `dist/cli.js`, or 0 and 64 zeros from
+source.
+
+### Interface
+
+`interface` of `--version --json`, the same number as `coordinationKitInterface` of the package's
+`package.json`, counts the incompatible changes to what Delivery Kit and Workspace Kit use. They
+accept a Coordination Kit by it, not by its version. It is `1` and covers the following, where a
+command without another note exits 0 and prints JSON, with its `schema`, by default:
+
+- The start of the CLI: `dist/cli.js` run with `node`, the package's `bin` entry, `--root`,
+  `COORDINATION_KIT_ROOT` and the [operator](#identity) as the caller without a harness variable.
+- The [exit statuses](#output-and-exit-status), and a refusal's `{"error": CODE}` as the last line
+  of stderr, with a `CODE` of lower-case letters, digits and hyphens, at most 64.
+- `coordination-kit.json` [schema 3](configuration.md).
+- `--version --json`: `version`, `interface`.
+- [crew list](#crew-list): `revision`, `root`, `stateDir`, `codexControlSocket`; of `apps`, `app`,
+  `name`, `path`, `instructions`; of `crews`, `address`, `app`, `base`, `cwd`, `codexNativeCwd`,
+  `claudeLaunchCwd`, `instructions` and `sessions`, with `name`, `harness`, `conversation`, `lead`,
+  `clearedFrom`, `codexResetFrom`, `frontend`.
+- [crew check](#crew-check), exit 0 or 1: `ok`, `revision`, `problems`, `warnings`; of `sessions`,
+  `name`, `crew`, `harness`, `conversation`, `exists`, `running`, `socket`, `items`, `lost`.
+- [crew join](#crew-join) with `--harness` and `--conversation`, also for a member: `crew`,
+  `session` with `name`, `harness` and `conversation`, `items`, `lost`.
+- [session rebind](#session-rebind): `harness`, `session`, `crew`, `conversation`, `bound`,
+  `duplicate`, `registry`, `replaced`.
+- [check](#check), exit 0 or 1: `ok`, `problems`, `warnings`, each problem with `code`, `message`.
+- [status](#status): `root`, `filters`, `store`, `complete`, `wakes`; `crew` of
+  `pendingQuestions`; `crew` and `scope` of `activeHolds`; `to` of `unread`; `session` of
+  `staleServers`.
+- [question list](#question-list) with `--state pending`: `id`, `crew`, `session`, `state` of
+  `questions`.
+- [wake pause](#wake-pause) and [wake resume](#wake-resume): `paused`.
+- [msg send](#msg-send) with `--from`, `--to`, `--default-crew`, `--session`, `--key` and
+  `--body-file`: `duplicate`, `id`, `state` and `senderVerification` of `message`, `status` of
+  `wake`, and the [message ID a key gives](messages.md#message-keys).
+- [harness extension](#harness-extension): one absolute path as text.
+- [wake serve](#wake-serve) as a stdio server.
+- The requests and replies of the Pi Roam plugin's socket, in [messages](messages.md#pi-wake-relay).
+
+New fields, commands, options and refusal codes do not change the number.
 
 ## Setup
 

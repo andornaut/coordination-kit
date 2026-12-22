@@ -1,0 +1,147 @@
+// The output fields that interface 1 covers, as docs/reference/commands.md lists them, on the built
+// CLI. A field that disappears fails here: raise `coordinationKitInterface` in package.json. COVERAGE.md
+// names the tests of the covered fields this case leaves out.
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { expect, it } from "vitest";
+
+import { bare, execute } from "../lib/adapter.ts";
+import { workspaces } from "../lib/cases.ts";
+import { CodexSocket } from "../lib/codex-socket.ts";
+import { KIT_ROOT } from "../lib/workspace.ts";
+
+const TECH = "00000000-0000-4000-8000-0000000000a2";
+const ART = "00000000-0000-4000-8000-0000000000a3";
+const RESET = "00000000-0000-4000-8000-0000000000a4";
+const JOINED = "00000000-0000-4000-8000-0000000000a5";
+/** UUIDv5 of `coordination-kit:msg:coordination-kit/operator:interface` in the URL namespace. */
+const KEYED = "61908736-69bd-5fef-89fe-c7aba8759494";
+
+const workspace = workspaces();
+
+/** The `fields` that `value` lacks. `NAME[].REST` needs at least one entry and REST in each. */
+function missing(value: unknown, fields: readonly string[]): string[] {
+  const has = (from: unknown, [name = "", ...rest]: readonly string[]): boolean => {
+    const key = name.replace(/\[\]$/u, "");
+    if (typeof from !== "object" || from === null || !(key in from)) {
+      return false;
+    }
+    const next = (from as Record<string, unknown>)[key];
+    if (key !== name) {
+      return Array.isArray(next) && next.length > 0 && next.every((entry) => has(entry, rest));
+    }
+    return rest.length === 0 || has(next, rest);
+  };
+  return fields.filter((field) => !has(value, field.split(".")));
+}
+
+it("prints every field that interface 1 covers", async () => {
+  const ws = workspace();
+  const [tech, art] = [`${ws.game}/tech`, `${ws.game}/art`];
+  ws.writeSessions([
+    { conversation: ART, crew: art, harness: "codex" },
+    { conversation: TECH, crew: tech, harness: "claude" },
+  ]);
+  const socket = await new CodexSocket(ws).listen();
+  const thread = { cwd: ws.repo, name: null, parentThreadId: null, projectId: null };
+  socket.on("thread/read", ({ threadId }: Record<string, unknown>) => ({
+    thread: { ...thread, id: threadId, source: "cli", status: { type: "idle" } },
+  }));
+  socket.on("thread/loaded/list", { data: [RESET], nextCursor: null });
+  ws.env.CODEX_CONTROL_SOCKET = socket.path;
+  /** Run `words` and expect exit `code` and the `fields` of its JSON document. */
+  const covers = async (
+    words: string[],
+    fields: string[],
+    { code = 0, env = {} }: { code?: number; env?: Record<string, string> } = {},
+  ) => {
+    const command = bare(ws, words);
+    const result = await execute({ ...command, env: { ...command.env, ...env } });
+    expect(result.code, `${words.join(" ")}\n${result.stderr}`).toBe(code);
+    const document = JSON.parse(result.stdout) as Record<string, unknown>;
+    expect([words, missing(document, ["schema", ...fields])]).toEqual([words, []]);
+    return document;
+  };
+  try {
+    const manifest = JSON.parse(readFileSync(join(KIT_ROOT, "package.json"), "utf8")) as {
+      coordinationKitInterface: number;
+    };
+    expect(await covers(["--version", "--json"], ["version"])).toMatchObject({
+      interface: manifest.coordinationKitInterface,
+    });
+    expect(manifest.coordinationKitInterface).toBe(1);
+
+    const session = ["name", "harness", "conversation"];
+    const inSession = (names: string[], prefix = "") => names.map((name) => `${prefix}.${name}`);
+    await covers(
+      ["crew", "join", art, "--harness", "codex", "--conversation", JOINED],
+      ["crew", "items", "lost", ...inSession(session, "session")],
+    );
+    await covers(
+      ["session", "rebind", "fixture-art", "--from", ART, "--to", RESET],
+      [
+        ...["harness", "session", "crew", "conversation", "bound", "duplicate"],
+        ...["registry.revision", "replaced.from", "replaced.revision"],
+      ],
+    );
+    writeFileSync(join(ws.coordinator, "body.md"), "Start.\n");
+    const send = ["msg", "send", "--key", "interface", "--body-file", "body.md"];
+    const sent = ["duplicate", "message.state", "message.senderVerification", "wake.status"];
+    expect(await covers([...send, "--session", "fixture-tech"], sent)).toMatchObject({
+      message: { id: KEYED },
+    });
+    await covers([...send, "--from", "delivery-kit", "--to", ws.game, "--default-crew"], sent);
+    const asker = { env: { CLAUDE_CODE_SESSION_ID: TECH } };
+    await covers(["question", "open", "--title", "Proceed?"], [], asker);
+    await covers(["hold", "set", tech, "--reason", "Pause"], []);
+
+    const list = await covers(
+      ["crew", "list"],
+      [
+        ...["revision", "root", "stateDir", "codexControlSocket"],
+        ...inSession(["app", "name", "path", "instructions"], "apps[]"),
+        ...["address", "app", "base", "cwd", "codexNativeCwd", "claudeLaunchCwd"].map(
+          (name) => `crews[].${name}`,
+        ),
+        "crews[].instructions",
+      ],
+    );
+    const [crew] = (list.crews as { address: string }[]).filter(({ address }) => address === art);
+    expect(
+      missing(
+        crew,
+        inSession([...session, "lead", "clearedFrom", "codexResetFrom", "frontend"], "sessions[]"),
+      ),
+    ).toEqual([]);
+    const checked = ["ok", "revision", "problems", "warnings"];
+    await covers(
+      ["crew", "check"],
+      [
+        ...checked,
+        ...inSession(
+          [...session, "crew", "exists", "running", "socket", "items", "lost"],
+          "sessions[]",
+        ),
+      ],
+    );
+    await covers(
+      ["question", "list", "--state", "pending"],
+      [...inSession(["id", "crew", "session", "state"], "questions[]")],
+    );
+    const report = [
+      ...["root", "filters.address", "store.status", "complete", "wakes.paused", "staleServers"],
+      ...["pendingQuestions[].crew", "activeHolds[].crew", "activeHolds[].scope", "unread[].to"],
+    ];
+    await covers(["status"], report);
+    await covers(["status", "--format", "json"], report);
+    await covers(["wake", "pause"], ["paused"]);
+    await covers(["wake", "resume"], ["paused"]);
+    // The fixture's apps have no checkouts, so the check reports problems.
+    await covers(["check"], ["ok", "warnings", "problems[].code", "problems[].message"], {
+      code: 1,
+    });
+  } finally {
+    await socket.close();
+  }
+});

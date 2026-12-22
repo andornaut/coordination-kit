@@ -70,6 +70,16 @@ describe("actual release package", () => {
     expect(
       execFileSync(process.execPath, [join(pkg, "dist/cli.js"), "--version"], { encoding: "utf8" }),
     ).toBe(`${test.version}\n`);
+    const { coordinationKitInterface } = JSON.parse(
+      readFileSync(join(pkg, "package.json"), "utf8"),
+    ) as { coordinationKitInterface: number };
+    expect(
+      JSON.parse(
+        execFileSync(process.execPath, [join(pkg, "dist/cli.js"), "--version", "--json"], {
+          encoding: "utf8",
+        }),
+      ),
+    ).toMatchObject({ interface: coordinationKitInterface });
   });
 
   it("refuses a missing required guide before emitting any release artifact", () => {

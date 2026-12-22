@@ -122,6 +122,8 @@ and store handlers.
 `VERSION` and `package.json` carry the version, and `pack` refuses a mismatch. The CLI and its
 JSON output, `coordination-kit.json`, the registry schema and on-disk formats follow semver. The
 package exports only `./package.json`; other kits run `dist/cli.js`. An incompatible change needs a major version.
+One to what the [interface](../reference/commands.md#interface) covers also raises
+`coordinationKitInterface` in `package.json`.
 
 A release is three files from `pack`:
 

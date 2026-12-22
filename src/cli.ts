@@ -42,7 +42,7 @@ import {
 import { workSync } from "./commands/workJournal.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io, type OutputFormat } from "./core/cli/io.ts";
 import type { CommandSpec } from "./core/cli/usage.ts";
-import { cliIdentity, VERSION } from "./core/cli/version.ts";
+import { cliIdentity, INTERFACE, VERSION } from "./core/cli/version.ts";
 const COMMANDS: readonly Command[] = Object.keys(SPECS) as Command[];
 const PATHS = COMMANDS.map((command) => ({ command, words: command.split(" ") })).sort(
   (a, b) => b.words.length - a.words.length,
@@ -57,7 +57,7 @@ const GLOBAL_HELP = [
   "  --format json|text  JSON by default, but text for msg inbox and msg close. Text only where a",
   "                      command prints it.",
   "  -h, --help          The help of the command or topic the other words name.",
-  "  --version [--json]  The version, or {schema, version, distSha256}.",
+  "  --version [--json]  The version, or {schema, version, interface, distSha256}.",
 ].join("\n");
 
 function topicHelp(words: readonly string[]): string | undefined {
@@ -281,7 +281,7 @@ function helpAnywhere(io: Io, args: readonly string[]): number | undefined {
 }
 
 /**
- * `--version`, with `--json` or `--format json` for `{schema, version, distSha256}`. Like `--help`,
+ * `--version`, with `--json` or `--format json` for `{schema, version, interface, distSha256}`. Like `--help`,
  * it ignores the command words around it once they name a command or topic; any other option is a
  * usage error.
  */
@@ -306,6 +306,7 @@ function printVersion(io: Io, args: readonly string[], format: OutputFormat | un
         Object.fromEntries([
           ["schema", 1],
           ["version", version],
+          ["interface", INTERFACE],
           ["distSha256", distSha256],
         ]),
       )}\n`,
