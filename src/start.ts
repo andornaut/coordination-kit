@@ -104,8 +104,6 @@ export interface PromptItem {
   channel?: string | undefined;
   /** Answer the directory-trust prompt, or throw why not. Without it, the prompt blocks the session. */
   answerTrust?: () => Promise<void>;
-  /** The directory-trust prompt was answered. */
-  trusted?: boolean;
   confirmed?: boolean;
   done?: boolean;
   blocked?: string;
@@ -128,13 +126,12 @@ async function promptStep(ports: PanePorts, item: PromptItem): Promise<PromptIte
     ports.tmux(["send-keys", "-t", item.pane, "Enter"]);
     return { ...item, confirmed: true };
   }
-  if (kind === "trust" && item.trusted) {
-    return item;
-  }
   if (kind === "trust" && item.answerTrust) {
     try {
+      // Claude draws the prompt again, and can lose the answer, when another session saves its trust. The
+      // next step then answers it again.
       await item.answerTrust();
-      return { ...item, trusted: true };
+      return item;
     } catch (error) {
       return {
         ...item,

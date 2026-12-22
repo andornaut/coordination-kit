@@ -30,6 +30,9 @@ const STEP_TIMEOUT_MS = 15000;
 const CONNECT_TIMEOUT_MS = 30000;
 /** How long a session may take to change its directory. */
 const MOVE_STEP_TIMEOUT_MS = 60000;
+/** How often a trust prompt is answered, and how long it then has to close. */
+const TRUST_ANSWERS = 5;
+const ANSWERED_TIMEOUT_MS = 2000;
 const MENU_ITEM = "Disconnect this session";
 /** The most items between the menu's first selection and MENU_ITEM. */
 const MENU_PRESSES = 3;
@@ -225,15 +228,20 @@ async function rename(pane: ClaudePane, title: string, readyMs: number): Promise
  */
 export async function arriveIn(pane: ClaudePane, directory: string, trust?: Trust): Promise<void> {
   const arrived = () => (pane.directory() === directory ? "arrived" : null);
-  let shown = await pane.until(
-    MOVE_STEP_TIMEOUT_MS,
-    () => arrived() ?? (trust && pane.trustSelection(directory) ? "trust" : null),
-  );
-  if (trust && shown === "trust") {
-    await pane.answerTrust(trust, directory);
-    shown = await pane.until(MOVE_STEP_TIMEOUT_MS, arrived);
+  const look = () =>
+    pane.until(
+      MOVE_STEP_TIMEOUT_MS,
+      () => arrived() ?? (trust && pane.trustSelection(directory) ? "trust" : null),
+    );
+  let shown = await look();
+  // Claude can lose an answer; see promptStep.
+  for (let answers = 0; shown === "trust" && answers < TRUST_ANSWERS; answers++) {
+    // eslint-disable-next-line no-await-in-loop
+    await pane.answerTrust(trust!, directory);
+    // eslint-disable-next-line no-await-in-loop
+    shown = (await pane.until(ANSWERED_TIMEOUT_MS, arrived)) ?? (await look());
   }
-  if (!shown) {
+  if (shown !== "arrived") {
     throw new StepFailed(pane.view().obstacle ?? "The session did not change its directory");
   }
 }

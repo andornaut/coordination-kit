@@ -87,6 +87,8 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
     untrusted: [] as string[],
     /** The trust dialog that shows. */
     question: null as { name: "move" | "trust"; directory: string; yes: boolean } | null,
+    /** How many answers the dialog loses, because Claude draws it again. */
+    lost: 0,
     /** Whether Down changes the highlighted option. */
     selects: true,
   };
@@ -201,6 +203,11 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
     }
     assert.equal(key, "Enter");
     assert.ok(yes, "Enter was sent while the declining option was highlighted");
+    if (world.lost > 0) {
+      world.lost--;
+      world.question!.yes = false;
+      return;
+    }
     world.question = null;
     world.untrusted = world.untrusted.filter((path) => path !== directory);
     if (name === "move") {
@@ -567,6 +574,19 @@ test("a terminal asks one question for every directory, and only a yes answers t
     assert.equal(code, agrees ? 0 : 1, reply);
     assert.equal(typed().length, agrees ? 6 : 0);
     assert.equal(sent.length, agrees ? 1 : 0);
+  }
+});
+
+test("a trust dialog that loses its answer is answered again", async (t) => {
+  for (const untrusted of ["root", "cwd"] as const) {
+    const world = workspace(t, { moves: true });
+    const { cwd, root, run, typed } = world;
+    world.world.untrusted = [{ cwd, root }[untrusted]];
+    world.world.lost = 1;
+    // eslint-disable-next-line no-await-in-loop
+    const { code, report } = await run(start, "app", "--trust", root, "--trust", cwd);
+    assert.equal(code, 0, JSON.stringify(report.problems));
+    assert.equal(typed().filter((key) => key === "Down").length, 2);
   }
 });
 
