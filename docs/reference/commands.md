@@ -472,10 +472,12 @@ coordination-kit crew rename APP/OLD APP/NEW
 Renames an app, or one crew of an app, everywhere in one step:
 
 - `coordination-kit.json`: the app key, or the crew in `roles` and `defaultRole`.
-- The store: a `name.renamed` event in the journal. Events keep the names they recorded and read
-  under the new one: messages, questions, holds, sessions, work records and their owners, and
-  `OLD:WORK_ID` references in hold targets and links.
-- The registry: each session's crew. Session names do not change.
+- The registry: each session's crew, and the name of each session of a crew whose session base
+  changes, keeping its number: `bob-2` becomes `robert-2`. The renamed sessions' wake files are
+  removed.
+- The store: a `name.renamed` event in the journal with the renamed sessions. Events keep the names
+  they recorded and read under the new ones: messages, questions, holds, sessions, work records,
+  their owners and assignees, and `OLD:WORK_ID` references in hold targets and links.
 - Each work file in an app's working tree whose `owner` names the former identity.
 
 Other kits' state folders keep their paths. Commit `coordination-kit.json` and the rewritten work
@@ -487,17 +489,20 @@ never configured again.
   `rename-not-authorized`.
 - `app rename` with `APP/CREW`, `crew rename` without, two crews of different apps and `OLD` equal
   to `NEW` are usage errors.
-- Refusals (exit 3): `rename-reserved`, either name is `coordination-kit/operator` or
-  `coordination-kit/watchdog`; `rename-unknown`, `OLD` is not configured, or was renamed to
-  another name; `rename-target-exists` with `NEW` as `reason`, `NEW` is configured, is a former
-  name or is a [retired](#app-retire) app.
+- Refusals (exit 3), before anything is written: `rename-reserved`, either name is
+  `coordination-kit/operator` or `coordination-kit/watchdog`; `rename-unknown`, `OLD` is not
+  configured, or was renamed to another name; `rename-target-exists` with `NEW` as `reason`, `NEW`
+  is configured, is a former name or is a [retired](#app-retire) app; `session-name-taken` with the
+  name as `reason`, a session of another crew has a new session name; `session-running` with the
+  names as `reason`, a session to rename runs or may run.
 - `config-conflict` and `registry-conflict` (exit 1): the configuration or registry changed
   during the command; run it again.
 
 The configuration is written first and the journal last. When the command stops in between, run
 it again: with `NEW` configured and `OLD` not, it finishes the registry, the work files and the
 journal record and reports `resumed: true`. Prints `{schema, kind, from, to, roles: [{from, to}],
-config, registry: {revision} | null, workFiles: [{path, from, to}], resumed}`.
+sessions: [{from, to}], config, registry: {revision} | null, workFiles: [{path, from, to}],
+resumed}`.
 
 ### app retire
 

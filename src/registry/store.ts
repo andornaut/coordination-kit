@@ -191,6 +191,7 @@ export function updateRegistry(
 /** Current names for the crews a registry records. */
 export interface RegistryRenames {
   readonly role: (name: string) => string;
+  readonly session: (name: string) => string;
 }
 
 /**
@@ -241,6 +242,7 @@ export function renameRegistry(
     (draft) => {
       for (const session of draft.sessions) {
         session.crew = renames.role(session.crew);
+        session.name = renames.session(session.name);
       }
     },
     options,

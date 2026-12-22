@@ -1,17 +1,25 @@
-// History under a renamed app or role reads under its current name. The journal keeps the names it
-// recorded, and `role rename` records each rename as a `name.renamed` event. Each read maps the
-// structured fields that name an app, a role or a work item through the renames recorded after the
-// event. Free text, bodies and evidence stay as recorded.
+// History under a renamed app or crew reads under its current name. The journal keeps the names it
+// recorded, and `app rename` and `crew rename` record each rename as a `name.renamed` event, with
+// the sessions whose names it changed. Each read maps the structured fields that name an app, a
+// crew, a session or a work item through the renames recorded after the event. Free text, bodies
+// and evidence stay as recorded.
 import type { Json, JsonObject, StoredEvent } from "./types.ts";
 
 /** The journal event kind of one rename. */
 export const RENAME_KIND = "name.renamed";
 
-/** One rename: an app ID with its role keys, or one role key. */
+/** A session name and the name a rename gives it. */
+export interface SessionMove {
+  readonly from: string;
+  readonly to: string;
+}
+
+/** One rename: an app ID with its crew keys, or one crew key, and the sessions it renamed. */
 export interface RenameStep {
   readonly kind: "app" | "role";
   readonly from: string;
   readonly to: string;
+  readonly sessions?: readonly SessionMove[];
 }
 
 /** KEY under the rename: a role maps only itself; an app maps itself and its `APP/ROLE` keys. */
@@ -28,10 +36,23 @@ export function renameStep(event: Pick<StoredEvent, "kind" | "payload">): Rename
   if (event.kind !== RENAME_KIND) {
     return undefined;
   }
-  const { from, kind, to } = event.payload;
-  return (kind === "app" || kind === "role") && typeof from === "string" && typeof to === "string"
-    ? { from, kind, to }
-    : undefined;
+  const { from, kind, sessions, to } = event.payload;
+  if (!(
+    (kind === "app" || kind === "role") &&
+    typeof from === "string" &&
+    typeof to === "string"
+  )) {
+    return undefined;
+  }
+  const moves = Array.isArray(sessions)
+    ? sessions.flatMap((move) => {
+        const { from: name, to: renamed } = (move ?? {}) as JsonObject;
+        return typeof name === "string" && typeof renamed === "string"
+          ? [{ from: name, to: renamed }]
+          : [];
+      })
+    : [];
+  return { from, kind, to, ...(moves.length === 0 ? {} : { sessions: moves }) };
 }
 
 /** The journal key of a rename: one per former and current name. */
@@ -91,16 +112,23 @@ export class NameHistory {
               ),
             role: (name: string) =>
               later.reduce((current, step) => renamedKey(step, current), name),
+            session: (name: string) =>
+              later.reduce(
+                (current, step) =>
+                  step.sessions?.find((move) => move.from === current)?.to ?? current,
+                name,
+              ),
           };
     this.#cache.set(from, renames);
     return renames;
   }
 }
 
-/** The current name of a recorded app ID or role key. */
+/** The current name of a recorded app ID, crew key or session name. */
 export interface Renames {
   readonly app: (name: string) => string;
   readonly role: (name: string) => string;
+  readonly session: (name: string) => string;
 }
 
 /** Fields whose string value is a role key. */
@@ -123,6 +151,9 @@ const APP_FIELDS = new Set(["app", "game", "pairedRepository", "repository"]);
 
 /** Fields whose string value is a work reference, `APP:WORK_ID`. */
 const WORK_FIELDS = new Set(["dependsOn", "item", "parent", "work"]);
+
+/** Fields whose string value is a session name, and arrays of session names. */
+const SESSION_FIELDS = new Set(["broadcast", "lead", "session"]);
 
 /** Arrays of role keys, or of objects with a `role`. */
 const ROLE_LISTS = new Set(["claudeRoles", "roles"]);
@@ -164,6 +195,9 @@ function text(renames: Renames, field: string, value: string, messageEndpoint: b
   }
   if (WORK_FIELDS.has(field)) {
     return workRefs(renames, value);
+  }
+  if (SESSION_FIELDS.has(field)) {
+    return renames.session(value);
   }
   return field === "scope" ? scope(renames, value) : value;
 }

@@ -1,11 +1,12 @@
-// `role rename FROM TO`: rename an app (`role rename OLD NEW`) or a role of one app
-// (`role rename APP/OLD APP/NEW`). It edits coordination-kit.json, records the rename in the
-// store's journal, renames the registry's role keys and app operations, and rewrites the work
-// files whose `owner` names it. Store history recorded under the former name reads under the new
-// one. The operator or a session of the renamed app may rename.
-import { lstatSync, mkdirSync, readFileSync } from "node:fs";
+// `app rename OLD NEW` and `crew rename APP/OLD APP/NEW`. A rename edits coordination-kit.json,
+// records the rename in the store's journal, renames the registry's crew keys and the sessions of
+// each crew whose session base changes, and rewrites the work files whose `owner` names it. Store
+// history recorded under a former name, session names included, reads under the new one. The
+// operator or a session of the renamed app may rename, while none of the renamed sessions runs.
+import { lstatSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { wakeFilePath, wakeServerPath } from "../adapters/claude/wakeFile.ts";
 import { OPERATOR, parseAddress, RESERVED_ROLES } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import type { Clock } from "../core/clock.ts";
@@ -13,13 +14,21 @@ import { validateConfig, type WorkspaceConfig } from "../core/configuration/conf
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { readJsonIfExists, writeDurable } from "../core/files/durable.ts";
 import { holdLock, type LockHandle } from "../core/files/lock.ts";
+import { sessionBase } from "../registry/crews.ts";
 import { type Registry, validateRegistry } from "../registry/schema.ts";
 import { renameRegistry } from "../registry/store.ts";
 import { optionalRegistry, type StoreServiceContext, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
-import { RENAME_KIND, renamedKey, renameEventKey, type RenameStep } from "../store/renames.ts";
+import {
+  RENAME_KIND,
+  renamedKey,
+  renameEventKey,
+  type RenameStep,
+  type SessionMove,
+} from "../store/renames.ts";
 import { retiredApps } from "../store/retirements.ts";
 import { identifyCaller, OPERATOR_ACTOR, sessionOf } from "../store/sessions/identity.ts";
+import { runningSessions } from "../store/sessions/running.ts";
 import { type Actor, ReasonedStoreError, StoreError } from "../store/types.ts";
 import { renamedOwners } from "../workfiles/owner.ts";
 import { Usage } from "./args.ts";
@@ -101,6 +110,67 @@ function plan(
   };
 }
 
+/**
+ * The sessions the rename gives new names: each session of a renamed crew whose name is the crew's
+ * former base or `BASE-N`, under the new base with the same number. A resumed rename may find
+ * either name in the registry.
+ */
+function sessionMoves(
+  config: WorkspaceConfig,
+  registry: Registry | undefined,
+  step: Plan,
+): SessionMove[] {
+  // A rename keeps the app's `short`, which a crew's base uses in an app with several crews.
+  const entry = config.apps[step.kind === "app" && !step.resumed ? step.from : step.app];
+  const app = (key: string) => parseAddress(key).app;
+  const base = (key: string) => sessionBase({ apps: { [app(key)]: entry! } }, key);
+  return step.roles.flatMap((move) => {
+    const [from, to] = [base(move.from), base(move.to)];
+    if (from === to) {
+      return [];
+    }
+    return (registry?.sessions ?? []).flatMap(({ crew, name }) => {
+      if (crew !== move.from && crew !== move.to) {
+        return [];
+      }
+      const number = [from, to]
+        .map((prefix) => (name.startsWith(prefix) ? name.slice(prefix.length) : undefined))
+        .find((rest) => rest !== undefined && /^(?:-[0-9]+)?$/u.test(rest));
+      return number === undefined ? [] : [{ from: `${from}${number}`, to: `${to}${number}` }];
+    });
+  });
+}
+
+/**
+ * Refuse a rename whose new session name another crew's session has (`session-name-taken`), or
+ * while a renamed session runs or may run (`session-running`).
+ */
+async function checkSessions(
+  context: StoreServiceContext,
+  registry: Registry | undefined,
+  step: Plan,
+  moves: readonly SessionMove[],
+): Promise<void> {
+  const crews = new Set(step.roles.flatMap(({ from, to }) => [from, to]));
+  const sessions = (registry?.sessions ?? []).filter(({ crew }) => crews.has(crew));
+  const others = new Set(
+    (registry?.sessions ?? []).filter(({ crew }) => !crews.has(crew)).map(({ name }) => name),
+  );
+  const taken = moves.find(({ to }) => others.has(to));
+  if (taken !== undefined) {
+    throw new ReasonedStoreError("session-name-taken", taken.to);
+  }
+  const named = new Set(moves.flatMap(({ from, to }) => [from, to]));
+  const running = await runningSessions(
+    context,
+    sessions.filter(({ name }) => named.has(name)),
+  );
+  const busy = [...running].filter(([, state]) => state !== false).map(([name]) => name);
+  if (busy.length > 0) {
+    throw new ReasonedStoreError("session-running", busy.join(", "));
+  }
+}
+
 /** The raw configuration with the rename applied: keys and order otherwise as written. */
 function renamedConfig(raw: Record<string, unknown>, step: RenameStep): Record<string, unknown> {
   const { from, kind, to } = step;
@@ -142,11 +212,19 @@ function writeOwnerEdits(edits: ReturnType<typeof ownerEdits>): void {
 
 /** Record the rename in the journal once; a repeated rename finds it recorded. */
 function recordRename(store: Store, actor: Actor, step: RenameStep): void {
+  const sessions = step.sessions ?? [];
   store.append({
     actor,
     key: renameEventKey(step),
     kind: RENAME_KIND,
-    payload: { from: step.from, kind: step.kind, to: step.to },
+    payload: {
+      from: step.from,
+      kind: step.kind,
+      ...(sessions.length === 0
+        ? {}
+        : { sessions: sessions.map(({ from, to }) => ({ from, to })) }),
+      to: step.to,
+    },
   });
 }
 
@@ -162,7 +240,10 @@ function renameRegistryKeys(
     clock,
     layout,
     revision,
-    { role: (name) => renamedKey(step, name) },
+    {
+      role: (name) => renamedKey(step, name),
+      session: (name) => step.sessions?.find(({ from }) => from === name)?.to ?? name,
+    },
     { held: lock },
   );
 }
@@ -201,6 +282,8 @@ export interface RenameOutput {
   readonly from: string;
   readonly to: string;
   readonly roles: readonly { readonly from: string; readonly to: string }[];
+  /** The sessions renamed with their crew's base. */
+  readonly sessions: readonly SessionMove[];
   readonly config: string;
   /** The registry revision after the rename, or null without a registry. */
   readonly registry: { readonly revision: number } | null;
@@ -213,7 +296,7 @@ export interface RenameOutput {
   readonly resumed: boolean;
 }
 
-/** Apply `role rename FROM TO` under the journal writer and registry locks. */
+/** Apply a rename under the journal writer and registry locks. */
 export async function renameIdentity(
   context: StoreServiceContext,
   from: string,
@@ -222,11 +305,14 @@ export async function renameIdentity(
   const { layout } = context;
   const configBytes = readFileSync(layout.configFile);
   let recorded: { readonly actor: Actor; readonly step: RenameStep } | undefined;
-  const output = await withStore(context, (store) => {
-    const step = plan(layout.config, store.renameSteps(), retiredApps(store), from, to);
+  const output = await withStore(context, async (store) => {
+    const planned = plan(layout.config, store.renameSteps(), retiredApps(store), from, to);
     // A resumed rename reads a registry that may still hold the former keys.
-    const registry = step.resumed ? formerRegistry(layout) : optionalRegistry(context);
-    const actor = authorize(context, registry, step);
+    const registry = planned.resumed ? formerRegistry(layout) : optionalRegistry(context);
+    const actor = authorize(context, registry, planned);
+    const sessions = sessionMoves(layout.config, registry, planned);
+    await checkSessions(context, registry, planned, sessions);
+    const step = { ...planned, sessions };
     recorded = { actor, step };
     return store.transaction(() => {
       const edits = ownerEdits(layout, (key) => renamedKey(step, key));
@@ -256,6 +342,11 @@ export async function renameIdentity(
           lock,
         );
         writeOwnerEdits(edits);
+        for (const { from: name } of sessions) {
+          for (const path of [wakeFilePath(layout, name), wakeServerPath(layout, name)]) {
+            rmSync(path, { force: true });
+          }
+        }
         return {
           config: resolve(layout.configFile),
           from,
@@ -264,6 +355,7 @@ export async function renameIdentity(
           resumed: step.resumed,
           roles: step.roles,
           schema: 1 as const,
+          sessions,
           to,
           workFiles: edits.map(({ from: owner, path, to: renamed }) => ({
             from: owner,
@@ -284,7 +376,6 @@ export async function renameIdentity(
   return output;
 }
 
-/** `role rename FROM TO`. */
 /** `app rename OLD NEW`: rename an app. */
 export const appRename: Handler = storeVerb(
   "app rename",
