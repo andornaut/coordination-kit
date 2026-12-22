@@ -26,8 +26,8 @@
 
 ## Clear chain
 
-`clearedFrom` lists the conversations a Claude session was cleared from by proven `/clear`, oldest
-first: distinct canonical UUIDs, at most 16, keeping the newest. A Claude process keeps the ID it
+`clearedFrom` lists the conversations a Claude session was cleared from by proven `/clear`, or a
+Mistral session by a `clear` start, oldest first: distinct canonical UUIDs, at most 16, keeping the newest. A Claude process keeps the ID it
 was launched with after `/clear`, so a wake server whose launch ID is the session's conversation or
 in this list serves that session. `codexResetFrom` records proven Codex reset predecessors from
 [session rebind](commands.md#session-rebind) the same way; its last entry proves the source of an
@@ -42,7 +42,8 @@ Configuration and events name crews, never conversation IDs. Only these write th
 - The first command of a Claude conversation whose transcript proves its `/clear` from a session's
   conversation, directly or through several `/clear`s, moves that session to it and appends the old IDs
   to `clearedFrom`.
-- A Mistral `clear` start moves the session its previous marker names.
+- A Mistral `clear` start moves the session its previous marker names and appends the old ID to
+  `clearedFrom`.
 - [`session rebind`](commands.md#session-rebind) moves a Codex session after a proven reset.
 - [`crew leave`](commands.md#crew-leave) removes a session.
 - [`app rename` and `crew rename`](commands.md#app-rename-and-crew-rename) change each session's

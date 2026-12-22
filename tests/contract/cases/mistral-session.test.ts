@@ -212,8 +212,9 @@ describe("Mistral native hook wire", () => {
       session: { conversation: THIRD },
     });
     expect(report.final).toMatchObject({ conversation: THIRD, active: true });
+    // Each clear appends the conversation it left, as a Claude clear does.
     expect(ws.registry().sessions).toMatchObject([
-      { conversation: THIRD, hookedAt: expect.any(String) as string },
+      { clearedFrom: [FIRST, SECOND], conversation: THIRD, hookedAt: expect.any(String) as string },
     ]);
   });
   it("refuses duplicate live UUIDs for both callers and permits retry after the ambiguity clears", () => {

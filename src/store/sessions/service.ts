@@ -279,7 +279,10 @@ export async function storeJoin(
     refuseOtherCrew(moved, target);
     request.prepare?.();
     const next = writeRegistry(context, crews, (draft) => {
-      moveSession(draft, moved.name, session.conversation);
+      moveSession(draft, moved.name, session.conversation, {
+        field: "clearedFrom",
+        from: [moved.conversation],
+      });
     });
     return startSession(context, next, moved.name, request, {
       cleared: { from: moved.conversation },

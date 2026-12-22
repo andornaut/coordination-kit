@@ -61,7 +61,7 @@ export function nextSessionName(
 }
 
 /**
- * Move the session `name` of `draft` to `conversation`. With `lineage`, its `field` lists the
+ * Move the session `name` of `draft` to `conversation`. Its lineage `field` lists the
  * conversations it moved from, oldest first: the non-empty `from` after the earlier ones, keeping
  * the newest LINEAGE_DEPTH. The new conversation is never listed.
  */
@@ -69,13 +69,10 @@ export function moveSession(
   draft: RegistryDraft,
   name: string,
   conversation: string,
-  lineage?: { readonly field: "clearedFrom" | "codexResetFrom"; readonly from: readonly string[] },
+  lineage: { readonly field: "clearedFrom" | "codexResetFrom"; readonly from: readonly string[] },
 ): void {
   const session = draft.sessions.find((each) => each.name === name)!;
   session.conversation = conversation;
-  if (lineage === undefined) {
-    return;
-  }
   const { field, from } = lineage;
   const earlier = (session[field] ?? []).filter((id) => !from.includes(id) && id !== conversation);
   session[field] = [...earlier, ...from].slice(-LINEAGE_DEPTH);

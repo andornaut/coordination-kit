@@ -427,7 +427,7 @@ kits derive their state folders from `root` as `<root>/.<kit>/`
   an invalid [socket setting](#codex-control-socket) refuses `codex-control-socket-invalid`.
   `stateDir` is reported before the state folder exists, and a root without a registry reads as
   revision 0 with no sessions.
-- `clearedFrom` lists the conversations a Claude session was cleared from and `codexResetFrom` the
+- `clearedFrom` lists the conversations a Claude or Mistral session was cleared from and `codexResetFrom` the
   proven Codex reset predecessors, oldest first, each at most 16. `mistralSession` is
   `{conversation, cwd, pid, startTime}` for exactly one live active marker matching a Mistral session,
   else null. An app's `branch` is its checkout's
