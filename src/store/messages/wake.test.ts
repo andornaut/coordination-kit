@@ -676,6 +676,39 @@ describe("Codex wakes", () => {
     expect(codex.adds()).toEqual([]);
     expect(store.index.rows("wakes")[0]?.detail).toBe("state-unavailable");
   });
+
+  it.each([
+    ["accepts an idle thread with no turn yet", { type: "idle" }, true, [], "accepted"],
+    [
+      "refuses an active thread with no turn",
+      { activeFlags: [], type: "active" },
+      true,
+      [],
+      "refused",
+    ],
+    [
+      "refuses an idle thread whose latest turn runs",
+      { type: "idle" },
+      true,
+      ["inProgress"],
+      "refused",
+    ],
+    ["refuses a thread without the direct-input flag", { type: "idle" }, undefined, [], "refused"],
+  ] as const)("%s", async (_name, status, canAcceptDirectInput, turns, outcome) => {
+    const codex = fakeCodex(ART);
+    const call = codex.client.call.bind(codex.client);
+    codex.client.call = (method, params) =>
+      method === "thread/read"
+        ? Promise.resolve({
+            thread: { canAcceptDirectInput, id: ART, parentThreadId: null, source: "cli", status },
+          })
+        : method === "thread/turns/list"
+          ? Promise.resolve({ data: turns.map((turn, n) => ({ id: `turn-${n}`, status: turn })) })
+          : call(method, params);
+    const { send } = await setup({ connect: () => Promise.resolve(codex.client) });
+    expect(await send(ART_CREW)).toMatchObject({ status: outcome });
+    expect(codex.adds()).toHaveLength(outcome === "accepted" ? 1 : 0);
+  });
 });
 
 describe("abandoned claims", () => {
