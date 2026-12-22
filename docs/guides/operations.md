@@ -127,6 +127,16 @@ within the checkout is supported.
 After an update of Coordination Kit, run `pi-roam restart --pi SERVER`. `pi-roam apply`
 keeps the old plugin code.
 
+Each tool controls its own layer, and a refusal comes from the one that you ran:
+
+| To                                                   | Use                                                |
+| ---------------------------------------------------- | -------------------------------------------------- |
+| Start, stop or restart the sessions of the workspace | `workspace-kit start`, `stop` or `restart`         |
+| See the sessions, their crews and problems           | `workspace-kit status`                             |
+| Start, restart or inspect the server and its version | `pi-roam start`, `restart` or `status --pi SERVER` |
+
+`workspace-kit` never stops or restarts the server.
+
 ## Rename the workspace root
 
 Run every command from a plain shell outside the workspace's sessions.

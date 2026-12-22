@@ -1,4 +1,4 @@
-// Dispatch workspace-kit commands. Reports go to stdout as JSON; usage errors and
+// Dispatch workspace-kit commands. Reports go to stdout; usage errors and
 // failures go to stderr.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -46,6 +46,7 @@ function printVersion(json: boolean, entry: string): number {
  * session or crew is unknown. entry is the executing CLI file, which --version --json hashes.
  */
 export async function main(args: string[], entry: string): Promise<number> {
+  let json = false;
   try {
     if (args[0] === WAKE_FILTER) {
       return await runWakeFilter(args.slice(1));
@@ -59,6 +60,7 @@ export async function main(args: string[], entry: string): Promise<number> {
       return printVersion(invocation.json, entry);
     }
     const { request } = invocation;
+    json = request.format === "json";
     if (request.command === "init") {
       return runInit({}, request);
     }
@@ -86,7 +88,11 @@ export async function main(args: string[], entry: string): Promise<number> {
     return await runSessionCommand({}, request);
   } catch (error) {
     if (error instanceof Refusal) {
-      console.error(JSON.stringify({ error: error.code, ...error.detail }));
+      console.error(
+        json
+          ? JSON.stringify({ error: error.code, ...error.detail })
+          : `workspace-kit: ${error.message} [${error.code}]`,
+      );
       return EXIT_REFUSED;
     }
     for (const line of errorMessage(error).split("\n").filter(Boolean)) {

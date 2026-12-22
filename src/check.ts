@@ -19,12 +19,12 @@ import { deliveryCheck, notifyProblems } from "./delivery-runner.ts";
 import { kitProblems, kitVersions } from "./installed-kits.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
 import { Refusal } from "./refusal.ts";
+import { printReport } from "./report.ts";
 import type { Ports, Request, WorkspaceSettings } from "./types.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 /** Run a parsed `check`: print its report and return 1 when it lists problems. */
 export function runCheck(ports: Ports, request: Request): number {
-  const output = ports.output ?? console.log;
   const root = workspaceRoot(ports.env ?? process.env, request);
   const problems: Problem[] = [];
   // A refusal, such as a missing workspace-kit.json, stops the check; any other failure is a problem.
@@ -85,24 +85,18 @@ export function runCheck(ports: Ports, request: Request): number {
     problems.push(...delivery.problems);
     warnings.push(...delivery.warnings);
   }
-  output(
-    JSON.stringify(
-      {
-        schema: 3,
-        ok: !problems.length,
-        revision: crewList?.revision ?? null,
-        kits,
-        coordination: { check: coordination },
-        delivery: {
-          managed: settings?.deliveryManaged ?? null,
-          check: delivery && !("error" in delivery) ? delivery.report : delivery,
-        },
-        problems,
-        warnings,
-      },
-      null,
-      2,
-    ),
-  );
+  printReport(ports, request, {
+    schema: 3,
+    ok: !problems.length,
+    revision: crewList?.revision ?? null,
+    kits,
+    coordination: { check: coordination },
+    delivery: {
+      managed: settings?.deliveryManaged ?? null,
+      check: delivery && !("error" in delivery) ? delivery.report : delivery,
+    },
+    problems,
+    warnings,
+  });
   return problems.length ? EXIT_PROBLEMS : EXIT_OK;
 }

@@ -113,8 +113,8 @@ export const options: Record<string, OptionSpec> = {
   },
   format: {
     type: "string",
-    value: "json",
-    description: "Output format. json, the default, is the only format.",
+    value: "text|json",
+    description: "Output format. text is the default, and json is for tools.",
   },
   help: { type: "boolean", short: "h", description: "Show this help." },
 };
@@ -130,7 +130,7 @@ export const commands: Record<string, CommandSpec> = {
     description:
       "Install the kits that are missing at the root, a primary Git checkout, at the versions " +
       "of this release. Create coordination-kit.json and workspace-kit.json where they do not " +
-      "exist, register each app, and run check. Print one JSON report with the changed files " +
+      "exist, register each app, and run check. Print one report with the changed files " +
       "and the command that starts the sessions. Repeating it changes nothing, and an existing " +
       "setting is kept. It commits nothing and starts no session.",
   },
@@ -142,7 +142,7 @@ export const commands: Record<string, CommandSpec> = {
       "Read-only and configuration only. Validate workspace-kit.json, the kits installed at " +
       "the workspace root and their peer ranges, the crews' working directories and the " +
       "notify addresses, and run coordination-kit check and delivery-kit check. Read no " +
-      "runtime state. Print one JSON report and exit 1 if it lists problems. A selection " +
+      "runtime state. Print one report and exit 1 if it lists problems. A selection " +
       "limits the working directory checks to the crews of those sessions.",
   },
   status: {
@@ -152,8 +152,8 @@ export const commands: Record<string, CommandSpec> = {
     description:
       "Read-only and runtime only. Report each selected session's tmux pane, conversation " +
       "and group, coordination-kit crew check, the workspace wake pause, each crew's " +
-      "pending questions, active holds and unread messages, and delivery-kit status for " +
-      "the runner. Print one JSON report and exit 0. Without a selection, report every " +
+      "pending questions and unread messages, and delivery-kit status for " +
+      "the runner. Print one report and exit 0. Without a selection, report every " +
       "session.",
   },
   pick: {
@@ -172,7 +172,7 @@ export const commands: Record<string, CommandSpec> = {
     title: "Write the startup instructions of each selected session.",
     description:
       "Write each session's startup instructions under the state directory and print the " +
-      "JSON report. --send also sends them to each verified live session, and exits 1 when " +
+      "report. --send also sends them to each verified live session, and exits 1 when " +
       "it reports an orientation as not-sent or unavailable.",
   },
   start: {
@@ -218,7 +218,7 @@ export const commands: Record<string, CommandSpec> = {
     title: "Put live sessions under their group in the native app.",
     description:
       "Correct the group of each selected live Claude or Codex session without a launch, stop " +
-      "or restart, and print one JSON report. A session whose group is verified is left alone. " +
+      "or restart, and print one report. A session whose group is verified is left alone. " +
       "A session that is busy, holds a draft, shows a dialog, has a pending question or cannot " +
       "be verified is skipped. The session that runs the command is regrouped once it is idle. " +
       "Exits 1 when a session is skipped or fails.",
@@ -381,7 +381,7 @@ function scan(argv: string[]): { at: number; version: number } {
 type ParsedValues = Record<string, string | boolean | (string | boolean)[] | undefined>;
 
 /**
- * Parse ARGS against the options NAMES. An unknown option and a --format other than json are
+ * Parse ARGS against the options NAMES. An unknown option and a --format other than text or json are
  * usage errors that point to the help of COMMAND.
  */
 function parseOptions(
@@ -420,8 +420,8 @@ function parseOptions(
     throw usage(errorMessage(error).split(". ")[0] ?? "");
   }
   const { format } = parsed.values;
-  if (format !== undefined && format !== "json") {
-    throw usage(`Unsupported --format ${String(format)}: only json is supported`);
+  if (format !== undefined && format !== "json" && format !== "text") {
+    throw usage(`Unsupported --format ${String(format)}: use text or json`);
   }
   return parsed;
 }
@@ -458,6 +458,7 @@ function parseRequest(command: string, args: string[]): Request {
     crews: selects === "crews" ? given : [],
     all,
     root: text(values.root),
+    format: values.format === "json" ? "json" : "text",
     send: values.send === true,
     now: values.now === true,
     whenIdle: values["when-idle"] === true,

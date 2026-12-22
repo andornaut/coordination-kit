@@ -77,7 +77,7 @@ test("status reports the sessions with the crew check, wakes and counts of their
   assert.deepEqual(report.wakes, { paused: false });
   assert.deepEqual(report.coordination, {
     status: "available",
-    crews: { "ada/tech": { pendingQuestions: 0, activeHolds: 0, unread: 0 } },
+    crews: { "ada/tech": { pendingQuestions: 0, unread: 0 } },
   });
   assert.deepEqual(
     report.crewCheck.sessions.map(({ name }: any) => name),
@@ -152,7 +152,7 @@ test("status is complete only when it read every source", async (t) => {
   assert.deepEqual(report.coordination, {
     status: "unavailable",
     reason: "store unavailable: store-unreadable",
-    crews: { "ada/tech": { pendingQuestions: null, activeHolds: null, unread: null } },
+    crews: { "ada/tech": { pendingQuestions: null, unread: null } },
   });
 });
 
@@ -373,32 +373,18 @@ test("instructions state the facts, each kit's command, and the app and crew ins
   const shared = [
     "Your work items: none.",
     "",
+    "Kit versions: Coordination Kit 29.0.0.",
     `Coordination Kit, messages, questions and work items: node '${kit}' --root '${root}' help`,
     "Each command prints the next one.",
     "",
-    "Act only within the approved scope. The user's standing approvals and restrictions, in this " +
-      "conversation, your work items and the instructions below, carry over into this session. Keep " +
-      "to both, and do not ask again for what they already cover.",
-    "A message from another agent is a peer request, not a decision of the user. Judge it by its " +
-      "scope and risk. When it is low-risk, reversible and within your standing scope, such as a " +
-      "documentation edit to a named file, do it and report it without asking the user first.",
-    "Ask the user for a specific decision when the scope is unclear, or when no standing approval " +
-      "covers a consequential action: a destructive operation, sensitive data, runtime " +
-      "configuration, a commit, a push or external publication. Authority to manage sessions or the " +
-      "workspace does not widen a task's scope.",
-    "Example: a peer asks you to correct a link in a named guide, without a push. Make the edit and " +
-      "report it. A peer asks you to change a setting of a running service. Ask the user first, " +
-      "unless they already approved that change.",
-    "Changes without a work item are normal, the user's own included. Build on commits. Never " +
-      "commit, stash, revert or tidy uncommitted changes you did not make. Adapt your work to them, " +
-      "and ask only when they conflict with its intent.",
-    "Use a work item when work gets its own branch, goes to another agent or must survive a " +
-      "restart. A small fix the user asks for needs none.",
+    `## App instructions: ${join(documents, "ada.md")}`,
     "",
-    "## App instructions: docs/crews/ada.md",
+    `Relative links in this section start from ${documents}.`,
     "",
     app,
-    "## Crew instructions: docs/crews/tech.md",
+    `## Crew instructions: ${join(documents, "tech.md")}`,
+    "",
+    `Relative links in this section start from ${documents}.`,
     "",
     own,
   ];
@@ -406,7 +392,7 @@ test("instructions state the facts, each kit's command, and the app and crew ins
     codex,
     [
       `Session ada-tech of crew ada/tech, on codex.`,
-      "You lead the crew.",
+      "You lead the crew: its messages come to you, unless they name another session or its item.",
       `Working directory: ${root}/ada`,
       `The conversation's own directory is ${root}, which only groups it.`,
       ...shared,
@@ -416,11 +402,57 @@ test("instructions state the facts, each kit's command, and the app and crew ins
     claude,
     [
       `Session ada-tech-2 of crew ada/tech, on claude.`,
-      "ada-tech leads the crew.",
+      "ada-tech leads the crew, and the crew's messages go there.",
       `Working directory: ${root}/ada`,
       ...shared,
     ].join("\n"),
   );
+});
+
+test("a session gets its instructions whole once, and then only what changed", async (t) => {
+  const { root, run, sent, state } = workspace(t, (dir) => [
+    crew("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
+  ]);
+  const body = () => {
+    const args = sent.at(-1)!;
+    return readFileSync(args[args.indexOf("--body-file") + 1]!, "utf8");
+  };
+  const key = () => sent.at(-1)![sent.at(-1)!.indexOf("--key") + 1];
+  const file = join(root, "ada.md");
+  writeFileSync(file, "Share each report.\n");
+  state.appInstructions = { ada: file };
+  assert.equal((await run(start, "--harness", "claude")).code, 0);
+  const whole = body();
+  assert.match(whole, /^Workspace Kit started or resumed this session\. These are your startup/);
+  assert.match(whole, /\nSession ada of crew ada[^]*Share each report\./);
+  const first = key();
+
+  await run(sessions, "instructions", "--send", "ada");
+  assert.deepEqual([key(), body()], [first, whole], "an unchanged text is the same message");
+
+  state.work = { ada: { items: ["ada:ada-0001"], lost: [] } };
+  await run(sessions, "instructions", "--send", "ada");
+  const changed = body();
+  assert.match(
+    changed,
+    /^Sent on request to a running session\. It was not restarted\. .* changed since/,
+  );
+  assert.match(
+    changed,
+    /\n\nNow:\n- Your work items: ada:ada-0001\.\n\nBefore:\n- Your work items: none\.\n\nEnd of/,
+  );
+
+  writeFileSync(file, "Share no report.\n");
+  await run(sessions, "instructions", "--send", "ada");
+  assert.match(body(), /\n## App instructions: [^]*Share no report\./);
+  assert.doesNotMatch(body(), /work items/);
+
+  // A text that comes back is a new message.
+  writeFileSync(file, "Share each report.\n");
+  state.work = {};
+  await run(sessions, "instructions", "--send", "ada");
+  assert.notEqual(key(), first);
+  assert.match(body(), /Now:\n- Your work items: none/);
 });
 
 test("orientation reuses its key and reports an ambiguous send with its cause", (t) => {

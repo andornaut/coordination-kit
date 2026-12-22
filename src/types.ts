@@ -279,6 +279,7 @@ export interface Request {
   /** Select every session. */
   all: boolean;
   root: string | undefined;
+  format: "text" | "json";
   /** instructions: send them. */
   send: boolean;
   /** start: the least number of sessions of the harness in each crew. */

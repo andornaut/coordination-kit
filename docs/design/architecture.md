@@ -7,11 +7,11 @@ modules.
 
 ## Ownership
 
-| Owner            | Owns                                                                                                                                                                                                                                                                                      |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Coordination Kit | Crews and their sessions, the [registry](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/registry.md), messages, questions, holds, wake delivery and [work records](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/store.md#work-records). |
-| Delivery Kit     | The [resident runner](https://github.com/andornaut/delivery-kit/blob/main/docs/reference/runner.md) and the delivery of each app.                                                                                                                                                         |
-| Workspace Kit    | Processes: tmux, launching, stopping and grouping frontends, startup instructions and Delivery Kit runner startup.                                                                                                                                                                        |
+| Owner            | Owns                                                                                                                                                                                                                                                                               |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Coordination Kit | Crews and their sessions, the [registry](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/registry.md), messages, questions, wake delivery and [work records](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/store.md#work-records). |
+| Delivery Kit     | The [resident runner](https://github.com/andornaut/delivery-kit/blob/main/docs/reference/runner.md) and the delivery of each app.                                                                                                                                                  |
+| Workspace Kit    | Processes: tmux, launching, stopping and grouping frontends, startup instructions and Delivery Kit runner startup.                                                                                                                                                                 |
 
 A question that needs a conversation ID is Coordination Kit's, and one that
 needs a process or pane is Workspace Kit's.
@@ -67,7 +67,8 @@ conversation.
 Coordination Kit names each session. The first session of a crew has the
 crew's name, such as `ada-tech` for the crew `tech` of the app with the short
 name `ada`, or the app's ID for an app with one crew, such as `workspace-kit`.
-Each later one adds a number, such as `ada-tech-2`.
+Each later one adds a number, such as `ada-tech-2`. A session keeps its name, also
+through a restart and after an earlier session of the crew leaves.
 
 The name is the tmux window in `claude-SUFFIX`, `codex-SUFFIX`,
 `mistral-SUFFIX` or `pi-SUFFIX`, with the suffix from
@@ -426,36 +427,31 @@ by itself.
 The instructions are in
 `.workspace-kit/session-instructions/<conversation>-<hash>.md`. They carry:
 
-- the session's name, crew, harness and conversation, and which session leads;
+- the session's name, crew and harness, and which session leads;
 - its working directory;
 - the work items that it holds, and those that others took since its last start;
-- one line for each kit installed at the root: its purpose and exact command;
-- the rules:
-  - act only within the approved scope. The user's standing approvals and
-    restrictions carry over, and what they cover needs no further approval;
-  - judge a request from another agent by its scope and risk. Do a low-risk,
-    reversible one within the standing scope, and report it;
-  - ask the user when the scope is unclear, or when no standing approval covers a
-    consequential action. Authority to manage sessions or the workspace does not
-    widen a task's scope;
-  - an example that contrasts a documentation edit with a runtime change;
-  - changes without a work item are normal, the user's own included. Build on
-    commits, never commit, stash, revert or tidy uncommitted changes that the
-    session did not make, adapt to them, and ask only when they conflict with the
-    work's intent;
-  - use a work item when work gets its own branch, goes to another agent or must
-    survive a restart. A small fix that the user asks for needs none;
+- the versions of the kits installed at the root, and one line for each kit: its
+  purpose and exact command;
 - the app instructions verbatim under `## App instructions: PATH`, and then the
   crew instructions verbatim under `## Crew instructions: PATH`, each when
-  `crew list` reports its file.
+  `crew list` reports its file. PATH is absolute, and a line names the folder
+  from which the relative links of the file start.
+
+They repeat no general rules, such as on approvals and work items. Those are
+Coordination Kit's, in the managed section of each app's `AGENTS.md`, which
+`coordination-kit init` writes and `workspace-kit init` runs.
 
 Coordination Kit resolves and checks the instructions files; see its
 [instructions](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/configuration.md#instructions).
 A reported file that cannot be read fails the startup instructions. A new file
 replaces the conversation's earlier one.
 
-The message key covers the session, its conversation and the text, so a repeated
-send returns the stored message and a changed fact sends a new one. A Vibe
+The message starts with the reason it was sent, says that it needs no reply and
+names the latest copy, `<conversation>-sent.md`, for a session that lost the text
+to a context compaction. The first message of a conversation has the whole text.
+A later one has only what changed: each new and earlier line of the facts, and each changed instructions file whole. Workspace Kit keeps the last
+message, so an unchanged text sends nothing new, and a retry sends the same
+message under the same key. A Vibe
 session collects its messages itself.
 
 ## Wakes
@@ -540,7 +536,8 @@ The runner reports are described under [status](../reference/commands.md#status)
 Workspace Kit runs the workspace's installed Coordination Kit CLI with
 `--root` set to the workspace and without the caller's native session IDs, so
 Coordination Kit treats it as the reserved `operator` identity. Workspace Kit
-imports no Coordination Kit modules and reads none of its files.
+imports no Coordination Kit modules and reads none of its files. It asks for JSON
+with `--format json` in each call to Coordination Kit and Delivery Kit.
 
 | Command                                        | Workspace Kit uses                                                                                                                                                                                                      |
 | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -548,10 +545,11 @@ imports no Coordination Kit modules and reads none of its files.
 | `crew join CREW --harness H --conversation ID` | Adding a session, and before each launch its start, whose reply gives the held and lost work items                                                                                                                      |
 | `crew check [CREW...]`                         | In `status`, whose problems it lists, and before the launches of `start`: whether each conversation exists on its harness and the Codex socket answers                                                                  |
 | `session rebind NAME --from ID --to ID`        | A Codex thread change that `rebind` observed                                                                                                                                                                            |
+| `init`                                         | The managed `AGENTS.md` sections, by `init`                                                                                                                                                                             |
 | `check`                                        | Part of `check`: each app's work files and documentation                                                                                                                                                                |
 | `question list --state pending`                | Sessions that `regroup` must leave alone                                                                                                                                                                                |
 | `wake pause`, `wake resume`                    | By `stop --all` and the next `start`                                                                                                                                                                                    |
-| `status --format json`                         | The wake pause, and each crew's pending questions, active holds and unread messages and stale wake servers                                                                                                              |
+| `status --format json`                         | The wake pause, and each crew's pending questions, unread messages and stale wake servers                                                                                                                               |
 | `msg send --session NAME --key KEY`            | Startup instructions, keyed so a retry returns the stored original                                                                                                                                                      |
 | `wake serve`                                   | The MCP server in each Claude frontend's launch configuration, behind the [filter](#wakes) when it launches in the root                                                                                                 |
 
@@ -575,11 +573,11 @@ Ignore the state folders in Git. Configuration stays tracked:
 
 ## Compatibility
 
-Package peers are Coordination Kit `>=28.0.0` and Delivery Kit `>=28.0.0 <29.0.0`.
+Package peers are Coordination Kit `>=29.0.0` and Delivery Kit `>=29.0.0 <30.0.0`.
 Coordination Kit's `package.json` states its interface number in
 `coordinationKitInterface`. It changes only when a command, output field or exit
 code that Workspace Kit uses changes incompatibly, so the range has no upper end.
-Workspace Kit needs interface 1. Workspace Kit finds each kit's CLI through the `bin` entry
+Workspace Kit needs interface 2. Workspace Kit finds each kit's CLI through the `bin` entry
 of the package installed at the workspace root. It runs Coordination Kit only
 inside the peer range and with that interface, so commands and startup instructions fail with a
 missing or out-of-range install. `check` reports a kit that is missing at the workspace

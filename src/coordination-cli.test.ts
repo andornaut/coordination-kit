@@ -200,24 +200,18 @@ test("the store gives crew counts, stale wake servers and the wake pause", () =>
     paused: true,
     coordination: {
       pendingQuestions: [{ id: "q-1", crew: "ada/tech", session: "ada-tech" }],
-      activeHolds: [
-        { id: "h-1", crew: "ada/tech", scope: "crew:ada/art" },
-        { id: "h-2", crew: null, scope: "app:games" },
-        { id: "h-3", crew: "games", scope: "crew" },
-        { id: "h-4", crew: "games", scope: "work:ada:ada-0001" },
-      ],
       unread: [{ id: "m-1", from: "games", to: "ada/tech", session: null, wake: null }],
       staleServers: [{ session: "ada-tech-2", crew: "ada/tech", wake: "w", at: "2026-12-20" }],
     },
   };
   const store = readCoordinationStore({ ck: coordinationKit(state) }, "/games");
   assert.equal(store.paused, true);
-  assert.deepEqual(countCoordination(list(), ["games", "ada/tech", "ada/art"], store), {
+  assert.deepEqual(countCoordination(["games", "ada/tech", "ada/art"], store), {
     status: "available",
     crews: {
-      games: { pendingQuestions: 0, activeHolds: 2, unread: 0 },
-      "ada/tech": { pendingQuestions: 1, activeHolds: 0, unread: 1 },
-      "ada/art": { pendingQuestions: 0, activeHolds: 1, unread: 0 },
+      games: { pendingQuestions: 0, unread: 0 },
+      "ada/tech": { pendingQuestions: 1, unread: 1 },
+      "ada/art": { pendingQuestions: 0, unread: 0 },
     },
   });
   const [stale, ...others] = staleServerProblems(list(), store, ["ada-tech", "ada-tech-2"]);
@@ -235,7 +229,6 @@ test("an unavailable or unexpected Coordination Kit status leaves the store unkn
       filters: { address: null },
       store: { status: "available" },
       pendingQuestions: [],
-      activeHolds: [],
       unread: [],
       staleServers: [],
       complete: true,
@@ -244,10 +237,10 @@ test("an unavailable or unexpected Coordination Kit status leaves the store unkn
     }),
   });
   const read = (reply: ProcessResult) => readCoordinationStore({ ck: () => reply }, "/games");
-  const count = (reply: ProcessResult) => countCoordination(list(), ["ada/tech"], read(reply));
+  const count = (reply: ProcessResult) => countCoordination(["ada/tech"], read(reply));
   assert.deepEqual(count(status({ store: { status: "absent" } })), {
     status: "absent",
-    crews: { "ada/tech": { pendingQuestions: 0, activeHolds: 0, unread: 0 } },
+    crews: { "ada/tech": { pendingQuestions: 0, unread: 0 } },
   });
   const corrupt = status({ store: { status: "unavailable", reason: "journal-corrupt" } });
   for (const [reply, reason] of [
@@ -261,7 +254,6 @@ test("an unavailable or unexpected Coordination Kit status leaves the store unkn
         ["store", { store: { status: "fine" } }],
         ["unread", { unread: [{ id: "m" }] }],
         ["pendingQuestions", { pendingQuestions: [{ id: "q" }] }],
-        ["activeHolds", { activeHolds: [{ id: "h", crew: null }] }],
         ["root", { root: "games" }],
         ["filters", { filters: { address: 1 } }],
         ["staleServers", { staleServers: [{ crew: "ada/tech" }] }],
@@ -278,7 +270,7 @@ test("an unavailable or unexpected Coordination Kit status leaves the store unkn
       {
         status: "unavailable",
         reason,
-        crews: { "ada/tech": { pendingQuestions: null, activeHolds: null, unread: null } },
+        crews: { "ada/tech": { pendingQuestions: null, unread: null } },
       },
       reason,
     );

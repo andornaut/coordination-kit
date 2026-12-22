@@ -17,7 +17,7 @@ In the Git repository that is to be the workspace root, run this with the checko
 
 ```sh
 npx --yes --legacy-peer-deps \
-  https://github.com/andornaut/workspace-kit/releases/download/v7.0.0/workspace-kit-7.0.0.tgz \
+  https://github.com/andornaut/workspace-kit/releases/download/v8.0.0/workspace-kit-8.0.0.tgz \
   init --app PATH
 ```
 

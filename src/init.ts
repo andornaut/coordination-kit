@@ -17,9 +17,10 @@ import { basename, delimiter, join, relative, resolve } from "node:path";
 
 import workspacePackage from "../package.json" with { type: "json" };
 import { runCheck } from "./check.ts";
-import { errorMessage, isObject } from "./coordination-cli.ts";
+import { ckJson, errorMessage, isObject } from "./coordination-cli.ts";
 import { kitProblems, kitVersions } from "./installed-kits.ts";
 import { Refusal } from "./refusal.ts";
+import { printReport } from "./report.ts";
 import { quote } from "./shell-quote.ts";
 import type { Env, Harness, Json, Ports, Request } from "./types.ts";
 
@@ -291,10 +292,12 @@ export function runInit(ports: Ports, request: Request): number {
     }
   }
 
+  // It writes the managed section of each untracked AGENTS.md, with the general rules.
+  ckJson(ports, root, ["init"]);
   let check: Json = {};
   const code = runCheck(
     { ...ports, output: (text) => (check = JSON.parse(text) as Json) },
-    { ...request, root },
+    { ...request, root, format: "json" },
   );
   const at = `--root ${quote(root)}`;
   const kit = `npm --prefix ${quote(root)} exec -- workspace-kit`;
@@ -310,22 +313,16 @@ export function runInit(ports: Ports, request: Request): number {
     : (harnesses.length ? harnesses : ["HARNESS"]).map(
         (name) => `${kit} start --harness ${name} ${at}`,
       );
-  (ports.output ?? console.log)(
-    JSON.stringify(
-      {
-        schema: 1,
-        ok: code === 0,
-        root,
-        apps: report,
-        kits: kitVersions(root).installed,
-        changed,
-        problems: check.problems,
-        warnings: check.warnings,
-        next,
-      },
-      null,
-      2,
-    ),
-  );
+  printReport(ports, request, {
+    schema: 1,
+    ok: code === 0,
+    root,
+    apps: report,
+    kits: kitVersions(root).installed,
+    changed,
+    problems: check.problems,
+    warnings: check.warnings,
+    next,
+  });
   return code;
 }

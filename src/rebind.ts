@@ -5,10 +5,11 @@ import { codexTitleMatches, unnamedCodexTitle } from "./codex-title.ts";
 import { EXIT_OK, EXIT_PROBLEMS, workspaceRoot } from "./command-line.ts";
 import { ckJson, crewCheck, isObject, readCrewList, workspaceLayout } from "./coordination-cli.ts";
 import { owedInstructions, oweInstructions } from "./owed-instructions.ts";
-import { queueOrientation, startupInstructions } from "./session-instructions.ts";
+import { startupInstructions } from "./session-instructions.ts";
 import { inspectPanes, readProcesses, runTmux } from "./session-observation.ts";
 import { conversationsOf, managedPane, marker } from "./session-plan.ts";
 import { markPane } from "./sessions.ts";
+import { sendStartupMessage } from "./startup-message.ts";
 import type {
   CrewList,
   Orientation,
@@ -104,7 +105,7 @@ function sendInstructions(
     throw new Error("Coordination Kit did not report the reset session");
   }
   const instructions = startupInstructions(crewList, entry, work);
-  return queueOrientation(ports, root, entry, instructions);
+  return sendStartupMessage(ports, crewList, entry, instructions, "clear");
 }
 
 function verifiedCurrent(ports: Ports, root: string, observed: Observation): boolean {

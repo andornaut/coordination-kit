@@ -28,6 +28,7 @@ export type ProblemCode =
   | "wake-server-invalid"
   // status
   | "tmux-unavailable"
+  | "pi-roam-unavailable"
   | "crew-check-unavailable"
   | "wakes-unavailable"
   | "coordination-unavailable"

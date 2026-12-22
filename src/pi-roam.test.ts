@@ -103,13 +103,19 @@ test("a server that is down, serves another workspace or lost the session blocks
   await run(start, ...ROAM);
   roam.failure = "its socket does not answer: ENOENT";
   const down = await run(sessions, "status");
-  assert.deepEqual(codes(down.report).slice(0, 1), ["session-blocked"]);
+  assert.deepEqual(codes(down.report).slice(0, 1), ["pi-roam-unavailable"]);
   assert.match(down.report.problems[0].message, /Pi Roam server games is unavailable: .*ENOENT/);
   assert.match(
     down.report.problems[0].message,
     /pi-roam plugin install '\/kit\/pi-roam' --pi games$/,
   );
   assert.equal((await run(stop, "ada")).code, 1);
+  roam.failure = "missing";
+  const missing = (await run(sessions, "status")).report.problems[0].message;
+  assert.match(
+    missing,
+    /state is unknown\. The pi-roam command is not on the PATH of this process$/,
+  );
 
   roam.failure = undefined;
   roam.root = "/other";

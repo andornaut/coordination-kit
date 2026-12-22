@@ -10,6 +10,7 @@ import {
 } from "./coordination-cli.ts";
 import { namePrompt } from "./pane-prompt.ts";
 import { type Problem, problem } from "./problems.ts";
+import { printReport } from "./report.ts";
 import {
   type GroupingContext,
   groupingContext,
@@ -135,7 +136,7 @@ class Regroup {
     return {
       reason: "The session was outside its checkout and moved there",
       ...applied,
-      orientation: await instructMoved(this.#context, name, workOf(check, name)),
+      orientation: await instructMoved(this.#context, name, workOf(check, name), "move"),
     };
   }
 
@@ -209,8 +210,6 @@ export async function runRegroup(ports: Ports, request: Request): Promise<number
       )
     : await regroup.locked(() => pooled(regroup.names, (name) => regroup.run(name, true)));
   const problems = regroupProblems(results);
-  (ports.output ?? console.log)(
-    JSON.stringify({ schema: 3, sessions: results, problems, warnings: [] }, null, 2),
-  );
+  printReport(ports, request, { schema: 3, sessions: results, problems, warnings: [] });
   return problems.length ? EXIT_PROBLEMS : EXIT_OK;
 }

@@ -50,7 +50,7 @@ one of three ways:
 | Option                 | Commands                              | Meaning                                                                                                |
 | ---------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | `--root DIR`           | All                                   | The workspace root; see [Root](#root).                                                                 |
-| `--format json`        | All                                   | The output format. JSON is the only format, so it changes nothing. Any other value is a usage error.   |
+| `--format text\|json`  | All                                   | The [output format](#output-and-exit-status), text by default.                                         |
 | `-h`, `--help`         | All                                   | Show the command's help, or the top-level help without a command.                                      |
 | `--crew CREW`, `--all` | All that select sessions              | See [Selection](#selection).                                                                           |
 | `--harness HARNESS`    | `start`, and all that select sessions | `claude`, `codex`, `mistral`, `pi` or `pi-roam`. In `start` it also creates missing sessions.          |
@@ -70,10 +70,14 @@ the same. Each other option belongs to the commands listed above.
 
 ### Output and exit status
 
-Commands that report results print one JSON report on stdout. Its `schema` is 4
+Commands that report results print one report on stdout. It is short text by
+default, for the person or agent that ran the command: the sessions, what is open
+in their crews, the wakes, the problems and any next command. The text can change
+in any release. `--format json` prints the whole report for a tool. This reference
+gives the fields of that report. Its `schema` is 4
 for `instructions`, 2 for `rebind`, and 3
-for the others. `pick`, `help`, `--help` and
-`--version` print text. A usage error prints two lines on stderr, the message
+for the others. `rebind`, which a tmux hook runs, always prints
+JSON. `pick`, `help`, `--help` and `--version` always print text. A usage error prints two lines on stderr, the message
 and a hint, and never the full usage:
 
 ```text
@@ -83,14 +87,15 @@ Hint: run workspace-kit start --help
 
 The hint names the command when one is known, else it is
 `Hint: run workspace-kit --help`. A failure prints `workspace-kit: MESSAGE`
-on stderr, and a refusal prints one JSON line on stderr.
+on stderr. A refusal prints `workspace-kit: MESSAGE [CODE]` on stderr, or one JSON
+line with `--format json`.
 
-| Exit | Meaning                                                                                                                                                                                                                                                       |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | Success. `status` always exits 0 after printing its report, even with `complete: false`, and `instructions` does unless `--send` reports an orientation as `not-sent` or `unavailable`.                                                                       |
-| 1    | `check`, `start`, `restart`, `regroup` or `stop` lists [problems](#problems), `instructions --send` reports an orientation as `not-sent` or `unavailable`, or a command failed.                                                                               |
-| 2    | Usage error.                                                                                                                                                                                                                                                  |
-| 3    | Refusal, as one JSON line on stderr: `workspace-kit.json` is missing (`{"error": "config-missing", "path": PATH}`), a session is unknown (`{"error": "unknown-session", "session": NAME}`), or a crew is unknown (`{"error": "unknown-crew", "crew": CREW}`). |
+| Exit | Meaning                                                                                                                                                                                                                                                         |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Success. `status` always exits 0 after printing its report, even with `complete: false`, and `instructions` does unless `--send` reports an orientation as `not-sent` or `unavailable`.                                                                         |
+| 1    | `check`, `start`, `restart`, `regroup` or `stop` lists [problems](#problems), `instructions --send` reports an orientation as `not-sent` or `unavailable`, or a command failed.                                                                                 |
+| 2    | Usage error.                                                                                                                                                                                                                                                    |
+| 3    | Refusal, here as with `--format json`: `workspace-kit.json` is missing (`{"error": "config-missing", "path": PATH}`), a session is unknown (`{"error": "unknown-session", "session": NAME}`), or a crew is unknown (`{"error": "unknown-crew", "crew": CREW}`). |
 
 | Command            | Report                                                                                                                                                                                 |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -102,7 +107,7 @@ on stderr, and a refusal prints one JSON line on stderr.
 | `stop`             | `sessions`, `runner`, `wakes`, `problems` and `warnings`                                                                                                                               |
 
 `verification` in the `status` and `instructions` reports is a fixed note:
-the native project, pending questions, quota, HOLD and Remote Control
+the native project, pending questions, quota and Remote Control
 connection need separate verification. In both reports, each
 `sessions` entry has the session's `name`, `crew`, `lead`, `harness`,
 `conversation`, `state`, tmux session and pane, working directory `cwd`, launch
@@ -154,6 +159,7 @@ Workspace Kit's own codes.
 | `mode-mismatch`                  | `status`, `instructions`                   | A live frontend does not run in its [launch mode](configuration.md#launch-mode-match).                                                                                                                                                                                     |
 | `wake-server-invalid`            | `status`, `instructions`                   | A session's wake server cannot be configured.                                                                                                                                                                                                                              |
 | `tmux-unavailable`               | `status`                                   | tmux inspection failed, so each selected session is blocked.                                                                                                                                                                                                               |
+| `pi-roam-unavailable`            | `status`, `instructions`                   | The Pi Roam server cannot be asked, so the state of each selected Pi Roam session is unknown. The message gives the reason.                                                                                                                                                |
 | `session-blocked`                | `status`, `instructions`, `start`, `stop`  | A session is blocked. The message gives the reason and names a prompt that waits in the pane.                                                                                                                                                                              |
 | `checkout-not-reached`           | `status`, `instructions`, `start`          | A Claude session launched in the workspace root is not in its [checkout](../design/architecture.md#claude-launch-directory).                                                                                                                                               |
 | `crew-check-unavailable`         | `status`                                   | `coordination-kit crew check` did not run.                                                                                                                                                                                                                                 |
@@ -265,7 +271,7 @@ apps under the workspace and the others under their app.
 Enter a number to switch to its verified live pane. Crews without a session and
 sessions that are not live appear without a number. Press Enter on an empty line
 to cancel. The picker checks the session and pane again before it switches, and
-starts no session. It prints a list rather than a JSON report.
+starts no session. It prints a list rather than a report.
 
 ## status
 
@@ -334,25 +340,21 @@ the `at`, `action` and `reason` of the conversation's last
 workspace. It reads only Coordination Kit's store and configuration and runs no
 Git command, and also gives the wake pause, `wakes.paused`. The report's
 `coordination` field has `status`, Coordination Kit's store status, and
-`crews`, three counts for the crew of each selected session, and without a
+`crews`, two counts for the crew of each selected session, and without a
 selection for every crew:
 
-| Count              | Coordination Kit entries                                                                                        |
-| ------------------ | --------------------------------------------------------------------------------------------------------------- |
-| `pendingQuestions` | `pendingQuestions` of the crew                                                                                  |
-| `activeHolds`      | `activeHolds` that hold the crew: scope `crew` of the crew, `crew:ADDRESS` of the crew, or `app:APP` of its app |
-| `unread`           | `unread` messages to the crew                                                                                   |
-
-A hold that one crew set on another counts for the held crew. A work hold holds
-no crew and is not counted.
+| Count              | Coordination Kit entries       |
+| ------------------ | ------------------------------ |
+| `pendingQuestions` | `pendingQuestions` of the crew |
+| `unread`           | `unread` messages to the crew  |
 
 ```json
 {
   "coordination": {
     "status": "available",
     "crews": {
-      "ada/art": { "pendingQuestions": 0, "activeHolds": 1, "unread": 0 },
-      "ada/tech": { "pendingQuestions": 1, "activeHolds": 0, "unread": 1 }
+      "ada/art": { "pendingQuestions": 0, "unread": 0 },
+      "ada/tech": { "pendingQuestions": 1, "unread": 1 }
     }
   }
 }
@@ -375,7 +377,8 @@ workspace-kit instructions NAME...|--crew C|--harness H|--all [--send] [--root D
 Writes the [startup instructions](../design/architecture.md#startup-instructions)
 of each selected session and reports their path and hash.
 
-`--send` sends them to each session that is live, verified, and in its
+`--send` sends them, or [what changed](../design/architecture.md#startup-instructions)
+since the last copy, to each session that is live, verified, and in its
 [remote configuration](configuration.md#remote-configuration) and
 [launch mode](configuration.md#launch-mode-match). Any other session reports its
 `orientation` as `not-sent` with the reason. When the send itself fails, its

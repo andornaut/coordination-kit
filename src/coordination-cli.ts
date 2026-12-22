@@ -64,10 +64,16 @@ export function runKit(
   });
 }
 
+/**
+ * ARGS that ask a kit for JSON, whatever its default is, unless they name a format or
+ * the command has only one. */
+export const jsonArgs = (args: string[]): string[] =>
+  args.includes("--format") || args[0] === "harness" ? args : ["--format", "json", ...args];
+
 /** The default CLI port: run the workspace's installed Coordination Kit. */
 // `wake pause` waits up to 30 seconds for in-flight wakes before it answers.
 const installedCk: CkPort = (root, args, env) =>
-  runKit(installedMessaging(root), ["--root", root, ...args], env, 60000);
+  runKit(installedMessaging(root), ["--root", root, ...jsonArgs(args)], env, 60000);
 
 /** The control socket of the Codex app server, or throw without one. */
 export function codexSocket({ codexControlSocket }: Pick<CrewList, "codexControlSocket">): string {
@@ -588,7 +594,6 @@ export interface CoordinationStore {
   status: "available" | "absent" | "unavailable";
   reason?: string;
   pendingQuestions: { crew: string }[];
-  activeHolds: { crew: string | null; scope: string }[];
   unread: { to: string }[];
   staleServers: { session: string }[];
   /** Whether workspace wakes are paused; null when `status` printed no report. */
@@ -603,15 +608,12 @@ const STORE_STATES: readonly unknown[] = ["available", "absent", "unavailable"];
  *   {"schema": 4, "root": ABS, "filters": {"address": ADDRESS|null},
  *    "store": {"status": "available"|"absent"|"unavailable", "reason"?},
  *    "pendingQuestions": [{"id", "crew", "session", ...}],
- *    "activeHolds": [{"id", "crew": ADDRESS|null, "scope", ...}],
  *    "unread": [{"id", "from", "to", "session", "wake"}],
  *    "staleServers": [{"session", "crew", "wake", "at"}],
  *    "complete": BOOLEAN, "wakes": {"paused": BOOLEAN}}
  *
- * A hold's `crew` is its owner, and its `scope` is `crew` (the owner itself), `crew:ADDRESS`,
- * `app:APP` or `work:APP:WORK_ID`. A stale server is a Claude session's wake server that runs code
- * which is no longer installed, so Coordination Kit refuses its wakes. `complete` is false when the
- * store is unavailable.
+ * A stale server is a Claude session's wake server that runs code which is no longer installed, so
+ * Coordination Kit refuses its wakes. `complete` is false when the store is unavailable.
  */
 export function normaliseCoordinationStatus(raw: unknown): CoordinationStore & { paused: boolean } {
   const invalid = (detail: string) =>
@@ -643,10 +645,6 @@ export function normaliseCoordinationStatus(raw: unknown): CoordinationStore & {
   const pendingQuestions = list("pendingQuestions", (question) => text(question.crew)).map(
     ({ crew }) => ({ crew: crew as string }),
   );
-  const activeHolds = list(
-    "activeHolds",
-    (hold) => (hold.crew === null || text(hold.crew)) && text(hold.scope),
-  ).map(({ crew, scope }) => ({ crew: crew as string | null, scope: scope as string }));
   const unread = list("unread", (message) => text(message.to)).map(({ to }) => ({
     to: to as string,
   }));
@@ -663,7 +661,6 @@ export function normaliseCoordinationStatus(raw: unknown): CoordinationStore & {
     status: store.status as CoordinationStore["status"],
     ...(store.reason === undefined ? {} : { reason: store.reason }),
     pendingQuestions,
-    activeHolds,
     unread,
     staleServers,
     paused: raw.wakes.paused,
@@ -673,7 +670,6 @@ export function normaliseCoordinationStatus(raw: unknown): CoordinationStore & {
 /** One crew's Coordination Kit counts; each is null when unknown. */
 export interface CrewCoordination {
   pendingQuestions: number | null;
-  activeHolds: number | null;
   unread: number | null;
 }
 
@@ -684,31 +680,18 @@ export interface CoordinationReport {
   crews: Record<string, CrewCoordination>;
 }
 
-/** Count the pending questions of each of CREWS, the active holds on it and its unread messages. */
-export function countCoordination(
-  crewList: CrewList,
-  crews: string[],
-  store: CoordinationStore,
-): CoordinationReport {
+/** Count the pending questions of each of CREWS and its unread messages. */
+export function countCoordination(crews: string[], store: CoordinationStore): CoordinationReport {
   const count = (matches: unknown[]) => (store.status === "unavailable" ? null : matches.length);
   return {
     status: store.status,
     ...(store.reason === undefined ? {} : { reason: store.reason }),
     crews: Object.fromEntries(
       crews.map((address) => {
-        const { app } = crewEntry(crewList, address);
         return [
           address,
           {
             pendingQuestions: count(store.pendingQuestions.filter(({ crew }) => crew === address)),
-            activeHolds: count(
-              store.activeHolds.filter(
-                ({ crew, scope }) =>
-                  (scope === "crew" && crew === address) ||
-                  scope === `crew:${address}` ||
-                  scope === `app:${app}`,
-              ),
-            ),
             unread: count(store.unread.filter(({ to }) => to === address)),
           },
         ];
@@ -729,7 +712,6 @@ export function readCoordinationStore(ports: Ports, root: string): CoordinationS
     status: "unavailable",
     reason,
     pendingQuestions: [],
-    activeHolds: [],
     unread: [],
     staleServers: [],
     paused,

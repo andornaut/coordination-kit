@@ -17,7 +17,7 @@ import type {
 } from "./types.ts";
 
 export const verification =
-  "Native project, pending questions, quota, HOLD and Remote Control connection " +
+  "Native project, pending questions, quota and Remote Control connection " +
   "require supported native verification by the caller.";
 
 /** A tmux session or window name Workspace Kit accepts: no `.` or `:`, which tmux targets use. */

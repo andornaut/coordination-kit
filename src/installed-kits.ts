@@ -14,7 +14,7 @@ const coordinationPeer = workspacePackage.peerDependencies[coordinationKit];
  * The interface of Coordination Kit that this version reads: its commands, output and exit codes. Its
  * package states the number, which changes when they change incompatibly.
  */
-const COORDINATION_INTERFACE = 1;
+const COORDINATION_INTERFACE = 2;
 
 interface InstalledPackage {
   name: string;
@@ -296,4 +296,16 @@ export function kitCommands(root: string): string[] {
       ? []
       : [`${kit.label}, ${purpose}: node ${quote(cli)} --root ${quote(root)} help`];
   });
+}
+
+/** The versions of the kits installed at ROOT, in one line. */
+export function kitVersionLine(root: string): string {
+  const { coordinationKit, deliveryKit, workspaceKit } = kitVersions(root).installed;
+  return [
+    ["Coordination Kit", coordinationKit],
+    ["Delivery Kit", deliveryKit],
+    ["Workspace Kit", workspaceKit],
+  ]
+    .flatMap(([label, version]) => (version ? [`${label} ${version}`] : []))
+    .join(", ");
 }

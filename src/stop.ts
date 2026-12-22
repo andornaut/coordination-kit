@@ -17,7 +17,7 @@ import {
   runDetached,
 } from "./session-grouping.ts";
 import { observeSessions, readProcesses } from "./session-observation.ts";
-import { blockedProblems, formatReport, type LifecycleReport } from "./start.ts";
+import { blockedProblems, type LifecycleReport, printLifecycle } from "./start.ts";
 import type { Ports, ProcessInfo, Request, Session } from "./types.ts";
 import { withWorkspaceLifecycle, workspaceWakeControl } from "./workspace-lifecycle.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
@@ -288,7 +288,7 @@ class Stopper {
 /** Run a parsed `stop` and return its exit code. */
 export async function runStop(ports: Ports, request: Request): Promise<number> {
   const report = await stopSessions(ports, request);
-  (ports.output ?? console.log)(formatReport(report));
+  printLifecycle(ports, request, report);
   return report.problems.length ? EXIT_PROBLEMS : EXIT_OK;
 }
 

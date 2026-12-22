@@ -26,6 +26,13 @@ connection.on("error", ({ code }) => { console.error(code); process.exitCode = 1
 connection.pipe(process.stdout);
 `;
 
+/** The `pi-roam` command is missing, so nothing is known about its server. */
+export class MissingPiRoam extends Error {
+  constructor() {
+    super("The pi-roam command is not on the PATH of this process");
+  }
+}
+
 const sockets = new Map<string, string>();
 
 /** Send REQUEST to the Pi Roam server NAME, and return its reply. The planning reads synchronously. */
@@ -34,6 +41,9 @@ export function askPiRoam(name: string, request: RoamRequest): unknown {
   let socket = sockets.get(name);
   if (socket === undefined) {
     const paths = spawnSync("pi-roam", ["paths", "--pi", name, "--json"], options);
+    if ((paths.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+      throw new MissingPiRoam();
+    }
     if (paths.status !== 0) {
       throw new Error(`pi-roam paths failed: ${processFailure(paths)}`);
     }
@@ -75,6 +85,9 @@ export function piRoam(
   try {
     reply = (ports.piRoam ?? askPiRoam)(server, request);
   } catch (error) {
+    if (error instanceof MissingPiRoam) {
+      throw error;
+    }
     let folder = "$(coordination-kit harness extension pi-roam)";
     try {
       folder = quote(harnessExtension(ports, root, "pi-roam"));
@@ -125,7 +138,12 @@ export function observePiRoam(
     }
   } catch (error) {
     const reason = errorMessage(error);
-    return sessions.map((session) => ({ ...session, state: "blocked", reason }));
+    return sessions.map((session) => ({
+      ...session,
+      state: "blocked",
+      problemCode: "pi-roam-unavailable",
+      reason: `The session's state is unknown. ${reason}`,
+    }));
   }
   const rows = found as Record<string, unknown>[];
   return sessions.map((session): Session => {

@@ -1,4 +1,11 @@
-import { errorMessage, isObject, operatorEnv, processFailure, runKit } from "./coordination-cli.ts";
+import {
+  errorMessage,
+  isObject,
+  jsonArgs,
+  operatorEnv,
+  processFailure,
+  runKit,
+} from "./coordination-cli.ts";
 import { deliveryCli, installedCli } from "./installed-kits.ts";
 import { normaliseProblems, type Problem, problem } from "./problems.ts";
 import type { CrewList, DkPort, Env, Json, Ports, ProcessResult } from "./types.ts";
@@ -256,7 +263,7 @@ export function currentRunnerPid(status: RunnerStatus): number | null {
  * each call.
  */
 export function workspaceDk(root: string, timeout = 300000): DkPort {
-  return (args, env) => runKit(installedCli(root, deliveryCli), args, env, timeout);
+  return (args, env) => runKit(installedCli(root, deliveryCli), jsonArgs(args), env, timeout);
 }
 
 function parseDkResult(args: string[], result: ProcessResult): unknown {

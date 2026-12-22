@@ -81,12 +81,7 @@ test(
       [["--bogus"], "Unknown option --bogus"],
       [["--root", "/nonexistent"], "Missing COMMAND"],
       [["start", "--bogus", "example"], "Unknown option --bogus for start", "start"],
-      [
-        ["--format", "text", "status"],
-        "Unsupported --format text: only json is supported",
-        "status",
-      ],
-      [["check", "--format=yaml"], "Unsupported --format yaml: only json is supported", "check"],
+      [["check", "--format=yaml"], "Unsupported --format yaml: use text or json", "check"],
       [["start", "app", "--count", "2"], "--count needs --harness", "start"],
       [["start", "--harness", "claude", "--all"], "Unknown option --all for start", "start"],
       [
@@ -133,7 +128,7 @@ test("help COMMAND prints the help that COMMAND --help prints", { timeout: CLI_T
   const top = run("--help");
   assert.match(top, /^Usage: workspace-kit /);
   assert.match(top, /\n {2}help +Show the help of COMMAND/);
-  assert.match(top, /\n {2}--format json +Output format/);
+  assert.match(top, /\n {2}--format text\|json +Output format/);
   assert.equal(run("help"), top);
   assert.equal(run(), top);
   assert.equal(run("--root", "/nonexistent", "-h"), top);
@@ -162,9 +157,8 @@ test(
       ["stop", ["--all"]],
     ] as [string, string[]][]) {
       for (const [args, expected] of [
-        [[command], fromEnv],
-        [[command, "--root", fromFlag], fromFlag],
-        [["--root", fromFlag, command], fromFlag],
+        [[command, "--root", fromFlag, "--format=json"], fromFlag],
+        [["--root", fromFlag, "--format", "json", command], fromFlag],
         [[`--root=${fromFlag}`, "--format", "json", command], fromFlag],
         [[command, "--format=json"], fromEnv],
       ] as [string[], string][]) {
@@ -202,12 +196,16 @@ test("the CLI refuses an unknown session or crew with exit 3", (t) => {
     [["status", "--crew", "nobody"], { error: "unknown-crew", crew: "nobody" }],
     [["start", "nobody", "--harness", "claude"], { error: "unknown-crew", crew: "nobody" }],
   ] as [string[], object][]) {
-    const result = spawnSync(process.execPath, [cli, ...args, "--root", root], {
+    const result = spawnSync(process.execPath, [cli, ...args, "--root", root, "--format", "json"], {
       encoding: "utf8",
     });
     assert.equal(result.status, 3, `${args.join(" ")} exits 3: ${result.stderr}`);
     assert.deepEqual(JSON.parse(result.stderr), refusal);
   }
+  const text = spawnSync(process.execPath, [cli, "stop", "nobody", "--root", root], {
+    encoding: "utf8",
+  });
+  assert.equal(text.stderr, "workspace-kit: Unknown session nobody [unknown-session]\n");
 });
 
 test("only Claude sessions get a wake server, which needs the installed CLI", (t) => {
@@ -220,7 +218,7 @@ test("only Claude sessions get a wake server, which needs the installed CLI", (t
 
 test("messaging discovers stable Coordination Kit CLIs in the declared peer range", (t) => {
   const layout = workspace(t);
-  for (const version of ["28.0.0", "28.7.2", "31.0.0"]) {
+  for (const version of ["29.0.0", "29.7.2", "31.0.0"]) {
     const cli = installKit(layout.root, "coordination-kit", version);
     assert.deepEqual(installedMessaging(layout.root), {
       status: "available",
@@ -228,13 +226,13 @@ test("messaging discovers stable Coordination Kit CLIs in the declared peer rang
       version,
     });
   }
-  for (const version of ["27.2.0", "28.0.0-rc.1", "028.0.0", "28"]) {
+  for (const version of ["28.0.1", "29.0.0-rc.1", "029.0.0", "29"]) {
     installKit(layout.root, "coordination-kit", version);
     const messaging = installedMessaging(layout.root);
     assert.equal(messaging.status, "missing");
-    assert.match(String(messaging.reason), /stable peer range >=28\.0\.0, interface 1/);
+    assert.match(String(messaging.reason), /stable peer range >=29\.0\.0, interface 2/);
   }
-  installKit(layout.root, "coordination-kit", "29.0.0", 2);
+  installKit(layout.root, "coordination-kit", "30.0.0", 3);
   assert.equal(installedMessaging(layout.root).status, "missing");
   assert.deepEqual(
     kitProblems(kitVersions(layout.root)).filter(({ code }) => code === "kit-interface").length,
@@ -345,21 +343,21 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.equal(report.schema, 3);
   assert.deepEqual(report.warnings, []);
   assert.equal(report.ok, false);
-  assert.equal(report.kits.installed.coordinationKit, "28.0.0");
+  assert.equal(report.kits.installed.coordinationKit, "29.0.0");
   assert.equal(report.kits.installed.deliveryKit, null);
   assert.equal(report.kits.installed.workspaceKit, "0.5.1");
 
-  for (const version of ["27.0.0", "29.0.0"]) {
+  for (const version of ["28.0.0", "30.0.0"]) {
     installKit(root, "delivery-kit", version);
     check(ports, args);
     assert.deepEqual(report.problems, [
       {
         code: "kit-peer-range",
-        message: `Workspace Delivery Kit ${version} is outside the peer range >=28.0.0 <29.0.0`,
+        message: `Workspace Delivery Kit ${version} is outside the peer range >=29.0.0 <30.0.0`,
       },
     ]);
   }
-  installKit(root, "delivery-kit", "28.0.0");
+  installKit(root, "delivery-kit", "29.0.0");
   dkCalls.length = 0;
   assert.equal(check(ports, args), 0);
   assert.deepEqual(dkCalls, [["check", "--root", root]]);
@@ -598,7 +596,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
     },
   ]);
   assert.deepEqual(output.coordination.crews, {
-    "example/ops": { pendingQuestions: 0, activeHolds: 0, unread: 0 },
+    "example/ops": { pendingQuestions: 0, unread: 0 },
   });
   delete ckState.coordination;
 

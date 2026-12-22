@@ -32,6 +32,7 @@ import { piRoam, type RoamRequest, startPiRoam } from "./pi-roam.ts";
 import { settlePi } from "./pi-start.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
 import { pruneConversations } from "./prune.ts";
+import { printReport } from "./report.ts";
 import { sessionGroup } from "./session-group.ts";
 import {
   CODEX_NOT_IDLE,
@@ -510,19 +511,19 @@ export interface LifecycleReport<S extends object = object> {
  * runner is null when the command left the workspace's Delivery Kit runner alone, and wakes is null
  * when stop left the wake pause alone.
  */
-export function formatReport({ problems, runner, sessions, wakes }: LifecycleReport): string {
-  return JSON.stringify(
-    {
-      schema: 3,
-      sessions: sessions.map((session) => reportedSession(session)),
-      runner,
-      wakes,
-      problems,
-      warnings: [],
-    },
-    null,
-    2,
-  );
+export function printLifecycle(
+  ports: Pick<Ports, "output">,
+  request: Pick<Request, "format">,
+  { problems, runner, sessions, wakes }: LifecycleReport,
+): void {
+  printReport(ports, request, {
+    schema: 3,
+    sessions: sessions.map((session) => reportedSession(session)),
+    runner,
+    wakes,
+    problems,
+    warnings: [],
+  });
 }
 
 /** The reason of a blocked session that has no other. */
@@ -648,7 +649,7 @@ async function reachCheckout(
     group: established.group,
     ...(established.busy ? { busy: true } : {}),
     state: "live",
-    orientation: await instructMoved(context, name, work ?? { items: [], lost: [] }),
+    orientation: await instructMoved(context, name, work ?? { items: [], lost: [] }, "start"),
   };
 }
 
@@ -681,7 +682,7 @@ function scheduleBusy(
 /** Run a parsed `start` and return its exit code. */
 export async function runStart(ports: Ports, request: Request): Promise<number> {
   const report = await startSessions(ports, request);
-  (ports.output ?? console.log)(formatReport(report));
+  printLifecycle(ports, request, report);
   return report.problems.length ? EXIT_PROBLEMS : EXIT_OK;
 }
 

@@ -226,7 +226,11 @@ test("Delivery Kit runs from the workspace root install and a missing install fa
     }),
   );
   const result = dk(["status", "--root", dir], {});
-  assert.deepEqual(JSON.parse(String(result.stdout)), ["status", "--root", dir]);
+  assert.deepEqual(JSON.parse(String(result.stdout)), [
+    "--format",
+    "json",
+    ...["status", "--root", dir],
+  ]);
 });
 
 const work = (report: any) =>
@@ -412,9 +416,9 @@ test("a launch joins the crew first, and tells the session its place, items and 
     sent.map((args) => args[args.indexOf("--session") + 1]),
     ["ada", "ada-2"],
   );
-  assert.match(lead!, /^Session ada of crew ada, on claude\.\nYou lead the crew\./);
+  assert.match(lead!, /\nSession ada of crew ada, on claude\.\nYou lead the crew: /);
   assert.match(lead!, /\nYour work items: ada:ada-0001\.\n/);
-  assert.match(second!, /\nada leads the crew\./);
+  assert.match(second!, /\nada leads the crew, /);
   assert.match(
     second!,
     /\nYour work items: none\.\nTaken by other sessions .*: ada:ada-0002 \(ada\)/,
@@ -680,10 +684,7 @@ test("a start that is cut off leaves nothing that blocks the next one", async (t
   const bodies = sent.map((args) => readFileSync(args[args.indexOf("--body-file") + 1]!, "utf8"));
   assert.match(bodies[0]!, /Your work items: ada:ada-0001/);
   // The instructions that the earlier start cut short are whole again.
-  assert.match(
-    bodies[2]!,
-    /^Session ada-3 of crew ada.*\n[^]*Ask the user for a specific decision/,
-  );
+  assert.match(bodies[2]!, /\n- Kit versions: [^]*\nEnd of the startup instructions\.\n$/);
   const status = (await run(sessions, "status", "ada-2")).report;
   assert.equal(status.sessions[0].regroup, undefined);
 });

@@ -34,6 +34,7 @@ import { CHANNEL_SERVER, namePrompt } from "./pane-prompt.ts";
 import { launchPiRoam } from "./pi-roam.ts";
 import { frontendFile, writePrivate } from "./private-file.ts";
 import { type Problem, problem, type ProblemCode, restartCommand } from "./problems.ts";
+import { printReport } from "./report.ts";
 import {
   type GroupingContext,
   groupingContext,
@@ -41,7 +42,7 @@ import {
   inspectGroup,
   readLastRegroup,
 } from "./session-grouping.ts";
-import { orientationId, queueOrientation, startupInstructions } from "./session-instructions.ts";
+import { startupInstructions } from "./session-instructions.ts";
 import { inspectPanes, missingTmuxServer, observeSessions } from "./session-observation.ts";
 import {
   launchArgs,
@@ -51,6 +52,7 @@ import {
   verification,
 } from "./session-plan.ts";
 import { quote } from "./shell-quote.ts";
+import { type MessageReason, sendStartupMessage } from "./startup-message.ts";
 import type {
   CrewCheckReport,
   Layout,
@@ -339,7 +341,7 @@ export function launchSession(
 }
 
 /**
- * Run a parsed `status` or `instructions`. Both print one JSON report and exit 0, except that
+ * Run a parsed `status` or `instructions`. Both print one report and exit 0, except that
  * `instructions --send` exits 1 when it reports an orientation as not-sent or unavailable.
  */
 export async function runSessionCommand(ports: Ports, request: Request): Promise<number> {
@@ -354,7 +356,7 @@ export async function runSessionCommand(ports: Ports, request: Request): Promise
     command === "status"
       ? await statusReport(context, request)
       : instructionsReport(context, request);
-  (ports.output ?? console.log)(JSON.stringify(report, null, 2));
+  printReport(ports, request, report);
   const unsent = report.sessions.some(({ orientation }) => isUnsent(orientation));
   return request.send && unsent ? EXIT_PROBLEMS : EXIT_OK;
 }
@@ -469,7 +471,12 @@ export function observeCurrent(
 const RECORD_CHANGED = "The session's record in Coordination Kit changed; retry";
 
 /** Send the session NAME its startup instructions when it is live as its settings say. */
-function sendInstructions(context: GroupingContext, name: string, work: Work): Orientation {
+function sendInstructions(
+  context: GroupingContext,
+  name: string,
+  work: Work,
+  reason: MessageReason,
+): Orientation {
   const { crewList, ports } = context;
   const session = observeCurrent(context, name);
   if (!session) {
@@ -479,12 +486,12 @@ function sendInstructions(context: GroupingContext, name: string, work: Work): O
   const problems = sessionProblems(context, session).map(({ message }) => message);
   if (session.state !== "live" || problems.length) {
     return {
-      id: orientationId(session, instructions),
+      id: "unknown",
       state: "not-sent",
       reason: problems.join("; ") || "The session is not live",
     };
   }
-  return queueOrientation(ports, crewList.root, session, instructions);
+  return sendStartupMessage(ports, crewList, session, instructions, reason);
 }
 
 const INSTRUCTION_ATTEMPTS = 30;
@@ -498,11 +505,12 @@ export async function instructMoved(
   context: GroupingContext,
   name: string,
   work: Work,
+  reason: MessageReason,
 ): Promise<Orientation> {
   let orientation: Orientation = { id: "unknown", state: "not-sent" };
   for (let attempt = 0; attempt < INSTRUCTION_ATTEMPTS; attempt++) {
     try {
-      orientation = sendInstructions(context, name, work);
+      orientation = sendInstructions(context, name, work, reason);
     } catch (error) {
       orientation = { ...orientation, reason: errorMessage(error) };
     }
@@ -615,7 +623,7 @@ export async function launchPlanned(
                 state: "not-sent",
                 reason: "The session was not ready in its checkout",
               }
-            : sendInstructions(context, name, work),
+            : sendInstructions(context, name, work, "start"),
         }
       : {}),
     ...(observed?.state === "live"
@@ -654,7 +662,9 @@ function instructionsReport(context: GroupingContext, request: Request) {
     return {
       ...reportedSession(session),
       instructions: startupInstructions(crewList, session, work),
-      ...(request.send ? { orientation: sendInstructions(context, session.name, work) } : {}),
+      ...(request.send
+        ? { orientation: sendInstructions(context, session.name, work, "request") }
+        : {}),
     };
   });
   return { schema: 4, ...reportHead(context), sessions, problems, warnings: [] };
@@ -662,7 +672,7 @@ function instructionsReport(context: GroupingContext, request: Request) {
 
 /**
  * Report the selected sessions with their groups, Coordination Kit's identity checks, the wake pause,
- * the questions, holds and unread messages of each crew, and the Delivery Kit runner.
+ * the questions and unread messages of each crew, and the Delivery Kit runner.
  */
 async function statusReport(context: GroupingContext, request: Request) {
   const { crewList, ports, settings, stateDir } = context;
@@ -741,7 +751,7 @@ async function statusReport(context: GroupingContext, request: Request) {
     complete = false;
     problems.push(problem("wakes-unavailable", pauseFailure));
   }
-  const coordination = countCoordination(crewList, crews, store);
+  const coordination = countCoordination(crews, store);
   if (coordination.status === "unavailable") {
     complete = false;
     problems.push(

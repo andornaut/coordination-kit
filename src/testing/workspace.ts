@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import type { TestContext } from "vitest";
 
-import type { RoamRequest } from "../pi-roam.ts";
+import { MissingPiRoam, type RoamRequest } from "../pi-roam.ts";
 import { operatorMessageId } from "../session-instructions.ts";
 import { identity } from "../session-plan.ts";
 import type { Pane, Ports, ProcessInfo } from "../types.ts";
@@ -233,7 +233,7 @@ export function workspace(
   const piRoam = (_server: string, request: RoamRequest): unknown => {
     roam.asked.push(request);
     if (roam.failure !== undefined) {
-      throw new Error(roam.failure);
+      throw roam.failure === "missing" ? new MissingPiRoam() : new Error(roam.failure);
     }
     const ok = (reply: object) => ({ ok: true, root: roam.root, ...reply });
     if (request.op === "list") {

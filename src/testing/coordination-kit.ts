@@ -95,7 +95,6 @@ export interface FixtureState {
   coordination?: {
     store?: unknown;
     pendingQuestions?: unknown[];
-    activeHolds?: unknown[];
     unread?: unknown[];
     staleServers?: unknown[];
   };
@@ -241,13 +240,14 @@ export function coordinationKit(state: FixtureState): FixturePort {
         root: state.root ?? root,
         filters: { address: null },
         pendingQuestions: [],
-        activeHolds: [],
         unread: [],
         staleServers: [],
         ...coordination,
         complete: (coordination.store as { status?: unknown }).status !== "unavailable",
         wakes: { paused: Boolean(state.paused) },
       };
+    } else if (args[0] === "init") {
+      reply = { schema: 1, instructions: [] };
     } else if (command === "question list") {
       reply = { schema: 1, questions: state.questions ?? [] };
     } else if (command === "wake pause" || command === "wake resume") {

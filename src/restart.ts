@@ -1,15 +1,14 @@
 // `workspace-kit restart`: stop sessions as `stop` does, and then start the same ones.
 import { EXIT_OK, EXIT_PROBLEMS } from "./command-line.ts";
-import { formatReport, startSessions } from "./start.ts";
+import { printLifecycle, startSessions } from "./start.ts";
 import { stopSessions } from "./stop.ts";
 import type { Ports, Request } from "./types.ts";
 
 /** Run a parsed `restart` and return its exit code. */
 export async function runRestart(ports: Ports, request: Request): Promise<number> {
-  const print = ports.output ?? console.log;
   const stopped = await stopSessions(ports, request);
   if (stopped.scheduled) {
-    print(formatReport(stopped));
+    printLifecycle(ports, request, stopped);
     return EXIT_OK;
   }
   const { sessions } = stopped;
@@ -24,6 +23,7 @@ export async function runRestart(ports: Ports, request: Request): Promise<number
     apps: [],
     trust: [],
     root: request.root,
+    format: request.format,
     names: request.all ? [] : sessions.map(({ name }) => name),
     crews: request.all ? [] : [...new Set(sessions.map(({ crew }) => crew))],
   });
@@ -44,6 +44,6 @@ export async function runRestart(ports: Ports, request: Request): Promise<number
     }),
     problems: [...stopped.problems, ...started.problems],
   };
-  print(formatReport(report));
+  printLifecycle(ports, request, report);
   return report.problems.length ? EXIT_PROBLEMS : EXIT_OK;
 }

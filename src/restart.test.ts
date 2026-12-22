@@ -139,7 +139,7 @@ test("start deletes the private files of conversations that no session has", asy
     file(id(9)),
     join(frontends, "notes"),
     join(instructions, `${id(9)}-old.md`),
-    join(instructions, `${id(1)}-old.md`),
+    join(instructions, `${id(1)}-${"0".repeat(64)}.md`),
   ]) {
     writeFileSync(path, "{}");
   }
@@ -147,6 +147,6 @@ test("start deletes the private files of conversations that no session has", asy
   assert.deepEqual([existsSync(file(id(8))), existsSync(file(id(9)))], [true, false]);
   assert.ok(existsSync(join(frontends, "notes")));
   const left = readdirSync(instructions).map((name) => name.slice(0, 36));
-  assert.deepEqual(left.sort(), [id(1), id(2), id(3)]);
-  assert.ok(!existsSync(join(instructions, `${id(1)}-old.md`)));
+  assert.deepEqual([...new Set(left)].sort(), [id(1), id(2), id(3)]);
+  assert.ok(!existsSync(join(instructions, `${id(1)}-${"0".repeat(64)}.md`)));
 });

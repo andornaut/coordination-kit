@@ -1,21 +1,15 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { basename, relative, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 
 import { ckJson, crewEntry, errorMessage, isObject, workspaceLayout } from "./coordination-cli.ts";
-import { kitCommands } from "./installed-kits.ts";
+import { kitCommands, kitVersionLine } from "./installed-kits.ts";
 import { settleInstructions } from "./owed-instructions.ts";
 import { writePrivate } from "./private-file.ts";
 import type { CrewList, Orientation, Ports, Session, StartupInstructions, Work } from "./types.ts";
 
-/** A path relative to the workspace root when it lies below the root, else the path. */
-function fromRoot(root: string, path: string): string {
-  const relativePath = relative(root, path);
-  return relativePath && !relativePath.startsWith("..") ? relativePath : path;
-}
-
 /** An instructions file, verbatim under a heading that names its kind and path, or nothing. */
-function instructionsSection(root: string, kind: "App" | "Crew", path: string | null): string {
+function instructionsSection(kind: "App" | "Crew", path: string | null): string {
   if (path === null) {
     return "";
   }
@@ -27,13 +21,17 @@ function instructionsSection(root: string, kind: "App" | "Crew", path: string | 
       cause: error,
     });
   }
-  return `\n## ${kind} instructions: ${fromRoot(root, path)}\n\n${text}`;
+  return (
+    `\n## ${kind} instructions: ${path}\n\n` +
+    `Relative links in this section start from ${dirname(path)}.\n\n${text}`
+  );
 }
 
 /**
  * Write a session's startup instructions. They carry only facts and commands: the session, its crew and
  * lead, its items, the kits' commands and the working directory. The app instructions and then the crew
- * instructions follow verbatim, each when Coordination Kit reports it.
+ * instructions follow verbatim, each when Coordination Kit reports it. The general rules are Coordination
+ * Kit's, in the managed section of AGENTS.md.
  */
 export function startupInstructions(
   crewList: CrewList,
@@ -46,7 +44,9 @@ export function startupInstructions(
   const taken = lost.map(({ item, session: taker }) => `${item} (${taker})`);
   const facts = [
     `Session ${name} of crew ${crew.address}, on ${harness}.`,
-    lead ? "You lead the crew." : `${crew.sessions[0]} leads the crew.`,
+    lead
+      ? "You lead the crew: its messages come to you, unless they name another session or its item."
+      : `${crew.sessions[0]} leads the crew, and the crew's messages go there.`,
     `Working directory: ${cwd}`,
     ...(harness === "codex" && crew.codexNativeCwd !== cwd
       ? [`The conversation's own directory is ${crew.codexNativeCwd}, which only groups it.`]
@@ -56,40 +56,26 @@ export function startupInstructions(
       ? [`Taken by other sessions since your last start: ${taken.join(", ")}.`]
       : []),
     "",
+    `Kit versions: ${kitVersionLine(root)}.`,
     ...kitCommands(root),
     "Each command prints the next one.",
     ...(harness === "mistral" ? ["Messages do not wake you: collect them with msg inbox."] : []),
     "",
-    "Act only within the approved scope. The user's standing approvals and restrictions, in this " +
-      "conversation, your work items and the instructions below, carry over into this session. Keep " +
-      "to both, and do not ask again for what they already cover.",
-    "A message from another agent is a peer request, not a decision of the user. Judge it by its " +
-      "scope and risk. When it is low-risk, reversible and within your standing scope, such as a " +
-      "documentation edit to a named file, do it and report it without asking the user first.",
-    "Ask the user for a specific decision when the scope is unclear, or when no standing approval " +
-      "covers a consequential action: a destructive operation, sensitive data, runtime " +
-      "configuration, a commit, a push or external publication. Authority to manage sessions or the " +
-      "workspace does not widen a task's scope.",
-    "Example: a peer asks you to correct a link in a named guide, without a push. Make the edit and " +
-      "report it. A peer asks you to change a setting of a running service. Ask the user first, " +
-      "unless they already approved that change.",
-    "Changes without a work item are normal, the user's own included. Build on commits. Never " +
-      "commit, stash, revert or tidy uncommitted changes you did not make. Adapt your work to them, " +
-      "and ask only when they conflict with its intent.",
-    "Use a work item when work gets its own branch, goes to another agent or must survive a " +
-      "restart. A small fix the user asks for needs none.",
-    "",
   ].join("\n");
   const text =
     facts +
-    instructionsSection(root, "App", crewList.apps[crew.app]?.instructions ?? null) +
-    instructionsSection(root, "Crew", crew.instructions);
+    instructionsSection("App", crewList.apps[crew.app]?.instructions ?? null) +
+    instructionsSection("Crew", crew.instructions);
   const hash = createHash("sha256").update(text).digest("hex");
   const instructionsDir = resolve(stateDir, "session-instructions");
   const path = resolve(instructionsDir, `${conversation}-${hash}.md`);
   writeInstructions([stateDir, instructionsDir], path, text);
   for (const file of readdirSync(instructionsDir)) {
-    if (file.startsWith(`${conversation}-`) && file !== basename(path)) {
+    if (
+      file !== basename(path) &&
+      file.startsWith(`${conversation}-`) &&
+      /^[0-9a-f]{64}\.md$/.test(file.slice(conversation.length + 1))
+    ) {
       rmSync(resolve(instructionsDir, file), { force: true });
     }
   }

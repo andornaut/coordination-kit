@@ -10,8 +10,8 @@ export function parseCommand(argv: string[]): Request {
   return invocation.request;
 }
 
-/** RUN as a function of the arguments that follow PREFIX on the command line. */
+/** RUN as a function of the arguments that follow PREFIX on the command line, with a JSON report. */
 export const command =
   <R>(run: (ports: Ports, request: Request) => R, ...prefix: string[]) =>
   (ports: Ports, argv: string[]): R =>
-    run(ports, parseCommand([...prefix, ...argv]));
+    run(ports, parseCommand([...prefix, "--format", "json", ...argv]));
