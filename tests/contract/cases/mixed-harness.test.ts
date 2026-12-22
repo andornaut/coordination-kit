@@ -82,20 +82,21 @@ describe("mixed harness CLI", () => {
     try {
       const before = registryText(ws);
       const archie = await run(ws, ["crew", "check", ARCHIE]);
-      expect(archie).toMatchObject({ code: 1, stderr: "" });
+      // Missing conversations are warnings: a session may not have launched yet.
+      expect(archie).toMatchObject({ code: 0, stderr: "" });
       expect(JSON.parse(archie.stdout)).toMatchObject({
-        ok: false,
-        problems: [
-          { code: "conversation-missing", kind: "session", subject: "archie-gameplay" },
-          { code: "conversation-missing", kind: "session", subject: "archie-tech" },
-        ],
+        ok: true,
+        problems: [],
         schema: 1,
         sessions: [
           { crew: `${ARCHIE}/art`, exists: true, harness: "claude", name: "archie-art" },
           { exists: false, harness: "claude", name: "archie-gameplay" },
           { exists: false, harness: "claude", name: "archie-tech" },
         ],
-        warnings: [],
+        warnings: [
+          { code: "conversation-missing", kind: "session", subject: "archie-gameplay" },
+          { code: "conversation-missing", kind: "session", subject: "archie-tech" },
+        ],
       });
       // Claude sessions never reach the Codex socket.
       expect(socket.methods()).toEqual([]);
@@ -104,9 +105,9 @@ describe("mixed harness CLI", () => {
       expect(JSON.parse(codex.stdout).sessions).toHaveLength(4);
       expect(socket.callsOf("thread/read")).toHaveLength(4);
       const all = await run(ws, ["crew", "check"]);
-      expect(all).toMatchObject({ code: 1, stderr: "" });
+      expect(all).toMatchObject({ code: 0, stderr: "" });
       expect(
-        JSON.parse(all.stdout).problems.map((row: { code: string; subject: string }) => [
+        JSON.parse(all.stdout).warnings.map((row: { code: string; subject: string }) => [
           row.subject,
           row.code,
         ]),
@@ -119,9 +120,12 @@ describe("mixed harness CLI", () => {
     } finally {
       await socket.close();
     }
+    // An unavailable socket is a problem: the report, exit 1 and nothing on stderr.
     delete ws.env.CODEX_CONTROL_SOCKET;
-    expect((await run(ws, ["crew", "check", `${ADA}/art`])).stdout).toContain(
-      '"code":"codex-socket-unavailable"',
-    );
+    const unavailable = await run(ws, ["crew", "check", `${ADA}/art`]);
+    expect(unavailable).toMatchObject({ code: 1, stderr: "" });
+    expect(JSON.parse(unavailable.stdout).problems).toMatchObject([
+      { code: "codex-socket-unavailable", kind: "socket" },
+    ]);
   });
 });

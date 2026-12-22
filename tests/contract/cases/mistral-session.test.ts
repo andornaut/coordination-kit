@@ -198,7 +198,9 @@ describe("Mistral native hook wire", () => {
       session: { conversation: THIRD },
     });
     expect(report.final).toMatchObject({ nativeId: THIRD, active: true });
-    expect(ws.registry().sessions.map(({ conversation }) => conversation)).toEqual([THIRD]);
+    expect(ws.registry().sessions).toMatchObject([
+      { conversation: THIRD, hookedAt: expect.any(String) as string },
+    ]);
   });
   it("refuses duplicate live UUIDs for both callers and permits retry after the ambiguity clears", () => {
     const ws = workspace();

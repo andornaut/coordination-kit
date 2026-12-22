@@ -135,18 +135,22 @@ export async function crewCheck(
         // One serial call per session over the shared connection.
         // eslint-disable-next-line no-await-in-loop
         exists = client == null ? null : await codexExists(client, conversation);
+      } else if (session.hookedAt === undefined) {
+        // A Vibe conversation exists once its start hook has run.
+        exists = false;
       } else {
         exists = mistralSessionView(layout, session.crew, conversation) === null ? null : true;
       }
+      // A session recorded before its first launch has no conversation yet: a warning.
       if (exists === false) {
-        problems.push({
+        warnings.push({
           code: "conversation-missing",
           kind: "session",
           message: `${name}: its harness has no such conversation`,
           subject: name,
         });
       } else if (exists === null && harness !== "mistral" && client !== null) {
-        problems.push({
+        warnings.push({
           code: "conversation-unknown",
           kind: "session",
           message: `${name}: whether its harness has the conversation cannot be read`,

@@ -89,11 +89,12 @@ function client(
   };
 }
 
-/** Each session's name and the code of its problem, or null. */
-function problemCodes(result: CrewCheck) {
+/** Each session's name and the code of its warning, or null. */
+function sessionWarnings(result: CrewCheck) {
   return result.sessions.map(({ name }) => [
     name,
-    result.problems.find(({ subject }) => subject === name)?.code ?? null,
+    result.warnings.find(({ kind, subject }) => kind === "session" && subject === name)?.code ??
+      null,
   ]);
 }
 
@@ -130,14 +131,18 @@ describe("crew check", () => {
     expect(connectControl).not.toHaveBeenCalled();
   });
 
-  it("tells a missing transcript from an unknown one", async () => {
+  it("warns of a missing transcript apart from an unknown one", async () => {
     const input = registry([
       { conversation: CLAUDE_TECH, crew: `${GAME}/tech` },
       { conversation: CLAUDE_COORDINATOR, crew: "game-coordinator" },
     ]);
     const crews = [`${GAME}/tech`, "game-coordinator"];
-    const problems = async (env: NodeJS.ProcessEnv) =>
-      problemCodes(await crewCheck(env, LAYOUT, input, crews));
+    const problems = async (env: NodeJS.ProcessEnv) => {
+      const result = await crewCheck(env, LAYOUT, input, crews);
+      // A session recorded before its first launch does not fail the check.
+      expect(result.ok).toBe(true);
+      return sessionWarnings(result);
+    };
 
     expect(await problems({ HOME: home(CLAUDE_COORDINATOR) })).toEqual([
       ["archie-tech", "conversation-missing"],
@@ -176,7 +181,7 @@ describe("crew check", () => {
 
     const result = await crewCheck({ CODEX_CONTROL_SOCKET: path }, LAYOUT, input, [GAME]);
 
-    expect(result.ok).toBe(false);
+    expect(result.ok).toBe(true);
     expect(
       result.sessions.map(({ exists, name, running, socket }) => [name, exists, running, socket]),
     ).toEqual([
@@ -184,7 +189,7 @@ describe("crew check", () => {
       ["archie-gameplay", null, false, true],
       ["archie-tech", false, false, true],
     ]);
-    expect(problemCodes(result)).toEqual([
+    expect(sessionWarnings(result)).toEqual([
       ["archie-art", null],
       ["archie-gameplay", "conversation-unknown"],
       ["archie-tech", "conversation-missing"],
@@ -220,7 +225,30 @@ describe("crew check", () => {
     expect(connectControl).toHaveBeenCalledExactlyOnceWith(expect.any(Number), path);
   });
 
-  it("prints the report and exits 0 only when every selected session passes", async () => {
+  it("reports a Vibe conversation as missing until its start hook ran, then as unknown without a live marker", async () => {
+    const input = registry([
+      { conversation: ART_CODEX, crew: `${GAME}/art`, harness: "mistral" },
+      { conversation: GAMEPLAY_CODEX, crew: `${GAME}/gameplay`, harness: "mistral" },
+    ]);
+    const hooked: Registry = {
+      ...input,
+      sessions: input.sessions.map((session) =>
+        session.crew === `${GAME}/gameplay` ? { ...session, hookedAt: TEST_NOW } : session,
+      ),
+    };
+    const result = await crewCheck({}, LAYOUT, hooked, [`${GAME}/art`, `${GAME}/gameplay`]);
+    expect(result.ok).toBe(true);
+    expect(result.sessions.map(({ exists, name }) => [name, exists])).toEqual([
+      ["archie-art", false],
+      ["archie-gameplay", null],
+    ]);
+    expect(sessionWarnings(result)).toEqual([
+      ["archie-art", "conversation-missing"],
+      ["archie-gameplay", null],
+    ]);
+  });
+
+  it("prints the report and exits 1 only for a problem, here the unavailable Codex socket", async () => {
     const { root } = makeFixture();
     registerSessions(loadLayout(root), fixtureSessions());
     const run = async (...args: string[]) => {

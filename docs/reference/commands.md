@@ -43,7 +43,7 @@ spawn ancestor registered on Codex, as its rollout under `$CODEX_HOME/sessions` 
 `~/.codex/sessions`) records it. A Claude conversation that no session has, whose transcript proves
 its `/clear` from a session's conversation, is that session: its first command records the new
 conversation. A plain shell, with neither variable set, is the operator, recorded as the reserved
-role `coordination-kit/operator`. No command takes an identity flag.
+identity `coordination-kit/operator`. No command takes an identity flag.
 
 - Writes are attributed to the actual caller. A session caller must own what it changes
   (`not-owner`, `not-recipient`); the operator may act on any record.
@@ -54,9 +54,9 @@ role `coordination-kit/operator`. No command takes an identity flag.
 - Read-only commands need no identity.
 
 Vibe's `VIBE_SESSION=1` identifies the Mistral harness only. A Vibe caller needs an active
-marker matching its live `vibe-rs` ancestor, native UUID, role and checkout. Unverified callers
-are `caller-unbound`; a simultaneous Claude or Codex session ID is `caller-ambiguous`. Mistral inbox wakes are
-`guarded` with `manual-inbox-required` when the binding and other guards clear. Pending originals
+marker matching its live `vibe-rs` ancestor, conversation, crew and checkout. Unverified callers
+are `caller-unbound`; a simultaneous Claude or Codex session ID is `caller-ambiguous`. A wake whose
+target is a Mistral session is `guarded` with `manual-inbox-required` when the other guards clear. Pending originals
 remain in the inbox. Mistral AI review is unsupported; the review model map accepts Claude and Codex.
 
 `msg send --from ADDRESS` is the one command that names its sender; see [msg send](#msg-send).
@@ -425,12 +425,14 @@ session. Prints
 
 - `kind` is `crew`, `session` or `socket`; `subject` is the crew, the session name or the socket
   path.
-- `exists` and `running` are true, false or null when unknown. `socket` is whether the Codex
-  control socket answered, null for other harnesses. `items` are the items the session has, and
-  `lost` those another session took from it since its last start.
-- Problems: `conversation-missing`, `conversation-unknown` (the harness could not be read) and
-  `codex-socket-unavailable`. A session that is not running is neither a problem nor a warning. A
-  crew without sessions is the warning `crew-empty`.
+- `exists` and `running` are true, false or null when unknown. A Mistral session's `exists` is
+  false until its start hook first ran, then true while a live marker names it, else null.
+  `socket` is whether the Codex control socket answered, null for other harnesses. `items` are the
+  items the session has, and `lost` those another session took from it since its last start.
+- The one problem is `codex-socket-unavailable`. A missing or unknown conversation is the warning
+  `conversation-missing` or `conversation-unknown` (the harness could not be read), so a session
+  recorded before its first launch leaves `ok` true. A session that is not running is neither a
+  problem nor a warning. A crew without sessions is the warning `crew-empty`.
 - Claude sessions are checked against the transcripts under `$CLAUDE_CONFIG_DIR/projects`, else
   `$HOME/.claude/projects`; Codex sessions share one control connection, opened only when a
   checked session is on Codex. Exits 0 when there is no problem, else 1 after the report.

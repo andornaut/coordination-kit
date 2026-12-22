@@ -4,11 +4,10 @@
 [state directory](configuration.md#state), normally `.coordination-kit/`, beside its lock
 `registry.lock`. A missing file is an empty registry at revision 0; the first write creates it.
 
-| Field                             | Content                                                                         |
-| --------------------------------- | ------------------------------------------------------------------------------- |
-| `schema`, `revision`, `updatedAt` | `2`, a non-negative integer incremented on every write, and a UTC timestamp.    |
-| `sessions[]`                      | In joining order: `name`, `crew`, `harness`, `conversation`, `joinedAt`, and    |
-|                                   | optional `clearedFrom` and `codexResetFrom`.                                    |
+| Field                             | Content                                                                                                                               |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`, `revision`, `updatedAt` | `2`, a non-negative integer incremented on every write, and a UTC timestamp.                                                          |
+| `sessions[]`                      | In joining order: `name`, `crew`, `harness`, `conversation`, `joinedAt`, and optional `clearedFrom`, `codexResetFrom` and `hookedAt`. |
 
 - `harness` is `claude`, `codex` or `mistral`, and `conversation` a canonical UUID. No two
   sessions share a name, or a harness and conversation.
@@ -19,6 +18,8 @@
   app with one crew and `SHORT-CREW` for an app with several. It stays until the session leaves.
 - A session's working directory is derived from the configuration, never stored; see
   [role directories](configuration.md#role-directories). Any other field is `registry-invalid`.
+- `hookedAt`, for a Mistral session only, is when its start hook first ran: until then its
+  conversation may not exist, and [crew check](commands.md#crew-check) reports `exists` false.
 - A record never proves that a session runs; see [crews and wakes](commands.md#crews-and-wakes).
 - Every writer holds `registry.lock`, rejects a changed `revision`, validates the result, writes
   durably and increments `revision`. A changed revision is `registry-conflict`.

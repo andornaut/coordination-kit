@@ -27,13 +27,13 @@ patched `katex` without the override.
 The npm scripts name each check step. The Make targets run them, locally and in CI, so the steps
 are listed once, in `package.json`:
 
-| Script                  | Checks                                                                                |
-| ----------------------- | ------------------------------------------------------------------------------------- |
-| `npm run check`         | Types of the source, scripts and tests.                                               |
-| `npm run lint`          | Prettier, ESLint with the import rules, Markdown and packaged docs.                   |
-| `npm run build`         | Build the CLI bundle.                                                                 |
-| `npm test`              | Unit and contract tests, using at most four workers; build first.                     |
-| `npm run package:check` | Inspect the extracted CLI and the metadata-only `exports`.                            |
+| Script                  | Checks                                                              |
+| ----------------------- | ------------------------------------------------------------------- |
+| `npm run check`         | Types of the source, scripts and tests.                             |
+| `npm run lint`          | Prettier, ESLint with the import rules, Markdown and packaged docs. |
+| `npm run build`         | Build the CLI bundle.                                               |
+| `npm test`              | Unit and contract tests, using at most four workers; build first.   |
+| `npm run package:check` | Inspect the extracted CLI and the metadata-only `exports`.          |
 
 The `contract` Vitest project runs the black-box cases in `tests/contract/` against the built
 `dist/cli.js`; it refuses to start without one. Ordinary Git commits run

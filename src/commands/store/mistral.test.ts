@@ -60,7 +60,8 @@ describe("Mistral harness core", () => {
       sessions: [{ conversation: VIBE, harness: "mistral", mistralSession: null }],
     });
     expect((await run(["crew", "check", ROLE])).json).toMatchObject({
-      sessions: [{ conversation: VIBE, exists: null, harness: "mistral", running: false }],
+      // No start hook has run for it yet.
+      sessions: [{ conversation: VIBE, exists: false, harness: "mistral", running: false }],
     });
     expect((await run(["crew", "join", ROLE], { VIBE_SESSION: "1" })).err).toContain(
       "caller-unbound",
