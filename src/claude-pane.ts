@@ -141,6 +141,9 @@ export interface PanePorts {
 const POLL_MS = 500;
 /** How long typed text may take to show in the prompt. */
 const TYPED_TIMEOUT_MS = 10000;
+/** How often a trust dialog is answered, and how long it then has to close. */
+const TRUST_ANSWERS = 5;
+const ANSWERED_TIMEOUT_MS = 2000;
 
 /** One session's pane. OBSERVE plans the session again from tmux and the process table. */
 export class ClaudePane {
@@ -268,8 +271,8 @@ export class ClaudePane {
   }
 
   /**
-   * Accept the trust dialog for exactly DIRECTORY, when the user agrees. Its first option declines, so
-   * Enter is sent only once the pane shows the other one highlighted.
+   * Accept the trust dialog for exactly DIRECTORY, when the user agrees, and wait until it is gone. Its
+   * first option declines, so Enter is sent only once the pane shows the other one highlighted.
    */
   async answerTrust(trust: Trust, directory: string): Promise<void> {
     if (this.trustSelection(directory) === null) {
@@ -287,13 +290,25 @@ export class ClaudePane {
         throw new StepFailed("The directory-trust prompt changed and was not answered");
       }
     };
-    if (this.trustSelection(directory) === "no") {
-      press("no", "Down");
-      await this.until(TYPED_TIMEOUT_MS, () =>
-        this.trustSelection(directory) === "yes" ? true : null,
+    // Claude draws the dialog again, and can lose the answer, when another session saves its trust.
+    for (let answers = 0; answers < TRUST_ANSWERS; answers++) {
+      if (this.trustSelection(directory) === "no") {
+        press("no", "Down");
+        // eslint-disable-next-line no-await-in-loop
+        await this.until(TYPED_TIMEOUT_MS, () =>
+          this.trustSelection(directory) === "yes" ? true : null,
+        );
+      }
+      press("yes", "Enter");
+      // eslint-disable-next-line no-await-in-loop
+      const gone = await this.until(ANSWERED_TIMEOUT_MS, () =>
+        this.trustSelection(directory) === null ? true : null,
       );
+      if (gone) {
+        return;
+      }
     }
-    press("yes", "Enter");
+    throw new StepFailed(PROMPT_REASONS.trust);
   }
 
   /** Send KEYS only while Claude runs in the foreground outside copy mode. Whether they were sent. */

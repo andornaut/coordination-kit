@@ -126,8 +126,6 @@ async function promptStep(ports: PanePorts, item: PromptItem): Promise<PromptIte
   }
   if (kind === "trust" && item.answerTrust) {
     try {
-      // Claude draws the prompt again, and can lose the answer, when another session saves its trust. The
-      // next step then answers it again.
       await item.answerTrust();
       return item;
     } catch (error) {
