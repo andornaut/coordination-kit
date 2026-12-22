@@ -10,7 +10,7 @@ import { classify } from "../commands/args.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import type { GitRunner } from "../core/git.ts";
-import { TEST_CLOCK, TEST_CONTEXT, TEST_HOST } from "../core/testFixtures.ts";
+import { TEST_CONTEXT, TEST_HOST } from "../core/testFixtures.ts";
 import { registerSessions, type SessionInput } from "../registry/testRegistry.ts";
 import { Store, storePath } from "../store/db.ts";
 import {

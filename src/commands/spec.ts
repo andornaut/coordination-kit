@@ -2,11 +2,11 @@
 // command accepts always appears in exact-command help.
 import { type CommandSpec, formSynopsis, usageText } from "../core/cli/usage.ts";
 import { CHECK_OPTIONS } from "./check.ts";
+import { CREW_CHECK_OPTIONS } from "./crewCheck.ts";
+import { CREW_LIST_OPTIONS, WAKE_OPTIONS } from "./crewList.ts";
 import { INIT_OPTIONS } from "./project/init.ts";
 import { RENAME_OPTIONS } from "./rename.ts";
 import { RETIRE_OPTIONS } from "./retire.ts";
-import { CREW_CHECK_OPTIONS } from "./crewCheck.ts";
-import { CREW_LIST_OPTIONS, WAKE_OPTIONS } from "./crewList.ts";
 import { STATUS_SPEC } from "./status.ts";
 import { STORE_REBUILD_OPTIONS } from "./store/maintenance.ts";
 import {

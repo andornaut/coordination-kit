@@ -11,7 +11,6 @@ import {
   splitRoleKey,
 } from "../core/address.ts";
 import type { Layout } from "../core/configuration/layout.ts";
-import type { Registry } from "../registry/schema.ts";
 import { ReasonedStoreError, StoreError } from "./types.ts";
 
 /**

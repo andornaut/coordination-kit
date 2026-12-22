@@ -13,7 +13,7 @@ import { plugins, sourceRules, toolingRules } from "./eslint.config.base.mjs";
 const KIT_FILES = ["src/**/*.ts"];
 const TEST_FILES = ["src/**/*.test.ts", "scripts/**/*.test.ts"];
 // The shared fixtures register their cleanup with the test runner and never reach a bundle.
-const TEST_HELPERS = ["src/core/testFixtures.ts"];
+const TEST_HELPERS = ["src/core/testFixtures.ts", "src/adapters/claude/testFixture.ts"];
 const CYCLE_FILES = ["src/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts"];
 
 const IMPORT_X = {

@@ -3,8 +3,8 @@
 // registered; recipients act through their binding.
 import { randomUUID } from "node:crypto";
 
-import { isCanonicalUuid, NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
 import { roleKeys } from "../../core/configuration/config.ts";
+import { isCanonicalUuid, NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { registeredRecipient, senderAddress } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";

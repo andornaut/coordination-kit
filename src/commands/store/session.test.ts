@@ -507,7 +507,7 @@ describe("Claude sessions launched at the root", () => {
 
   it("identifies each session by its conversation, through /clear and crew check", async () => {
     const fixture = clearSetup();
-    const { base, layout, root, transcript } = fixture;
+    const { base, layout, transcript } = fixture;
     for (const [id, crew] of [
       [COORDINATOR, "game-coordinator"],
       [KIT_CLAUDE, KIT],

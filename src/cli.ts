@@ -3,10 +3,10 @@
 
 import { errorMessage, fail, Usage, usage } from "./commands/args.ts";
 import { check } from "./commands/check.ts";
-import { wakeServe } from "./commands/harness/channel.ts";
-import { init } from "./commands/project/init.ts";
 import { crewCheckCommand } from "./commands/crewCheck.ts";
 import { crewListCommand, wakePause, wakeResume } from "./commands/crewList.ts";
+import { wakeServe } from "./commands/harness/channel.ts";
+import { init } from "./commands/project/init.ts";
 import { appRename, crewRename } from "./commands/rename.ts";
 import { appRetire } from "./commands/retire.ts";
 import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";

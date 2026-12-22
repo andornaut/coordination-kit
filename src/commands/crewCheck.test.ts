@@ -225,7 +225,7 @@ describe("crew check", () => {
     expect(connectControl).toHaveBeenCalledExactlyOnceWith(expect.any(Number), path);
   });
 
-  it("reports a Vibe conversation as missing until its start hook ran, then as unknown without a live marker", async () => {
+  it("reports a Vibe conversation as missing until its start hook ran, else unknown without a marker", async () => {
     const input = registry([
       { conversation: ART_CODEX, crew: `${GAME}/art`, harness: "mistral" },
       { conversation: GAMEPLAY_CODEX, crew: `${GAME}/gameplay`, harness: "mistral" },

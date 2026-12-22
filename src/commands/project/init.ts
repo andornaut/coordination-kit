@@ -18,7 +18,7 @@ import { type GitRunner, isIgnored, systemGit } from "../../core/git.ts";
 import { ValidationError } from "../../core/validate.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
-import { fail, parseOptions, systemClock, text, Usage, usage, type Values } from "../args.ts";
+import { fail, parseOptions, text, Usage, usage, type Values } from "../args.ts";
 import { command, INSTRUCTIONS, managedSection, newlineOf, withSection } from "./instructions.ts";
 
 export const INIT_OPTIONS = {

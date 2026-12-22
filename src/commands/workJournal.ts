@@ -1,6 +1,6 @@
 // `work sync [APP]`: the app's work journal, shared on its journal branch of the app's checkout.
 // APP defaults to the app holding the working directory, else the only app.
-import { ReasonedStoreError, StoreError } from "../store/types.ts";
+import { StoreError } from "../store/types.ts";
 import { type App, appAt, appNamed, ITEM_ID } from "../work/apps.ts";
 import type { WorkContext } from "../work/context.ts";
 import { syncApp, syncProblems } from "../work/journalSync.ts";
