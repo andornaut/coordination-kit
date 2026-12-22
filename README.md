@@ -13,12 +13,15 @@ Workspace Kit runs crews of agent sessions of a Coordination Kit workspace in tm
 
 ## Get started
 
-Install Coordination Kit, Delivery Kit and Workspace Kit at the workspace root, create `workspace-kit.json`, then check it and start a session in each crew:
+In the Git repository that is to be the workspace root, run this with the checkout of each project:
 
 ```sh
-npx --no-install workspace-kit check --root .
-npx --no-install workspace-kit start --harness claude --root .
+npx --yes --legacy-peer-deps \
+  https://github.com/andornaut/workspace-kit/releases/download/v3.1.0/workspace-kit-3.1.0.tgz \
+  init --app PATH
 ```
+
+It installs the three kits, writes their configuration, checks it and prints the command that starts the sessions. `--app` can be given more than once, and running it again adds a project. For a workspace of one project, run it there with `--app .`.
 
 [Getting started](docs/guides/getting-started.md) lists the prerequisites and the full setup.
 

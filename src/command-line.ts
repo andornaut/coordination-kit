@@ -44,9 +44,9 @@ interface OptionSpec {
 
 /**
  * What a command acts on: sessions, by default every one (`optional`) or only as selected
- * (`required`), `crews`, or the session in a `pane`.
+ * (`required`), `crews`, `apps`, or the session in a `pane`.
  */
-type SelectionMode = "optional" | "required" | "crews" | "pane";
+type SelectionMode = "optional" | "required" | "crews" | "apps" | "pane";
 
 interface CommandSpec {
   selects: SelectionMode;
@@ -90,6 +90,12 @@ export const options: Record<string, OptionSpec> = {
     description:
       "The user agreed that the harness trusts exactly this directory. Can be given more than once.",
   },
+  app: {
+    type: "string",
+    value: "PATH",
+    multiple: true,
+    description: "The primary checkout of an app. Can be given more than once.",
+  },
   harness: {
     type: "string",
     value: "HARNESS",
@@ -121,6 +127,17 @@ export const options: Record<string, OptionSpec> = {
 const GLOBAL_OPTIONS = ["root", "format", "help"];
 
 export const commands: Record<string, CommandSpec> = {
+  init: {
+    selects: "apps",
+    options: ["app"],
+    title: "Set up a workspace root, or add an app to it.",
+    description:
+      "Install the kits that are missing at the root, a primary Git checkout, at the versions " +
+      "of this release. Create coordination-kit.json and workspace-kit.json where they do not " +
+      "exist, register each app, and run check. Print one JSON report with the changed files " +
+      "and the command that starts the sessions. Repeating it changes nothing, and an existing " +
+      "setting is kept. It commits nothing and starts no session.",
+  },
   check: {
     selects: "optional",
     options: ["crew", "harness", "all"],
@@ -235,6 +252,7 @@ const ARGUMENTS: Record<SelectionMode, [string, string] | null> = {
   optional: NAME,
   required: NAME,
   crews: ["  CREW    ", "A crew address, as coordination-kit crew list prints it."],
+  apps: null,
   pane: null,
 };
 
@@ -261,6 +279,7 @@ function synopsis(command: string): string {
   const harness = names.includes("harness") ? "|--harness H" : "";
   const selection = {
     pane: "--pane %ID",
+    apps: "--app PATH...",
     crews: "[CREW...] --harness HARNESS",
     optional: `[NAME...|--crew C${harness}]`,
     required: `NAME...|--crew C${harness}|--all`,
@@ -457,6 +476,7 @@ function parseRequest(command: string, args: string[]): Request {
     whenIdle: values["when-idle"] === true,
     count: Number(count),
     trust: Array.isArray(values.trust) ? values.trust.map(String) : [],
+    apps: Array.isArray(values.app) ? values.app.map(String) : [],
     ...(crew === undefined ? {} : { crew }),
     ...(harness === undefined ? {} : { harness }),
     ...(pane === undefined ? {} : { pane }),
@@ -467,6 +487,9 @@ function parseRequest(command: string, args: string[]): Request {
   }
   if (selects === "pane" && (!/^%\d+$/.test(pane ?? "") || given.length)) {
     throw usage(`${command} needs --pane %ID and no argument`);
+  }
+  if (selects === "apps" && (!request.apps.length || given.length)) {
+    throw usage(`${command} needs --app PATH and no argument`);
   }
   if (names.includes("project") && !CONVERSATION_ID.test(project ?? "")) {
     throw usage(`${command} needs --project UUID`);

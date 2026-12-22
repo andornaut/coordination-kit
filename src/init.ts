@@ -1,0 +1,301 @@
+// `init --app PATH...`: set up a workspace root. It installs the missing kits, writes the
+// configuration files that do not exist, registers each app and runs `check`. Every refusal comes
+// before the first write, and a repeat changes only what is still missing.
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  accessSync,
+  appendFileSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, delimiter, join, relative, resolve } from "node:path";
+
+import workspacePackage from "../package.json" with { type: "json" };
+import { runCheck } from "./check.ts";
+import { errorMessage, isObject } from "./coordination-cli.ts";
+import { kitProblems, kitVersions } from "./installed-kits.ts";
+import { Refusal } from "./refusal.ts";
+import { quote } from "./shell-quote.ts";
+import type { Env, Harness, Json, Ports, Request } from "./types.ts";
+
+const COORDINATION_SCHEMA = 3;
+const SETTINGS_SCHEMA = 6;
+/** Coordination Kit's longest app ID, display name and short name. */
+const MAX = { id: 64, name: 32, short: 8 };
+const IGNORED = ["/node_modules/", "/.*-kit/"];
+
+/** The release archive of each kit that this release was built and tested with. */
+const ARCHIVES = {
+  coordinationKit: workspacePackage.devDependencies["@andornaut/coordination-kit"],
+  deliveryKit: workspacePackage.devDependencies["@andornaut/delivery-kit"],
+  workspaceKit:
+    "https://github.com/andornaut/workspace-kit/releases/download/" +
+    `v${workspacePackage.version}/workspace-kit-${workspacePackage.version}.tgz`,
+};
+
+const CLIENTS: Record<Harness, string> = { claude: "claude", codex: "codex", mistral: "vibe" };
+
+/** The resolved directory when it is the top of a primary Git checkout, else a refusal. */
+function primaryCheckout(path: string): string {
+  const refuse = (reason: string) =>
+    new Refusal("not-a-primary-checkout", `${path}: ${reason}`, { path, reason });
+  if (!existsSync(path) || !statSync(path).isDirectory()) {
+    throw refuse("not a directory");
+  }
+  const directory = realpathSync(path);
+  const env = { ...process.env };
+  delete env.GIT_DIR;
+  delete env.GIT_WORK_TREE;
+  let lines: string[];
+  try {
+    lines = execFileSync(
+      "git",
+      ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"],
+      { cwd: directory, encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"] },
+    ).split("\n");
+  } catch {
+    throw refuse("not a Git checkout");
+  }
+  const [top, gitDir, commonDir] = lines;
+  if (top !== directory) {
+    throw refuse(`not the top of its Git checkout, which is ${top}`);
+  }
+  if (gitDir !== commonDir) {
+    throw refuse("a linked worktree");
+  }
+  return directory;
+}
+
+/** A JSON object file, or null when it does not exist. Anything else in it is a refusal. */
+function readObject(path: string): Json | null {
+  if (!existsSync(path)) {
+    return null;
+  }
+  let value: unknown;
+  let reason = "not a JSON object";
+  try {
+    value = JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    reason = errorMessage(error);
+  }
+  if (!isObject(value)) {
+    throw new Refusal("file-invalid", `${path}: ${reason}`, { path, reason });
+  }
+  return value;
+}
+
+/** A short name for ID that no app in TAKEN has as its ID or short name. */
+export function shortName(id: string, taken: ReadonlySet<string>): string {
+  if (id.length <= MAX.short) {
+    return id;
+  }
+  const cut = (length: number) => id.slice(0, length).replace(/[-_]+$/, "");
+  let short = cut(MAX.short);
+  for (let number = 2; taken.has(short); number++) {
+    short = `${cut(MAX.short - String(number).length)}${number}`;
+  }
+  return short;
+}
+
+interface AppReport {
+  id: string;
+  path: string;
+  action: "added" | "unchanged";
+}
+
+/** CONFIG with an app for each of DIRECTORIES that it does not have yet. */
+function addApps(
+  root: string,
+  file: string,
+  config: Json | null,
+  directories: string[],
+): { apps: Json; report: AppReport[] } {
+  if (config !== null && (config.schema !== COORDINATION_SCHEMA || !isObject(config.apps))) {
+    const reason = `needs schema ${COORDINATION_SCHEMA} and apps`;
+    throw new Refusal("file-invalid", `${file}: ${reason}`, { path: file, reason });
+  }
+  const apps: Json = { ...(config?.apps as Json | undefined) };
+  const pathOf = (app: unknown) =>
+    isObject(app) && typeof app.path === "string" ? resolve(root, app.path) : null;
+  const report = directories.map((directory): AppReport => {
+    const present = Object.keys(apps).find((id) => {
+      const path = pathOf(apps[id]);
+      return path !== null && existsSync(path) && realpathSync(path) === directory;
+    });
+    if (present !== undefined) {
+      return { id: present, path: directory, action: "unchanged" };
+    }
+    const id = basename(directory)
+      .toLowerCase()
+      .replaceAll(/[^a-z0-9_-]+/g, "-")
+      .replace(/^[-_]+/, "")
+      .slice(0, MAX.id);
+    const taken = new Set(
+      Object.entries(apps).flatMap(([other, app]) => [
+        other,
+        ...(isObject(app) && typeof app.short === "string" ? [app.short] : []),
+      ]),
+    );
+    if (!id || taken.has(id)) {
+      const reason = id ? `app ID ${id} is taken` : "its name gives no app ID";
+      throw new Refusal("app-id-unavailable", `${directory}: ${reason}. Add it to ${file}`, {
+        path: directory,
+        reason,
+      });
+    }
+    const short = shortName(id, taken);
+    apps[id] = {
+      ...(id.length > MAX.name ? { name: id.slice(0, MAX.name) } : {}),
+      ...(short === id ? {} : { short }),
+      path: relative(root, directory) || ".",
+    };
+    return { id, path: directory, action: "added" };
+  });
+  return { apps, report };
+}
+
+/** Install the kits ARCHIVES names, and what package.json already names, at ROOT. */
+export function installKits(root: string, archives: string[], env: Env): void {
+  // npx passes its own options to its children this way.
+  const rest = { ...env };
+  delete rest.npm_config_legacy_peer_deps;
+  const { error, status } = spawnSync(
+    "npm",
+    [
+      ...["install", "--prefix", root, "--save-dev", "--strict-peer-deps", "--ignore-scripts"],
+      ...["--no-audit", "--no-fund", ...archives],
+    ],
+    // Standard output holds only the report.
+    { cwd: root, env: rest as NodeJS.ProcessEnv, stdio: ["ignore", 2, 2] },
+  );
+  if (error || status !== 0) {
+    throw new Error(`npm install failed: ${error?.message ?? `exit ${status}`}`);
+  }
+}
+
+function onPath(name: string, env: Env): boolean {
+  return (env.PATH ?? "").split(delimiter).some((directory) => {
+    try {
+      accessSync(join(directory, name), constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** Run a parsed `init`: print its report and return the exit code of its `check`. */
+export function runInit(ports: Ports, request: Request): number {
+  const env = ports.env ?? process.env;
+  // COORDINATION_KIT_ROOT names the workspace of the session that runs this, not the new one.
+  const root = primaryCheckout(resolve(request.root ?? process.cwd()));
+  const directories = [...new Set(request.apps.map((path) => primaryCheckout(resolve(path))))];
+  const file = (name: string) => join(root, name);
+  const [appsFile, settingsFile, packageFile, ignoreFile] = [
+    file("coordination-kit.json"),
+    file("workspace-kit.json"),
+    file("package.json"),
+    file(".gitignore"),
+  ];
+  const config = readObject(appsFile);
+  const packageJson = readObject(packageFile);
+  readObject(settingsFile);
+  const { apps, report } = addApps(root, appsFile, config, directories);
+  const { installed } = kitVersions(root);
+  const missing = (Object.keys(ARCHIVES) as (keyof typeof ARCHIVES)[]).filter(
+    (kit) => installed[kit] === null,
+  );
+  const wrong = kitProblems(kitVersions(root)).filter(({ code }) => code !== "kit-missing");
+  if (wrong.length) {
+    const reason = wrong.map(({ message }) => message).join("; ");
+    throw new Refusal("kits-incompatible", reason, { reason });
+  }
+
+  const changed: string[] = [];
+  const write = (path: string, text: string) => {
+    writeFileSync(path, text);
+    changed.push(path);
+  };
+  const writeJson = (path: string, value: Json) =>
+    write(path, `${JSON.stringify(value, null, 2)}\n`);
+  const ignored = existsSync(ignoreFile) ? readFileSync(ignoreFile, "utf8") : "";
+  const lines = IGNORED.filter((line) => !ignored.split("\n").includes(line));
+  if (lines.length) {
+    const separator = ignored && !ignored.endsWith("\n") ? "\n" : "";
+    appendFileSync(ignoreFile, `${separator}${lines.join("\n")}\n`);
+    changed.push(ignoreFile);
+  }
+  if (missing.length) {
+    if (packageJson === null) {
+      writeFileSync(packageFile, `${JSON.stringify({ private: true }, null, 2)}\n`);
+    }
+    const named: Json = {
+      ...(packageJson?.dependencies as Json | undefined),
+      ...(packageJson?.devDependencies as Json | undefined),
+    };
+    // A kit that package.json names keeps its version.
+    const archives = missing.filter(
+      (kit) => named[`@andornaut/${kit.replace("Kit", "-kit")}`] === undefined,
+    );
+    (ports.installKits ?? installKits)(
+      root,
+      archives.map((kit) => ARCHIVES[kit]),
+      env,
+    );
+    if (archives.length) {
+      changed.push(packageFile, file("package-lock.json"));
+    }
+  }
+  if (report.some(({ action }) => action === "added")) {
+    writeJson(appsFile, { ...(config ?? { schema: COORDINATION_SCHEMA }), apps });
+  }
+  if (!existsSync(settingsFile)) {
+    writeJson(settingsFile, { schema: SETTINGS_SCHEMA });
+  }
+  for (const { action, path } of report) {
+    const work = join(path, "docs/work");
+    if (action === "added" && !existsSync(work)) {
+      mkdirSync(work, { recursive: true });
+      write(join(work, ".gitkeep"), "");
+    }
+  }
+
+  let check: Json = {};
+  const code = runCheck(
+    { ...ports, output: (text) => (check = JSON.parse(text) as Json) },
+    { ...request, root },
+  );
+  const at = `--root ${quote(root)}`;
+  const kit = `npm --prefix ${quote(root)} exec -- workspace-kit`;
+  const harnesses = (Object.keys(CLIENTS) as Harness[]).filter((name) =>
+    onPath(CLIENTS[name], env),
+  );
+  const next = code
+    ? [`${kit} check ${at}`]
+    : (harnesses.length ? harnesses : ["HARNESS"]).map(
+        (name) => `${kit} start --harness ${name} ${at}`,
+      );
+  (ports.output ?? console.log)(
+    JSON.stringify(
+      {
+        schema: 1,
+        ok: code === 0,
+        root,
+        apps: report,
+        kits: kitVersions(root).installed,
+        changed,
+        problems: check.problems,
+        warnings: check.warnings,
+        next,
+      },
+      null,
+      2,
+    ),
+  );
+  return code;
+}

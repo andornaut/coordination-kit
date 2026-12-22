@@ -12,6 +12,7 @@ workspace-kit --version [--json]
 
 | Command                                                                    | Does                                                    | Without a selection                             |
 | -------------------------------------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------- |
+| [`init --app PATH...`](#init)                                              | Sets up a workspace root, or adds an app to it          | A usage error                                   |
 | [`check [NAME...]`](#check)                                                | Checks the configuration and kit installs               | Checks every crew                               |
 | [`status [NAME...]`](#status)                                              | Reports sessions, crews, wakes and the runner           | Reports every session                           |
 | [`pick [NAME...]`](#pick)                                                  | Switches to a verified live session in tmux             | Lists every session                             |
@@ -31,7 +32,8 @@ lists each command's options. An unknown command or option is a usage error.
 
 Run Workspace Kit from the workspace root, set `COORDINATION_KIT_ROOT`, or
 pass `--root DIR`. `--root` takes precedence over the variable, and the
-variable over the current directory. Every command reads
+variable over the current directory. Every command except
+[`init`](#init) reads
 [`workspace-kit.json`](configuration.md) at the root.
 
 ### Selection
@@ -56,6 +58,7 @@ one of three ways:
 | `-h`, `--help`         | All                                                                               | Show the command's help, or the top-level help without a command.                                      |
 | `--crew CREW`, `--all` | All that select sessions                                                          | See [Selection](#selection).                                                                           |
 | `--harness HARNESS`    | `start`, and all that select sessions except `project-check` and `project-assign` | `claude`, `codex` or `mistral`. `start` requires it, and elsewhere it limits the selection.            |
+| `--app PATH`           | `init`                                                                            | The primary checkout of an app. Can be given more than once.                                           |
 | `--count N`            | `start`                                                                           | The least number of sessions of the harness in each crew, from 1 to 99. Defaults to 1.                 |
 | `--trust PATH`         | `start`                                                                           | The user agrees that the harness trusts exactly this [directory](#trust). Can be given more than once. |
 | `--now`                | `stop`                                                                            | Interrupt a running turn at once instead of waiting for its end.                                       |
@@ -176,6 +179,49 @@ Workspace Kit's own codes.
 | `codex-thread-grouping-failed`   | `start`                                    | A Codex conversation was not moved to its group's directory.                                                                                                                                                                                                               |
 | `codex-turn-not-interrupted`     | `stop`                                     | A stopped session's turn can still run in the Codex app server.                                                                                                                                                                                                            |
 | `wakes-not-resumed`              | `start`                                    | `start` kept the wake pause because it could not verify every session or the runner.                                                                                                                                                                                       |
+
+## init
+
+```text
+workspace-kit init --app PATH... [--root DIR]
+```
+
+Sets up a workspace root and registers each PATH as an app. The root and each
+PATH must be the top of a primary Git checkout, not a linked worktree. The root
+is `--root` or the current directory. `COORDINATION_KIT_ROOT` is not read,
+because in an agent's session it names that session's workspace.
+
+`init` does the following, and leaves alone what is there already:
+
+- adds `/node_modules/` and `/.*-kit/` to the root's `.gitignore`;
+- installs each missing kit with npm and pins it in `package.json`: Workspace Kit
+  at the version that runs, the others at the versions it was tested with. A kit
+  that `package.json` names keeps its version;
+- registers each app in `coordination-kit.json`, whose ID is the name of its
+  directory in lower case. An ID longer than eight characters gets a `short`,
+  which you can change;
+- creates `workspace-kit.json` with only its `schema`;
+- creates `docs/work/` in each app that it adds;
+- runs [`check`](#check).
+
+It commits nothing, starts no session and answers no trust prompt.
+
+| Field                  | Value                                                                                                                        |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `apps`                 | Each PATH's app `id`, `path` and `action`: `added` or `unchanged`                                                            |
+| `kits`                 | The installed version of each kit                                                                                            |
+| `changed`              | The files to commit                                                                                                          |
+| `problems`, `warnings` | Those of `check`                                                                                                             |
+| `next`                 | The `start` command of each harness whose client is on `PATH`, or the `check` command when there are problems, which exits 1 |
+
+`init` exits 3 before it changes anything with one of these refusals:
+
+| Error                    | Meaning                                                                                              |
+| ------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `not-a-primary-checkout` | The root or a PATH is not the top of a primary Git checkout                                          |
+| `file-invalid`           | A JSON file in the root cannot be read, or `coordination-kit.json` has another `schema`              |
+| `app-id-unavailable`     | Another app has the ID, or the directory's name gives none. Add the app to the file yourself         |
+| `kits-incompatible`      | An installed kit is unreadable or outside the [peer ranges](../design/architecture.md#compatibility) |
 
 ## check
 

@@ -278,6 +278,8 @@ export interface Request {
   whenIdle: boolean;
   /** start: the directories that the user agrees to trust. */
   trust: string[];
+  /** init: the checkouts to register. */
+  apps: string[];
   pane?: string;
   /** project-check and project-assign: the exact native Codex project ID. */
   project?: string;
@@ -374,6 +376,8 @@ export interface Ports {
   ask?: ((question: string) => Promise<string>) | undefined;
   /** Interrupt the running turn of a Codex conversation; see interruptCodexTurn. */
   codexInterrupt?: (socket: string, conversation: string) => Promise<boolean>;
+  /** Install kit archives at the root; see installKits. */
+  installKits?: (root: string, archives: string[], env: Env) => void;
   /** Send a signal to a process. */
   signal?: (pid: number, signal: "SIGTERM" | "SIGKILL") => void;
 }

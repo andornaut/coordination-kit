@@ -83,7 +83,7 @@ workflow checks every push and pull request with
 1. Set the new version in `VERSION`, `package.json` and `package-lock.json`.
    The package check and the release build refuse a `package.json` version
    that differs from `VERSION`.
-2. Update the example pins in
+2. Update the Workspace Kit pin in the [README](../../README.md#get-started) and in
    [Install and register the workspace](getting-started.md#install-and-register-the-workspace).
 3. Push to `main` and wait for CI. The `package` job retains the release asset
    built from that commit.

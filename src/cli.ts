@@ -15,6 +15,7 @@ import {
   UsageError,
 } from "./command-line.ts";
 import { errorMessage } from "./coordination-cli.ts";
+import { runInit } from "./init.ts";
 import { runPick } from "./pick.ts";
 import { runProjectCommand } from "./project-command.ts";
 import { runRebind } from "./rebind.ts";
@@ -58,6 +59,9 @@ export async function main(args: string[], entry: string): Promise<number> {
       return printVersion(invocation.json, entry);
     }
     const { request } = invocation;
+    if (request.command === "init") {
+      return runInit({}, request);
+    }
     if (request.command === "check") {
       return runCheck({}, request);
     }
