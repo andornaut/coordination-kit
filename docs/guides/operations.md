@@ -28,7 +28,8 @@ Workspace Kit does not answer these, because each is a decision or happens in a
 client that has no interface for it:
 
 - **Trust, sign-in and other first-run prompts.** `start` and `status` name the
-  prompt that waits in a pane. Answer it there and run `start` again.
+  prompt that waits in a pane. Answer it there and run `start` again. For a new
+  Codex project, run `codex` once in its checkout and answer its prompt.
 - **A blocked session whose pane or process is not verified.** Inspect the pane.
   Workspace Kit never ends a process that it cannot identify.
 - **A session that worked in the workspace root.** It has loaded the root's

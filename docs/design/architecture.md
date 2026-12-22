@@ -98,7 +98,9 @@ current conversation.
 `start` creates a conversation where a crew needs another session, and joins it
 to the crew before the launch. Claude and Vibe take a fresh ID with
 `--session-id`. For Codex, Workspace Kit creates the thread through the control
-socket without a model turn: `thread/start`, then `thread/name/set`, because
+socket without a model turn. It first reads with `config/read` that the user
+trusts the directory, because `thread/start` would trust it without asking. Then
+it calls `thread/start`, then `thread/name/set`, because
 Codex saves only a thread that has content, and then a `thread/read` of its
 turns, which fails while it is not saved. When a step fails, no session is
 created and `start` reports `session-not-created`.

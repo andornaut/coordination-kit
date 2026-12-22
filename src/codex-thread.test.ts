@@ -8,13 +8,16 @@ import { controlSocket } from "./testing/control-socket.ts";
 const socket = "/run/codex/control.sock";
 const threadId = "019a0000-0000-7000-8000-000000000001";
 
+const trust = (level: string) => ({ config: { projects: { "/ada": { trust_level: level } } } });
+
 /** A control socket that answers each method with the result, or the error message, of REPLIES. */
-function server(replies: Record<string, (params: any) => object | string>) {
+function server(given: Record<string, (params: any) => object | string>) {
+  const replies = { "config/read": () => trust("trusted"), ...given };
   return controlSocket(({ id, method, params }) => {
     if (method === "initialize") {
       return [{ id, result: { userAgent: "codex-tui/0.179.0" } }];
     }
-    const reply = replies[String(method)]?.(params);
+    const reply = (replies as typeof given)[String(method)]?.(params);
     if (reply === undefined) {
       return undefined;
     }
@@ -37,8 +40,25 @@ test("a new conversation is named and read back without a turn", async () => {
     "thread/read": () => ({ thread: { id: threadId, cwd: "/ada" } }),
   });
   assert.equal(await createThread(() => fixture.transport, 1000, socket, "/ada", "ada"), threadId);
-  assert.deepEqual(methods(fixture), ["thread/start", "thread/name/set", "thread/read"]);
+  assert.deepEqual(methods(fixture), [
+    "config/read",
+    "thread/start",
+    "thread/name/set",
+    "thread/read",
+  ]);
   assert.ok(fixture.closed());
+});
+
+test("no conversation is created in a directory that the user has not trusted", async () => {
+  for (const config of [{ config: {} }, trust("untrusted"), {}]) {
+    const fixture = server({ "config/read": () => config });
+    // eslint-disable-next-line no-await-in-loop
+    await assert.rejects(
+      createThread(() => fixture.transport, 1000, socket, "/ada", "ada"),
+      /does not trust \/ada\. Run codex there once/,
+    );
+    assert.deepEqual(methods(fixture), ["config/read"]);
+  }
 });
 
 test("a conversation that Codex does not save is a failure", async () => {

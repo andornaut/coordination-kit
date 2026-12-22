@@ -301,7 +301,7 @@ export function sameSession(before: CrewList, after: CrewList, name: string): bo
  * Workspace paths, all taken from the crew list. Each kit keeps its state in
  * `<root>/.<kit>/`, so Workspace Kit's is `<root>/.workspace-kit`.
  */
-export function workspaceLayout(crewList: CrewList): Layout {
+export function workspaceLayout(crewList: Pick<CrewList, "root">): Layout {
   return {
     root: crewList.root,
     stateDir: resolve(crewList.root, ".workspace-kit"),

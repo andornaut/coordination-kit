@@ -433,9 +433,13 @@ conversations. No model turn is needed, so it works without quota.
 workspace manages it, which waits until every app is idle. Otherwise `runner` and
 `wakes` are `null`.
 
+When the selection includes the session that runs the command, a detached process
+in the tmux server does the whole stop, so that it outlives the turn. Every
+`state` is then `scheduled`, and [`status`](#status) shows the outcome.
+
 | Field         | Value                                                                               |
 | ------------- | ----------------------------------------------------------------------------------- |
-| `state`       | `stopped`, or `blocked` with a `reason`                                             |
+| `state`       | `stopped`, `scheduled`, or `blocked` with a `reason`                                |
 | `action`      | `already-stopped` when the session did not run                                      |
 | `endedBy`     | The step that ended the client: `exit`, `sigterm` or `sigkill`                      |
 | `interrupted` | `true` when a turn still ran and was interrupted                                    |

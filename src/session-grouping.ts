@@ -13,7 +13,7 @@ import {
   workspaceLayout,
 } from "./coordination-cli.ts";
 import { frontendFile, readPrivateJson, writePrivate } from "./private-file.ts";
-import { observeSessions, runTmux } from "./session-observation.ts";
+import { observeSessions, processes, runTmux } from "./session-observation.ts";
 import { quote } from "./session-plan.ts";
 import type {
   CrewList,
@@ -21,6 +21,7 @@ import type {
   Harness,
   LastRegroup,
   Ports,
+  ProcessInfo,
   Regrouped,
   Session,
   Tmux,
@@ -210,19 +211,46 @@ export function recordRegroup(stateDir: string, id: string, last: LastRegroup): 
   writePrivate(frontendFile(stateDir, id, "regroup.json"), `${JSON.stringify(last, null, 2)}\n`);
 }
 
-/**
- * Have the tmux server run `regroup --when-idle NAME`, so that it outlives the caller and the
- * turn that the session runs.
- */
-export function scheduleRegroup(tmux: Tmux, root: string, name: string): void {
+/** Whether PID runs under the frontend of SESSION. */
+function runsUnder(all: ProcessInfo[], pid: number, session: Session): boolean {
+  const parents = new Map(all.map((entry) => [entry.pid, entry.ppid]));
+  const seen = new Set<number>();
+  for (
+    let current: number | undefined = pid;
+    current !== undefined && !seen.has(current);
+    current = parents.get(current)
+  ) {
+    if (current === session.frontendPid) {
+      return true;
+    }
+    seen.add(current);
+  }
+  return false;
+}
+
+/** Whether SESSION runs the present command. */
+export function ownsCaller({ crewList, ports }: GroupingContext, session: Session): boolean {
+  const all = (ports.processes ?? (() => processes("/proc", crewList.codexControlSocket)))();
+  return (
+    runsUnder(all, ports.pid ?? process.pid, session) ||
+    // The app server, not the frontend, runs the commands of a Codex session.
+    (session.harness === "codex" &&
+      (ports.env ?? process.env).CODEX_THREAD_ID === session.conversation)
+  );
+}
+
+/** Have the tmux server run the Workspace Kit command ARGS, so that it outlives the caller's turn. */
+export function runDetached(tmux: Tmux, root: string, args: string[]): void {
   const command = [
+    // The server can have the environment of the session that started it.
+    "env",
+    "-u",
+    "CODEX_THREAD_ID",
     process.execPath,
     resolve(root, "node_modules/@andornaut/workspace-kit/dist/cli.js"),
     "--root",
     root,
-    "regroup",
-    "--when-idle",
-    name,
+    ...args,
   ]
     .map(quote)
     .join(" ")
@@ -230,6 +258,10 @@ export function scheduleRegroup(tmux: Tmux, root: string, name: string): void {
     .replaceAll("#", "##");
   tmux(["run-shell", "-b", `${command} >/dev/null 2>&1`]);
 }
+
+/** Regroup the session NAME once it is idle. */
+export const scheduleRegroup = (tmux: Tmux, root: string, name: string): void =>
+  runDetached(tmux, root, ["regroup", "--when-idle", name]);
 
 /** Whether SESSION is verified outside its checkout, where an interrupted command left it. */
 export const isStranded = (session: Session): boolean =>

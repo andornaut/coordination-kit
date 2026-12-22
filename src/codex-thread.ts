@@ -6,6 +6,7 @@ import { codexProxy, type Transport, withCodexControl } from "./codex-thread-nam
 import { CONVERSATION_ID, isObject } from "./coordination-cli.ts";
 
 type Open = (socket: string) => Transport;
+type Client = Parameters<Parameters<typeof withCodexControl>[4]>[0];
 
 const threadOf = (result: unknown): Record<string, unknown> => {
   const thread = isObject(result) ? result.thread : null;
@@ -14,6 +15,19 @@ const threadOf = (result: unknown): Record<string, unknown> => {
   }
   return thread;
 };
+
+/**
+ * Refuse a directory that the user has not trusted, because `thread/start` would trust it without
+ * asking.
+ */
+async function requireTrusted(client: Client, cwd: string): Promise<void> {
+  const result = await client.call("config/read", { cwd, includeLayers: false });
+  const config = isObject(result) && isObject(result.config) ? result.config : {};
+  const project = isObject(config.projects) ? config.projects[cwd] : undefined;
+  if (!isObject(project) || project.trust_level !== "trusted") {
+    throw new Error(`Codex does not trust ${cwd}. Run codex there once and answer its prompt`);
+  }
+}
 
 /**
  * Create a conversation in CWD without a model turn and return its ID. Codex saves a thread only once
@@ -28,6 +42,7 @@ export function createThread(
 ): Promise<string> {
   return withCodexControl(open, timeoutMs, socket, true, async (client, server) => {
     requireQualified(server);
+    await requireTrusted(client, cwd);
     const { id: threadId } = threadOf(await client.call("thread/start", { cwd }));
     if (typeof threadId !== "string" || !CONVERSATION_ID.test(threadId)) {
       throw new Error("Codex returned no conversation ID");

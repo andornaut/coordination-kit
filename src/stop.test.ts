@@ -223,7 +223,7 @@ test("stop --all pauses wakes, then stops the sessions and then the runner", asy
     assert.equal(env.CODEX_THREAD_ID, undefined);
     return { status: 0, stdout: JSON.stringify({ schema: 1, locksFree, ...receipt }) };
   };
-  ports.env = { ...ports.env, CODEX_THREAD_ID: id(3) };
+  ports.env = { ...ports.env, CODEX_THREAD_ID: id(9) };
   const { code, report } = await run(stop, "--all");
   assert.equal(code, 0, JSON.stringify(report.problems));
   assert.equal(state.paused, true);
@@ -244,4 +244,27 @@ test("stop changes nothing when the wake pause fails", async (t) => {
   };
   await assert.rejects(run(stop, "--all"), /wake lock busy/);
   assert.ok(clients.every((found) => found.running));
+});
+
+test("a stop that includes the caller's own session runs detached from its turn", async (t) => {
+  for (const [harness, args, detached] of [
+    ["claude", ["--all", "--now"], "'stop' '--all' '--now'"],
+    ["codex", ["--harness", "codex"], "'stop' 'ada-3'"],
+  ] as [string, string[], string][]) {
+    // eslint-disable-next-line no-await-in-loop
+    const { client, clients, ports, run, tmuxCalls } = await running(t);
+    if (harness === "claude") {
+      ports.pid = client("ada").process.pid!;
+    } else {
+      ports.env = { ...ports.env, CODEX_THREAD_ID: id(3) };
+    }
+    // eslint-disable-next-line no-await-in-loop
+    const { code, report } = await run(stop, ...args);
+    assert.equal(code, 0);
+    assert.ok(report.sessions.every(({ state }: any) => state === "scheduled"));
+    assert.ok(clients.every((found) => found.running && !found.received.length));
+    const [scheduled] = tmuxCalls.filter(([name]) => name === "run-shell");
+    assert.match(scheduled![2]!, /^'env' '-u' 'CODEX_THREAD_ID' /);
+    assert.ok(scheduled![2]!.endsWith(`${detached} >/dev/null 2>&1`), scheduled![2]);
+  }
 });

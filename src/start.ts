@@ -20,6 +20,7 @@ import {
   launchDecision,
   readCrewList,
   sessionEntry,
+  workspaceLayout,
 } from "./coordination-cli.ts";
 import {
   assertNotifyAddresses,
@@ -534,17 +535,18 @@ export async function runStart(ports: Ports, request: Request): Promise<number> 
   const env = ports.env ?? process.env;
   const root = workspaceRoot(env, request);
   const settings = readWorkspaceSettings(root, ports.readFile);
-  const before = readCrewList(ports, root);
   const harness = request.harness!;
   // Only a start of the whole workspace manages the runner and resumes wakes.
   const whole = !request.crews.length;
-  const crews = (whole ? Object.keys(before.crews) : request.crews).map(
-    (crew) => crewEntry(before, crew).address,
-  );
-  assertNotifyAddresses(before, settings.deliveryNotify);
   const wake = workspaceWakeControl(root, ports);
-  const { stateDir } = groupingContext(ports, settings, before);
+  const { stateDir } = workspaceLayout({ root });
   return withWorkspaceLifecycle({ stateDir }, async () => {
+    // Read under the lock, so that two starts do not both add a session.
+    const before = readCrewList(ports, root);
+    const crews = (whole ? Object.keys(before.crews) : request.crews).map(
+      (crew) => crewEntry(before, crew).address,
+    );
+    assertNotifyAddresses(before, settings.deliveryNotify);
     const wakesWerePaused = wake.paused?.() === true;
     const { added, problems: notCreated } = await fillCrews(
       ports,

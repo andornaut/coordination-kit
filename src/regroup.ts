@@ -17,22 +17,13 @@ import {
   groupingContext,
   groupingFor,
   isStranded,
+  ownsCaller,
   readLastRegroup,
   recordRegroup,
   scheduleRegroup,
 } from "./session-grouping.ts";
-import { processes } from "./session-observation.ts";
 import { instructMoved, isUnsent, resumeLock, unsentProblem, workOf } from "./sessions.ts";
-import type {
-  Group,
-  Harness,
-  Orientation,
-  Ports,
-  ProcessInfo,
-  Regrouped,
-  Request,
-  Session,
-} from "./types.ts";
+import type { Group, Harness, Orientation, Ports, Regrouped, Request, Session } from "./types.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 /** How long a scheduled regroup waits for its session to be idle. */
@@ -51,23 +42,6 @@ interface Outcome extends Regrouped {
 interface Result extends Outcome {
   name: string;
   harness: Harness;
-}
-
-/** Whether PID runs under the frontend of SESSION. */
-function runsUnder(all: ProcessInfo[], pid: number, session: Session): boolean {
-  const parents = new Map(all.map((entry) => [entry.pid, entry.ppid]));
-  const seen = new Set<number>();
-  for (
-    let current: number | undefined = pid;
-    current !== undefined && !seen.has(current);
-    current = parents.get(current)
-  ) {
-    if (current === session.frontendPid) {
-      return true;
-    }
-    seen.add(current);
-  }
-  return false;
 }
 
 /** Run ACTION on each of ITEMS, CONCURRENCY at a time. The results keep the order of ITEMS. */
@@ -145,7 +119,7 @@ class Regroup {
     if (group.state !== "unverified" && !stranded) {
       return { action: "unchanged", ...(group.reason ? { reason: group.reason } : {}), group };
     }
-    if (schedule && this.#own(session)) {
+    if (schedule && ownsCaller(this.#context, session)) {
       scheduleRegroup(this.#context.ports.tmux, this.#context.crewList.root, name);
       const reason = "This session runs the command, so it is regrouped once it is idle";
       return { action: "scheduled", reason, group };
@@ -218,17 +192,6 @@ class Regroup {
       recordRegroup(stateDir, conversation, { at, action, ...(reason ? { reason } : {}) });
     }
     return { name, harness, ...regrouped };
-  }
-
-  #own(session: Session): boolean {
-    const { crewList, ports } = this.#context;
-    const all = (ports.processes ?? (() => processes("/proc", crewList.codexControlSocket)))();
-    const env = ports.env ?? process.env;
-    return (
-      runsUnder(all, ports.pid ?? process.pid, session) ||
-      // The app server, not the frontend, runs the commands of a Codex session.
-      (session.harness === "codex" && env.CODEX_THREAD_ID === session.conversation)
-    );
   }
 }
 

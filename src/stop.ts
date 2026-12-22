@@ -9,7 +9,12 @@ import { errorMessage, readCrewList, selectedSessions } from "./coordination-cli
 import { stopCommandTimeout, stopManagedRunner, workspaceDk } from "./delivery-runner.ts";
 import { namePrompt } from "./pane-prompt.ts";
 import { problem } from "./problems.ts";
-import { type GroupingContext, groupingContext } from "./session-grouping.ts";
+import {
+  type GroupingContext,
+  groupingContext,
+  ownsCaller,
+  runDetached,
+} from "./session-grouping.ts";
 import { observeSessions, processes } from "./session-observation.ts";
 import { resumeLock } from "./sessions.ts";
 import { blockedProblems, formatReport } from "./start.ts";
@@ -265,6 +270,23 @@ export async function runStop(ports: Ports, request: Request): Promise<number> {
   const crewList = readCrewList(ports, root);
   const context = groupingContext(ports, settings, crewList);
   const names = selectedSessions(crewList, request);
+  const selected = observeSessions(crewList, settings, ports, names);
+  if (selected.some((session) => ownsCaller(context, session))) {
+    // The stop would end its own command with the turn that runs it.
+    runDetached(context.ports.tmux, root, [
+      "stop",
+      ...(request.all ? ["--all"] : names),
+      ...(request.now ? ["--now"] : []),
+    ]);
+    const scheduled = selected.map(({ crew, harness, name }) => ({
+      name,
+      crew,
+      harness,
+      state: "scheduled",
+    }));
+    (ports.output ?? console.log)(formatReport(scheduled, null, null, []));
+    return EXIT_OK;
+  }
   return withWorkspaceLifecycle(context, () =>
     resumeLock(resolve(context.stateDir, "session-resume.lock"), async () => {
       if (request.all) {
