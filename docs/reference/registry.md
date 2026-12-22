@@ -9,7 +9,7 @@
 | `schema`, `revision`, `updatedAt` | `2`, a non-negative integer incremented on every write, and a UTC timestamp.                                                          |
 | `sessions[]`                      | In joining order: `name`, `crew`, `harness`, `conversation`, `joinedAt`, and optional `clearedFrom`, `codexResetFrom` and `hookedAt`. |
 
-- `harness` is `claude`, `codex` or `mistral`, and `conversation` a canonical UUID. No two
+- `harness` is `claude`, `codex`, `mistral`, `pi` or `pi-roam`, and `conversation` a canonical UUID. No two
   sessions share a name, or a harness and conversation.
 - `crew` has the address shape: `APP` for a single-crew app and `APP/CREW` otherwise. It must be a
   [configured crew](configuration.md#apps-and-crews) (`registry-crew-unconfigured` otherwise,
@@ -26,8 +26,8 @@
 
 ## Clear chain
 
-`clearedFrom` lists the conversations a Claude session was cleared from by proven `/clear`, or a
-Mistral session by a `clear` start, oldest first: distinct canonical UUIDs, at most 16, keeping the newest. A Claude process keeps the ID it
+`clearedFrom` lists the conversations a Claude session was cleared from by proven `/clear`, a
+Mistral session by a `clear` start, or a Pi session by `/new` in the same Pi process, oldest first: distinct canonical UUIDs, at most 16, keeping the newest. A Claude process keeps the ID it
 was launched with after `/clear`, so a wake server whose launch ID is the session's conversation or
 in this list serves that session. `codexResetFrom` records proven Codex reset predecessors from
 [session rebind](commands.md#session-rebind) the same way; its last entry proves the source of an
@@ -44,6 +44,8 @@ Configuration and events name crews, never conversation IDs. Only these write th
   to `clearedFrom`.
 - A Mistral `clear` start moves the session its previous marker names and appends the old ID to
   `clearedFrom`.
+- A Pi `/new` moves the session whose wake relay runs in the same Pi process, proven by its
+  recorded frontend, and appends the old ID to `clearedFrom`; see [harness wakes](commands.md#harness-wakes).
 - [`session rebind`](commands.md#session-rebind) moves a Codex session after a proven reset.
 - [`crew leave`](commands.md#crew-leave) removes a session.
 - [`app rename` and `crew rename`](commands.md#app-rename-and-crew-rename) change each session's

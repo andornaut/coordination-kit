@@ -459,6 +459,14 @@ identify exactly one live active marker throughout caller verification. A wake w
 Mistral session records `wake.refused` with `manual-inbox-required`. This expected guard does not
 count toward the wake failure streak. There is no native delivery attempt.
 
+### Pi and Pi Roam harnesses
+
+Pi and Pi Roam sessions use the same registry, work and inbox records, and keep no markers. Their
+wakes are [wake files](messages.md#wake-files) that the [Pi wake relay](messages.md#pi-wake-relay)
+prints. A Pi relay's status file records the Pi process as `frontend`, `{pid, startTime, cwd}`,
+which proves a `/new` rebind. Its `session.started` event has the key `session.started:rebind:TO`
+and `replaced` set to the conversation it left. The kit reads no Pi or Pi Roam session store.
+
 ## Work records
 
 Owner, scope and decisions stay in the work file, `<app path>/docs/work/<id>.md` on its

@@ -37,28 +37,32 @@ App files come from each app's configured [path](configuration.md#apps-and-crews
 ### Identity
 
 The caller is the calling session in the [registry](registry.md): the session whose harness and
-conversation are `CLAUDE_CODE_SESSION_ID` on Claude or `CODEX_THREAD_ID` on Codex. It acts for its
-crew. A Claude subagent shares its parent's session ID. A Codex child thread acts as its nearest
+conversation are `CLAUDE_CODE_SESSION_ID` on Claude, `CODEX_THREAD_ID` on Codex, `PI_SESSION_ID`
+on Pi or `PI_ROAM_SESSION_ID` on Pi Roam. It acts for its crew. A Claude subagent shares its parent's session ID. A Codex child thread acts as its nearest
 spawn ancestor registered on Codex, as its rollout under `$CODEX_HOME/sessions` (default
 `~/.codex/sessions`) records it. A Claude conversation that no session has, whose transcript proves
 its `/clear` from a session's conversation, is that session: its first command records the new
-conversation. A plain shell, with neither variable set, is the operator, recorded as the reserved
+conversation. A plain shell, with no such variable set, is the operator, recorded as the reserved
 identity `coordination-kit/operator`. No command takes an identity flag.
 
 - Writes are attributed to the actual caller. A session caller must own what it changes
   (`not-owner`, `not-recipient`); the operator may act on any record.
 - `crew join`, `msg inbox`, `question open` and `wake serve`
   need a session and refuse a plain shell with `session-required`.
-- A session that matches no registered session is `caller-unbound`. With both session variables
+- A session that matches no registered session is `caller-unbound`. With two session variables
   set, the caller is `caller-ambiguous`.
 - Read-only commands need no identity.
+
+Pi gives each command of its bash tool `PI_SESSION_ID`; the Coordination Kit plugin gives each
+command of a Pi Roam session's bash tool `PI_ROAM_SESSION_ID`.
 
 Vibe's `VIBE_SESSION=1` identifies the Mistral harness only. A Vibe caller needs an active
 marker matching its live `vibe-rs` ancestor, conversation, crew and checkout. Unverified callers
 are `caller-unbound`; a simultaneous Claude or Codex session ID is `caller-ambiguous`. A wake whose
 target is a Mistral session, or a Claude session without a wake server, is `refused` with
 `manual-inbox-required` when the other guards clear. Pending messages
-remain in the inbox. Mistral AI review is unsupported; the review model map accepts Claude and Codex.
+remain in the inbox. AI review runs only from Claude and Codex: another harness is refused with
+`ai-review-harness-unsupported`.
 
 `msg send --from ADDRESS` is the one command that names its sender; see [msg send](#msg-send).
 
@@ -280,8 +284,9 @@ stays until the session leaves, through `/clear`, a Codex reset and a restart. T
 longest-joined session; no field stores it. Stopping a session does not remove it, so its next
 start resumes the conversation.
 
-A session runs when its wake server's process lives (Claude), the Codex control socket lists its
-thread as loaded (Codex) or its live marker exists (Mistral). A Claude session without a wake server
+A session runs when its wake server's process lives (Claude), its wake relay's process lives (Pi
+and Pi Roam), the Codex control socket lists its thread as loaded (Codex) or its live marker exists
+(Mistral). A Claude session without a wake server
 file, as in a standalone project without one, is assumed to run while its conversation exists: it
 keeps its items and taken messages, but messages are offered to, and wakes go to, a session known to
 run first, and a wake to it is refused with `manual-inbox-required`. It does not keep a rename or
@@ -323,8 +328,8 @@ the session start and prints its orientation:
   the output adds `cleared: {from}`.
 - With `--harness` and `--conversation`, a launcher joins a session before it starts, and the join
   counts as its start, also for a member. Only the operator or a session of the app at `.` may;
-  another caller is `crew-not-authorized`. An unknown harness is `harness-unknown`. The output has
-  no `instructions`.
+  another caller is `crew-not-authorized`. `HARNESS` is `claude`, `codex`, `mistral`, `pi` or
+  `pi-roam`; another is `harness-unknown`. The output has no `instructions`.
 - The registry stores no directory for a session: it works in its app's directory in the primary
   checkout ([crew directories](configuration.md#crew-directories)), whatever directory it joins
   from.
@@ -408,7 +413,7 @@ kits derive their state folders from `root` as `<root>/.<kit>/`
  crews: [{address, app, short, crew, default, base, cwd, codexNativeCwd, claudeLaunchCwd,
           instructions,
           sessions: [{name, harness, conversation, lead, joinedAt, clearedFrom, codexResetFrom,
-                      mistralSession}]}]}
+                      frontend}]}]}
 ```
 
 - `crew` is null for an app's only crew. `base` is the base of its session names. `sessions` is in
@@ -427,10 +432,11 @@ kits derive their state folders from `root` as `<root>/.<kit>/`
   an invalid [socket setting](#codex-control-socket) refuses `codex-control-socket-invalid`.
   `stateDir` is reported before the state folder exists, and a root without a registry reads as
   revision 0 with no sessions.
-- `clearedFrom` lists the conversations a Claude or Mistral session was cleared from and `codexResetFrom` the
-  proven Codex reset predecessors, oldest first, each at most 16. `mistralSession` is
-  `{conversation, cwd, pid, startTime}` for exactly one live active marker matching a Mistral session,
-  else null. An app's `branch` is its checkout's
+- `clearedFrom` lists the conversations a Claude, Mistral or Pi session was cleared from and
+  `codexResetFrom` the proven Codex reset predecessors, oldest first, each at most 16. `frontend` is
+  the process that shows the session, `{conversation, cwd, pid, startTime}`: for a Mistral session
+  exactly one live active marker matching it, for a Pi session the Pi process its live wake relay
+  recorded for its current conversation; else null. A launcher uses it to find a session's terminal. An app's `branch` is its checkout's
   [default branch](configuration.md#remote-and-default-branch). All paths are absolute.
 
 ### crew check
@@ -453,7 +459,8 @@ session. Prints
 - `kind` is `crew`, `session` or `socket`; `subject` is the crew, the session name or the socket
   path.
 - `exists` and `running` are true, false or null when unknown. A Mistral session's `exists` is
-  false until its start hook first ran, then true while a live marker names it, else null.
+  false until its start hook first ran, then true while a live marker names it, else null. A Pi or
+  Pi Roam session's `exists` is null: the kit does not read their session stores.
   `socket` is whether the Codex control socket answered, null for other harnesses. `items` are the
   items the session has, and `lost` those another session took from it since its last start.
 - The one problem is `codex-socket-unavailable`. A missing or unknown conversation is the warning
@@ -600,7 +607,9 @@ Waits for every wake in progress to finish, then pauses workspace wakes and prin
 coordination-kit wake resume
 ```
 
-Resumes workspace wakes and prints `{"schema": 1, "paused": false}`.
+Resumes workspace wakes, then wakes each crew with a pending message and a running session, and
+prints `{"schema": 1, "paused": false, "wakes": [{crew, status}]}`, the crews in name order. `status`
+is a [wake status](messages.md#wake-notices); crews without a wake are left out.
 
 ### wake serve
 
@@ -617,6 +626,43 @@ process without a Claude session is refused with `session-required`. `--poll`, a
 install the server [replaces itself](messages.md#replacement-after-an-install) with the new CLI.
 Wakes for a server that has not are refused with `wake-server-stale`; see
 [stale wake server](messages.md#stale-wake-server).
+
+## Harnesses
+
+### harness wakes
+
+```text
+coordination-kit harness wakes --harness pi|pi-roam --conversation ID [--from ID ...] [--poll DURATION]
+```
+
+The wake relay of one Pi or Pi Roam session, started by the Pi extension or the Pi Roam plugin
+that [harness extension](#harness-extension) names. It serves the registered session with that
+harness and conversation, or a conversation in its [clear chain](registry.md#clear-chain), and
+prints one JSON line `{"seq": N, "text": NOTICE}` per wake of it, with the same
+[notice](messages.md#wake-notices), coalescing, start and pause rules as [wake serve](#wake-serve).
+It records the same [status file](messages.md#channel-status-file), which makes the session count
+as running, and [replaces itself](messages.md#replacement-after-an-install) after an install. It
+ends with exit 0 when its stdin closes, so it ends with the process that started it, and with
+exit 1 when its output fails. `--poll`, a positive [duration](#durations), defaults to `2s`. A
+noncanonical ID is `invalid-conversation-id`. See [Pi wake relay](messages.md#pi-wake-relay).
+
+For `pi`, the relay records its parent, the Pi process, as the session's `frontend`, and refuses
+`frontend-unavailable` when it cannot read that process. `--from`, for `pi` only and repeatable,
+lists the conversations the same Pi process left by `/new` since it started, resumed or forked,
+oldest first. When no session has `ID` or left it, the session with the latest of them moves to
+`ID` and appends the conversations it left to `clearedFrom`. Its status file, when a relay wrote
+one, must name the same Pi process generation, else `rebind-frontend-mismatch`; none of them
+registered is `rebind-source-mismatch`. Either is reported on stderr and the relay goes on.
+
+### harness extension
+
+```text
+coordination-kit harness extension pi|pi-roam
+```
+
+Prints the absolute path of the file Pi loads as an extension (`pi`) or of the folder Pi Roam
+installs as a plugin (`pi-roam`), inside the installed package. A package without it is
+`extension-unavailable`.
 
 ## Messages
 

@@ -180,7 +180,7 @@ latest outcome, reason, blocker and next safe action.
 
 ## Wake files
 
-A wake file tells a Claude session that messages wait, without carrying them. Each session has
+A wake file tells a Claude, Pi or Pi Roam session that messages wait, without carrying them. Each session has
 one, `.coordination-kit/wake/<name>.json` in the [state directory](configuration.md#state), named
 after the session, so the session `dashboard-builder` uses `wake/dashboard-builder.json`.
 
@@ -237,7 +237,9 @@ After `notifications/initialized` the server polls its session's wake file after
 and every 5 seconds (`--poll DURATION`). Each seq increase emits one notification with the
 [notice](#wake-notices) and `meta` `{"kind":"wake","seq":"N"}`. Increases between two polls
 coalesce, a seq is never announced twice and a lower seq is never announced. A wake present when
-the server starts is announced once. A missing, torn or malformed file is skipped until a later
+the server starts is announced once when messages offered to the session still wait; otherwise it
+counts as announced, so a restart does not repeat it. The seq is read before that check, so a wake
+written during it is announced. A missing, torn or malformed file is skipped until a later
 poll. While [wakes are paused](commands.md#wake-pause) the server announces nothing, and it
 announces a pending increase at the first poll after `wake resume`.
 
@@ -270,7 +272,8 @@ replacing server keeps the process ID and is unaffected.
 }
 ```
 
-`replaces` is present when the server can replace itself after an install.
+`replaces` is present when the server can replace itself after an install. A Pi relay adds
+`frontend`, `{pid, startTime, cwd}`, the Pi process that started it.
 
 ### Replacement after an install
 
@@ -298,3 +301,26 @@ announces it. A server run from source, or one
 whose installed package cannot be read, is never stale. [`status`](commands.md#status) lists each
 session whose latest wake was refused this way under `staleServers`. Reconnect the server with
 `/mcp`, or restart the session, so it records the installed version.
+
+### Pi wake relay
+
+<a id="pi-wake-relay"></a>
+
+Pi and Pi Roam sessions read wakes through [`harness wakes`](commands.md#harness-wakes), which
+works as a wake server whose notifications are JSON lines on stdout. Its parent puts each line's
+`text` in front of the session as a user message, at once when the session is idle and as a
+follow-up when a turn runs, and ends the relay by closing its stdin, also by ending.
+
+- Pi: the extension at `harness extension pi` starts one relay for the current session at each
+  session start. After `/new` it passes every conversation the Pi process left by `/new`, so the
+  crew session moves to the new conversation also when two `/new` follow each other at once. A
+  fork, a resume and a new Pi process start no move: the forked conversation is no session until it
+  joins. Pi gives each bash command `PI_SESSION_ID`, the current conversation.
+- Pi Roam: the plugin at `harness extension pi-roam` runs in the Pi Roam server. Its worker part
+  gives each bash command `PI_ROAM_SESSION_ID`, the Roam session ID. Its server part takes the root
+  from its own folder, `ROOT/node_modules/@andornaut/coordination-kit/extensions/pi-roam`, and
+  relays nothing, reporting it once, when that root has no `coordination-kit.json`. Every 5 seconds
+  it reads [`crew list`](commands.md#crew-list), one run at a time, and keeps one relay per
+  `pi-roam` session of the root; a session that leaves the registry loses its relay. Each wake goes
+  to the session with the request ID `SESSION:SEQ`, so a seq announced again is placed once. A
+  plugin name is installed once per Roam server, so one Roam server serves one root.

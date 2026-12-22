@@ -10,7 +10,8 @@ its inbox rather than receiving a payload.
   of transport only.
 - **One wake path per harness, keyed by crew.** A Claude crew's wake file is announced by the wake
   channel its session launched, so a wake follows a `/clear` rebind without a new configuration.
-  A Codex crew gets one queue add on its current conversation.
+  A Pi or Pi Roam crew's wake file is printed by the relay its extension or plugin runs, which
+  passes it to the session. A Codex crew gets one queue add on its current conversation.
 - **At most one outstanding wake.** Until the next inbox read, a send coalesces behind the
   outstanding wake when that wake already covers its sender; a send from another sender gets a
   new wake, which becomes the outstanding one. A refused or failed wake leaves nothing

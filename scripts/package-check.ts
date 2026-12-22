@@ -87,7 +87,7 @@ function checkPackage(
   });
   if (version.status !== 0 || version.stdout.trim() !== manifest.version)
     throw new Error("package CLI version differs from package.json");
-  for (const harness of ["pi"]) {
+  for (const harness of ["pi", "pi-roam"]) {
     const extension = spawnSync(
       process.execPath,
       [join(pkg, "dist/cli.js"), "harness", "extension", harness],

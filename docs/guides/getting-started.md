@@ -122,9 +122,15 @@ delivery settings.
 
 ## Start or resume a registered session
 
-Commands identify the caller from the session environment: `CLAUDE_CODE_SESSION_ID` for Claude
-and `CODEX_THREAD_ID` for Codex. A plain shell without either is the operator. There are no
-identity flags.
+Commands identify the caller from the session environment: `CLAUDE_CODE_SESSION_ID` for Claude,
+`CODEX_THREAD_ID` for Codex, `PI_SESSION_ID` for Pi and `PI_ROAM_SESSION_ID` for Pi Roam. A plain
+shell without any of them is the operator. There are no identity flags.
+
+A Pi session receives wakes through the extension that
+[`harness extension pi`](../reference/commands.md#harness-extension) names, loaded with
+`pi --extension PATH`. A Pi Roam server receives them through the plugin folder that
+`harness extension pi-roam` names, installed in place from the root's `node_modules`, one root
+per Roam server; see [Pi wake relay](../reference/messages.md#pi-wake-relay).
 
 In a new agent session started by hand, join the session to its crew once with
 [`crew join`](../reference/commands.md#crew-join) and the crew's address: `APP/CREW`,
