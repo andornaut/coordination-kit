@@ -413,6 +413,23 @@ describe("crew leave", () => {
     expect(read((store) => store.events({ kinds: ["session.left"] }).length)).toBe(1);
   });
 
+  it("removes sessions from the registry as it is when concurrent leaves write it", async () => {
+    const { layout, operator } = setup();
+    const results = await Promise.all([
+      operator("crew", "leave", KIT),
+      operator("crew", "leave", KIT),
+      operator("crew", "leave", "art-kit-2"),
+    ]);
+    expect(results.map(({ code, err }) => [code, err])).toEqual([
+      [EXIT_OK, ""],
+      [EXIT_OK, ""],
+      [EXIT_OK, ""],
+    ]);
+    const names = readRegistry(layout).sessions.map(({ name }) => name);
+    expect(names).not.toContain(KIT);
+    expect(names).not.toContain("art-kit-2");
+  });
+
   it("refuses to remove another session known to run, not one only assumed to run", async () => {
     const { base, kit, layout, operator, root } = setup();
     await runningServer(layout, KIT);

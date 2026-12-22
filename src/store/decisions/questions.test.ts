@@ -222,25 +222,27 @@ describe("holds", () => {
 });
 
 describe("wake guard", () => {
-  it("blocks on a pending question or a crew hold, not a work hold, then clears", () => {
+  it("blocks the asker on its pending question and the crew on a crew hold, then clears", () => {
     const store = memory();
-    openQuestion(store, TECH_ACTOR, { id: "q-a", title: "Ship it?" });
-    expect(questionHoldGuard(store, TECH_CREW)).toEqual({
+    const asker = { ...TECH_ACTOR, session: "tech-2" };
+    openQuestion(store, asker, { id: "q-a", title: "Ship it?" });
+    expect(questionHoldGuard(store, TECH_CREW, "tech-2")).toEqual({
       blocker: { id: "q-a", kind: "question", owner: TECH_CREW },
       reason: "recipient-question-pending",
       status: "blocked",
     });
+    expect(questionHoldGuard(store, TECH_CREW, "tech")).toEqual({ status: "clear" });
     cancelQuestion(store, TECH_ACTOR, "q-a", "Answered in the plan");
     setHold(store, TECH_ACTOR, { id: "h-work", reason: "Scoped", scope: AG_WORK });
-    expect(questionHoldGuard(store, TECH_CREW)).toEqual({ status: "clear" });
+    expect(questionHoldGuard(store, TECH_CREW, null)).toEqual({ status: "clear" });
     setHold(store, TECH_ACTOR, { id: "h-crew", reason: "Paused", scope: "crew" });
-    expect(questionHoldGuard(store, TECH_CREW)).toEqual({
+    expect(questionHoldGuard(store, TECH_CREW, null)).toEqual({
       blocker: { id: "h-crew", kind: "hold", owner: TECH_CREW },
       reason: "recipient-hold-active",
       status: "blocked",
     });
     releaseHold(store, TECH_ACTOR, "h-crew");
-    expect(questionHoldGuard(store, TECH_CREW)).toEqual({ status: "clear" });
+    expect(questionHoldGuard(store, TECH_CREW, null)).toEqual({ status: "clear" });
   });
 
   it("preserves the receipt and reserves the numbering key for a store-only answer", () => {
@@ -278,7 +280,7 @@ describe("wake guard", () => {
     const store = memory();
     openQuestion(store, TECH_ACTOR, { id: "q-a", title: "Ship it?" });
     openQuestion(store, TECH_ACTOR, { id: "q-b", title: "Which font?" });
-    expect(questionHoldGuard(store, TECH_CREW)).toMatchObject({ blocker: { id: "q-a" } });
+    expect(questionHoldGuard(store, TECH_CREW, null)).toMatchObject({ blocker: { id: "q-a" } });
     expect(
       codeOf(() =>
         recordQuestionAnswer(TEST_HOST, store, TECH_ACTOR, "q-a", {
@@ -293,9 +295,9 @@ describe("wake guard", () => {
       question: { answer: { text: "Yes.", work: null }, decision: null, state: "answered" },
     });
     expect(store.eventByKey("question.answer-recorded:q-a")?.payload.work).toBeNull();
-    expect(questionHoldGuard(store, TECH_CREW)).toMatchObject({ blocker: { id: "q-b" } });
+    expect(questionHoldGuard(store, TECH_CREW, null)).toMatchObject({ blocker: { id: "q-b" } });
     cancelQuestion(store, TECH_ACTOR, "q-b", "Not needed");
-    expect(questionHoldGuard(store, TECH_CREW)).toEqual({ status: "clear" });
+    expect(questionHoldGuard(store, TECH_CREW, null)).toEqual({ status: "clear" });
     expect(decisions(store)).toEqual([]);
     expect(codeOf(() => numberRecordedAnswer(store, TECH_ACTOR, "q-a", []))).toBe(
       "question-work-required",

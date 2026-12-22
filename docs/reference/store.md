@@ -184,12 +184,14 @@ include `event-kind:message-transfer-accepted`, `message:<message ID>` and the t
 
 A wake carries no message payload: it is a fixed [notice](messages.md#wake-notices) telling a
 session to read its inbox, and it grants no authority. It goes to one session of the crew: for a
-message to one session or a broadcast recipient, that session alone; otherwise the item's assignee
-or the asker of an answered question when it runs, else the lead when it runs, else the
-longest-joined session that runs, or may run when the Codex control socket cannot tell. With none,
-the wake is `refused` with `session-not-running`, which does not count toward the
-[failure streak](#wake-failure-reports), and the messages wait. While the workspace pause or the
-store guard withholds the crew's wakes, the first of those sessions stands in without the running
+message to one session or a broadcast recipient, that session alone; otherwise the session the
+messages are offered to. That is the addressee, the item's assignee, the asker of an answered
+question or else the lead, when it is known to run or is a Codex session whose state is unknown;
+else the longest-joined session that is; else the addressee. A Claude session without a wake server
+is only assumed to run: it keeps what it took, but a wake to it is `refused` with
+`manual-inbox-required`. A stopped target leaves the wake `refused` with `session-not-running`.
+Neither counts toward the [failure streak](#wake-failure-reports), and the messages wait. While the
+workspace pause or a hold withholds the crew's wakes, the addressee stands in without the running
 check. The wake counts the untaken messages that session may take. One adapter per harness delivers the wake:
 
 - Claude: the session's [wake file](messages.md#wake-files) advances by one, and the
@@ -215,30 +217,21 @@ is no longer current does not count as a `sent` message here. The store then che
    that cannot be read guards the wake with the code a command would refuse with:
    `registry-invalid`, `registry-crew-unconfigured` or `registry-unavailable`.
 2. The [workspace wake pause](#workspace-wake-pause).
-3. The store guard, `questionHoldGuard`: a pending question owned by the recipient
+3. The store guard, `questionHoldGuard`: a pending question of the woken session
    (`recipient-question-pending`) or an active hold on the recipient's crew or app
-   (`recipient-hold-active`) withholds the wake.
+   (`recipient-hold-active`) withholds the wake. A question withholds no other session's wakes.
 
 The guard is checked when claiming a wake and again before native delivery. For Codex the queue
 path also checks that the session's conversation has not changed (`recipient-conversation-changed`), that the thread
-takes direct input (`input-unavailable`) and waits on no question or approval
+is a root thread and takes direct input (`input-unavailable`) and waits on no question or approval
 (`state-unavailable`), and that no earlier notice for the crew is still queued
 (`native-notice-already-queued`, or `native-notice-queue-*` when the queue cannot be read). A
 refusal is logged as `refused` and leaves nothing outstanding.
 
-In a standalone project, whose one app is at `.`, a Codex wake first reads the session's thread.
-When that thread is archived, the wake looks for exactly one live root thread in the crew's working
-directory, its app's directory ([crew directories](configuration.md#crew-directories)), with the
-archived thread's name and native project membership that takes direct input, moves the session
-to it under a revision-checked registry write and wakes it. Project membership comes from the exact
-predecessor read or its verified archived inventory row. The complete inventory may contain other
-projects; only candidates in the predecessor's project count. Ungrouped predecessors match only
-ungrouped candidates. A contradictory read and archive membership guards recovery. Any doubt leaves the session unchanged and
-guards the wake with a `codex-*` reason, such as `codex-replacement-missing` or
-`codex-replacement-ambiguous`: `codex-inventory-unverified` when the control connection or a thread
-listing fails, `codex-control-socket-invalid` for an invalid socket path, `codex-project-unverified`
-when the working directory cannot be read and `codex-replacement-write-conflict` when the registry
-changed or is locked. Any other error is not a guard: it fails the send with its own code.
+A wake never changes a Codex session's conversation; only
+[`session rebind`](commands.md#session-rebind) does. A thread that does not take a wake and is
+archived refuses it with `codex-thread-archived`: `thread/read` does not report archival, so the
+wake asks `thread/list` for archived root threads restricted to that one ID.
 
 An inbox read by the woken session clears the outstanding wake on either harness. A `refused` or
 `failed` wake leaves nothing outstanding, so the next stored message attempts one new wake. An

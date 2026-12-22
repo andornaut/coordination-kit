@@ -7,11 +7,12 @@ import { crewKeys } from "../../core/configuration/config.ts";
 import { isCanonicalUuid, NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
 import { crewSessions, sessionNamed } from "../../registry/crews.ts";
 import type { Registry } from "../../registry/schema.ts";
+import { crewNames } from "../../registry/store.ts";
 import { registeredCrew, registeredRecipient, senderAddress } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
 import { identifyCaller, identifySession, rootCaller } from "../sessions/identity.ts";
-import { runningSessions } from "../sessions/running.ts";
+import { sessionStates } from "../sessions/running.ts";
 import {
   type Actor,
   type MessageLink,
@@ -226,11 +227,10 @@ export async function storeInbox(
 ): Promise<InboxOutput> {
   const crews = registry(context);
   const actor = identifySession(crews, context.env, context.layout);
-  const sessions = crewSessions(crews, actor.crew);
-  const running = await runningSessions(context, sessions);
+  const running = await sessionStates(context, crewSessions(crews, actor.crew));
   // The caller runs this command.
   running.set(actor.session, true);
-  const crew = { running, sessions: sessions.map(({ name }) => name) };
+  const crew = { running, sessions: () => crewNames(context.layout, actor.crew) };
   return withStore(context, (store) => {
     const inbox = takeInbox(store, actor, crew, options.peek === true);
     const [first] = inbox.messages;

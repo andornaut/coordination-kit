@@ -976,13 +976,14 @@ type GuardResult = WakeGuard & {
 };
 
 /**
- * The store wake guard for send-time wakes: a recipient with a pending question, or an active hold
- * on its crew or its app, gets no wake. A wake never answers or clears either.
+ * The store wake guard for send-time wakes: an active hold on the crew or its app withholds every
+ * wake, a pending question only the wakes to the session that asked it. A wake never answers or
+ * clears either.
  */
-export function questionHoldGuard(store: Store, crew: string): GuardResult {
+export function questionHoldGuard(store: Store, crew: string, session: string | null): GuardResult {
   const pending = store.index
     .rows("questions")
-    .filter((row) => row.crew === crew && row.state === "pending")
+    .filter((row) => row.crew === crew && row.session === session && row.state === "pending")
     .sort((a, b) => Number(a.opened_seq) - Number(b.opened_seq))[0];
   if (pending === undefined) {
     return holdGuard(store, crew);

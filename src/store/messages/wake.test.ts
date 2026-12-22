@@ -1,7 +1,7 @@
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { runningServer } from "../../adapters/claude/testFixture.ts";
 import { wakeFilePath, wakeText } from "../../adapters/claude/wakeFile.ts";
@@ -16,13 +16,14 @@ import {
 import { holdLock, lockIsFree } from "../../core/files/lock.ts";
 import { sha256Hex } from "../../core/ids.ts";
 import { TEST_CLOCK, TEST_CONTEXT, TEST_NOW } from "../../core/testFixtures.ts";
-import { updateRegistry } from "../../registry/store.ts";
+import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { collectStatus } from "../../status/collect.ts";
 import { Store, storeRoot } from "../db.ts";
-import { openQuestion, setHold } from "../decisions/questions.ts";
+import { cancelQuestion, openQuestion, setHold } from "../decisions/questions.ts";
+import { sessionStates } from "../sessions/running.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture, TECH } from "../testStore.ts";
 import { codexWakeProof } from "./codexWakeProof.ts";
-import { sendMessage } from "./messages.ts";
+import { sendMessage, takeInbox } from "./messages.ts";
 import { keyedMessageId, storeInbox, storePeekMessage, storeSend } from "./service.ts";
 import { takeAll } from "./testInbox.ts";
 import {
@@ -38,6 +39,7 @@ const SENDER = { conversation: "00000000-0000-4000-8000-0000000000c1", crew: "ga
 const TECH_CREW = "archies-dog-walks/tech";
 const ART_CREW = "archies-dog-walks/art";
 const TECH_SESSION = "archie-tech";
+const ART_SESSION = "archie-art";
 const ENTRY = "/opt/ck/cli.js";
 /** A notice an earlier claim recorded, under another CLI path and root. */
 const CLAIMED_INBOX = "node /old/cli.js --root /old/ws msg inbox";
@@ -210,6 +212,84 @@ describe("wakes behind an accepted wake", () => {
     writeFileSync(join(installed, "package.json"), JSON.stringify({ version: "20.3.3" }));
     expect(await send(TECH_CREW)).toMatchObject({ status: "refused" });
     expect(wakes()).toMatchObject([{ detail: "wake-server-stale", outcome: "refused" }]);
+  });
+});
+
+describe("wake targets", () => {
+  const TECH_2 = "archie-tech-2";
+  const SECOND = uuid(200);
+  const asker = { conversation: SECOND, crew: TECH_CREW, session: TECH_2 };
+
+  /** Two Claude sessions of the tech crew; `running` start their wake servers. */
+  async function crew(...running: string[]) {
+    const fixture = storeFixture((sessions) => {
+      sessions.push({ conversation: SECOND, crew: TECH_CREW });
+    });
+    for (const session of running) {
+      // eslint-disable-next-line no-await-in-loop
+      await runningServer(fixture.layout, session);
+    }
+    // Claude has the lead's conversation, so without a wake server it is assumed to run.
+    const config = join(fixture.base, "claude");
+    mkdirSync(join(config, "projects", "p"), { recursive: true });
+    writeFileSync(join(config, "projects", "p", `${TECH}.jsonl`), "{}\n");
+    const store = Store.forLayout(TEST_CONTEXT, fixture.layout);
+    onTestFinished(() => store.close());
+    const context = { env: { CLAUDE_CONFIG_DIR: config }, layout: fixture.layout, store };
+    const seq = (session: string) => {
+      const path = wakeFilePath(fixture.layout, session);
+      return existsSync(path) ? (onDisk(path) as { seq: number }).seq : 0;
+    };
+    return { context, seq, store };
+  }
+
+  it("withholds only the wakes of the session whose question is pending", async () => {
+    const { context, seq, store } = await crew(TECH_SESSION, TECH_2);
+    openQuestion(store, asker, { id: "q-b", title: "Proceed?" });
+    sendMessage(store, SENDER, { body: "Crew.", id: uuid(1), to: TECH_CREW });
+    expect(await wakeRecipient(context, TECH_CREW)).toMatchObject({ status: "accepted" });
+    expect(seq(TECH_SESSION)).toBe(1);
+    takeAll(store, { conversation: TECH, crew: TECH_CREW }, TECH_SESSION);
+    sendMessage(store, SENDER, { body: "You.", id: uuid(2), session: TECH_2, to: TECH_CREW });
+    expect(await wakeRecipient(context, TECH_CREW, { session: TECH_2 })).toMatchObject({
+      reason: "recipient-question-pending",
+      status: "refused",
+    });
+    cancelQuestion(store, asker, "q-b", "Settled");
+    // The answer wakes the asker, which then takes its own message.
+    expect(await wakeRecipient(context, TECH_CREW, { prefer: TECH_2 })).toMatchObject({
+      status: "accepted",
+    });
+    expect([seq(TECH_SESSION), seq(TECH_2)]).toEqual([1, 1]);
+    const both = {
+      running: new Map([
+        [TECH_SESSION, true],
+        [TECH_2, true],
+      ]),
+    };
+    const members = { ...both, sessions: () => [TECH_SESSION, TECH_2] };
+    expect(takeInbox(store, asker, members).messages.map(({ id }) => id)).toEqual([uuid(2)]);
+  });
+
+  it("offers to and wakes a session known to run before a lead assumed to run", async () => {
+    const { context, seq, store } = await crew(TECH_2);
+    sendMessage(store, SENDER, { body: "Crew.", id: uuid(1), to: TECH_CREW });
+    expect(await wakeRecipient(context, TECH_CREW)).toMatchObject({ status: "accepted" });
+    expect([seq(TECH_SESSION), seq(TECH_2)]).toEqual([0, 1]);
+    const states = await sessionStates(context, readRegistry(context.layout).sessions);
+    expect(states.get(TECH_SESSION)).toBe("assumed");
+    const members = { running: states, sessions: () => [TECH_SESSION, TECH_2] };
+    expect(takeInbox(store, asker, members, true).messages.map(({ id }) => id)).toEqual([uuid(1)]);
+  });
+
+  it("refuses a wake to a Claude session without a wake server", async () => {
+    const { context, seq, store } = await crew();
+    sendMessage(store, SENDER, { body: "Crew.", id: uuid(1), to: TECH_CREW });
+    expect(await wakeRecipient(context, TECH_CREW)).toMatchObject({
+      reason: "manual-inbox-required",
+      status: "refused",
+    });
+    expect(seq(TECH_SESSION)).toBe(0);
   });
 });
 
@@ -616,25 +696,52 @@ describe("Codex wakes", () => {
     ]);
   });
 
-  it("guards without connecting while the recipient has a pending store question", async () => {
-    let connections = 0;
+  it("guards a wake to the session with a pending store question", async () => {
     const codex = fakeCodex(ART);
-    const { send, store } = await setup({
-      connect: () => {
-        connections++;
-        return Promise.resolve(codex.client);
-      },
-    });
-    openQuestion(
-      store,
-      { conversation: ART, crew: ART_CREW },
-      { id: "q-art-1", title: "Proceed?" },
-    );
+    const { send, store } = await setup({ connect: () => Promise.resolve(codex.client) });
+    const asker = { conversation: ART, crew: ART_CREW, session: ART_SESSION };
+    openQuestion(store, asker, { id: "q-art-1", title: "Proceed?" });
     expect(await send(ART_CREW)).toMatchObject({
       reason: "recipient-question-pending",
       status: "refused",
     });
-    expect(connections).toBe(0);
+    expect(codex.adds()).toEqual([]);
+  });
+
+  it("refuses a wake to a thread that is not a root thread", async () => {
+    const codex = fakeCodex(ART);
+    const call = codex.client.call.bind(codex.client);
+    codex.client.call = async (method, params) => {
+      const reply = (await call(method, params)) as { thread?: object };
+      return method === "thread/read"
+        ? { thread: { ...reply.thread, parentThreadId: TECH } }
+        : reply;
+    };
+    const { send, store } = await setup({ connect: () => Promise.resolve(codex.client) });
+    expect(await send(ART_CREW)).toMatchObject({ status: "refused" });
+    expect(store.index.rows("wakes")[0]?.detail).toBe("input-unavailable");
+    expect(codex.adds()).toEqual([]);
+  });
+
+  it("refuses a wake to an archived thread", async () => {
+    const codex = fakeCodex(ART);
+    const call = codex.client.call.bind(codex.client);
+    let listed: unknown;
+    codex.client.call = (method, params) => {
+      if (method === "thread/list") {
+        listed = params;
+        return Promise.resolve({ data: [{ id: ART }] });
+      }
+      return method === "thread/read"
+        ? Promise.resolve({
+            thread: { id: ART, parentThreadId: null, source: "cli", status: { type: "notLoaded" } },
+          })
+        : call(method, params);
+    };
+    const { send, store } = await setup({ connect: () => Promise.resolve(codex.client) });
+    expect(await send(ART_CREW)).toMatchObject({ status: "refused" });
+    expect(store.index.rows("wakes")[0]?.detail).toBe("codex-thread-archived");
+    expect(listed).toMatchObject({ archived: true, includedThreadIds: [ART] });
   });
 
   it("rechecks a crew hold set while a Codex wake is connecting", async () => {

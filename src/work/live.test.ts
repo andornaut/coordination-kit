@@ -240,7 +240,8 @@ describe("work verbs on work-file items", () => {
       ]),
     );
     const asker = Store.forLayout(TEST_CONTEXT, layout);
-    const { question } = openQuestion(asker, recipient, { title: "Hold for this answer" });
+    const session = { ...recipient, session: "sample-tech" };
+    const { question } = openQuestion(asker, session, { title: "Hold for this answer" });
     asker.close();
     const later = await wakeWorkNotice(
       kit,

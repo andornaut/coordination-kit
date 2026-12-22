@@ -103,6 +103,13 @@ export function readRegistry(layout: Layout): Registry {
   return readValidated(layout) ?? EMPTY_REGISTRY;
 }
 
+/** The names of the crew's sessions in joining order, as the registry has them now. */
+export function crewNames(layout: Layout, crew: string): string[] {
+  return readRegistry(layout)
+    .sessions.filter((session) => session.crew === crew)
+    .map(({ name }) => name);
+}
+
 // Temp files from a writer that died before its rename. Removed only under the registry lock.
 function removeStaleTemps(path: string): void {
   const prefix = tempPrefix(path);
@@ -146,10 +153,10 @@ function reviseRegistry(
   clock: Clock,
   layout: Layout,
   current: Registry,
-  expectedRevision: number,
+  expectedRevision: number | null,
   mutate: (draft: RegistryDraft) => RegistryDraft | void,
 ): Registry {
-  if (current.revision !== expectedRevision) {
+  if (expectedRevision !== null && current.revision !== expectedRevision) {
     throw new RevisionConflict(expectedRevision, current.revision);
   }
   const draft = structuredClone(current) as RegistryDraft;
@@ -170,15 +177,15 @@ function persist(layout: Layout, options: UpdateOptions, next: Registry): Regist
 
 /**
  * Apply `mutate` to a private copy of the current registry under the workspace registry lock.
- * Rejects with RevisionConflict when the stored revision is not `expectedRevision`, and with a
- * ValidationError when the result is invalid; either way the file is unchanged. `mutate` may
- * change the draft in place or return a replacement; revision and updatedAt, from `clock`, are set
- * here.
+ * Rejects with RevisionConflict when the stored revision is not `expectedRevision`, unless that is
+ * null, and with a ValidationError when the result is invalid; either way the file is unchanged.
+ * `mutate` may change the draft in place or return a replacement; revision and updatedAt, from
+ * `clock`, are set here.
  */
 export function updateRegistry(
   clock: Clock,
   layout: Layout,
-  expectedRevision: number,
+  expectedRevision: number | null,
   mutate: (draft: RegistryDraft) => RegistryDraft | void,
   options: UpdateOptions = {},
 ): Registry {

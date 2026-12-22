@@ -47,16 +47,11 @@ Configuration and events name crews, never conversation IDs. Only these write th
 - [`crew leave`](commands.md#crew-leave) removes a session.
 - [`app rename` and `crew rename`](commands.md#app-rename-and-crew-rename) change each session's
   `crew`; [`app retire`](commands.md#app-retire) removes the app's sessions.
-- In a project with one app at `.`, a wake to a Codex session whose conversation is archived moves
-  it to the one live Codex conversation in its working directory with the same name and native
-  project membership, when that conversation accepts input.
 
 ## Send-time resolution
 
-Each send, wake and check reads the current registry; nothing is cached. A wake goes to the crew's
-lead when it runs, else to the longest-joined session that runs, or may run when the Codex control
-socket cannot tell. With none running, the wake is refused with `session-not-running` and the
-messages wait.
+Each send, wake and check reads the current registry; nothing is cached. A wake goes to the session
+the messages are offered to, as [wakes](store.md#wakes) describe.
 
 ## Commands
 

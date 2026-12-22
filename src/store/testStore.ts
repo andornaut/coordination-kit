@@ -75,6 +75,7 @@ export function fakeCodex(
             ],
           });
         case "thread/queue/list":
+        case "thread/list":
           return Promise.resolve({ data: [] });
         case "thread/queue/add":
           return Promise.resolve().then(() => add(params));

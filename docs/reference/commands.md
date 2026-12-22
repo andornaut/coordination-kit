@@ -56,7 +56,8 @@ identity `coordination-kit/operator`. No command takes an identity flag.
 Vibe's `VIBE_SESSION=1` identifies the Mistral harness only. A Vibe caller needs an active
 marker matching its live `vibe-rs` ancestor, conversation, crew and checkout. Unverified callers
 are `caller-unbound`; a simultaneous Claude or Codex session ID is `caller-ambiguous`. A wake whose
-target is a Mistral session is `refused` with `manual-inbox-required` when the other guards clear. Pending messages
+target is a Mistral session, or a Claude session without a wake server, is `refused` with
+`manual-inbox-required` when the other guards clear. Pending messages
 remain in the inbox. Mistral AI review is unsupported; the review model map accepts Claude and Codex.
 
 `msg send --from ADDRESS` is the one command that names its sender; see [msg send](#msg-send).
@@ -282,8 +283,11 @@ start resumes the conversation.
 
 A session runs when its wake server's process lives (Claude), the Codex control socket lists its
 thread as loaded (Codex) or its live marker exists (Mistral). A Claude session without a wake server
-file, as in a standalone project without one, is assumed to run while its conversation exists. It is
-unknown whether a Codex session runs while the control socket does not answer. The kit checks this
+file, as in a standalone project without one, is assumed to run while its conversation exists: it
+keeps its items and taken messages, but messages are offered to, and wakes go to, a session known to
+run first, and a wake to it is refused with `manual-inbox-required`. It does not keep a rename or
+`app retire` from proceeding. It is unknown whether a Codex session runs while the control socket
+does not answer. The kit checks this
 only when it is needed: to choose a wake target, in `msg inbox`, in `app retire` and in the commands
 that show it.
 
@@ -504,7 +508,7 @@ never configured again.
   configured, or was renamed to another name; `rename-target-exists` with `NEW` as `reason`, `NEW`
   is configured, is a former name or is a [retired](#app-retire) app; `session-name-taken` with the
   name as `reason`, a session of another crew has a new session name; `session-running` with the
-  names as `reason`, a session to rename runs or may run.
+  names as `reason`, a session to rename is known to run or its state is unknown.
 - `config-conflict` and `registry-conflict` (exit 1): the configuration or registry changed
   during the command; run it again.
 
@@ -543,7 +547,7 @@ another event.
 
   | Kind              | ID            | Blocks while                                                                      |
   | ----------------- | ------------- | --------------------------------------------------------------------------------- |
-  | `session`         | session name  | A session of the app runs.                                                        |
+  | `session`         | session name  | A session of the app is known to run.                                             |
   | `session-unknown` | session name  | The Codex control socket does not answer, so whether the session runs is unknown. |
   | `hold`            | hold ID       | An active hold is owned by a crew of the app or holds one, the app or its work.   |
   | `question`        | question ID   | A crew of the app has a pending question.                                         |

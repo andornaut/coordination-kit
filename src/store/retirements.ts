@@ -1,4 +1,4 @@
-// `crew retire` records each retirement as an `app.retired` event naming the app and its crew
+// `app retire` records each retirement as an `app.retired` event naming the app and its crew
 // keys. History recorded under a retired app stays in the journal and reads as before; `work list`
 // leaves out the records of an app the journal records as retired while it is not configured.
 import type { Store } from "./db.ts";

@@ -9,6 +9,7 @@ import { canonicalJson, normalizeLinks, REF, sha256 } from "../eventCodec.ts";
 import type { Cell, ProjectionRow } from "../projectionIndex.ts";
 import { secretShape } from "../secrets.ts";
 import { isOperator, type SessionActor, systemSender } from "../sessions/identity.ts";
+import { mayHold, offerTarget, type RunState } from "../sessions/running.ts";
 import {
   type Actor,
   CREW,
@@ -171,28 +172,28 @@ export function sendMessage(store: Store, actor: Actor, input: SendInput): SendR
   });
 }
 
-/** The crew's sessions in joining order, and whether each runs: true, false or null if unknown. */
-export interface CrewState {
-  readonly sessions: readonly string[];
-  readonly running: ReadonlyMap<string, boolean | null>;
-}
-
 /**
- * Whether session `name` runs, or may run. A session the caller's snapshot of the crew lacks may
- * run: it joined after the snapshot was read.
+ * The crew's sessions in joining order, read when called, and the state of each as read before.
+ * A session that left is stopped; one the states lack joined since, and its state is unknown.
  */
-function mayRun(crew: CrewState, name: string | null): boolean {
-  return name !== null && crew.running.get(name) !== false;
+export interface CrewState {
+  readonly sessions: () => readonly string[];
+  readonly running: ReadonlyMap<string, RunState>;
 }
 
 /**
  * Whether the open message is offered to `caller`. A broadcast is offered to each recipient that
  * has not taken it, a message to one session to that session. Any other message stays with the
- * session that took it while that session may run. Else it is offered to its addressee, the item's
- * assignee or else the lead, and when the addressee does not run, to the longest-joined session
- * that may run.
+ * session that took it while that session may hold it. Else it goes to the `offerTarget` of its
+ * addressee, the item's assignee or else the lead.
  */
-function offered(store: Reader, row: Row, caller: string, crew: CrewState): boolean {
+function offered(
+  store: Reader,
+  row: Row,
+  caller: string,
+  sessions: readonly string[],
+  state: (name: string) => RunState,
+): boolean {
   if (row.recipients != null) {
     return parse<string[]>(row.recipients).includes(caller);
   }
@@ -200,15 +201,12 @@ function offered(store: Reader, row: Row, caller: string, crew: CrewState): bool
     return row.session === caller;
   }
   const holder = (row.taken_by as string | null) ?? null;
-  if (holder === caller || mayRun(crew, holder)) {
+  if (holder !== null && mayHold(state(holder))) {
     return holder === caller;
   }
   const addressee =
-    (row.item == null ? null : itemAssignee(store, row.item as string)) ?? crew.sessions[0];
-  if (addressee === caller || mayRun(crew, addressee ?? null)) {
-    return addressee === caller;
-  }
-  return crew.sessions.find((name) => name === caller || mayRun(crew, name)) === caller;
+    (row.item == null ? null : itemAssignee(store, row.item as string)) ?? sessions[0];
+  return addressee !== undefined && offerTarget(sessions, state, addressee) === caller;
 }
 
 /** The session an `APP:WORK_ID` item is assigned to, or null. */
@@ -240,8 +238,15 @@ export function takeInbox(
 ): InboxResult {
   const { crew, session } = actor;
   return store.transaction(() => {
+    const sessions = members.sessions();
+    const state = (name: string): RunState =>
+      !sessions.includes(name)
+        ? false
+        : members.running.has(name)
+          ? members.running.get(name)!
+          : null;
     const open = messageRows(store, crew, OPEN_MESSAGE_STATES);
-    const mine = open.filter((row) => offered(store, row, session, members));
+    const mine = open.filter((row) => offered(store, row, session, sessions, state));
     const taking = mine.filter((row) => row.taken_by !== session).map((row) => row.id as string);
     const wake = store.index.get("wake_state", [crew]);
     const woken =

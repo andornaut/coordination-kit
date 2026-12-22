@@ -6,6 +6,7 @@ import type { Clock } from "../../core/clock.ts";
 import { MEMORY, Store } from "../db.ts";
 import { openQuestion, recordQuestionAnswer } from "../decisions/questions.ts";
 import { SECRET_SHAPES, secretShape } from "../secrets.ts";
+import type { RunState } from "../sessions/running.ts";
 import { takeAs } from "../work-records/testWork.ts";
 import { finishWork } from "../work-records/work.ts";
 import {
@@ -363,68 +364,77 @@ describe("message lifecycle", () => {
     });
   });
 
-  it("offers a crew's message to its lead, else to the longest-joined session that runs", () => {
+  it("offers a crew's message to its lead, else to the longest-joined session known to run", () => {
     const store = open();
     send(store);
-    const crew = (running: [string, boolean | null][]) => ({
-      running: new Map(running),
-      sessions: ["tech", "tech-2", "tech-3"],
-    });
     const as = (session: string) => ({ ...TECH, session });
-    const ids = (session: string, running: [string, boolean | null][]) =>
-      takeInbox(store, as(session), crew(running)).messages.map(({ id }) => id);
+    const offer = (session: string, states: [string, RunState][], take = false) =>
+      takeInbox(
+        store,
+        as(session),
+        { running: new Map(states), sessions: () => ["tech", "tech-2", "tech-3"] },
+        !take,
+      ).messages.map(({ id }) => id);
     expect(
-      ids("tech-2", [
+      offer("tech-2", [
         ["tech", true],
         ["tech-2", true],
       ]),
     ).toEqual([]);
+    // A Codex session whose state is unknown counts as running.
     expect(
-      ids("tech-3", [
+      offer("tech-3", [
         ["tech", false],
         ["tech-2", null],
         ["tech-3", true],
       ]),
     ).toEqual([]);
+    // One only assumed to run is passed over for one known to run; with none, the lead keeps it.
+    const assumed: [string, RunState][] = [
+      ["tech", "assumed"],
+      ["tech-2", "assumed"],
+    ];
+    expect(offer("tech-3", [...assumed, ["tech-3", true]])).toEqual([ID]);
+    expect(offer("tech-2", [...assumed, ["tech-3", false]])).toEqual([]);
     expect(
-      ids("tech-2", [
-        ["tech", false],
-        ["tech-2", true],
-      ]),
+      offer(
+        "tech-2",
+        [
+          ["tech", false],
+          ["tech-2", true],
+        ],
+        true,
+      ),
     ).toEqual([ID]);
-    // A session that runs keeps what it took; one that stopped lets the next take it.
+    // A session that may still run keeps what it took, also one only assumed to run.
     expect(
-      ids("tech", [
+      offer("tech", [
         ["tech", true],
-        ["tech-2", true],
+        ["tech-2", "assumed"],
       ]),
     ).toEqual([]);
-    const other = takeInbox(
-      store,
-      as("tech"),
-      crew([
+    const other = takeInbox(store, as("tech"), {
+      running: new Map([["tech", true]]),
+      sessions: () => ["tech", "tech-2"],
+    }).others;
+    expect(other.map(({ id, takenBy }) => [id, takenBy])).toEqual([[ID, "tech-2"]]);
+    expect(other[0]).not.toHaveProperty("body");
+    // The holder joined after the states were read, so it may run; once it left, it does not.
+    const left = {
+      running: new Map([
         ["tech", true],
         ["tech-2", true],
       ]),
-    ).others;
-    expect(other.map(({ id, takenBy }) => [id, takenBy])).toEqual([[ID, "tech-2"]]);
-    expect(other[0]).not.toHaveProperty("body");
-    // A holder the caller's snapshot lacks may run, so it keeps what it took.
-    const snapshot = { running: new Map([["tech", true]]), sessions: ["tech"] };
-    expect(takeInbox(store, as("tech"), snapshot).messages).toEqual([]);
-    expect(
-      ids("tech", [
-        ["tech", true],
-        ["tech-2", false],
-      ]),
-    ).toEqual([ID]);
+      sessions: () => ["tech"],
+    };
+    expect(takeInbox(store, as("tech"), left).messages.map(({ id }) => id)).toEqual([ID]);
     expect(messageStatus(store, ID).takenBy).toBe("tech");
     store.close();
   });
 
   it("offers a message to one session only to it, and a broadcast to each recipient once", () => {
     const store = open();
-    const crew = { running: new Map([["tech", true]]), sessions: ["tech", "tech-2"] };
+    const crew = { running: new Map([["tech", true]]), sessions: () => ["tech", "tech-2"] };
     sendMessage(store, COORDINATOR, { body: "You.", id: ID, session: "tech-2", to: TECH.crew });
     sendMessage(store, COORDINATOR, {
       body: "All.",

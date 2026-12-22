@@ -33,7 +33,7 @@ import {
   type RegistryDraft,
   type SessionRecord,
 } from "../../registry/schema.ts";
-import { RevisionConflict, updateRegistry } from "../../registry/store.ts";
+import { crewNames, RevisionConflict, updateRegistry } from "../../registry/store.ts";
 import { refusing } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
@@ -49,7 +49,7 @@ import {
   type SessionActor,
   sessionOf,
 } from "./identity.ts";
-import { knownRunning, runningSessions } from "./running.ts";
+import { knownRunning, sessionStates } from "./running.ts";
 import { recordSession } from "./sessions.ts";
 
 /** A session as `crew join` prints it. */
@@ -375,11 +375,10 @@ async function startSession(
         })
       : current;
   const record = sessionNamed(crews, name)!;
-  const sessions = crewSessions(crews, record.crew);
-  const running = await runningSessions(context, sessions);
+  const running = await sessionStates(context, crewSessions(crews, record.crew));
   // The session starts with this join.
   running.set(name, true);
-  const members = { running, sessions: sessions.map((session) => session.name) };
+  const members = { running, sessions: () => crewNames(context.layout, record.crew) };
   const actor = { conversation: record.conversation, crew: record.crew, session: name };
   return withStore(context, (store) => {
     const oriented = orientation(store, actor, members);
@@ -492,8 +491,11 @@ export async function storeLeave(
       kind: "session.left",
       payload: { crew: record.crew, lead, session: name },
     });
-    writeRegistry(context, crews, (draft) => {
-      draft.sessions = draft.sessions.filter((session) => session.name !== name);
+    // The registry as it is now: the probe above may have taken long, and a repeat finds no record.
+    updateRegistry(context.clock, context.layout, null, (draft) => {
+      draft.sessions = draft.sessions.filter(
+        (session) => session.name !== name || session.joinedAt !== record.joinedAt,
+      );
     });
     removeWakeFiles(context, name);
     await wakeRecipient(wakeContext(context, store), record.crew);

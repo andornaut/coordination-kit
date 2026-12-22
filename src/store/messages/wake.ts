@@ -1,9 +1,9 @@
-// A durable send may wake its recipient crew with a fixed inbox notice. The wake goes to one
-// session: the lead when it runs, else the longest-joined session that runs; with none running the
-// messages wait. One adapter per harness delivers it: Claude through the session's wake file, which
-// its wake server announces, and Codex through one control-socket queue add.
+// A durable send may wake its recipient crew with a fixed inbox notice. The wake goes to the
+// session the messages are offered to: the addressee when it is known to run, else the
+// longest-joined session that is, else the addressee; a stopped one leaves the messages waiting.
+// One adapter per harness delivers it: Claude through the session's wake file, which its wake
+// server announces, and Codex through one control-socket queue add.
 import { randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 
@@ -24,41 +24,29 @@ import {
   codexQueueTransport,
   inputUnavailable,
   type QueueClearance,
+  threadArchived,
   type TransportReceipt,
 } from "../../adapters/codex/queue.ts";
 import {
   connectControl,
-  NativeConnectionError,
   NativeTimeout,
   type RpcClient,
   RpcError,
 } from "../../adapters/codex/rpc.ts";
-import { standaloneWakeThread, ThreadInventoryError } from "../../adapters/codex/wakeThread.ts";
-import {
-  ControlSocketPathError,
-  resolveCodexControlSocket,
-} from "../../adapters/shared/endpoints.ts";
+import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
 import { command } from "../../core/cli/command.ts";
-import { type Layout, projectApp } from "../../core/configuration/layout.ts";
+import type { Layout } from "../../core/configuration/layout.ts";
 import { withWorkspaceWake, workspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import { JsonFileError } from "../../core/files/durable.ts";
-import { LockBusy } from "../../core/files/lock.ts";
 import { isCanonicalUuid, sha256Hex } from "../../core/ids.ts";
 import { isRecord } from "../../core/validate.ts";
-import { crewWorkingDirectory } from "../../registry/crewDirectory.ts";
-import { crewLead, crewSessions, sessionNamed, setLineage } from "../../registry/crews.ts";
+import { crewLead, crewSessions, sessionNamed } from "../../registry/crews.ts";
 import type { Harness } from "../../registry/schema.ts";
-import {
-  readRegistry,
-  RegistryCrewUnconfigured,
-  RegistryInvalid,
-  RevisionConflict,
-  updateRegistry,
-} from "../../registry/store.ts";
+import { readRegistry, RegistryCrewUnconfigured, RegistryInvalid } from "../../registry/store.ts";
 import type { Store } from "../db.ts";
 import { questionHoldGuard } from "../decisions/questions.ts";
 import { blockerPayload, safeWakeBlocker, safeWakeReason } from "../projections/messageWake.ts";
-import { runningSessions } from "../sessions/running.ts";
+import { offerTarget, type RunState, sessionStates } from "../sessions/running.ts";
 import {
   type Actor,
   CREW,
@@ -77,9 +65,10 @@ import { isCurrentWorkAction } from "./workActions.ts";
 
 /**
  * The store question and hold check, run after the registry checks. The default,
- * `questionHoldGuard`, blocks pending questions and holds on the recipient crew or its app.
+ * `questionHoldGuard`, blocks holds on the recipient crew or its app, and the pending questions of
+ * the woken session.
  */
-export type StoreWakeGuard = (store: Store, crew: string) => WakeGuard;
+export type StoreWakeGuard = (store: Store, crew: string, session: string | null) => WakeGuard;
 
 /** A guard that passes every recipient, for callers that check questions and holds themselves. */
 
@@ -123,6 +112,8 @@ interface Target {
   readonly session: string;
   readonly harness: Harness;
   readonly conversation: string;
+  /** A Claude session without a wake server: it reads its inbox by hand. */
+  readonly manual?: true;
 }
 
 type Choice = Target | { readonly reason: string; readonly harness: Harness | null };
@@ -171,9 +162,10 @@ export interface WakeAim {
 }
 
 /**
- * The session a wake for `crew` goes to: the first of the aimed sessions that runs, or may run when
- * the Codex control socket cannot tell. With none, the messages wait. While a local guard holds the
- * crew's wakes, the first stands in unchecked: the guard refuses it.
+ * The session a wake for `crew` goes to: `session` alone, else the `offerTarget` of the preferred
+ * session or the lead, which is the session the messages are offered to. A stopped target leaves
+ * the messages waiting. While a guard holds the whole crew's wakes, the addressee stands in
+ * unchecked: the guard refuses it.
  */
 async function chooseTarget(context: WakeContext, crew: string, aim: WakeAim): Promise<Choice> {
   let registry;
@@ -183,21 +175,24 @@ async function chooseTarget(context: WakeContext, crew: string, aim: WakeAim): P
     return { harness: null, reason: registryWakeReason(error) };
   }
   const members = crewSessions(registry, crew);
-  const first = aim.session ?? aim.prefer;
-  const sessions = [
-    ...members.filter(({ name }) => name === first),
-    ...(aim.session === undefined ? members.filter(({ name }) => name !== first) : []),
-  ];
-  const running =
-    sessions.length > 0 && localGuard(context, crew).status !== "clear"
-      ? new Map([[sessions[0]!.name, true]])
-      : await runningSessions(context, sessions);
-  const session = sessions.find(({ name }) => running.get(name) !== false);
-  return session === undefined
+  const names = members.map(({ name }) => name);
+  const addressee = aim.session ?? aim.prefer ?? names[0];
+  let name = addressee;
+  let state: RunState = true;
+  if (addressee !== undefined && localGuard(context, crew, null).status === "clear") {
+    const probed = aim.session === undefined ? members : members.filter((s) => s.name === name);
+    const states = await sessionStates(context, probed);
+    const of = (session: string): RunState => (states.has(session) ? states.get(session)! : false);
+    name = aim.session ?? offerTarget(names, of, addressee);
+    state = of(name);
+  }
+  const session = members.find((member) => member.name === name);
+  return session === undefined || state === false
     ? { harness: crewLead(registry, crew)?.harness ?? null, reason: SESSION_NOT_RUNNING }
     : {
         conversation: session.conversation,
         harness: session.harness,
+        ...(state === "assumed" ? { manual: true } : {}),
         revision: registry.revision,
         session: session.name,
       };
@@ -236,33 +231,6 @@ function registryWakeReason(error: unknown): string {
   throw error;
 }
 
-/** An operating-system failure, such as a missing path or a refused socket. */
-function systemError(error: unknown): boolean {
-  return error instanceof Error && typeof (error as NodeJS.ErrnoException).syscall === "string";
-}
-
-/**
- * The wake reason of a failed native exchange: an invalid control socket path, or a connection,
- * deadline, refusal or inventory failure that leaves the thread unverified. Any other error
- * propagates.
- */
-function nativeWakeReason(error: unknown): string {
-  if (error instanceof ControlSocketPathError) {
-    return "codex-control-socket-invalid";
-  }
-  if (
-    error instanceof NativeConnectionError ||
-    error instanceof NativeTimeout ||
-    error instanceof RpcError ||
-    error instanceof QueueInventoryError ||
-    error instanceof ThreadInventoryError ||
-    systemError(error)
-  ) {
-    return "codex-inventory-unverified";
-  }
-  throw error;
-}
-
 function sameTarget(context: WakeContext, target: Target): boolean {
   return "session" in currentTarget(context, target);
 }
@@ -270,18 +238,21 @@ function sameTarget(context: WakeContext, target: Target): boolean {
 const WORKSPACE_WAKE_PAUSED = "workspace-wake-paused";
 const MANUAL_INBOX_REQUIRED = "manual-inbox-required";
 
-/** The workspace pause, then the crew's questions and holds. */
-function localGuard(context: WakeContext, crew: string): WakeGuard {
+/**
+ * The workspace pause, then the crew's holds and, for a wake to `session`, its pending questions.
+ */
+function localGuard(context: WakeContext, crew: string, session: string | null): WakeGuard {
   if (workspaceWakePaused(context.layout)) {
     return { reason: WORKSPACE_WAKE_PAUSED, status: "blocked" };
   }
   context.store.refresh();
-  return (context.ports?.storeGuard ?? questionHoldGuard)(context.store, crew);
+  return (context.ports?.storeGuard ?? questionHoldGuard)(context.store, crew, session);
 }
 
-function checkStoreGuard(context: WakeContext, crew: string, harness: Harness): WakeGuard {
-  const guard = localGuard(context, crew);
-  return harness === "mistral" && guard.status === "clear"
+/** The local guard of a wake to `target`; a session that reads its inbox by hand is refused. */
+function checkStoreGuard(context: WakeContext, crew: string, target: Target): WakeGuard {
+  const guard = localGuard(context, crew, target.session);
+  return guard.status === "clear" && (target.harness === "mistral" || target.manual === true)
     ? { reason: MANUAL_INBOX_REQUIRED, status: "blocked" }
     : guard;
 }
@@ -334,7 +305,7 @@ function outstandingWake(store: Store, crew: string, target: Target | null) {
 export const WAKE_SERVER_STALE = "wake-server-stale";
 
 const claudeWake: WakeAdapter = (context, crew, target, wake) => {
-  const guard = checkStoreGuard(context, crew, target.harness);
+  const guard = checkStoreGuard(context, crew, target);
   if (guard.status !== "clear") {
     return Promise.resolve({
       blocker: safeWakeBlocker(guard.blocker, crew),
@@ -437,7 +408,7 @@ const codexWake: WakeAdapter = async (context, crew, target, wake, attempt) => {
       };
       return false;
     }
-    const guard = checkStoreGuard(context, crew, target.harness);
+    const guard = checkStoreGuard(context, crew, target);
     refused = guard.status === "blocked" ? guard : undefined;
     return refused === undefined;
   };
@@ -451,6 +422,9 @@ const codexWake: WakeAdapter = async (context, crew, target, wake, attempt) => {
         }
         const diagnostic = await inputUnavailable(client, recipient);
         if (diagnostic !== null) {
+          if (await threadArchived(client, recipient)) {
+            refused = { reason: "codex-thread-archived", status: "blocked" };
+          }
           return { diagnostic, status: "blocked" };
         }
         const queue = await noticeQueueGuard(client, recipient);
@@ -514,149 +488,6 @@ const ADAPTERS: Readonly<Record<Harness, WakeAdapter>> = {
     Promise.resolve({ blocker: null, detail: MANUAL_INBOX_REQUIRED, outcome: "refused" }),
 };
 
-// Native reads run outside both writer locks. Apply their result only to the message
-// pending wake under the journal writer, taking the registry lock without waiting.
-type ThreadCheck =
-  | { reason: string }
-  | {
-      initial: Target;
-      conversation: string;
-      pending: string[];
-      outstanding: string | null;
-    };
-
-async function checkStandaloneThread(
-  context: WakeContext,
-  crew: string,
-  initial: Target,
-): Promise<ThreadCheck> {
-  const { layout, store } = context;
-  store.refresh();
-  const { outstanding, pending: needed } = wakeState(store, crew);
-  const pending = untakenIds(store, crew, initial.session);
-  if (!needed || !pending.length) {
-    return { reason: "recipient-wake-changed" };
-  }
-  const guard = checkStoreGuard(context, crew, "codex");
-  if (guard.status !== "clear") {
-    return { conversation: initial.conversation, initial, outstanding, pending };
-  }
-  let registry;
-  try {
-    registry = readRegistry(layout);
-  } catch (error) {
-    return { reason: registryWakeReason(error) };
-  }
-  if (initial.revision !== registry.revision) {
-    return { reason: "recipient-conversation-changed" };
-  }
-  let client: RpcClient;
-  try {
-    client = await wakeConnection(context);
-  } catch (error) {
-    return { reason: nativeWakeReason(error) };
-  }
-  try {
-    let cwd: string;
-    try {
-      const root = realpathSync(layout.root);
-      cwd = crewWorkingDirectory(root, layout.config, crew);
-      if (realpathSync(cwd) !== cwd) {
-        return { reason: "codex-project-unverified" };
-      }
-    } catch (error) {
-      if (systemError(error)) {
-        return { reason: "codex-project-unverified" };
-      }
-      throw error;
-    }
-    const result = await standaloneWakeThread(client, cwd, initial.conversation);
-    if ("reason" in result) {
-      return { reason: result.reason };
-    }
-    const { conversation } = result;
-    if (conversation !== initial.conversation) {
-      if (registry.sessions.some((session) => session.conversation === conversation)) {
-        return { reason: "codex-replacement-already-bound" };
-      }
-      const queue = await noticeQueueGuard(client, conversation);
-      if (queue.status === "blocked") {
-        return { reason: queue.reason ?? "native-notice-queue-unverified" };
-      }
-    }
-    return { conversation, initial, outstanding, pending };
-  } catch (error) {
-    return { reason: nativeWakeReason(error) };
-  } finally {
-    client.close();
-  }
-}
-
-function applyThreadCheck(
-  context: WakeContext,
-  crew: string,
-  current: Choice,
-  messages: string[],
-  check: ThreadCheck | undefined,
-): Choice {
-  const { layout, store } = context;
-  const blocked = (reason: string) => ({ harness: "codex" as const, reason });
-  if (!check) {
-    return current;
-  }
-  if ("reason" in check) {
-    return blocked(check.reason);
-  }
-  const { conversation, initial, outstanding, pending } = check;
-  if (
-    !("conversation" in current) ||
-    current.revision !== initial.revision ||
-    current.conversation !== initial.conversation ||
-    current.harness !== "codex"
-  ) {
-    return blocked("recipient-conversation-changed");
-  }
-  if (conversation === initial.conversation) {
-    return current;
-  }
-  if (
-    wakeState(store, crew).outstanding !== outstanding ||
-    messages.length !== pending.length ||
-    pending.some((id, i) => messages[i] !== id)
-  ) {
-    return blocked("recipient-wake-changed");
-  }
-  const guard = checkStoreGuard(context, crew, "codex");
-  if (guard.status !== "clear") {
-    return blocked(guard.reason ?? "store-guard");
-  }
-  try {
-    const updated = withWorkspaceWake(layout, () =>
-      updateRegistry(
-        () => new Date(store.now()),
-        layout,
-        initial.revision,
-        (draft) => {
-          const session = draft.sessions.find(({ name }) => name === initial.session)!;
-          session.conversation = conversation;
-          setLineage(session, "codexResetFrom", []);
-        },
-        { timeoutSeconds: 0 },
-      ),
-    );
-    if (!updated) {
-      return blocked(WORKSPACE_WAKE_PAUSED);
-    }
-    return { ...current, conversation, revision: updated.revision };
-  } catch (error) {
-    return blocked(
-      error instanceof RevisionConflict || error instanceof LockBusy
-        ? "codex-replacement-write-conflict"
-        : registryWakeReason(error),
-    );
-  }
-}
-
 /**
  * Whether a repeated send of the stored message `id` should attempt a wake: the message is
  * still unread and no wake, outstanding or completed, covers it for a current conversation of the
@@ -709,10 +540,6 @@ export async function wakeRecipient(
     return { status: "none" };
   }
   const chosen = await chooseTarget(context, crew, aim);
-  const check =
-    projectApp(context.layout) !== null && chosen.harness === "codex" && "session" in chosen
-      ? await checkStandaloneThread(context, crew, chosen)
-      : undefined;
   const claim = store.transaction<(WakeResult & { reported?: string | null }) | WakeClaim>(() => {
     const state = wakeState(store, crew);
     const messages = untakenIds(
@@ -724,12 +551,8 @@ export async function wakeRecipient(
     if (!state.pending || count === 0) {
       return { status: "none" };
     }
-    const current = currentTarget(context, chosen);
-    const target = applyThreadCheck(context, crew, current, messages, check);
-    let outstanding =
-      check && "reason" in target
-        ? null
-        : outstandingWake(store, crew, "session" in target ? target : null);
+    const target = currentTarget(context, chosen);
+    let outstanding = outstandingWake(store, crew, "session" in target ? target : null);
     if (outstanding !== null && abandonedClaim(store, outstanding.id)) {
       // The claiming process stopped before completing: end its claim as failed and wake again.
       store.append({
@@ -778,7 +601,7 @@ export async function wakeRecipient(
             reason: target.reason,
             status: "blocked",
           }
-        : checkStoreGuard(context, crew, target.harness);
+        : checkStoreGuard(context, crew, target);
     if (guard.status !== "clear" || "reason" in target) {
       const reason = safeWakeReason(guard.reason, "store-guard");
       store.append({

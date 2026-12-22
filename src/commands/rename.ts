@@ -28,7 +28,7 @@ import {
 } from "../store/renames.ts";
 import { retiredApps } from "../store/retirements.ts";
 import { identifyCaller, OPERATOR_ACTOR, sessionOf } from "../store/sessions/identity.ts";
-import { runningSessions } from "../store/sessions/running.ts";
+import { reachable, sessionStates } from "../store/sessions/running.ts";
 import { type Actor, ReasonedStoreError, StoreError } from "../store/types.ts";
 import { renamedOwners } from "../workfiles/owner.ts";
 import { Usage } from "./args.ts";
@@ -161,11 +161,12 @@ async function checkSessions(
     throw new ReasonedStoreError("session-name-taken", taken.to);
   }
   const named = new Set(moves.flatMap(({ from, to }) => [from, to]));
-  const running = await runningSessions(
+  const states = await sessionStates(
     context,
     sessions.filter(({ name }) => named.has(name)),
   );
-  const busy = [...running].filter(([, state]) => state !== false).map(([name]) => name);
+  // Only a session known to run, or whose state is unknown, refuses; one assumed to run does not.
+  const busy = [...states].filter(([, state]) => reachable(state)).map(([name]) => name);
   if (busy.length > 0) {
     throw new ReasonedStoreError("session-running", busy.join(", "));
   }

@@ -1,7 +1,7 @@
-// `crew retire APP`: remove an app from this root. It removes the app from coordination-kit.json,
-// its crew keys and `operations` entry from the registry, and records an `app.retired` event in
-// the journal. Store history stays; work files, instructions and the checkout are unchanged. The
-// operator or a session of the app at `.` may retire, and only an app with nothing in flight.
+// `app retire APP`: remove an app from this root. It removes the app from coordination-kit.json and
+// its crews' sessions from the registry, and records an `app.retired` event in the journal. Store
+// history stays; work files, instructions and the checkout are unchanged. The operator or a session
+// of the app at `.` may retire, and only an app with nothing in flight.
 import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -26,7 +26,7 @@ import { messageRows } from "../store/messages/messages.ts";
 import { OPEN_MESSAGE_STATES } from "../store/messages/states.ts";
 import { RETIRE_KIND, retireEventKey } from "../store/retirements.ts";
 import { identifyCaller, OPERATOR_ACTOR, sessionOf } from "../store/sessions/identity.ts";
-import { runningSessions } from "../store/sessions/running.ts";
+import { sessionStates } from "../store/sessions/running.ts";
 import {
   type Actor,
   DetailedStoreError,
@@ -158,8 +158,8 @@ function authorize(
 }
 
 /**
- * Each of the app's sessions that runs, or whose state is unknown because the Codex control socket
- * does not answer.
+ * Each of the app's sessions that is known to run, or whose state is unknown because the Codex
+ * control socket does not answer.
  */
 async function sessionBlockers(
   context: StoreServiceContext,
@@ -167,9 +167,9 @@ async function sessionBlockers(
   plan: Plan,
 ): Promise<Blocker[]> {
   const sessions = (registry?.sessions ?? []).filter(({ name }) => plan.sessions.includes(name));
-  const running = await runningSessions(context, sessions);
+  const states = await sessionStates(context, sessions);
   return sessions.flatMap(({ name }): Blocker[] => {
-    switch (running.get(name)) {
+    switch (states.get(name)) {
       case true:
         return [{ id: name, kind: "session", settle: `end the session ${name}` }];
       case null:
@@ -314,7 +314,7 @@ export interface RetireOutput {
   readonly resumed: boolean;
 }
 
-/** Apply `crew retire APP` under the journal writer and registry locks. */
+/** Apply `app retire APP` under the journal writer and registry locks. */
 export async function retireApp(context: StoreServiceContext, app: string): Promise<RetireOutput> {
   const { layout } = context;
   const configBytes = readFileSync(layout.configFile);
@@ -413,7 +413,7 @@ export async function retireApp(context: StoreServiceContext, app: string): Prom
   };
 }
 
-/** `crew retire APP`. */
+/** `app retire APP`. */
 export const appRetire: Handler = storeVerb(
   "app retire",
   RETIRE_OPTIONS,

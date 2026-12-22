@@ -102,6 +102,23 @@ export async function readRecipient(client: RpcClient, recipient: string) {
 
 export const ROOT_SOURCES = ["cli", "vscode", "exec", "appServer"] as const;
 
+/**
+ * Whether the thread is archived. `thread/read` does not say, so this lists archived root threads
+ * restricted to the one ID, an indexed lookup.
+ */
+export async function threadArchived(client: RpcClient, recipient: string): Promise<boolean> {
+  const listed = await client.call("thread/list", {
+    archived: true,
+    includedThreadIds: [recipient],
+    limit: 1,
+    sourceKinds: ROOT_SOURCES,
+  });
+  if (!isRecord(listed) || !Array.isArray(listed.data)) {
+    throw new Error("native thread listing shape unknown");
+  }
+  return listed.data.some((thread) => isRecord(thread) && thread.id === recipient);
+}
+
 export function isRootRecipient(
   thread: unknown,
   recipient: string,
@@ -130,10 +147,13 @@ export async function inputUnavailable(
   if (thread === undefined) {
     throw new Error("native thread shape unknown");
   }
-  return threadInputUnavailable(client, recipient, thread);
+  // A subagent's thread, or one of an unknown source, is not a session's and takes no wake.
+  return isRootRecipient(thread, recipient)
+    ? threadInputUnavailable(client, recipient, thread)
+    : refusedInput("input-unavailable");
 }
 
-export async function threadInputUnavailable(
+async function threadInputUnavailable(
   client: RpcClient,
   recipient: string,
   thread: Record<string, unknown>,

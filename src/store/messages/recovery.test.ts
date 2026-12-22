@@ -158,7 +158,8 @@ describe("wake recovery", () => {
     setHold(store, SENDER, { id: "app-held", reason: "Paused.", scope: "app:archies-dog-walks" });
     await refused("recipient-hold-active");
     releaseHold(store, SENDER, "app-held");
-    openQuestion(store, TECH_ACTOR, { id: "q-tech-1", title: "Proceed?" });
+    const asker = { ...TECH_ACTOR, session: TECH_SESSION };
+    openQuestion(store, asker, { id: "q-tech-1", title: "Proceed?" });
     await refused("recipient-question-pending");
     await refused("recipient-question-pending");
     expect(reports()).toEqual([]);
