@@ -68,17 +68,24 @@ describe("work", () => {
       PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
     };
     const run = async (cwd: string, ...argv: string[]) => {
-      const result = await execute({ argv: [process.execPath, cli, ...argv], cwd, env });
+      const result = await execute({
+        argv: [process.execPath, cli, "--format=json", ...argv],
+        cwd,
+        env,
+      });
       return { ...result, json: result.code === 0 ? JSON.parse(result.stdout) : null };
     };
 
-    const listed = await run(beta, "--root", repo, "work", "list");
+    const listed = await run(beta, "--root", repo, "work", "list", "--all");
     expect(listed.code, listed.stderr).toBe(0);
     expect(
       listed.json.items.map(({ app, id }: { app: string; id: string }) => `${app}:${id}`),
     ).toEqual(["alpha:al-0001", "beta:be-0001"]);
 
-    // The working directory selects the app of a bare ID.
+    // The working directory selects the app of a list and of a bare ID.
+    expect((await run(beta, "--root", repo, "work", "list")).json.items).toMatchObject([
+      { app: "beta", id: "be-0001" },
+    ]);
     expect((await run(beta, "--root", repo, "work", "show", "al-0001")).stderr).toBe(
       '{"error":"work-file-missing"}\n',
     );

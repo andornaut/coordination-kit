@@ -1,6 +1,6 @@
-// `crew join`, `crew leave`, `session rebind` and `session end`. Each prints one JSON object on
-// stdout. A refusal prints one `{"error":CODE}` line on stderr and exits 3, a transient failure
-// exits 1 and a usage error exits 2.
+// `crew join`, `crew leave`, `session rebind` and `session end`. A refusal prints one
+// `{"error":CODE}` line on stderr and exits 3, a transient failure exits 1 and a usage error
+// exits 2.
 import { readFileSync } from "node:fs";
 
 import { parseAddress } from "../../core/address.ts";
@@ -17,6 +17,7 @@ import {
   storeSessionRebind,
 } from "../../store/sessions/service.ts";
 import { required, text, Usage, verbFamily } from "../args.ts";
+import { endText, joinText, leaveText, rebindText } from "../crewText.ts";
 import { type InstructionsRefresh, refreshInstructions } from "../project/instructions.ts";
 import { storeContext, storeVerb } from "./context.ts";
 
@@ -93,6 +94,7 @@ export const crewJoin: Handler = joinVerb(
       : await storeJoin(context, request);
     return refreshed.value === undefined ? joined : { ...joined, instructions: refreshed.value };
   },
+  joinText,
   "optional",
 );
 
@@ -101,6 +103,7 @@ export const crewLeave: Handler = storeVerb(
   "crew leave",
   LEAVE_OPTIONS,
   (context, _values, [name]) => storeLeave(context, name === undefined ? {} : { name }),
+  leaveText,
   "optional",
 );
 
@@ -118,6 +121,7 @@ export const sessionEnd: Handler = storeVerb(
   "session end",
   {},
   (context, _values, [address]) => storeMistralEnd(context, address!, hookInput()),
+  endText,
   1,
 );
 
@@ -132,5 +136,6 @@ export const sessionRebind: Handler = storeVerb(
       to: required(values, "to"),
       version: VERSION,
     }),
+  rebindText,
   1,
 );

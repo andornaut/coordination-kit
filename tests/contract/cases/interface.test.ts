@@ -1,4 +1,4 @@
-// The output fields that interface 1 covers, as docs/reference/commands.md lists them, on the built
+// The output fields that interface 2 covers, as docs/reference/commands.md lists them, on the built
 // CLI. A field that disappears fails here: raise `coordinationKitInterface` in package.json. COVERAGE.md
 // names the tests of the covered fields this case leaves out.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -36,7 +36,7 @@ function missing(value: unknown, fields: readonly string[]): string[] {
   return fields.filter((field) => !has(value, field.split(".")));
 }
 
-it("prints every field that interface 1 covers", async () => {
+it("prints every field that interface 2 covers", async () => {
   const ws = workspace();
   const [tech, art] = [`${ws.game}/tech`, `${ws.game}/art`];
   ws.writeSessions([
@@ -56,7 +56,7 @@ it("prints every field that interface 1 covers", async () => {
     fields: string[],
     { code = 0, env = {} }: { code?: number; env?: Record<string, string> } = {},
   ) => {
-    const command = bare(ws, words);
+    const command = bare(ws, ["--format=json", ...words]);
     const result = await execute({ ...command, env: { ...command.env, ...env } });
     expect(result.code, `${words.join(" ")}\n${result.stderr}`).toBe(code);
     const document = JSON.parse(result.stdout) as Record<string, unknown>;
@@ -70,7 +70,7 @@ it("prints every field that interface 1 covers", async () => {
     expect(await covers(["--version", "--json"], ["version"])).toMatchObject({
       interface: manifest.coordinationKitInterface,
     });
-    expect(manifest.coordinationKitInterface).toBe(1);
+    expect(manifest.coordinationKitInterface).toBe(2);
 
     expect(await covers(["status"], [])).toMatchObject({ store: { status: "absent" } });
     const session = ["name", "harness", "conversation"];
@@ -136,7 +136,6 @@ it("prints every field that interface 1 covers", async () => {
       ...["pendingQuestions[].crew", "unread[].to"],
     ];
     expect(await covers(["status"], report)).toMatchObject({ store: { status: "available" } });
-    await covers(["status", "--format", "json"], report);
     await covers(["wake", "pause"], ["paused"]);
     await covers(["wake", "resume"], ["paused"]);
     // The fixture's other apps have no checkouts, and this work file has a malformed decision.

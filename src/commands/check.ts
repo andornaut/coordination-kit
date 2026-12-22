@@ -5,12 +5,13 @@
 // finding: an app belongs to exactly one root. So is a crew the app declares in `crews` without
 // its instructions file, or whose file is also an app's instructions. So is a checkout without
 // exactly one Git remote, and one whose remote has no HEAD ref.
-// Prints one JSON object; exits 0 when there is no problem, else 1 after printing it.
+// Exits 0 when there is no problem, else 1 after its report.
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { hostname } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 
-import { EXIT_INVALID, EXIT_OK, type Handler, jsonLine, type Problem } from "../core/cli/io.ts";
+import { EXIT_INVALID, EXIT_OK, type Handler, print, type Problem } from "../core/cli/io.ts";
+import { counted, oneLine, textOf } from "../core/cli/text.ts";
 import {
   appInstructionsPath,
   crewInstructionsPath,
@@ -209,6 +210,24 @@ function checkApp(
   };
 }
 
+/** The count of what was checked, then one line per problem. */
+function checkText(result: {
+  readonly apps: readonly AppCheck[];
+  readonly problems: readonly Problem[];
+}): string {
+  const { apps, problems } = result;
+  const items = apps.reduce((sum, { workItems }) => sum + workItems, 0);
+  return textOf([
+    `${counted(problems.length, "problem")} in ${items} work file${items === 1 ? "" : "s"} of ${apps
+      .map(({ app }) => app)
+      .join(", ")}`,
+    ...problems.map(({ code, line, message, path, subject }) => {
+      const place = `${oneLine(path!)}${line === undefined ? "" : `:${line}`}`;
+      return `- ${subject} ${place}: ${oneLine(message)} (${code})`;
+    }),
+  ]);
+}
+
 export const check: Handler = (io, root, args) => {
   const printUsage = (error: unknown) => usage(io, "check", CHECK_OPTIONS, error);
   let name: string | null;
@@ -240,6 +259,6 @@ export const check: Handler = (io, root, args) => {
     })),
   );
   const ok = problems.length === 0;
-  io.out(jsonLine({ apps: checked.map(({ report }) => report), ok, problems, warnings: [] }));
+  print(io, { apps: checked.map(({ report }) => report), ok, problems, warnings: [] }, checkText);
   return ok ? EXIT_OK : EXIT_INVALID;
 };

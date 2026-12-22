@@ -84,7 +84,6 @@ const INBOX = {
     "take the messages offered to your session and list them with their bodies beside your " +
     "crew's other open messages, closing those for information only; close each other one with " +
     "msg close once handled; --peek lists them without taking them",
-  text: "default",
 } as const satisfies GroupedSpec;
 /** Commands by their words: a noun group and its verb. */
 /* eslint-disable sort-keys -- Specification order is the public command help order. */
@@ -122,7 +121,6 @@ export const SPECS = {
     group: "msg",
     options: MSG_SHOW_OPTIONS,
     summary: "read one message with its body and wake diagnostics, without recording anything",
-    text: true,
   },
   "msg close": {
     forms: [["ID...", "work?", "superseded-by?", "question?", "evidence?"]],
@@ -131,7 +129,6 @@ export const SPECS = {
     summary:
       "close messages as handled or superseded, all or none, optionally citing the linked user answer as question:ID " +
       "evidence and recording the work item it continues in; REF is one word, such as commit:SHA",
-    text: "default",
     values: { question: "SAFE_ID" },
   },
   "msg history": {
@@ -210,7 +207,7 @@ export const SPECS = {
     forms: [[]],
     group: "crew",
     options: CREW_LIST_OPTIONS,
-    summary: "print every crew with its launch facts and sessions as JSON; needs no session",
+    summary: "list every crew with its sessions; needs no session",
   },
   "crew check": {
     forms: [["[CREW...]"]],
@@ -306,13 +303,17 @@ export const SPECS = {
     summary: "validate work files, crew instructions and remotes",
   },
   "work list": {
-    forms: [["[TEXT]"], ["state?"], ["state=closed", "since?", "audit?"]],
+    forms: [
+      ["[TEXT]", "all?"],
+      ["state?", "all?"],
+      ["state=closed", "since?", "audit?", "all?"],
+    ],
     group: "work",
     options: WORK_LIST_OPTIONS,
     summary:
       "list the open work items with their milestones, the items whose ID or title " +
-      "matches TEXT, or the closed ones, since a date or timestamp with --since",
-    text: true,
+      "matches TEXT, or the closed ones, since a date or timestamp with --since; of the app of the " +
+      "working directory, or of every app with --all or outside an app checkout",
     values: { state: "open|closed" },
   },
   "work show": {
@@ -382,7 +383,7 @@ export const SPECS = {
     options: WORK_READY_OPTIONS,
     summary:
       "record a started item ready for integration after its AI review, with a summary and " +
-      "evidence references",
+      "evidence references; repeat it to replace them",
     values: { evidence: "REF", summary: "TEXT" },
   },
   "work close": {

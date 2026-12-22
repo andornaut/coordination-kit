@@ -57,7 +57,7 @@ async function fixture(workSync: boolean) {
       runCli(
         cwd,
         { ...process.env, CLAUDE_CODE_SESSION_ID: undefined, CODEX_THREAD_ID: undefined },
-        args,
+        ["--format=json", ...args],
       );
     async function ok(...args: string[]) {
       const result = await invoke(...args);
@@ -286,13 +286,15 @@ it("shares work and its released commit without assignments or private reference
     }
     async function run(f: typeof a, ...args: string[]) {
       const io = liveIo(f, f.kit, IDS.kit);
-      const code = await main(io, ["work", ...args]);
+      const code = await main(io, ["--format=json", "work", ...args]);
       expect(io.output().err).toBe("");
       expect(code).toBe(0);
       return JSON.parse(io.output().out);
     }
     await run(a, "take", id);
     await run(a, "ready", id, "--summary", "Checked", "--evidence", "private-evidence");
+    // The journal takes one ready entry per item: a changed summary stays in this store.
+    await run(a, "ready", id, "--summary", "Checked again", "--evidence", "private-evidence");
     const { tip } = await run(a, "sync");
     expect(git(a.kit, "show", `${tip}:${id}.json`)).not.toMatch(
       /private-|conversation|session|conversation|work\.taken/,
@@ -386,7 +388,7 @@ it("keeps a journal branch per app for apps sharing a checkout", async () => {
     git(fixture.root, "config", "user.email", "test@example.test");
     async function run(cwd: string, ...args: string[]) {
       const io = liveIo(fixture, cwd);
-      const code = await main(io, ["work", ...args]);
+      const code = await main(io, ["--format=json", "work", ...args]);
       expect(io.output().err).toBe("");
       expect(code).toBe(0);
       return JSON.parse(io.output().out);
@@ -432,14 +434,14 @@ describe("work sync against the work file on main", () => {
     const session = app === "kit" ? IDS.kit : IDS.tech;
     async function work(f: typeof a, ...args: string[]) {
       const io = liveIo(f, f[app], session);
-      const code = await main(io, ["work", ...args]);
+      const code = await main(io, ["--format=json", "work", ...args]);
       expect(io.output().err).toBe("");
       return { code, json: JSON.parse(io.output().out) };
     }
     /** A work command expected to refuse: its exit and stderr. */
     async function refused(f: typeof a, ...args: string[]) {
       const io = liveIo(f, f[app], session);
-      const code = await main(io, ["work", ...args]);
+      const code = await main(io, ["--format=json", "work", ...args]);
       return { code, err: io.output().err };
     }
     /**
@@ -677,7 +679,7 @@ describe("work sync against the work file on main", () => {
       });
       expect((await work(a, "show", id)).json.record.state).toBe("started");
       const io = liveIo(a, a.kit, IDS.kit);
-      const code = await failing(a, "denied", () => main(io, ["work", "sync"]));
+      const code = await failing(a, "denied", () => main(io, ["--format=json", "work", "sync"]));
       expect(code).toBe(3);
       expect(io.output().err).toContain("work-remote-denied");
     } finally {

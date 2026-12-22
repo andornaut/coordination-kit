@@ -7,7 +7,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "nod
 import { join, resolve } from "node:path";
 
 import { AddressError, parseAddress } from "../../core/address.ts";
-import { EXIT_OK, type Handler, jsonLine } from "../../core/cli/io.ts";
+import { EXIT_OK, type Handler, print } from "../../core/cli/io.ts";
 import { CONFIG_FILE_NAME } from "../../core/configuration/config.ts";
 import {
   ConfigInvalid,
@@ -45,7 +45,7 @@ import {
   type Values,
 } from "../args.ts";
 import { storeContext, storeVerb, workReference } from "./context.ts";
-import { closeText, inboxText, showText } from "./messageText.ts";
+import { closeText, historyText, inboxText, sendText, showText } from "./messageText.ts";
 
 export const MSG_SEND_OPTIONS = {
   body: { type: "string" },
@@ -351,7 +351,7 @@ export const msgSend: Handler = async (io, root, args) => {
             body,
             elsewhere,
           });
-          io.out(jsonLine(result));
+          print(io, result, sendText);
           return EXIT_OK;
         } catch (error) {
           throw fromWorkspace(path, error);
@@ -366,7 +366,7 @@ export const msgSend: Handler = async (io, root, args) => {
       ...addressee(context, request.target ?? { to: rootRecipient(context.layout) }),
       body,
     });
-    io.out(jsonLine(result));
+    print(io, result, sendText);
     return EXIT_OK;
   } catch (error) {
     return fail(io, error, (error) => usage(io, "msg send", MSG_SEND_OPTIONS, error));
@@ -387,9 +387,8 @@ export const msgClose: Handler = storeVerb(
       ...(work === undefined ? {} : { work: workReference(context, work) }),
     });
   },
-  "several",
-  undefined,
   closeText,
+  "several",
 );
 
 export const msgHistory: Handler = storeVerb(
@@ -412,6 +411,7 @@ export const msgHistory: Handler = storeVerb(
       ...(since === undefined ? {} : { since: isoInstant(since) }),
     });
   },
+  historyText,
 );
 
 /** `msg inbox [--peek]`: `--peek` lists the same messages and records nothing. */
@@ -419,8 +419,6 @@ export const inbox: Handler = storeVerb(
   "msg inbox",
   INBOX_OPTIONS,
   (context, values) => storeInbox(context, { peek: values.peek === true }),
-  0,
-  undefined,
   inboxText,
 );
 
@@ -429,7 +427,6 @@ export const msgShow: Handler = storeVerb(
   "msg show",
   MSG_SHOW_OPTIONS,
   (context, _values, [id]) => storePeekMessage(context, id!),
-  1,
-  undefined,
   showText,
+  1,
 );

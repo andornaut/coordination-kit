@@ -13,9 +13,9 @@ commands; this page states the rules they follow.
    Every kit has a `help [WORDS...]` verb.
 3. **Selectors.** A command that filters by app or crew takes variadic `ADDRESS...`. A record
    reference is `KIND:ID`, or a bare ID when the flag names the kind.
-4. **Output.** Stdout is one compact camelCase JSON object that starts with `schema`;
-   `--format text` prints the form for people, which a command read by agents may print by
-   default. A validation result is
+4. **Output.** Stdout is short plain text, for the people and agents that read it. `--format json`
+   prints one compact camelCase JSON object that starts with `schema`. A command whose output only a
+   program reads has one format. A validation result is
    `{schema, ok, problems: [{code, message, path?, line?, subject?}], warnings: [...]}`.
 5. **Exit codes.** 0 success, 1 problems or a transient error, 2 usage, 3 refusal. `status` exits
    0 whenever it prints a report, with `complete: false` for partial data.

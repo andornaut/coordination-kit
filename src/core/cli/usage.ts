@@ -15,8 +15,6 @@ export interface CommandSpec {
    * least one form.
    */
   readonly forms: readonly (readonly string[])[];
-  /** The command has a text form, printed with `--format text` or, for `default`, without it. */
-  readonly text?: true | "default";
 }
 
 function flag(placeholders: Readonly<Record<string, string>>, spec: CommandSpec, token: string) {

@@ -73,9 +73,11 @@ export function localItems(store: Store, repository: string): Journal {
     const item = items.get(id) ?? { entries: [] as Entry[], id, repository, schema: 1 };
     const data = portable(kind, payload);
     const crew = actor.crew ?? (typeof payload.owner === "string" ? payload.owner : null);
-    // An item started or finished under both a former and the current app ID keeps the first.
+    // An item started or finished under both a former and the current app ID keeps the first. So
+    // does one recorded ready again: the summary and evidence that changed are not shared.
     if (
-      (kind === "work.started" || kind === "work.finished") &&
+      kind !== "work.blocked" &&
+      kind !== "work.unblocked" &&
       item.entries.some((entry) => entry.kind === kind)
     ) {
       continue;

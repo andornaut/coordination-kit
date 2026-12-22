@@ -691,7 +691,10 @@ interface UnverifiedOutput extends Pick<
   WorkOutput,
   "app" | "id" | "owner" | "schema" | "workFile"
 > {
+  /** The runs, on the released commit or on the later commit whose CI covers it. */
   readonly ci: ForgeCi;
+  /** The released commit. */
+  readonly commit: string;
   readonly next: string;
 }
 
@@ -737,6 +740,7 @@ export async function workClose(
       return {
         app: at.app.id,
         ci: reading,
+        commit: released,
         id: at.ref.id,
         next: `work close ${itemName(at)}`,
         owner: at.owner,

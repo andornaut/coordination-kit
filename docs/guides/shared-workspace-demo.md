@@ -83,7 +83,7 @@ In the planner session, run `ck crew join dashboard/planner`. In the builder ses
 `ck crew join dashboard/builder`. The first join creates the registry and each adds its session
 to its crew. Both crews work in the Dashboard checkout. The replies
 name `dashboard/planner` and `dashboard/builder`. `ck crew list` prints both crews with their
-conversations.
+sessions.
 
 ### Planner sends, builder takes
 
@@ -140,7 +140,7 @@ ck msg send --to dashboard/builder --link work:dashboard:dash-0001 \
 ck work list
 ```
 
-`check` reports `"ok": true`. The work list shows `dash-0001` with milestone `approved`.
+`check` reports no problems. The work list shows `dash-0001` with milestone `approved`.
 The work file supplies the approved scope and owner. The message tells the builder it is ready
 to start.
 
@@ -205,7 +205,6 @@ ck work list dash-0001
 
 `work close` finds the commit that set the work file to `done`, confirms that the remote default
 branch contains it, waits for its CI runs (a remote outside GitHub has none) and records the item
-done with that commit. `work show` reports the finished store record with `commit` set to the
-candidate, and `work list` shows `dash-0001` with milestone `done`.
+done with that commit. `work show` reports `closed as done` and the candidate's commit, and `work list` shows `dash-0001` with milestone `done`.
 
 You can inspect either view again without changing the inbox or work state.

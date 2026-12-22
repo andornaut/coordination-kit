@@ -1,6 +1,6 @@
 // The question verbs: `question open|answer|cancel|list`.
 // Writes record the caller: the session, or the operator at a plain shell; `question
-// open` needs a session. Each prints one JSON object on stdout. A refused `question answer` on a
+// open` needs a session. A refused `question answer` on a
 // pending question adds `pending` to its refusal line: the question and the crew whose wakes it
 // still withholds.
 
@@ -31,6 +31,7 @@ import { parseDecisions } from "../../workfiles/decisions.ts";
 import { required, text, Usage, type Values } from "../args.ts";
 import { storeContext, storeVerb, workItem } from "./context.ts";
 import { wellFormedAddress } from "./messages.ts";
+import { answerText, cancelText, listText, openText } from "./questionText.ts";
 
 export const QUESTION_OPEN_OPTIONS = {
   "depends-on": { multiple: true, type: "string" },
@@ -150,6 +151,7 @@ export const questionOpen: Handler = storeVerb(
       ...(options === undefined ? {} : { options }),
     });
   },
+  openText,
 );
 
 /** The positional ID, read leniently so even a malformed command can name it. */
@@ -200,14 +202,19 @@ function pendingQuestionHint(handler: Handler): Handler {
 }
 
 export const questionAnswer: Handler = pendingQuestionHint(
-  storeVerb("question answer", QUESTION_ANSWER_OPTIONS, (context, values) => {
-    const work = text(values, "work");
-    return storeQuestionAnswer(answerContext(context), required(values, "id"), {
-      text: required(values, "text"),
-      ...optional("by", text(values, "by")),
-      ...(work === undefined ? {} : { work: workItem(context, work) }),
-    });
-  }),
+  storeVerb(
+    "question answer",
+    QUESTION_ANSWER_OPTIONS,
+    (context, values) => {
+      const work = text(values, "work");
+      return storeQuestionAnswer(answerContext(context), required(values, "id"), {
+        text: required(values, "text"),
+        ...optional("by", text(values, "by")),
+        ...(work === undefined ? {} : { work: workItem(context, work) }),
+      });
+    },
+    answerText,
+  ),
 );
 
 export const questionCancel: Handler = storeVerb(
@@ -215,6 +222,7 @@ export const questionCancel: Handler = storeVerb(
   QUESTION_CANCEL_OPTIONS,
   (context, values) =>
     storeQuestionCancel(context, required(values, "id"), required(values, "reason")),
+  cancelText,
 );
 
 export const questionList: Handler = storeVerb(
@@ -227,4 +235,5 @@ export const questionList: Handler = storeVerb(
       ...(states === undefined ? {} : { states }),
     });
   },
+  listText,
 );

@@ -31,6 +31,7 @@ import { type Actor, ReasonedStoreError, StoreError } from "../store/types.ts";
 import { renamedOwners } from "../workfiles/owner.ts";
 import { Usage } from "./args.ts";
 import { withUnchangedConfig, writeConfig } from "./configEdit.ts";
+import { renameText } from "./crewText.ts";
 import { storeVerb } from "./store/context.ts";
 
 export const RENAME_OPTIONS = {} as const;
@@ -365,6 +366,7 @@ export const appRename: Handler = storeVerb(
     }
     return renameIdentity(context, from!, to!);
   },
+  renameText,
   2,
 );
 
@@ -378,5 +380,6 @@ export const crewRename: Handler = storeVerb(
     }
     return renameIdentity(context, from!, to!);
   },
+  renameText,
   2,
 );

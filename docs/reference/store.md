@@ -122,7 +122,7 @@ Projections, rebuilt from the events:
 - `work`: [work records](#work-records).
 - `sessions`: the latest session start per session.
 
-`store rebuild` verifies the whole hash chain and replays the events into fresh projections. It prints `{schema, verified, events, head}`.
+`store rebuild` verifies the whole hash chain and replays the events into fresh projections. It prints the number of events.
 
 ## Message lifecycle
 
@@ -261,8 +261,7 @@ The recipient's own failed wakes are never reported to itself.
 ## Workspace wake pause
 
 `wake pause` waits for in-flight automatic wakes, then writes the marker
-`workspace-wakes-paused.json` in the state directory and `wake resume` removes it. Each prints
-`{"schema": 1, "paused": BOOL}`, and [status](commands.md#status) reports it as `wakes.paused`. While paused, messages still commit and recipients can
+`workspace-wakes-paused.json` in the state directory and `wake resume` removes it. [status](commands.md#status) reports the pause. While paused, messages still commit and recipients can
 read their inbox, but new wakes are withheld as `workspace-wake-paused` and the
 [wake channel](messages.md#wake-channel) announces nothing until `wake resume`. The pause preserves
 registry sessions. An unreadable marker reads as paused. Codex input accepted before the

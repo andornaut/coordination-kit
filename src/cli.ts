@@ -51,8 +51,8 @@ function describeCommand(command: Command): string[] {
 const GLOBAL_HELP = [
   "Global options, anywhere before --:",
   "  --root DIR          The root; else COORDINATION_KIT_ROOT, else the working directory.",
-  "  --format json|text  JSON by default, but text for msg inbox and msg close. Text only where a",
-  "                      command prints it.",
+  "  --format json|text  Text by default; JSON for programs. No effect on wake serve, harness wakes,",
+  "                      harness extension and work file, which print one format.",
   "  -h, --help          The help of the command or topic the other words name.",
   "  --version [--json]  The version, or {schema, version, interface, distSha256}.",
 ].join("\n");
@@ -365,13 +365,10 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
           : "unknown option";
     return usage(io, topic === "" ? null : topic, {}, new Usage(problem));
   }
-  const { options, text } = SPECS[found.command] as CommandSpec;
-  if (format === "text" && text === undefined) {
-    return usage(io, found.command, {}, new Usage("--format text is not available here"));
-  }
+  const { options } = SPECS[found.command] as CommandSpec;
   try {
     return await HANDLERS[found.command](
-      { ...io, format: format ?? (text === "default" ? "text" : "json") },
+      { ...io, format: format ?? "text" },
       resolveRoot(io, root),
       found.rest,
     );

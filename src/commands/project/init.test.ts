@@ -51,7 +51,13 @@ async function run(handler: Handler, root: string, ...args: string[]) {
   let out = "";
   let err = "";
   const code = await handler(
-    { cwd: root, env: {}, err: (line) => (err += line), out: (line) => (out += line) },
+    {
+      cwd: root,
+      env: {},
+      format: "json",
+      err: (line) => (err += line),
+      out: (line) => (out += line),
+    },
     root,
     args,
   );
@@ -62,7 +68,7 @@ async function run(handler: Handler, root: string, ...args: string[]) {
 function joiner(root: string, env: NodeJS.ProcessEnv, cwd = root) {
   return (...args: string[]) =>
     run(
-      (io, _root, argv) => main({ ...io, cwd, env }, argv),
+      (io, _root, argv) => main({ ...io, cwd, env }, ["--format=json", ...argv]),
       root,
       "--root",
       root,
@@ -177,7 +183,7 @@ describe("standalone init", () => {
     const entry = join(modules, "coordination-kit", "dist/cli.js");
     let out = "";
     await init(
-      { cwd: root, entry, env: {}, err: () => {}, out: (line) => (out += line) },
+      { cwd: root, entry, env: {}, format: "json", err: () => {}, out: (line) => (out += line) },
       root,
       [],
     );
@@ -291,7 +297,13 @@ describe("standalone init", () => {
       git(directory, ["remote", "add", "origin", join(directory, "unused-remote")]);
       git(directory, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
       git(directory, ["remote", "set-head", "origin", "main"]);
-      return run((io, _root, argv) => main(io, argv), directory, "--root", directory, "check");
+      return run(
+        (io, _root, argv) => main(io, ["--format=json", ...argv]),
+        directory,
+        "--root",
+        directory,
+        "check",
+      );
     };
     expect(await checked(root)).toMatchObject({ code: EXIT_OK, json: { ok: true } });
 
@@ -678,7 +690,14 @@ describe("workspace init", () => {
       let out = "";
       let err = "";
       const code = await init(
-        { cwd: root, entry, env: {}, err: (line) => (err += line), out: (line) => (out += line) },
+        {
+          cwd: root,
+          entry,
+          env: {},
+          format: "json",
+          err: (line) => (err += line),
+          out: (line) => (out += line),
+        },
         root,
         args,
       );
@@ -786,7 +805,8 @@ describe("workspace init", () => {
       writeFileSync(path, `# Local\n\n${stale(current[at]!)}`);
     }
     const joined = await run(
-      (io, _root, argv) => main({ ...io, entry, env: { CODEX_THREAD_ID: MAINTAINER } }, argv),
+      (io, _root, argv) =>
+        main({ ...io, entry, env: { CODEX_THREAD_ID: MAINTAINER } }, ["--format=json", ...argv]),
       join(base, "ada"),
       "--root",
       root,

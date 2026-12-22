@@ -1,5 +1,5 @@
 // `crew list` and `wake pause|resume`: read-only crew and session launch facts, and pausing or
-// resuming workspace wakes, as JSON for launchers and operators. None needs a session.
+// resuming workspace wakes. None needs a session.
 // `status` reports whether wakes are paused.
 import { existsSync, realpathSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
@@ -32,6 +32,7 @@ import { wakeOwner } from "../store/decisions/questionService.ts";
 import { ReasonedStoreError } from "../store/types.ts";
 import { listApps } from "../work/apps.ts";
 import { fail, parseOptions, usage } from "./args.ts";
+import { crewListText, pauseText, resumeText } from "./crewText.ts";
 import { storeVerb } from "./store/context.ts";
 
 export const CREW_LIST_OPTIONS = {} as const;
@@ -197,39 +198,50 @@ export const crewListCommand: Handler = storeVerb(
   "crew list",
   CREW_LIST_OPTIONS,
   ({ env, layout }) => crewList(layout, readRegistry(layout), env),
+  crewListText,
 );
 
-export const wakePause: Handler = storeVerb("wake pause", WAKE_OPTIONS, async ({ layout }) => {
-  await setWorkspaceWakePaused(layout, true);
-  return { paused: workspaceWakePaused(layout) };
-});
+export const wakePause: Handler = storeVerb(
+  "wake pause",
+  WAKE_OPTIONS,
+  async ({ layout }) => {
+    await setWorkspaceWakePaused(layout, true);
+    return { paused: workspaceWakePaused(layout) };
+  },
+  pauseText,
+);
 
 /**
  * Resume workspace wakes, then wake each crew's sessions that have messages waiting. The store
  * opens first, so a store that cannot be opened leaves wakes paused.
  */
-export const wakeResume: Handler = storeVerb("wake resume", WAKE_OPTIONS, async (context) => {
-  const { layout } = context;
-  const resume = async () => {
-    await setWorkspaceWakePaused(layout, false);
-    return workspaceWakePaused(layout);
-  };
-  // Without a store no message waits.
-  const existing = Store.readLayout(context, layout);
-  existing?.close();
-  if (existing === null) {
-    return { paused: await resume(), wakes: [] };
-  }
-  return withStore(context, async (store) => {
-    const paused = await resume();
-    const wakes = [];
-    for (const crew of paused ? [] : crewKeys(layout.config).sort()) {
-      // eslint-disable-next-line no-await-in-loop
-      const wake = await wakeOwner(context, store, crew);
-      if (wake.status !== "none") {
-        wakes.push({ crew, ...wake });
-      }
+export const wakeResume: Handler = storeVerb(
+  "wake resume",
+  WAKE_OPTIONS,
+  async (context) => {
+    const { layout } = context;
+    const resume = async () => {
+      await setWorkspaceWakePaused(layout, false);
+      return workspaceWakePaused(layout);
+    };
+    // Without a store no message waits.
+    const existing = Store.readLayout(context, layout);
+    existing?.close();
+    if (existing === null) {
+      return { paused: await resume(), wakes: [] };
     }
-    return { paused, wakes };
-  });
-});
+    return withStore(context, async (store) => {
+      const paused = await resume();
+      const wakes = [];
+      for (const crew of paused ? [] : crewKeys(layout.config).sort()) {
+        // eslint-disable-next-line no-await-in-loop
+        const wake = await wakeOwner(context, store, crew);
+        if (wake.status !== "none") {
+          wakes.push({ crew, ...wake });
+        }
+      }
+      return { paused, wakes };
+    });
+  },
+  resumeText,
+);

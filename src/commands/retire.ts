@@ -24,6 +24,7 @@ import { sessionStates } from "../store/sessions/running.ts";
 import { DetailedStoreError, reasonLine, StoreError } from "../store/types.ts";
 import { Usage } from "./args.ts";
 import { exists, withUnchangedConfig, writeConfig } from "./configEdit.ts";
+import { retireText } from "./crewText.ts";
 import { storeVerb } from "./store/context.ts";
 
 export const RETIRE_OPTIONS = {} as const;
@@ -171,5 +172,6 @@ export const appRetire: Handler = storeVerb(
   "app retire",
   RETIRE_OPTIONS,
   (context, _values, [app]) => retireApp(context, app!),
+  retireText,
   1,
 );

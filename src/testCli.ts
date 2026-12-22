@@ -31,11 +31,26 @@ export async function runCli(
   return { code, err, json, out };
 }
 
-/** A runner of commands under `--root root`, from `cwd` with `env`. */
+/** A runner of commands under `--root root` with `--format json`, from `cwd` with `env`. */
 export function cliAt(
   root: string,
   cwd: string,
   env: NodeJS.ProcessEnv,
 ): (...argv: string[]) => Promise<CliRun> {
-  return (...argv) => runCli(cwd, env, ["--root", root, ...argv]);
+  return (...argv) => runCli(cwd, env, ["--root", root, "--format=json", ...argv]);
+}
+
+/** The text a successful command prints under `--root root`, from `cwd` with `env`. */
+export function textAt(
+  root: string,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+): (...argv: string[]) => Promise<string> {
+  return async (...argv) => {
+    const { code, err, out } = await runCli(cwd, env, ["--root", root, ...argv]);
+    if (code !== 0) {
+      throw new Error(`exit ${code}: ${err}`);
+    }
+    return out;
+  };
 }

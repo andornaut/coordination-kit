@@ -53,7 +53,7 @@ function uuid(n: number): string {
 
 /** Run a command as a plain shell, or as a session when `env` names one. */
 function run(ws: Workspace, words: string[], env: Record<string, string> = {}) {
-  const command = bare(ws, words);
+  const command = bare(ws, ["--format=json", ...words]);
   return execute({ ...command, env: { ...command.env, ...env } });
 }
 

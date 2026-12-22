@@ -162,7 +162,7 @@ describe("work inventory", () => {
     expect(calls.filter((command) => command === "for-each-ref")).toHaveLength(3);
     const before = fingerprint(fixture.base);
     const io = liveIo(fixture, fixture.root);
-    expect(await main(io, ["work", "list", "--state", "closed"])).toBe(EXIT_OK);
+    expect(await main(io, ["--format=json", "work", "list", "--state", "closed"])).toBe(EXIT_OK);
     expect(fingerprint(fixture.base)).toEqual(before);
   });
 
@@ -170,7 +170,7 @@ describe("work inventory", () => {
     const fixture = liveFixture({ kit: { "sk-0001": workFile("sk-0001", "Item", "approved") } });
     renameSync(fixture.game, join(fixture.base, "moved-checkout"));
     const io = liveIo(fixture, fixture.root);
-    expect(await main(io, ["work", "list"])).toBe(EXIT_INVALID);
+    expect(await main(io, ["--format=json", "work", "list", "--all"])).toBe(EXIT_INVALID);
     expect(io.output().err).toBe("coordination-kit: status-incomplete\n");
     const listed = JSON.parse(io.output().out);
     expect(listed.apps).toContainEqual(

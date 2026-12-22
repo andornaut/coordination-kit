@@ -30,7 +30,7 @@ it("writes a new item's work file for its owner and refuses a linked root", asyn
             out += text;
           },
         },
-        args,
+        args.includes("--format=text") ? args : ["--format=json", ...args],
       );
       // A text report stays as printed.
       const json = out === "" ? null : out.startsWith("{") ? (JSON.parse(out) as unknown) : out;
@@ -125,8 +125,8 @@ it("writes a new item's work file for its owner and refuses a linked root", asyn
       },
     });
     // The report for a person lists the same items.
-    expect((await run(repo, "work", "list", "--format", "text")).json).toBe(
-      "# Work items (2)\n\n- sample:sample-0001 proposed: Review\n" +
+    expect((await run(repo, "work", "list", "--format=text")).json).toBe(
+      "2 work items\n- sample:sample-0001 proposed: Review\n" +
         "- sample:sample-0002 approved: Review\n",
     );
     expect(await run(repo, "work", "new", "sample-0001", ...scope)).toMatchObject({

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { makeFixture } from "../core/testFixtures.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
-import { cliAt } from "../testCli.ts";
+import { cliAt, runCli } from "../testCli.ts";
 import { classify, incompleteFailure, isoInstant, Usage, verbFamily } from "./args.ts";
 
 async function run(env: NodeJS.ProcessEnv, root: string, ...argv: string[]) {
@@ -86,24 +86,21 @@ describe("the verb wrapper", () => {
     });
   });
 
-  it("refuses a --format other than json or text, and text where a command has none", async () => {
+  it("prints text by default, and refuses a --format other than json or text", async () => {
     const { root } = makeFixture();
     for (const format of ["markdown", "html"]) {
       // eslint-disable-next-line no-await-in-loop
-      expect(await run({}, root, "status", "--format", format)).toEqual({
+      expect(await runCli(root, {}, ["status", "--format", format])).toMatchObject({
         code: EXIT_USAGE,
         err: "coordination-kit: --format must be json or text\nHint: run coordination-kit --help\n",
         out: "",
       });
     }
-    expect(await run({}, root, "question", "list", "--format=text")).toEqual({
-      code: EXIT_USAGE,
-      err:
-        "coordination-kit: --format text is not available here\n" +
-        "Hint: run coordination-kit question list --help\n",
-      out: "",
-    });
-    expect((await run({}, root, "--format", "json", "question", "list")).code).toBe(EXIT_OK);
+    const status = (...argv: string[]) => runCli(root, {}, ["status", ...argv]);
+    const text = await status();
+    expect(text).toMatchObject({ code: EXIT_OK, json: null });
+    expect(await status("--format", "text")).toEqual(text);
+    expect((await status("--format=json")).json).toMatchObject({ schema: 4 });
   });
 
   it("names an unknown command word and accepts --help anywhere before --", async () => {
@@ -137,9 +134,14 @@ describe("the verb wrapper", () => {
 
   it("reports a verb's failures by the one exit-code rule", async () => {
     const failing = (error: Error) =>
-      verbFamily(() => ({}))("x run", {}, () => {
-        throw error;
-      });
+      verbFamily(() => ({}))(
+        "x run",
+        {},
+        () => {
+          throw error;
+        },
+        String,
+      );
     const cases = [
       [new Error("unexpected"), EXIT_INVALID, "coordination-kit: unexpected\n"],
       [new StoreError("journal-busy"), EXIT_INVALID, "coordination-kit: journal-busy\n"],

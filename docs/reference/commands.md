@@ -19,15 +19,14 @@ The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It u
 Every command accepts these options once each, anywhere before `--`. `--root` and `--format` take
 their value as `--NAME VALUE` or `--NAME=VALUE`.
 
-| Option                | Meaning                                                                                             |
-| --------------------- | --------------------------------------------------------------------------------------------------- |
-| `--root DIR`          | The root, else a nonempty `COORDINATION_KIT_ROOT`, else the working directory.                      |
-| `--format json\|text` | JSON by default, but text for `msg inbox` and `msg close`. `status` and `work list` also have text. |
-| `-h`, `--help`        | The help of the command or topic the other words name.                                              |
-| `--version [--json]`  | The version; with `--json` or `--format json`, `{schema, version, interface, distSha256}`.          |
+| Option                | Meaning                                                                                    |
+| --------------------- | ------------------------------------------------------------------------------------------ |
+| `--root DIR`          | The root, else a nonempty `COORDINATION_KIT_ROOT`, else the working directory.             |
+| `--format json\|text` | Text by default; JSON for programs. See [output](#output-and-exit-status).                 |
+| `-h`, `--help`        | The help of the command or topic the other words name.                                     |
+| `--version [--json]`  | The version; with `--json` or `--format json`, `{schema, version, interface, distSha256}`. |
 
-`--format` takes only `json` or `text`; any other value, and `text` for a command without a text
-form, is a usage error. `help [WORDS...]` prints the help the words name.
+`--format` takes only `json` or `text`; any other value is a usage error. `help [WORDS...]` prints the help the words name.
 
 ### Root
 
@@ -95,10 +94,17 @@ such as `30s`, `15m` or `2h`, or `0`. Any other value is a usage error.
 
 ### Output and exit status
 
-Commands print one JSON object on stdout, whose first key is `schema`, with three exceptions: the text
-forms, which [msg inbox](#msg-inbox) and [msg close](#msg-close) print by default and `status` and
-`work list` print with `--format text`; [work file](#work-file), which prints a work file's path; and `--version` without `--json`, which prints the
-version. Validation results, from [check](#check) and [crew check](#crew-check), report
+Commands print short plain text: what happened, the item, crew or message it concerns, and a `Next:`
+line when a command follows. Titles, reasons and other recorded text print on one line, or as an
+indented block for a body, with control characters escaped. The wording may change in any release.
+
+With `--format json` a command prints one JSON object, whose first key is `schema`. The fields in
+this reference are those of the JSON. The commands whose output a program reads have one format and
+ignore `--format`: [wake serve](#wake-serve), [harness wakes](#harness-wakes),
+[harness extension](#harness-extension) and [work file](#work-file). `--version` prints the version,
+or with `--json` or `--format json` a JSON object.
+
+Validation results, from [check](#check) and [crew check](#crew-check), report
 `{schema, ok, problems, warnings}` plus their own facts. `problems` and `warnings` are lists of
 `{code, message, path?, line?, subject?}`: `subject` is the app or address concerned, `path` is
 relative to that app's directory, or to the root without a subject, and `line` is 1-based. A
@@ -156,8 +162,8 @@ source.
 
 `interface` of `--version --json`, the same number as `coordinationKitInterface` of the package's
 `package.json`, counts the incompatible changes to the interface below. A caller accepts a Coordination Kit by it,
-not by its version. It is `1` and covers the following, where a
-command without another note exits 0 and prints JSON, with its `schema`, by default:
+not by its version. It is `2` and covers the following, where a
+command without another note exits 0 and prints JSON, with its `schema`, for `--format json`:
 
 - The start of the CLI: `dist/cli.js` run with `node`, the package's `bin` entry, `--root`,
   `COORDINATION_KIT_ROOT` and the [operator](#identity) as the caller without a harness variable.
@@ -206,9 +212,8 @@ Sets up the primary checkout as a standalone root with one app: writes `coordina
 `.` (its ID from `--app`, else the checkout directory name; several crews from `--crew`, the
 first as `defaultCrew`, else a single-crew app). Supply `--short` for an ID over eight characters
 and `--name` for an ID over 32 characters; see [app name limits](configuration.md#apps-and-crews).
-It creates `docs/work/`, and prints
-the `defaultCrew`, the `crew join` command for each crew and a `work list` command in
-`scaffold.next`, spelled with the running CLI entry and the absolute root. Unless the root `AGENTS.md` is tracked,
+It creates `docs/work/`, and prints one line per file, `Created`, `Updated` or `Kept`, then the
+`crew join` command for each crew and a `work list` command (`scaffold.next` in the JSON), spelled with the running CLI entry and the absolute root. Unless the root `AGENTS.md` is tracked,
 it writes a managed `coordination-kit: standalone` section there and, when Git does not already
 ignore the file, appends `/AGENTS.md` to `.git/info/exclude`. `scaffold.instructions` reports
 `{action, content, path}`, where `action` is `create`, `update`, `preserve` or
@@ -238,7 +243,8 @@ alone and writes the same section to the `AGENTS.md` of the root and of each app
 the rules above for each file and that checkout's own `.git/info/exclude`. Apps that share a
 checkout, an app inside the root's checkout included, share one section, which names all their
 crews; the root's names the crews of the app at `.` and of any app inside it. The command carries
-the workspace's `--root`. The output is
+the workspace's `--root`. It prints
+one line per file and per app it skipped. The JSON is
 `{apps, configFile, duplicate: true, registryFile, revision, instructions, unavailable}`:
 `instructions` lists each file as `{apps, action, content, path, localExclude}`, and `unavailable`
 each app whose checkout cannot be read as `{app, reason}`, with `app-path-missing` or
@@ -263,6 +269,7 @@ matter in the working tree. Run from a linked worktree of an app's checkout, it 
 worktree's work files for each app in the checkout; every other app, and every app from anywhere else, is read from its
 primary checkout. Configuration, crew instructions and remotes are always the root's and the
 primary checkout's. Prints
+the number of problems and work files, then one line per problem. The JSON is
 
 ```text
 {schema, ok,
@@ -293,7 +300,7 @@ Each message says how to fix it. See
 ### status
 
 ```text
-coordination-kit status [ADDRESS] [--format json|text]
+coordination-kit status [ADDRESS]
 ```
 
 Read-only report of what needs attention in every configured app, or in one app (`APP`) or crew
@@ -303,7 +310,10 @@ wake servers and whether workspace wakes are paused. It reads the store and the 
 network. An absent store reports `absent`. [work list](#work-list) lists the work items and
 [work show](#work-show) prints one.
 
-Stdout is one JSON object, schema 4; field order is not significant.
+The text has a section for pending questions, one for unread messages and, when there are any, one
+for stale wake servers, and says when wakes are paused or a source could not be read.
+
+The JSON is schema 4; field order is not significant.
 
 ```text
 schema            4
@@ -321,9 +331,6 @@ wakes             {paused}: whether workspace wakes are paused (wake pause)
 - `to` in `unread` is the crew's address. `session` is the asker's name in a question, or the lead
   it passed to when the asker left; in a message it is the session sent to with `--session`. It is
   null when there is none.
-
-`--format text` prints the wake pause, pending questions, unread messages and any stale wake
-servers.
 
 The command exits 0 whenever it prints a report, partial or not; `store.reason` names why the store
 could not be read. Without a report it refuses: an unknown app or crew is `address-unknown`, and a
@@ -359,7 +366,8 @@ coordination-kit crew join CREW --mistral-hook
 ```
 
 Adds the calling session to the crew, or resumes its membership without an address, then records
-the session start and prints its orientation:
+the session start. It prints whether the session joined or was already a member, whether the join
+updated a managed `AGENTS.md` section, what waits for the session and the next command. The JSON is
 
 ```text
 {schema: 1, joined, crew, session: {name, harness, conversation, lead, joinedAt},
@@ -380,7 +388,7 @@ the session start and prints its orientation:
   its crew as `reason`. A session that is no member and gives no address is `caller-unbound`.
 - A Claude session whose transcript proves its `/clear` from a member's conversation keeps that
   membership: its first command records the new conversation, and when that command is `crew join`
-  the output adds `cleared: {from}`.
+  the JSON adds `cleared: {from}`.
 - With `--harness` and `--conversation`, a launcher joins a session before it starts, and the join
   counts as its start, also for a member. Only the operator or a session of the app at `.` may;
   another caller is `crew-not-authorized`. `HARNESS` is `claude`, `codex`, `mistral`, `pi` or
@@ -413,7 +421,7 @@ coordination-kit crew leave [SESSION]
 Removes the calling session, or the named one, from its crew and removes its wake file, wake server file and wake lock. The store
 records the leave: the open messages sent to that session alone close,
 the messages it had taken return to `sent` and wake a running session of the crew, its items have no
-session, and its pending questions pass to the lead. Prints
+session, and its pending questions pass to the lead. The JSON is
 `{schema: 1, session, crew, lead}`, where `lead` is the crew's lead afterwards or null. A session
 may name itself; naming another needs the operator or a session of the app at `.`
 (`crew-not-authorized`), and another session known to run, not only assumed to, is
@@ -428,7 +436,7 @@ coordination-kit session end CREW
 
 Vibe's main `session_end` hook passes its JSON on stdin. Coordination Kit marks the matching
 process, crew and conversation marker inactive, keeping it for a later clear. A delayed end for
-another conversation has no effect. Prints `{schema: 1, crew, conversation, retired}`, with
+another conversation has no effect. The JSON is `{schema: 1, crew, conversation, retired}`, with
 `retired` true only when an active marker changed.
 
 ### session rebind
@@ -445,7 +453,7 @@ in the crew's checkout or its `codexNativeCwd`, then verifies the target with
 `thread/loaded/list` before changing the registry under its revision lock. A target with a native
 project must match the source project.
 
-Prints `{schema, session, crew, harness, conversation, bound, replaced: {from, revision},
+The JSON is `{schema, session, crew, harness, conversation, bound, replaced: {from, revision},
 registry: {revision}, seq, duplicate}`. A change has `bound: true`, `duplicate: false`; an exact
 retry has `bound: false`, `duplicate: true` and the recorded session sequence. A session of
 another harness is `rebind-not-codex`, an unproved thread `rebind-thread-unverified`, an
@@ -505,7 +513,7 @@ coordination-kit crew check [CREW...]
 Checks each session of every crew, or of the addressed crews: does its harness have its
 conversation (a Claude transcript, a Codex thread read through the control socket, or a Mistral
 live marker), does it run, and does the Codex control socket answer. Sends nothing and needs no
-session. Prints
+session. The JSON is
 
 ```text
 {schema: 1, ok, revision, problems: [{code, kind, subject, message}],
@@ -579,7 +587,7 @@ never configured again.
 
 The configuration is written first and the journal last. When the command stops in between, run
 it again: with `NEW` configured and `OLD` not, it finishes the registry, the work files and the
-journal record and reports `resumed: true`. Prints `{schema, kind, from, to, crews: [{from, to}],
+journal record and reports `resumed: true`. The JSON is `{schema, kind, from, to, crews: [{from, to}],
 sessions: [{from, to}], config, registry: {revision} | null, workFiles: [{path, from, to}],
 resumed}`.
 
@@ -641,7 +649,7 @@ the registry keeps its sessions has those sessions removed.
 - `config-conflict` and `registry-conflict` (exit 1): the configuration or registry changed
   during the command; run it again.
 
-Prints `{schema, app, crews, config, registry: {revision} | null, removed, open}`, where `removed`
+The JSON is `{schema, app, crews, config, registry: {revision} | null, removed, open}`, where `removed`
 lists the files removed and `open` what the app leaves open in the store, each `{id, kind,
 settle}`, for the operator to settle afterwards:
 
@@ -656,7 +664,7 @@ settle}`, for the operator to settle afterwards:
 coordination-kit wake pause
 ```
 
-Waits for every wake in progress to finish, then pauses workspace wakes and prints
+Waits for every wake in progress to finish, then pauses workspace wakes. The JSON is
 `{"schema": 1, "paused": true}`. Messages are still stored while wakes are paused.
 
 ### wake resume
@@ -666,7 +674,7 @@ coordination-kit wake resume
 ```
 
 Resumes workspace wakes, then tries a wake for each crew with a pending message, also a crew with
-a pending question, and prints
+a pending question. The JSON is
 `{"schema": 1, "paused": false, "wakes": [{crew, status, inboxPending?}]}`, the crews in name
 order. `status` is a [wake status](messages.md#wake-notices), so a guarded wake shows as `refused`;
 crews without a wake are left out. `inboxPending`, `{"command": "msg inbox", "count": N}`, is
@@ -751,7 +759,8 @@ address except a reserved `coordination-kit` one is a declared sender label. `--
 retry the same message. `--body-file` is read relative to the working directory and must be UTF-8.
 `--link` values are `KIND:ID`, such as `work:ck-0017`; the kind ends at the first `:`.
 `--fyi` marks a message [for information only](messages.md#messages-for-information-only). Prints
-`{schema, message, duplicate, wake}`, and exits 0 for a stored message or a duplicate. See
+the message ID and whether the message woke its recipient or waits for the next inbox check. The
+JSON is `{schema, message, duplicate, wake}`. It exits 0 for a stored message or a duplicate. See
 [send a message](messages.md#send-a-message) for keys, attribution and the refusal codes.
 `--workspace PATH` sends to the root at PATH on this machine instead; see
 [messages to another workspace](messages.md#messages-to-another-workspace).
@@ -768,7 +777,7 @@ that no longer runs or has left had taken, closes those
 failure streak for the crew. `--peek` prints the same listing and takes nothing, so it works
 while the crew is held.
 
-Prints text, or one line when there are no messages:
+Prints the messages, or one line when there are none:
 
 ```text
 1 message for dashboard-builder of dashboard/builder
@@ -815,7 +824,9 @@ coordination-kit msg show ID
 
 Prints one message with its body, its first wake and its latest wake diagnostics (`outcome`,
 `reason`, `blocker`, `nextAction`) for any caller, a plain shell included, and records nothing.
-`--format text` prints the message as `msg inbox` does, with its `State` and `Wake` outcome.
+The text shows the message as `msg inbox` does, with a `State` line that says who has it or how
+its recipient gets it, and a `Wake` line with the latest outcome and reason once a wake was tried. The
+first wake, blocker and next action are in the JSON.
 
 ### msg close
 
@@ -840,7 +851,7 @@ Prints `Closed ID` or, for a repeat, `Already closed ID` per message. `--format 
 coordination-kit msg history [ADDRESS] [--since ISO_TIMESTAMP] [--limit N]
 ```
 
-Prints `{schema, events}`: message event metadata in order, without bodies, optionally only events
+The JSON is `{schema, events}`: message event metadata in order, without bodies, optionally only events
 touching the addressed crews. The address of an app the configuration does not declare selects the
 declared `--from` sender it names. `--since` takes a date or a timestamp with a timezone, as
 [work list](#work-list) does. `--limit`, 1 to 999999, keeps the first `N` events and defaults to 1000.
@@ -876,7 +887,7 @@ question's crew, aimed at the session that asked, else the lead. When an answer 
 question stays pending, a refusal line adds `pending: {question, wakeGuard}`, and any other
 failure adds a `Hint:` line naming the question and the crew whose wakes it withholds.
 
-Prints `{schema: 1, question, duplicate, decisionLine, wake}`. `decisionLine` is the
+The JSON is `{schema: 1, question, duplicate, decisionLine, wake}`. `decisionLine` is the
 [decision line](work-files.md#decision-lines) for the answer's work file, which the command leaves
 unchanged. When the work file in the main checkout of the question crew's app has one line that
 answers the question, that line is printed. Otherwise its number is one above the file's highest,
@@ -899,7 +910,7 @@ coordination-kit question list [ADDRESS] [--state pending|answered|cancelled]
 ```
 
 Lists questions in opening order, optionally only those of the addressed crews, each answered one
-with its answer. Prints `{schema: 1, questions: [{id, crew, session, state, ...}]}`, with `crew`
+with its answer. The JSON is `{schema: 1, questions: [{id, crew, session, state, ...}]}`, with `crew`
 and `session` as in [status](#status).
 
 ## Work
@@ -908,8 +919,9 @@ A work item is described by its work file on the app's default branch (see
 [work files](work-files.md)), which [work new](#work-new) writes. An absent work file is
 `work-file-missing`; one that is not a regular file, lacks valid front matter or names another ID,
 or that Git cannot read, is `work-file-invalid`, whose `reason` names the cause. Writes accept a
-session of the item's owner crew or the operator (`not-owner`). Each write prints one JSON object
-with `duplicate`, the item's store `record` and `next`, the next command for the caller or null.
+session of the item's owner crew or the operator (`not-owner`). Each write names the
+item, what happened to it and the next command, and says when it changed nothing. Its JSON has
+`duplicate`, the item's store `record` and `next`, the next command for the caller or null.
 
 An item is assigned to at most one session, and a session may hold several items. The assignment
 belongs to the session while it runs: an item whose session does not run, or has left, is free for
@@ -919,7 +931,7 @@ creates, resets or deletes an item's branch or worktree.
 
 ### Sync after a transition
 
-`work new`, `take`, `drop`, `block`, `unblock`, `ready` and `close` add `sync` to their output. It is null when the app does not set [`workSync`](configuration.md#apps-and-crews); the
+`work new`, `take`, `drop`, `block`, `unblock`, `ready` and `close` add `sync` to their JSON, and their text says when it is not `synced`. It is null when the app does not set [`workSync`](configuration.md#apps-and-crews); the
 command then never runs a sync. Otherwise the command runs [work sync](#work-sync) after it records
 its change, and `sync` reports the result. A failed sync never undoes the recorded change.
 
@@ -948,22 +960,24 @@ access), `work-git-failed`, `work-journal-diverged`, `work-journal-history-lost`
 ### work list
 
 ```text
-coordination-kit work list [TEXT]
-coordination-kit work list [--state open]
-coordination-kit work list --state closed [--since ISO_TIMESTAMP] [--audit]
+coordination-kit work list [TEXT] [--all]
+coordination-kit work list [--state open] [--all]
+coordination-kit work list --state closed [--all] [--since ISO_TIMESTAMP] [--audit]
 ```
 
-Lists the open work of every configured app: each item with its app, title, owner, milestone,
+Lists the open work of the app holding the working directory, or of every configured app with `--all`
+or outside an app's checkout. `apps`, `items` and `complete` cover only the listed apps, in both
+formats. In the JSON each item has its app, title, owner, milestone,
 `blocked`, `closedAt`, `commit`, `assignee` and `started`. `assignee` is `{session, running}` or
 null, where `running` is null when it cannot be told; `started` is true once a session first took
 the item. An open item is a work file on the default branch, joined with
 its [store work record](store.md), whose milestone is not `done`, `declined`, `cancelled` or
 `superseded`. A store record of a configured app without a work file keeps its item. Of an app that is not
-configured, as after [app retire](#app-retire), only the started, unfinished records are listed. Prints
+configured, as after [app retire](#app-retire), only the started, unfinished records are listed. The JSON is
 `{schema, status, match: null, query: null, items, apps, store, complete}`.
 
 With `TEXT`, lists the items, open or closed, whose ID or title matches it: an exact ID first, then
-a normalized title, then all query tokens. Prints `{schema, status, match, query, items, apps,
+a normalized title, then all query tokens. The JSON is `{schema, status, match, query, items, apps,
 store, complete}`, where `status` is `listed`, `match`, `ambiguous`, `no-match` or `unavailable`.
 
 `--state closed` lists the closed items, newest first. `closedAt` is the time the store recorded
@@ -971,17 +985,17 @@ the close; an item closed only in its work file has none and lists last. With `-
 items the store closed at or after that time list. `--since` takes a date, read as midnight UTC,
 or a timestamp with a timezone, such as `2026-12-17` or `2026-12-17T09:00-05:00`; a time without a
 timezone is a usage error. `--audit` keeps user-originated work-file items (an `approved`
-reference that starts with `user`). Prints `{schema, status, since, audit, items, apps, store,
+reference that starts with `user`). The JSON is `{schema, status, since, audit, items, apps, store,
 complete}`, with `since` normalized to UTC (null without `--since`). `--state` is `open` (the
 default) or `closed`; `TEXT` takes no `--state`, and `--since` and `--audit` need
 `--state closed`.
 
-`--format text` prints the same items for a person: a count, then one line per item with its app,
+The text is a count, then one line per item with its app,
 ID, milestone, `blocked`, assignee (marked `stopped` when it does not run) and title, and a closing
-line when some apps or the store could not be read.
+line when an app or the store could not be read or when other apps are left out.
 
 `commit` is the released commit [work close](#work-close) recorded for a done item, else null.
-`apps` lists every configured app as `{app, name, path, checkout, crews, status, reason, main}`,
+`apps` lists each app as `{app, name, path, checkout, crews, status, reason, main}`,
 where `main` is the default branch's commit. Several apps may share a checkout. Each checkout is
 read at its local [default branch](configuration.md#remote-and-default-branch) with no fetch and no
 history walk. The command writes nothing, exits 1 with `status-incomplete` when the store or an
@@ -1007,7 +1021,7 @@ An open item is `blocked` when its store record has an open block.
 coordination-kit work show WORK
 ```
 
-Prints `{schema, app, id, owner, workFile, record, assignee, previous, branch, worktree}`:
+The JSON is `{schema, app, id, owner, workFile, record, assignee, previous, branch, worktree}`:
 the item's owner, its work file's `{path, status, title}` and its store record, null without one.
 The record is `{repository, id, owner, state, parent, children, startedAt,
 readyAt, finishedAt, finishedStatus, successors, block, commit, updatedAt}`. A store record whose
@@ -1049,7 +1063,7 @@ is the app's default crew: its configured `defaultCrew`, or the only crew of a s
 `--ai-review` overrides the configured
 [AI review](configuration.md#review) for this item. An ID with a work file on the default branch
 or in the worktree is `work-file-exists`, and one the store records as work is `work-exists`.
-Prints `{schema, app, id, path, status, next, sync}`, where `next` is `work take APP:WORK_ID`, to
+The JSON is `{schema, app, id, path, status, next, sync}`, where `next` is `work take APP:WORK_ID`, to
 run once the file is committed.
 
 ### work take
@@ -1127,7 +1141,7 @@ base with the app's default branch. The working directory must be in a worktree 
 checkout, such as `.worktrees/WORK_ID`; elsewhere it refuses with `work-checkout-mismatch`, whose
 `reason` names the expected checkout and the actual worktree and branch. The review reads the policy and the item's work file on that
 branch. Exits 0 when the review passes, is advisory, or is turned
-off by the configuration or the item (`{"status":"off"}`). With `findings` or `needs-decision` it
+off by the configuration or the item (`status` `off`). With `findings` or `needs-decision` it
 prints the result and exits 1 with nothing on stderr; a provider failure is the transient
 `ai-review-provider-failure`, whose `reason` is `REVIEWER: ERROR: CAUSE` for the first failed
 report. Each failed report carries that cause as `reason`, such as the end of the reviewer's
@@ -1153,7 +1167,9 @@ Records a started item ready for integration after its required AI review, which
 (`work-checkout-mismatch`). `--summary` says what the
 candidate does in one line, and each `--evidence` names a check that passed by reference, such as
 `ci:run-42` or a URL, without whitespace (`invalid-ref`). The item records both on its
-`work.ready` event, which [work history](#work-history) prints. An item taken with `--parent`
+`work.ready` event, which [work history](#work-history) prints. On an item that is already ready, another
+summary or other evidence is recorded as a new event, and the same ones again change nothing. An
+item taken with `--parent`
 notifies the parent item's owner. The item then lands through the forge or a fast-forward push of
 the default branch, by the project's own procedure, and [work close](#work-close) closes it, which
 `next` names.
@@ -1181,8 +1197,8 @@ that has runs decides, and `ci` names it. Without one, a commit without runs sta
 of the wait have passed, so the forge can register its runs, and then passes; with
 `--ci-timeout 0` it passes at once, and with a timeout under `2m` it stays pending. A remote that
 names no forge has nothing to wait for. While a
-run has failed or still runs at the end of the wait, the item stays open: the report's `ci` gives
-the commit, its `state` (`failed` or `pending`) and each run's `name` and `state`, `next` repeats
+run has failed or still runs at the end of the wait, the item stays open: the JSON's `commit` is the
+released commit and `ci` gives the commit whose runs decided, its `state` (`failed` or `pending`) and each run's `name` and `state`, `next` repeats
 the command, and the command exits 1. A `superseded` item needs a successor on that branch that
 names it (`successor-missing`). A `cancelled` item closes at once.
 
@@ -1198,7 +1214,7 @@ Exchanges an app's work journal through its checkout's only
 `APP` defaults to the app holding the working directory, else the only app
 (`work-app-required`). The app must set [`workSync`](configuration.md#apps-and-crews) to `true`;
 otherwise sync refuses with `work-sync-disabled`, whose `reason` names the app and the option,
-before any Git work. Prints `{schema, repository, items, tip, newJournal, conflicts, invalid,
+before any Git work. The JSON is `{schema, repository, items, tip, newJournal, conflicts, invalid,
 resolved}`:
 
 - `newJournal` is `{previousTip}` when the cursor records a tip and the branch was deleted or
@@ -1226,7 +1242,7 @@ journal rules, such as one whose ID is not a work ID, stays published as it is a
 in the sync. A cursor tip this clone no longer holds, even after the fetch, counts as no tip: the
 sync runs as a first sync.
 
-Entries match by store key: an item has one start and one close, and its other entries match by
+Entries match by store key: an item has one start and one close and shares only its first `ready`, and its other entries match by
 content. Both sides changed an item when each added entries the other lacks, when they hold a
 different start or close and this clone has not yet synced the published one, or when the
 published item dropped an entry this clone saw published. Such an item stays in `conflicts` on
@@ -1269,7 +1285,7 @@ and Git's first `fatal:` or `error:` line, without credentials in a URL. The
 coordination-kit store rebuild
 ```
 
-Verifies the event hash chain and recreates every projection from the events. Prints
+Verifies the event hash chain and recreates every projection from the events. The JSON is
 `{schema, events, head, verified}`, where `events` is the event count and `head` the last
 `{seq, hash}`.
 
@@ -1283,7 +1299,7 @@ The one command that shrinks the store. Under the writer lock it writes the even
 live state into a fresh journal, swaps it in with a rename and deletes the old one. See
 [prune the store](../guides/operations.md#prune-the-store) for what stays.
 
-- The output is `{schema: 1, events: {before, after}, head}`. `head` is the new journal's last
+- The JSON is `{schema: 1, events: {before, after}, head}`. `head` is the new journal's last
   `{seq, hash}`.
 
 A store open in another process reads the new journal on its next read. An interrupted prune leaves

@@ -257,6 +257,7 @@ describe("crew check", () => {
       const io = {
         cwd: root,
         env: { HOME: home(CLAUDE_COORDINATOR) },
+        format: "json" as const,
         err: (text: string) => {
           err += text;
         },

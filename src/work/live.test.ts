@@ -319,7 +319,7 @@ describe("work verbs on work-file items", () => {
     await workTake(operator, sk, { session: `${KIT}-3` });
     expect(await refusal(() => workTake(kit, sk))).toBe("work-assignee-unknown");
     const listing = liveIo(fixture, fixture.kit);
-    expect(await main(listing, ["work", "list"])).toBe(EXIT_OK);
+    expect(await main(listing, ["--format=json", "work", "list"])).toBe(EXIT_OK);
     expect(
       (
         JSON.parse(listing.output().out) as { items: { id: string; assignee: unknown }[] }
@@ -421,7 +421,9 @@ describe("work verbs on work-file items", () => {
   it("exits 0 for an AI review the configuration turns off", async () => {
     const fixture = kitFixture();
     const io = liveIo(fixture, fixture.kit);
-    expect(await main(io, ["work", "review", "sk-0001"]), io.output().err).toBe(EXIT_OK);
+    expect(await main(io, ["--format=json", "work", "review", "sk-0001"]), io.output().err).toBe(
+      EXIT_OK,
+    );
     expect(JSON.parse(io.output().out)).toEqual({
       next: `work ready ${KIT}:sk-0001 --summary TEXT --evidence REF`,
       schema: 1,
@@ -477,15 +479,29 @@ describe("work verbs on work-file items", () => {
       ...io,
       env: { ...io.env, CODEX_THREAD_ID: IDS.kit, PATH: `${bin}:${io.env.PATH}` },
     };
-    expect(await main(withProvider, ["work", "review", "sk-0001"])).toBe(EXIT_INVALID);
+    expect(await main(withProvider, ["--format=json", "work", "review", "sk-0001"])).toBe(
+      EXIT_INVALID,
+    );
     expect(io.output().err).toBe("");
     expect(JSON.parse(io.output().out)).toMatchObject({ status: "findings" });
+    // The text gives each finding on one line, with its evidence below.
+    const plain = liveIo(fixture, candidate);
+    const plainEnv = { ...plain.env, CODEX_THREAD_ID: IDS.kit, PATH: `${bin}:${plain.env.PATH}` };
+    expect(await main({ ...plain, env: plainEnv }, ["work", "review", "sk-0001"])).toBe(
+      EXIT_INVALID,
+    );
+    expect(plain.output().out).toMatch(/^AI review found problems to fix, round \d\n/u);
+    expect(plain.output().out).toContain(
+      "- blocking f1 at change.txt:1, from reviewer: Wrong\n    change.txt\n",
+    );
     // A provider failure stays transient: exit 1 with its code on stderr.
     commit(candidate, "Fix", { "change.txt": "fixed diff" });
     writeFileSync(join(bin, "codex"), "#!/usr/bin/env node\nprocess.exit(1);\n", { mode: 0o700 });
     const failed = liveIo(fixture, candidate);
     const env = { ...failed.env, CODEX_THREAD_ID: IDS.kit, PATH: `${bin}:${failed.env.PATH}` };
-    expect(await main({ ...failed, env }, ["work", "review", "sk-0001"])).toBe(EXIT_INVALID);
+    expect(await main({ ...failed, env }, ["--format=json", "work", "review", "sk-0001"])).toBe(
+      EXIT_INVALID,
+    );
     expect(failed.output().err).toBe(
       "coordination-kit: ai-review-provider-failure: reviewer: codex-failed: codex exited with status 1\n",
     );
@@ -531,7 +547,7 @@ describe("work verbs on work-file items", () => {
       ...io,
       env: { ...io.env, CODEX_THREAD_ID: IDS.kit, PATH: `${bin}:${io.env.PATH}` },
     };
-    const exit = await main(withProvider, ["work", "review", item.id]);
+    const exit = await main(withProvider, ["--format=json", "work", "review", item.id]);
     expect(exit, JSON.stringify(io.output())).toBe(EXIT_OK);
     expect(JSON.parse(io.output().out)).toMatchObject({ sha, status: "passed" });
     expect(workReady(kit, item).record.state).toBe("ready");
@@ -564,17 +580,26 @@ describe("work verbs on work-file items", () => {
     );
     const input = { evidence: ["ci:run-1", "https://ci.example.test/2"], summary: "Pin added" };
     expect(workReady(kit, item, input).record.state).toBe("ready");
-    expect(workReady(kit, item).duplicate).toBe(true);
-    // The summary and evidence references stay on the ready event.
+    expect(workReady(kit, item, input).duplicate).toBe(true);
+    // Another summary or other evidence is recorded; the event keeps both.
+    const again = { ...input, evidence: ["ci:run-3"] };
+    expect(workReady(kit, item, again)).toMatchObject({
+      duplicate: false,
+      record: { state: "ready" },
+    });
+    expect(workReady(kit, item, again).duplicate).toBe(true);
     expect(
-      workHistoryOf(kit, item).events.find(({ kind }) => kind === "work.ready")?.payload,
-    ).toMatchObject(input);
+      workHistoryOf(kit, item).events.flatMap(({ kind, payload }) =>
+        kind === "work.ready" ? [payload] : [],
+      ),
+    ).toMatchObject([input, again]);
     expect(code(() => workBlock(live(fixture, IDS.tech), item, { reason: "x" }))).toBe("not-owner");
     expect(workHistoryOf(kit, item).events.map((event) => event.kind)).toEqual([
       "work.started",
       "work.taken",
       "work.blocked",
       "work.unblocked",
+      "work.ready",
       "work.ready",
     ]);
   });
@@ -601,6 +626,7 @@ describe("work verbs on work-file items", () => {
     ).toEqual({
       app: KIT,
       ci: pending,
+      commit: sha,
       id: item.id,
       next: `work close ${KIT}:sk-0001`,
       owner: expect.any(String),
@@ -621,7 +647,16 @@ describe("work verbs on work-file items", () => {
     expect((await verify()).duplicate).toBe(true);
 
     const io = liveIo(fixture, fixture.root);
-    const exit = await main(io, ["work", "list", "--state", "closed", "--since", "2000-01-01"]);
+    const exit = await main(io, [
+      "--format=json",
+      "work",
+      "list",
+      "--all",
+      "--state",
+      "closed",
+      "--since",
+      "2000-01-01",
+    ]);
     expect(exit, io.output().err).toBe(EXIT_OK);
     expect(JSON.parse(io.output().out).items).toContainEqual(
       expect.objectContaining({ app: KIT, commit: sha, id: item.id, milestone: "done" }),
@@ -661,7 +696,9 @@ describe("work verbs on work-file items", () => {
     await workTake(kit, item, { session: KIT });
     expect(code(() => workReady(kit, item))).toBe("ai-review-required");
     const io = reviewerIo(fixture, fixture.kit, "Approved item");
-    expect(await main(io, ["work", "review", item.id]), io.output().err).toBe(EXIT_OK);
+    expect(await main(io, ["--format=json", "work", "review", item.id]), io.output().err).toBe(
+      EXIT_OK,
+    );
     expect(JSON.parse(io.output().out)).toMatchObject({ sha, status: "passed" });
     expect(workReady(kit, item).record.state).toBe("ready");
   });
@@ -854,11 +891,11 @@ describe("work commands", () => {
     });
     const run = async (conversation: string | undefined, ...argv: string[]) => {
       const io = liveIo(fixture, fixture.kit, conversation);
-      const exit = await main(io, argv);
+      const exit = await main(io, ["--format=json", ...argv]);
       return { exit, ...io.output() };
     };
     const list = async (...argv: string[]) => {
-      const result = await run(undefined, "work", "list", ...argv);
+      const result = await run(undefined, "work", "list", "--all", ...argv);
       expect(result.exit, result.err).toBe(EXIT_OK);
       return JSON.parse(result.out);
     };
@@ -949,10 +986,10 @@ describe("work commands", () => {
 
     // A bare ID names the app at the working directory; outside every app, none.
     const root = liveIo(fixture, fixture.root);
-    expect(await main(root, ["work", "show", "sk-0001"])).toBe(EXIT_REFUSED);
+    expect(await main(root, ["--format=json", "work", "show", "sk-0001"])).toBe(EXIT_REFUSED);
     expect(root.output().err).toBe('{"error":"work-file-missing"}\n');
     const outside = liveIo(fixture, fixture.base);
-    expect(await main(outside, ["work", "show", "sk-0001"])).toBe(EXIT_REFUSED);
+    expect(await main(outside, ["--format=json", "work", "show", "sk-0001"])).toBe(EXIT_REFUSED);
     expect(outside.output().err).toBe('{"error":"work-app-required"}\n');
 
     // A Git failure inside the app's repository is transient.
@@ -1045,7 +1082,14 @@ describe("apps sharing one checkout", () => {
       [KIT, ""],
     ]);
     const io = liveIo(fixture, join(fixture.root, "apps/alpha"));
-    const taken = await main(io, ["work", "take", "al-0001", "--session", "alpha"]);
+    const taken = await main(io, [
+      "--format=json",
+      "work",
+      "take",
+      "al-0001",
+      "--session",
+      "alpha",
+    ]);
     expect(taken, io.output().err).toBe(EXIT_OK);
     expect(JSON.parse(io.output().out)).toMatchObject({
       app: "alpha",
@@ -1053,7 +1097,7 @@ describe("apps sharing one checkout", () => {
       workFile: { path: "apps/alpha/docs/work/al-0001.md" },
     });
     const beta = liveIo(fixture, join(fixture.root, "apps/beta"));
-    expect(await main(beta, ["work", "take", "al-0001"])).toBe(EXIT_REFUSED);
+    expect(await main(beta, ["--format=json", "work", "take", "al-0001"])).toBe(EXIT_REFUSED);
     expect(beta.output().err).toBe('{"error":"work-file-missing"}\n');
     expect((await workTake(alpha, itemOf(alpha, "beta", "be-0001"), { session: "beta" })).app).toBe(
       "beta",
@@ -1065,7 +1109,10 @@ describe("apps sharing one checkout", () => {
     expect(closed.record).toMatchObject({ repository: "alpha", state: "finished" });
     const listed = async (...argv: string[]) => {
       const io = liveIo(fixture, fixture.root);
-      expect(await main(io, ["work", "list", ...argv]), io.output().err).toBe(EXIT_OK);
+      expect(
+        await main(io, ["--format=json", "work", "list", "--all", ...argv]),
+        io.output().err,
+      ).toBe(EXIT_OK);
       const { items } = JSON.parse(io.output().out) as {
         items: { app: string; id: string; milestone: string }[];
       };
@@ -1100,7 +1147,9 @@ describe("apps sharing one checkout", () => {
     await workTake(alpha, item, { session: "alpha" });
     expect(code(() => workReady(alpha, item))).toBe("ai-review-required");
     const io = reviewerIo(fixture, cwd, "Alpha item");
-    expect(await main(io, ["work", "review", "al-0001"]), io.output().err).toBe(EXIT_OK);
+    expect(await main(io, ["--format=json", "work", "review", "al-0001"]), io.output().err).toBe(
+      EXIT_OK,
+    );
     expect(JSON.parse(io.output().out)).toMatchObject({ sha, status: "passed" });
     expect(workReady(alpha, item).record.state).toBe("ready");
   });
@@ -1111,7 +1160,7 @@ describe("apps sharing one checkout", () => {
     registerSessions(layout, [{ conversation: ALPHA, crew: "alpha" }]);
     const run = async (cwd: string, ...argv: string[]) => {
       const io = liveIo(fixture, cwd, ALPHA);
-      const exit = await main(io, argv);
+      const exit = await main(io, ["--format=json", ...argv]);
       return { exit, ...io.output() };
     };
     const inAlpha = join(fixture.root, "apps/alpha");
@@ -1170,7 +1219,7 @@ describe("work-file owners after a rename", () => {
     const painter = `${GAME}/painter`;
     const run = async (...argv: string[]) => {
       const io = liveIo(fixture, fixture.root);
-      const exit = await main(io, argv);
+      const exit = await main(io, ["--format=json", ...argv]);
       return { exit, ...io.output() };
     };
     const renamed = await run("crew", "rename", CREWS.art, painter);
@@ -1183,7 +1232,7 @@ describe("work-file owners after a rename", () => {
       `crew: ${CREWS.art}\n`,
     );
 
-    const listed = await run("work", "list");
+    const listed = await run("work", "list", "--all");
     expect(listed.exit, listed.err).toBe(EXIT_OK);
     expect(JSON.parse(listed.out).items).toMatchObject([{ id: "sg-0003", owner: painter }]);
     const shown = await run("work", "show", `${GAME}:sg-0003`);

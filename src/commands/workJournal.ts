@@ -7,6 +7,7 @@ import { syncApp, syncProblems } from "../work/journalSync.ts";
 import type { Resolution } from "../work/sync.ts";
 import { Usage, type Values, verbFamily } from "./args.ts";
 import { WORK_SYNC_OPTIONS, workContext } from "./work.ts";
+import { syncText } from "./workText.ts";
 
 const journal = verbFamily(workContext);
 
@@ -45,6 +46,7 @@ export const workSync = journal(
   "work sync",
   WORK_SYNC_OPTIONS,
   (context, values, [name]) => syncApp(context, selectApp(context, name), resolutions(values)),
+  syncText,
   "optional",
   (result) => (syncProblems(result) ? "problems" : undefined),
 );

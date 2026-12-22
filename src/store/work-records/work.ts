@@ -402,7 +402,8 @@ export interface ReadyInput {
 
 /**
  * `work.ready`: started, not blocked and not finished, with an optional summary and evidence
- * references. Ready again is a duplicate.
+ * references. A ready item records another summary or other evidence as a new event; the same ones
+ * again are a duplicate.
  */
 export function readyWork(store: Store, actor: Actor, input: ReadyInput): WorkWrite {
   const ref = checkRef(input.ref);
@@ -421,7 +422,12 @@ export function readyWork(store: Store, actor: Actor, input: ReadyInput): WorkWr
     ensure(existing.finishedAt === null, "work-finished");
     ensure(existing.block === null, "work-blocked");
     if (existing.readyAt !== null) {
-      return { duplicate: true, record: existing };
+      const last = workHistory(store, ref).findLast(({ kind }) => kind === "work.ready")!.payload;
+      const facts = ({ evidence, summary }: ReadyInput | JsonObject) =>
+        JSON.stringify([summary ?? null, evidence ?? null]);
+      if (facts(last) === facts(input)) {
+        return { duplicate: true, record: existing };
+      }
     }
     store.append({
       actor,

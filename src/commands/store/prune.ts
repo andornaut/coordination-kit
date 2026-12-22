@@ -4,6 +4,9 @@ import { storeVerb } from "./context.ts";
 
 export const STORE_PRUNE_OPTIONS = {} as const;
 
-export const storePruneCommand: Handler = storeVerb("store prune", STORE_PRUNE_OPTIONS, (context) =>
-  storePrune(context),
+export const storePruneCommand: Handler = storeVerb(
+  "store prune",
+  STORE_PRUNE_OPTIONS,
+  (context) => storePrune(context),
+  ({ events }) => `Pruned the journal from ${events.before} to ${events.after} events\n`,
 );

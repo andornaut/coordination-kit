@@ -2,7 +2,7 @@
 // `work new` writes. Each verb names the item as `APP:ID`, or as `ID` in the app holding the
 // working directory (or the only app).
 import { parseAddress } from "../core/address.ts";
-import type { Io } from "../core/cli/io.ts";
+import type { Handler, Io } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { findNamedWork } from "../core/discovery.ts";
@@ -21,7 +21,7 @@ import { journalRenames } from "../store/context.ts";
 import { namedStates, type RunState, shownRunning } from "../store/sessions/running.ts";
 import { ensure, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
 import { aiReviewSucceeded, runAiReview } from "../work/aiReview.ts";
-import { type App, type ItemRef, listApps, resolveItem } from "../work/apps.ts";
+import { type App, appAt, type ItemRef, listApps, resolveItem } from "../work/apps.ts";
 import { CI_TIMEOUT_MAX_SECONDS, CI_TIMEOUT_SECONDS, defaultBranchCi } from "../work/ci.ts";
 import type { WorkContext } from "../work/context.ts";
 import { syncAfter, syncNeedsHandling, type SyncNote } from "../work/journalSync.ts";
@@ -51,6 +51,20 @@ import {
   type Values,
   verbFamily,
 } from "./args.ts";
+import {
+  blockText,
+  closeText,
+  dropText,
+  historyText,
+  listText,
+  newText,
+  otherApps,
+  readyText,
+  reviewText,
+  showText,
+  takeText,
+  unblockText,
+} from "./workText.ts";
 
 export const WORK_NEW_OPTIONS = {
   "ai-review": { type: "string" },
@@ -76,6 +90,7 @@ export const WORK_CLOSE_OPTIONS = { "ci-timeout": { type: "string" } } as const;
 export const WORK_ITEM_OPTIONS = {} as const;
 export const WORK_SYNC_OPTIONS = { resolve: { multiple: true, type: "string" } } as const;
 export const WORK_LIST_OPTIONS = {
+  all: { type: "boolean" },
   audit: { type: "boolean" },
   since: { type: "string" },
   state: { type: "string" },
@@ -123,17 +138,19 @@ export function workContext(io: Io, root: string): WorkContext {
 const work = verbFamily(workContext);
 
 /** A verb over the work-file item its one positional names. */
-function verb(
+function verb<Result>(
   command: string,
   options: Options,
-  action: (context: WorkContext, values: Values, item: ItemRef) => unknown,
-  outcome?: (result: unknown) => Outcome,
+  action: (context: WorkContext, values: Values, item: ItemRef) => Result | Promise<Result>,
+  render: (result: Result) => string,
+  outcome?: (result: Result) => Outcome,
 ) {
   return work(
     command,
     options,
-    async (context, values, [id]) =>
+    async (context, values, [id]): Promise<Result> =>
       action(context, values, resolveItem(context.git, context.apps, context.cwd, id!)),
+    render as (result: unknown) => string,
     1,
     outcome,
   );
@@ -149,13 +166,15 @@ function transition<Result extends object>(
   command: string,
   options: Options,
   action: (context: WorkContext, values: Values, item: ItemRef) => Result | Promise<Result>,
+  render: (result: Result & Synced) => string,
   outcome?: (result: Result) => Outcome,
 ) {
-  return verb(
+  return verb<Result & Synced>(
     command,
     options,
     async (context, values, item) => withSync(context, item, await action(context, values, item)),
-    (result) => syncOutcome(result as Result & Synced, outcome),
+    render,
+    (result) => syncOutcome(result, outcome),
   );
 }
 
@@ -208,43 +227,69 @@ export const workNew = work(
     });
     return withSync(context, item, created);
   },
+  newText,
   1,
   (result) => syncOutcome(result),
 );
 
-export const workTake = transition("work take", WORK_TAKE_OPTIONS, (context, values, item) => {
-  const parent = text(values, "parent");
-  const session = text(values, "session");
-  return takeFile(context, item, {
-    ...(parent === undefined ? {} : { parent }),
-    reassign: values.reassign === true,
-    ...(session === undefined ? {} : { session }),
-  });
-});
-
-export const workDrop = transition("work drop", WORK_ITEM_OPTIONS, (context, _values, item) =>
-  dropFile(context, item),
+export const workTake = transition(
+  "work take",
+  WORK_TAKE_OPTIONS,
+  (context, values, item) => {
+    const parent = text(values, "parent");
+    const session = text(values, "session");
+    return takeFile(context, item, {
+      ...(parent === undefined ? {} : { parent }),
+      reassign: values.reassign === true,
+      ...(session === undefined ? {} : { session }),
+    });
+  },
+  takeText,
 );
 
-export const workFile = verb("work file", WORK_ITEM_OPTIONS, async (context, _values, item) => {
-  const { workFile } = await showFile(context, item);
-  if (workFile === null) {
-    throw new StoreError("work-file-missing");
-  }
-  return `${workFile.path}\n`;
-});
+export const workDrop = transition(
+  "work drop",
+  WORK_ITEM_OPTIONS,
+  (context, _values, item) => dropFile(context, item),
+  dropText,
+);
 
-export const workBlock = transition("work block", WORK_BLOCK_OPTIONS, (context, values, item) => {
-  const owner = text(values, "owner");
-  const written = blockFile(context, item, {
-    reason: required(values, "reason"),
-    ...(owner === undefined ? {} : { owner }),
-  });
-  return wakeWorkNotice(context, written);
-});
+const filePath = verb(
+  "work file",
+  WORK_ITEM_OPTIONS,
+  async (context, _values, item) => {
+    const { workFile } = await showFile(context, item);
+    if (workFile === null) {
+      throw new StoreError("work-file-missing");
+    }
+    return workFile.path;
+  },
+  (path) => `${path}\n`,
+);
 
-export const workUnblock = transition("work unblock", WORK_ITEM_OPTIONS, (context, _values, item) =>
-  unblockFile(context, item),
+/** `work file` prints the path alone in every format. */
+export const workFile: Handler = (io, root, args) =>
+  filePath({ ...io, format: "text" }, root, args);
+
+export const workBlock = transition(
+  "work block",
+  WORK_BLOCK_OPTIONS,
+  (context, values, item) => {
+    const owner = text(values, "owner");
+    const written = blockFile(context, item, {
+      reason: required(values, "reason"),
+      ...(owner === undefined ? {} : { owner }),
+    });
+    return wakeWorkNotice(context, written);
+  },
+  blockText,
+);
+
+export const workUnblock = transition(
+  "work unblock",
+  WORK_ITEM_OPTIONS,
+  (context, _values, item) => unblockFile(context, item),
+  unblockText,
 );
 
 /** `--evidence REF ...`: one or more references to the checks that passed. */
@@ -256,14 +301,18 @@ function evidenceRefs(values: Values): string[] {
   return refs;
 }
 
-export const workReady = transition("work ready", WORK_READY_OPTIONS, (context, values, item) =>
-  wakeWorkNotice(
-    context,
-    readyFile(context, item, {
-      evidence: evidenceRefs(values),
-      summary: required(values, "summary"),
-    }),
-  ),
+export const workReady = transition(
+  "work ready",
+  WORK_READY_OPTIONS,
+  (context, values, item) =>
+    wakeWorkNotice(
+      context,
+      readyFile(context, item, {
+        evidence: evidenceRefs(values),
+        summary: required(values, "summary"),
+      }),
+    ),
+  readyText,
 );
 
 export const workReview = verb(
@@ -278,17 +327,14 @@ export const workReview = verb(
         : null,
     };
   },
+  reviewText,
   (result) => {
-    const { reports, status } = result as {
-      status: string;
-      reports?: readonly { name: string; error?: string; reason?: string }[];
-    };
-    if (aiReviewSucceeded({ status })) {
+    if (aiReviewSucceeded(result)) {
       return undefined;
     }
     // A provider failure is transient; findings and needs-decision are problems the result reports.
-    if (status === "provider-failure") {
-      const failed = reports?.find((report) => report.error !== undefined);
+    if (result.status === "provider-failure") {
+      const failed = result.reports.find((report) => "error" in report);
       return failed === undefined
         ? new StoreError("ai-review-provider-failure")
         : new ReasonedStoreError(
@@ -312,39 +358,50 @@ export const workClose = transition(
       1000;
     return closeFile(context, item, (sha) => defaultBranchCi(context, item.app, sha, seconds));
   },
+  closeText,
   // CI runs that failed or still run leave the item open: problems, not a refusal.
-  (result) => {
-    const { ci } = result as { ci?: { state: string } };
-    return ci !== undefined && ci.state !== "passed" ? "problems" : undefined;
-  },
+  (result) => ("ci" in result ? "problems" : undefined),
 );
 
-export const workShow = verb("work show", WORK_ITEM_OPTIONS, (context, _values, item) =>
-  showFile(context, item),
+export const workShow = verb(
+  "work show",
+  WORK_ITEM_OPTIONS,
+  (context, _values, item) => showFile(context, item),
+  showText,
 );
 
-export const workHistory = verb("work history", WORK_ITEM_OPTIONS, (context, _values, item) =>
-  workHistoryOf(context, item),
+export const workHistory = verb(
+  "work history",
+  WORK_ITEM_OPTIONS,
+  (context, _values, item) => workHistoryOf(context, item),
+  historyText,
 );
 
 interface Listed extends InventoryItem {
   readonly closed: boolean;
 }
 
-function listed(context: WorkContext): {
+/** The items of every app, or of `only`. */
+function listed(
+  context: WorkContext,
+  only: App | undefined,
+): {
   readonly items: Listed[];
-  readonly inventory: WorkInventory;
+  readonly inventory: Pick<WorkInventory, "apps" | "store">;
   readonly complete: boolean;
   /** The error that made the store unavailable, if one did. */
   readonly failure: unknown;
 } {
-  const inventory = collectInventory({ git: context.git, io: context }, context.layout.root);
-  const failure: unknown = inventory[statusStoreFailure];
+  const all = collectInventory({ git: context.git, io: context }, context.layout.root);
+  const of = ({ app }: { readonly app: string }) => only === undefined || app === only.id;
+  const inventory = { apps: all.apps.filter(of), store: all.store };
+  const failure: unknown = all[statusStoreFailure];
   return {
     complete: !incomplete(inventory) && failure === undefined,
     failure,
     inventory,
-    items: inventory.items
+    items: all.items
+      .filter(of)
       .map((item) => ({ ...item, closed: CLOSED.has(item.milestone) }))
       .sort((a, b) => (a.app < b.app ? -1 : a.app > b.app ? 1 : 0) || (a.id < b.id ? -1 : 1)),
   };
@@ -404,6 +461,7 @@ function shown(running: (name: string) => RunState) {
  * it, with its milestone.
  * `work list --state closed [--since T] [--audit]`: the items closed at or after T, or ever,
  * newest first; `--audit` keeps the user-originated ones.
+ * Each lists the app that holds the working directory, or every app with `--all` or outside one.
  */
 export const workList = work(
   "work list",
@@ -424,10 +482,12 @@ export const workList = work(
       throw new Usage("TEXT matches items in every state: omit --state");
     }
     const from = since === undefined ? null : isoInstant(since);
-    const { complete, failure, inventory, items } = listed(context);
+    const only = values.all === true ? undefined : appAt(context.git, context.apps, context.cwd);
+    const { complete, failure, inventory, items } = listed(context, only);
     const common = {
       apps: inventory.apps,
       complete,
+      [otherApps]: only !== undefined && context.apps.length > 1,
       schema: 1,
       store:
         failure === undefined || inventory.store.status === "unavailable"
@@ -468,28 +528,7 @@ export const workList = work(
       status: found.status,
     };
   },
+  listText,
   "optional",
   (result) => (result.complete ? undefined : incompleteFailure(result[statusStoreFailure])),
-  (result) => workListText(result),
 );
-
-/** The `work list --format text` report: one line per item, then what could not be read. */
-function workListText(result: {
-  readonly complete: boolean;
-  readonly items: readonly ReturnType<ReturnType<typeof shown>>[];
-}): string {
-  const lines = result.items.map(({ app, assignee, blocked, id, milestone, title }) => {
-    const holder =
-      assignee === null
-        ? ""
-        : `, ${assignee.session}${assignee.running === false ? " (stopped)" : ""}`;
-    return `- ${app}:${id} ${milestone}${blocked ? ", blocked" : ""}${holder}: ${title}`;
-  });
-  return [
-    `# Work items (${result.items.length})`,
-    "",
-    ...(lines.length === 0 ? ["None."] : lines),
-    ...(result.complete ? [] : ["", "Incomplete: some apps or the store could not be read."]),
-    "",
-  ].join("\n");
-}

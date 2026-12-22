@@ -1,10 +1,7 @@
-// The `status --format text` digest: whether wakes are paused, then the store sections: pending
+// The text form of `status`: whether wakes are paused, then the store sections: pending
 // questions, unread messages and any stale wake servers.
+import { oneLine } from "../core/cli/text.ts";
 import type { StatusReport } from "./collect.ts";
-
-function inline(text: string): string {
-  return text.replace(/\s+/g, " ").trim();
-}
 
 function sourceLine(name: string, state: { status: string; reason?: string }): string | null {
   if (state.status === "available") {
@@ -36,14 +33,13 @@ export function renderText(report: StatusReport): string {
     "Recorded pending questions",
     fromStore(
       report.pendingQuestions.flatMap(({ codex, crew, id, options, title, work }) => [
-        `- ${id} (${crew}${work === null ? "" : `, ${work}`}) ${inline(title)}`,
+        `- ${id} (${crew}${work === null ? "" : `, ${work}`}) ${oneLine(title)}`,
         ...(codex === undefined
           ? []
           : [
-              `  - Codex thread ${codex.thread}`,
               ...(options ?? []).map(({ description, label }, index) => {
-                const detail = description === undefined ? "" : ` (${inline(description)})`;
-                return `  - Option ${index + 1}. ${inline(label)}${detail}`;
+                const detail = description === undefined ? "" : ` (${oneLine(description)})`;
+                return `  - Option ${index + 1}. ${oneLine(label)}${detail}`;
               }),
             ]),
       ]),
@@ -56,8 +52,8 @@ export function renderText(report: StatusReport): string {
       : "Unread messages",
     fromStore(
       report.unread.map(
-        ({ id, to, wake }) =>
-          `- ${id} (${to}) ${wake.outcome}${wake.reason === null ? "" : ` (${wake.reason})`}. ${wake.nextAction}.`,
+        ({ from, id, session, to, wake }) =>
+          `- ${id} from ${from} to ${session ?? to}${wake.outcome === "accepted" ? ", woken" : ""}`,
       ),
     ),
   );

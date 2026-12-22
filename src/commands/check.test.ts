@@ -90,7 +90,7 @@ async function check(cwd: string, ...args: string[]) {
         out += text;
       },
     },
-    ["check", ...args],
+    ["check", "--format=json", ...args],
   );
   return { code, err, json: out === "" ? null : JSON.parse(out) };
 }

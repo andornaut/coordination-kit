@@ -35,7 +35,7 @@ recorded as such. The item verbs (`take`, `drop`, `block`,
 
 ## Find an existing item
 
-Use `ck work list` for the open items with their milestones, and `ck work show ID` for the exact
+In the app's checkout, use `ck work list` for the open items with their milestones, and `ck work show ID` for the exact
 owner, state, candidate and evidence. If you only know the title or scope, use
 `ck work list "Validate input"`: it matches an exact ID first, then a normalized title, then
 every query word in the ID or title, among open and closed items. Resolve several matches to an
@@ -55,10 +55,10 @@ ck work new ops-0001 --title "Validate service settings" \
 ```
 
 `work new` writes the standard [work file](../reference/work-files.md#new-items)
-`docs/work/ops-0001.md` and returns its path as JSON. Without `--approved` the file says
+`docs/work/ops-0001.md` and prints its path. Without `--approved` the file says
 `status: proposed`. Commit the file to the default branch; the item exists from then on. Once the
-user agrees to the work, take it and create its worktree with the command `work take` prints as
-`next`.
+user agrees to the work, take it and create its worktree with the command `work take` prints
+after `Next:`.
 
 ```sh
 git add docs/work/ops-0001.md
@@ -120,10 +120,10 @@ ck work show ops-0001
 [`work close`](../reference/commands.md#work-close) closes the item once the commit that set its
 work file to `done` is on the remote's default branch and its CI runs passed, reached through the
 locally authenticated `gh` CLI. A run that failed or still runs when the wait ends leaves the item
-open and reports the runs under `ci`. At a safe boundary, rerun verification or prepare a fix-forward
+open and lists the runs that have not passed. At a safe boundary, rerun verification or prepare a fix-forward
 candidate under the same review policy.
 
-Look for `finished` with `finishedStatus: done` and the released `commit`. Run any deployment or
+Look for `closed as done` and the released commit. Run any deployment or
 Ansible rollout through the project's separately authorized process.
 
 ## Add a second agent
@@ -195,8 +195,8 @@ The first sync validates existing local items and creates an ignored cursor. In 
 workspace, pass the app: `ck work sync dashboard`.
 
 With `workSync` set, every work command that records a change (`work new`, `take`, `drop`, `block`,
-`unblock`, `ready` and `close`) runs the sync after recording it and reports the result
-as `sync` in its output. Work stays offline first: a failed sync never undoes the recorded change.
+`unblock`, `ready` and `close`) runs the sync after recording it and says when the sync left something
+to do (`sync` in the JSON). Work stays offline first: a failed sync never undoes the recorded change.
 A remote the sync cannot reach, a journal branch that keeps moving while it pushes, or another
 sync running at the same time leaves `sync.status` `pending` and the command exits as usual; the
 next transition or `ck work sync` retries. Conflicts, invalid work files and every other failure, including refused credentials,
@@ -221,7 +221,7 @@ and evidence references stay local. The CLI never copies the private journal to 
 
 ### Resolve divergent work
 
-Read the JSON `conflicts` and `invalid` arrays when sync exits 1; unrelated items synced. A
+When sync exits 1, read its `Conflict in` and `Not synced` lines; unrelated items synced. A
 rejected push leaves the local journal intact. Retry `ck work sync` to fetch the winning commit.
 
 When this clone and the published journal both changed an item since this clone last synced, such

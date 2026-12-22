@@ -14,7 +14,7 @@ import {
   EXIT_USAGE,
   type Handler,
   type Io,
-  jsonLine,
+  print,
 } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
 import type { Clock } from "../core/clock.ts";
@@ -209,21 +209,22 @@ export type Outcome = "problems" | Error | undefined;
 
 /**
  * The one wrapper for the store, `work` and `graph` verbs. It parses with `parseOptions`, also
- * refusing a blank option value or positional, builds the context and runs `action`. A string
- * result prints as is; any other result prints as one JSON line. The result exits 0, or by its
+ * refusing a blank option value or positional, builds the context and runs `action`. The result
+ * prints as `render` gives it, or as one JSON line for `--format json`. It exits 0, or by its
  * `outcome`: 1 with nothing on stderr for `"problems"`, or an error reported by `fail`. A `Usage`
  * error prints through `usage` and exits 2; any other error goes to `fail`.
  */
-export function verbFamily<C>(contextOf: (io: Io, root: string) => C): <Result>(
+export function verbFamily<C>(
+  contextOf: (io: Io, root: string) => C,
+): <Result>(
   command: string,
   options: Options,
   action: (context: C, values: Values, positionals: readonly string[]) => Result,
+  render: (result: Awaited<Result>) => string,
   positionals?: number | "optional" | "several",
   outcome?: (result: Awaited<Result>) => Outcome,
-  /** The text form the format `text` prints in place of the JSON line. */
-  render?: (result: Awaited<Result>) => string,
 ) => Handler {
-  return (command, options, action, positionals = 0, outcome, render) =>
+  return (command, options, action, render, positionals = 0, outcome) =>
     async (io, root, args) => {
       let parsed;
       try {
@@ -246,13 +247,7 @@ export function verbFamily<C>(contextOf: (io: Io, root: string) => C): <Result>(
           parsed.values as Values,
           parsed.positionals,
         );
-        io.out(
-          typeof result === "string"
-            ? result
-            : io.format === "text" && render !== undefined
-              ? render(result)
-              : jsonLine(result),
-        );
+        print(io, result, render);
         const after = outcome?.(result);
         if (after === undefined) {
           return EXIT_OK;

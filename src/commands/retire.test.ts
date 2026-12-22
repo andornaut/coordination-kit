@@ -110,13 +110,15 @@ describe("app retire", () => {
     serve(layout, TECH_SESSION, 1, ["/nonexistent/node", "/nonexistent/cli.js", "wake", "serve"]);
     writeWakeFile(layout, { count: 1, session: TECH_SESSION });
     const closedIds = async () =>
-      ((await operator("work", "list", "--state", "closed")).json!.items as { id: string }[]).map(
-        ({ id }) => id,
-      );
+      (
+        (await operator("work", "list", "--all", "--state", "closed")).json!.items as {
+          id: string;
+        }[]
+      ).map(({ id }) => id);
     // An app that is not configured lists only its started, unfinished records.
     expect(await closedIds()).toContain("sg-0001");
     expect(await closedIds()).not.toContain("ok-0001");
-    const listed = await operator("work", "list");
+    const listed = await operator("work", "list", "--all");
     expect(listed.json!.items).toContainEqual(
       expect.objectContaining({ app: "old-kit", id: "ok-0002" }),
     );
@@ -147,7 +149,7 @@ describe("app retire", () => {
     for (const argv of [
       ["crew", "list"],
       ["status"],
-      ["work", "list"],
+      ["work", "list", "--all"],
       ["msg", "inbox"],
       ["question", "list"],
       ["store", "rebuild"],
@@ -206,7 +208,7 @@ describe("app retire", () => {
     ]);
     const rebuilt = await operator("store", "rebuild");
     expect(rebuilt.code, rebuilt.err).toBe(EXIT_OK);
-    const closed = await operator("work", "list", "--state", "closed");
+    const closed = await operator("work", "list", "--all", "--state", "closed");
     expect(closed.code, closed.err).toBe(EXIT_OK);
     expect(closed.json!.items).toEqual([]);
   });
@@ -216,12 +218,12 @@ describe("app retire", () => {
     const operator = cli(root);
     append(root, work(KIT, "sk-0001", KIT, true));
     expect((await operator("app", "rename", KIT, "paint-kit")).code).toBe(EXIT_OK);
-    const listed = await operator("work", "list", "--state", "closed");
+    const listed = await operator("work", "list", "--all", "--state", "closed");
     expect(listed.json!.items).toMatchObject([{ app: "paint-kit", id: "sk-0001" }]);
     const retired = await operator("app", "retire", "paint-kit");
     expect(retired.code, retired.err).toBe(EXIT_OK);
     expect(retired.json).toMatchObject({ app: "paint-kit", crews: ["paint-kit"] });
-    const closed = await operator("work", "list", "--state", "closed");
+    const closed = await operator("work", "list", "--all", "--state", "closed");
     expect(closed.code, closed.err).toBe(EXIT_OK);
     expect(closed.json!.items).toEqual([]);
     expect((await operator("app", "rename", KIT, "brush-kit")).err).toBe(

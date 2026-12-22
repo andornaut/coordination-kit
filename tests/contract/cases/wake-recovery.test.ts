@@ -12,7 +12,7 @@ const COORDINATOR = "00000000-0000-4000-8000-0000000000b1";
 const TECH = "00000000-0000-4000-8000-0000000000b2";
 
 async function run(ws: Workspace, conversation: string, words: string[]) {
-  const command = bare(ws, words);
+  const command = bare(ws, ["--format=json", ...words]);
   command.env = { ...command.env, CLAUDE_CODE_SESSION_ID: conversation };
   const result = await execute(command);
   expect(result.code, `${words.join(" ")}\n${result.stderr}`).toBe(0);
@@ -63,7 +63,7 @@ describe("wake recovery", () => {
       "failed",
       "failed",
     ]);
-    const inbox = (await run(ws, COORDINATOR, ["msg", "inbox", "--format=json"])) as {
+    const inbox = (await run(ws, COORDINATOR, ["msg", "inbox"])) as {
       messages: InboxMessage[];
     };
     expect(inbox.messages).toMatchObject([

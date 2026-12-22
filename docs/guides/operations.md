@@ -5,12 +5,12 @@ Run these from the primary checkout with the [CLI helper](getting-started.md#def
 
 ## Check what needs attention
 
-| Question                                   | Command           | Reports                                                                             |
-| ------------------------------------------ | ----------------- | ----------------------------------------------------------------------------------- |
-| What is waiting on a person or a crew?     | `ck status`       | Pending questions, unread messages with their wake evidence, stale channels         |
-| Which work items are open?                 | `ck work list`    | Open items with their milestones                                                    |
-| What is the state of one item?             | `ck work show ID` | Owner, state, store record, assignee, branch and worktree                           |
-| What happened to one message and its wake? | `ck msg show ID`  | The message, its first wake and its latest outcome, reason, blocker and next action |
+| Question                                   | Command           | Reports                                                                     |
+| ------------------------------------------ | ----------------- | --------------------------------------------------------------------------- |
+| What is waiting on a person or a crew?     | `ck status`       | Pending questions, unread messages with their wake evidence, stale channels |
+| Which work items are open?                 | `ck work list`    | The app's open items with their milestones; `--all` for every app           |
+| What is the state of one item?             | `ck work show ID` | Owner, state, store record, assignee, branch and worktree                   |
+| What happened to one message and its wake? | `ck msg show ID`  | The message, who has it, and the outcome and reason of its latest wake      |
 
 A crew takes its own messages with `ck msg inbox` and closes each one once handled; see [read and close messages](../reference/messages.md#read-and-close-messages).
 
@@ -65,7 +65,7 @@ An app belongs to [one root](../reference/configuration.md#one-root-per-app). To
    `retire-blocked` and lists each one left.
 2. From a plain shell or the coordinator's session, run `ck app retire APP`, then commit
    `coordination-kit.json`. The app's history stays readable in this root's store. Settle each
-   question and message that the output lists under `open`.
+   question and message that the output lists as still open.
 3. Add the app to the other root's `coordination-kit.json`, commit it, and run `ck crew join CREW`
    in each crew's new session there. The app's work files stay in its checkout, so that root's
    `work list` reads them.

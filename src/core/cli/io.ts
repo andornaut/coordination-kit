@@ -15,7 +15,7 @@ export interface Io {
   readonly err: (text: string) => void;
   /** The running entry file (dist/cli.js in a build); absent for in-process callers. */
   readonly entry?: string;
-  /** The global `--format`, else the command's default. */
+  /** The global `--format`; text without one. A command that prints one format ignores it. */
   readonly format?: OutputFormat;
 }
 
@@ -46,4 +46,9 @@ export function jsonLine(value: unknown): string {
       ? { schema: 1, ...value }
       : value;
   return `${JSON.stringify(body)}\n`;
+}
+
+/** Print a command's result: its text, or one JSON line for `--format json`. */
+export function print<Result>(io: Io, result: Result, render: (result: Result) => string): void {
+  io.out(io.format === "json" ? jsonLine(result) : render(result));
 }

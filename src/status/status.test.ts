@@ -13,7 +13,7 @@ import { Store } from "../store/db.ts";
 import { openQuestion } from "../store/decisions/questions.ts";
 import { sendMessage } from "../store/messages/messages.ts";
 import { StoreError } from "../store/types.ts";
-import { cliAt } from "../testCli.ts";
+import { cliAt, runCli } from "../testCli.ts";
 import { collectStatus, type StatusReport, StatusUsageError } from "./collect.ts";
 import { storeUnavailableReason } from "./sources.ts";
 
@@ -188,15 +188,15 @@ describe("status", () => {
     expect(unknown.err).toBe('{"error":"address-unknown"}\n');
   });
 
-  it("prints the wake pause and the store sections as a digest with --format text", async () => {
-    const digest = await cli(fixture, "--format", "text");
+  it("prints the wake pause and the store sections as text", async () => {
+    const digest = await runCli("/nonexistent", {}, ["status", "--root", fixture]);
     expect(digest.code).toBe(EXIT_OK);
     expect(digest.out).toContain("Scope: all.");
     expect(digest.out).not.toContain("Wakes are paused.");
-    expect(digest.out).toContain(`Codex thread ${CODEX_TECH}`);
+    expect(digest.out).not.toContain(CODEX_TECH);
     expect(digest.out).toContain("Option 1. First (First candidate.)\n  - Option 2. Second");
     expect(digest.out).toContain("## Unread messages (1)");
-    expect(digest.out).toContain(`- ${UNREAD} (${TECH_CREW}) unknown`);
+    expect(digest.out).toMatch(new RegExp(`^- ${UNREAD} from \\S+ to ${TECH_CREW}$`, "m"));
     expect(digest.out.match(/^## .*$/gm)).toEqual([
       "## Recorded pending questions",
       "## Unread messages (1)",

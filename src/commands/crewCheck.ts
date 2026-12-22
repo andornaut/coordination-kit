@@ -5,7 +5,7 @@ import type { RpcClient } from "../adapters/codex/rpc.ts";
 import { mistralSessionView } from "../adapters/mistral/session.ts";
 import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import { resolveTargetList } from "../core/address.ts";
-import { EXIT_INVALID, EXIT_OK, type Handler, jsonLine } from "../core/cli/io.ts";
+import { EXIT_INVALID, EXIT_OK, type Handler, print } from "../core/cli/io.ts";
 import { crewKeys } from "../core/configuration/config.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { isRecord } from "../core/validate.ts";
@@ -22,6 +22,7 @@ import {
 import { sessionWork } from "../store/work-records/work.ts";
 import { usage } from "./args.ts";
 import { crewAddresses, crewFailure } from "./crewList.ts";
+import { crewCheckText } from "./crewText.ts";
 
 export const CREW_CHECK_OPTIONS = {} as const;
 
@@ -209,6 +210,6 @@ export const crewCheckCommand: Handler = async (io, root, args) => {
   } catch (error) {
     return crewFailure("crew check", io, error);
   }
-  io.out(jsonLine(result));
+  print(io, result, crewCheckText);
   return result.ok ? EXIT_OK : EXIT_INVALID;
 };

@@ -58,8 +58,8 @@ needs a Git remote.
    npx --no-install coordination-kit check
    ```
 
-4. In the agent session that works on the project, run `npx --no-install coordination-kit crew join APP`. `init` prints the
-   app's name as `app`.
+4. In the agent session that works on the project, run `npx --no-install coordination-kit crew join APP`. `init` prints
+   this command with the app's name.
 
 [Getting started](docs/guides/getting-started.md) covers several crews, shared workspaces and the first work item.
 

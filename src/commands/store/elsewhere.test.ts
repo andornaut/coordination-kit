@@ -12,7 +12,7 @@ import type { Layout } from "../../core/configuration/layout.ts";
 import { scratchDirectory, writeFixtureJson } from "../../core/testFixtures.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { COORDINATOR, storeFixture, TECH, withStore } from "../../store/testStore.ts";
-import { cliAt, runCli } from "../../testCli.ts";
+import { cliAt, runCli, textAt } from "../../testCli.ts";
 
 const TECH_CREW = "archies-dog-walks/tech";
 
@@ -54,19 +54,20 @@ describe("msg send --workspace", () => {
     });
 
     const coordinator = cli(there.root, there.base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
-    const inbox = await coordinator("msg", "inbox");
-    expect(inbox.out).toContain(
+    const text = textAt(there.root, there.base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
+    const inbox = await text("msg", "inbox");
+    expect(inbox).toContain(
       [
         `From: ${TECH_CREW} in ${hereRoot}`,
         `Reply: msg send --workspace ${hereRoot} --to ${TECH_CREW} --body TEXT`,
       ].join("\n"),
     );
-    const reply = inbox.out.match(/^Reply: (.*) --body TEXT$/mu)![1]!.split(" ");
+    const reply = inbox.match(/^Reply: (.*) --body TEXT$/mu)![1]!.split(" ");
     expect((await coordinator(...reply, "--body", "Thanks.")).code).toBe(EXIT_OK);
-    expect((await tech("msg", "inbox", "--format=json")).json).toMatchObject({
+    expect((await tech("msg", "inbox")).json).toMatchObject({
       messages: [{ body: "Thanks.", from: "game-coordinator", fromRoot: thereRoot }],
     });
-    const shown = (await coordinator("msg", "show", id, "--format=text")).out;
+    const shown = await text("msg", "show", id);
     expect(shown.replace(/^Sent: .*$/mu, "Sent: TIME")).toBe(
       [
         "Message",
@@ -74,7 +75,7 @@ describe("msg send --workspace", () => {
         `From: ${TECH_CREW} in ${hereRoot}`,
         `Reply: msg send --workspace ${hereRoot} --to ${TECH_CREW} --body TEXT`,
         "Sent: TIME",
-        "State: taken",
+        "State: taken by game-coordinator",
         "Wake: accepted",
         "Body:",
         "    Ready.",
@@ -86,7 +87,8 @@ describe("msg send --workspace", () => {
   it("sends as the operator from a folder without a root, and refuses what it cannot deliver", async () => {
     const there = storeFixture();
     const outside = scratchDirectory("coordination-kit-outside-");
-    const shell = (...argv: string[]) => runCli(outside, { HOME: "/home/fixture" }, argv);
+    const shell = (...argv: string[]) =>
+      runCli(outside, { HOME: "/home/fixture" }, ["--format=json", ...argv]);
     expect(
       (await shell("msg", "send", "--workspace", there.root, "--to", TECH_CREW, "--body", "x"))
         .json,
@@ -150,7 +152,10 @@ describe("msg send --workspace", () => {
     });
     const outside = scratchDirectory("coordination-kit-outside-");
     const rootless = (...argv: string[]) =>
-      runCli(outside, { CLAUDE_CODE_SESSION_ID: TECH, HOME: "/home/fixture" }, argv);
+      runCli(outside, { CLAUDE_CODE_SESSION_ID: TECH, HOME: "/home/fixture" }, [
+        "--format=json",
+        ...argv,
+      ]);
     for (const [run, body, fromRoot] of [
       [unbound, "Unregistered.", hereRoot],
       [ambiguous, "Ambiguous.", hereRoot],
@@ -161,8 +166,10 @@ describe("msg send --workspace", () => {
         message: { from: ELSEWHERE, fromRoot },
       });
     }
-    const coordinator = cli(there.root, there.base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
-    const { out } = await coordinator("msg", "inbox");
+    const out = await textAt(there.root, there.base, { CLAUDE_CODE_SESSION_ID: COORDINATOR })(
+      "msg",
+      "inbox",
+    );
     expect(out).toContain(
       [
         `From: unknown session in ${hereRoot}`,
@@ -219,7 +226,8 @@ describe("msg send --workspace", () => {
 
   it("takes the folder itself as the root when Git fails there", async () => {
     const there = storeFixture();
-    const operator = (...argv: string[]) => runCli(there.base, { HOME: "/home/fixture" }, argv);
+    const operator = (...argv: string[]) =>
+      runCli(there.base, { HOME: "/home/fixture" }, ["--format=json", ...argv]);
     const send = ["msg", "send", "--workspace", there.root, "--body", "x"];
     expect((await operator(...send)).code).toBe(EXIT_OK);
     // A `.git` file that Git cannot follow, in a root whose store exists.

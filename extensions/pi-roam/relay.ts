@@ -50,7 +50,7 @@ function piRoamSessions(
   return new Promise((done) => {
     execFile(
       process.execPath,
-      [cli, "--root", root, "crew", "list"],
+      [cli, "--root", root, "crew", "list", "--format", "json"],
       { cwd: root, signal: ctx.abortSignal, timeout: 30_000 },
       (error, stdout) => {
         if (error !== null) {

@@ -39,6 +39,7 @@ async function runWith(env: NodeJS.ProcessEnv, handler: Handler, root: string, .
   const io = {
     cwd: "/",
     env,
+    format: "json" as const,
     err: (text: string) => {
       err += text;
     },

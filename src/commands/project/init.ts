@@ -2,7 +2,7 @@ import { appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync } from
 import { basename, dirname, join } from "node:path";
 
 import { command } from "../../core/cli/command.ts";
-import { EXIT_OK, type Handler, jsonLine } from "../../core/cli/io.ts";
+import { EXIT_OK, type Handler, print } from "../../core/cli/io.ts";
 import { crewInstructionsPath, declaredCrew } from "../../core/configuration/instructions.ts";
 import {
   CONFIG_FILE_NAME,
@@ -21,6 +21,7 @@ import { ValidationError } from "../../core/validate.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
 import { fail, parseOptions, text, Usage, usage, type Values } from "../args.ts";
+import { initText, initWorkspaceText } from "./initText.ts";
 import {
   INSTRUCTIONS,
   managedSection,
@@ -354,8 +355,9 @@ function initWorkspace(io: Parameters<Handler>[0], git: GitRunner, repo: string)
       for (const { plan } of plans) {
         applyInstructions(git, plan);
       }
-      io.out(
-        jsonLine({
+      print(
+        io,
+        {
           apps: Object.keys(layout.config.apps),
           configFile: layout.configFile,
           duplicate: true,
@@ -367,7 +369,8 @@ function initWorkspace(io: Parameters<Handler>[0], git: GitRunner, repo: string)
           registryFile: layout.registryFile,
           revision: registry.revision,
           unavailable,
-        }),
+        },
+        initWorkspaceText,
       );
       return EXIT_OK;
     },
@@ -420,8 +423,9 @@ export const init: Handler = (io, root, args) => {
         const layout = loadLayout(repo);
         const registry = readRegistry(layout);
         const scaffold = applyScaffold(git, io.entry, repo, project);
-        io.out(
-          jsonLine({
+        print(
+          io,
+          {
             app: project.project.id,
             configFile,
             crews: project.project.crews,
@@ -430,7 +434,8 @@ export const init: Handler = (io, root, args) => {
             registryFile: layout.registryFile,
             revision: registry.revision,
             scaffold,
-          }),
+          },
+          initText,
         );
         return EXIT_OK;
       },

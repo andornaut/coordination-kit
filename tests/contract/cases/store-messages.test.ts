@@ -32,7 +32,7 @@ async function attempt(ws: Workspace, env: Record<string, string>, words: string
 }
 
 async function run(ws: Workspace, env: Record<string, string>, words: string[]) {
-  const result = await attempt(ws, env, words);
+  const result = await attempt(ws, env, ["--format=json", ...words]);
   expect(result.code, `${words.join(" ")}\n${result.stderr}`).toBe(0);
   return JSON.parse(result.stdout) as Record<string, unknown>;
 }
@@ -61,22 +61,13 @@ async function lifecycle(
   const sent = await run(ws, sender, send);
   const { id } = sent.message as { id: string };
   const work = `${ws.game}:ck-0017`;
-  const close = [
-    "msg",
-    "close",
-    "--format=json",
-    id,
-    "--work",
-    work,
-    "--evidence",
-    "commit:abc123",
-  ];
+  const close = ["msg", "close", id, "--work", work, "--evidence", "commit:abc123"];
   const outputs = [
     sent,
     await run(ws, sender, send),
-    await run(ws, recipient, ["msg", "inbox", "--format=json", "--peek"]),
-    await run(ws, recipient, ["msg", "inbox", "--format=json"]),
-    await run(ws, recipient, ["msg", "inbox", "--format=json"]),
+    await run(ws, recipient, ["msg", "inbox", "--peek"]),
+    await run(ws, recipient, ["msg", "inbox"]),
+    await run(ws, recipient, ["msg", "inbox"]),
     await run(ws, sender, ["msg", "show", id]),
     await run(ws, recipient, close),
     await run(ws, recipient, close),
@@ -178,7 +169,7 @@ describe("store messages", () => {
       return execute({ ...command, cwd: ws.repo, env: { ...command.env, ...env } });
     };
     const ok = async (env: Record<string, string>, words: string[]) => {
-      const result = await inRepo(env, words);
+      const result = await inRepo(env, ["--format=json", ...words]);
       expect(result.code, `${words.join(" ")}\n${result.stderr}`).toBe(0);
       return JSON.parse(result.stdout) as Record<string, unknown>;
     };
@@ -206,7 +197,7 @@ describe("store messages", () => {
       message: { from: "delivery-kit", senderVerification: "declared", to: ws.game },
     });
     const { id } = first.message as { id: string };
-    expect(await ok(session, ["msg", "inbox", "--format=json", "--peek"])).toMatchObject({
+    expect(await ok(session, ["msg", "inbox", "--peek"])).toMatchObject({
       count: 1,
       crew: ws.game,
       messages: [{ body: BODY, from: "delivery-kit", id }],

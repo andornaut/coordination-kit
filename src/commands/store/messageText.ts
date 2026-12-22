@@ -1,27 +1,14 @@
-// The text forms of `msg inbox` and `msg close`, which agents read by default, and of `msg show`.
+// The text forms of the `msg` verbs.
 import { ELSEWHERE, RESERVED_CREWS } from "../../core/address.ts";
 import { shellWord } from "../../core/cli/command.ts";
-import type { CloseOutput, InboxOutput } from "../../store/messages/service.ts";
+import { counted, indented, textOf } from "../../core/cli/text.ts";
+import type {
+  CloseOutput,
+  InboxOutput,
+  storeHistory,
+  storeSend,
+} from "../../store/messages/service.ts";
 import type { MessageView, MessageWakeView } from "../../store/types.ts";
-
-const LINE_BREAK = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/u;
-
-/**
- * The whole body with each line indented and other control characters escaped. Only the frame
- * prints unindented lines, so a body cannot imitate another message.
- */
-function indented(body: string): string[] {
-  return body
-    .replace(/\r?\n$/u, "")
-    .split(LINE_BREAK)
-    .map((line) => {
-      const printable = line.replace(
-        /(?!\t)\p{Cc}/gu,
-        (char) => `\\x${char.charCodeAt(0).toString(16).padStart(2, "0")}`,
-      );
-      return `    ${printable}`;
-    });
-}
 
 type Sender = Pick<MessageView, "from" | "fromRoot">;
 
@@ -86,7 +73,7 @@ function nextLines(messages: readonly MessageView[]): string[] {
 export function inboxText({ crew, messages, others, session }: InboxOutput): string {
   const count = messages.length;
   const lines = [
-    `${count === 0 ? "No" : count} message${count === 1 ? "" : "s"} for ${session} of ${crew}`,
+    `${counted(count, "message")} for ${session} of ${crew}`,
     ...messages.flatMap((message, at) => messageLines(message, `${at + 1} of ${count}`)),
   ];
   if (others.length > 0) {
@@ -103,10 +90,46 @@ export function inboxText({ crew, messages, others, session }: InboxOutput): str
     }
   }
   lines.push(...nextLines(messages));
-  return `${lines.join("\n")}\n`;
+  return textOf(lines);
 }
 
-/** One message with its body and the state of its wake. */
+/** Who has the message, or how its recipient gets it. */
+function deliveryLine(message: MessageView, wake: string): string {
+  const { fyi, session, state, takenBy, to } = message;
+  const recipient = session ?? to;
+  if (state === "closed") {
+    return "closed";
+  }
+  if (state === "taken") {
+    return `taken by ${takenBy}`;
+  }
+  if (fyi) {
+    return `for information only; ${recipient} sees it at its next inbox check`;
+  }
+  switch (wake) {
+    case "accepted":
+      return `woke ${recipient}`;
+    case "coalesced":
+      return `${recipient} is already woken for its inbox`;
+    default:
+      return `${recipient} sees it at its next inbox check`;
+  }
+}
+
+export function sendText({
+  duplicate,
+  message,
+  wake,
+}: Awaited<ReturnType<typeof storeSend>>): string {
+  const { id, item, session, to } = message;
+  const recipient = `${session === null ? to : `${session} of ${to}`}${item === null ? "" : `, for ${item}`}`;
+  return textOf([
+    `${duplicate ? "Already sent" : "Sent"} message ${id} to ${recipient}`,
+    `Delivery: ${deliveryLine(message, wake.status)}`,
+  ]);
+}
+
+/** One message with its body, its state and the outcome of its wake. */
 export function showText({
   message,
   wake,
@@ -115,12 +138,36 @@ export function showText({
   readonly wake: MessageWakeView;
 }): string {
   const lines = messageLines(message, null).slice(1);
-  lines.splice(lines.indexOf("Body:"), 0, `State: ${message.state}`, `Wake: ${wake.outcome}`);
-  return `${lines.join("\n")}\n`;
+  const { outcome, reason } = wake;
+  lines.splice(
+    lines.indexOf("Body:"),
+    0,
+    `State: ${deliveryLine(message, outcome)}`,
+    // Without evidence of a wake there is nothing to report.
+    ...(outcome === "unknown" ? [] : [`Wake: ${outcome}${reason === null ? "" : ` (${reason})`}`]),
+  );
+  return textOf(lines);
 }
 
 export function closeText(result: CloseOutput): string {
   return ("results" in result ? result.results : [result])
     .map(({ duplicate, message }) => `${duplicate ? "Already closed" : "Closed"} ${message.id}\n`)
     .join("");
+}
+
+/** One line per event: what happened to which messages, and who did it. */
+export function historyText({ events }: Awaited<ReturnType<typeof storeHistory>>): string {
+  return textOf([
+    counted(events.length, "event"),
+    ...events.map(({ actor, at, detail, kind }) => {
+      switch (kind) {
+        case "msg.sent":
+          return `- ${at} ${detail.from} sent ${detail.id} to ${detail.session ?? detail.to}`;
+        case "msg.taken":
+          return `- ${at} ${detail.session} took ${(detail.messages as string[]).join(", ")}`;
+        default:
+          return `- ${at} ${actor.crew} closed ${detail.id}`;
+      }
+    }),
+  ]);
 }

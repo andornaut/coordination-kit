@@ -1,9 +1,8 @@
 // `coordination-kit status [ADDRESS]`: what needs attention, read from the store and the
-// configuration alone with no Git: pending questions, unread messages, stale wake servers and
-// whether wakes are paused, as JSON or, with `--format text`, a digest for
-// people. Work items are `work list`. A printed report exits 0; `complete` is false when a source
-// could not be read.
-import { EXIT_OK, type Handler, type Io, jsonLine } from "../core/cli/io.ts";
+// configuration alone with no Git: pending questions, unread messages, stale wake
+// servers and whether wakes are paused. Work items are `work list`. A printed report exits 0;
+// `complete` is false when a source could not be read.
+import { EXIT_OK, type Handler, type Io, print } from "../core/cli/io.ts";
 import type { CommandSpec } from "../core/cli/usage.ts";
 import { collectStatus } from "../status/collect.ts";
 import { renderText } from "../status/text.ts";
@@ -18,7 +17,6 @@ export const STATUS_SPEC = {
   summary:
     "pending questions, unread messages, stale wake servers and the wake pause " +
     "of every app, or of one app (APP) or crew (APP/CREW)",
-  text: true,
 } as const satisfies CommandSpec & { group: "status" };
 
 function statusUsage(io: Io, error: unknown): number {
@@ -38,6 +36,6 @@ export const status: Handler = (io, root, args) => {
   } catch (error) {
     return fail(io, error, (error) => statusUsage(io, error));
   }
-  io.out(io.format === "text" ? renderText(report) : jsonLine(report));
+  print(io, report, renderText);
   return EXIT_OK;
 };
