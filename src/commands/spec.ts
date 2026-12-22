@@ -331,7 +331,7 @@ export const SPECS = {
     forms: [["[APP]"]],
     group: "check",
     options: CHECK_OPTIONS,
-    summary: "validate work files, crew instructions, remotes and documentation links",
+    summary: "validate work files, crew instructions and remotes",
   },
   "work list": {
     forms: [["[TEXT]"], ["state?"], ["state=closed", "since?", "audit?"]],

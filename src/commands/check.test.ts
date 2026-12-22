@@ -31,24 +31,18 @@ function work(id: string, status: string): string {
   ].join("\n");
 }
 
-const DESIGN = "# Core\n\nSee [the guide](../guide.md).\n";
-
 /** Two apps sharing one checkout: alpha at the root and beta in a subdirectory. */
 function fixture(files: Record<string, string> = {}): string {
   const root = mkdtempSync(join(tmpdir(), "ck-check-"));
   scratches.push(root);
   const all: Record<string, string> = {
-    "apps/beta/docs/design/core.md": DESIGN,
-    "apps/beta/docs/guide.md": "# Guide\n",
     "apps/beta/docs/work/be-0001.md": work("be-0001", "approved"),
     "coordination-kit.json": `${JSON.stringify({
       apps: { alpha: { path: "." }, beta: { path: "apps/beta" } },
       schema: 3,
     })}\n`,
-    "docs/design/core.md": DESIGN,
-    "docs/guide.md": "# Guide\n",
     "docs/work/al-0001.md": work("al-0001", "approved"),
-    "docs/work/al-0002.md": `${work("al-0002", "done")}See [gone](../gone.md).\n`,
+    "docs/work/al-0002.md": work("al-0002", "done"),
     ...files,
   };
   for (const [path, text] of Object.entries(all)) {
@@ -101,13 +95,13 @@ async function check(cwd: string, ...args: string[]) {
   return { code, err, json: out === "" ? null : JSON.parse(out) };
 }
 
-it("checks every app in a shared checkout and skips links in finished work files", async () => {
+it("checks every app in a shared checkout", async () => {
   const root = fixture();
   const result = await check(root);
   expect(result).toMatchObject({ code: EXIT_OK, err: "" });
   expect(result.json).toMatchObject({
     apps: [
-      { app: "alpha", dirty: false, path: root, workItems: 2 },
+      { app: "alpha", path: root, workItems: 2 },
       { app: "beta", path: join(root, "apps/beta"), workItems: 1 },
     ],
     ok: true,
@@ -116,7 +110,6 @@ it("checks every app in a shared checkout and skips links in finished work files
     warnings: [],
   });
   expect(Object.keys(result.json)[0]).toBe("schema");
-  expect(result.json.apps[0].revision).toMatch(/^[0-9a-f]{40}$/);
 });
 
 it("refuses a reviewer's string model as config-invalid", async () => {
@@ -290,9 +283,9 @@ it("reports a declared crew whose instructions are also an app's", async () => {
   expect((await check(root, "alpha")).code).toBe(EXIT_OK);
 });
 
-it("reports work-file and documentation problems per app, by app ID or for all", async () => {
+it("reports work-file problems per app, by app ID or for all", async () => {
   const root = fixture({
-    "apps/beta/docs/guide.md": "# Guide\n\nSee [missing](missing.md).\n",
+    "apps/beta/docs/work/be-0001.md": work("be-0001", "shipped"),
     "docs/work/al-0001.md": work("al-0001", "shipped"),
   });
   const all = await check(root);
@@ -302,7 +295,7 @@ it("reports work-file and documentation problems per app, by app ID or for all",
     expect.objectContaining({ code: "status-invalid", path: "docs/work/al-0001.md" }),
   );
   expect(byApp(all.json)[1]).toContainEqual(
-    expect.objectContaining({ line: 3, path: "docs/guide.md" }),
+    expect.objectContaining({ code: "status-invalid", path: "docs/work/be-0001.md" }),
   );
   const beta = await check(root, "beta");
   expect(beta).toMatchObject({ code: EXIT_INVALID, err: "" });

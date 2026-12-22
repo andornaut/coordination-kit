@@ -49,17 +49,7 @@ Give consequential requirements explicit stable anchors, so links to them surviv
 The game accepts a buffered jump on the first grounded frame.
 ```
 
-Run [`check`](../reference/commands.md#check) for every configured app, or name one.
-
-```sh
-coordination-kit check
-coordination-kit check gameplay-app
-```
-
-`check` reads the app's committed documentation at `HEAD` (`docs/` and its top-level Markdown
-files) and reports its revision and whether tracked files differ from it (`dirty`). It reports
-broken local links and anchors as problems. Links in finished work files are records and are not
-checked. To audit a requirement, inspect the implementation and run a focused check or observe
+To audit a requirement, inspect the implementation and run a focused check or observe
 the actual interaction. Record the Git revision, the requirement's anchor, the evidence and one
 result.
 

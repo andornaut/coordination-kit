@@ -18,7 +18,7 @@ apply to every crew of the app. Coordination Kit reports the paths and checks th
 have their instructions but never reads them, so their form stays with the tools that use them.
 See [instructions](../reference/configuration.md#instructions).
 
-`check` applies the work-file and documentation conventions to every configured app. `work list`
+`check` applies the work-file conventions to every configured app. `work list`
 reads every app's work files at its local default branch, with no history walk, and derives one
 milestone per item from front matter and store records. It lists the open items, and with
 `--state closed` the closed history; `work show` prints one item's store record. `status` reads

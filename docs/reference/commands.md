@@ -198,28 +198,23 @@ coordination-kit check [APP]
 ```
 
 Read-only validation of every configured app, or one. For each app it checks work-file front
-matter in the working tree, and local links in the app's `docs/` and
-top-level Markdown at `HEAD` (finished work files are records and are not checked). Run from a
-linked worktree of an app's checkout, it reads that worktree's work files and documentation for
-each app in the checkout; every other app, and every app from anywhere else, is read from its
+matter in the working tree. Run from a linked worktree of an app's checkout, it reads that
+worktree's work files for each app in the checkout; every other app, and every app from anywhere else, is read from its
 primary checkout. Configuration, crew instructions and remotes are always the root's and the
 primary checkout's. Prints
 
 ```text
 {schema, ok,
- apps:     [{app, path, checkout, revision, dirty, workItems}],
+ apps:     [{app, path, checkout, workItems}],
  problems: [{code, message, path, line?, subject}],
  warnings: [{code, message, path}]}
 ```
 
 and exits 1 when there is any problem, 2 on a usage error. `checkout` is the absolute path of the
-checkout the app's files were read from, null when the checkout cannot be read. `revision` is the
-`HEAD` of that checkout the documentation was read at and `dirty` whether tracked files differ from it. Each problem's
+checkout the app's files were read from, null when the checkout cannot be read. Each problem's
 `subject` is its app ID and its `path` is relative to that app. The work-file rules and their
-codes are in [work files](work-files.md#check). Local links and anchors in the documentation must
-resolve (`broken-link`, `broken-anchor`); an app checkout or committed documentation that cannot
-be read is `app-unavailable` or `docs-unavailable`. `warnings` is an empty list: no configuration
-key is deprecated. An app other than the root
+codes are in [work files](work-files.md#check). An app checkout that cannot be read is
+`app-unavailable`. `warnings` is an empty list: no configuration key is deprecated. An app other than the root
 that has its own `coordination-kit.json` is an `app-root-conflict` problem; see
 [one root per app](configuration.md#one-root-per-app). Each crew the app declares in `crews` needs
 its own [instructions](configuration.md#instructions): when its file or the root directory is

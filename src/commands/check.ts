@@ -1,7 +1,6 @@
 // `check [APP]`: read-only validation of every configured app, or of one. For each app it checks
-// work-file front matter in the working tree, and local links in its
-// documentation (`docs/` and top-level Markdown) at HEAD; links in finished work files are records
-// and are not checked. From a linked worktree of an app's checkout, it reads that worktree. An
+// work-file front matter in the working tree. From a linked worktree of an app's checkout, it
+// reads that worktree. An
 // app other than the root with its own coordination-kit.json is a
 // finding: an app belongs to exactly one root. So is a crew the app declares in `crews` without
 // its instructions file, or whose file is also an app's instructions. So is a checkout without
@@ -22,9 +21,7 @@ import { type GitRunner, systemGit } from "../core/git.ts";
 import { journalRenames } from "../store/context.ts";
 import { type App, appNamed, listApps } from "../work/apps.ts";
 import { checkWork } from "../workfiles/check.ts";
-import { auditDocs, type DocsAudit } from "../workfiles/docsAudit.ts";
-import { field, OPEN_STATUSES, readWorkFiles } from "../workfiles/files.ts";
-import { errorMessage, fail, optionalPositional, usage } from "./args.ts";
+import { fail, optionalPositional, usage } from "./args.ts";
 
 export const CHECK_OPTIONS = {} as const;
 
@@ -40,15 +37,7 @@ interface AppCheck {
   readonly path: string;
   /** The checkout whose files were read: the caller's linked worktree, else the primary one. */
   readonly checkout: string | null;
-  /** The HEAD commit documentation was read at, and whether tracked files differ from it. */
-  readonly revision: string | null;
-  readonly dirty: boolean | null;
   readonly workItems: number;
-}
-
-/** The app's documentation: `docs/` and its top-level Markdown files. */
-function documentation(path: string): boolean {
-  return path.startsWith("docs/") || !path.includes("/");
 }
 
 /**
@@ -202,44 +191,21 @@ function checkApp(
     ...instructionsFindings(layout, app),
     ...remoteFindings(app),
   ];
-  const empty = { checkout: null, dirty: null, revision: null, workItems: 0 };
   if (app.reason !== null || app.checkout === null) {
     const findings = [
       { code: "app-unavailable", message: app.reason ?? "no checkout", path: "." },
       ...layoutFindings,
     ];
-    return { findings, report: { ...empty, app: app.id, path: app.path } };
+    return { findings, report: { app: app.id, checkout: null, path: app.path, workItems: 0 } };
   }
-  // From a linked worktree of the app's checkout, its work files and documentation are the
-  // worktree's; the configuration, crews and remote stay the primary checkout's.
+  // From a linked worktree of the app's checkout, its work files are the worktree's; the
+  // configuration, crews and remote stay the primary checkout's.
   const checkout = readCheckout(git, caller, app.checkout);
   const path = app.within === "" ? checkout : join(checkout, ...app.within.split("/"));
   const work = checkWork(hostname(), path, app);
-  const findings: Finding[] = [...layoutFindings, ...work.findings];
-  let audit: DocsAudit | null = null;
-  try {
-    audit = auditDocs(git, checkout, app.within);
-  } catch (error) {
-    findings.push({ code: "docs-unavailable", message: errorMessage(error), path: "docs" });
-  }
-  const finished = new Set(
-    readWorkFiles(path)
-      .filter((file) => !(OPEN_STATUSES as readonly string[]).includes(field(file, "status") ?? ""))
-      .map((file) => file.path.split("\\").join("/")),
-  );
-  findings.push(
-    ...(audit?.findings ?? []).filter(({ path }) => documentation(path) && !finished.has(path)),
-  );
   return {
-    findings,
-    report: {
-      app: app.id,
-      checkout,
-      dirty: audit?.dirty ?? null,
-      path: app.path,
-      revision: audit?.head ?? null,
-      workItems: work.workItems,
-    },
+    findings: [...layoutFindings, ...work.findings],
+    report: { app: app.id, checkout, path: app.path, workItems: work.workItems },
   };
 }
 
