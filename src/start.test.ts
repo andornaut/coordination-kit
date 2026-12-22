@@ -412,7 +412,7 @@ test("a launch joins the crew first, and tells the session its place, items and 
     sent.map((args) => args[args.indexOf("--session") + 1]),
     ["ada", "ada-2"],
   );
-  assert.match(lead!, /^Session ada of crew ada, on claude,.*\nYou lead the crew\./);
+  assert.match(lead!, /^Session ada of crew ada, on claude\.\nYou lead the crew\./);
   assert.match(lead!, /\nYour work items: ada:ada-0001\.\n/);
   assert.match(second!, /\nada leads the crew\./);
   assert.match(

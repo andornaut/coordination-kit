@@ -583,6 +583,7 @@ export async function launchPlanned(
       target = writeLaunchSettings(
         { stateDir },
         wakeServer({ root, stateDir }, true, { ...planned, ...(create ? { create } : {}) }),
+        startupInstructions({ root, stateDir }, crewList, planned, work).path,
         ports.env ?? process.env,
       );
     }

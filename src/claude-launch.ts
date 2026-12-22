@@ -1,7 +1,7 @@
 // What a Claude session launched outside its checkout needs: the settings that `/cd` does not load,
 // and the checks of the checkout and the workspace root before the launch.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 
@@ -166,12 +166,16 @@ const projectSettings = (directory: string): string[] => [
   resolve(directory, ".claude/settings.json"),
 ];
 
+interface LaunchSettings extends Record<string, unknown> {
+  hooks?: { SessionStart: unknown[] };
+}
+
 /**
  * The settings that `/cd CWD` does not load: the checkout's auto memory directory and its
  * SessionStart hooks for the launch. The directory is the one the checkout's settings choose, else
  * the repository's default. It is omitted when every launch directory has the same one.
  */
-export function checkoutSettings(cwd: string, env: Env): Record<string, unknown> {
+export function checkoutSettings(cwd: string, env: Env): LaunchSettings {
   const user = readSettings(userSettings(env));
   const [local, project] = projectSettings(cwd).map(readSettings) as [
     CheckoutSettings,
@@ -218,21 +222,28 @@ export function checkoutProblem(subject: string, cwd: string, env: Env): Problem
 }
 
 /**
- * Write the settings file of a Claude session that launches outside its checkout. It is private,
- * because hook commands are the user's. Each launch replaces or removes it.
+ * Write the settings file of a Claude session: what a launch outside its checkout needs, and a hook that
+ * shows the startup INSTRUCTIONS again after `/clear`. It is private, because hook commands are the
+ * user's. Each launch replaces it.
  */
 export function writeLaunchSettings<
   S extends Pick<Session, "conversation" | "cwd" | "harness" | "launchCwd">,
->({ stateDir }: Pick<Layout, "stateDir">, session: S, env: Env): S & Pick<Session, "settingsFile"> {
+>(
+  { stateDir }: Pick<Layout, "stateDir">,
+  session: S,
+  instructions: string,
+  env: Env,
+): S & Pick<Session, "settingsFile"> {
   if (session.harness !== "claude") {
     return session;
   }
   const path = frontendFile(stateDir, session.conversation, "settings.json");
   const settings = session.launchCwd ? checkoutSettings(session.cwd, env) : {};
-  if (!Object.keys(settings).length) {
-    rmSync(path, { force: true });
-    return session;
-  }
+  const show = {
+    matcher: "clear",
+    hooks: [{ type: "command", command: `cat ${quote(instructions)}` }],
+  };
+  settings.hooks = { SessionStart: [...(settings.hooks?.SessionStart ?? []), show] };
   writePrivate(path, `${JSON.stringify(settings, null, 2)}\n`);
   return { ...session, settingsFile: path };
 }

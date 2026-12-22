@@ -182,17 +182,26 @@ test("the launch settings file is private, replaced on change and never a follow
   const { cwd, dir, env, project } = checkout(t);
   const layout = { stateDir: join(dir, "state") };
   const session = { harness: "claude" as const, conversation: "conversation", cwd, launchCwd: dir };
-  const { settingsFile } = writeLaunchSettings(layout, session, env);
+  const { settingsFile } = writeLaunchSettings(layout, session, "/state/it's.md", env);
   assert.equal(settingsFile, join(dir, "state/session-frontends/conversation.settings.json"));
   assert.equal(statSync(settingsFile).mode & 0o777, 0o600);
   project(sessionStart({ hooks: [command("x")] }));
-  writeLaunchSettings(layout, session, env);
-  assert.equal(passed(JSON.parse(readFileSync(settingsFile, "utf8"))).length, 1);
+  writeLaunchSettings(layout, session, "/state/it's.md", env);
+  const [own, shown, ...rest] = passed(JSON.parse(readFileSync(settingsFile, "utf8")));
+  assert.equal(own!.matcher, "startup|resume");
+  assert.deepEqual(shown, {
+    matcher: "clear",
+    hooks: [{ type: "command", command: String.raw`cat '/state/it'\''s.md'` }],
+  });
+  assert.deepEqual(rest, []);
   rmSync(settingsFile);
   const other = join(dir, "other");
   writeFileSync(other, "kept");
   symlinkSync(other, settingsFile);
-  assert.throws(() => writeLaunchSettings(layout, session, env), /not an owned file/);
+  assert.throws(
+    () => writeLaunchSettings(layout, session, "/state/it's.md", env),
+    /not an owned file/,
+  );
   assert.equal(readFileSync(other, "utf8"), "kept");
 });
 

@@ -88,6 +88,10 @@ records by itself. The frontend keeps its launch ID in its command line, and
 kept, `start` rewrites its markers to the current ID, and a relaunch resumes the
 current ID.
 
+The launch settings of every Claude session hold a `SessionStart` hook for `clear`, which prints the
+session's startup instructions into the new conversation. They stay as they were at the start; the
+kits' commands print the current work items.
+
 A Codex reset is recorded by [`rebind`](../reference/commands.md#rebind), which
 a pane hook runs, and `crew list` reports the earlier IDs in `codexResetFrom`.
 Such a session is verified only when the pane's title and markers also show the

@@ -53,7 +53,7 @@ export function startupInstructions(
   const crew = crewEntry(crewList, session.crew);
   const taken = lost.map(({ item, session: taker }) => `${item} (${taker})`);
   const facts = [
-    `Session ${name} of crew ${crew.address}, on ${harness}, conversation ${conversation}.`,
+    `Session ${name} of crew ${crew.address}, on ${harness}.`,
     lead ? "You lead the crew." : `${crew.sessions[0]} leads the crew.`,
     `Working directory: ${cwd}`,
     ...(harness === "codex" && crew.codexNativeCwd !== cwd

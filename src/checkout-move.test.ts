@@ -343,7 +343,7 @@ test("a session whose launch directory is its checkout launches there without a 
   assert.equal((await run(start, "app")).code, 0);
   const [launch] = launches();
   assert.equal(launch![launch!.indexOf("-c") + 1], cwd);
-  assert.doesNotMatch(launch!.at(-1)!, /\/cd |--settings|'--'/);
+  assert.doesNotMatch(launch!.at(-1)!, /\/cd |'--'/);
   assert.equal(sent.length, 1);
 });
 

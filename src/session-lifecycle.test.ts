@@ -374,7 +374,7 @@ test("instructions state the facts, each kit's command, and the app and crew ins
   assert.equal(
     codex,
     [
-      `Session ada-tech of crew ada/tech, on codex, conversation ${id(1)}.`,
+      `Session ada-tech of crew ada/tech, on codex.`,
       "You lead the crew.",
       `Working directory: ${root}/ada`,
       `The conversation's own directory is ${root}, which only groups it.`,
@@ -384,7 +384,7 @@ test("instructions state the facts, each kit's command, and the app and crew ins
   assert.equal(
     claude,
     [
-      `Session ada-tech-2 of crew ada/tech, on claude, conversation ${id(2)}.`,
+      `Session ada-tech-2 of crew ada/tech, on claude.`,
       "ada-tech leads the crew.",
       `Working directory: ${root}/ada`,
       ...shared,
