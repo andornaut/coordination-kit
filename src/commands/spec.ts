@@ -40,7 +40,6 @@ import {
 const BINARY = "coordination-kit";
 /** The placeholder each string option shows in help. */
 const VALUES: Readonly<Record<string, string>> = {
-  also: "ID",
   app: "ID",
   body: "TEXT",
   "body-file": "FILE",
@@ -87,6 +86,7 @@ const INBOX = {
   summary:
     "take the messages offered to your session and list them with their bodies beside your " +
     "crew's other open messages; --peek records nothing",
+  text: "default",
 } as const satisfies GroupedSpec;
 /** Commands by their words: a noun group and its verb. */
 /* eslint-disable sort-keys -- Specification order is the public command help order. */
@@ -119,15 +119,13 @@ export const SPECS = {
     summary: "read one message with its body and wake diagnostics, without recording anything",
   },
   "msg close": {
-    forms: [
-      ["ID", "work?", "superseded-by?", "question?", "evidence?"],
-      ["ID", "superseded-by", "also", "work?", "evidence?"],
-    ],
+    forms: [["ID...", "work?", "superseded-by?", "question?", "evidence?"]],
     group: "msg",
     options: MSG_CLOSE_OPTIONS,
     summary:
-      "close as handled or superseded, optionally citing the linked user answer as question:ID " +
+      "close messages as handled or superseded, all or none, optionally citing the linked user answer as question:ID " +
       "evidence and recording the work item it continues in",
+    text: "default",
     values: { question: "SAFE_ID" },
   },
   "msg history": {

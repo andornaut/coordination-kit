@@ -82,7 +82,7 @@ describe("per-message wake status", () => {
       outcome: "refused",
       wake: result.wake.evidence.wake,
     });
-    await storeClose(recipient, FIRST, {});
+    await storeClose(recipient, [FIRST], {});
     expect(await storePeekMessage(sender, FIRST)).toMatchObject({
       message: { state: "closed" },
       wake: { nextAction: "none" },
@@ -142,7 +142,7 @@ describe("per-message wake status", () => {
     settle();
     const later = await storeSend(sender, { body: "New arrival.", key: "second", to: ART_CREW });
     await storeInbox(recipient, {});
-    await storeClose(recipient, FIRST, {});
+    await storeClose(recipient, [FIRST], {});
 
     const status = await storePeekMessage(sender, FIRST);
     expect(status.firstWake).toMatchObject({

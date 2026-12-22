@@ -15,7 +15,7 @@ export interface Io {
   readonly err: (text: string) => void;
   /** The running entry file (dist/cli.js in a build); absent for in-process callers. */
   readonly entry?: string;
-  /** The global `--format`: JSON by default, `text` for people where a command has a text form. */
+  /** The global `--format`, else the command's default. */
   readonly format?: OutputFormat;
 }
 

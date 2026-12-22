@@ -19,12 +19,12 @@ The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It u
 Every command accepts these options once each, anywhere before `--`. `--root` and `--format` take
 their value as `--NAME VALUE` or `--NAME=VALUE`.
 
-| Option                | Meaning                                                                                     |
-| --------------------- | ------------------------------------------------------------------------------------------- |
-| `--root DIR`          | The root, else a nonempty `COORDINATION_KIT_ROOT`, else the working directory.              |
-| `--format json\|text` | JSON by default. `text` prints the form for people where a command has one, today `status`. |
-| `-h`, `--help`        | The help of the command or topic the other words name.                                      |
-| `--version [--json]`  | The version; with `--json` or `--format json`, `{"schema":1,"version":V,"distSha256":H}`.   |
+| Option                | Meaning                                                                                             |
+| --------------------- | --------------------------------------------------------------------------------------------------- |
+| `--root DIR`          | The root, else a nonempty `COORDINATION_KIT_ROOT`, else the working directory.                      |
+| `--format json\|text` | JSON by default, but text for `msg inbox` and `msg close`. `status` and `work list` also have text. |
+| `-h`, `--help`        | The help of the command or topic the other words name.                                              |
+| `--version [--json]`  | The version; with `--json` or `--format json`, `{"schema":1,"version":V,"distSha256":H}`.           |
 
 `--format` takes only `json` or `text`; any other value, and `text` for a command without a text
 form, is a usage error. `help [WORDS...]` prints the help the words name.
@@ -96,8 +96,9 @@ such as `30s`, `15m` or `2h`, or `0`. Any other value is a usage error.
 
 ### Output and exit status
 
-Commands print one JSON object on stdout, whose first key is `schema`, with three exceptions: `--format text`
-on `status` and `work list`, the forms for people; [work file](#work-file), which prints a work file's path; and `--version` without `--json`, which prints the
+Commands print one JSON object on stdout, whose first key is `schema`, with three exceptions: the text
+forms, which [msg inbox](#msg-inbox) and [msg close](#msg-close) print by default and `status` and
+`work list` print with `--format text`; [work file](#work-file), which prints a work file's path; and `--version` without `--json`, which prints the
 version. Validation results, from [check](#check) and [crew check](#crew-check), report
 `{schema, ok, problems, warnings}` plus their own facts. `problems` and `warnings` are lists of
 `{code, message, path?, line?, subject?}`: `subject` is the app or address concerned, `path` is
@@ -697,12 +698,36 @@ coordination-kit msg inbox [--peek]
 
 Takes the messages offered to the calling session in one transaction, including those a session
 that no longer runs or has left had taken, clears a wake that went to it and starts a new wake
-failure streak for the crew. Prints
-`{schema, crew, session, count, messages, others, next}`: `messages` are the session's messages with
-their bodies, `others` the crew's other open messages without bodies, each with `takenBy`, the
-session that has it, or null. `next` is `msg close ID` for the first message, preceded by the count
-when there are several, else null. `--peek` prints the same listing and takes nothing, so it works
+failure streak for the crew. `--peek` prints the same listing and takes nothing, so it works
 while the crew is held.
+
+Prints text, or one line when there are no messages:
+
+```text
+1 message for dashboard-builder of dashboard/builder
+
+Message 1 of 1
+ID: 00000000-0000-4000-8000-000000000001
+From: dashboard/reviewer (verified)
+Sent: 2026-11-04T03:00:00.000Z
+Work: dashboard:dash-0017
+Body:
+    The whole body, each line indented by four spaces.
+
+Other open messages of the crew:
+00000000-0000-4000-8000-000000000002 from delivery-kit, taken by dashboard-builder-2
+
+Next, once handled: msg close 00000000-0000-4000-8000-000000000001
+```
+
+Only the listing itself has unindented lines, and control characters in a body print as `\xNN`, so a
+body cannot imitate another message. `Work` gives the item the message was sent to and its `work`
+links.
+
+`--format json` prints `{schema, crew, session, count, messages, others, next}`: `messages` are the
+session's messages with their bodies, `others` the crew's other open messages without bodies, each
+with `takenBy`, the session that has it, or null. `next` is `msg close ID` for the first message,
+preceded by the count when there are several, else null.
 
 ### msg show
 
@@ -716,17 +741,18 @@ Prints one message with its body, its first wake and its latest wake diagnostics
 ### msg close
 
 ```text
-coordination-kit msg close ID [--work [APP:]WORK_ID] [--superseded-by ID] [--question SAFE_ID] [--evidence REF ...]
-coordination-kit msg close ID --superseded-by ID --also ID ... [--work [APP:]WORK_ID] [--evidence REF ...]
+coordination-kit msg close ID... [--work [APP:]WORK_ID] [--superseded-by ID] [--question SAFE_ID] [--evidence REF ...]
 ```
 
-Closes a message, taken or not, recording `--superseded-by` and `--work` as `APP:WORK_ID`, the
-item the message continues in, which need not exist or be open. Any
+Closes messages, taken or not, in one transaction that writes nothing if any of them fails. The
+options apply to every message. Records `--superseded-by` and `--work` as `APP:WORK_ID`, the
+item the messages continue in, which need not exist or be open. Any
 session of the message's crew, or the operator, closes it (`not-recipient`). `--question` cites the
-crew's answered question linked to this message as `question:ID` evidence. `--also` closes further
-messages with the same
-successor and evidence in one transaction that writes nothing if any of them fails; it prints
-`{schema, results}` in input order. Repeating the same close is a no-op.
+crew's answered question linked to the message as `question:ID` evidence; a question links one
+message, so it closes one. Repeating the same close is a no-op.
+
+Prints `Closed ID` or, for a repeat, `Already closed ID` per message. `--format json` prints
+`{schema, message, duplicate}` for one message and `{schema, results}`, in input order, for several.
 
 ### msg history
 

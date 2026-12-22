@@ -117,16 +117,13 @@ stays with its session while that session runs; track a wait in the work item, q
 depends on. [`crew leave`](commands.md#crew-leave) closes the open messages sent to the leaving
 session alone and returns the ones it had taken to `sent`, waking a running session of the crew.
 
-To supersede several messages with one successor, name each additional message with `--also` and
-cite the same evidence:
+`msg close` takes several IDs and records the same options on each in one transaction, or nothing if
+any of them cannot be closed. For example, to supersede several messages with one successor:
 
 ```sh
-coordination-kit msg close "$first" --also "$second" --also "$third" \
+coordination-kit msg close "$first" "$second" "$third" \
   --superseded-by "$successor" --evidence "$decision"
 ```
-
-The batch writes the same successor and evidence on every listed message in one transaction, or
-nothing if any of them cannot be closed.
 
 For `--evidence`, cite a durable artifact, commit or receipt as one token of at most 512
 characters from letters, digits and `._:/#@+-`, starting with a letter or digit, such as

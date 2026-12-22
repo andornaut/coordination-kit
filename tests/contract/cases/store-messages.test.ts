@@ -61,13 +61,22 @@ async function lifecycle(
   const sent = await run(ws, sender, send);
   const { id } = sent.message as { id: string };
   const work = `${ws.game}:ck-0017`;
-  const close = ["msg", "close", id, "--work", work, "--evidence", "commit:abc123"];
+  const close = [
+    "msg",
+    "close",
+    "--format=json",
+    id,
+    "--work",
+    work,
+    "--evidence",
+    "commit:abc123",
+  ];
   const outputs = [
     sent,
     await run(ws, sender, send),
-    await run(ws, recipient, ["msg", "inbox", "--peek"]),
-    await run(ws, recipient, ["msg", "inbox"]),
-    await run(ws, recipient, ["msg", "inbox"]),
+    await run(ws, recipient, ["msg", "inbox", "--format=json", "--peek"]),
+    await run(ws, recipient, ["msg", "inbox", "--format=json"]),
+    await run(ws, recipient, ["msg", "inbox", "--format=json"]),
     await run(ws, sender, ["msg", "show", id]),
     await run(ws, recipient, close),
     await run(ws, recipient, close),
@@ -199,7 +208,7 @@ describe("store messages", () => {
       message: { from: "delivery-kit", senderVerification: "declared", to: ws.game },
     });
     const { id } = first.message as { id: string };
-    expect(await ok(session, ["msg", "inbox", "--peek"])).toMatchObject({
+    expect(await ok(session, ["msg", "inbox", "--format=json", "--peek"])).toMatchObject({
       count: 1,
       crew: ws.game,
       messages: [{ body: BODY, from: "delivery-kit", id }],

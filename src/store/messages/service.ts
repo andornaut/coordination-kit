@@ -164,7 +164,7 @@ export async function storeSend(
   });
 }
 
-interface InboxOutput {
+export interface InboxOutput {
   readonly schema: 1;
   readonly crew: string;
   readonly session: string;
@@ -245,33 +245,22 @@ export async function storePeekMessage(
   );
 }
 
-interface WriteOutput {
-  readonly schema: 1;
-  readonly message: MessageView;
-  readonly duplicate: boolean;
-}
+/** One result for one message, else `results` in the order given. */
+export type CloseOutput = { readonly schema: 1 } & (
+  WriteResult | { readonly results: readonly WriteResult[] }
+);
 
-/** Close one message, or several superseded by the same successor, in one transaction. */
+/** Close every message with the same input in one transaction: all close or none does. */
 export async function storeClose(
   context: StoreServiceContext,
-  id: string,
+  ids: readonly string[],
   input: CloseInput,
-  additional: readonly string[] = [],
-): Promise<WriteOutput | { readonly schema: 1; readonly results: readonly WriteResult[] }> {
+): Promise<CloseOutput> {
   const actor = identifyCaller(registry(context), context.env, context.layout);
   return withStore(context, (store) =>
     store.transaction(() => {
-      if (additional.length === 0) {
-        return { ...closeMessage(store, actor, id, input), schema: 1 as const };
-      }
-      const messages = [id, ...additional];
-      if (input.supersededBy === undefined || new Set(messages).size !== messages.length) {
-        throw new StoreError("invalid-supersession-batch");
-      }
-      return {
-        results: messages.map((each) => closeMessage(store, actor, each, input)),
-        schema: 1 as const,
-      };
+      const results = ids.map((id) => closeMessage(store, actor, id, input));
+      return { ...(results.length === 1 ? results[0]! : { results }), schema: 1 as const };
     }),
   );
 }

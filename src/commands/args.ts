@@ -122,20 +122,20 @@ export const systemClock: Clock = () => new Date();
 
 /**
  * Parse `args` strictly against `options`: an unknown option, a missing option value, a
- * single-value option given more than once, or a positional count other than `positionals` throws
- * `Usage`. Options declared `multiple` repeat.
+ * single-value option given more than once, or a positional count other than `positionals` (none
+ * for `"several"`) throws `Usage`. Options declared `multiple` repeat.
  */
 export function parseOptions<const O extends Options>(
   options: O,
   args: readonly string[],
-  positionals = 0,
+  positionals: number | "several" = 0,
 ): { readonly values: Parsed<O>; readonly positionals: string[] } {
   // An ID descriptor names the first positional argument, never a flag.
   const { id, ...flags } = options;
   let parsed;
   try {
     parsed = parseArgs({
-      allowPositionals: positionals > 0 || id !== undefined,
+      allowPositionals: positionals !== 0 || id !== undefined,
       args: [...args],
       options: flags,
       strict: true,
@@ -155,6 +155,12 @@ export function parseOptions<const O extends Options>(
       }
       seen.add(token.name);
     }
+  }
+  if (positionals === "several") {
+    if (parsed.positionals.length === 0) {
+      throw new Usage("expected at least 1 positional argument", "positional-count");
+    }
+    return { positionals: parsed.positionals, values: parsed.values as Parsed<O> };
   }
   if (id !== undefined && parsed.positionals.length === positionals + 1) {
     (parsed.values as Values).id = parsed.positionals.shift()!;
@@ -212,9 +218,9 @@ export function verbFamily<C>(contextOf: (io: Io, root: string) => C): <Result>(
   command: string,
   options: Options,
   action: (context: C, values: Values, positionals: readonly string[]) => Result,
-  positionals?: number | "optional",
+  positionals?: number | "optional" | "several",
   outcome?: (result: Awaited<Result>) => Outcome,
-  /** The text form `--format text` prints in place of the JSON line. */
+  /** The text form the format `text` prints in place of the JSON line. */
   render?: (result: Awaited<Result>) => string,
 ) => Handler {
   return (command, options, action, positionals = 0, outcome, render) =>

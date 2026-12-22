@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { TEST_CONTEXT } from "../../core/testFixtures.ts";
-import { storeFixture, withStore } from "../testStore.ts";
-import { keyedMessageId, storeClose } from "./service.ts";
+import { keyedMessageId } from "./service.ts";
 
 describe("keyedMessageId", () => {
   it("derives one ID per sender and key", () => {
@@ -20,25 +18,4 @@ describe("keyedMessageId", () => {
       );
     },
   );
-});
-
-describe("storeClose", () => {
-  const FIRST = keyedMessageId("game-coordinator", "first");
-  const SECOND = keyedMessageId("game-coordinator", "second");
-
-  it.each([
-    ["without a successor", {}, [SECOND]],
-    ["that repeats a message", { supersededBy: SECOND }, [FIRST]],
-  ])("refuses a batch %s with invalid-supersession-batch", async (_name, input, additional) => {
-    const { layout } = storeFixture();
-    const context = { ...TEST_CONTEXT, layout };
-    const head = () => {
-      return withStore(layout, (store) => store.head().seq);
-    };
-    const before = head();
-    await expect(storeClose(context, FIRST, input, additional)).rejects.toMatchObject({
-      code: "invalid-supersession-batch",
-    });
-    expect(head()).toBe(before);
-  });
 });

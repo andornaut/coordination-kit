@@ -27,7 +27,7 @@ const run = (args, input, shell = false, where = cwd) => {
 };
 const start = (id, source, nativeCwd = cwd) => run(["crew", "join", crew, "--mistral-hook"], { hook_event_name: "session_start", parent_session_id: null, session_id: id, cwd: nativeCwd, source });
 const end = id => run(["session", "end", crew], { hook_event_name: "session_end", parent_session_id: null, session_id: id, cwd, reason: "clear" });
-const inbox = where => run(["msg", "inbox"], undefined, true, where);
+const inbox = where => run(["msg", "inbox", "--format=json"], undefined, true, where);
 const report = {};
 report.before = inbox();
 report.start = start(first, "startup");

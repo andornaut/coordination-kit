@@ -124,7 +124,7 @@ describe("dispatcher", () => {
       "question open [SAFE_ID] --title TEXT [--work [APP:]WORK_ID] [--option LABEL ...]",
     );
     expect((await dispatch("msg", "close", "--help")).out).toContain(
-      "msg close ID [--work [APP:]WORK_ID]",
+      "msg close ID... [--work [APP:]WORK_ID]",
     );
     expect((await dispatch("help", "crew")).out).toContain("crew check [CREW...]");
     expect((await dispatch("help", "work")).out).toContain("work close WORK [--ci-timeout ");

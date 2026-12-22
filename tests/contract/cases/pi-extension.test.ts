@@ -101,7 +101,7 @@ describe("Pi extension", () => {
     cli(ws, ["msg", "send", "--to", crew, "--body", "one"]);
     await vi.waitFor(() => expect(first.sent).toEqual([{ text }]), WAIT);
     // Pi's bash tool commands carry PI_SESSION_ID.
-    cli(ws, ["msg", "inbox"], { PI_SESSION_ID: FIRST });
+    cli(ws, ["msg", "inbox", "--format=json"], { PI_SESSION_ID: FIRST });
     first.idle = false;
     cli(ws, ["msg", "send", "--to", crew, "--body", "two"]);
     await vi.waitFor(

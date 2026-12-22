@@ -63,7 +63,9 @@ describe("wake recovery", () => {
       "failed",
       "failed",
     ]);
-    const inbox = (await run(ws, COORDINATOR, ["msg", "inbox"])) as { messages: InboxMessage[] };
+    const inbox = (await run(ws, COORDINATOR, ["msg", "inbox", "--format=json"])) as {
+      messages: InboxMessage[];
+    };
     expect(inbox.messages).toMatchObject([
       { from: "coordination-kit/watchdog", senderVerification: "verified", state: "taken" },
     ]);

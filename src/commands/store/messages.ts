@@ -32,6 +32,7 @@ import {
   type Values,
 } from "../args.ts";
 import { storeContext, storeVerb, workReference } from "./context.ts";
+import { closeText, inboxText } from "./messageText.ts";
 
 export const MSG_SEND_OPTIONS = {
   body: { type: "string" },
@@ -45,7 +46,6 @@ export const MSG_SEND_OPTIONS = {
 } as const;
 
 export const MSG_CLOSE_OPTIONS = {
-  also: { multiple: true, type: "string" },
   evidence: { multiple: true, type: "string" },
   question: { type: "string" },
   "superseded-by": { type: "string" },
@@ -181,30 +181,20 @@ export const msgSend: Handler = async (io, root, args) => {
 export const msgClose: Handler = storeVerb(
   "msg close",
   MSG_CLOSE_OPTIONS,
-  (context, values, [id]) => {
+  (context, values, ids) => {
     const work = text(values, "work");
     const supersededBy = text(values, "superseded-by");
     const question = text(values, "question");
-    const additional = (values.also as string[] | undefined) ?? [];
-    if (additional.length > 0 && question !== undefined) {
-      throw new Usage("--also cannot be combined with --question");
-    }
-    if (additional.length > 0 && supersededBy === undefined) {
-      throw new Usage("--also needs --superseded-by", { kind: "missing", name: "superseded-by" });
-    }
-    return storeClose(
-      context,
-      id!,
-      {
-        evidence: (values.evidence as string[] | undefined) ?? [],
-        ...(question === undefined ? {} : { question }),
-        ...(supersededBy === undefined ? {} : { supersededBy }),
-        ...(work === undefined ? {} : { work: workReference(context, work) }),
-      },
-      additional,
-    );
+    return storeClose(context, ids, {
+      evidence: (values.evidence as string[] | undefined) ?? [],
+      ...(question === undefined ? {} : { question }),
+      ...(supersededBy === undefined ? {} : { supersededBy }),
+      ...(work === undefined ? {} : { work: workReference(context, work) }),
+    });
   },
-  1,
+  "several",
+  undefined,
+  closeText,
 );
 
 export const msgHistory: Handler = storeVerb(
@@ -230,8 +220,13 @@ export const msgHistory: Handler = storeVerb(
 );
 
 /** `msg inbox [--peek]`: `--peek` lists the same messages and records nothing. */
-export const inbox: Handler = storeVerb("msg inbox", INBOX_OPTIONS, (context, values) =>
-  storeInbox(context, { peek: values.peek === true }),
+export const inbox: Handler = storeVerb(
+  "msg inbox",
+  INBOX_OPTIONS,
+  (context, values) => storeInbox(context, { peek: values.peek === true }),
+  0,
+  undefined,
+  inboxText,
 );
 
 /** `msg show ID`: one message with its body and wake diagnostics, recording nothing. */

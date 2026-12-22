@@ -367,7 +367,9 @@ describe("crew leave", () => {
     const { kit, operator, read } = setup();
     const sent = await operator("msg", "send", "--to", KIT, "--body", "Review.");
     const { id } = (sent.json as { message: { id: string } }).message;
-    expect((await kit("msg", "inbox")).json).toMatchObject({ messages: [{ id, takenBy: KIT }] });
+    expect((await kit("msg", "inbox", "--format=json")).json).toMatchObject({
+      messages: [{ id, takenBy: KIT }],
+    });
     const wakes = () =>
       read((store) => store.events({ kinds: ["wake.claimed", "wake.refused"] }).length);
     const before = wakes();
