@@ -10,7 +10,7 @@ import {
   setHold,
 } from "../decisions/questions.ts";
 import { closeMessage, readInbox, sendMessage } from "../messages/messages.ts";
-import { recordSession } from "../sessions/handoffs.ts";
+import { recordSession } from "../sessions/sessions.ts";
 import { GAME, storeFixture, TECH } from "../testStore.ts";
 import { finishWork, readWorkRecords, startWork } from "../work-records/work.ts";
 import { storePrune } from "./prune.ts";

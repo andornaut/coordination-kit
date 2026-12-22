@@ -19,7 +19,6 @@ import { optionalRegistry, type StoreServiceContext, withStore } from "../store/
 import type { Store } from "../store/db.ts";
 import { RENAME_KIND, renamedKey, renameEventKey, type RenameStep } from "../store/renames.ts";
 import { retiredApps } from "../store/retirements.ts";
-import { openHandoffsFor } from "../store/sessions/handoffs.ts";
 import { identifyCaller, OPERATOR_ACTOR, sessionOf } from "../store/sessions/identity.ts";
 import { type Actor, ReasonedStoreError, StoreError } from "../store/types.ts";
 import { renamedOwners } from "../workfiles/owner.ts";
@@ -199,18 +198,6 @@ function authorize(
   return actor;
 }
 
-/** Refuse a role in an open handoff or a registry transfer that has not finished. */
-function refuseHandoffs(store: Store, registry: Registry | undefined, step: Plan) {
-  for (const { from } of step.roles) {
-    const transfer = registry?.transfers.some(
-      (entry) => entry.roles.includes(from) && entry.phase !== "active-confirmed",
-    );
-    if (openHandoffsFor(store, from).length > 0 || transfer === true) {
-      throw new ReasonedStoreError("rename-handoff-open", from);
-    }
-  }
-}
-
 export interface RenameOutput {
   readonly schema: 1;
   readonly kind: "app" | "role";
@@ -245,9 +232,6 @@ export async function renameIdentity(
     const actor = authorize(context, registry, step);
     recorded = { actor, step };
     return store.transaction(() => {
-      if (!step.resumed) {
-        refuseHandoffs(store, registry, step);
-      }
       const edits = ownerEdits(layout, (key) => renamedKey(step, key));
       if (!exists(layout.varDir)) {
         mkdirSync(layout.varDir, { mode: 0o700 });

@@ -23,7 +23,7 @@
   configured app. The reserved `coordination-kit/operator` and `coordination-kit/watchdog` are
   refused.
 - `ownership` other than `active`, or `phase` `held` or `source-held`, withholds wakes, and the
-  phase refuses `role join` with `session-held`, except from a handoff's target harness. A registry
+  phase refuses `role join` with `session-held`. A registry
   entry records a binding; it never proves that a session is running.
 - Every writer holds `registry.lock`, rejects a changed `revision`, validates the result, writes
   durably and increments `revision`. Coordination Kit seeds the registry at revision 1 and
@@ -38,7 +38,7 @@
 rebinds, oldest first: distinct canonical UUIDs, at most 16, keeping the newest. A Claude process
 keeps the ID it was launched with after `/clear`, so a running session whose launch ID is the
 current Claude conversation or in this list is the role's session. Every other change of the
-Claude binding (a first bind, `role join --replace`, a handoff target's join on Claude) and every
+Claude binding (a first bind or `role join --replace`) and every
 change of the role's effective harness removes the field. An absent field is an empty chain;
 registries written before 23.3.0 have none, and nothing migrates them.
 
@@ -56,11 +56,6 @@ Configuration and events name roles, never conversation IDs. Only these write bi
 - `role join ADDRESS --replace` replaces the role's conversation on its effective harness with the
   calling session's, for a session that has ended. Its `session.started` event records the
   replaced ID.
-- `role join ADDRESS` from the target harness of an open handoff records the role's conversation on
-  that harness, leaving its effective harness unchanged; the store records the session as the
-  handoff's target.
-- [`handoff complete`](commands.md#handoff-complete) makes the target harness effective for every
-  role of the handoff; [`handoff cancel`](commands.md#handoff-cancel) restores each source.
 - [`role rename`](commands.md#role-rename) renames role keys, `operations` app IDs, bus owners and transfer
   roles, keeping each binding.
 - [`role retire`](commands.md#role-retire) removes an app's role keys with their bindings, its
@@ -72,7 +67,7 @@ Configuration and events name roles, never conversation IDs. Only these write bi
 A role's effective harness is its `harness` override, else the top-level `harness`. An override
 equal to the default is removed. The other harness's conversation IDs stay in place. A changed
 revision during any of these writes is `registry-conflict`. See
-[sessions and handoffs](store.md#sessions-and-handoffs).
+[sessions](store.md#sessions).
 
 `codexResetFrom` records proven Codex reset predecessors from `role rebind`, oldest first, at
 most 16, omitted when empty. An unrelated Codex binding change or harness flip clears the chain.

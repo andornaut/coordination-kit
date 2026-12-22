@@ -7,16 +7,9 @@ import { main } from "../../cli.ts";
 import { TEST_CLOCK, TEST_CONTEXT, TEST_HOST } from "../../core/testFixtures.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { Store } from "../../store/db.ts";
-import {
-  listHolds,
-  listQuestions,
-  openQuestion,
-  recordQuestionAnswer,
-  setHold,
-} from "../../store/decisions/questions.ts";
+import { openQuestion, recordQuestionAnswer } from "../../store/decisions/questions.ts";
 import { readInbox, sendMessage } from "../../store/messages/messages.ts";
 import { wakeRecipient, wakeState } from "../../store/messages/wake.ts";
-import { recordHandoffTarget, requireHandoff } from "../../store/sessions/handoffs.ts";
 import { COORDINATOR, GAME, storeFixture, TECH, TECH_CODEX } from "../../store/testStore.ts";
 
 const ROLE = `${GAME}/tech`;
@@ -74,9 +67,6 @@ describe("Mistral harness core", () => {
     );
     expect((await run(["msg", "inbox"], { VIBE_SESSION: "1" })).err).toContain("caller-unbound");
     expect(
-      (await run(["handoff", "open", "--harness", "claude", ROLE], { VIBE_SESSION: "1" })).err,
-    ).toContain("caller-unbound");
-    expect(
       (await run(["msg", "inbox"], { VIBE_SESSION: "1", CODEX_THREAD_ID: TECH_CODEX })).err,
     ).toContain("caller-ambiguous");
     expect(readRegistry(layout)).toEqual(before);
@@ -112,62 +102,6 @@ describe("Mistral harness core", () => {
     } finally {
       store.close();
     }
-  });
-
-  it("refuses a recorded Mistral target without live evidence, preserving holds and questions", async () => {
-    const { bind, layout, read, run } = setup();
-    read((store) => {
-      setHold(
-        store,
-        { role: ROLE, nativeId: TECH },
-        { id: "independent", scope: "role", reason: "Pause" },
-      );
-      openQuestion(
-        store,
-        { role: ROLE, nativeId: TECH },
-        { id: "q-move", title: "Continue?", harness: "claude" },
-      );
-    });
-    expect((await run(["handoff", "open", "--harness", "mistral", ROLE])).json).toMatchObject({
-      handoff: { to: "mistral", state: "preparing" },
-    });
-    expect((await run(["handoff", "ready", ROLE])).code).toBe(0);
-    expect((await run(["handoff", "send", "ho-1"])).code).toBe(0);
-    expect((await run(["handoff", "complete", "ho-1"])).err).toContain("handoff-target-unbound");
-    // Simulate the future verified native identity at the existing target-recording boundary.
-    updateRegistry(TEST_CLOCK, layout, readRegistry(layout).revision, (draft) => {
-      draft.roles[ROLE]!.conversations.mistral = VIBE;
-    });
-    read((store) =>
-      recordHandoffTarget(store, ACTOR, {
-        handoff: requireHandoff(store, "ho-1"),
-        role: ROLE,
-        nativeId: VIBE,
-        replace: false,
-      }),
-    );
-    expect((await run(["handoff", "complete", "ho-1"])).err).toContain("handoff-target-unbound");
-    expect(readRegistry(layout).roles[ROLE]!.harness).toBeUndefined();
-    expect(
-      read((store) => listHolds(store).find((hold) => hold.id === "independent")),
-    ).toMatchObject({ state: "active" });
-    expect(read((store) => listQuestions(store, { role: ROLE }))).toMatchObject([
-      { id: "q-move", state: "pending" },
-    ]);
-    expect((await run(["handoff", "cancel", "ho-1"])).code).toBe(0);
-    expect(readRegistry(layout).roles[ROLE]!.harness).toBeUndefined();
-    bind();
-    expect((await run(["handoff", "open", "--harness", "codex", ROLE])).json).toMatchObject({
-      handoff: { from: "mistral", to: "codex" },
-    });
-    expect((await run(["handoff", "cancel", "ho-2"])).code).toBe(0);
-    expect(readRegistry(layout).roles[ROLE]!.harness).toBe("mistral");
-    expect((await run(["handoff", "open", "--harness", "codex", ROLE])).code).toBe(0);
-    expect((await run(["handoff", "ready", ROLE])).code).toBe(0);
-    expect((await run(["role", "join", ROLE], { CODEX_THREAD_ID: TECH_CODEX })).code).toBe(0);
-    expect((await run(["handoff", "send", "ho-3"])).code).toBe(0);
-    expect((await run(["handoff", "complete", "ho-3"])).code).toBe(0);
-    expect(readRegistry(layout).roles[ROLE]!.harness).toBe("codex");
   });
 
   it("retains the user-answer fence for a Mistral question", () => {

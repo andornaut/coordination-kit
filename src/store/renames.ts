@@ -212,21 +212,13 @@ export function renamePayload(renames: Renames, kind: string, payload: JsonObjec
   return mapObject(renames, payload, kind.startsWith("msg."));
 }
 
-/**
- * Event keys that embed a name: `work.*:APP:WORK_ID`, `handoff.ready:ID:ROLE` and
- * `handoff.target:ID:CONVERSATION:TRANSITION:ROLE` (older keys omit `TRANSITION`).
- */
+/** Event keys that embed a name: `work.*:APP:WORK_ID`. */
 export function renameKey(renames: Renames, event: Pick<StoredEvent, "key" | "kind">): string {
   const { key, kind } = event;
   if (kind.startsWith("work.") && key.startsWith(`${kind}:`)) {
     const rest = key.slice(kind.length + 1);
     const at = rest.indexOf(":");
     return at <= 0 ? key : `${kind}:${renames.app(rest.slice(0, at))}${rest.slice(at)}`;
-  }
-  if ((kind === "handoff.ready" || kind === "handoff.target") && key.startsWith(`${kind}:`)) {
-    // The role is the last part; a role key holds no `:`.
-    const at = key.lastIndexOf(":");
-    return at <= kind.length ? key : `${key.slice(0, at + 1)}${renames.role(key.slice(at + 1))}`;
   }
   return key;
 }

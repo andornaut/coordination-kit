@@ -31,7 +31,6 @@ import { holdsRole, listHolds, listQuestions } from "../store/decisions/question
 import { messageRows } from "../store/messages/messages.ts";
 import { OPEN_MESSAGE_STATES } from "../store/messages/states.ts";
 import { RETIRE_KIND, retireEventKey } from "../store/retirements.ts";
-import { openHandoffsFor } from "../store/sessions/handoffs.ts";
 import { identifyCaller, OPERATOR_ACTOR, sessionOf } from "../store/sessions/identity.ts";
 import {
   type Actor,
@@ -53,14 +52,7 @@ const PROBE_MS = 5000;
 /** One thing that keeps the app from retiring, and the command that settles it. */
 export interface Blocker {
   readonly kind:
-    | "handoff"
-    | "hold"
-    | "message"
-    | "question"
-    | "session"
-    | "session-unknown"
-    | "work"
-    | "work-file";
+    "hold" | "message" | "question" | "session" | "session-unknown" | "work" | "work-file";
   readonly id: string;
   readonly settle: string;
 }
@@ -275,16 +267,6 @@ function storeBlockers(store: Store, plan: Pick<Plan, "app" | "roles">): Blocker
       id: question.id,
       kind: "question",
       settle: `question answer ${question.id}, or question cancel ${question.id}`,
-    });
-  }
-  const handoffs = new Set(
-    roles.flatMap((role) => openHandoffsFor(store, role).map(({ id }) => id)),
-  );
-  for (const id of handoffs) {
-    blockers.push({
-      id,
-      kind: "handoff",
-      settle: `handoff complete ${id}, or handoff cancel ${id}`,
     });
   }
   for (const role of roles) {

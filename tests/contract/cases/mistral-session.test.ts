@@ -40,26 +40,8 @@ if (mode === "replacement") {
   console.log(JSON.stringify(report));
   process.exit(0);
 }
-report.start = start(first, "startup", cwd, role, mode === "handoff-replace");
+report.start = start(first, "startup");
 report.marker = marker();
-if (mode === "stale-exit" || mode === "stale-clear") {
-  if (mode === "stale-clear") {
-    report.clear = start(second, "clear");
-    report.inactive = marker();
-  }
-  console.log(JSON.stringify(report));
-  process.exit(0);
-}
-if (mode === "handoff" || mode === "handoff-replace") {
-  report.list = run(["role", "list", role]);
-  report.targetInbox = inbox();
-  report.peek = run(["msg", "inbox", "--peek"], undefined, true);
-  report.completed = run(["handoff", "complete", "ho-1"], undefined, true);
-  report.send = run(["msg", "send", "--to", role, "--body", "Manual original"], undefined, true);
-  report.inbox = inbox();
-  console.log(JSON.stringify(report));
-  process.exit(0);
-}
 report.child = run(["role", "join", role, "--mistral-hook"], { hook_event_name: "session_start", parent_session_id: first, session_id: third, cwd, source: "startup" });
 report.afterChild = marker();
 report.list = run(["role", "list", role]);
@@ -213,64 +195,6 @@ describe("Mistral native hook wire", () => {
     expect(report.final).toMatchObject({ nativeId: THIRD, active: true });
     expect(ws.registry().roles[role]!.conversations.mistral).toBe(THIRD);
   });
-  it("registers a held Mistral handoff target and collects a manually guarded original after completion", () => {
-    const ws = workspace();
-    const role = `${ws.game}/tech`;
-    const cli = join(KIT_ROOT, "dist", "cli.js");
-    const env = { HOME: ws.home, PATH: process.env.PATH };
-    ws.writeRegistry({
-      schema: 1,
-      revision: 1,
-      harness: "claude",
-      roles: { [role]: { conversations: { claude: SECOND } } },
-    });
-    for (const args of [
-      ["handoff", "open", "--harness", "mistral", role],
-      ["handoff", "ready", role],
-      ["handoff", "send", "ho-1"],
-    ]) {
-      const setup = spawnSync(process.execPath, [cli, "--root", ws.coordinator, ...args], {
-        cwd: ws.repo,
-        env,
-        encoding: "utf8",
-      });
-      expect(setup.status, setup.stderr).toBe(0);
-    }
-    const result = spawnSync(
-      process.execPath,
-      ["-e", fixture, cli, ws.coordinator, ws.repo, role, FIRST, SECOND, THIRD, "handoff"],
-      { cwd: ws.repo, env, encoding: "utf8", timeout: 60_000 },
-    );
-    expect(result.status, result.stderr).toBe(0);
-    const report = JSON.parse(result.stdout);
-    expect(report.start).toMatchObject({
-      code: 0,
-      json: { harness: "mistral", conversation: FIRST, handoff: { state: "sent" } },
-    });
-    expect(report.list.json.roles[0]).toMatchObject({
-      harness: "claude",
-      mistralSession: { nativeId: FIRST, pid: report.marker.pid },
-    });
-    expect(report.targetInbox.err).toContain("caller-unbound");
-    expect(report.peek.code).toBe(0);
-    expect(report.completed.json).toMatchObject({
-      handoff: { state: "completed" },
-      started: [{ role, conversation: FIRST }],
-    });
-    expect(report.send.json.wake).toMatchObject({
-      status: "guarded",
-      evidence: { reason: "manual-inbox-required" },
-    });
-    expect(report.inbox.json).toMatchObject({
-      role,
-      count: 1,
-      messages: [{ body: "Manual original" }],
-    });
-    expect(ws.registry().roles[role]).toMatchObject({
-      harness: "mistral",
-      conversations: { mistral: FIRST },
-    });
-  });
   it("requires explicit hook replacement for an ended, bound Mistral role", () => {
     const ws = workspace();
     const role = `${ws.game}/tech`;
@@ -300,78 +224,6 @@ describe("Mistral native hook wire", () => {
     expect(report.marker.active).toBe(true);
     expect(report.inbox.code).toBe(0);
   });
-
-  it.each(["stale-exit", "stale-clear"])(
-    "refuses completion for %s and accepts an explicit live replacement",
-    (mode) => {
-      const ws = workspace();
-      const role = `${ws.game}/tech`;
-      const cli = join(KIT_ROOT, "dist", "cli.js");
-      const env = { HOME: ws.home, PATH: process.env.PATH };
-      ws.writeRegistry({
-        schema: 1,
-        revision: 1,
-        harness: "claude",
-        roles: { [role]: { conversations: { claude: THIRD } } },
-      });
-      const operator = (...args: string[]) =>
-        spawnSync(process.execPath, [cli, "--root", ws.coordinator, ...args], {
-          cwd: ws.repo,
-          env,
-          encoding: "utf8",
-        });
-      expect(operator("handoff", "open", "--harness", "mistral", role).status).toBe(0);
-      expect(operator("handoff", "ready", role).status).toBe(0);
-      expect(operator("handoff", "send", "ho-1").status).toBe(0);
-      const old = spawnSync(
-        process.execPath,
-        ["-e", fixture, cli, ws.coordinator, ws.repo, role, FIRST, SECOND, THIRD, mode],
-        { cwd: ws.repo, env, encoding: "utf8", timeout: 60_000 },
-      );
-      expect(old.status, old.stderr).toBe(0);
-      const oldReport = JSON.parse(old.stdout);
-      expect(oldReport.start.code).toBe(0);
-      if (mode === "stale-clear") {
-        expect(oldReport.clear.err).toContain("caller-unbound");
-        expect(oldReport.inactive.active).toBe(false);
-      }
-      expect(operator("handoff", "complete", "ho-1").stderr).toContain("handoff-target-unbound");
-      expect(JSON.parse(operator("handoff", "show", "ho-1").stdout)).toMatchObject({
-        handoff: { state: "sent" },
-        holds: [{ state: "active" }],
-      });
-      expect(ws.registry().roles[role]).toMatchObject({
-        conversations: { claude: THIRD, mistral: FIRST },
-      });
-      const replacement = spawnSync(
-        process.execPath,
-        [
-          "-e",
-          fixture,
-          cli,
-          ws.coordinator,
-          ws.repo,
-          role,
-          SECOND,
-          FIRST,
-          THIRD,
-          "handoff-replace",
-        ],
-        { cwd: ws.repo, env, encoding: "utf8", timeout: 60_000 },
-      );
-      expect(replacement.status, replacement.stderr).toBe(0);
-      const report = JSON.parse(replacement.stdout);
-      expect(report.start.json).toMatchObject({
-        conversation: SECOND,
-        replaced: { from: FIRST },
-        handoff: { state: "sent" },
-      });
-      expect(report.completed.json).toMatchObject({
-        handoff: { state: "completed" },
-        started: [{ role, conversation: SECOND }],
-      });
-    },
-  );
 
   it("refuses duplicate live UUIDs for both callers and permits retry after the ambiguity clears", () => {
     const ws = workspace();

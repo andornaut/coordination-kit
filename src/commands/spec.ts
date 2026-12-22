@@ -26,14 +26,7 @@ import {
   QUESTION_LIST_OPTIONS,
   QUESTION_OPEN_OPTIONS,
 } from "./store/questions.ts";
-import {
-  HANDOFF_ID_OPTIONS,
-  HANDOFF_OPEN_OPTIONS,
-  HANDOFF_READY_OPTIONS,
-  HANDOFF_WAIT_OPTIONS,
-  JOIN_OPTIONS,
-  REBIND_OPTIONS,
-} from "./store/session.ts";
+import { JOIN_OPTIONS, REBIND_OPTIONS } from "./store/session.ts";
 import {
   WORK_BLOCK_OPTIONS,
   WORK_ITEM_OPTIONS,
@@ -217,58 +210,6 @@ export const SPECS = {
     summary: "list holds in setting order, optionally owned by or holding the addressed roles",
     values: { id: "ADDRESS", state: "active|released" },
   },
-  "handoff open": {
-    forms: [["harness", "[ADDRESS...]"]],
-    group: "session",
-    options: HANDOFF_OPEN_OPTIONS,
-    summary:
-      "open a handoff to a harness for the addressed roles, or every role on the other harness",
-    values: { harness: "claude|codex|mistral" },
-  },
-  "handoff ready": {
-    forms: [["[ADDRESS]"]],
-    group: "session",
-    options: HANDOFF_READY_OPTIONS,
-    summary:
-      "record your role, or the addressed role whose source session ended, ready and set its handoff hold",
-  },
-  "handoff send": {
-    forms: [["id"]],
-    group: "session",
-    options: HANDOFF_ID_OPTIONS,
-    summary: "mark a handoff sent once every role is ready",
-    values: { id: "ID" },
-  },
-  "handoff complete": {
-    forms: [["id"]],
-    group: "session",
-    options: HANDOFF_ID_OPTIONS,
-    summary:
-      "make the target harness effective for every role, release the handoff holds and wake each role",
-    values: { id: "ID" },
-  },
-  "handoff cancel": {
-    forms: [["id"]],
-    group: "session",
-    options: HANDOFF_ID_OPTIONS,
-    summary: "keep each role on its source harness, release the handoff holds and wake each role",
-    values: { id: "ID" },
-  },
-  "handoff show": {
-    forms: [["id?"]],
-    group: "session",
-    options: HANDOFF_ID_OPTIONS,
-    summary: "print a handoff, else the latest, with per-role ready times and its holds",
-    values: { id: "ID" },
-  },
-  "handoff wait": {
-    forms: [["id", "until", "timeout?"]],
-    group: "session",
-    options: HANDOFF_WAIT_OPTIONS,
-    summary:
-      "wait until a handoff is ready, sent or closed; exit 1 on timeout, 3 once it is cancelled",
-    values: { id: "ID", timeout: "DURATION", until: "ready|sent|closed" },
-  },
   "role join": {
     forms: [
       ["[ADDRESS]"],
@@ -450,7 +391,7 @@ export const SPECS = {
 export type Command = keyof typeof SPECS;
 
 /**
- * Render the ID before any other positional argument, including handoff state. When another form
+ * Render the ID before any other positional argument, including a state. When another form
  * names the ID explicitly, a form without it takes no ID.
  */
 export function synopsis(command: Command): string[] {

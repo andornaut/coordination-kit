@@ -23,18 +23,7 @@ import {
   questionList,
   questionOpen,
 } from "./commands/store/questions.ts";
-import {
-  handoffCancel,
-  handoffComplete,
-  handoffOpen,
-  handoffReady,
-  handoffSend,
-  handoffShow,
-  handoffWait,
-  roleJoin,
-  roleMistralSessionEnd,
-  roleRebind,
-} from "./commands/store/session.ts";
+import { roleJoin, roleMistralSessionEnd, roleRebind } from "./commands/store/session.ts";
 import {
   workAiReview,
   workBlock,
@@ -117,7 +106,7 @@ const USAGE = [
   "  Setup               init",
   "  Work                work, check, status",
   "  Coordination        msg, question, hold",
-  "  Sessions            role, handoff, wake",
+  "  Sessions            role, wake",
   "  Maintenance         store",
   "",
   "Use help TOPIC for a topic's verbs or help TOPIC VERB for one command's syntax.",
@@ -128,13 +117,6 @@ const USAGE = [
 ].join("\n");
 const HANDLERS: Readonly<Record<Command, Handler>> = {
   check,
-  "handoff cancel": handoffCancel,
-  "handoff complete": handoffComplete,
-  "handoff open": handoffOpen,
-  "handoff ready": handoffReady,
-  "handoff send": handoffSend,
-  "handoff show": handoffShow,
-  "handoff wait": handoffWait,
   "hold list": holdList,
   "hold release": holdRelease,
   "hold set": holdSet,

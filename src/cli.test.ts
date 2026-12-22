@@ -141,7 +141,7 @@ describe("dispatcher", () => {
 
   it("requires positional syntax for every supplied ID", () => {
     const commands = Object.entries(SPECS).filter(([, spec]) => "id" in spec.options);
-    expect(commands).toHaveLength(13);
+    expect(commands).toHaveLength(8);
     for (const [, { options }] of commands) {
       const parse = (...args: string[]) => parseOptions(options, args);
       expect(parse("item")).toEqual({ positionals: [], values: { id: "item" } });
@@ -163,7 +163,6 @@ describe("dispatcher", () => {
     ["work", "list", "--", "--root", "one"],
     ["join", "game-coordinator"],
     ["store", "history", "prune"],
-    ["handoff", "open", "--scope", "all"],
   ])("refuses unknown, ambiguous or misplaced arguments for %s %s", async (...argv) => {
     const result = await dispatch(...argv);
     expect(result).toMatchObject({ code: EXIT_USAGE, out: "" });

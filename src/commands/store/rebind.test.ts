@@ -341,8 +341,8 @@ describe("role rebind", () => {
     expect(read((store) => store.events())).toEqual([]);
   });
 
-  it("refuses stale, malformed, cross-role and unlisted threads and an open handoff", async () => {
-    const { layout, native, rebind, run } = setup();
+  it("refuses stale, malformed, cross-role and unlisted threads", async () => {
+    const { layout, native, rebind } = setup();
     const before = readRegistry(layout);
     expect((await rebind(NEXT, NEW)).err).toContain("rebind-source-mismatch");
     expect((await rebind(ART, "bad")).err).toContain("invalid-native-id");
@@ -353,8 +353,6 @@ describe("role rebind", () => {
     native({}, { data: [], nextCursor: null });
     expect((await rebind()).err).toContain("rebind-thread-unverified");
     expect(readRegistry(layout)).toEqual(before);
-    expect((await run(["handoff", "open", "--harness", "claude", ROLE])).code).toBe(0);
-    expect((await rebind()).err).toContain("role-in-handoff");
   });
 
   it("rejects a registry revision change while proving the thread", async () => {

@@ -45,20 +45,11 @@ plain shell, with neither variable set, is the operator, recorded as the reserve
 
 - Writes are attributed to the actual caller. A session caller must own what it changes
   (`not-owner`, `not-recipient`); the operator may act on any record.
-- `role join`, `msg inbox`, `question open`, `handoff ready` without an address and `wake serve`
+- `role join`, `msg inbox`, `question open` and `wake serve`
   need a session and refuse a plain shell with `session-required`.
 - A session that matches no registered role is `caller-unbound`. With both session variables set,
   or a conversation bound to several roles, the caller is `caller-ambiguous`.
-- A handoff target is a session whose conversation a target
-  [role join](#role-join) recorded for a role in an open (`preparing` or `sent`) handoff to the
-  session's harness, and which the registry still holds for that role on that harness. It acts as
-  the role only in [msg send](#msg-send) (verified, from the role), `msg inbox --peek`,
-  [handoff ready ADDRESS](#handoff-ready) for its own role, and [handoff send](#handoff-send) and
-  [handoff complete](#handoff-complete) of its own handoff. Every other command that acts as the
-  role, including `msg inbox` collection, `msg close` and `handoff cancel`, refuses it as
-  `caller-unbound`, as does `handoff ready ADDRESS` for another role. If completion is interrupted
-  after the registry selects the target harness, the open handoff still limits the target to these
-  commands. Retry `handoff complete` to finish activation. Read-only commands need no identity.
+- Read-only commands need no identity.
 
 Vibe's `VIBE_SESSION=1` identifies the Mistral harness only. A Vibe caller needs an active
 marker matching its live `vibe-rs` ancestor, native UUID, role and checkout. Unverified callers
@@ -73,9 +64,9 @@ remain in the inbox. Mistral AI review is unsupported; the review model map acce
 An address is `APP` or `APP/ROLE`. `APP` means every role of the app, including roles added to its
 configuration later; `APP/ROLE` means that one role. A single-role app has one unnamed role,
 addressed and stored as `APP`, so `APP/ROLE` is refused for it. Where a value must name exactly one
-role (`msg send --to` and `--from`, `role join`, `handoff ready`, a work file's `owner` and
-`--owner`), `APP` of an app with several roles is refused: `msg send --to`, `role join`
-and `handoff ready` refuse it with `role-ambiguous`, and `msg send --from` with `sender-invalid`.
+role (`msg send --to` and `--from`, `role join`, a work file's `owner` and
+`--owner`), `APP` of an app with several roles is refused: `msg send --to` and `role join`
+refuse it with `role-ambiguous`, and `msg send --from` with `sender-invalid`.
 `msg send --to APP --default-role` and `role join APP --default-role` name the app's
 [default role](configuration.md#apps-and-roles), which for a single-role app is its only role;
 `--default-role` with `APP/ROLE` is a usage error. App IDs and role names are slugs; see
@@ -279,14 +270,13 @@ coordination-kit role join ADDRESS --mistral-hook [--replace]
 
 Binds the calling session to the addressed role, or resumes the session's existing binding without
 an address, then records the session start and prints the binding, registry phase, counts of
-pending questions, active holds and open messages, and open handoffs. The address is
+pending questions, active holds and open messages. The address is
 `APP/ROLE`, `APP` of a single-role app, or `APP --default-role` for the app's default role; `APP`
 alone of an app with several roles is `role-ambiguous`, and `--default-role` with `APP/ROLE` or
 without an address is a usage error.
 
 - A role with no conversation on its effective harness is bound to the session, and the session's
-  harness becomes the role's harness. An open handoff to the joining harness records the target
-  instead and keeps the source harness effective until completion. The first bind creates the registry.
+  harness becomes the role's harness. The first bind creates the registry.
 - The registry stores no directory for the role: it works in its app's directory in the primary
   checkout ([role directories](configuration.md#role-directories)), whatever directory the session
   joins from, including a linked worktree.
@@ -296,16 +286,8 @@ without an address is a usage error.
   `replaced: {"from": OLD_ID, "revision": N}`). Use `--replace` from a new session when the bound
   session has ended; it does not check that the old conversation is gone, and the fence refuses
   the old conversation from then on. The `session.started` event records the replaced ID as
-  `replaced` in both cases. A rebind of a role in an open handoff is `role-in-handoff`.
-- A role bound on the other harness moves only through a handoff: when an open handoff moves it to
-  the session's harness, the session becomes the role's conversation on that harness and is
-  recorded as the handoff's target (a `handoff.target` event), and the role stays on its source
-  until [handoff complete](#handoff-complete), which starts the target's session. The output is
-  `{schema, role, harness, conversation, bound, registry: {revision}, handoff: {id, state}}`, where
-  `bound` is true when this join recorded the target. Another session already recorded as the
-  target in this handoff is `handoff-target-bound`; `--replace` takes the target over and adds
-  `replaced: {"from": OLD_ID}`. Without such a handoff it is `role-bound`, or
-  `replace-other-harness` with `--replace`.
+  `replaced` in both cases.
+- A role bound on the other harness is `role-bound`, or `replace-other-harness` with `--replace`.
 - A session bound to another role is `caller-bound`. An address for a role the configuration does
   not declare is `role-unconfigured`. A held role is `session-held`. A registry changed since the
   read is `registry-conflict`; run the command again.
@@ -362,8 +344,7 @@ coordination-kit role rebind ADDRESS --from OLD_UUID --to NEW_UUID
 
 Rebinds a Codex role after Workspace Kit has proved a reset (`/clear` or `/new`) in the role's
 managed pane. Run as the operator or the role's directly bound session. The two IDs must be
-canonical, distinct UUIDs. The source must be the role's current Codex binding, with no open
-handoff, and the target must be an unnamed, loaded root thread with no other role binding it.
+canonical, distinct UUIDs. The source must be the role's current Codex binding, and the target must be an unnamed, loaded root thread with no other role binding it.
 Coordination Kit reads the exact source and target threads in the role's checkout or its
 `codexNativeCwd`, then verifies the target with `thread/loaded/list` before changing the registry under
 its revision lock. A target with a native project must match the source project. A fresh
@@ -414,8 +395,8 @@ without `roles`. Each is null when the file is missing. A session's instructions
 followed by the role's own. `codexControlSocket` is the control socket path when any registered
 role is on Codex or has a Codex conversation, else null; an invalid
 [socket setting](#codex-control-socket) refuses `codex-control-socket-invalid`, whose `reason`
-names the setting. A role's `conversations` include a handoff target's. `mistralSession` is `{nativeId,cwd,pid,startTime}` for exactly one live active marker matching
-the role's registered Mistral conversation, including a handoff target, or `null`.
+names the setting. `mistralSession` is `{nativeId,cwd,pid,startTime}` for exactly one live active marker matching
+the role's registered Mistral conversation, or `null`.
 Both lineage arrays are always present. `codexResetFrom` lists proven Codex reset predecessors,
 oldest first. `clearedFrom` is the
 role's [clear chain](registry.md#clear-chain): the IDs its Claude binding was cleared from,
@@ -450,7 +431,7 @@ bound role is on Codex. Exits 0 when there is no problem, else 1 after the repor
 or role is `address-unknown`, and a missing registry `registry-missing`.
 
 Coordination Kit owns what needs a conversation ID: binding with `role join`, `role list`,
-`role check` and handoffs. Workspace Kit owns what needs a process or a terminal pane, so neither
+`role check`. Workspace Kit owns what needs a process or a terminal pane, so neither
 command reports process or pane facts.
 
 #### Codex control socket
@@ -473,7 +454,7 @@ or one role of an app (`role rename APP/OLD APP/NEW`) everywhere in one step:
 
 - `coordination-kit.json`: the app key, or the role in `roles` and `defaultRole`.
 - The store: a `name.renamed` event in the journal. Events keep the names they recorded and read
-  under the new one: messages, questions, holds, handoffs, sessions, work records and their
+  under the new one: messages, questions, holds, sessions, work records and their
   owners, and `FROM:WORK_ID` references in hold targets, links and transfers.
 - The registry's role keys, app operations, bus owners and transfer roles, keeping each binding.
 - Each work file in an app's working tree whose `owner` names the former identity.
@@ -490,8 +471,7 @@ never configured again.
 - Refusals (exit 3): `rename-reserved`, either name is `coordination-kit/operator` or
   `coordination-kit/watchdog`; `rename-unknown`, `FROM` is not configured, or was renamed to
   another name; `rename-target-exists` with `TO` as `reason`, `TO` is configured, is a former
-  name or is a [retired](#role-retire) app; `rename-handoff-open` with the role, a renamed role is
-  in an open handoff or an unfinished registry transfer.
+  name or is a [retired](#role-retire) app.
 - `config-conflict` and `registry-conflict` (exit 1): the configuration or registry changed
   during the command; run it again.
 
@@ -535,7 +515,6 @@ another event.
   | `session-unknown` | `ROLE`        | The Codex control socket does not answer, so whether the session runs is unknown. |
   | `hold`            | hold ID       | An active hold is owned by a role of the app or holds one, the app or its work.   |
   | `question`        | question ID   | A role of the app has a pending question.                                         |
-  | `handoff`         | handoff ID    | A role of the app is in an open handoff.                                          |
   | `message`         | message ID    | A message to a role of the app is not closed, collected or not.                   |
   | `work`            | `APP:WORK_ID` | A work item of the app, or owned by one of its roles, is started and unfinished.  |
   | `work-file`       | `APP:WORK_ID` | The journal closes an item whose committed work file is still open.               |
@@ -619,7 +598,7 @@ coordination-kit msg send --to ADDRESS [--default-role] [--from ADDRESS] [--key 
 Stores a message for the one registered role `--to` names, then attempts one guarded wake. The
 recipient is `APP/ROLE`, `APP` of a single-role app, or with `--default-role` the default role of
 `APP`; `--to APP` of an app with several roles is `role-ambiguous`. The sender is the session's
-binding or a [handoff target](#identity)'s role, the operator at a plain shell, or the address
+binding, the operator at a plain shell, or the address
 `--from` names, which need not be configured
 or registered: a configured app's address must name one of its roles, and any other well-formed
 address except a reserved `coordination-kit` one is a declared sender label. `--key` makes a
@@ -777,121 +756,6 @@ coordination-kit hold list [ADDRESS] [--state active|released]
 Lists holds in setting order, optionally only those owned by or holding the addressed roles; an app
 hold holds every role of its app. A historical hold whose target no longer maps onto a configured
 app or role is still listed without the filter.
-
-## Handoffs
-
-A handoff moves roles from one harness to the other. See [the registry](registry.md) for the
-records and holds.
-
-### handoff open
-
-```text
-coordination-kit handoff open --harness claude|codex|mistral [ADDRESS...]
-```
-
-Opens a handoff with a generated ID `ho-<n>` to the harness `--harness` names for the addressed
-roles, where `APP` names every role of the app, or without an address for every registered role not
-yet on that harness. Every addressed role must be registered (`role-unregistered`), on the other
-harness (`already-on-target`) and in no other open handoff (`handoff-conflict`). A bound source
-or an operator can open it. An unbound target is `caller-unbound`; Workspace Kit opens it on
-the authorized target's behalf from an operator context outside agent ancestry.
-
-### handoff ready
-
-```text
-coordination-kit handoff ready [ADDRESS]
-```
-
-Records a role ready in its open handoff and sets its handoff hold. Without an address, a session
-marks its own role from its own harness: the source session marks itself, a handoff target is
-`not-source`, and a plain shell is `session-required`. With an address, any bound session, the
-operator or the role's own handoff target can recover a role after verifying that its source
-has ended or is safely parked. The event names the caller as actor. Workspace Kit verifies
-source runtime facts; a timeout, exhausted quota or missing visibility alone is insufficient.
-The role must be in an open handoff (`not-in-handoff`) that is still preparing
-(`handoff-not-preparing`), and still on its source harness (`not-source`). Its hold withholds
-source wakes, so collect any needed ephemeral source information before recording readiness.
-
-### handoff send
-
-```text
-coordination-kit handoff send ID
-```
-
-Marks the handoff sent once every role is ready (`handoff-not-ready` otherwise; a completed or
-cancelled handoff is `invalid-transition`). A target session joins with [role join](#role-join)
-and the role's address on the target harness, before or after the send.
-
-### handoff complete
-
-```text
-coordination-kit handoff complete ID
-```
-
-Makes the target harness effective for every role, records each target's session start, releases
-the handoff holds and wakes each role once. Every role needs a target that a target
-[role join](#role-join) recorded during this handoff and that the registry still holds
-(`handoff-target-unbound`); Mistral targets also require a unique live active marker. A
-conversation left on the target harness from an earlier handoff does
-not count. The output adds `started: [{role, conversation, seq}]`, empty on a repeat, so the
-target needs no second `role join`.
-
-### handoff cancel
-
-```text
-coordination-kit handoff cancel ID
-```
-
-Keeps each role on its source harness, releases the handoff holds and wakes each role once. A
-handoff target cannot cancel (`caller-unbound`).
-
-### handoff show
-
-```text
-coordination-kit handoff show [ID]
-```
-
-Prints the handoff, else the latest one, with per-role ready times and recorded targets, and its
-holds:
-
-```text
-{schema, handoff: {id, scope, from, to, state, openedAt, updatedAt,
-                   roles: [{role, from, readyAt, hold, target}]} | null,
- holds: [...]}
-```
-
-### handoff wait
-
-```text
-coordination-kit handoff wait ID --until ready|sent|closed [--timeout DURATION]
-```
-
-Reads the store every two seconds until the handoff reaches `--until`, then prints it as
-`handoff show ID` does and exits 0. `ready` is every role ready, or the handoff sent or completed;
-`sent` is sent or completed; `closed` is completed or cancelled. `--timeout` is a
-[duration](#durations), `10m` by default and at most `1h`; `0` reads once. On timeout it prints
-the last view with `timedOut: true` and exits 1. A missing handoff is `handoff-missing`, and one
-cancelled before reaching `ready` or `sent` is `handoff-cancelled` (exit 3). Needs no identity.
-
-### Target-driven handoff
-
-A user request authorizes the entire handoff for the selected roles and destination harness.
-
-1. A bound source opens the handoff with `handoff open --harness H ADDRESS...`, or Workspace Kit
-   opens it for an unbound target from an authorized operator context outside agent ancestry.
-2. Workspace Kit launches the selected targets. Each target joins and verifies its recorded
-   conversation (Vibe joins through its native startup hook).
-3. Recover state from worktrees, work, questions, holds and inbox originals. Request a handoff
-   note only for necessary ephemeral information. A source can send such a note with
-   `msg send --to ADDRESS --key handoff-note-ID --body-file FILE` before parking.
-4. A cooperating source parks at a safe boundary and runs `handoff ready`. For an unavailable
-   source, Workspace Kit verifies the exact source ended or is safely parked. Its target runs
-   `handoff ready ADDRESS` without requiring a response from the source. Use an authorized
-   operator context for other roles. `handoff wait ID --until ready` observes readiness; a timeout
-   alone is insufficient to recover a source.
-5. The target rechecks scope, readiness and bindings, runs `handoff send ID` and
-   `handoff complete ID`, then collects its inbox and resumes approved work subject to independent
-   holds and pending questions.
 
 ## Work
 

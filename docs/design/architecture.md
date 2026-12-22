@@ -31,7 +31,7 @@ An app that sets `workSync` also shares its work records with its other clones o
 ## Kits in the stack
 
 Ownership between the kits follows what a fact needs. Anything that needs a conversation ID
-belongs to Coordination Kit: `role join`, `role list`, `role check` and handoffs. Anything that needs a
+belongs to Coordination Kit: `role join`, `role list` and `role check`. Anything that needs a
 process or a terminal pane belongs to Workspace Kit, which reads role facts through `role list`
 and `question list` instead of the registry file.
 

@@ -7,8 +7,8 @@ import { main } from "../cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import * as lock from "../core/files/lock.ts";
-import { TEST_CLOCK, TEST_CONTEXT } from "../core/testFixtures.ts";
-import { readRegistry, updateRegistry } from "../registry/store.ts";
+import { TEST_CONTEXT } from "../core/testFixtures.ts";
+import { readRegistry } from "../registry/store.ts";
 import { Store } from "../store/db.ts";
 import { COORDINATOR, GAME, storeFixture, TECH } from "../store/testStore.ts";
 import type { Actor } from "../store/types.ts";
@@ -214,18 +214,12 @@ describe("role rename", () => {
     expect(JSON.parse(result.err).error).toBe(code);
   });
 
-  it("refuses a session of another app and a role in an open handoff", async () => {
-    const { operator, tech } = setup();
+  it("refuses a session of another app", async () => {
+    const { tech } = setup();
     const foreign = await tech("role", "rename", "art-kit", "paint-kit");
     expect(foreign).toMatchObject({
       code: EXIT_REFUSED,
       err: '{"error":"rename-not-authorized","reason":"run as the operator or a session of art-kit"}\n',
-    });
-    expect((await operator("handoff", "open", "--harness", "codex", OLD_TECH)).code).toBe(EXIT_OK);
-    const held = await tech("role", "rename", OLD_TECH, NEW_TECH);
-    expect(held).toMatchObject({
-      code: EXIT_REFUSED,
-      err: `{"error":"rename-handoff-open","reason":"${OLD_TECH}"}\n`,
     });
   });
 });
@@ -283,29 +277,6 @@ describe("rename sequences and races", () => {
     expect((await operator("role", "rename", "art-kit", "brush-kit")).err).toBe(
       '{"error":"rename-unknown"}\n',
     );
-  });
-
-  it("refuses a role in a registry transfer until the transfer is confirmed", async () => {
-    const { layout, operator } = setup();
-    const draft = {
-      from: "claude" as const,
-      marker: "transfer-1",
-      phase: "accepted" as const,
-      roles: [OLD_TECH],
-      to: "codex" as const,
-    };
-    updateRegistry(TEST_CLOCK, layout, 1, (registry) => {
-      registry.transfers.push(draft);
-    });
-    expect(await operator("role", "rename", OLD_TECH, NEW_TECH)).toMatchObject({
-      code: EXIT_REFUSED,
-      err: `{"error":"rename-handoff-open","reason":"${OLD_TECH}"}\n`,
-    });
-    updateRegistry(TEST_CLOCK, layout, 2, (registry) => {
-      registry.transfers[0] = { ...draft, phase: "active-confirmed" };
-    });
-    const renamed = await operator("role", "rename", OLD_TECH, NEW_TECH);
-    expect(renamed.code, renamed.err).toBe(EXIT_OK);
   });
 
   it("exits 1 with config-conflict when the configuration changes before the lock", async () => {

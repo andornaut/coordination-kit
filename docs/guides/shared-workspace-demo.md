@@ -176,8 +176,8 @@ as ready. The planner still needs to review and integrate the candidate.
 
 ### Planner: review and publish the exact change
 
-Read the handoff, set `review_id` to its message ID, and set `candidate` to the commit in its
-link. Review the diff before fast-forwarding and publishing it. Close the handoff when that work
+Read the review request, set `review_id` to its message ID, and set `candidate` to the commit in its
+link. Review the diff before fast-forwarding and publishing it. Close the request when that work
 is complete.
 
 ```sh

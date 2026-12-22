@@ -73,7 +73,7 @@ import { isCurrentWorkAction } from "./workActions.ts";
  * The store question and hold check, run after the registry checks. The default,
  * `questionHoldGuard`, blocks pending questions and holds on the recipient role or its app.
  */
-export type StoreWakeGuard = (store: Store, role: string, harness?: Harness | null) => WakeGuard;
+export type StoreWakeGuard = (store: Store, role: string) => WakeGuard;
 
 /** A guard that passes every recipient, for callers that check questions and holds themselves. */
 
@@ -232,7 +232,7 @@ function checkStoreGuard(context: WakeContext, role: string, harness: Harness): 
     return { reason: WORKSPACE_WAKE_PAUSED, status: "blocked" };
   }
   context.store.refresh();
-  const guard = (context.ports?.storeGuard ?? questionHoldGuard)(context.store, role, harness);
+  const guard = (context.ports?.storeGuard ?? questionHoldGuard)(context.store, role);
   return harness === "mistral" && guard.status === "clear"
     ? { reason: MANUAL_INBOX_REQUIRED, status: "blocked" }
     : guard;

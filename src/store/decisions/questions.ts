@@ -11,7 +11,6 @@ import type { Harness } from "../../registry/schema.ts";
 import type { Store } from "../db.ts";
 import { collectedMessage } from "../messages/collection.ts";
 import type { Cell, ProjectionRow } from "../projectionIndex.ts";
-import { handoffHoldId } from "../projections/handoffs.ts";
 import { secretShape } from "../secrets.ts";
 import { isOperator } from "../sessions/identity.ts";
 import {
@@ -960,17 +959,13 @@ type GuardResult = WakeGuard & {
  * The store wake guard for send-time wakes: a recipient with a pending question, or an active hold
  * on its role or its app, gets no wake. A wake never answers or clears either.
  */
-export function questionHoldGuard(
-  store: Store,
-  role: string,
-  harness?: string | null,
-): GuardResult {
+export function questionHoldGuard(store: Store, role: string): GuardResult {
   const pending = store.index
     .rows("questions")
     .filter((row) => row.role === role && row.state === "pending")
     .sort((a, b) => Number(a.opened_seq) - Number(b.opened_seq))[0];
   if (pending === undefined) {
-    return holdGuard(store, role, harness);
+    return holdGuard(store, role);
   }
   return {
     blocker: { id: pending.id as string, kind: "question", owner: role },
@@ -980,23 +975,10 @@ export function questionHoldGuard(
 }
 
 /** The wake guard without the pending-question check: role and app holds only. */
-export function holdGuard(store: Store, role: string, harness?: string | null): GuardResult {
-  // A handoff hold quiets the source. The target must be woken to release that hold.
-  const targetHolds = new Set(
-    store.index
-      .rows("handoff_roles")
-      .filter(
-        (row) =>
-          row.role === role &&
-          store.index.get("handoffs", [row.handoff!])?.to_harness === (harness ?? ""),
-      )
-      .map((row) => handoffHoldId(row.handoff as string, role)),
-  );
+export function holdGuard(store: Store, role: string): GuardResult {
   const hold = store.index
     .rows("holds")
-    .filter(
-      (row) => holdsRole(row, role) && row.state === "active" && !targetHolds.has(row.id as string),
-    )
+    .filter((row) => holdsRole(row, role) && row.state === "active")
     .sort((a, b) => Number(a.set_seq) - Number(b.set_seq))[0];
   return hold === undefined
     ? { status: "clear" }

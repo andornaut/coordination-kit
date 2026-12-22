@@ -60,19 +60,6 @@ describe("renameEvent", () => {
       links: [{ kind: "work", ref: "games-workspace:gc-0001" }],
       to: "games-workspace",
     });
-    const handoff = renameEvent(
-      renames,
-      event("handoff.opened", "handoff.opened:h-1", {
-        from: "claude",
-        roles: [{ from: "claude", role: "dogs/tech" }],
-        to: "codex",
-      }),
-    );
-    expect(handoff.payload).toEqual({
-      from: "claude",
-      roles: [{ from: "claude", role: "dogs/eng" }],
-      to: "codex",
-    });
     const hold = renameEvent(
       renames,
       event("hold.set", "hold.set:x", { role: "dogs/art", scope: "work:game-coordinator:gc-1" }),
@@ -104,19 +91,6 @@ describe("renameEvent", () => {
       parent: { repository: "games-workspace" },
       repository: "games-workspace",
     });
-    const ready = renameEvent(renames, event("handoff.ready", "handoff.ready:h-1:dogs/tech", {}));
-    expect(ready.key).toBe("handoff.ready:h-1:dogs/eng");
-    const target = renameEvent(
-      renames,
-      event(
-        "handoff.target",
-        `handoff.target:h-1:${"0".repeat(8)}-0000-4000-8000-${"0".repeat(12)}:dogs/tech`,
-        {},
-      ),
-    );
-    expect(target.key).toBe(
-      `handoff.target:h-1:${"0".repeat(8)}-0000-4000-8000-${"0".repeat(12)}:dogs/eng`,
-    );
     const plain = event("msg.sent", "msg.sent:m-2", { from: "dogs/art", to: "kit" }, "dogs/art");
     expect(renameEvent(renames, plain)).toBe(plain);
   });

@@ -414,15 +414,6 @@ describe("role retire blockers", () => {
       "question answer q-1, or question cancel q-1",
     ],
     [
-      "handoff",
-      async ({ root }) => {
-        expect((await cli(root)("handoff", "open", "--harness", "codex", TECH_ROLE)).code).toBe(
-          EXIT_OK,
-        );
-      },
-      "handoff complete ",
-    ],
-    [
       "message",
       async ({ root }) => {
         const sent = await cli(root)("msg", "send", "--to", TECH_ROLE, "--body", "Go.");

@@ -14,7 +14,7 @@ const WORK: ReadonlySet<string> = new Set(WORK_KINDS);
  * messages keep their original and collection, an outstanding wake its events, a role its latest
  * session and an open work item its records. A finished work item keeps only its finish, which
  * closes it whatever its work file says. Closed messages, settled wakes and earlier sessions go.
- * Every other kind stays: questions, decisions, holds and handoffs number their IDs from the
+ * Every other kind stays: questions, decisions and holds number their IDs from the
  * records they keep.
  */
 export function liveEvent(store: Store): (event: StoredEvent) => boolean {

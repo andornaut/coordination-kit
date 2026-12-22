@@ -115,8 +115,8 @@ export interface MessageView {
   readonly id: string;
   readonly from: string;
   /**
-   * The conversation that sent a `verified` original: the sender's bound session, or its handoff
-   * target. Null for a `declared` sender and for Coordination Kit itself.
+   * The conversation that sent a `verified` original: the sender's bound session. Null for a
+   * `declared` sender and for Coordination Kit itself.
    */
   readonly fromConversation: string | null;
   readonly to: string;
@@ -126,8 +126,8 @@ export interface MessageView {
   readonly closedAt: string | null;
   readonly bodySha256: string;
   /**
-   * `verified` when the sending session's binding, or its handoff target, was the sender, or
-   * Coordination Kit itself sent it; `declared` when the sender was named with `--from` or recorded without a binding.
+   * `verified` when the sending session's binding was the sender, or Coordination Kit itself sent
+   * it; `declared` when the sender was named with `--from` or recorded without a binding.
    */
   readonly senderVerification: "verified" | "declared";
   readonly links: readonly MessageLink[];

@@ -137,7 +137,7 @@ function setup(unloaded?: "null" | "missing") {
 describe("standalone Codex wake recovery", () => {
   it("skips inventory until the outstanding recipient is unavailable, then rebinds", async () => {
     const { adds, before, layout, send, state, store, wake } = setup();
-    const dir = join(layout.varDir, "handoffs", role);
+    const dir = join(layout.varDir, "checkpoints", role);
     mkdirSync(dir, { recursive: true });
     const checkpoint = join(dir, "current.md");
     writeFileSync(checkpoint, "keep");
