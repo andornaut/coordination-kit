@@ -337,7 +337,9 @@ function refreshFolder(
   writeDurable(path, updated, {
     mode: stat.mode & 0o777,
     onStage(stage) {
-      if (stage === "synced" && readFileSync(path, "utf8") !== existing) {
+      const current = stage === "synced" ? readFileSync(path, "utf8") : existing;
+      // Another join of the workspace may have written the same content.
+      if (current !== existing && current !== updated) {
         throw new Error(`${INSTRUCTIONS} changed during crew join`);
       }
     },

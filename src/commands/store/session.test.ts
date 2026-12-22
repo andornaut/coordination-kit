@@ -19,6 +19,7 @@ import { sessionNamed } from "../../registry/crews.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { Store } from "../../store/db.ts";
 import { messageStatus } from "../../store/messages/messages.ts";
+import { storeJoin } from "../../store/sessions/service.ts";
 import {
   ART,
   COORDINATOR,
@@ -214,6 +215,34 @@ describe("crew join", () => {
     expect((await stranger("crew", "join", "chibis-way-home/art")).err).toBe(
       `{"error":"session-in-crew","reason":"${CHIBI}"}\n`,
     );
+  });
+
+  it("joins beside a session that joined since the registry was read", async () => {
+    const { layout } = setup();
+    const env = { CLAUDE_CODE_SESSION_ID: STRANGER, PATH: process.env.PATH };
+    const joined = await storeJoin(
+      { clock: TEST_CLOCK, env, layout },
+      {
+        address: CHIBI,
+        prepare: () => {
+          updateRegistry(TEST_CLOCK, layout, null, ({ sessions }) => {
+            sessions.push({
+              conversation: FRESH_CODEX,
+              crew: CHIBI,
+              harness: "codex",
+              joinedAt: TEST_CLOCK().toISOString(),
+              name: "chibi-tech",
+            });
+          });
+        },
+        version: "0.0.0",
+      },
+    );
+    expect(joined).toMatchObject({ joined: true, session: { lead: false, name: "chibi-tech-2" } });
+    expect(readRegistry(layout).sessions.slice(-2)).toMatchObject([
+      { conversation: FRESH_CODEX, name: "chibi-tech" },
+      { conversation: STRANGER, name: "chibi-tech-2" },
+    ]);
   });
 
   it("writes the first registry when a workspace has none", async () => {

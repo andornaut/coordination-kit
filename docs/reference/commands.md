@@ -399,7 +399,8 @@ the session start and prints its orientation:
   `.git/info/exclude`. `instructions` lists each file as `{path, action}`, with `update`,
   `unchanged`, `skipped` (no file, no section or a tracked file) or `markers-invalid` (left as they
   are; the join proceeds).
-- A registry changed since the read is `registry-conflict`; run the command again.
+- Sessions may join at the same moment. `registry-conflict` means that the same conversation did, or
+  that the registry changed while a session was moved; run the command again.
 
 Vibe's main `session_start` hook runs `crew join CREW --mistral-hook` with its JSON on stdin. The
 hook must identify a root session, the exact configured checkout and a live `vibe-rs` ancestor.

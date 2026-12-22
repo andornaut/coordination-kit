@@ -133,16 +133,21 @@ function refuseOtherCrew(existing: SessionRecord | undefined, crew: string | nul
   }
 }
 
-/** Append a new session of `crew` for `harness` and `conversation`. */
+/**
+ * Append a new session of `crew` for `harness` and `conversation`. Other sessions may have joined
+ * since the registry was read, so only one with the same conversation is `registry-conflict`.
+ */
 function addSession(
   context: StoreServiceContext,
-  crews: Registry,
   crew: string,
   harness: Harness,
   conversation: string,
 ): { readonly next: Registry; readonly name: string } {
   let name = "";
-  const next = writeRegistry(context, crews, (draft) => {
+  const next = updateRegistry(context.clock, context.layout, null, (draft) => {
+    if (sessionWithConversation(draft as Registry, harness, conversation) !== undefined) {
+      throw new StoreError("registry-conflict");
+    }
     name = nextSessionName(draft as Registry, context.layout.config, crew);
     draft.sessions.push({
       conversation,
@@ -295,7 +300,7 @@ export async function storeJoin(
     throw new StoreError("caller-unbound");
   }
   request.prepare?.(target);
-  const { name, next } = addSession(context, crews, target, session.harness, session.conversation);
+  const { name, next } = addSession(context, target, session.harness, session.conversation);
   return startSession(context, next, name, request, { joined: true });
 }
 
@@ -404,7 +409,7 @@ export async function storeRecordJoin(
   if (existing !== undefined) {
     return startSession(context, crews, existing.name, request, { joined: false });
   }
-  const { name, next } = addSession(context, crews, crew, harness, conversation);
+  const { name, next } = addSession(context, crew, harness, conversation);
   return startSession(context, next, name, request, { joined: true });
 }
 
