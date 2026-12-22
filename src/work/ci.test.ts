@@ -5,7 +5,7 @@ import {
   CI_NO_RUNS_SETTLE_SECONDS,
   CI_POLL_SECONDS,
   type CiClock,
-  readCiFrom,
+  ciReader,
   waitForCi,
 } from "./ci.ts";
 
@@ -37,14 +37,26 @@ describe("waiting for CI", () => {
       vi.fn((commit: string) =>
         commits.includes(commit) ? { ...reading("failed"), sha: commit } : none(commit),
       );
-    expect(readCiFrom(withRuns("b", "c"), sha, ["a", "b", "c"])).toMatchObject({
+    expect(ciReader(withRuns("b", "c"), sha, ["a", "b", "c"])()).toMatchObject({
       sha: "b",
       state: "failed",
     });
     const own = withRuns(sha, "b");
-    expect(readCiFrom(own, sha, ["b"]).sha).toBe(sha);
+    expect(ciReader(own, sha, ["b"])().sha).toBe(sha);
     expect(own).toHaveBeenCalledOnce();
-    expect(readCiFrom(withRuns(), sha, ["a"])).toEqual(none(sha));
+    // A repeat reads the commit that had runs, or the newest one, not the whole range again.
+    const read = withRuns("b");
+    const again = ciReader(read, sha, ["a", "b", "c"]);
+    again();
+    read.mockClear();
+    expect(again().sha).toBe("b");
+    expect(read.mock.calls).toEqual([[sha], ["b"]]);
+    const empty = withRuns();
+    const later = ciReader(empty, sha, ["a", "b"]);
+    expect(later()).toEqual(none(sha));
+    empty.mockClear();
+    expect(later()).toEqual(none(sha));
+    expect(empty.mock.calls).toEqual([[sha], ["b"]]);
   });
 
   it("reads again while a run is pending and returns once every run has finished", async () => {

@@ -83,23 +83,31 @@ export async function waitForCi(
   }
 }
 
-/** The CI runs on `sha`, or without any those on the first of `later` that has some. */
-export function readCiFrom(
+/**
+ * Reads the CI runs on `sha`, or without any those on the first of `later` that has some. A repeat
+ * reads that commit alone, or the newest one while none has runs, as only its push may be recent.
+ */
+export function ciReader(
   read: (sha: string) => ForgeCi,
   sha: string,
   later: readonly string[],
-): ForgeCi {
-  const own = read(sha);
-  if (own.runs.length > 0) {
-    return own;
-  }
-  for (const commit of later) {
-    const reading = read(commit);
-    if (reading.runs.length > 0) {
-      return reading;
+): () => ForgeCi {
+  let commits = later;
+  return () => {
+    const own = read(sha);
+    if (own.runs.length > 0) {
+      return own;
     }
-  }
-  return own;
+    for (const commit of commits) {
+      const reading = read(commit);
+      if (reading.runs.length > 0) {
+        commits = [commit];
+        return reading;
+      }
+    }
+    commits = commits.slice(-1);
+    return own;
+  };
 }
 
 /** The first commits after `sha` on the app's published default branch, oldest first. */
@@ -148,8 +156,10 @@ export async function defaultBranchCi(
   const forge = createForge(found);
   const later = laterCommits(context, app, sha);
   try {
-    return await waitForCi(context.ciClock ?? SYSTEM_CI_CLOCK, timeoutSeconds, () =>
-      readCiFrom((commit) => forge.readCi(commit), sha, later),
+    return await waitForCi(
+      context.ciClock ?? SYSTEM_CI_CLOCK,
+      timeoutSeconds,
+      ciReader((commit) => forge.readCi(commit), sha, later),
     );
   } catch (error) {
     if (error instanceof ForgeError) {

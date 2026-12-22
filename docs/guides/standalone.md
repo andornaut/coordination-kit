@@ -216,7 +216,7 @@ journals. The first sync creates an independent branch, with no history shared w
 branch. Each fetch and push updates the remote-tracking ref, so `git log
 origin/coordination-kit-work` shows the journal as of the last sync. Every reader of the repository can read
 the shared items, so trust its writers with work decisions and restrict branch writes
-accordingly. Sessions, assignments, messages, holds, block reasons, ready summaries
+accordingly. Sessions, assignments, messages, block reasons, ready summaries
 and evidence references stay local. The CLI never copies the private journal to Git.
 
 ### Resolve divergent work

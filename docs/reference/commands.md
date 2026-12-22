@@ -775,8 +775,8 @@ coordination-kit msg inbox [--peek]
 Takes the messages offered to the calling session in one transaction, including those a session
 that no longer runs or has left had taken, closes those
 [for information only](messages.md#messages-for-information-only), clears a wake that went to it and starts a new wake
-failure streak for the crew. `--peek` prints the same listing and takes nothing, so it works
-while the crew is held.
+failure streak for the crew. `--peek` prints the same listing and takes nothing, so a later
+`msg inbox` still offers them.
 
 Prints the messages, or one line when there are none:
 

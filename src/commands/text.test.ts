@@ -91,7 +91,7 @@ describe("text output", () => {
 
   it("prints memberships, crews, renames, wakes and the store without registry internals", async () => {
     const { coordinator, operator, root, stranger, tech } = setup();
-    const unchanged = "AGENTS.md needed no update\n";
+    const unchanged = `No managed section to update in ${join(root, "AGENTS.md")}\n`;
     expect(await tech("crew", "join")).toBe(
       `Already a member of ${TECH_CREW} as archie-tech, its lead\n${unchanged}`,
     );

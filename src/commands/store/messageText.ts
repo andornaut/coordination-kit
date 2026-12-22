@@ -1,5 +1,5 @@
 // The text forms of the `msg` verbs.
-import { ELSEWHERE, RESERVED_CREWS } from "../../core/address.ts";
+import { ELSEWHERE, RESERVED_CREWS, senderName } from "../../core/address.ts";
 import { shellWord } from "../../core/cli/command.ts";
 import { counted, indented, textOf } from "../../core/cli/text.ts";
 import type {
@@ -14,12 +14,6 @@ type Sender = Pick<MessageView, "from" | "fromRoot">;
 
 /** A session elsewhere whose crew is unknown. */
 const unknown = ({ from }: Sender) => from === ELSEWHERE;
-
-/** The sender: a crew of this root, or a crew or unknown session of another workspace. */
-function sender(message: Sender): string {
-  const name = unknown(message) ? "unknown session" : message.from;
-  return message.fromRoot === null ? name : `${name} in ${message.fromRoot}`;
-}
 
 /**
  * The command that answers a message; CREW for an unknown session of another workspace. A reserved
@@ -49,7 +43,7 @@ function messageLines(message: MessageView, position: string | null): string[] {
     `ID: ${message.id}`,
     message.fromRoot === null && !unknown(message)
       ? `From: ${message.from} (${message.senderVerification})`
-      : `From: ${sender(message)}`,
+      : `From: ${senderName(message)}`,
     ...reply(message),
     `Sent: ${message.createdAt}`,
     ...(message.item === null ? [] : [`Item: ${message.item}`]),
@@ -86,7 +80,9 @@ export function inboxText({ crew, messages, others, session }: InboxOutput): str
           : session !== null
             ? `for ${session}`
             : "not taken";
-      lines.push(`${id} from ${sender(other)}, ${holder}${fyi ? ", for information only" : ""}`);
+      lines.push(
+        `${id} from ${senderName(other)}, ${holder}${fyi ? ", for information only" : ""}`,
+      );
     }
   }
   lines.push(...nextLines(messages));

@@ -19,7 +19,9 @@ function instructionsLines(files: readonly InstructionsRefresh[]): string[] {
       ? [`Updated the managed section of ${path}`]
       : action === "markers-invalid"
         ? [`Left ${path} as it is: its managed section needs one valid pair of markers`]
-        : [],
+        : action === "skipped"
+          ? [`No managed section to update in ${path}`]
+          : [],
   );
   return lines.length > 0 ? lines : ["AGENTS.md needed no update"];
 }

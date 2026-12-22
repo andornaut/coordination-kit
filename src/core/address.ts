@@ -22,6 +22,19 @@ export const WATCHDOG = "coordination-kit/watchdog";
  * message records beside it, so no reader takes that crew for one of this root.
  */
 export const ELSEWHERE = "coordination-kit/workspace";
+
+/** The sender for a reader: a crew of this root, or a crew or unknown session of another workspace. */
+export function senderName({
+  from,
+  fromRoot,
+}: {
+  readonly from: string;
+  readonly fromRoot: string | null;
+}): string {
+  const name = from === ELSEWHERE ? "unknown session" : from;
+  return fromRoot === null ? name : `${name} in ${fromRoot}`;
+}
+
 /**
  * Reserved identities are crews of the coordination-kit app. No app may declare, bind or send as
  * them, and `coordination-kit` alone addresses only that app's configured crews.

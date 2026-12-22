@@ -16,7 +16,7 @@ const ACTIONS: Readonly<Record<string, string>> = {
 
 function fileLine({ action, path }: File): string {
   return action === "preserve-tracked"
-    ? `Kept ${path}, which Git tracks`
+    ? `Kept ${path}, which Git tracks: add its section yourself, from init --format json`
     : `${ACTIONS[action]} ${path}`;
 }
 

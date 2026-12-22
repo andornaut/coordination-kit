@@ -16,6 +16,7 @@ import { StoreError } from "../store/types.ts";
 import { cliAt, runCli } from "../testCli.ts";
 import { collectStatus, type StatusReport, StatusUsageError } from "./collect.ts";
 import { storeUnavailableReason } from "./sources.ts";
+import { renderText } from "./text.ts";
 
 const GAME = "sample-game";
 const KIT = "sample-kit";
@@ -186,6 +187,17 @@ describe("status", () => {
     const unknown = await cli(fixture, "missing");
     expect(unknown).toMatchObject({ code: EXIT_REFUSED, out: "" });
     expect(unknown.err).toBe('{"error":"address-unknown"}\n');
+  });
+
+  it("names a sender elsewhere and a wake that did not arrive", () => {
+    const report = run(fixture, TECH_CREW);
+    const [message] = report.unread;
+    const wake = { ...message!.wake, outcome: "refused", reason: "session-not-running" } as const;
+    const from = "coordination-kit/workspace";
+    const text = renderText({ ...report, unread: [{ ...message!, from, fromRoot: "/w", wake }] });
+    expect(text).toContain(
+      `- ${UNREAD} from unknown session in /w to ${TECH_CREW}, wake refused (session-not-running)\n`,
+    );
   });
 
   it("prints the wake pause and the store sections as text", async () => {

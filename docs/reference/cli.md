@@ -48,7 +48,6 @@ No kit has a `migrate` command. A migration is a one-off script run in a planned
 | `claude`, `codex`, `mistral`, `pi` or `pi-roam` | harness            | positional harness name                      |
 | The root's delivery process                     | runner             | root, delivery or managed runner             |
 | One authorized delivery                         | delivery (`--key`) | departure, one-off delivery, request receipt |
-| Recorded withholding of wakes or work           | hold               | `--held`                                     |
 | Tracked unit of work                            | work item          | task, proposed item, work-file item          |
 | Failing validation result                       | problems           | findings, problem                            |
 | Non-failing note                                | warnings           | notes                                        |

@@ -117,7 +117,8 @@ describe("WakeWatcher", () => {
     expect(watcher.poll()).toBeUndefined();
     answer(["a"]);
     await vi.waitFor(() => expect(watcher.poll()).toMatchObject({ seq: 1 }));
-    // A restart asks again; a wake written while it asks is the one announcement.
+    // A restart asks again; a wake written while it asks is checked for its own
+    // senders and is the one announcement.
     rmSync(path);
     watcher.restart();
     expect(watcher.poll()).toBeUndefined();
@@ -125,7 +126,12 @@ describe("WakeWatcher", () => {
     expect(watcher.poll()).toBeUndefined();
     answer(["a"]);
     await vi.waitFor(() => expect(watcher.seen).toBe(-1));
-    expect(watcher.poll()).toMatchObject({ seq: 1 });
+    expect(watcher.poll()).toBeUndefined();
+    answer(["a", "b"]);
+    await vi.waitFor(() => expect(watcher.seen).toBe(0));
+    const announced = vi.fn(() => true);
+    expect(watcher.poll(announced)).toMatchObject({ seq: 1 });
+    expect(announced).toHaveBeenCalledWith(expect.anything(), ["a", "b"]);
     expect(watcher.poll()).toBeUndefined();
     // The answer of an earlier start sets nothing, and no message waiting announces nothing.
     watcher.restart();

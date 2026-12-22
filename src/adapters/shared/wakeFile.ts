@@ -184,10 +184,10 @@ export class WakeWatcher {
   /** The start whose check runs. */
   #checking: number | undefined;
   /**
-   * The senders of the messages that waited at the last check, none after a failed one; undefined
-   * when no message waited or a wake was announced since.
+   * The seq of the last check and the senders of the messages that waited, none after a failed one;
+   * undefined when no message waited or a wake was announced since.
    */
-  #pending: readonly string[] | undefined;
+  #pending: { readonly senders: readonly string[]; readonly seq: number } | undefined;
 
   /**
    * `seen` is the last seq a replaced server announced for the same session record. With
@@ -237,11 +237,11 @@ export class WakeWatcher {
     } else if (wake.seq <= this.#seen) {
       return undefined;
     }
-    if (this.#waiting !== undefined && this.#pending === undefined) {
+    if (this.#waiting !== undefined && this.#pending?.seq !== wake.seq) {
       this.#check(this.#waiting, wake.seq);
       return undefined;
     }
-    if (!announce(wake, this.#pending ?? [])) {
+    if (!announce(wake, this.#pending?.senders ?? [])) {
       return undefined;
     }
     this.#pending = undefined;
@@ -262,9 +262,9 @@ export class WakeWatcher {
       )
       .then((pending) => {
         if (start === this.#start) {
-          // One below the seq read: the next poll announces it, or a higher one written since.
+          // One below the seq read: the next poll announces it, or checks a higher one written since.
           this.#seen = pending === undefined ? seq : seq - 1;
-          this.#pending = pending;
+          this.#pending = pending === undefined ? undefined : { senders: pending, seq };
         }
         if (this.#checking === start) {
           this.#checking = undefined;
