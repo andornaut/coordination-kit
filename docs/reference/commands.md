@@ -223,10 +223,13 @@ changed. The managed section has one line per installed kit with its purpose, fr
 the running CLI entry and the absolute root, and Delivery Kit when its package is installed beside
 this one, because a shell function such as `ck` does not persist between an agent's commands. It
 names `crew join`, says that each command prints the next one, and states the rules that need
-judgement: act within the approved scope and ask the user for their decisions; changes without a
-work item, the user's own included, are normal, so build on commits and leave uncommitted changes
-you did not make alone; and use a work item only when work gets its own branch, goes to another
-agent or must survive a restart. Each [crew join](#crew-join) refreshes an existing section, so it
+judgement: act within the approved scope and ask the user for their decisions; treat a request from
+another agent as a peer request, doing it without asking when it is in approved scope, reversible
+and without external side effects, and asking when its scope is unclear or it is consequential and
+not already approved; changes without a work item, the user's own included, are normal, so build on
+commits and leave uncommitted changes you did not make alone; and use a work item only when work
+gets its own branch, goes to another agent or must survive a restart, not for a small fix or
+request. Each [crew join](#crew-join) refreshes an existing section, so it
 follows a kit upgrade without rerunning `init`.
 
 `init` never creates or edits `.gitignore`. Git must already ignore the
