@@ -72,10 +72,14 @@ describe("wake recovery", () => {
     const { layout, send, store } = await setup();
     breakWakeFile(layout, TECH_SESSION);
     expect(await send(TECH_CREW)).toMatchObject({ status: "failed" });
-    expect(outstandingWake(store, TECH_CREW, TECH_SESSION)).toBeNull();
+    expect(
+      outstandingWake(store, TECH_CREW, { conversation: TECH, session: TECH_SESSION }),
+    ).toBeNull();
     expect(await send(TECH_CREW)).toMatchObject({ status: "failed" });
     store.rebuild();
-    expect(outstandingWake(store, TECH_CREW, TECH_SESSION)).toBeNull();
+    expect(
+      outstandingWake(store, TECH_CREW, { conversation: TECH, session: TECH_SESSION }),
+    ).toBeNull();
   });
 
   it("reports a crew once after three failed or unexpectedly refused wakes, and a pull resets the streak", async () => {

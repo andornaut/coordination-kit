@@ -208,8 +208,10 @@ session states the choice probed, less work notices no longer current. One adapt
 
 A wake is attempted only when the crew has `sent` messages the chosen session may take and that
 session has no outstanding wake that covers them. A session's wake is outstanding from its claim
-until the session reads its inbox or leaves, or the wake is refused or fails; a wake to one
-session neither replaces nor covers another session's. An outstanding wake covers a later message
+until the session reads its inbox or leaves, or the wake is refused or fails, and only while the
+session keeps the conversation the wake went to: after a Claude `/clear` or a Codex rebind moves
+the session, the next message wakes the new conversation. A wake to one session neither replaces
+nor covers another session's. An outstanding wake covers a later message
 for the session whose sender already sent one of the messages that wake was claimed or coalesced
 for.
 A message from any other sender, or any message while a Claude session's wake server is
@@ -237,9 +239,9 @@ does not run and the wake is `session-not-running`.
 
 An inbox read by the woken session clears the outstanding wake on either harness. A `refused` or
 `failed` wake leaves nothing outstanding, so the next stored message attempts one new wake. An
-`accepted` or Codex `ambiguous` wake stays outstanding until that session reads its inbox or
-leaves, whatever conversation the session has by then; a wake for another session of the crew
-does not coalesce with it. An adapter error raised
+`accepted` or Codex `ambiguous` wake stays outstanding until that session reads its inbox, leaves
+or moves to another conversation; a wake for another session of the crew does not coalesce with
+it. An adapter error raised
 before anything reaches the harness is `failed`, with its cause as the reason: the refusal code,
 `wake-error-CODE` for a system error such as `wake-error-enoent`, else `wake-error`. Only a Codex
 error after the queue request may have gone out is `ambiguous`. A claim with no completion after

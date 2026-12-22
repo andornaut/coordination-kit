@@ -33,10 +33,11 @@ import { JsonFileError } from "../../core/files/durable.ts";
 import { isCanonicalUuid, sha256Hex } from "../../core/ids.ts";
 import { isRecord } from "../../core/validate.ts";
 import { crewLead, crewSessions, sessionNamed } from "../../registry/crews.ts";
-import type { Harness } from "../../registry/schema.ts";
+import type { Harness, Registry } from "../../registry/schema.ts";
 import { readRegistry, RegistryCrewUnconfigured, RegistryInvalid } from "../../registry/store.ts";
 import type { Store } from "../db.ts";
 import { holdGuard, questionHoldGuard } from "../decisions/questions.ts";
+import type { ProjectionRow } from "../projectionIndex.ts";
 import { blockerPayload, safeWakeBlocker, safeWakeReason } from "../projections/messageWake.ts";
 import { connectCodex, offerTarget, type RunState, sessionStates } from "../sessions/running.ts";
 import {
@@ -262,14 +263,26 @@ function untakenIds(store: Store, crew: string, session: string | null): string[
     .map(({ id }) => id as string);
 }
 
-/** The wake to the crew's `session` that it has not read since, or null. */
+/**
+ * Whether the wake `row` still stands for its session: one refused before it had a target, or one
+ * that went to the conversation the session has now, by `conversation` of a session name. A wake
+ * to an earlier conversation, before a Claude `/clear` or a Codex rebind, no longer reaches it.
+ */
+function wakeStands(row: ProjectionRow, conversation: (session: string) => unknown): boolean {
+  return row.session == null || row.conversation === conversation(row.session as string);
+}
+
+/** The wake to the crew's `target` session that it has not read since and that stands, or null. */
 export function outstandingWake(
   store: Pick<Store, "index">,
   crew: string,
-  session: string,
+  target: { readonly session: string; readonly conversation: string },
 ): { readonly id: string; readonly seq: number } | null {
-  const id = store.index.get("wake_state", [crew, session])?.outstanding;
-  return typeof id === "string" ? { id, seq: Number(store.index.get("wakes", [id])!.seq) } : null;
+  const id = store.index.get("wake_state", [crew, target.session])?.outstanding;
+  const row = typeof id === "string" ? store.index.get("wakes", [id]) : undefined;
+  return row !== undefined && wakeStands(row, () => target.conversation)
+    ? { id: id as string, seq: Number(row.seq) }
+    : null;
 }
 
 /** The guard reason of a Claude wake whose wake server runs code no longer installed. */
@@ -449,11 +462,10 @@ const ADAPTERS: Readonly<Record<Exclude<Harness, "mistral">, WakeAdapter>> = {
 };
 
 /**
- * Whether a repeated send of the stored message `id` should attempt a wake: the message is
- * still unread and no wake, outstanding or completed, covers it for a current conversation of the
- * crew. A refused wake records no conversation, so it covers the message whatever the sessions. A
- * first attempt that threw before recording anything leaves the retry to wake under the same
- * guards as a first send.
+ * Whether a repeated send of the stored message `id` should attempt a wake: the message is still
+ * unread and no wake of it, outstanding or completed, still stands for its session. A first
+ * attempt that threw before recording anything leaves the retry to wake under the same guards as
+ * a first send.
  */
 export function retryWakeNeeded(context: WakeContext, crew: string, id: string): boolean {
   const { store } = context;
@@ -461,22 +473,16 @@ export function retryWakeNeeded(context: WakeContext, crew: string, id: string):
   if (message?.state !== "sent" || message.to_crew !== crew) {
     return false;
   }
-  let conversations: Set<unknown>;
+  let registry: Registry;
   try {
-    conversations = new Set(
-      crewSessions(readRegistry(context.layout), crew).map(({ conversation }) => conversation),
-    );
+    registry = readRegistry(context.layout);
   } catch {
     return true;
   }
+  const conversation = (name: string) => sessionNamed(registry, name)?.conversation;
   return !store.index.rows("message_wakes").some((link) => {
-    if (link.message_id !== id) {
-      return false;
-    }
-    const wake = store.index.get("wakes", [link.wake_id as string]);
-    return (
-      wake?.crew === crew && (wake.conversation == null || conversations.has(wake.conversation))
-    );
+    const wake = link.message_id === id ? store.index.get("wakes", [link.wake_id as string]) : null;
+    return wake?.crew === crew && wakeStands(wake, conversation);
   });
 }
 
@@ -510,7 +516,7 @@ export async function wakeRecipient(
       return { status: "none" };
     }
     const target = currentTarget(context, chosen);
-    let outstanding = "session" in target ? outstandingWake(store, crew, target.session) : null;
+    let outstanding = "session" in target ? outstandingWake(store, crew, target) : null;
     // The messages for this session sent since its outstanding wake and outside it.
     const later = (wake: { readonly id: string; readonly seq: number }) =>
       messages.filter(

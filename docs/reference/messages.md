@@ -48,8 +48,10 @@ A body is valid UTF-8, nonempty, at most 1 MiB and matches no
 
 - the same sender, key and addressee again returns the stored message with `duplicate: true` and
   exit 0 without storing it again. The first write wins: a different body or links on a retry are
-  ignored. While the message is untaken and no recorded wake attempt covers it for a current
-  session of the crew, such as after a send that exited 1 before recording its wake, the retry
+  ignored. While the message is untaken and no recorded wake attempt of it still stands, by the
+  same rule as an [outstanding wake](store.md#wakes) (refused before it had a target, or to the
+  conversation its session has now), such as after a send that exited 1 before recording its wake,
+  the retry
   attempts the wake under the same guards as a first send; otherwise it attempts none;
 - the same sender and key for a different addressee is `id-conflict`;
 - different senders may use the same key.

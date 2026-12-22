@@ -9,7 +9,7 @@ import { Store } from "../../store/db.ts";
 import { openQuestion, recordQuestionAnswer } from "../../store/decisions/questions.ts";
 import { sendMessage } from "../../store/messages/messages.ts";
 import { takeAll } from "../../store/messages/testInbox.ts";
-import { outstandingWake, wakeRecipient } from "../../store/messages/wake.ts";
+import { wakeRecipient } from "../../store/messages/wake.ts";
 import { COORDINATOR, GAME, storeFixture, TECH_CODEX, withStore } from "../../store/testStore.ts";
 import { cliAt } from "../../testCli.ts";
 import type { CrewListEntry } from "../crewList.ts";
@@ -81,7 +81,7 @@ describe("Mistral harness core", () => {
       expect(connect).not.toHaveBeenCalled();
       expect(existsSync(wakeFilePath(layout, "archie-tech"))).toBe(false);
       expect(store.index.get("wake_failures", [CREW])).toBeUndefined();
-      expect(outstandingWake(store, CREW, "archie-tech")).toBeNull();
+      expect(store.index.get("wake_state", [CREW, "archie-tech"])).toBeUndefined();
       expect(takeAll(store, ACTOR).messages).toHaveLength(3);
     } finally {
       store.close();

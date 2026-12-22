@@ -16,6 +16,7 @@ import {
 import { holdLock, lockIsFree } from "../../core/files/lock.ts";
 import { sha256Hex } from "../../core/ids.ts";
 import { TEST_CLOCK, TEST_CONTEXT, TEST_NOW } from "../../core/testFixtures.ts";
+import { moveSession } from "../../registry/crews.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { collectStatus } from "../../status/collect.ts";
 import { Store, storeRoot } from "../db.ts";
@@ -116,13 +117,18 @@ describe("wakes behind an accepted wake", () => {
     const context = { env: {}, layout, store };
     const path = wakeFilePath(layout, TECH_SESSION);
     expect(await send(TECH_CREW)).toMatchObject({ status: "accepted" });
-    const first = outstandingWake(store, TECH_CREW, TECH_SESSION)!.id;
+    const first = outstandingWake(store, TECH_CREW, {
+      conversation: TECH,
+      session: TECH_SESSION,
+    })!.id;
     expect(await send(TECH_CREW)).toEqual({ status: "coalesced", wake: first });
     // Another sender's message gets its own wake while the first is still outstanding.
     sendMessage(store, OTHER, { body: SECRET_BODY, id: uuid(90), to: TECH_CREW });
     const second = await wakeRecipient(context, TECH_CREW);
     expect(second).toMatchObject({ status: "accepted" });
-    expect(outstandingWake(store, TECH_CREW, TECH_SESSION)?.id).toBe(second.wake);
+    expect(
+      outstandingWake(store, TECH_CREW, { conversation: TECH, session: TECH_SESSION })?.id,
+    ).toBe(second.wake);
     expect(onDisk(path)).toMatchObject({ count: 3, seq: 2 });
     expect(messageWake(store, uuid(90), TECH_CREW, "sent")).toMatchObject({
       outcome: "accepted",
@@ -141,7 +147,9 @@ describe("wakes behind an accepted wake", () => {
     });
     expect(await send(TECH_CREW)).toEqual({ status: "coalesced", wake: second.wake });
     takeAll(store, { conversation: TECH, crew: TECH_CREW }, "archie-tech");
-    expect(outstandingWake(store, TECH_CREW, TECH_SESSION)).toBeNull();
+    expect(
+      outstandingWake(store, TECH_CREW, { conversation: TECH, session: TECH_SESSION }),
+    ).toBeNull();
     expect(await send(TECH_CREW)).toMatchObject({ status: "accepted" });
     expect(wakes().map(({ outcome }) => outcome)).toEqual(["accepted", "accepted", "accepted"]);
   });
@@ -162,7 +170,9 @@ describe("wakes behind an accepted wake", () => {
     const stale = await send(TECH_CREW);
     expect(stale).toMatchObject({ status: "refused" });
     expect(wakes().at(-1)).toMatchObject({ detail: "wake-server-stale", outcome: "refused" });
-    expect(outstandingWake(store, TECH_CREW, TECH_SESSION)).toBeNull();
+    expect(
+      outstandingWake(store, TECH_CREW, { conversation: TECH, session: TECH_SESSION }),
+    ).toBeNull();
     expect(staleServers(store)).toEqual([
       {
         at: expect.any(String) as string,
@@ -285,12 +295,20 @@ describe("wake targets", () => {
     const count = (session: string) =>
       (onDisk(wakeFilePath(context.layout, session)) as { count: number }).count;
     expect([count(TECH_SESSION), count(TECH_2)]).toEqual([1, 1]);
-    expect(outstandingWake(store, TECH_CREW, TECH_SESSION)?.id).toBe(lead.wake);
-    expect(outstandingWake(store, TECH_CREW, TECH_2)?.id).toBe(other.wake);
+    expect(
+      outstandingWake(store, TECH_CREW, { conversation: TECH, session: TECH_SESSION })?.id,
+    ).toBe(lead.wake);
+    expect(outstandingWake(store, TECH_CREW, { conversation: SECOND, session: TECH_2 })?.id).toBe(
+      other.wake,
+    );
     // The lead's read settles its own wake only.
     takeAll(store, { conversation: TECH, crew: TECH_CREW }, TECH_SESSION);
-    expect(outstandingWake(store, TECH_CREW, TECH_SESSION)).toBeNull();
-    expect(outstandingWake(store, TECH_CREW, TECH_2)?.id).toBe(other.wake);
+    expect(
+      outstandingWake(store, TECH_CREW, { conversation: TECH, session: TECH_SESSION }),
+    ).toBeNull();
+    expect(outstandingWake(store, TECH_CREW, { conversation: SECOND, session: TECH_2 })?.id).toBe(
+      other.wake,
+    );
     sendMessage(store, SENDER, { body: "Again.", id: uuid(3), session: TECH_2, to: TECH_CREW });
     expect(await wakeRecipient(context, TECH_CREW, { session: TECH_2 })).toEqual({
       status: "coalesced",
@@ -332,7 +350,9 @@ describe("Claude wakes", () => {
     expect(await send(TECH_CREW)).toMatchObject({ status: "coalesced" });
     expect(onDisk(path)).toEqual({ count: 1, schema: 2, seq: 1, session: TECH_SESSION });
     takeAll(store, { conversation: TECH, crew: TECH_CREW }, "archie-tech");
-    expect(outstandingWake(store, TECH_CREW, TECH_SESSION)).toBeNull();
+    expect(
+      outstandingWake(store, TECH_CREW, { conversation: TECH, session: TECH_SESSION }),
+    ).toBeNull();
     expect(await send(TECH_CREW)).toMatchObject({ status: "accepted" });
     expect(onDisk(path)).toEqual({ count: 1, schema: 2, seq: 2, session: TECH_SESSION });
     expect(wakes()).toEqual([
@@ -341,28 +361,24 @@ describe("Claude wakes", () => {
     ]);
   });
 
-  it("keeps a session's outstanding wake across a new conversation until the session reads", async () => {
-    const { layout, send, store, wakes } = await setup();
+  it("wakes a Claude session again once a /clear has moved it to a new conversation", async () => {
+    const { layout, send, store } = await setup();
     const path = wakeFilePath(layout, TECH_SESSION);
     expect(await send(TECH_CREW)).toMatchObject({ status: "accepted" });
-    const rotated = "00000000-0000-4000-8000-0000000000e2";
-    updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
-      draft.sessions.find(({ name }) => name === TECH_SESSION)!.conversation = rotated;
-    });
-    // The wake is the session's, whatever its conversation: the next send coalesces behind it.
     expect(await send(TECH_CREW)).toMatchObject({ status: "coalesced" });
-    expect(onDisk(path)).toEqual({ count: 1, schema: 2, seq: 1, session: TECH_SESSION });
-    takeAll(store, { conversation: rotated, crew: TECH_CREW }, TECH_SESSION);
+    const cleared = uuid(202);
+    updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
+      moveSession(draft, TECH_SESSION, cleared, { field: "clearedFrom", from: [TECH] });
+    });
+    // The wake went to the earlier conversation, so the same sender's next message wakes again.
     expect(await send(TECH_CREW)).toMatchObject({ status: "accepted" });
-    expect(onDisk(path)).toEqual({ count: 1, schema: 2, seq: 2, session: TECH_SESSION });
+    expect(onDisk(path)).toEqual({ count: 3, schema: 2, seq: 2, session: TECH_SESSION });
+    expect(await send(TECH_CREW)).toMatchObject({ status: "coalesced" });
     expect(
-      store.index
-        .rows("wakes")
-        .filter(({ outcome }) => outcome === "accepted")
+      [...store.index.rows("wakes")]
         .sort((a, b) => Number(a.seq) - Number(b.seq))
         .map(({ conversation }) => conversation),
-    ).toEqual([TECH, rotated]);
-    expect(wakes()).toHaveLength(2);
+    ).toEqual([TECH, cleared]);
   });
 });
 
@@ -476,7 +492,9 @@ describe("Codex wakes", () => {
     ]);
     expect(JSON.stringify(codex.calls)).not.toContain("Private body");
     expect(codex.calls.map(({ method }) => method)).not.toContain("thread/items/list");
-    expect(outstandingWake(store, ART_CREW, ART_SESSION)).not.toBeNull();
+    expect(
+      outstandingWake(store, ART_CREW, { conversation: ART, session: ART_SESSION }),
+    ).not.toBeNull();
   });
 
   it("replays the exact durable Codex proof after the CLI path and root change", async () => {
@@ -672,6 +690,22 @@ describe("Codex wakes", () => {
     expect(codex.adds()).toHaveLength(1);
   });
 
+  it("wakes a Codex session again once it is rebound to a new thread", async () => {
+    let codex = fakeCodex(ART);
+    const { layout, send } = await setup({ connect: () => Promise.resolve(codex.client) });
+    expect(await send(ART_CREW)).toMatchObject({ status: "accepted" });
+    expect(await send(ART_CREW)).toMatchObject({ status: "coalesced" });
+    // After /new the rebind moves the session; the earlier notice sits in the old thread.
+    const rebound = uuid(203);
+    updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
+      moveSession(draft, ART_SESSION, rebound, { field: "codexResetFrom", from: [ART] });
+    });
+    codex = fakeCodex(rebound);
+    expect(await send(ART_CREW)).toMatchObject({ status: "accepted" });
+    expect(codex.adds()).toHaveLength(1);
+    expect(await send(ART_CREW)).toMatchObject({ status: "coalesced" });
+  });
+
   it("logs a native refusal as failed and leaves nothing outstanding for the next send", async () => {
     const codex = fakeCodex(ART, () => {
       throw new RpcError({ code: -32600, message: "refused" }, "thread/queue/add");
@@ -683,7 +717,9 @@ describe("Codex wakes", () => {
       recipient: ART,
       status: "rejected",
     });
-    expect(outstandingWake(store, ART_CREW, ART_SESSION)).toBeNull();
+    expect(
+      outstandingWake(store, ART_CREW, { conversation: ART, session: ART_SESSION }),
+    ).toBeNull();
     expect(await send(ART_CREW)).toMatchObject({ status: "failed" });
     expect(codex.adds()).toHaveLength(2);
   });
@@ -717,7 +753,9 @@ describe("Codex wakes", () => {
     });
     lookup.mockRestore();
     expect(codex.adds()).toHaveLength(0);
-    expect(outstandingWake(store, ART_CREW, ART_SESSION)).toBeNull();
+    expect(
+      outstandingWake(store, ART_CREW, { conversation: ART, session: ART_SESSION }),
+    ).toBeNull();
     expect(store.index.get("wake_failures", [ART_CREW])).toMatchObject({ count: 1 });
     expect(await send(ART_CREW)).toMatchObject({ status: "accepted" });
     expect(codex.adds()).toHaveLength(1);
@@ -774,7 +812,9 @@ describe("Codex wakes", () => {
     });
     expect(await send(ART_CREW)).toMatchObject({ status: "refused" });
     expect(codex.adds()).toEqual([]);
-    expect(outstandingWake(store, ART_CREW, ART_SESSION)).toBeNull();
+    expect(
+      outstandingWake(store, ART_CREW, { conversation: ART, session: ART_SESSION }),
+    ).toBeNull();
     expect(await send(ART_CREW)).toMatchObject({
       reason: "recipient-hold-active",
       status: "refused",
