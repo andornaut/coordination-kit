@@ -309,7 +309,7 @@ export const SPECS = {
     group: "harness",
     options: {
       conversation: { type: "string" },
-      from: { type: "string" },
+      from: { multiple: true, type: "string" },
       harness: { type: "string" },
       poll: { type: "string" },
     },

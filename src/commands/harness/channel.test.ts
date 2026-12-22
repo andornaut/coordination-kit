@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,10 +17,14 @@ import {
 } from "../../adapters/shared/wakeFile.ts";
 import { readWakeServerStatus, writeWakeServerStatus } from "../../adapters/shared/wakeServer.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE, type Io } from "../../core/cli/io.ts";
+import type { Layout } from "../../core/configuration/layout.ts";
 import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import { TEST_CLOCK } from "../../core/testFixtures.ts";
 import type { Mutable, SessionRecord } from "../../registry/schema.ts";
 import { updateRegistry } from "../../registry/store.ts";
+import { sendMessage } from "../../store/messages/messages.ts";
+import { OPERATOR_ACTOR } from "../../store/sessions/identity.ts";
+import { withStore } from "../../store/testStore.ts";
 import { wakeServe } from "./channel.ts";
 
 /** The streams of a process launched by the Claude session `conversation`. */
@@ -54,6 +59,18 @@ function feed(lines: string[] = []) {
     await vi.waitFor(() => expect(replies.has(id)).toBe(true));
   };
   return { input, lines, poll, write };
+}
+
+/** A message from the operator to the coordinator session, and its wake; returns the seq. */
+function queue(layout: Layout): number {
+  withStore(layout, (store) =>
+    sendMessage(store, OPERATOR_ACTOR, {
+      body: "Queued.",
+      id: randomUUID(),
+      to: "game-coordinator",
+    }),
+  );
+  return writeWakeFile(layout, { count: 1, session: "game-coordinator" });
 }
 
 describe("wake serve options", () => {
@@ -101,7 +118,7 @@ describe("wake serve options", () => {
   it("keeps a queued wake through a paused channel restart and announces it once after clear", async () => {
     const { layout } = claudeFixture();
     await setWorkspaceWakePaused(layout, true);
-    const seq = writeWakeFile(layout, { count: 1, session: "game-coordinator" });
+    const seq = queue(layout);
     const lines: string[] = [];
     const start = () => {
       const { input, poll, write } = feed(lines);
@@ -120,8 +137,10 @@ describe("wake serve options", () => {
       await restarted.poll();
       expect(lines).toEqual([]);
       await setWorkspaceWakePaused(layout, false);
-      await restarted.poll();
-      expect(lines).toHaveLength(1);
+      await vi.waitFor(async () => {
+        await restarted.poll();
+        expect(lines).toHaveLength(1);
+      });
       await restarted.poll();
     } finally {
       restarted.input.end();
@@ -294,14 +313,16 @@ describe("wake serve session", () => {
         version: "",
       };
       writeWakeServerStatus(served.layout, status);
-      writeWakeFile(served.layout, { count: 1, session: SESSION });
+      queue(served.layout);
       await served.poll();
       expect(served.lines).toEqual([]);
       expect(readWakeServerStatus(served.layout, SESSION)).toEqual(status);
       other.kill("SIGKILL");
       await once(other, "exit");
-      await served.poll();
-      expect(served.lines).toHaveLength(1);
+      await vi.waitFor(async () => {
+        await served.poll();
+        expect(served.lines).toHaveLength(1);
+      });
       expect(readWakeServerStatus(served.layout, SESSION)).toMatchObject({ pid: process.pid });
     } finally {
       other.kill("SIGKILL");
@@ -313,15 +334,17 @@ describe("wake serve session", () => {
   it("serves nothing until a session has the launch conversation, then finds it", async () => {
     const served = await launch(NEXT);
     try {
-      writeWakeFile(served.layout, { count: 1, session: SESSION });
+      queue(served.layout);
       await served.poll();
       expect(served.lines).toEqual([]);
       expect(existsSync(wakeServerPath(served.layout, SESSION))).toBe(false);
       updateRegistry(TEST_CLOCK, served.layout, 1, (draft) => {
         draft.sessions.find(({ name }) => name === SESSION)!.conversation = NEXT;
       });
-      await served.poll();
-      expect(served.lines).toHaveLength(1);
+      await vi.waitFor(async () => {
+        await served.poll();
+        expect(served.lines).toHaveLength(1);
+      });
       expect(readWakeServerStatus(served.layout, SESSION)).toMatchObject({ conversation: NEXT });
     } finally {
       await served.stop();

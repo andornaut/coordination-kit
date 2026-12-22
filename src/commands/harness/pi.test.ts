@@ -1,11 +1,13 @@
+import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
+import { setTimeout } from "node:timers/promises";
 
 import { describe, expect, it, vi } from "vitest";
 
 import { claudeFixture } from "../../adapters/claude/testFixture.ts";
-import { processIdentity } from "../../adapters/shared/process.ts";
+import { processFrontend, processIdentity } from "../../adapters/shared/process.ts";
 import { wakeText, writeWakeFile } from "../../adapters/shared/wakeFile.ts";
 import { readWakeServerStatus } from "../../adapters/shared/wakeServer.ts";
 import { command } from "../../core/cli/command.ts";
@@ -15,21 +17,31 @@ import { scratchDirectory } from "../../core/testFixtures.ts";
 import { sessionNamed } from "../../registry/crews.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { registerSessions } from "../../registry/testRegistry.ts";
+import { sendMessage } from "../../store/messages/messages.ts";
+import { storeInbox } from "../../store/messages/service.ts";
+import { OPERATOR_ACTOR } from "../../store/sessions/identity.ts";
+import { storeFrontendRebind } from "../../store/sessions/service.ts";
+import { withStore } from "../../store/testStore.ts";
+import { storeContext } from "../store/context.ts";
 import { harnessExtension, harnessWakes } from "./pi.ts";
 
 const FIRST = "01900000-0000-7000-8000-0000000000f1";
 const SECOND = "01900000-0000-7000-8000-0000000000f2";
 const ROAM = "01900000-0000-7000-8000-0000000000f3";
+const THIRD = "01900000-0000-7000-8000-0000000000f4";
 const CREW = "archies-dog-walks/art";
 const SESSION = "archie-art";
 
-function io(entry?: string): Io & { errors: string[]; output: string[] } {
+function io(
+  entry?: string,
+  env: NodeJS.ProcessEnv = {},
+): Io & { errors: string[]; output: string[] } {
   const errors: string[] = [];
   const output: string[] = [];
   return {
     cwd: "/",
     ...(entry === undefined ? {} : { entry }),
-    env: {},
+    env,
     err: (text) => void errors.push(text),
     errors,
     out: (text) => void output.push(text),
@@ -44,6 +56,14 @@ function piFixture(): Layout {
     { conversation: ROAM, crew: "chibis-way-home/art", harness: "pi-roam" },
   ]);
   return layout;
+}
+
+/** A message from the operator to the Pi session's crew, and its wake. */
+function queue(layout: Layout): void {
+  withStore(layout, (store) =>
+    sendMessage(store, OPERATOR_ACTOR, { body: "Queued.", id: randomUUID(), to: CREW }),
+  );
+  writeWakeFile(layout, { count: 1, session: SESSION });
 }
 
 /** Run `harness wakes` with `args` until `body` returns, then end its input. */
@@ -95,13 +115,13 @@ describe("harness extension", () => {
 describe("harness wakes", () => {
   it("prints each wake of a Pi session and records its frontend", async () => {
     const layout = piFixture();
-    writeWakeFile(layout, { count: 1, session: SESSION });
+    queue(layout);
     const text = wakeText(command(undefined, layout.root, "msg inbox"));
     const { code, lines } = await relay(
       layout,
       ["--harness", "pi", "--conversation", FIRST],
       async (lines) => {
-        // A wake written while no relay ran is printed once at the start.
+        // A wake written while no relay ran is printed once at the start, as its message waits.
         await vi.waitFor(() => expect(lines).toHaveLength(1));
         writeWakeFile(layout, { count: 2, session: SESSION });
         await vi.waitFor(() => expect(lines).toHaveLength(2));
@@ -123,6 +143,27 @@ describe("harness wakes", () => {
     });
   });
 
+  it("prints no wake at a start after the inbox was read, and the next wake", async () => {
+    const layout = piFixture();
+    queue(layout);
+    const first = await relay(layout, ["--harness", "pi", "--conversation", FIRST], (lines) =>
+      vi.waitFor(() => expect(lines).toHaveLength(1)),
+    );
+    expect(first.lines).toHaveLength(1);
+    await storeInbox(storeContext(io(undefined, { PI_SESSION_ID: FIRST }), layout.root));
+    const second = await relay(
+      layout,
+      ["--harness", "pi", "--conversation", FIRST],
+      async (lines) => {
+        await setTimeout(300);
+        expect(lines).toEqual([]);
+        writeWakeFile(layout, { count: 1, session: SESSION });
+        await vi.waitFor(() => expect(lines).toHaveLength(1));
+      },
+    );
+    expect(second.lines.map((line) => JSON.parse(line) as unknown)).toMatchObject([{ seq: 2 }]);
+  });
+
   it("records no frontend for a Pi Roam session", async () => {
     const layout = piFixture();
     await relay(layout, ["--harness", "pi-roam", "--conversation", ROAM], async () => {
@@ -131,29 +172,82 @@ describe("harness wakes", () => {
     expect(readWakeServerStatus(layout, "chibi-art")).not.toHaveProperty("frontend");
   });
 
-  it("moves the session after /new only when the same frontend served it", async () => {
+  /** The session's conversation and clear chain. */
+  const moved = (layout: Layout) => {
+    const { clearedFrom, conversation } = sessionNamed(readRegistry(layout), SESSION)!;
+    return { clearedFrom, conversation };
+  };
+  const renew = (to: string, ...from: string[]) => [
+    "--harness",
+    "pi",
+    "--conversation",
+    to,
+    ...from.flatMap((id) => ["--from", id]),
+  ];
+  /** A relay for FIRST ran from this process and recorded it as the frontend. */
+  const served = async () => {
     const layout = piFixture();
     await relay(layout, ["--harness", "pi", "--conversation", FIRST], async () => {
       await vi.waitFor(() => expect(readWakeServerStatus(layout, SESSION)).not.toBeNull());
     });
-    const renewed = ["--harness", "pi", "--conversation", SECOND, "--from", FIRST];
-    // Another process may not claim the session.
-    const other = await relay(layout, renewed, undefined, process.ppid);
-    expect(other.errors.join("")).toContain("rebind-frontend-mismatch");
-    expect(sessionNamed(readRegistry(layout), SESSION)!.conversation).toBe(FIRST);
+    return layout;
+  };
 
-    const moved = await relay(layout, renewed, async () => {
+  it("moves the session after /new only for the Pi process that showed it", async () => {
+    const layout = await served();
+    // Another process may not claim the session.
+    const other = await relay(layout, renew(SECOND, FIRST), undefined, process.ppid);
+    expect(other.errors.join("")).toContain("rebind-frontend-mismatch");
+    expect(moved(layout)).toEqual({ clearedFrom: undefined, conversation: FIRST });
+    // A fork's conversation leads to no session.
+    const fork = await relay(layout, renew(SECOND, THIRD));
+    expect(fork.errors.join("")).toContain("rebind-source-mismatch");
+
+    const renewed = await relay(layout, renew(SECOND, FIRST), async () => {
       await vi.waitFor(() =>
         expect(readWakeServerStatus(layout, SESSION)?.conversation).toBe(SECOND),
       );
     });
-    expect(moved.errors).toEqual([]);
-    expect(sessionNamed(readRegistry(layout), SESSION)).toMatchObject({
-      clearedFrom: [FIRST],
-      conversation: SECOND,
-    });
+    expect(renewed.errors).toEqual([]);
+    expect(moved(layout)).toEqual({ clearedFrom: [FIRST], conversation: SECOND });
     // A repeat finds the move done.
-    expect((await relay(layout, renewed)).errors).toEqual([]);
+    expect((await relay(layout, renew(SECOND, FIRST))).errors).toEqual([]);
+    expect(moved(layout)).toEqual({ clearedFrom: [FIRST], conversation: SECOND });
+  });
+
+  it("ends two quick /new on the last conversation in every order", async () => {
+    const chain = { clearedFrom: [FIRST, SECOND], conversation: THIRD };
+    // In order, each relay moving the session before the next starts.
+    let layout = await served();
+    await relay(layout, renew(SECOND, FIRST));
+    await relay(layout, renew(THIRD, FIRST, SECOND));
+    expect(moved(layout)).toEqual(chain);
+    // The second relay first; the first one's later move changes nothing.
+    layout = await served();
+    expect((await relay(layout, renew(THIRD, FIRST, SECOND))).errors).toEqual([]);
+    expect((await relay(layout, renew(SECOND, FIRST))).errors).toEqual([]);
+    expect(moved(layout)).toEqual(chain);
+    // The first move committed before its relay recorded the new conversation.
+    layout = await served();
+    const frontend = processFrontend(process.pid)!;
+    const context = storeContext(io(), layout.root);
+    await storeFrontendRebind(context, { frontend, from: [FIRST], to: SECOND, version: "0" });
+    expect(readWakeServerStatus(layout, SESSION)?.conversation).toBe(FIRST);
+    expect((await relay(layout, renew(THIRD, FIRST, SECOND))).errors).toEqual([]);
+    expect(moved(layout)).toEqual(chain);
+    // Both at once.
+    layout = await served();
+    await Promise.all([
+      relay(layout, renew(SECOND, FIRST)),
+      relay(layout, renew(THIRD, FIRST, SECOND)),
+    ]);
+    expect(moved(layout)).toEqual(chain);
+  });
+
+  it("moves a session no relay found yet, as after a join just before /new", async () => {
+    const layout = piFixture();
+    expect((await relay(layout, renew(SECOND, FIRST))).errors).toEqual([]);
+    expect(moved(layout)).toEqual({ clearedFrom: [FIRST], conversation: SECOND });
   });
 
   it("refuses --from for pi-roam and a noncanonical conversation", async () => {

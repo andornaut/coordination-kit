@@ -1,9 +1,9 @@
 // The Pi extension of Coordination Kit, which Pi loads with `--extension`. At each session start it
 // starts `harness wakes` for the session and sends each wake to the session as a user message, as
 // a follow-up while a turn runs. The session's end closes the relay's input, which ends it. After
-// `/new` it names the previous conversation, so the crew session moves to the new one.
+// `/new` it names the conversations this Pi process left by `/new`, so the crew session moves to the
+// new one.
 import { type ChildProcess, spawn } from "node:child_process";
-import { basename } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
@@ -17,18 +17,23 @@ interface Context {
 interface Pi {
   on(
     event: "session_start",
-    handler: (
-      event: { readonly reason: string; readonly previousSessionFile?: string },
-      ctx: Context,
-    ) => void,
+    handler: (event: { readonly reason: string }, ctx: Context) => void,
   ): void;
   on(event: "session_shutdown", handler: () => void): void;
   sendUserMessage(text: string, options?: { readonly deliverAs: "followUp" }): void;
 }
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
-/** A session file's name ends in `_ID.jsonl`. */
-const SESSION_FILE = /_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/u;
+/** As many conversations as the registry keeps in a clear chain. */
+const LINEAGE_DEPTH = 16;
+
+/**
+ * The conversations this Pi process went through by `/new` since it started, resumed or forked,
+ * the current one last. Pi calls the factory again for each session; the list lives on the process.
+ */
+const state = ((globalThis as Record<symbol, { lineage: string[] } | undefined>)[
+  Symbol.for("andornaut.coordination-kit.pi")
+] ??= { lineage: [] });
 
 export default function coordinationKit(pi: Pi): void {
   let relay: ChildProcess | undefined;
@@ -38,10 +43,11 @@ export default function coordinationKit(pi: Pi): void {
   };
   pi.on("session_start", (event, ctx) => {
     stop();
-    const previous =
-      event.reason === "new"
-        ? SESSION_FILE.exec(basename(event.previousSessionFile ?? ""))?.[1]
-        : undefined;
+    const id = ctx.sessionManager.getSessionId();
+    const from = event.reason === "new" ? state.lineage.filter((each) => each !== id) : [];
+    if (event.reason !== "reload" || state.lineage.at(-1) !== id) {
+      state.lineage = [...from, id].slice(-LINEAGE_DEPTH);
+    }
     const args = [
       CLI,
       "harness",
@@ -49,8 +55,8 @@ export default function coordinationKit(pi: Pi): void {
       "--harness",
       "pi",
       "--conversation",
-      ctx.sessionManager.getSessionId(),
-      ...(previous === undefined ? [] : ["--from", previous]),
+      id,
+      ...from.flatMap((each) => ["--from", each]),
     ];
     const started = spawn(process.execPath, args, {
       cwd: ctx.cwd,

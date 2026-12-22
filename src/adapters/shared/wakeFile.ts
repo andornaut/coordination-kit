@@ -137,19 +137,30 @@ export function isWakeText(text: unknown): boolean {
 
 /**
  * Polls one wake file and yields each seq increase once. A wake present when the channel starts
- * is announced once, because it may have been written while no channel was watching; a repeat is
- * harmless since a wake carries no payload. An absent file counts as seq 0. Several increases
- * between polls coalesce into one; a torn, malformed or unlocatable file is skipped until a later
- * poll; a lower seq is never announced.
+ * is announced only when `waiting` finds messages still waiting for the session, since it may have
+ * been written while no channel was watching; otherwise it counts as seen. The seq is read at the
+ * start, or at the first poll that can read it, before that check, so a later wake is announced.
+ * Until the check ends nothing is announced; a failed check announces. An absent file counts as
+ * seq 0. Several increases between polls coalesce into one; a torn, malformed or unlocatable file
+ * is skipped until a later poll; a lower seq is never announced.
  */
 export class WakeWatcher {
   readonly #locate: () => string;
+  readonly #waiting: (() => Promise<boolean>) | undefined;
   #seen: number | undefined;
+  #checking = false;
 
-  /** `seen` is the last seq a replaced server announced. */
-  constructor(locate: () => string, seen?: number) {
+  /**
+   * `seen` is the last seq a replaced server announced. With `waiting`, the file is read at once,
+   * so a wake written after the start is announced.
+   */
+  constructor(locate: () => string, seen?: number, waiting?: () => Promise<boolean>) {
     this.#locate = locate;
     this.#seen = seen;
+    this.#waiting = waiting;
+    if (waiting !== undefined) {
+      this.poll(() => false);
+    }
   }
 
   get seen(): number | undefined {
@@ -170,6 +181,10 @@ export class WakeWatcher {
       this.#seen ??= 0;
       return undefined;
     }
+    if (this.#seen === undefined && this.#waiting !== undefined) {
+      this.#check(this.#waiting, wake.seq);
+      return undefined;
+    }
     if (this.#seen !== undefined && wake.seq <= this.#seen) {
       return undefined;
     }
@@ -178,5 +193,18 @@ export class WakeWatcher {
     }
     this.#seen = wake.seq;
     return wake;
+  }
+
+  #check(waiting: () => Promise<boolean>, seq: number): void {
+    if (this.#checking) {
+      return;
+    }
+    this.#checking = true;
+    void waiting()
+      .catch(() => true)
+      .then((pending) => {
+        this.#seen ??= pending ? seq - 1 : seq;
+        this.#checking = false;
+      });
   }
 }

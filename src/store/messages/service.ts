@@ -27,6 +27,7 @@ import {
   messageHistory,
   messageStatus,
   messageWithBody,
+  offeredIds,
   sendMessage,
   takeInbox,
   type TransferInput,
@@ -203,6 +204,19 @@ export async function storeInbox(
       schema: 1 as const,
     };
   });
+}
+
+/** Whether messages offered to `session` of `crew` wait for its next inbox read. */
+export async function storeWaiting(
+  context: StoreServiceContext,
+  session: { readonly crew: string; readonly name: string },
+): Promise<boolean> {
+  const members = await crewState(context, registry(context), session.crew, session.name);
+  return withStore(
+    context,
+    (store) => offeredIds(store, session.crew, session.name, members).length > 0,
+    { existingOnly: true },
+  );
 }
 
 /**

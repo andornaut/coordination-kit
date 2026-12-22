@@ -40,15 +40,14 @@ class Pi {
     this.sent.push(options === undefined ? { text } : { options, text });
   }
 
-  start(reason: string, previous?: string): void {
+  /** Pi gives no previous session file after `/new` from a session without a turn. */
+  start(reason: string): void {
     const ctx = {
       cwd: this.ws.coordinator,
       isIdle: () => this.idle,
       sessionManager: { getSessionId: () => this.id },
     };
-    const previousSessionFile =
-      previous === undefined ? undefined : `/sessions/2026-12-22T00-00-00-000Z_${previous}.jsonl`;
-    this.handlers.get("session_start")!({ previousSessionFile, reason }, ctx);
+    this.handlers.get("session_start")!({ reason }, ctx);
   }
 
   shutdown(): void {
@@ -113,7 +112,7 @@ describe("Pi extension", () => {
     first.shutdown();
     const renewed = new Pi(ws, SECOND);
     sessions.push(renewed);
-    renewed.start("new", FIRST);
+    renewed.start("new");
     await vi.waitFor(
       () =>
         expect(session(ws, crew)).toMatchObject({
@@ -127,7 +126,7 @@ describe("Pi extension", () => {
     renewed.shutdown();
     const fork = new Pi(ws, FORK);
     sessions.push(fork);
-    fork.start("fork", SECOND);
+    fork.start("fork");
     await vi.waitFor(
       () => expect(session(ws, crew)).toMatchObject({ conversation: SECOND, frontend: null }),
       WAIT,

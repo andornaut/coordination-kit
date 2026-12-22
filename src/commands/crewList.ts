@@ -4,8 +4,9 @@
 import { existsSync, realpathSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
-import { type MistralSessionView, mistralSessionView } from "../adapters/mistral/session.ts";
+import { mistralSessionView } from "../adapters/mistral/session.ts";
 import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
+import type { Frontend } from "../adapters/shared/process.ts";
 import { liveFrontend } from "../adapters/shared/wakeServer.ts";
 import { parseAddress, splitCrewKey } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
@@ -47,14 +48,10 @@ export interface CrewListSession {
   /** Proven Codex reset predecessors, oldest first. */
   readonly codexResetFrom: readonly string[];
   /** The running frontend process of a Mistral or Pi session; null for other harnesses. */
-  readonly frontend: MistralSessionView | null;
+  readonly frontend: Frontend | null;
 }
 
-function frontendOf(
-  layout: Layout,
-  crew: string,
-  session: SessionRecord,
-): MistralSessionView | null {
+function frontendOf(layout: Layout, crew: string, session: SessionRecord): Frontend | null {
   switch (session.harness) {
     case "mistral":
       return mistralSessionView(layout, crew, session.conversation);
@@ -207,27 +204,32 @@ export const wakePause: Handler = storeVerb("wake pause", WAKE_OPTIONS, async ({
   return { paused: workspaceWakePaused(layout) };
 });
 
-/** Resume workspace wakes, then wake each crew's sessions that have messages waiting. */
+/**
+ * Resume workspace wakes, then wake each crew's sessions that have messages waiting. The store
+ * opens first, so a store that cannot be opened leaves wakes paused.
+ */
 export const wakeResume: Handler = storeVerb("wake resume", WAKE_OPTIONS, async (context) => {
   const { layout } = context;
-  await setWorkspaceWakePaused(layout, false);
-  const paused = workspaceWakePaused(layout);
+  const resume = async () => {
+    await setWorkspaceWakePaused(layout, false);
+    return workspaceWakePaused(layout);
+  };
   // Without a store no message waits.
-  const store = Store.readLayout(context, layout);
-  store?.close();
-  const wakes =
-    paused || store === null
-      ? []
-      : await withStore(context, async (store) => {
-          const woken = [];
-          for (const crew of crewKeys(layout.config).sort()) {
-            // eslint-disable-next-line no-await-in-loop
-            const wake = await wakeOwner(context, store, crew);
-            if (wake.status !== "none") {
-              woken.push({ crew, ...wake });
-            }
-          }
-          return woken;
-        });
-  return { paused, wakes };
+  const existing = Store.readLayout(context, layout);
+  existing?.close();
+  if (existing === null) {
+    return { paused: await resume(), wakes: [] };
+  }
+  return withStore(context, async (store) => {
+    const paused = await resume();
+    const wakes = [];
+    for (const crew of paused ? [] : crewKeys(layout.config).sort()) {
+      // eslint-disable-next-line no-await-in-loop
+      const wake = await wakeOwner(context, store, crew);
+      if (wake.status !== "none") {
+        wakes.push({ crew, ...wake });
+      }
+    }
+    return { paused, wakes };
+  });
 });

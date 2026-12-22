@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { command } from "../../core/cli/command.ts";
 import { claudeFixture } from "../claude/testFixture.ts";
@@ -112,6 +112,60 @@ describe("WakeWatcher", () => {
       JSON.stringify({ count: 1, schema: 2, seq: 3, session: "game-coordinator" }),
     );
     expect(watcher.poll()).toMatchObject({ seq: 3 });
+  });
+
+  it("announces a wake present at startup only while messages wait", async () => {
+    const { layout } = claudeFixture();
+    const path = wakeFilePath(layout, SESSION);
+    writeWakeFile(layout, WAKE);
+    const settled = async (watcher: WakeWatcher) => {
+      expect(watcher.poll()).toBeUndefined();
+      await vi.waitFor(() => expect(watcher.seen).not.toBeUndefined());
+    };
+    const read = new WakeWatcher(
+      () => path,
+      undefined,
+      () => Promise.resolve(false),
+    );
+    await settled(read);
+    expect(read.poll()).toBeUndefined();
+    const waiting = new WakeWatcher(
+      () => path,
+      undefined,
+      () => Promise.resolve(true),
+    );
+    await settled(waiting);
+    expect(waiting.poll()).toMatchObject({ seq: 1 });
+    const failed = new WakeWatcher(
+      () => path,
+      undefined,
+      () => Promise.reject(new Error("no")),
+    );
+    await settled(failed);
+    expect(failed.poll()).toMatchObject({ seq: 1 });
+  });
+
+  it("announces a wake written while it checks for waiting messages", async () => {
+    const { layout } = claudeFixture();
+    const path = wakeFilePath(layout, SESSION);
+    writeWakeFile(layout, WAKE);
+    let answer: (waiting: boolean) => void = () => undefined;
+    const watcher = new WakeWatcher(
+      () => path,
+      undefined,
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    expect(watcher.poll()).toBeUndefined();
+    writeWakeFile(layout, WAKE);
+    // Polls during the check announce nothing.
+    expect(watcher.poll()).toBeUndefined();
+    answer(false);
+    await vi.waitFor(() => expect(watcher.seen).toBe(1));
+    expect(watcher.poll()).toMatchObject({ seq: 2 });
+    expect(watcher.poll()).toBeUndefined();
   });
 
   it("survives a missing, torn or unlocatable file", () => {

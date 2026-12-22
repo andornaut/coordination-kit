@@ -67,6 +67,8 @@ describe("wake serve server", () => {
     const channel = Channel.open(ws, entry);
     const { pid } = channel.resident.child;
     channel.initialize();
+    // A wake file present at the start, with no message waiting, is not announced.
+    await channel.waitFor(() => channel.messages.some((message) => message.id === 1));
     channel.initialized();
     wake(ws, 1, 1);
     await channel.waitFor(() => channel.channel().length === 1);

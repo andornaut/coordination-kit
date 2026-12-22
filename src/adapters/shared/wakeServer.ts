@@ -12,15 +12,8 @@ import type { Layout } from "../../core/configuration/layout.ts";
 import { readJsonIfExists, writeJsonDurable } from "../../core/files/durable.ts";
 import { isCanonicalUuid, sha256Hex } from "../../core/ids.ts";
 import { isRecord } from "../../core/validate.ts";
-import { processIdentity } from "./process.ts";
+import { type Frontend, processIdentity } from "./process.ts";
 import { wakeServerPath } from "./wakeFile.ts";
-
-/** The Pi process that started the server: its process generation and working directory. */
-export interface Frontend {
-  readonly pid: number;
-  readonly startTime: string;
-  readonly cwd: string;
-}
 
 export interface WakeServerStatus {
   readonly schema: 3;
@@ -36,11 +29,11 @@ export interface WakeServerStatus {
   readonly argv: readonly string[];
   /** Present when the server replaces itself with a newly installed CLI. */
   readonly replaces?: true;
-  /** Present for a Pi session's server. */
-  readonly frontend?: Frontend;
+  /** Present for a Pi session's server: the Pi process that started it. */
+  readonly frontend?: Omit<Frontend, "conversation">;
 }
 
-function isFrontend(value: unknown): value is Frontend {
+function isFrontend(value: unknown): value is Omit<Frontend, "conversation"> {
   return (
     isRecord(value) &&
     Number.isSafeInteger(value.pid) &&
@@ -209,7 +202,7 @@ export function liveFrontend(
   layout: Layout,
   session: string,
   conversation: string,
-): (Frontend & { readonly conversation: string }) | null {
+): Frontend | null {
   const status = readWakeServerStatus(layout, session);
   const frontend = status?.frontend;
   if (

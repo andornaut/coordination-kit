@@ -8,6 +8,7 @@ import { runningServer } from "../adapters/claude/testFixture.ts";
 import { wakeFilePath } from "../adapters/shared/wakeFile.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
+import { workspaceWakePaused } from "../core/configuration/workspaceWake.ts";
 import {
   CLAUDE_COORDINATOR,
   CLAUDE_TECH,
@@ -18,6 +19,7 @@ import {
   writeFixtureJson,
 } from "../core/testFixtures.ts";
 import { fixtureSessions, registerSessions } from "../registry/testRegistry.ts";
+import { storePath } from "../store/db.ts";
 import { sendMessage } from "../store/messages/messages.ts";
 import { COORDINATOR, storeFixture, withStore } from "../store/testStore.ts";
 import { crewCheckCommand } from "./crewCheck.ts";
@@ -317,6 +319,21 @@ describe("wake", () => {
     });
     expect(await paused()).toEqual({ paused: false });
     expect((await run(wakePause, root, "--extra")).code).toBe(2);
+  });
+
+  it("keeps wakes paused when the store cannot be opened", async () => {
+    const { layout, root } = storeFixture();
+    expect((await run(wakePause, root)).json).toMatchObject({ paused: true });
+    withStore(layout, (store) =>
+      sendMessage(
+        store,
+        { conversation: COORDINATOR, crew: "game-coordinator" },
+        { body: "Held.", id: "00000000-0000-4000-8000-000000000002", to: "archies-dog-walks/tech" },
+      ),
+    );
+    writeFileSync(join(storePath(layout), "journal", "batches", "stray"), "");
+    expect(await run(wakeResume, root)).toMatchObject({ code: 3 });
+    expect(workspaceWakePaused(layout)).toBe(true);
   });
 
   it("wakes the sessions that have messages waiting when wakes resume", async () => {

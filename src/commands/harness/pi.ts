@@ -4,9 +4,8 @@
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-import { processCwd, processIdentity } from "../../adapters/shared/process.ts";
+import { type Frontend, processFrontend } from "../../adapters/shared/process.ts";
 import { wakeText } from "../../adapters/shared/wakeFile.ts";
-import type { Frontend } from "../../adapters/shared/wakeServer.ts";
 import { command } from "../../core/cli/command.ts";
 import { EXIT_OK, type Io } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
@@ -16,16 +15,7 @@ import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import { sessionWithConversation } from "../../registry/crews.ts";
 import { storeFrontendRebind } from "../../store/sessions/service.ts";
 import { StoreError } from "../../store/types.ts";
-import {
-  duration,
-  errorMessage,
-  fail,
-  parseOptions,
-  required,
-  text,
-  Usage,
-  usage,
-} from "../args.ts";
+import { duration, errorMessage, fail, parseOptions, required, Usage, usage } from "../args.ts";
 import { SPECS } from "../spec.ts";
 import { storeContext } from "../store/context.ts";
 import { type SessionWatch, watchSession, writeStdoutLine } from "./watch.ts";
@@ -81,21 +71,12 @@ interface WakesOptions {
   readonly frontendPid?: number;
 }
 
-/** The process generation and working directory of the Pi process `pid`, or null. */
-function frontendOf(pid: number): Frontend | null {
-  const identity = processIdentity(pid);
-  if (identity === null) {
-    return null;
-  }
-  const cwd = processCwd(identity);
-  return cwd === null ? null : { cwd, pid, startTime: identity.startTime };
-}
-
 /**
- * `harness wakes --harness pi|pi-roam --conversation ID [--from ID]`: print `{"seq","text"}` for
+ * `harness wakes --harness pi|pi-roam --conversation ID [--from ID...]`: print `{"seq","text"}` for
  * each wake of the session that has the conversation, under the workspace wake pause, until the
- * input ends. A Pi server records its parent as the session's frontend; with `--from`, after
- * `/new`, it first moves the session from that conversation when the same frontend served it.
+ * input ends. A Pi server records its parent as the session's frontend; with `--from`, the
+ * conversations the Pi process left by `/new`, it first moves the session the same frontend
+ * showed.
  */
 export async function harnessWakes(
   io: Io,
@@ -106,26 +87,26 @@ export async function harnessWakes(
   const spec = SPECS["harness wakes"];
   let harness: RelayHarness;
   let launch: string;
-  let from: string | undefined;
+  let from: readonly string[];
   let pollMs: number;
-  let frontend: Frontend | undefined;
+  let frontend: Omit<Frontend, "conversation"> | undefined;
   try {
     const { values } = parseOptions(spec.options, args);
     harness = relayHarness(required(values, "harness"));
     launch = required(values, "conversation");
-    from = text(values, "from");
+    from = (values.from as string[] | undefined) ?? [];
     pollMs = duration(values, "poll", DEFAULT_POLL_SECONDS * 1000);
     if (pollMs <= 0) {
       throw new Usage("--poll must be a positive duration such as 2s");
     }
-    if (harness !== "pi" && from !== undefined) {
+    if (harness !== "pi" && from.length > 0) {
       throw new Usage("--from is only for pi");
     }
-    if (![launch, from ?? launch].every((id) => CONVERSATION_ID_PATTERN.test(id))) {
+    if (![launch, ...from].every((id) => CONVERSATION_ID_PATTERN.test(id))) {
       throw new StoreError("invalid-conversation-id");
     }
     if (harness === "pi") {
-      frontend = frontendOf(options.frontendPid ?? process.ppid) ?? undefined;
+      frontend = processFrontend(options.frontendPid ?? process.ppid) ?? undefined;
       if (frontend === undefined) {
         throw new StoreError("frontend-unavailable");
       }
@@ -133,12 +114,11 @@ export async function harnessWakes(
   } catch (error) {
     return fail(io, error, (error) => usage(io, "harness wakes", spec.options, error));
   }
-  if (from !== undefined && from !== launch) {
+  if (from.length > 0) {
     try {
       await storeFrontendRebind(storeContext(io, root), {
         from,
         frontend: frontend!,
-        harness,
         to: launch,
         version: VERSION,
       });
@@ -194,7 +174,7 @@ function relay(
       }
     };
     const timer = setInterval(() => {
-      watch.replace?.(true);
+      watch.replace?.();
       drain();
     }, pollMs);
     // The input carries nothing; reading it shows when the relay stops.

@@ -10,8 +10,9 @@ import {
   mistralSessionEnd,
   withMistralStart,
 } from "../../adapters/mistral/session.ts";
+import type { Frontend } from "../../adapters/shared/process.ts";
 import { sessionWakeFiles } from "../../adapters/shared/wakeFile.ts";
-import { type Frontend, readWakeServerStatus } from "../../adapters/shared/wakeServer.ts";
+import { readWakeServerStatus } from "../../adapters/shared/wakeServer.ts";
 import { isIgnored, systemGit } from "../../core/git.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import { codexNativeDirectory, crewWorkingDirectory } from "../../registry/crewDirectory.ts";
@@ -602,50 +603,75 @@ export async function storeSessionRebind(
   });
 }
 
+/** How often a Pi rebind reads the registry again after another writer changed it. */
+const REBIND_ATTEMPTS = 5;
+
 /**
- * `harness wakes --harness pi --conversation TO --from FROM`: move the Pi session that has FROM to
- * TO after `/new`. The same frontend process proves it: the session's server recorded `frontend`
- * while it served FROM. A TO that a session already has needs nothing.
+ * `harness wakes --harness pi --conversation TO --from ID...`: after `/new`, move the Pi session
+ * to TO. `from` lists the conversations the same Pi process left by `/new` since it started,
+ * resumed or forked, oldest first, so a quick second `/new` finds the session also before the first
+ * one's relay moved it. The session is the one with the latest of them, and its server status, when
+ * a relay wrote one, must name the same Pi process generation. A TO that a session has or left
+ * needs nothing, so a late relay never moves a session back.
  */
 export async function storeFrontendRebind(
   context: StoreServiceContext,
   request: {
-    readonly harness: Harness;
-    readonly from: string;
+    readonly from: readonly string[];
     readonly to: string;
     readonly frontend: Pick<Frontend, "pid" | "startTime">;
     readonly version: string;
   },
 ): Promise<{ readonly session: string } | null> {
-  const { from, frontend, harness, to } = request;
-  const crews = registry(context);
-  if (sessionWithConversation(crews, harness, to) !== undefined) {
-    return null;
-  }
-  const record = sessionWithConversation(crews, harness, from);
-  if (record === undefined) {
-    throw new StoreError("rebind-source-mismatch");
-  }
-  const status = readWakeServerStatus(context.layout, record.name);
-  if (
-    status?.conversation !== from ||
-    status.frontend?.pid !== frontend.pid ||
-    status.frontend.startTime !== frontend.startTime
-  ) {
-    throw new StoreError("rebind-frontend-mismatch");
-  }
-  const { crew, name } = record;
-  return withStore(context, (store) =>
-    store.transaction(() => {
-      recordSession(
-        store,
-        { conversation: to, crew },
-        { harness, key: `rebind:${to}`, replaced: from, session: name, version: request.version },
+  const { from, frontend, to } = request;
+  for (let attempt = 1; ; attempt++) {
+    const crews = registry(context);
+    const pi = crews.sessions.filter(({ harness }) => harness === "pi");
+    if (pi.some((each) => each.conversation === to || (each.clearedFrom ?? []).includes(to))) {
+      return null;
+    }
+    const index = from.findLastIndex((id) => pi.some((each) => each.conversation === id));
+    if (index < 0) {
+      throw new StoreError("rebind-source-mismatch");
+    }
+    const record = pi.find((each) => each.conversation === from[index])!;
+    // A session no relay found yet, as after a join just before `/new`, has no status.
+    const status = readWakeServerStatus(context.layout, record.name);
+    if (
+      status !== null &&
+      (status.frontend?.pid !== frontend.pid || status.frontend.startTime !== frontend.startTime)
+    ) {
+      throw new StoreError("rebind-frontend-mismatch");
+    }
+    const { conversation, crew, name } = record;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      return await withStore(context, (store) =>
+        store.transaction(() => {
+          recordSession(
+            store,
+            { conversation: to, crew },
+            {
+              harness: "pi",
+              key: `rebind:${to}`,
+              replaced: conversation,
+              session: name,
+              version: request.version,
+            },
+          );
+          writeRegistry(context, crews, (draft) => {
+            moveSession(draft, name, to, { field: "clearedFrom", from: from.slice(index) });
+          });
+          return { session: name };
+        }),
       );
-      writeRegistry(context, crews, (draft) => {
-        moveSession(draft, name, to, { field: "clearedFrom", from: [from] });
-      });
-      return { session: name };
-    }),
-  );
+    } catch (error) {
+      if (
+        attempt >= REBIND_ATTEMPTS ||
+        !(error instanceof StoreError && error.code === "registry-conflict")
+      ) {
+        throw error;
+      }
+    }
+  }
 }

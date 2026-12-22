@@ -20,7 +20,7 @@ import { withLock } from "../../core/files/lock.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { isRecord } from "../../core/validate.ts";
 import { crewWorkingDirectory } from "../../registry/crewDirectory.ts";
-import { type ProcessIdentity, processIdentity } from "../shared/process.ts";
+import { type Frontend, type ProcessIdentity, processIdentity } from "../shared/process.ts";
 
 export class MistralHookError extends Error {
   readonly code: "caller-bound" | "caller-unbound";
@@ -49,14 +49,7 @@ export function mistralAncestor(): ProcessIdentity | null {
   return null;
 }
 
-export interface MistralSessionView {
-  readonly conversation: string;
-  readonly cwd: string;
-  readonly pid: number;
-  readonly startTime: string;
-}
-
-interface MistralMarker extends MistralSessionView {
+interface MistralMarker extends Frontend {
   readonly schema: 1;
   readonly crew: string;
   readonly active: boolean;
@@ -199,7 +192,7 @@ export function mistralSessionView(
   layout: Layout,
   crew: string,
   conversation: string,
-): MistralSessionView | null {
+): Frontend | null {
   const matches = liveMarkers(layout, conversation);
   const match = matches?.[0];
   return matches?.length === 1 && match?.crew === crew

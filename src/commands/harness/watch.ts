@@ -3,6 +3,7 @@
 // server of the session lives, and replaces itself with a newly installed CLI.
 import { writeSync } from "node:fs";
 
+import type { Frontend } from "../../adapters/shared/process.ts";
 import {
   CAN_REPLACE,
   inheritedState,
@@ -11,7 +12,6 @@ import {
 } from "../../adapters/shared/replacement.ts";
 import { wakeFilePath, WakeWatcher } from "../../adapters/shared/wakeFile.ts";
 import {
-  type Frontend,
   readWakeServerStatus,
   wakeServerLive,
   writeWakeServerStatus,
@@ -21,6 +21,8 @@ import { cliIdentity, SOURCE_DIGEST } from "../../core/cli/version.ts";
 import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
 import type { Registry, SessionRecord } from "../../registry/schema.ts";
 import { readRegistry } from "../../registry/store.ts";
+import { storeWaiting } from "../../store/messages/service.ts";
+import { storeContext } from "../store/context.ts";
 
 const PAUSE = new Int32Array(new SharedArrayBuffer(4));
 
@@ -42,10 +44,13 @@ export function writeStdoutLine(line: string): void {
 
 export interface SessionWatch {
   readonly wake: WakeWatcher;
-  /** Whether the client completed the MCP handshake with the server this one replaced. */
+  /** Whether the MCP client completed the handshake with the server this one replaced. */
   readonly initialized: boolean;
-  /** Called on every timed poll that holds no partial input; may replace the process. */
-  readonly replace?: (initialized: boolean) => void;
+  /**
+   * Called on every timed poll that holds no partial input; may replace the process. `initialized`
+   * is the MCP handshake's state, which a relay without one leaves out.
+   */
+  readonly replace?: (initialized?: boolean) => void;
 }
 
 export interface WatchOptions {
@@ -54,7 +59,7 @@ export interface WatchOptions {
   /** The session that has `conversation` now. */
   readonly find: (registry: Registry, conversation: string) => SessionRecord | undefined;
   /** The Pi process that started the server. */
-  readonly frontend?: Frontend;
+  readonly frontend?: Omit<Frontend, "conversation">;
   /** Milliseconds since the epoch, for `startedAt`; defaults to `Date.now`. */
   readonly now?: () => number;
 }
@@ -96,7 +101,7 @@ export function watchSession(io: Io, root: string, options: WatchOptions): Sessi
       reported = key;
     }
   };
-  let name: string | undefined;
+  let current: SessionRecord | undefined;
   let known = inherited?.conversation ?? options.launch;
   const locate = (): string => {
     const layout = loadLayout(root);
@@ -104,7 +109,7 @@ export function watchSession(io: Io, root: string, options: WatchOptions): Sessi
     if (session === undefined) {
       throw new Error(`no session has the conversation ${known}`);
     }
-    name = session.name;
+    current = session;
     known = session.conversation;
     // One server per session: while another process's server lives, this one waits.
     if (
@@ -124,20 +129,24 @@ export function watchSession(io: Io, root: string, options: WatchOptions): Sessi
   }
   // A replaced server's last announced seq applies only to the same session's file.
   const seen =
-    inherited?.session !== undefined && inherited.session === name ? inherited.seen : undefined;
-  const wake = new WakeWatcher(locate, seen ?? undefined);
+    inherited?.session !== undefined && inherited.session === current?.name
+      ? inherited.seen
+      : undefined;
+  const wake = new WakeWatcher(locate, seen ?? undefined, () =>
+    storeWaiting(storeContext(io, root), current!),
+  );
   return {
     initialized: inherited?.initialized ?? false,
     ...(replaceable === null
       ? {}
       : {
-          replace: (initialized: boolean) => {
+          replace: (initialized = false) => {
             if (replaceable()) {
               replaceProcess(io.env, {
                 conversation: known,
                 initialized,
                 seen: wake.seen ?? null,
-                ...(name === undefined ? {} : { session: name }),
+                ...(current === undefined ? {} : { session: current.name }),
               });
             }
           },

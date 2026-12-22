@@ -37,11 +37,23 @@ export function processIdentity(pid: number): ProcessIdentity | null {
   }
 }
 
-/** The working directory of the process generation `identity`, or null when it no longer runs. */
-export function processCwd(identity: Pick<ProcessIdentity, "pid" | "startTime">): string | null {
+/** The process that shows a session to the user, as `crew list` reports it. */
+export interface Frontend {
+  readonly conversation: string;
+  readonly cwd: string;
+  readonly pid: number;
+  readonly startTime: string;
+}
+
+/**
+ * The process generation and working directory of `pid`, or null. The working directory is read
+ * first, so the generation read after it owns it.
+ */
+export function processFrontend(pid: number): Omit<Frontend, "conversation"> | null {
   try {
-    const cwd = readlinkSync(`/proc/${identity.pid}/cwd`);
-    return processIdentity(identity.pid)?.startTime === identity.startTime ? cwd : null;
+    const cwd = readlinkSync(`/proc/${pid}/cwd`);
+    const identity = processIdentity(pid);
+    return identity === null ? null : { cwd, pid, startTime: identity.startTime };
   } catch {
     return null;
   }

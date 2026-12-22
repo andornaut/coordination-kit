@@ -3,11 +3,8 @@
 // subagent shares its parent's session ID; a Codex child thread acts as the nearest spawn ancestor
 // its rollout proves registered on Codex.
 import { codexSessionsDir, spawnAncestor } from "../../adapters/codex/lineage.ts";
-import {
-  mistralAncestor,
-  mistralSession,
-  type MistralSessionView,
-} from "../../adapters/mistral/session.ts";
+import { mistralAncestor, mistralSession } from "../../adapters/mistral/session.ts";
+import type { Frontend } from "../../adapters/shared/process.ts";
 import { OPERATOR, parseAddress, WATCHDOG } from "../../core/address.ts";
 import { type Layout, rootApp } from "../../core/configuration/layout.ts";
 import { sessionWithConversation } from "../../registry/crews.ts";
@@ -61,7 +58,7 @@ function sessionIds(env: NodeJS.ProcessEnv): Partial<Record<Harness, string>> {
 export function sessionOf(
   env: NodeJS.ProcessEnv,
   layout?: Layout,
-  verifiedHook?: MistralSessionView & { readonly crew: string },
+  verifiedHook?: Frontend & { readonly crew: string },
 ): { readonly harness: Harness; readonly conversation: string; readonly crew?: string } | null {
   const entries = Object.entries(sessionIds(env)) as [Harness, string][];
   const ancestor = mistralAncestor();
