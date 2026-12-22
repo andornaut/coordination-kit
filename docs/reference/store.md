@@ -416,12 +416,14 @@ session has records it on a session when every condition holds:
   `<projects>/*/<id>.jsonl` exists, where `<projects>` is `$CLAUDE_CONFIG_DIR/projects`, else
   `$HOME/.claude/projects`.
 - The transcript header (records before the first `user` or `assistant` record, within 64 KiB)
-  holds exactly one `derived-from` record for the caller. Its `sessions` list names the
-  conversations the caller was cleared from, nearest first: the leading entries with `type`
-  `claude_code_session`, `via` `clear` and a valid, distinct `id` other than the caller's, up to
-  the first entry that is anything else, such as a later `compact` or `resume` entry.
-- One of the first 16 of those is a Claude session's conversation; the chain ends at the first
-  such one.
+  holds exactly one `derived-from` record for the caller. Its `sessions` list names conversations
+  the caller was cleared from, nearest first: the leading entries with `type`
+  `claude_code_session`, `via` `clear` and a valid `id` other than the transcript's own. Claude
+  Code writes one entry per record, the whole chain in one record, or a mix.
+- One of those is a Claude session's conversation; the chain ends at the first such one. When
+  none is, the chain goes on with the record of the last one listed. An entry that is anything
+  else, such as a later `compact` or `resume` entry, ends the chain there. The chain holds at most
+  16 conversations and no cycle.
 
 The command writes the new conversation under the registry revision it read, appends the replaced
 IDs, oldest first, to the session's [clear chain](registry.md#clear-chain) and continues as that session. A

@@ -96,10 +96,65 @@ describe("clearChain", () => {
     expect(clearChain(projects(lines), NEW, knows(known), 16)).toEqual(expected);
   });
 
-  it("reads at most `depth` entries", () => {
-    const dir = projects([derived(NEW, step(FIRST), step(MID), clear), user]);
-    expect(clearChain(dir, NEW, knows(OLD), 3)).toEqual([OLD, MID, FIRST]);
-    expect(clearChain(dir, NEW, knows(OLD), 2)).toBeNull();
+  /** NEW's transcript lists `records[NEW]`; each other ID's lists its own entries. */
+  function chained(records: Record<string, string[]>, after: Entry[] = []): string {
+    const dir = projects([derived(NEW, ...records[NEW]!.map((id) => step(id)), ...after), user]);
+    for (const [id, from] of Object.entries(records).filter(([id]) => id !== NEW)) {
+      writeFileSync(
+        join(dir, "project-a", `${id}.jsonl`),
+        [derived(id, ...from.map((each) => step(each))), user]
+          .map((line) => JSON.stringify(line))
+          .join("\n"),
+      );
+    }
+    return dir;
+  }
+
+  it.each<[string, Record<string, string[]>, string, string[] | null]>([
+    ["one record per transcript over two clears", { [MID]: [OLD], [NEW]: [MID] }, OLD, [OLD, MID]],
+    [
+      "one record per transcript over three clears",
+      { [FIRST]: [OLD], [MID]: [FIRST], [NEW]: [MID] },
+      OLD,
+      [OLD, FIRST, MID],
+    ],
+    [
+      "a whole chain, then the last one's own record",
+      { [FIRST]: [OLD], [NEW]: [MID, FIRST] },
+      OLD,
+      [OLD, FIRST, MID],
+    ],
+    [
+      "a known conversation inside a whole chain",
+      { [FIRST]: [OLD], [NEW]: [MID, FIRST] },
+      MID,
+      [MID],
+    ],
+    [
+      "a record that lists a known conversation again",
+      { [FIRST]: [OLD], [NEW]: [MID, FIRST, OLD] },
+      OLD,
+      [OLD, FIRST, MID],
+    ],
+    ["a cycle across records", { [FIRST]: [MID], [MID]: [FIRST], [NEW]: [MID] }, OLD, null],
+    ["a record back to the caller", { [MID]: [NEW], [NEW]: [MID] }, OLD, null],
+  ])("follows %s", (_, records, known, expected) => {
+    expect(clearChain(chained(records), NEW, knows(known), 16)).toEqual(expected);
+  });
+
+  it("does not walk past a record that a resume entry ends", () => {
+    const dir = chained({ [MID]: [OLD], [NEW]: [MID] }, [step(NEW, "resume")]);
+    expect(clearChain(dir, NEW, knows(OLD), 16)).toBeNull();
+    expect(clearChain(dir, NEW, knows(MID), 16)).toEqual([MID]);
+  });
+
+  it("reads at most `depth` conversations across records", () => {
+    const one = projects([derived(NEW, step(FIRST), step(MID), clear), user]);
+    expect(clearChain(one, NEW, knows(OLD), 3)).toEqual([OLD, MID, FIRST]);
+    expect(clearChain(one, NEW, knows(OLD), 2)).toBeNull();
+    const across = chained({ [FIRST]: [OLD], [MID]: [FIRST], [NEW]: [MID] });
+    expect(clearChain(across, NEW, knows(OLD), 3)).toEqual([OLD, FIRST, MID]);
+    expect(clearChain(across, NEW, knows(OLD), 2)).toBeNull();
   });
 
   it("requires exactly one transcript for the ID", () => {

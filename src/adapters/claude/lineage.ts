@@ -98,8 +98,11 @@ function derivedEntries(path: string | null, sessionId: string): unknown[] | nul
   return owner === sessionId && Array.isArray(sessions) ? sessions : null;
 }
 
-/** The leading `clear` predecessors in `entries`: valid IDs other than `sessionId`, distinct. */
-function clears(entries: readonly unknown[], sessionId: string): string[] {
+/**
+ * The leading `clear` predecessors in `entries`, in order: valid IDs other than `sessionId`.
+ * `whole` is false when an entry that is not a valid clear ended them.
+ */
+function clears(entries: readonly unknown[], sessionId: string): { ids: string[]; whole: boolean } {
   const ids: string[] = [];
   for (const entry of entries) {
     const { id, type, via } = (entry ?? {}) as { id?: unknown; type?: unknown; via?: unknown };
@@ -108,21 +111,22 @@ function clears(entries: readonly unknown[], sessionId: string): string[] {
       via !== "clear" ||
       typeof id !== "string" ||
       !CONVERSATION_ID_PATTERN.test(id) ||
-      id === sessionId ||
-      ids.includes(id)
+      id === sessionId
     ) {
-      break;
+      return { ids, whole: false };
     }
     ids.push(id);
   }
-  return ids;
+  return { ids, whole: true };
 }
 
 /**
  * The conversations `sessionId` was cleared from, oldest first, back to the first that `known`
- * accepts. A transcript after several /clears opens with one `derived-from` record listing the
- * whole chain, nearest first; its leading `clear` entries form the chain, and later `compact` or
- * `resume` entries end it. At most `depth` entries; no known conversation among them is null.
+ * accepts. A transcript opens with one `derived-from` record listing the conversations it was
+ * cleared from, nearest first: one, or the whole chain after several /clears. When none of its
+ * leading `clear` entries is known, the chain goes on with the record of the last one. An entry
+ * that is not a valid `clear`, such as a later `compact` or `resume` entry, ends the chain there.
+ * At most `depth` conversations; none known, a cycle or a missing record is null.
  */
 export function clearChain(
   projectsDir: string,
@@ -133,8 +137,21 @@ export function clearChain(
   if (!CONVERSATION_ID_PATTERN.test(sessionId)) {
     return null;
   }
-  const entries = derivedEntries(transcriptPath(projectsDir, sessionId), sessionId);
-  const chain = clears(entries ?? [], sessionId).slice(0, depth);
-  const end = chain.findIndex(known);
-  return end === -1 ? null : chain.slice(0, end + 1).reverse();
+  const chain: string[] = [];
+  for (let id = sessionId; ;) {
+    const { ids, whole } = clears(derivedEntries(transcriptPath(projectsDir, id), id) ?? [], id);
+    for (const from of ids) {
+      if (from === sessionId || chain.includes(from) || chain.length === depth) {
+        return null;
+      }
+      chain.push(from);
+      if (known(from)) {
+        return chain.reverse();
+      }
+    }
+    if (!whole || ids.length === 0) {
+      return null;
+    }
+    id = ids.at(-1)!;
+  }
 }
