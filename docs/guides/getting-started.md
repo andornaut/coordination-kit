@@ -172,8 +172,8 @@ ck crew join dashboard/builder
 ck msg inbox
 ```
 
-`msg inbox` takes and prints every open message with its body. After acting on a
-message, run `ck msg close ID` with its exact ID. A message stays open, and `msg inbox` keeps
+`msg inbox` takes and prints every open message with its body and the command that closes it. After
+acting on messages, run `ck msg close ID...` with their exact IDs. A message stays open, and `msg inbox` keeps
 printing it, until you close it. See the [messages reference](../reference/messages.md).
 
 ## Share work through Git
