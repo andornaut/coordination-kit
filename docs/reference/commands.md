@@ -168,9 +168,15 @@ With several crews it also writes placeholder [crew instructions](configuration.
 `docs/crews/<crew>.md`, in the default instructions root, for each crew that has none; a
 single-crew app gets none. `scaffold.crewInstructions` lists each file as
 `{crew, path, action}`, where `action` is `create` or `preserve`; an existing file is never
-changed. The managed section gives the exact command prefix, `node <entry> --root <root>` with the
-running CLI entry and the absolute root, because a shell function such as `ck` does not persist
-between an agent's commands. Each [crew join](#crew-join) refreshes an existing section, so it
+changed. The managed section has one line per installed kit with its purpose, from its package
+`description`, and its exact command prefix: Coordination Kit as `node <entry> --root <root>` with
+the running CLI entry and the absolute root, and Delivery Kit when its package is installed beside
+this one, because a shell function such as `ck` does not persist between an agent's commands. It
+names `crew join`, says that each command prints the next one, and states the rules that need
+judgement: act within the approved scope and ask the user for their decisions; changes without a
+work item, the user's own included, are normal, so build on commits and leave uncommitted changes
+you did not make alone; and use a work item only when work gets its own branch, goes to another
+agent or must survive a restart. Each [crew join](#crew-join) refreshes an existing section, so it
 follows a kit upgrade without rerunning `init`.
 
 `init` never creates or edits `.gitignore`. Git must already ignore the

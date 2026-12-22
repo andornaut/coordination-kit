@@ -1,7 +1,7 @@
 // The exact Coordination Kit command an agent runs, as a shell reads it.
 
 /** A word the shell reads back unchanged: as is when it is plain, else single-quoted. */
-function shellWord(word: string): string {
+export function shellWord(word: string): string {
   return /^[\w@%+=:,./-]+$/u.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
 }
 

@@ -23,14 +23,15 @@ checkout whose remote was added after `git init` needs `git remote set-head orig
 remote, `check` reports `remote-missing` and `work close` skips the push check.
 
 Every crew's session runs in the primary checkout on the default branch
-([crew directories](../reference/configuration.md#crew-directories)). A crew edits there only to
-integrate, fast-forward only, and for bookkeeping; each change is made in a worker worktree at
-`.worktrees/<work-id>` on branch `<work-id>`.
+([crew directories](../reference/configuration.md#crew-directories)). Changes without a work item
+are normal, the user's own included, and a small fix the user asks for needs no item. A work item
+gets its own worktree at `.worktrees/<work-id>` on branch `<work-id>` when work gets its own
+branch, goes to another agent or must survive a restart.
 
 Join each agent session with `ck crew join APP` ([sessions](getting-started.md#start-or-resume-a-registered-session)).
 A command run from a plain shell acts as the operator, `coordination-kit/operator`, and is
-recorded as such. A session caller must be active and unheld. The owner verbs (`start`, `block`,
-`unblock`, `ready`, `verify`, `cancel`) refuse a session bound to another crew with `not-owner`.
+recorded as such. A session caller must be unheld. The item verbs (`take`, `drop`, `block`,
+`unblock`, `ready`, `close`) refuse a session of another crew with `not-owner`.
 
 ## Find an existing item
 
@@ -44,7 +45,7 @@ need attention. See [`work list`](../reference/commands.md#work-list).
 ## Start and build
 
 Write a small Ansible change as a new item. The owner defaults to the app's default crew: its
-only crew, or its `defaultCrew`. Pass `--owner APP/CREW` for another crew. To override the AI
+only crew, or its `defaultCrew`. Pass `--crew APP/CREW` for another crew. To override the AI
 stage for one item, pass `--ai-review required` or `--ai-review off`.
 
 ```sh

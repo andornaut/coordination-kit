@@ -9,7 +9,7 @@ references.
 
 `coordination-kit.json` sits at the [root](commands.md#root): the primary checkout of a project, or
 a workspace checkout that coordinates several apps. A project and a workspace use the same file,
-schema 2.
+schema 3.
 
 ```json
 {

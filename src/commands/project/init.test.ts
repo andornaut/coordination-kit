@@ -89,9 +89,7 @@ describe("standalone init", () => {
     });
     const first = readFileSync(path, "utf8");
     expect(first.startsWith(custom)).toBe(true);
-    expect(first).toContain("Integrate it, then close it on the integrated revision");
-    expect(first).toContain("skip routine lifecycle skill announcements.");
-    expect(first).toContain("Surface meaningful decisions, blockers, approvals, and results");
+    expect(first).toContain("Each command prints the next one.");
     expect(existsSync(join(root, "docs", "work"))).toBe(true);
     expect(git(root, ["check-ignore", "--", "AGENTS.md"])).toContain("AGENTS.md");
     expect(await run(init, root, "--app", "sample")).toMatchObject({
@@ -101,7 +99,7 @@ describe("standalone init", () => {
     expect(readFileSync(path, "utf8")).toBe(first);
     writeFileSync(
       path,
-      `${first.replace("Integrate it, then close it", "Stale managed instructions.")}After.\r\n`,
+      `${first.replace("Each command prints", "Stale managed instructions.")}After.\r\n`,
     );
     expect(await run(init, root, "--app", "sample")).toMatchObject({ code: EXIT_OK });
     expect(readFileSync(path, "utf8")).toBe(`${first}After.\r\n`);
@@ -115,7 +113,7 @@ describe("standalone init", () => {
     expect(readFileSync(path, "utf8")).toBe(overlap);
   });
 
-  it("names crew join and the work verbs in local instructions and preserves a tracked file", async () => {
+  it("names crew join in local instructions and preserves a tracked file", async () => {
     const root = fixture();
     expect(await run(init, root, "--app", "sample")).toMatchObject({
       code: EXIT_OK,
@@ -123,16 +121,10 @@ describe("standalone init", () => {
     });
     const instructions = readFileSync(join(root, "AGENTS.md"), "utf8");
     expect(instructions).toContain("run `crew join sample` once");
-    expect(instructions).toContain(`\`coordination-kit --root ${root} COMMAND\``);
-    for (const verb of ["new", "take", "ready", "review", "close", "list", "show"]) {
-      expect(instructions).toContain(`\`work ${verb}`);
-    }
-    expect(instructions).not.toMatch(/task |session start|project register|work commit/);
-    expect(instructions).toContain("which writes its work file, and commit it\nto the default");
     const several = fixture();
     await run(init, several, "--app", "sample", "--crew", "maintainer", "--crew", "reviewer");
     expect(readFileSync(join(several, "AGENTS.md"), "utf8")).toContain(
-      "Coordination Kit crews: sample/maintainer, sample/reviewer.",
+      "run `crew join CREW` with your crew (sample/maintainer, sample/reviewer) once.",
     );
     const other = fixture();
     writeFileSync(join(other, "AGENTS.md"), "# Tracked instructions\n");
@@ -168,7 +160,19 @@ describe("standalone init", () => {
         },
       },
     });
-    const entry = "/opt/kit's tools/dist/cli.js";
+    // An installed package with Delivery Kit beside it; a path with a quote is quoted for a shell.
+    const modules = join(fixture(), "kit's modules", "@andornaut");
+    const kit = (name: string, description: string) => {
+      mkdirSync(join(modules, name, "dist"), { recursive: true });
+      writeFileSync(
+        join(modules, name, "package.json"),
+        JSON.stringify({ bin: { [name]: "dist/cli.js" }, description }),
+      );
+      return `node '${join(modules, name, "dist/cli.js").replaceAll("'", "'\\''")}'`;
+    };
+    const ck = kit("coordination-kit", "Crews and messages.");
+    const dk = kit("delivery-kit", "Scheduled delivery.");
+    const entry = join(modules, "coordination-kit", "dist/cli.js");
     let out = "";
     await init(
       { cwd: root, entry, env: {}, err: () => {}, out: (line) => (out += line) },
@@ -176,12 +180,33 @@ describe("standalone init", () => {
       [],
     );
     expect(JSON.parse(out).scaffold.next).toEqual([
-      `node '/opt/kit'\\''s tools/dist/cli.js' --root ${root} crew join ${project}`,
-      `node '/opt/kit'\\''s tools/dist/cli.js' --root ${root} work list`,
+      `${ck} --root ${root} crew join ${project}`,
+      `${ck} --root ${root} work list`,
     ]);
-    // Agent shells lose shell functions between commands, so the section names the exact prefix.
-    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toContain(
-      `\`node '/opt/kit'\\''s tools/dist/cli.js' --root ${root} COMMAND\``,
+    // Agent shells lose shell functions between commands, so the section names exact prefixes.
+    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toBe(
+      [
+        "<!-- BEGIN coordination-kit: standalone -->",
+        `## Coordination Kit for ${project}`,
+        "",
+        "Run each kit command with its exact prefix, also from linked worktrees:",
+        "",
+        `- Coordination Kit: Crews and messages. Run \`${ck} --root ${root} COMMAND\`; \`help\` ` +
+          "lists the commands.",
+        `- Delivery Kit: Scheduled delivery. Run \`${dk} COMMAND\` from this directory; \`help\` ` +
+          "lists the commands.",
+        "",
+        `In each new session, run \`crew join ${project}\` once. Each command prints the next one.`,
+        "",
+        "- Act only within the approved scope, and ask the user for their decisions.",
+        "- Changes without a work item are normal, the user's own included. Build on commits. Never",
+        "  commit, stash, revert or tidy uncommitted changes you did not make. Adapt your work to them,",
+        "  and ask only when they conflict with its intent.",
+        "- Use a work item when work gets its own branch, goes to another agent or must survive a",
+        "  restart. A small fix the user asks for needs none.",
+        "<!-- END coordination-kit: standalone -->",
+        "",
+      ].join("\n"),
     );
     expect(readJson(join(root, "coordination-kit.json"))).toEqual({
       apps: { [project]: { path: ".", short: "sample" } },

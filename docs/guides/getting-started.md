@@ -72,11 +72,12 @@ printf '/.*-kit/\n.worktrees/\n' >> "$root/.gitignore"
 ck init
 ```
 
-`init` writes a schema 2 `coordination-kit.json` with one app at `.`, named after the checkout
+`init` writes a schema 3 `coordination-kit.json` with one app at `.`, named after the checkout
 directory unless you pass `--app ID`. Supply `--short SHORT` for an ID over eight characters
 and `--name NAME` for an ID over 32 characters. For an app with several crews, pass `--crew CREW` once
 per crew. It creates `docs/work/` and adds a managed section to an
-untracked `AGENTS.md` that gives agent sessions the exact CLI command prefix; each `crew join`
+untracked `AGENTS.md` that gives agent sessions each installed kit's exact command prefix, `crew join`
+and the rules that need judgement; each `crew join`
 refreshes that section, so it follows kit upgrades. With several crews
 it also writes placeholder [crew instructions](../reference/configuration.md#instructions) for
 each crew in the default instructions root, such as `docs/crews/maintainer.md`; a single-crew

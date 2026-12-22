@@ -1,9 +1,10 @@
 // The managed `coordination-kit: standalone` section of a standalone root's AGENTS.md: `init`
 // writes it, and `crew join` refreshes an existing one.
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-import { command } from "../../core/cli/command.ts";
+import { command, shellWord } from "../../core/cli/command.ts";
 import {
   type Layout,
   type ProjectSettings,
@@ -11,6 +12,7 @@ import {
 } from "../../core/configuration/layout.ts";
 import { writeDurable } from "../../core/files/durable.ts";
 import type { GitRunner } from "../../core/git.ts";
+import { isRecord } from "../../core/validate.ts";
 import { ReasonedStoreError } from "../../store/types.ts";
 
 export const INSTRUCTIONS = "AGENTS.md";
@@ -18,40 +20,73 @@ const INSTRUCTIONS_BEGIN = "<!-- BEGIN coordination-kit: standalone -->";
 const INSTRUCTIONS_END = "<!-- END coordination-kit: standalone -->";
 const FARAMIR_MARKER = /^<!-- (?:BEGIN|END) faramir:/;
 
+/** The `description` and the first `bin` path of the package in `directory`, or null. */
+function packageOf(directory: string): { description: string; bin: string } | null {
+  try {
+    const value = JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as unknown;
+    if (isRecord(value) && typeof value.description === "string") {
+      const bin = isRecord(value.bin) ? Object.values(value.bin)[0] : value.bin;
+      return typeof bin === "string" ? { bin, description: value.description } : null;
+    }
+  } catch {
+    // An unreadable package lists no kit.
+  }
+  return null;
+}
+
+/**
+ * One line per installed kit: its purpose and command prefix. Coordination Kit is the running
+ * package; Delivery Kit counts only when its package is installed beside it.
+ */
+function kitLines(entry: string | undefined, repo: string): string[] {
+  const own =
+    entry === undefined
+      ? fileURLToPath(new URL("../../..", import.meta.url))
+      : dirname(dirname(entry));
+  const lines: string[] = [];
+  const coordination = packageOf(own);
+  if (coordination !== null) {
+    lines.push(
+      `- Coordination Kit: ${coordination.description} Run \`${command(entry, repo, "COMMAND")}\`; ` +
+        "`help` lists the commands.",
+    );
+  }
+  const delivery = join(dirname(own), "delivery-kit");
+  const deliveryKit = entry === undefined ? null : packageOf(delivery);
+  if (deliveryKit !== null) {
+    lines.push(
+      `- Delivery Kit: ${deliveryKit.description} Run \`node ${shellWord(join(delivery, deliveryKit.bin))} ` +
+        "COMMAND` from this directory; `help` lists the commands.",
+    );
+  }
+  return lines;
+}
+
 function projectInstructions(
   entry: string | undefined,
   repo: string,
   config: ProjectSettings,
 ): string {
-  const join =
-    config.project.crews.length === 1
-      ? `\`crew join ${config.project.crews[0]!}\``
-      : "`crew join CREW` with your crew";
+  const { crews } = config.project;
+  const joining =
+    crews.length === 1
+      ? `\`crew join ${crews[0]!}\``
+      : `\`crew join CREW\` with your crew (${crews.join(", ")})`;
   return [
     `## Coordination Kit for ${config.project.id}`,
     "",
-    `Coordination Kit crews: ${config.project.crews.join(", ")}.`,
-    "Run every Coordination Kit command with this exact prefix, including from linked",
-    "worktrees; a shell function such as `ck` does not persist between an agent's commands:",
+    "Run each kit command with its exact prefix, also from linked worktrees:",
     "",
-    `\`${command(entry, repo, "COMMAND")}\``,
+    ...kitLines(entry, repo),
     "",
-    `In each new session, run ${join} once to join it; \`crew join\` alone resumes the membership`,
-    "later. Use `work new`, `work list` and `work show` immediately.",
-    "Follow the workflow quietly and skip routine lifecycle skill announcements.",
-    "Surface meaningful decisions, blockers, approvals, and results when relevant.",
+    `In each new session, run ${joining} once. Each command prints the next one.`,
     "",
-    "Use `work list TEXT` and `work show` to locate an existing item. Write a new item with",
-    "`work new ID --title TEXT --scope TEXT`, which writes its work file, and commit it",
-    "to the default branch; the file's status records the approval. Start an",
-    "item with `work take` only once the user agrees to it, and work in a worktree at",
-    "`.worktrees/ID` on branch `ID`. Preserve the agreed scope and fill in Verification",
-    "before running checks.",
-    "",
-    "Run the app's documented checks and the configured review with `work review`,",
-    "then record the candidate with `work ready ID --summary TEXT --evidence REF`.",
-    "Integrate it, then close it on the integrated revision with `work close`.",
-    "Record separately authorised deployment and live checks against the deployed revision.",
+    "- Act only within the approved scope, and ask the user for their decisions.",
+    "- Changes without a work item are normal, the user's own included. Build on commits. Never",
+    "  commit, stash, revert or tidy uncommitted changes you did not make. Adapt your work to them,",
+    "  and ask only when they conflict with its intent.",
+    "- Use a work item when work gets its own branch, goes to another agent or must survive a",
+    "  restart. A small fix the user asks for needs none.",
     "",
   ].join("\n");
 }

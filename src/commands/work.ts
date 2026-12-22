@@ -502,7 +502,9 @@ function workListText(result: {
 }): string {
   const lines = result.items.map(({ app, assignee, blocked, id, milestone, title }) => {
     const holder =
-      assignee === null ? "" : `, ${assignee.session}${assignee.running === false ? " (stopped)" : ""}`;
+      assignee === null
+        ? ""
+        : `, ${assignee.session}${assignee.running === false ? " (stopped)" : ""}`;
     return `- ${app}:${id} ${milestone}${blocked ? ", blocked" : ""}${holder}: ${title}`;
   });
   return [
