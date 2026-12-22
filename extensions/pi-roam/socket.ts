@@ -2,14 +2,18 @@
 // of this server. The socket lies in the server's data folder, which only its user can open. A
 // connection sends one JSON line and gets one back: {"ok":true,"root",...} or {"ok":false,"error"}.
 //
-//   {"op":"create","project","folder","name"}   {"session"}: a session in FOLDER, in the project PROJECT
+//   {"op":"create","project","folder","name"}   {"session"}: a session in FOLDER, in the project
+//                                               PROJECT, with its default model or the server's;
+//                                               refused without one
 //   {"op":"list","sessions":[ID...]}            {"sessions":[{"session","name","state"}]}, the state
 //                                               idle, working, archived or missing
 //   {"op":"name","session","name"}
 //   {"op":"archive","session"}                  stops its turn first
 //   {"op":"restore","session"}
-import { chmod, rm } from "node:fs/promises";
-import { createServer, type Server, type Socket } from "node:net";
+import { randomBytes } from "node:crypto";
+import { lstatSync, unlinkSync } from "node:fs";
+import { chmod, lstat, rename as renameFile } from "node:fs/promises";
+import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 
 import {
@@ -18,7 +22,6 @@ import {
   type Ctx,
   type FacetHost,
   type PiRoamPrincipal,
-  reportError,
   SelectionList,
   type SessionId,
   sessionOf,
@@ -37,6 +40,7 @@ import {
   ServerRuntime,
   Things,
 } from "@earendil-works/pi-roam/v1/server";
+import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 
 import { coordinationKitPlugin } from "./plugin.ts";
@@ -93,8 +97,19 @@ async function create(request: Request, ctx: Root) {
   const things = await ctx.get(Things, {});
   const pi = await things.pi({}, ctx);
   const by = { kind: "person", person: await things.owner({}, ctx) } as const;
+  const found = (await projects(pi, ctx)).find((row) => row.name === project && row.parent === pi);
+  // A project keeps the default model of the time when it was made, which can be none. A session
+  // without a model takes its inputs and never answers.
+  const model =
+    (found && (await nearestDefaults(found.workspace, ctx)).model) ??
+    (await nearestDefaults(pi, ctx)).model;
+  if (!model) {
+    throw new Error(
+      "the server has no default model: sign in to a provider and choose a model in its Session defaults",
+    );
+  }
   const workspace =
-    (await projects(pi, ctx)).find((row) => row.name === project && row.parent === pi)?.workspace ??
+    found?.workspace ??
     (
       await makeWorkspace(
         things,
@@ -110,7 +125,7 @@ async function create(request: Request, ctx: Root) {
     {
       by,
       // The user can have moved the project to another folder.
-      input: { location: { kind: "folder", location: { folder, machine } } },
+      input: { location: { kind: "folder", location: { folder, machine } }, model },
       name,
       workspace,
     },
@@ -237,6 +252,9 @@ function converse(connection: Socket, answer: (line: string) => Promise<object>)
       return;
     }
     answered = true;
+    // One request per connection: what follows its line is not read.
+    connection.removeAllListeners("data");
+    connection.pause();
     (end < 0 ? Promise.reject(new Error("the request is too long")) : answer(input.slice(0, end)))
       .catch((error: unknown) => ({
         error: error instanceof Error ? error.message : String(error),
@@ -254,37 +272,57 @@ export function serveSocket(host: FacetHost<PiRoamPrincipal>, root: () => string
     const runtime = self.registry(ServerRuntime);
     self.onLive(async (ctx: Context) => {
       const path = join(runtime.value.dataDir, "coordination-kit.sock");
+      // One `create` at a time, so two for a new project make it once.
+      let creating: Promise<unknown> = Promise.resolve();
       const run = async (line: string): Promise<object> => {
         const request = JSON.parse(line) as Request;
         const operation = OPERATIONS.get(request.op);
         if (!operation) {
           throw new Error(`unknown op ${String(request.op)}`);
         }
-        const result = await runtime.value.host.root((server) => operation(request, server), ctx);
+        const answer = () => runtime.value.host.root((server) => operation(request, server), ctx);
+        let result: object;
+        if (request.op === "create") {
+          const turn = creating.then(answer, answer);
+          creating = turn.catch(() => undefined);
+          result = await turn;
+        } else {
+          result = await answer();
+        }
         return { ok: true, root: root(), ...result };
       };
       const connections = new Set<Socket>();
-      let server: Server | undefined;
+      const server = createServer((connection) => {
+        connections.add(connection);
+        connection.on("close", () => connections.delete(connection));
+        converse(connection, run);
+      });
+      // A reload's new socket can be in place before this one closes, so only this socket's own
+      // file, the same inode, is removed.
+      let own: { readonly dev: number; readonly ino: number } | undefined;
       try {
-        // Only one server uses the data folder, so a socket there belongs to an earlier run.
-        await rm(path, { force: true });
-        server = createServer((connection) => {
-          connections.add(connection);
-          connection.on("close", () => connections.delete(connection));
-          converse(connection, run);
-        });
+        // Listen on a temporary name and move it into place, so the path always has a socket.
+        const temporary = `${path}.${randomBytes(6).toString("hex")}`;
         await new Promise<void>((done, fail) => {
-          server!.once("error", fail);
-          server!.listen(path, done);
+          server.once("error", fail);
+          server.listen(temporary, done);
         });
-        await chmod(path, 0o600);
+        await chmod(temporary, 0o600);
+        own = await lstat(temporary);
+        await renameFile(temporary, path);
         await untilAborted(ctx);
-      } catch (error) {
-        reportError("andornaut.coordination-kit: the socket is unavailable", error, ctx);
       } finally {
-        server?.close();
+        server.close();
         for (const connection of connections) {
           connection.destroy();
+        }
+        try {
+          const now = lstatSync(path);
+          if (own !== undefined && now.ino === own.ino && now.dev === own.dev) {
+            unlinkSync(path);
+          }
+        } catch {
+          // Gone already.
         }
       }
     });

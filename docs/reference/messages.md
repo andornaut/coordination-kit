@@ -192,9 +192,9 @@ after the session, so the session `dashboard-builder` uses `wake/dashboard-build
 The file is replaced atomically under a per-session lock. A torn or malformed file, whose seq is
 unknown, is refused, and the wake fails. Because the file is keyed by the session's name, a new
 conversation changes nothing for the server. [crew leave](commands.md#crew-leave) removes it. A
-server that lives through a leave and a join, or a rename, of its session records its status again
-and announces the new file's wakes from seq 1; a file absent for a moment announces no earlier
-wake again.
+server that lives through a leave and a join, or a rename, of its session records its status again,
+starts its watch again as at a [start](#wake-channel) and announces the new file's wakes from seq
+1; a file absent for a moment announces no earlier wake again.
 
 ## Wake channel
 
@@ -239,12 +239,17 @@ conversation and a renamed crew apply at once.
 After `notifications/initialized` the server polls its session's wake file after every client message
 and every 5 seconds (`--poll DURATION`). Each seq increase emits one notification with the
 [notice](#wake-notices) and `meta` `{"kind":"wake","seq":"N"}`. Increases between two polls
-coalesce, a seq is never announced twice and a lower seq is never announced. A wake present when
-the server starts is announced once when messages offered to the session still wait; otherwise it
-counts as announced, so a restart does not repeat it. The seq is read before that check, so a wake
-written during it is announced. A missing, torn or malformed file is skipped until a later
-poll. While [wakes are paused](commands.md#wake-pause) the server announces nothing, and it
-announces a pending increase at the first poll after `wake resume`.
+coalesce, a seq is never announced twice and a lower seq is never announced. At each start of its
+watch (the server's start, the first poll that finds its session after a later join, and a new
+session record after a leave and a join or a rename) the server writes its status file, then asks
+whether messages offered to the session wait, and announces once if they do: the wake file's seq,
+or seq 0 when the session has no wake file yet, as when its first message came before the server
+ran. Otherwise the present seq counts as announced, so a restart does not repeat it. The seq is
+read before that check, so a wake written during it is announced, and one written before the next
+poll is the one announcement. A replaced server keeps the seq its predecessor announced only for
+the same session record. A torn or malformed file is skipped until a later poll. While
+[wakes are paused](commands.md#wake-pause) the server announces nothing, and it announces a
+pending increase at the first poll after `wake resume`.
 
 ### Channel status file
 
@@ -285,7 +290,8 @@ compares its own digest with the `dist/cli.js` at its `argv[1]`. When the file d
 since the previous poll and reports its own digest through `--version --json`, the server runs it in
 place with Node's `process.execve`. The process ID, arguments, stdin and stdout stay, so the session
 keeps its connection and needs no reconnect. The new process takes over the finished handshake, the
-last proven conversation and the last announced seq, then rewrites the status file. A partial or
+last proven conversation, its session's name and join time and the last announced seq, then
+rewrites the status file. A partial or
 broken install leaves the old server serving. A server run from source never replaces itself.
 
 Servers before 24.7.0 do not do this and need a last reconnect or restart after the upgrade.
@@ -331,9 +337,10 @@ follow-up when a turn runs, and ends the relay by closing its stdin, also by end
   name or join time changes, by a rename or by a leave and a join, gets a new relay. Each wake goes
   to the session with the request ID `SESSION:SEQ:START`, START being the time in milliseconds at
   which its relay started: a retry is placed once, and a new relay places the wake it announces
-  again while messages wait, as after a restore or a server restart. A try
-  to place a wake fails when Pi Roam refuses it or does not answer in 30 seconds. After five failed
-  tries the plugin reports it and ends that relay, and the next poll
+  again while messages wait, as after a restore or a server restart. A start without a wake file
+  announces seq 0, so a session's first message, sent before its relay ran, has
+  `SESSION:0:START`. A try to place a wake fails when Pi Roam refuses it or does not answer in 30
+  seconds. After five failed tries the plugin reports it and ends that relay, and the next poll
   after a delay starts it again: 30 seconds, doubling with each failure in a row up to 10 minutes.
   The new relay announces the wake again while its messages wait.
 - One Roam server serves one root. Pi Roam refuses a plugin name that two installed folders
@@ -347,6 +354,8 @@ follow-up when a turn runs, and ends the relay by closing its stdin, also by end
   `<server data folder>/coordination-kit.sock`, mode `0600`. A connection sends one JSON line and
   gets one back, `{"ok": true, "root", ...}` with the root or null, or `{"ok": false, "error"}`.
   The requests are `create` (`project`, `folder`, `name`; gives `session`), `list` (`sessions`;
-  gives each `session`, `name` and `state`: `idle`, `working`, `archived` or `missing`), `name`
-  (`session`, `name`), `archive` (`session`; stops a running turn first) and `restore`
-  (`session`).
+  gives each `session`, `name` and `state`: `idle`, `working`, `archived` or `missing`, the name
+  null for the last two), `name` (`session`, `name`), `archive` (`session`; stops a running turn
+  first) and `restore` (`session`; can bring back an archived project with it). `create` uses the
+  live project of that name below the Pi, or makes it in `folder`, one request at a time, and gives
+  the session the project's default model, else the server's; it is refused when there is none.

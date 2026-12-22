@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
+import { setTimeout } from "node:timers/promises";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -23,6 +24,7 @@ import { TEST_CLOCK } from "../../core/testFixtures.ts";
 import type { Mutable, SessionRecord } from "../../registry/schema.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { sendMessage } from "../../store/messages/messages.ts";
+import { storeSend } from "../../store/messages/service.ts";
 import { OPERATOR_ACTOR } from "../../store/sessions/identity.ts";
 import { storeJoin, storeLeave } from "../../store/sessions/service.ts";
 import { withStore } from "../../store/testStore.ts";
@@ -174,7 +176,10 @@ describe("wake serve options", () => {
       expect(readRegistry(layout).sessions.map((session) => session.name)).toContain(name);
       // The new session's wake file starts at seq 1 again, below the seq already announced.
       expect(writeWakeFile(layout, { count: 1, session: name })).toBe(1);
-      await poll();
+      await vi.waitFor(async () => {
+        await poll();
+        expect(lines).toHaveLength(2);
+      });
       await poll();
       expect(lines).toHaveLength(2);
       expect(readWakeServerStatus(layout, name)?.pid).toBe(process.pid);
@@ -182,6 +187,93 @@ describe("wake serve options", () => {
       input.end();
       expect(await done).toBe(EXIT_OK);
     }
+  });
+
+  it("announces seq 0 once at a start without a wake file while a message waits", async () => {
+    const { layout } = claudeFixture();
+    withStore(layout, (store) =>
+      sendMessage(store, OPERATOR_ACTOR, {
+        body: "First.",
+        id: randomUUID(),
+        to: "game-coordinator",
+      }),
+    );
+    const { input, lines, poll, write } = feed();
+    const done = wakeServe(io(), layout.root, ["--poll", "1h"], { input, write });
+    try {
+      await vi.waitFor(async () => {
+        await poll();
+        expect(lines).toHaveLength(1);
+      });
+      await poll();
+      expect(lines).toHaveLength(1);
+      // A wake file's seq 1 is still announced.
+      writeWakeFile(layout, { count: 2, session: "game-coordinator" });
+      await poll();
+      expect(lines.map((line) => JSON.parse(line).params.meta.seq)).toEqual(["0", "1"]);
+    } finally {
+      input.end();
+      expect(await done).toBe(EXIT_OK);
+    }
+  });
+
+  it("announces one wake for a message sent once its status is written", async () => {
+    const { layout } = claudeFixture();
+    const { input, lines, poll, write } = feed();
+    const done = wakeServe(io(), layout.root, ["--poll", "1h"], { input, write });
+    try {
+      await vi.waitFor(() =>
+        expect(readWakeServerStatus(layout, "game-coordinator")?.pid).toBe(process.pid),
+      );
+      const sent = await storeSend(storeContext(io(null), layout.root), {
+        body: "First.",
+        to: "game-coordinator",
+      });
+      expect(sent.wake.status).toBe("accepted");
+      await vi.waitFor(async () => {
+        await poll();
+        expect(lines).toHaveLength(1);
+      });
+      await poll();
+      expect(lines.map((line) => JSON.parse(line).params.meta.seq)).toEqual(["1"]);
+    } finally {
+      input.end();
+      expect(await done).toBe(EXIT_OK);
+    }
+  });
+
+  it("keeps a replaced server's seen only for the same session record", async () => {
+    const { layout } = claudeFixture();
+    queue(layout);
+    const name = "game-coordinator";
+    const { joinedAt } = readRegistry(layout).sessions.find((session) => session.name === name)!;
+    const replaced = async (recordJoinedAt: string) => {
+      const state = {
+        conversation: RECIPIENT,
+        initialized: true,
+        joinedAt: recordJoinedAt,
+        seen: 3,
+        session: name,
+      };
+      const caller = io();
+      const { input, lines, poll, write } = feed();
+      const done = wakeServe(
+        { ...caller, env: { ...caller.env, COORDINATION_KIT_WAKE_STATE: JSON.stringify(state) } },
+        layout.root,
+        ["--poll", "1h"],
+        { input, write },
+      );
+      await setTimeout(200);
+      await poll();
+      await poll();
+      input.end();
+      expect(await done).toBe(EXIT_OK);
+      return lines.map((line) => JSON.parse(line).params.meta.seq as string);
+    };
+    // The same record: its seq 1 was announced before the replacement.
+    expect(await replaced(joinedAt)).toEqual([]);
+    // A leave and a join under the same name: the start check announces the new file's seq 1.
+    expect(await replaced("2000-01-01T00:00:00.000Z")).toEqual(["1"]);
   });
 
   it("emits one wake notification per seq increase and nothing else", async () => {
@@ -199,6 +291,11 @@ describe("wake serve options", () => {
     try {
       await poll(0);
       writeWakeFile(fixture.layout, wake);
+      // The start check reads the store first.
+      await vi.waitFor(async () => {
+        await drain();
+        expect(lines).toHaveLength(1);
+      });
       await poll(1);
       writeWakeFile(fixture.layout, wake);
       writeWakeFile(fixture.layout, { ...wake, count: 4 });
@@ -276,8 +373,10 @@ describe("wake serve session", () => {
       await served.poll();
       expect(readWakeServerStatus(served.layout, SESSION)).toMatchObject({ conversation: NEXT });
       writeWakeFile(served.layout, { count: 2, session: SESSION });
-      await served.poll();
-      expect(served.lines).toHaveLength(1);
+      await vi.waitFor(async () => {
+        await served.poll();
+        expect(served.lines).toHaveLength(1);
+      });
     } finally {
       await served.stop();
     }
@@ -297,8 +396,10 @@ describe("wake serve session", () => {
         session.clearedFrom = [NEXT];
       });
       writeWakeFile(served.layout, { count: 1, session: SESSION });
-      await served.poll();
-      expect(served.lines).toHaveLength(1);
+      await vi.waitFor(async () => {
+        await served.poll();
+        expect(served.lines).toHaveLength(1);
+      });
     } finally {
       await served.stop();
     }
@@ -316,8 +417,10 @@ describe("wake serve session", () => {
       write,
     });
     writeWakeFile(fixture.layout, { count: 1, session: SESSION });
-    await poll();
-    expect(lines).toHaveLength(1);
+    await vi.waitFor(async () => {
+      await poll();
+      expect(lines).toHaveLength(1);
+    });
     input.end();
     expect(await done).toBe(EXIT_OK);
   });

@@ -139,9 +139,12 @@ export function watchSession(io: Io, root: string, options: WatchOptions): Sessi
   } catch {
     // The session may not be recorded yet; each poll tries again.
   }
-  // A replaced server's last announced seq applies only to the same session's file.
+  // A replaced server's last announced seq applies only to the same session record's file: after a
+  // leave and a join under the same name, or a state without the record, the start check runs.
   const seen =
-    inherited?.session !== undefined && inherited.session === current?.name
+    inherited?.session !== undefined &&
+    inherited.session === current?.name &&
+    inherited.joinedAt === current.joinedAt
       ? inherited.seen
       : undefined;
   const watcher = new WakeWatcher(locate, seen ?? undefined, () =>
@@ -158,7 +161,9 @@ export function watchSession(io: Io, root: string, options: WatchOptions): Sessi
                 conversation: known,
                 initialized,
                 seen: watcher.seen ?? null,
-                ...(current === undefined ? {} : { session: current.name }),
+                ...(current === undefined
+                  ? {}
+                  : { joinedAt: current.joinedAt, session: current.name }),
               });
             }
           },

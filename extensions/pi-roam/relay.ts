@@ -176,13 +176,21 @@ export function serveRelay(host: FacetHost<PiRoamPrincipal>): void {
             );
             // A send that waits on a worker that does not come counts as failed; a retry with the
             // same request ID places the wake once if the first goes through after all.
-            await Promise.race([
-              sent,
-              sleep(SEND_MS, ctx).then(() => {
-                throw new Error(`no answer in ${SEND_MS} ms`);
-              }),
-            ]);
-            failed.delete(session);
+            let timer: NodeJS.Timeout | undefined;
+            try {
+              await Promise.race([
+                sent,
+                new Promise<never>((_, fail) => {
+                  timer = setTimeout(() => fail(new Error(`no answer in ${SEND_MS} ms`)), SEND_MS);
+                }),
+              ]);
+            } finally {
+              clearTimeout(timer);
+            }
+            // A relay that ended meanwhile may have left a newer backoff.
+            if (relays.get(session)?.child === child) {
+              failed.delete(session);
+            }
             return;
           } catch (error) {
             if (ctx.abortSignal?.aborted === true || relays.get(session)?.child !== child) {
@@ -253,6 +261,11 @@ export function serveRelay(host: FacetHost<PiRoamPrincipal>): void {
                 child.signalCode !== null
               ) {
                 end(session);
+              }
+            }
+            for (const session of failed.keys()) {
+              if (!sessions.has(session)) {
+                failed.delete(session);
               }
             }
             for (const session of sessions) {

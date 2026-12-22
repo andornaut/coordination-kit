@@ -89,6 +89,44 @@ describe("WakeWatcher", () => {
     expect(watcher.poll()).toBeUndefined();
   });
 
+  it("asks at each start whether messages wait, also without a file, and announces once", async () => {
+    const { layout } = claudeFixture();
+    const path = wakeFilePath(layout, SESSION);
+    let answer!: (pending: boolean) => void;
+    const ask = () =>
+      new Promise<boolean>((resolve) => {
+        answer = resolve;
+      });
+    const watcher = new WakeWatcher(() => path, undefined, ask);
+    expect(watcher.poll()).toBeUndefined();
+    answer(true);
+    await vi.waitFor(() => expect(watcher.seen).toBe(-1));
+    expect(watcher.poll()).toEqual({ count: 0, seq: 0, session: SESSION });
+    expect(watcher.poll()).toBeUndefined();
+    expect(writeWakeFile(layout, WAKE)).toBe(1);
+    expect(watcher.poll()).toMatchObject({ seq: 1 });
+    // A restart asks again; a wake written while it asks is the one announcement.
+    rmSync(path);
+    watcher.restart();
+    expect(watcher.poll()).toBeUndefined();
+    writeWakeFile(layout, WAKE);
+    expect(watcher.poll()).toBeUndefined();
+    answer(true);
+    await vi.waitFor(() => expect(watcher.seen).toBe(-1));
+    expect(watcher.poll()).toMatchObject({ seq: 1 });
+    expect(watcher.poll()).toBeUndefined();
+    // The answer of an earlier start sets nothing, and no message waiting announces nothing.
+    watcher.restart();
+    expect(watcher.poll()).toBeUndefined();
+    const earlier = answer;
+    watcher.restart();
+    expect(watcher.poll()).toBeUndefined();
+    earlier(true);
+    answer(false);
+    await vi.waitFor(() => expect(watcher.seen).toBe(1));
+    expect(watcher.poll()).toBeUndefined();
+  });
+
   it("announces no old wake again when its file was absent for a moment", () => {
     const { layout } = claudeFixture();
     const path = wakeFilePath(layout, SESSION);

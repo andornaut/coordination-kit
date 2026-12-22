@@ -3,7 +3,7 @@
 // atomically; the wake server of the session announces each increase once, whichever conversation
 // the session has. A wake carries no payload: the session pulls its messages.
 import { mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import type { Layout } from "../../core/configuration/layout.ts";
 import { stateDirectory } from "../../core/configuration/stateDirectory.ts";
@@ -136,23 +136,27 @@ export function isWakeText(text: unknown): boolean {
 }
 
 /**
- * Polls one wake file and yields each seq increase once. A wake present when the channel starts
- * is announced only when `waiting` finds messages still waiting for the session, since it may have
- * been written while no channel was watching; otherwise it counts as seen. The seq is read at the
- * start, or at the first poll that can read it, before that check, so a later wake is announced.
- * Until the check ends nothing is announced; a failed check announces. An absent file counts as
- * seq 0. Several increases between polls coalesce into one; a torn, malformed or unlocatable file
- * is skipped until a later poll; a lower seq is never announced.
+ * Polls one wake file and yields each seq increase once. Each start of a watch, the first poll that
+ * finds the session or a `restart`, asks `waiting` whether messages wait for the session, since they
+ * may have come while no channel was watching, and announces once if they do: the file's current
+ * seq, or seq 0 when there is no file yet. The seq is read before that check, so a later wake is
+ * announced; until the check ends nothing is announced, and a failed check announces. Without
+ * `waiting` a present wake is announced and an absent file counts as seq 0. Several increases
+ * between polls coalesce into one; a torn, malformed or unlocatable file is skipped until a later
+ * poll; a lower seq is never announced, and an absent file leaves the last seq seen.
  */
 export class WakeWatcher {
   readonly #locate: () => string;
   readonly #waiting: (() => Promise<boolean>) | undefined;
   #seen: number | undefined;
-  #checking = false;
+  /** The start the watch is in; a check of an earlier start sets nothing. */
+  #start = 0;
+  /** The start whose check runs. */
+  #checking: number | undefined;
 
   /**
-   * `seen` is the last seq a replaced server announced. With `waiting`, the file is read at once,
-   * so a wake written after the start is announced.
+   * `seen` is the last seq a replaced server announced for the same session record. With
+   * `waiting`, the file is read at once, so a wake written after the start is announced.
    */
   constructor(locate: () => string, seen?: number, waiting?: () => Promise<boolean>) {
     this.#locate = locate;
@@ -167,30 +171,35 @@ export class WakeWatcher {
     return this.#seen;
   }
 
-  /** Watch a new wake file of the session, which starts at seq 1: every seq of it is new. */
+  /** Watch a new wake file of the session, which starts at seq 1, from a new start. */
   restart(): void {
-    this.#seen = 0;
+    this.#start += 1;
+    this.#seen = this.#waiting === undefined ? 0 : undefined;
   }
 
   poll(announce: (wake: Wake) => boolean = () => true): Wake | undefined {
-    let wake: ReturnType<typeof readWakeFile>;
+    let path: string;
+    let file: ReturnType<typeof readWakeFile>;
     try {
-      wake = readWakeFile(this.#locate());
+      path = this.#locate();
+      file = readWakeFile(path);
     } catch {
       return undefined;
     }
-    if (wake === "invalid") {
+    if (file === "invalid") {
       return undefined;
     }
-    if (wake === "absent") {
-      this.#seen ??= 0;
-      return undefined;
-    }
-    if (this.#seen === undefined && this.#waiting !== undefined) {
-      this.#check(this.#waiting, wake.seq);
-      return undefined;
-    }
-    if (this.#seen !== undefined && wake.seq <= this.#seen) {
+    const wake = file === "absent" ? { count: 0, seq: 0, session: basename(path, ".json") } : file;
+    if (this.#seen === undefined) {
+      if (this.#waiting !== undefined) {
+        this.#check(this.#waiting, wake.seq);
+        return undefined;
+      }
+      if (file === "absent") {
+        this.#seen = 0;
+        return undefined;
+      }
+    } else if (wake.seq <= this.#seen) {
       return undefined;
     }
     if (!announce(wake)) {
@@ -201,15 +210,21 @@ export class WakeWatcher {
   }
 
   #check(waiting: () => Promise<boolean>, seq: number): void {
-    if (this.#checking) {
+    if (this.#checking === this.#start) {
       return;
     }
-    this.#checking = true;
+    const start = this.#start;
+    this.#checking = start;
     void waiting()
       .catch(() => true)
       .then((pending) => {
-        this.#seen ??= pending ? seq - 1 : seq;
-        this.#checking = false;
+        if (start === this.#start && this.#seen === undefined) {
+          // One below the seq read: the next poll announces it, or a higher one written since.
+          this.#seen = pending ? seq - 1 : seq;
+        }
+        if (this.#checking === start) {
+          this.#checking = undefined;
+        }
       });
   }
 }

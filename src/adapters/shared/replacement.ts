@@ -21,6 +21,8 @@ export interface ServerState {
   readonly seen: number | null;
   /** The session whose wake file `seen` counts; absent from a server of an earlier release. */
   readonly session?: string;
+  /** That session record's `joinedAt`; absent from a server of an earlier release. */
+  readonly joinedAt?: string;
 }
 
 /** The state a replaced server left in `env`, or null in a server that Claude started. */
@@ -42,6 +44,7 @@ export function inheritedState(env: NodeJS.ProcessEnv): ServerState | null {
     initialized: state.initialized !== false,
     seen: Number.isSafeInteger(state.seen) ? (state.seen as number) : null,
     ...(typeof state.session === "string" ? { session: state.session } : {}),
+    ...(typeof state.joinedAt === "string" ? { joinedAt: state.joinedAt } : {}),
   };
 }
 
