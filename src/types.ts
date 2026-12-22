@@ -273,6 +273,8 @@ export interface Request {
   now: boolean;
   /** regroup: wait until each session is idle. */
   whenIdle: boolean;
+  /** start: the directories that the user agrees to trust. */
+  trust: string[];
   pane?: string;
   /** project-check and project-assign: the exact native Codex project ID. */
   project?: string;
@@ -360,7 +362,14 @@ export interface Ports {
   /** This process, whose ancestors show which session runs the command. */
   pid?: number;
   /** Create a Codex conversation; see startCodexThread. */
-  codexThreadStart?: (socket: string, cwd: string, name: string) => Promise<string>;
+  codexThreadStart?: (
+    socket: string,
+    cwd: string,
+    name: string,
+    trusted: boolean,
+  ) => Promise<string>;
+  /** Ask the user a question at the terminal. Undefined when there is none. */
+  ask?: ((question: string) => Promise<string>) | undefined;
   /** Interrupt the running turn of a Codex conversation; see interruptCodexTurn. */
   codexInterrupt?: (socket: string, conversation: string) => Promise<boolean>;
   /** Send a signal to a process. */

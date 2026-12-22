@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 
-import { moveSession } from "./claude-grouping.ts";
+import { arriveIn, moveSession } from "./claude-grouping.ts";
 import {
   CHANNEL_SERVER,
   ClaudePane,
@@ -32,7 +32,7 @@ import {
   startRunner,
   workspaceDk,
 } from "./delivery-runner.ts";
-import { classifyPane, PROMPT_REASONS } from "./pane-prompt.ts";
+import { classifyPane, PROMPT_REASONS, trustSelection } from "./pane-prompt.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
 import {
   CODEX_NOT_IDLE,
@@ -52,7 +52,9 @@ import {
   resumeLock,
   unsentProblem,
   unverifiedGroupProblems,
+  workOf,
 } from "./sessions.ts";
+import { DirectoryNotTrusted, terminalQuestion, Trust } from "./trust.ts";
 import type {
   CrewCheckReport,
   CrewList,
@@ -99,13 +101,18 @@ export interface PromptItem {
   name: string;
   pane: string;
   channel?: string | undefined;
+  /** Answer the directory-trust prompt, or throw why not. Without it, the prompt blocks the session. */
+  answerTrust?: () => Promise<void>;
+  /** The directory-trust prompt was answered. */
+  trusted?: boolean;
   confirmed?: boolean;
   done?: boolean;
   blocked?: string;
+  problemCode?: ProblemCode;
   result?: string;
 }
 
-function promptStep(ports: PanePorts, item: PromptItem): PromptItem {
+async function promptStep(ports: PanePorts, item: PromptItem): Promise<PromptItem> {
   let text;
   try {
     text = ports.tmux(["capture-pane", "-p", "-t", item.pane]);
@@ -120,6 +127,22 @@ function promptStep(ports: PanePorts, item: PromptItem): PromptItem {
     ports.tmux(["send-keys", "-t", item.pane, "Enter"]);
     return { ...item, confirmed: true };
   }
+  if (kind === "trust" && item.trusted) {
+    return item;
+  }
+  if (kind === "trust" && item.answerTrust) {
+    try {
+      await item.answerTrust();
+      return { ...item, trusted: true };
+    } catch (error) {
+      return {
+        ...item,
+        done: true,
+        blocked: errorMessage(error),
+        ...(error instanceof DirectoryNotTrusted ? { problemCode: "directory-not-trusted" } : {}),
+      };
+    }
+  }
   return kind === "none" ? item : { ...item, done: true, blocked: PROMPT_REASONS[kind] };
 }
 
@@ -128,11 +151,19 @@ export async function confirmChannelPrompts(
   timeoutMs: number,
   items: PromptItem[],
 ): Promise<PromptItem[]> {
-  const deadline = ports.now() + timeoutMs;
+  let deadline = ports.now() + timeoutMs;
   let pending = items.map((item) => ({ ...item }));
   const finished = [];
   while (pending.length) {
-    pending = pending.map((item) => promptStep(ports, item));
+    const before = ports.now();
+    const steps: PromptItem[] = [];
+    for (const item of pending) {
+      // eslint-disable-next-line no-await-in-loop
+      steps.push(await promptStep(ports, item));
+    }
+    // The time that the user takes to answer does not count.
+    deadline += ports.now() - before;
+    pending = steps;
     finished.push(...pending.filter((item) => item.done));
     pending = pending.filter((item) => !item.done);
     if (!pending.length) {
@@ -178,6 +209,8 @@ interface SessionResult extends Pick<
   created: boolean;
   /** A turn kept the session from being regrouped. */
   busy?: true;
+  /** The session asks whether to trust the checkout that it moves to. */
+  moving?: true;
   prompt?: string;
   /** The Codex thread name outcome, `failed` with `nameReason`. */
   nameStatus?: NameStatus | "failed";
@@ -209,6 +242,39 @@ async function nameThread(
 }
 
 /**
+ * The Claude session NAME when an earlier start left it at a directory-trust prompt. It goes on from
+ * there like a launched one.
+ */
+function atTrustPrompt(
+  { crewList, observe, ports }: GroupingContext,
+  check: CrewCheckReport,
+  name: string,
+): SessionResult | null {
+  const { crew, cwd, harness } = sessionEntry(crewList, name);
+  const session = harness === "claude" ? observe(name) : undefined;
+  // Only a session whose frontend is verified has a directory.
+  if (!session?.pane || session.frontendCwd === undefined) {
+    return null;
+  }
+  const text = ports.tmux(["capture-pane", "-p", "-J", "-t", session.pane]);
+  if (classifyPane(text, CHANNEL_SERVER) !== "trust") {
+    return null;
+  }
+  return {
+    name,
+    crew,
+    harness,
+    created: false,
+    state: "live",
+    action: "continued",
+    pane: session.pane,
+    ...(session.launchCwd ? { launchCwd: session.launchCwd } : {}),
+    ...(session.frontendCwd !== cwd && trustSelection(text, cwd) ? { moving: true } : {}),
+    work: workOf(check, name),
+  };
+}
+
+/**
  * Launch the session NAME, or keep it when it is live. CHECK is the crew check before the launch, and
  * FRESH is whether start added the session.
  */
@@ -232,6 +298,10 @@ async function startSession(
   const { create } = decision;
   let session: Session;
   try {
+    const waiting = atTrustPrompt(context, check, name);
+    if (waiting) {
+      return waiting;
+    }
     session = await launchPlanned(context, { create, name });
   } catch (error) {
     return {
@@ -269,6 +339,7 @@ async function addSession(
   crewList: CrewList,
   crew: string,
   harness: Harness,
+  trust: Trust,
 ): Promise<string> {
   let conversation: string = randomUUID();
   if (harness === "codex") {
@@ -278,7 +349,17 @@ async function addSession(
       throw new Error("crew list reports no Codex control socket");
     }
     const create = ports.codexThreadStart ?? startCodexThread;
-    conversation = await create(socket, codexNativeCwd, base);
+    try {
+      conversation = await create(socket, codexNativeCwd, base, false);
+    } catch (error) {
+      if (!(error instanceof DirectoryNotTrusted)) {
+        throw error;
+      }
+      if (!(await trust.allows(codexNativeCwd))) {
+        throw trust.refusal(codexNativeCwd);
+      }
+      conversation = await create(socket, codexNativeCwd, base, true);
+    }
   }
   return joinCrew(ports, crewList.root, { conversation, crew, harness }).name;
 }
@@ -290,6 +371,7 @@ async function fillCrews(
   crews: string[],
   harness: Harness,
   count: number,
+  trust: Trust,
 ): Promise<{ added: Set<string>; problems: Problem[] }> {
   const added = new Set<string>();
   const problems: Problem[] = [];
@@ -300,12 +382,12 @@ async function fillCrews(
     try {
       for (let have = members.length; have < count; have++) {
         // eslint-disable-next-line no-await-in-loop
-        added.add(await addSession(ports, crewList, crew, harness));
+        added.add(await addSession(ports, crewList, crew, harness, trust));
       }
     } catch (error) {
       problems.push(
         problem(
-          "session-not-created",
+          error instanceof DirectoryNotTrusted ? "directory-not-trusted" : "session-not-created",
           `${crew}: no ${harness} session created: ${errorMessage(error)}`,
           crew,
         ),
@@ -423,7 +505,12 @@ function mergePrompts(results: SessionResult[], prompts: PromptItem[]): SessionR
       return result;
     }
     return prompt.blocked
-      ? { ...result, state: "blocked", reason: prompt.blocked }
+      ? {
+          ...result,
+          state: "blocked",
+          reason: prompt.blocked,
+          ...(prompt.problemCode ? { problemCode: prompt.problemCode } : {}),
+        }
       : { ...result, ...(prompt.result ? { prompt: prompt.result } : {}) };
   });
 }
@@ -440,6 +527,7 @@ const READY_TIMEOUT_MS = 30000;
 async function reachCheckout(
   context: GroupingContext,
   result: SessionResult,
+  trust: Trust,
 ): Promise<SessionResult> {
   const { launchCwd, name, work } = result;
   const { cwd } = sessionEntry(context.crewList, name);
@@ -454,10 +542,14 @@ async function reachCheckout(
     if (!session) {
       throw new StepFailed("The session could not be verified");
     }
+    if (result.moving) {
+      await arriveIn(pane, cwd, trust);
+    }
     established = await groupingFor("claude").establish(context, session, result.created);
-    await moveSession(pane, cwd, READY_TIMEOUT_MS, false);
+    await moveSession(pane, cwd, READY_TIMEOUT_MS, false, trust);
   } catch (error) {
     const exited = error instanceof FrontendExited;
+    const untrusted = error instanceof DirectoryNotTrusted;
     return {
       ...result,
       ...(established ? { group: established.group } : {}),
@@ -466,12 +558,16 @@ async function reachCheckout(
       problemCode:
         exited && launchCwd
           ? "checkout-not-reached"
-          : (pane.session?.problemCode ?? "session-blocked"),
+          : untrusted
+            ? "directory-not-trusted"
+            : (pane.session?.problemCode ?? "session-blocked"),
       reason: [
         exited
           ? `Frontend exited before it ${launchCwd ? "reached its checkout" : "was ready"}. ` +
             `Run workspace-kit start ${result.crew} --harness claude`
-          : pane.session?.reason,
+          : untrusted
+            ? ""
+            : pane.session?.reason,
         exited ? "" : errorMessage(error),
       ]
         .filter(Boolean)
@@ -547,6 +643,14 @@ export async function runStart(ports: Ports, request: Request): Promise<number> 
       (crew) => crewEntry(before, crew).address,
     );
     assertNotifyAddresses(before, settings.deliveryNotify);
+    const trust = new Trust(
+      "ask" in ports ? ports.ask : terminalQuestion(),
+      request,
+      crews.flatMap((crew) => {
+        const { claudeLaunchCwd, codexNativeCwd, cwd } = crewEntry(before, crew);
+        return { claude: [claudeLaunchCwd, cwd], codex: [codexNativeCwd], mistral: [] }[harness];
+      }),
+    );
     const wakesWerePaused = wake.paused?.() === true;
     const { added, problems: notCreated } = await fillCrews(
       ports,
@@ -554,6 +658,7 @@ export async function runStart(ports: Ports, request: Request): Promise<number> 
       crews,
       harness,
       request.count,
+      trust,
     );
     const crewList = added.size ? readCrewList(ports, root) : before;
     const context = groupingContext(ports, settings, crewList);
@@ -570,16 +675,25 @@ export async function runStart(ports: Ports, request: Request): Promise<number> 
     const prompts = await confirmChannelPrompts(
       context.ports,
       60000,
-      launched.flatMap(({ action, name, pane }) =>
-        action === "launch-requested" && harness === "claude" && pane
-          ? [{ name, pane, channel: CHANNEL_SERVER }]
-          : [],
-      ),
+      launched.flatMap(({ action, launchCwd, moving, name, pane }) => {
+        const waits = action === "launch-requested" || (action === "continued" && !moving);
+        if (!waits || harness !== "claude" || !pane) {
+          return [];
+        }
+        const directory = launchCwd ?? sessionEntry(crewList, name).cwd;
+        const claude = new ClaudePane(context.ports, pane, CHANNEL_SERVER, () =>
+          context.observe(name),
+        );
+        const answerTrust = () => claude.answerTrust(trust, directory);
+        return [{ name, pane, channel: CHANNEL_SERVER, answerTrust }];
+      }),
     );
     const settled = await Promise.all(
       mergePrompts(launched, prompts).map((result) =>
-        result.prompt !== undefined && (result.launchCwd || settings.claude.remoteControl)
-          ? reachCheckout(context, result)
+        result.moving ||
+        (result.prompt !== undefined &&
+          (result.launchCwd || settings.claude.remoteControl || result.action === "continued"))
+          ? reachCheckout(context, result, trust)
           : result,
       ),
     );

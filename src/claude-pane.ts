@@ -1,7 +1,8 @@
 // Drive one live Claude session through its tmux pane. Every step waits for an exact screen state,
 // and keys go only to the verified process.
 import { errorMessage } from "./coordination-cli.ts";
-import { classifyPane, PROMPT_REASONS } from "./pane-prompt.ts";
+import { classifyPane, PROMPT_REASONS, trustSelection } from "./pane-prompt.ts";
+import type { Trust } from "./trust.ts";
 import type { Session, Sleep, Tmux } from "./types.ts";
 
 /** The MCP server name of the wake server in each Claude frontend. */
@@ -258,6 +259,31 @@ export class ClaudePane {
     if (this.directory() !== null && this.menuSelection(item) !== null) {
       this.#send("Escape");
     }
+  }
+
+  /**
+   * Accept the trust dialog for exactly DIRECTORY, when the user agrees. Its first option exits, so
+   * Enter is sent only once the pane shows the other one highlighted.
+   */
+  async answerTrust(trust: Trust, directory: string): Promise<void> {
+    const selection = () =>
+      trustSelection(this.#ports.tmux(["capture-pane", "-p", "-J", "-t", this.#pane]), directory);
+    if (!selection()) {
+      throw new StepFailed(PROMPT_REASONS.trust);
+    }
+    if (!(await trust.allows(directory))) {
+      throw trust.refusal(directory);
+    }
+    const press = (selected: "no" | "yes", key: "Down" | "Enter") => {
+      if (this.directory() === null || selection() !== selected || !this.#send(key)) {
+        throw new StepFailed("The directory-trust prompt changed");
+      }
+    };
+    if (selection() === "no") {
+      press("no", "Down");
+      await this.until(TYPED_TIMEOUT_MS, () => (selection() === "yes" ? true : null));
+    }
+    press("yes", "Enter");
   }
 
   /** Send KEYS only while Claude runs in the foreground outside copy mode. Whether they were sent. */

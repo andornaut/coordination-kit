@@ -46,6 +46,7 @@ export type ProblemCode =
   | "codex-turn-not-interrupted"
   // start
   | "session-not-created"
+  | "directory-not-trusted"
   | "instructions-not-sent"
   | "codex-thread-name-failed"
   | "codex-thread-grouping-failed"

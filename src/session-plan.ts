@@ -186,6 +186,7 @@ const INTERNAL_FIELDS = new Set([
   "frontendPid",
   "frontendStartTime",
   "missingMarkers",
+  "moving",
   "problemCode",
   "remoteRequested",
   "requestedMode",

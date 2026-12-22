@@ -218,18 +218,36 @@ async function rename(pane: ClaudePane, title: string, readyMs: number): Promise
   await pane.expectMore(renamed, before, STEP_TIMEOUT_MS, "the name");
 }
 
-/** Type `/cd DIRECTORY` once and wait for the process to be there. */
+/**
+ * Wait for the process to be in DIRECTORY after a `/cd`. With TRUST, answer Claude's question whether
+ * to trust it.
+ */
+export async function arriveIn(pane: ClaudePane, directory: string, trust?: Trust): Promise<void> {
+  const arrived = () => (pane.directory() === directory ? "arrived" : null);
+  let shown = await pane.until(
+    MOVE_STEP_TIMEOUT_MS,
+    () => arrived() ?? (trust && pane.view().obstacle === PROMPT_REASONS.trust ? "trust" : null),
+  );
+  if (trust && shown === "trust") {
+    await pane.answerTrust(trust, directory);
+    shown = await pane.until(MOVE_STEP_TIMEOUT_MS, arrived);
+  }
+  if (!shown) {
+    throw new StepFailed(pane.view().obstacle ?? "The session did not change its directory");
+  }
+}
+
+/** Type `/cd DIRECTORY` once and wait for the process to be there; see arriveIn. */
 export async function moveSession(
   pane: ClaudePane,
   directory: string,
   readyMs: number,
   idle: boolean,
+  trust?: Trust,
 ): Promise<void> {
   const arrived = () => pane.directory() === directory;
   await pane.submit(`/cd ${directory}`, readyMs, { idle, needless: arrived });
-  if (!(await pane.until(MOVE_STEP_TIMEOUT_MS, () => (arrived() ? true : null)))) {
-    throw new StepFailed(pane.view().obstacle ?? "The session did not change its directory");
-  }
+  await arriveIn(pane, directory, trust);
 }
 
 /** The top directory of the Git repository of DIRECTORY, or null without one. */

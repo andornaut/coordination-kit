@@ -37,6 +37,8 @@ interface OptionSpec {
   type: "string" | "boolean";
   value?: string;
   short?: string;
+  /** It can be given more than once. */
+  multiple?: true;
   description: string;
 }
 
@@ -80,6 +82,13 @@ export const options: Record<string, OptionSpec> = {
     type: "string",
     value: "N",
     description: "The least number of sessions of the harness in each crew. Defaults to 1.",
+  },
+  trust: {
+    type: "string",
+    value: "PATH",
+    multiple: true,
+    description:
+      "The user agreed that the harness trusts exactly this directory. Can be given more than once.",
   },
   harness: {
     type: "string",
@@ -155,14 +164,15 @@ export const commands: Record<string, CommandSpec> = {
   },
   start: {
     selects: "crews",
-    options: ["harness", "count"],
+    options: ["harness", "count", "trust"],
     title: "Start the sessions of a harness in each crew.",
     description:
       "In each CREW, by default every crew, launch the harness's sessions that do not run " +
       "and resume their conversations, and create sessions until the crew has --count of " +
       "that harness. Running sessions and those of other harnesses are left alone, so " +
       "repeating it changes nothing. It is also the recovery after a crash. Each launched " +
-      "session gets its startup instructions. Without CREW, also start the workspace's " +
+      "session gets its startup instructions. A directory that the harness does not trust " +
+      "yet needs the user's agreement: --trust, or their answer at a terminal. Without CREW, also start the workspace's " +
       "Delivery Kit runner if this workspace manages it, and resume workspace wakes.",
   },
   stop: {
@@ -393,8 +403,8 @@ function parseOptions(
       allowPositionals: true,
       options: Object.fromEntries(
         names.map((name) => {
-          const { short, type } = options[name] as OptionSpec;
-          return [name, { type, ...(short ? { short } : {}) }];
+          const { multiple, short, type } = options[name] as OptionSpec;
+          return [name, { type, ...(short ? { short } : {}), ...(multiple ? { multiple } : {}) }];
         }),
       ),
     });
@@ -445,6 +455,7 @@ function parseRequest(command: string, args: string[]): Request {
     now: values.now === true,
     whenIdle: values["when-idle"] === true,
     count: Number(count),
+    trust: Array.isArray(values.trust) ? values.trust.map(String) : [],
     ...(crew === undefined ? {} : { crew }),
     ...(harness === undefined ? {} : { harness }),
     ...(pane === undefined ? {} : { pane }),

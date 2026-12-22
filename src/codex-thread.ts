@@ -4,6 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { isIdle, requireQualified } from "./codex-grouping.ts";
 import { codexProxy, type Transport, withCodexControl } from "./codex-thread-name.ts";
 import { CONVERSATION_ID, isObject } from "./coordination-cli.ts";
+import { DirectoryNotTrusted } from "./trust.ts";
 
 type Open = (socket: string) => Transport;
 type Client = Parameters<Parameters<typeof withCodexControl>[4]>[0];
@@ -16,22 +17,20 @@ const threadOf = (result: unknown): Record<string, unknown> => {
   return thread;
 };
 
-/**
- * Refuse a directory that the user has not trusted, because `thread/start` would trust it without
- * asking.
- */
+/** Refuse a directory that is not trusted, because `thread/start` trusts it without asking. */
 async function requireTrusted(client: Client, cwd: string): Promise<void> {
   const result = await client.call("config/read", { cwd, includeLayers: false });
   const config = isObject(result) && isObject(result.config) ? result.config : {};
   const project = isObject(config.projects) ? config.projects[cwd] : undefined;
   if (!isObject(project) || project.trust_level !== "trusted") {
-    throw new Error(`Codex does not trust ${cwd}. Run codex there once and answer its prompt`);
+    throw new DirectoryNotTrusted(`Codex does not trust ${cwd}`);
   }
 }
 
 /**
  * Create a conversation in CWD without a model turn and return its ID. Codex saves a thread only once
  * it has content, which its name gives it. A read of the turns fails while the thread is not saved.
+ * TRUSTED is the user's agreement that Codex trusts CWD.
  */
 export function createThread(
   open: Open,
@@ -39,10 +38,13 @@ export function createThread(
   socket: string,
   cwd: string,
   name: string,
+  trusted: boolean,
 ): Promise<string> {
   return withCodexControl(open, timeoutMs, socket, true, async (client, server) => {
     requireQualified(server);
-    await requireTrusted(client, cwd);
+    if (!trusted) {
+      await requireTrusted(client, cwd);
+    }
     const { id: threadId } = threadOf(await client.call("thread/start", { cwd }));
     if (typeof threadId !== "string" || !CONVERSATION_ID.test(threadId)) {
       throw new Error("Codex returned no conversation ID");
@@ -90,8 +92,12 @@ export function interruptTurn(
   });
 }
 
-export const startCodexThread = (socket: string, cwd: string, name: string): Promise<string> =>
-  createThread(codexProxy, 15000, socket, cwd, name);
+export const startCodexThread = (
+  socket: string,
+  cwd: string,
+  name: string,
+  trusted: boolean,
+): Promise<string> => createThread(codexProxy, 15000, socket, cwd, name, trusted);
 
 export const interruptCodexTurn = (socket: string, threadId: string): Promise<boolean> =>
   interruptTurn(codexProxy, 10000, socket, threadId);
