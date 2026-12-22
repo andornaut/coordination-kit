@@ -132,22 +132,10 @@ export interface Renames {
 }
 
 /** Fields whose string value is a crew key. */
-const CREW_FIELDS = new Set([
-  "actor",
-  "blockOwner",
-  "by",
-  "issuer",
-  "owner",
-  "ownerCrew",
-  "parentCrew",
-  "recipient",
-  "requiredOwner",
-  "crew",
-  "sender",
-]);
+const CREW_FIELDS = new Set(["blockOwner", "by", "owner", "crew"]);
 
 /** Fields whose string value is an app ID. */
-const APP_FIELDS = new Set(["app", "game", "pairedRepository", "repository"]);
+const APP_FIELDS = new Set(["app", "repository"]);
 
 /** Fields whose string value is a work reference, `APP:WORK_ID`. */
 const WORK_FIELDS = new Set(["dependsOn", "item", "parent", "work"]);
@@ -156,7 +144,7 @@ const WORK_FIELDS = new Set(["dependsOn", "item", "parent", "work"]);
 const SESSION_FIELDS = new Set(["lead", "session"]);
 
 /** Arrays of crew keys, or of objects with a `crew`. */
-const CREW_LISTS = new Set(["claudeCrews", "crews"]);
+const CREW_LISTS = new Set(["crews"]);
 
 /** `APP:WORK_ID[,APP:WORK_ID...]` with each app mapped; a bare ID is unchanged. */
 function workRefs(renames: Renames, value: string): string {
@@ -213,7 +201,7 @@ function mapJson(renames: Renames, value: Json, field: string, endpoints: boolea
   if (value === null || typeof value !== "object") {
     return value;
   }
-  return mapObject(renames, value as JsonObject, field === "unread");
+  return mapObject(renames, value as JsonObject, false);
 }
 
 function mapList(renames: Renames, value: readonly Json[], field: string, endpoints: boolean) {

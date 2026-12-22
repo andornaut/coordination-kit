@@ -400,7 +400,7 @@ function storeViews(
       return true;
     }
     const [kind, id] = hold.scope.split(":");
-    if ((kind === "app" || kind === "game") && id !== undefined) {
+    if (kind === "app" && id !== undefined) {
       return nameInScope(id);
     }
     return (
