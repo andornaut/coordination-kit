@@ -22,6 +22,8 @@ npx --no-install workspace-kit start --all --root .
 
 [Getting started](docs/guides/getting-started.md) lists the prerequisites and the full setup.
 
+To have an agent do the setup, give it this README or install the [agent-kits skill](https://github.com/andornaut/dotfiles/blob/main/root/%24HOME/.agents/skills/agent-kits/SKILL.md), which chooses the kit.
+
 ## Documentation
 
 | Section                               | Covers                                                                                    |
