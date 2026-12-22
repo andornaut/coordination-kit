@@ -306,8 +306,9 @@ describe("work verbs on work-file items", () => {
     expect(await refusal(() => workTake(other, sk))).toBe("work-taken");
     expect(await refusal(async () => workDrop(other, sk))).toBe("work-taken");
     const reassigned = await workTake(other, sk, { reassign: true });
+    // The taker runs the take, so it shows running without a probe.
     expect(reassigned).toMatchObject({
-      assignee: { running: false, session: `${KIT}-2` },
+      assignee: { running: true, session: `${KIT}-2` },
       previous: [{ conversation: IDS.kit, harness: "claude", session: KIT }],
     });
     expect(reassigned.record).not.toHaveProperty("assignee");
@@ -891,9 +892,10 @@ describe("work commands", () => {
     const ids = (entries: readonly { id: string }[]) => entries.map(({ id }) => id);
     const started = await run(IDS.kit, "work", "take", "sk-0001");
     expect(started.exit, started.err).toBe(EXIT_OK);
+    // The calling session runs the take, so it is shown running without a probe.
     expect(JSON.parse(started.out)).toMatchObject({
       app: KIT,
-      assignee: { conversation: IDS.kit, harness: "claude", running: false, session: KIT },
+      assignee: { conversation: IDS.kit, harness: "claude", running: true, session: KIT },
       branch: null,
       next: `git -C ${realpathSync(fixture.kit)} worktree add -b sk-0001 .worktrees/sk-0001 main`,
       previous: [],

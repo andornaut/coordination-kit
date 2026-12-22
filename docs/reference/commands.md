@@ -911,7 +911,7 @@ work file is no longer on the default branch prints with `workFile: null`; witho
 item is `work-file-missing`.
 
 - `assignee`: `{session, harness, conversation, takenAt, running}`, or null when no session has the
-  item. `running` is null when it cannot be told.
+  item. `running` is null when it cannot be told; for `work take` by the assignee itself it is true.
 - `previous`: the sessions that had the item, oldest first, as `{session, harness, conversation,
 takenAt, droppedAt}`. Harness and conversation identify a session, since a name can be reused.
 - `branch`: the item's branch, named after its ID, in the app's checkout, or null when it does not

@@ -348,11 +348,15 @@ function checkoutOf(
   };
 }
 
-/** What `work take` and `work show` add: the assignment, the branch and the worktree. */
+/**
+ * What `work take` and `work show` add: the assignment, the branch and the worktree. The calling
+ * session `self` runs this command, so it runs without a probe.
+ */
 async function placement(
   context: WorkContext,
   at: { readonly app: App; readonly ref: WorkRef; readonly registry: Registry },
   record: WorkRecord | null,
+  self: string | null = null,
 ) {
   const holder = record?.assignee ?? null;
   return {
@@ -361,7 +365,9 @@ async function placement(
         ? null
         : {
             ...holder,
-            running: shownRunning(await sessionRunning(context, at.registry, holder.session)),
+            running:
+              holder.session === self ||
+              shownRunning(await sessionRunning(context, at.registry, holder.session)),
           },
     previous: record?.previous ?? [],
     ...checkoutOf(context, at),
@@ -492,7 +498,8 @@ export async function workTake(
       session,
     });
   });
-  const placed = await placement(context, at, written.record);
+  const self = isOperator(actor) ? null : (actor as SessionActor).session;
+  const placed = await placement(context, at, written.record, self);
   const checkout = at.app.checkout!;
   const next =
     placed.worktree !== null
