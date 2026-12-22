@@ -722,9 +722,8 @@ coordination-kit msg send --to ADDRESS|APP:WORK_ID [--default-crew] [--from ADDR
 coordination-kit msg send --to ADDRESS|APP:WORK_ID [--default-crew] [--from ADDRESS] [--key KEY] --body TEXT [--link KIND:ID ...] [--fyi]
 coordination-kit msg send --session NAME [--from ADDRESS] [--key KEY] --body-file FILE [--link KIND:ID ...] [--fyi]
 coordination-kit msg send --session NAME [--from ADDRESS] [--key KEY] --body TEXT [--link KIND:ID ...] [--fyi]
-coordination-kit msg send --workspace PATH [--to ADDRESS] [--key KEY] --body-file FILE [--link KIND:ID ...] [--fyi]
-coordination-kit msg send --workspace PATH [--to ADDRESS] [--key KEY] --body TEXT [--link KIND:ID ...] [--fyi]
-coordination-kit msg send --workspace PATH --session NAME [--key KEY] --body TEXT [--link KIND:ID ...] [--fyi]
+coordination-kit msg send --workspace PATH [--to ADDRESS] [--default-crew] [--key KEY] --body-file FILE [--link KIND:ID ...] [--fyi]
+coordination-kit msg send --workspace PATH [--to ADDRESS] [--default-crew] [--key KEY] --body TEXT [--link KIND:ID ...] [--fyi]
 ```
 
 Stores a message for a crew, an item or one session, then attempts its

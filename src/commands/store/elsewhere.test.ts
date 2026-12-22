@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -30,6 +30,7 @@ describe("msg send --workspace", () => {
     // Both roots have the same apps and conversations: neither takes the other's for its own.
     const here = storeFixture();
     const there = storeFixture();
+    const [hereRoot, thereRoot] = [realpathSync(here.root), realpathSync(there.root)];
     await runningServer(there.layout, sessionName(there.layout, COORDINATOR));
     const tech = cli(here.root, here.base, { CLAUDE_CODE_SESSION_ID: TECH });
     const send = ["msg", "send", "--workspace", there.root, "--key", "k", "--body", "Ready."];
@@ -37,7 +38,7 @@ describe("msg send --workspace", () => {
     expect(sent.code, sent.err).toBe(EXIT_OK);
     expect(sent.json).toMatchObject({
       duplicate: false,
-      message: { from: TECH_CREW, fromRoot: here.root, to: "game-coordinator" },
+      message: { from: TECH_CREW, fromRoot: hereRoot, to: "game-coordinator" },
       wake: { status: "accepted" },
     });
     const wake = readWakeFile(wakeFilePath(there.layout, sessionName(there.layout, COORDINATOR)));
@@ -48,7 +49,7 @@ describe("msg send --workspace", () => {
     withStore(there.layout, (store) => {
       expect(store.event(`msg.sent:${id}`)).toMatchObject({
         actor: { conversation: null, crew: ELSEWHERE },
-        payload: { from: ELSEWHERE, fromCrew: TECH_CREW, fromRoot: here.root },
+        payload: { from: ELSEWHERE, fromCrew: TECH_CREW, fromRoot: hereRoot },
       });
     });
 
@@ -56,22 +57,22 @@ describe("msg send --workspace", () => {
     const inbox = await coordinator("msg", "inbox");
     expect(inbox.out).toContain(
       [
-        `From: ${TECH_CREW} in ${here.root}`,
-        `Reply: msg send --workspace ${here.root} --to ${TECH_CREW} --body TEXT`,
+        `From: ${TECH_CREW} in ${hereRoot}`,
+        `Reply: msg send --workspace ${hereRoot} --to ${TECH_CREW} --body TEXT`,
       ].join("\n"),
     );
     const reply = inbox.out.match(/^Reply: (.*) --body TEXT$/mu)![1]!.split(" ");
     expect((await coordinator(...reply, "--body", "Thanks.")).code).toBe(EXIT_OK);
     expect((await tech("msg", "inbox", "--format=json")).json).toMatchObject({
-      messages: [{ body: "Thanks.", from: "game-coordinator", fromRoot: there.root }],
+      messages: [{ body: "Thanks.", from: "game-coordinator", fromRoot: thereRoot }],
     });
     const shown = (await coordinator("msg", "show", id, "--format=text")).out;
     expect(shown.replace(/^Sent: .*$/mu, "Sent: TIME")).toBe(
       [
         "Message",
         `ID: ${id}`,
-        `From: ${TECH_CREW} in ${here.root}`,
-        `Reply: msg send --workspace ${here.root} --to ${TECH_CREW} --body TEXT`,
+        `From: ${TECH_CREW} in ${hereRoot}`,
+        `Reply: msg send --workspace ${hereRoot} --to ${TECH_CREW} --body TEXT`,
         "Sent: TIME",
         "State: taken",
         "Wake: accepted",
@@ -91,13 +92,19 @@ describe("msg send --workspace", () => {
         .json,
     ).toMatchObject({ message: { from: OPERATOR, fromRoot: null, to: TECH_CREW } });
     const toSession = ["msg", "send", "--workspace", there.root, "--session"];
-    expect(
-      (await shell(...toSession, sessionName(there.layout, TECH), "--body", "x")).json,
-    ).toMatchObject({ message: { from: OPERATOR, session: sessionName(there.layout, TECH) } });
-    expect(await shell("msg", "send", "--workspace", outside, "--body", "x")).toMatchObject({
-      code: EXIT_REFUSED,
-      err: `{"error":"workspace-missing","reason":"${outside}"}\n`,
-    });
+    expect((await shell(...toSession, sessionName(there.layout, TECH), "--body", "x")).code).toBe(
+      EXIT_USAGE,
+    );
+    writeFileSync(join(outside, "file"), "");
+    for (const path of [outside, join(outside, "file")]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await shell("msg", "send", "--workspace", path, "--body", "x")).toMatchObject({
+        code: EXIT_REFUSED,
+        err:
+          `{"error":"workspace-missing","reason":"${path}: give the folder that holds ` +
+          'coordination-kit.json"}\n',
+      });
+    }
     const unknown = ["msg", "send", "--workspace", there.root, "--to", "nobody/none"];
     expect(await shell(...unknown, "--body", "x")).toMatchObject({
       code: EXIT_REFUSED,
@@ -127,6 +134,62 @@ describe("msg send --workspace", () => {
       code: EXIT_REFUSED,
       err: `{"error":"workspace-unreadable","reason":"${bare}: /schema: must be 3"}\n`,
     });
+  });
+
+  it("sends as the operator only for a caller its root does not have", async () => {
+    const here = storeFixture();
+    const there = storeFixture();
+    const send = ["msg", "send", "--workspace", there.root, "--body", "x"];
+    const unbound = cli(here.root, here.base, {
+      CLAUDE_CODE_SESSION_ID: "00000000-0000-4000-8000-0000000000e1",
+    });
+    expect((await unbound(...send)).json).toMatchObject({
+      message: { from: OPERATOR, fromRoot: null },
+    });
+    const ambiguous = cli(here.root, here.base, {
+      CLAUDE_CODE_SESSION_ID: TECH,
+      CODEX_THREAD_ID: TECH,
+    });
+    expect(await ambiguous(...send)).toMatchObject({
+      code: EXIT_REFUSED,
+      err: '{"error":"caller-ambiguous"}\n',
+    });
+    writeFileSync(here.layout.registryFile, "{}\n");
+    const tech = cli(here.root, here.base, { CLAUDE_CODE_SESSION_ID: TECH });
+    expect((await tech(...send)).err).toMatch(/^\{"error":"registry-invalid"/u);
+    withStore(there.layout, (store) => {
+      expect(store.events({ kinds: ["msg.sent"] })).toHaveLength(1);
+    });
+  });
+
+  it("reads a linked worktree as its main checkout, the target's and the caller's", async () => {
+    const here = storeFixture();
+    const there = storeFixture();
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
+        cwd,
+      });
+    const worktrees = [here, there].map(({ base, root }) => {
+      git(root, "add", "-A");
+      git(root, "commit", "-qm", "init");
+      git(root, "worktree", "add", "-q", join(base, "linked"));
+      return join(base, "linked");
+    });
+    const tech = cli(worktrees[0]!, here.base, { CLAUDE_CODE_SESSION_ID: TECH });
+    const sent = await tech("msg", "send", "--workspace", worktrees[1]!, "--body", "x");
+    expect(sent.json).toMatchObject({
+      message: { from: TECH_CREW, fromRoot: realpathSync(here.root) },
+    });
+    expect(existsSync(join(worktrees[1]!, ".coordination-kit"))).toBe(false);
+    withStore(there.layout, (store) => {
+      expect(store.events({ kinds: ["msg.sent"] })).toHaveLength(1);
+    });
+    // A worktree of the caller's own root is that root.
+    expect((await tech("msg", "send", "--workspace", here.root, "--body", "x")).json).toMatchObject(
+      {
+        message: { fromRoot: null, senderVerification: "verified" },
+      },
+    );
   });
 
   it("sends a message to the caller's own root as any other", async () => {

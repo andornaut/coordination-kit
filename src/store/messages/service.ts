@@ -105,21 +105,11 @@ interface Addressed {
   readonly item?: string;
 }
 
-/**
- * The crew and the stored addressee fields of a send. A session of the root app, or anyone from
- * another workspace, may address one session.
- */
-function addressed(
-  context: StoreServiceContext,
-  crews: Registry,
-  request: Addressee,
-  elsewhere: boolean,
-): Addressed {
+/** The crew and the stored addressee fields of a send. */
+function addressed(context: StoreServiceContext, crews: Registry, request: Addressee): Addressed {
   const { layout } = context;
   if ("session" in request) {
-    if (!elsewhere) {
-      rootCaller(layout, identifyCaller(crews, context.env, layout));
-    }
+    rootCaller(layout, identifyCaller(crews, context.env, layout));
     const record = sessionNamed(crews, request.session);
     if (record === undefined) {
       throw new ReasonedStoreError("session-unknown", request.session);
@@ -148,7 +138,7 @@ export async function storeSend(
 ): Promise<SendOutput> {
   const crews = registry(context);
   const { elsewhere } = request;
-  const target = addressed(context, crews, request, elsewhere !== undefined);
+  const target = addressed(context, crews, request);
   if (request.from !== undefined) {
     ensure(elsewhere === undefined, "sender-invalid");
     senderAddress(context.layout, request.from, "sender-invalid");
@@ -164,8 +154,11 @@ export async function storeSend(
         : origin === undefined
           ? OPERATOR_ACTOR
           : { conversation: null, crew: ELSEWHERE };
-    // A key is the sender's own: a session elsewhere keys it by its root and crew.
-    const sender = origin === undefined ? actor.crew! : JSON.stringify([origin.root, origin.crew]);
+    // A key is the sender's own: elsewhere it is keyed by the sender's root, none for the operator.
+    const sender =
+      elsewhere === undefined
+        ? actor.crew!
+        : JSON.stringify(origin === undefined ? [null, actor.crew] : [origin.root, origin.crew]);
     const id = request.key === undefined ? randomUUID() : keyedMessageId(sender, request.key);
     const sent = sendMessage(store, actor, {
       body: request.body,
