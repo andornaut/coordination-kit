@@ -353,17 +353,17 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.equal(report.kits.installed.deliveryKit, null);
   assert.equal(report.kits.installed.workspaceKit, "0.5.1");
 
-  for (const version of ["23.0.0", "25.0.0"]) {
+  for (const version of ["24.1.0", "26.0.0"]) {
     installKit(root, "delivery-kit", version);
     check(ports, args);
     assert.deepEqual(report.problems, [
       {
         code: "kit-peer-range",
-        message: `Workspace Delivery Kit ${version} is outside the peer range >=24.0.0 <25.0.0`,
+        message: `Workspace Delivery Kit ${version} is outside the peer range >=25.0.0 <26.0.0`,
       },
     ]);
   }
-  installKit(root, "delivery-kit", "24.0.0");
+  installKit(root, "delivery-kit", "25.0.0");
   dkCalls.length = 0;
   assert.equal(check(ports, args), 0);
   assert.deepEqual(dkCalls, [["check", "--root", root]]);
