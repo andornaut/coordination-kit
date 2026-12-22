@@ -15,7 +15,7 @@
 
    ```sh
    npx --yes --legacy-peer-deps \
-     https://github.com/andornaut/workspace-kit/releases/download/v3.1.0/workspace-kit-3.1.0.tgz \
+     https://github.com/andornaut/workspace-kit/releases/download/v4.0.0/workspace-kit-4.0.0.tgz \
      init --app ../ada --app ../archie
    ```
 

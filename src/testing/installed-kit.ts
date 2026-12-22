@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** Install an empty CLI of the kit NAME, such as `coordination-kit`, at ROOT and return its path. */
-export function installKit(root: string, name = "coordination-kit", version = "25.0.0"): string {
+export function installKit(root: string, name = "coordination-kit", version = "26.0.0"): string {
   const directory = join(root, "node_modules/@andornaut", name);
   const cli = join(directory, "dist/cli.js");
   mkdirSync(join(directory, "dist"), { recursive: true });
