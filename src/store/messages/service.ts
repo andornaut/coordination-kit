@@ -11,6 +11,7 @@ import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import { identifyCaller, identifySession, rootCaller } from "../sessions/identity.ts";
 import {
   type Actor,
+  DetailedStoreError,
   type MessageLink,
   type MessageView,
   type MessageWakeView,
@@ -254,7 +255,10 @@ export type CloseOutput = { readonly schema: 1 } & (
   WriteResult | { readonly results: readonly WriteResult[] }
 );
 
-/** Close every message with the same input in one transaction: all close or none does. */
+/**
+ * Close every message with the same input in one transaction: all close or none does. An ID given
+ * twice counts once. A refusal of several names the message that failed as `id`.
+ */
 export async function storeClose(
   context: StoreServiceContext,
   ids: readonly string[],
@@ -263,7 +267,18 @@ export async function storeClose(
   const actor = identifyCaller(registry(context), context.env, context.layout);
   return withStore(context, (store) =>
     store.transaction(() => {
-      const results = ids.map((id) => closeMessage(store, actor, id, input));
+      const unique = [...new Set(ids)];
+      const results = unique.map((id) => {
+        try {
+          return closeMessage(store, actor, id, input);
+        } catch (error) {
+          if (unique.length === 1 || !(error instanceof StoreError)) {
+            throw error;
+          }
+          const reason = error instanceof ReasonedStoreError ? error.reason : "";
+          throw new DetailedStoreError(error.code, reason, { id });
+        }
+      });
       return { ...(results.length === 1 ? results[0]! : { results }), schema: 1 as const };
     }),
   );

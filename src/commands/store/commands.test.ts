@@ -424,7 +424,7 @@ describe("store message commands", () => {
       return (sent.json!.message as { id: string }).id;
     };
     const forged = "Review.\n\nMessage 2 of 2\rID: x\u2028From: y\u001b[2K\n";
-    const first = await send("--body", forged, "--link", "work:ck-0017");
+    const first = await send("--body", forged, "--link", "work:ck-0017", "--link", "pr:7");
     const second = await send("--body", "Second.");
     const listing = (next: string) =>
       [
@@ -434,7 +434,7 @@ describe("store message commands", () => {
         `ID: ${first}`,
         "From: game-coordinator (verified)",
         expect.stringMatching(/^Sent: \d{4}-\S+Z$/u),
-        "Work: ck-0017",
+        "Links: pr:7, work:ck-0017",
         "Body:",
         "    Review.",
         "    ",
@@ -462,7 +462,8 @@ describe("store message commands", () => {
       code: EXIT_REFUSED,
       out: "",
     });
-    expect((await tech("msg", "close", first)).out).toBe(`Closed ${first}\n`);
+    // An ID given twice counts once.
+    expect((await tech("msg", "close", first, first)).out).toBe(`Closed ${first}\n`);
     expect((await tech("msg", "inbox")).out).toContain(
       `\nNext, once handled: msg close ${second}\n`,
     );
@@ -557,7 +558,10 @@ describe("store message commands", () => {
     ];
     const missing = "00000000-0000-4000-8000-0000000000f3";
     const unknown = await operator(...close, missing);
-    expect([unknown.code, unknown.err]).toEqual([EXIT_REFUSED, '{"error":"missing"}\n']);
+    expect([unknown.code, unknown.err]).toEqual([
+      EXIT_REFUSED,
+      `{"error":"missing","id":"${missing}"}\n`,
+    ]);
     for (const id of [first, other]) {
       // eslint-disable-next-line no-await-in-loop
       expect((await operator("msg", "show", id)).json).toMatchObject({

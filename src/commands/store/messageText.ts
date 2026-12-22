@@ -22,8 +22,7 @@ function indented(body: string): string[] {
 }
 
 function messageLines(message: MessageView, position: string): string[] {
-  const linked = message.links.filter(({ kind }) => kind === "work").map(({ ref }) => ref);
-  const work = [...new Set([...(message.item === null ? [] : [message.item]), ...linked])];
+  const links = message.links.map(({ kind, ref }) => `${kind}:${ref}`);
   return [
     "",
     `Message ${position}${message.fyi ? ", for information only" : ""}${
@@ -32,7 +31,8 @@ function messageLines(message: MessageView, position: string): string[] {
     `ID: ${message.id}`,
     `From: ${message.from} (${message.senderVerification})`,
     `Sent: ${message.createdAt}`,
-    ...(work.length === 0 ? [] : [`Work: ${work.join(", ")}`]),
+    ...(message.item === null ? [] : [`Item: ${message.item}`]),
+    ...(links.length === 0 ? [] : [`Links: ${links.join(", ")}`]),
     "Body:",
     ...indented(message.body!),
   ];

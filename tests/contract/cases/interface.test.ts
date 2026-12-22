@@ -1,7 +1,7 @@
 // The output fields that interface 1 covers, as docs/reference/commands.md lists them, on the built
 // CLI. A field that disappears fails here: raise `coordinationKitInterface` in package.json. COVERAGE.md
 // names the tests of the covered fields this case leaves out.
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, it } from "vitest";
@@ -72,6 +72,7 @@ it("prints every field that interface 1 covers", async () => {
     });
     expect(manifest.coordinationKitInterface).toBe(1);
 
+    expect(await covers(["status"], [])).toMatchObject({ store: { status: "absent" } });
     const session = ["name", "harness", "conversation"];
     const inSession = (names: string[], prefix = "") => names.map((name) => `${prefix}.${name}`);
     await covers(
@@ -114,11 +115,13 @@ it("prints every field that interface 1 covers", async () => {
         inSession([...session, "lead", "clearedFrom", "codexResetFrom", "frontend"], "sessions[]"),
       ),
     ).toEqual([]);
-    const checked = ["ok", "revision", "problems", "warnings"];
+    const checked = ["ok", "revision", "problems"];
+    const finding = ["code", "message", "subject"];
     await covers(
       ["crew", "check"],
       [
         ...checked,
+        ...inSession(finding, "warnings[]"),
         ...inSession(
           [...session, "crew", "exists", "running", "socket", "items", "lost"],
           "sessions[]",
@@ -133,14 +136,23 @@ it("prints every field that interface 1 covers", async () => {
       ...["root", "filters.address", "store.status", "complete", "wakes.paused", "staleServers"],
       ...["pendingQuestions[].crew", "activeHolds[].crew", "activeHolds[].scope", "unread[].to"],
     ];
-    await covers(["status"], report);
+    expect(await covers(["status"], report)).toMatchObject({ store: { status: "available" } });
     await covers(["status", "--format", "json"], report);
     await covers(["wake", "pause"], ["paused"]);
     await covers(["wake", "resume"], ["paused"]);
-    // The fixture's apps have no checkouts, so the check reports problems.
-    await covers(["check"], ["ok", "warnings", "problems[].code", "problems[].message"], {
-      code: 1,
-    });
+    // The fixture's other apps have no checkouts, and this work file has a malformed decision.
+    const work = join(ws.coordinator, "docs", "work");
+    mkdirSync(work, { recursive: true });
+    writeFileSync(
+      join(work, "gc-0001.md"),
+      "---\nid: gc-0001\n---\n\n## Decisions\n\n- D1: Undated.\n",
+    );
+    const { problems } = await covers(
+      ["check"],
+      ["ok", "warnings", "problems[].path", ...inSession(finding, "problems[]")],
+      { code: 1 },
+    );
+    expect(problems).toContainEqual(expect.objectContaining({ line: 7 }));
   } finally {
     await socket.close();
   }

@@ -46,7 +46,9 @@ addressee and takes the other options of a send. It wakes nobody and does not co
 for a wake, a start announcement, a wake failure report, `crew join` or the `unread` of `status`.
 The next `msg inbox` shows it, marked, and closes it in the same transaction; `--peek` does not
 close it. Until then it is an open message, which `app retire` reports. A Coordination Kit before
-`--fyi` that shares the store treats it as an ordinary message, to be closed with `msg close`.
+`--fyi` that shares the store treats it as an ordinary message, to be closed with `msg close`. A
+wake server or relay that such a version started still announces, at its start, an inbox that holds
+only messages for information only.
 
 ### Message keys
 

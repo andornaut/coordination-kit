@@ -121,7 +121,8 @@ stderr: [check](#check) and [crew check](#crew-check) with problems,
 [work transition](#sync-after-a-transition) whose sync needs handling. [status](#status) exits 0 whenever it prints a report and
 marks a partial one with `complete: false`. Retry only a transient exit 1, which prints on stderr. A refusal line may add
 `reason`, a short hint such as `{"error":"session-unknown","reason":"nobody"}`; `question answer`
-also adds `pending`, and `app retire` adds `app` and `blockers`.
+also adds `pending`, `app retire` adds `app` and `blockers`, and `msg close` of several messages adds
+the `id` of the one that failed.
 
 These codes are transient and exit 1 rather than 3:
 
@@ -175,8 +176,11 @@ command without another note exits 0 and prints JSON, with its `schema`, by defa
   `session` with `name`, `harness` and `conversation`, `items`, `lost`.
 - [session rebind](#session-rebind): `harness`, `session`, `crew`, `conversation`, `bound`,
   `duplicate`, `registry`, `replaced`.
-- [check](#check), exit 0 or 1: `ok`, `problems`, `warnings`, each problem with `code`, `message`.
-- [status](#status): `root`, `filters`, `store`, `complete`, `wakes`; `crew` of
+- [check](#check), exit 0 or 1: `ok`, `problems`, `warnings`.
+- Each problem and warning of `check` and `crew check`: `code`, `message` and the optional `path`,
+  `line` and `subject`.
+- [status](#status): `root`, `filters`, `store` with `status` (`available`, `absent` or
+  `unavailable`) and, when `unavailable`, `reason`, `complete`, `wakes`; `crew` of
   `pendingQuestions`; `crew` and `scope` of `activeHolds`; `to` of `unread`; `session` of
   `staleServers`.
 - [question list](#question-list) with `--state pending`: `id`, `crew`, `session`, `state` of
@@ -754,7 +758,8 @@ Message 1 of 1
 ID: 00000000-0000-4000-8000-000000000001
 From: dashboard/reviewer (verified)
 Sent: 2026-11-04T03:00:00.000Z
-Work: dashboard:dash-0017
+Item: dashboard:dash-0017
+Links: pr:42, work:dashboard:dash-0017
 Body:
     The whole body, each line indented by four spaces.
 
@@ -764,15 +769,20 @@ Other open messages of the crew:
 Next, once handled: msg close 00000000-0000-4000-8000-000000000001
 ```
 
-Only the listing itself has unindented lines, and control characters in a body print as `\xNN`, so a
-body cannot imitate another message. `Work` gives the item the message was sent to and its `work`
-links.
+Only the listing itself has unindented lines, so a body cannot imitate another message. In a body,
+CR, VT, FF, NEL, LS and PS become line breaks, and other control characters except the tab print as
+`\xNN`, which looks the same as those four characters written in the body; `--format json` has the
+exact body. `Item` is the item the message was sent to and `Links` its links.
+
+A message for information only is closed by the read, also when the output is then lost.
+Until a [store prune](#store-prune), [msg history](#msg-history) still lists it and
+[msg show](#msg-show) prints it with its body.
 
 `--format json` prints `{schema, crew, session, count, messages, others, next}`: `messages` are the
 session's messages with their bodies, `others` the crew's other open messages without bodies, each
 with `takenBy`, the session that has it, or null. A message for information only has
-`fyi: true`. `next` is `msg close ID` for the first other message, preceded by their count when there
-are several, else null.
+`fyi: true`. `next` names the first message that is not for information only: `msg close ID` when it is the
+only one, `N messages; msg close ID` when there are `N`, null when there is none.
 
 ### msg show
 
@@ -789,7 +799,8 @@ Prints one message with its body, its first wake and its latest wake diagnostics
 coordination-kit msg close ID... [--work [APP:]WORK_ID] [--superseded-by ID] [--question SAFE_ID] [--evidence REF ...]
 ```
 
-Closes messages, taken or not, in one transaction that writes nothing if any of them fails. The
+Closes messages, taken or not, in one transaction that writes nothing if any of them fails; the
+refusal of several messages names the one that failed as `id`. An ID given twice counts once. The
 options apply to every message. Records `--superseded-by` and `--work` as `APP:WORK_ID`, the
 item the messages continue in, which need not exist or be open. Any
 session of the message's crew, or the operator, closes it (`not-recipient`). `--question` cites the
