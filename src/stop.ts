@@ -1,7 +1,5 @@
 // `workspace-kit stop`: end sessions within a bounded time, by the client's own exit, then SIGTERM, then
 // SIGKILL. The membership and the conversation stay, so the next start resumes them.
-import { resolve } from "node:path";
-
 import { CHANNEL_SERVER, viewPane } from "./claude-pane.ts";
 import { interruptCodexTurn } from "./codex-thread.ts";
 import { EXIT_OK, EXIT_PROBLEMS, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
@@ -16,7 +14,6 @@ import {
   runDetached,
 } from "./session-grouping.ts";
 import { observeSessions, processes } from "./session-observation.ts";
-import { resumeLock } from "./sessions.ts";
 import { blockedProblems, formatReport } from "./start.ts";
 import type { Ports, ProcessInfo, Request, Session } from "./types.ts";
 import { withWorkspaceLifecycle, workspaceWakeControl } from "./workspace-lifecycle.ts";
@@ -303,38 +300,36 @@ export async function runStop(ports: Ports, request: Request): Promise<number> {
     (ports.output ?? console.log)(formatReport(scheduled, null, null, []));
     return EXIT_OK;
   }
-  return withWorkspaceLifecycle(context, () =>
-    resumeLock(resolve(context.stateDir, "session-resume.lock"), async () => {
-      if (request.all) {
-        await workspaceWakeControl(root, ports).set!(true);
-      }
-      const stopper = new Stopper(context, request.now ? 0 : settings.stopTimeoutSeconds * 1000);
-      const report = await Promise.all(
-        observeSessions(crewList, settings, ports, names).map((session) => stopper.run(session)),
-      );
-      // After the sessions, because it waits for the deliveries that run.
-      const runner =
-        request.all && settings.deliveryManaged
-          ? stopManagedRunner({ dk: ports.dk ?? workspaceDk(root, stopCommandTimeout), env }, root)
-          : null;
-      const problems = [
-        ...blockedProblems(report, runner),
-        ...report.flatMap(({ name, turnReason }) =>
-          turnReason === undefined
-            ? []
-            : [
-                problem(
-                  "codex-turn-not-interrupted",
-                  `${name}: a turn can still run in the Codex app server: ${turnReason}`,
-                  name,
-                ),
-              ],
-        ),
-      ];
-      (ports.output ?? console.log)(
-        formatReport(report, runner, request.all ? { paused: true } : null, problems),
-      );
-      return problems.length ? EXIT_PROBLEMS : EXIT_OK;
-    }),
-  );
+  return withWorkspaceLifecycle(context, async () => {
+    if (request.all) {
+      await workspaceWakeControl(root, ports).set!(true);
+    }
+    const stopper = new Stopper(context, request.now ? 0 : settings.stopTimeoutSeconds * 1000);
+    const report = await Promise.all(
+      observeSessions(crewList, settings, ports, names).map((session) => stopper.run(session)),
+    );
+    // After the sessions, because it waits for the deliveries that run.
+    const runner =
+      request.all && settings.deliveryManaged
+        ? stopManagedRunner({ dk: ports.dk ?? workspaceDk(root, stopCommandTimeout), env }, root)
+        : null;
+    const problems = [
+      ...blockedProblems(report, runner),
+      ...report.flatMap(({ name, turnReason }) =>
+        turnReason === undefined
+          ? []
+          : [
+              problem(
+                "codex-turn-not-interrupted",
+                `${name}: a turn can still run in the Codex app server: ${turnReason}`,
+                name,
+              ),
+            ],
+      ),
+    ];
+    (ports.output ?? console.log)(
+      formatReport(report, runner, request.all ? { paused: true } : null, problems),
+    );
+    return problems.length ? EXIT_PROBLEMS : EXIT_OK;
+  });
 }

@@ -1,5 +1,3 @@
-import { resolve } from "node:path";
-
 import { codexThreadGrouping } from "./codex-grouping.ts";
 import { ownedCodexPaneHook, setCodexThreadShort } from "./codex-pane.ts";
 import { codexThreadName } from "./codex-thread-name.ts";
@@ -9,7 +7,7 @@ import { ckJson, crewCheck, isObject, readCrewList, workspaceLayout } from "./co
 import { queueOrientation, startupInstructions } from "./session-instructions.ts";
 import { inspectPanes, processes, runTmux } from "./session-observation.ts";
 import { conversationsOf, managedPane, marker } from "./session-plan.ts";
-import { markPane, resumeLock } from "./sessions.ts";
+import { markPane } from "./sessions.ts";
 import type {
   CrewList,
   Orientation,
@@ -19,7 +17,11 @@ import type {
   SessionEntry,
   WorkspaceSettings,
 } from "./types.ts";
+import { withWorkspaceLifecycle } from "./workspace-lifecycle.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
+
+/** How long a title event waits for another Workspace Kit command. */
+const LOCK_WAIT_SECONDS = 30;
 
 interface Observation {
   crewList: CrewList;
@@ -138,139 +140,133 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
   try {
     settings = (ports.readWorkspaceSettings ?? readWorkspaceSettings)(root);
     const selectedSettings = settings;
-    const layout = workspaceLayout(readCrewList(ports, root));
-    return await resumeLock(
-      resolve(layout.stateDir, "workspace-lifecycle.lock"),
-      () =>
-        resumeLock(
-          resolve(layout.stateDir, "session-resume.lock"),
-          async () => {
-            const original = observe(ports, root, selectedSettings, paneId);
-            if (!original) {
-              hide();
-              return finish("unmanaged", EXIT_OK);
-            }
-            managed = true;
-            if (!original.valid) {
-              hide();
-              return finish("unverified", EXIT_PROBLEMS);
-            }
-            const { conversation, crew, name } = original.entry;
-            let id = conversation;
-            if (!codexTitleMatches(original.pane.title, id)) {
-              hide();
-              const candidate = unnamedCodexTitle(original.pane.title);
-              // Another session of the crew can show its conversation in the same directory.
-              if (
-                !candidate ||
-                Object.values(original.crewList.sessions).some((entry) =>
-                  conversationsOf(entry).has(candidate),
-                )
-              ) {
-                return finish("unverified", EXIT_PROBLEMS);
-              }
-              const receipt = ckJson(ports, root, [
-                "session",
-                "rebind",
-                name,
-                "--from",
-                id,
-                "--to",
-                candidate,
-              ]);
-              if (
-                !isObject(receipt) ||
-                receipt.schema !== 1 ||
-                receipt.harness !== "codex" ||
-                receipt.session !== name ||
-                receipt.crew !== crew ||
-                receipt.conversation !== candidate ||
-                typeof receipt.bound !== "boolean" ||
-                receipt.duplicate === receipt.bound ||
-                typeof receipt.duplicate !== "boolean" ||
-                !isObject(receipt.registry) ||
-                !Number.isSafeInteger(receipt.registry.revision) ||
-                (receipt.bound &&
-                  (!isObject(receipt.replaced) ||
-                    receipt.replaced.from !== id ||
-                    receipt.replaced.revision !== receipt.registry.revision))
-              ) {
-                throw new Error("Coordination Kit did not confirm the exact Codex rebind");
-              }
-              id = candidate;
-            }
-            const current = observe(ports, root, selectedSettings, paneId);
-            if (!samePane(original, current, id) || !verifiedCurrent(ports, root, current)) {
-              hide();
-              return finish("unverified", EXIT_PROBLEMS);
-            }
-            await (ports.codexThreadName ?? codexThreadName)(
-              current.crewList.codexControlSocket!,
-              id,
-              name,
-              true,
-            );
-            const own = marker(name, "codex", id);
-            // Until the marker changes, a repeat still sees the reset and sends the instructions.
-            const reset = current.pane.marker !== own;
-            if (reset || current.pane.conversation !== id) {
-              markPane(
-                {
-                  ...current.entry,
-                  mode: selectedSettings.codex.mode,
-                  tmuxSession: current.pane.tmuxSession,
-                  pane: paneId,
-                  marker: own,
-                },
-                tmux,
-              );
-            }
-            const verified = observe(ports, root, selectedSettings, paneId);
-            if (
-              !samePane(original, verified, id) ||
-              verified.pane.conversation !== id ||
-              !verifiedCurrent(ports, root, verified)
-            ) {
-              hide();
-              return finish("unverified", EXIT_PROBLEMS);
-            }
-            setCodexThreadShort(tmux, paneId, id);
-            const nativeCwd = verified.entry.codexNativeCwd;
-            const verifyBinding = () => {
-              const latest = observe(ports, root, selectedSettings, paneId);
-              if (
-                !samePane(original, latest, id) ||
-                latest.entry.codexNativeCwd !== nativeCwd ||
-                !verifiedCurrent(ports, root, latest)
-              ) {
-                throw new Error("Exact live Codex binding changed during grouping");
-              }
-            };
-            let groupingStatus;
-            let orientation;
-            try {
-              groupingStatus = await (ports.codexThreadGrouping ?? codexThreadGrouping)(
-                verified.crewList.codexControlSocket!,
-                { threadId: id, cwd: verified.entry.cwd, nativeCwd },
-                verifyBinding,
-              );
-            } finally {
-              // Last, because the turn that the message starts defers the grouping.
-              if (reset) {
-                orientation = sendInstructions(ports, root, verified);
-              }
-            }
-            return finish(id === conversation ? "verified" : "rebound", EXIT_OK, {
-              session: name,
-              crew,
-              conversation: id,
-              groupingStatus,
-              ...(orientation ? { orientation } : {}),
-            });
-          },
-          30,
-        ),
-      30,
+    return await withWorkspaceLifecycle(
+      workspaceLayout({ root }),
+      async () => {
+        const original = observe(ports, root, selectedSettings, paneId);
+        if (!original) {
+          hide();
+          return finish("unmanaged", EXIT_OK);
+        }
+        managed = true;
+        if (!original.valid) {
+          hide();
+          return finish("unverified", EXIT_PROBLEMS);
+        }
+        const { conversation, crew, name } = original.entry;
+        let id = conversation;
+        if (!codexTitleMatches(original.pane.title, id)) {
+          hide();
+          const candidate = unnamedCodexTitle(original.pane.title);
+          // Another session of the crew can show its conversation in the same directory.
+          if (
+            !candidate ||
+            Object.values(original.crewList.sessions).some((entry) =>
+              conversationsOf(entry).has(candidate),
+            )
+          ) {
+            return finish("unverified", EXIT_PROBLEMS);
+          }
+          const receipt = ckJson(ports, root, [
+            "session",
+            "rebind",
+            name,
+            "--from",
+            id,
+            "--to",
+            candidate,
+          ]);
+          if (
+            !isObject(receipt) ||
+            receipt.schema !== 1 ||
+            receipt.harness !== "codex" ||
+            receipt.session !== name ||
+            receipt.crew !== crew ||
+            receipt.conversation !== candidate ||
+            typeof receipt.bound !== "boolean" ||
+            receipt.duplicate === receipt.bound ||
+            typeof receipt.duplicate !== "boolean" ||
+            !isObject(receipt.registry) ||
+            !Number.isSafeInteger(receipt.registry.revision) ||
+            (receipt.bound &&
+              (!isObject(receipt.replaced) ||
+                receipt.replaced.from !== id ||
+                receipt.replaced.revision !== receipt.registry.revision))
+          ) {
+            throw new Error("Coordination Kit did not confirm the exact Codex rebind");
+          }
+          id = candidate;
+        }
+        const current = observe(ports, root, selectedSettings, paneId);
+        if (!samePane(original, current, id) || !verifiedCurrent(ports, root, current)) {
+          hide();
+          return finish("unverified", EXIT_PROBLEMS);
+        }
+        await (ports.codexThreadName ?? codexThreadName)(
+          current.crewList.codexControlSocket!,
+          id,
+          name,
+          true,
+        );
+        const own = marker(name, "codex", id);
+        // Until the marker changes, a repeat still sees the reset and sends the instructions.
+        const reset = current.pane.marker !== own;
+        if (reset || current.pane.conversation !== id) {
+          markPane(
+            {
+              ...current.entry,
+              mode: selectedSettings.codex.mode,
+              tmuxSession: current.pane.tmuxSession,
+              pane: paneId,
+              marker: own,
+            },
+            tmux,
+          );
+        }
+        const verified = observe(ports, root, selectedSettings, paneId);
+        if (
+          !samePane(original, verified, id) ||
+          verified.pane.conversation !== id ||
+          !verifiedCurrent(ports, root, verified)
+        ) {
+          hide();
+          return finish("unverified", EXIT_PROBLEMS);
+        }
+        setCodexThreadShort(tmux, paneId, id);
+        const nativeCwd = verified.entry.codexNativeCwd;
+        const verifyBinding = () => {
+          const latest = observe(ports, root, selectedSettings, paneId);
+          if (
+            !samePane(original, latest, id) ||
+            latest.entry.codexNativeCwd !== nativeCwd ||
+            !verifiedCurrent(ports, root, latest)
+          ) {
+            throw new Error("Exact live Codex binding changed during grouping");
+          }
+        };
+        let groupingStatus;
+        let orientation;
+        try {
+          groupingStatus = await (ports.codexThreadGrouping ?? codexThreadGrouping)(
+            verified.crewList.codexControlSocket!,
+            { threadId: id, cwd: verified.entry.cwd, nativeCwd },
+            verifyBinding,
+          );
+        } finally {
+          // Last, because the turn that the message starts defers the grouping.
+          if (reset) {
+            orientation = sendInstructions(ports, root, verified);
+          }
+        }
+        return finish(id === conversation ? "verified" : "rebound", EXIT_OK, {
+          session: name,
+          crew,
+          conversation: id,
+          groupingStatus,
+          ...(orientation ? { orientation } : {}),
+        });
+      },
+      LOCK_WAIT_SECONDS,
     );
   } catch (error) {
     try {

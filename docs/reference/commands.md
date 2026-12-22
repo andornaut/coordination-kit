@@ -425,8 +425,8 @@ the `orientation` of its startup instructions.
 
 `regroup` exits 1 when a session is `skipped` or `failed`, or its startup
 instructions were not sent. It holds the same
-locks as `start` and `stop`. Each of the three waits up to 10 seconds for another
-and then fails. With `--when-idle` it waits without the locks.
+lock as `start` and `stop`. Each of the three waits up to 10 seconds for another
+and then fails. With `--when-idle` it waits without the lock.
 
 ## stop
 

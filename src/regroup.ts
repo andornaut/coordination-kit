@@ -1,6 +1,4 @@
 // `workspace-kit regroup`: put live sessions under their group in the native app, without a restart.
-import { resolve } from "node:path";
-
 import { EXIT_OK, EXIT_PROBLEMS, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
 import {
   crewCheck,
@@ -22,9 +20,9 @@ import {
   recordRegroup,
   scheduleRegroup,
 } from "./session-grouping.ts";
-import { instructMoved, isUnsent, resumeLock, unsentProblem, workOf } from "./sessions.ts";
+import { instructMoved, isUnsent, unsentProblem, workOf } from "./sessions.ts";
 import type { Group, Harness, Orientation, Ports, Regrouped, Request, Session } from "./types.ts";
-import { LIFECYCLE_WAIT_SECONDS } from "./workspace-lifecycle.ts";
+import { withWorkspaceLifecycle } from "./workspace-lifecycle.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 /** How long a scheduled regroup waits for its session to be idle. */
@@ -78,14 +76,9 @@ class Regroup {
     this.#context = groupingContext(ports, settings, crewList);
   }
 
-  /** Hold both locks that start and stop hold, so that no two commands type in one pane. */
-  locked<T>(waitSeconds: number, action: () => Promise<T>): Promise<T> {
-    const { stateDir } = this.#context;
-    return resumeLock(
-      resolve(stateDir, "workspace-lifecycle.lock"),
-      () => resumeLock(resolve(stateDir, "session-resume.lock"), action, waitSeconds),
-      waitSeconds,
-    );
+  /** Hold the lock that start and stop hold, so that no two commands type in one pane. */
+  locked<T>(action: () => Promise<T>, waitSeconds?: number): Promise<T> {
+    return withWorkspaceLifecycle(this.#context, action, waitSeconds);
   }
 
   /** Why the live SESSION cannot be regrouped now, or null. */
@@ -173,7 +166,7 @@ class Regroup {
           : session?.state !== "blocked";
       if (last || ready) {
         // eslint-disable-next-line no-await-in-loop
-        const result = await this.locked(LOCK_WAIT_SECONDS, () => this.run(name, false));
+        const result = await this.locked(() => this.run(name, false), LOCK_WAIT_SECONDS);
         if (last || result.action !== "skipped") {
           return result;
         }
@@ -226,9 +219,7 @@ export async function runRegroup(ports: Ports, request: Request): Promise<number
           regroup.runWhenIdle(name).catch((error: unknown) => regroup.fail(name, error)),
         ),
       )
-    : await regroup.locked(LIFECYCLE_WAIT_SECONDS, () =>
-        pooled(regroup.names, (name) => regroup.run(name, true)),
-      );
+    : await regroup.locked(() => pooled(regroup.names, (name) => regroup.run(name, true)));
   const problems = regroupProblems(results);
   (ports.output ?? console.log)(
     JSON.stringify({ schema: 3, sessions: results, problems, warnings: [] }, null, 2),

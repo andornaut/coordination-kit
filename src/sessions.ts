@@ -8,7 +8,7 @@ import {
   readFileSync,
   rmSync,
 } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { checkoutProblem, remoteOriginProblems, writeLaunchSettings } from "./claude-launch.ts";
@@ -564,80 +564,78 @@ export async function launchPlanned(
   const { crewList, ports, stateDir } = context;
   const { codexControlSocket, root } = crewList;
   const { tmux } = ports;
-  return resumeLock(resolve(stateDir, "session-resume.lock"), async () => {
-    const current = observeCurrent(context, name);
-    if (!current) {
-      throw new Error(RECORD_CHANGED);
+  const current = observeCurrent(context, name);
+  if (!current) {
+    throw new Error(RECORD_CHANGED);
+  }
+  const planned = namePrompt(tmux, current);
+  const problems = sessionProblems(context, planned);
+  if (problems.length) {
+    throw new LaunchRefused(problems);
+  }
+  let target = planned;
+  let work: Work | undefined;
+  if (planned.state !== "live") {
+    work = joinCrew(ports, root, planned);
+    // A regroup that was scheduled for the earlier frontend ended with it.
+    rmSync(frontendFile(stateDir, planned.conversation, "regroup.json"), { force: true });
+    target = writeLaunchSettings(
+      { stateDir },
+      wakeServer({ root, stateDir }, true, { ...planned, ...(create ? { create } : {}) }),
+      startupInstructions({ root, stateDir }, crewList, planned, work).path,
+      ports.env ?? process.env,
+    );
+  }
+  const result = launchSession(target, codexControlSocket, tmux, root);
+  const launched = result.action === "launch-requested";
+  const moving = launched && (target.launchCwd !== undefined || target.remoteControl === true);
+  const observe = () => observeCurrent(context, name);
+  const observed =
+    launched && !moving ? await observeStartup(result, observe, ports.startupWait) : observe();
+  const grouping: Pick<Session, "groupingStatus" | "groupingReason"> = {};
+  if (
+    observed?.state === "live" &&
+    observed.pane === result.pane &&
+    observed.harness === "codex" &&
+    codexControlSocket
+  ) {
+    const grouped = await groupingFor("codex").establish(context, observed, false);
+    const statuses = {
+      regrouped: "set",
+      unchanged: "unchanged",
+      skipped: "deferred",
+      scheduled: "deferred",
+      failed: "failed",
+    } as const;
+    grouping.groupingStatus = statuses[grouped.action];
+    if (grouped.action === "failed") {
+      grouping.groupingReason = String(grouped.reason);
     }
-    const planned = namePrompt(tmux, current);
-    const problems = sessionProblems(context, planned);
-    if (problems.length) {
-      throw new LaunchRefused(problems);
-    }
-    let target = planned;
-    let work: Work | undefined;
-    if (planned.state !== "live") {
-      work = joinCrew(ports, root, planned);
-      // A regroup that was scheduled for the earlier frontend ended with it.
-      rmSync(frontendFile(stateDir, planned.conversation, "regroup.json"), { force: true });
-      target = writeLaunchSettings(
-        { stateDir },
-        wakeServer({ root, stateDir }, true, { ...planned, ...(create ? { create } : {}) }),
-        startupInstructions({ root, stateDir }, crewList, planned, work).path,
-        ports.env ?? process.env,
-      );
-    }
-    const result = launchSession(target, codexControlSocket, tmux, root);
-    const launched = result.action === "launch-requested";
-    const moving = launched && (target.launchCwd !== undefined || target.remoteControl === true);
-    const observe = () => observeCurrent(context, name);
-    const observed =
-      launched && !moving ? await observeStartup(result, observe, ports.startupWait) : observe();
-    const grouping: Pick<Session, "groupingStatus" | "groupingReason"> = {};
-    if (
-      observed?.state === "live" &&
-      observed.pane === result.pane &&
-      observed.harness === "codex" &&
-      codexControlSocket
-    ) {
-      const grouped = await groupingFor("codex").establish(context, observed, false);
-      const statuses = {
-        regrouped: "set",
-        unchanged: "unchanged",
-        skipped: "deferred",
-        scheduled: "deferred",
-        failed: "failed",
-      } as const;
-      grouping.groupingStatus = statuses[grouped.action];
-      if (grouped.action === "failed") {
-        grouping.groupingReason = String(grouped.reason);
-      }
-    }
-    return {
-      ...result,
-      ...grouping,
-      ...(work
-        ? {
-            work,
-            orientation: moving
-              ? {
-                  id: "unknown",
-                  state: "not-sent",
-                  reason: "The session was not ready in its checkout",
-                }
-              : sendInstructions(context, name, work),
-          }
-        : {}),
-      ...(observed?.state === "live"
-        ? {}
-        : {
-            reason:
-              (observed && namePrompt(tmux, observed).reason) ??
-              "The session could not be verified after launch",
-          }),
-      observedState: observed?.state ?? "unverified",
-    };
-  });
+  }
+  return {
+    ...result,
+    ...grouping,
+    ...(work
+      ? {
+          work,
+          orientation: moving
+            ? {
+                id: "unknown",
+                state: "not-sent",
+                reason: "The session was not ready in its checkout",
+              }
+            : sendInstructions(context, name, work),
+        }
+      : {}),
+    ...(observed?.state === "live"
+      ? {}
+      : {
+          reason:
+            (observed && namePrompt(tmux, observed).reason) ??
+            "The session could not be verified after launch",
+        }),
+    observedState: observed?.state ?? "unverified",
+  };
 }
 
 const reportHead = ({ crewList }: GroupingContext) => ({

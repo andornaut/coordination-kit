@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
 
 import { arriveIn, moveSession } from "./claude-grouping.ts";
 import {
@@ -49,7 +48,6 @@ import {
   isUnsent,
   launchPlanned,
   LaunchRefused,
-  resumeLock,
   unsentProblem,
   unverifiedGroupProblems,
   workOf,
@@ -800,22 +798,20 @@ export async function runStart(ports: Ports, request: Request): Promise<number> 
       runner?.action === "blocked";
     if (wakesWerePaused && !blocked) {
       try {
-        await resumeLock(resolve(stateDir, "session-resume.lock"), async () => {
-          const ready = (session: Session) =>
-            session.state === "live" &&
-            remoteMatches(settings, session) &&
-            modeMatches(settings, session);
-          if (!observeSessions(readCrewList(ports, root), settings, ports, names).every(ready)) {
-            throw new Error("Could not verify that every started session is live");
+        const ready = (session: Session) =>
+          session.state === "live" &&
+          remoteMatches(settings, session) &&
+          modeMatches(settings, session);
+        if (!observeSessions(readCrewList(ports, root), settings, ports, names).every(ready)) {
+          throw new Error("Could not verify that every started session is live");
+        }
+        if (runner) {
+          const status = runnerStatus(runnerPorts, root, runnerEnv(env));
+          if (verifyStarted(status, runner.pid).length) {
+            throw new Error("Could not verify the Delivery Kit runner");
           }
-          if (runner) {
-            const status = runnerStatus(runnerPorts, root, runnerEnv(env));
-            if (verifyStarted(status, runner.pid).length) {
-              throw new Error("Could not verify the Delivery Kit runner");
-            }
-          }
-          await wake.set!(false);
-        });
+        }
+        await wake.set!(false);
         wakes = { paused: false, resumed: true };
       } catch (error) {
         const reason = errorMessage(error);
