@@ -303,10 +303,11 @@ starts, `--handoff` starts and failed starts keep the pause.
 
 ### Stale wake channels
 
-A running Claude frontend keeps its wake channel server on the code it
-started with. After the installed Coordination Kit changes, Coordination Kit
-refuses that server's wakes and, once it has refused one, lists the role under
-`staleChannels` in its `status`. Workspace Kit's `status` reports each such
+A wake channel server started by Coordination Kit 24.7.0 or later replaces
+itself after an install, and the Claude session keeps its connection. An
+earlier server stays on the code it started with. Coordination Kit refuses the
+wakes of a server that has not been replaced and, once it has refused one, lists
+the role under `staleChannels` in its `status`. Workspace Kit's `status` reports each such
 role as a problem and restarts nothing; the
 [package set change](../guides/operations.md#change-the-package-set) restarts
 or reconnects the frontend.
