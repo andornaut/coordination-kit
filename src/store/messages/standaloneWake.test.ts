@@ -14,7 +14,7 @@ import { registerSessions } from "../../registry/testRegistry.ts";
 import { Store } from "../db.ts";
 import { setHold } from "../decisions/questions.ts";
 import { ART, COORDINATOR, fakeCodex, TECH, TECH_CODEX } from "../testStore.ts";
-import { sendMessage } from "./messages.ts";
+import { closeMessage, sendMessage } from "./messages.ts";
 import { wakeRecipient, wakeState } from "./wake.ts";
 
 const crew = "sample/builder";
@@ -155,8 +155,13 @@ describe("standalone Codex wake recovery", () => {
     expect((await wake()).status).toBe("coalesced");
     expect(state.listed).toBe(0);
     expect(readRegistry(layout)).toEqual(before);
+    // A closed message to the session alone returns to it with the new conversation.
+    const started = "00000000-0000-4000-8000-000000000003";
+    sendMessage(store, sender, { body: "Start.", id: started, session: SESSION, to: crew });
+    closeMessage(store, { conversation: TECH, crew }, started);
     state.healthy = false;
     expect((await wake()).status).toBe("accepted");
+    expect(store.index.get("messages", [started])?.state).toBe("sent");
     expect(adds().map((p) => p.threadId)).toEqual([TECH, TECH_CODEX]);
     expect(readRegistry(layout)).toEqual({
       ...before,
