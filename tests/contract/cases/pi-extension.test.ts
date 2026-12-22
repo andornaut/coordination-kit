@@ -96,7 +96,8 @@ describe("Pi extension", () => {
     await vi.waitFor(() => expect(session(ws, crew).frontend).toEqual(proof), WAIT);
 
     const text =
-      `Coordination Kit notice: run \`node ${CLI} --root ${ws.coordinator} msg inbox\`, act on ` +
+      "Coordination Kit notice: 1 message from coordination-kit/operator. " +
+      `Run \`node ${CLI} --root ${ws.coordinator} msg inbox\`, act on ` +
       "requests within your authority and ask the user only for their decisions.";
     cli(ws, ["msg", "send", "--to", crew, "--body", "one"]);
     await vi.waitFor(() => expect(first.sent).toEqual([{ text }]), WAIT);

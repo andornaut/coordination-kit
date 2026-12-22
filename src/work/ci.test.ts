@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { type ForgeCi, ForgeError } from "../adapters/forge/index.ts";
-import { CI_NO_RUNS_SETTLE_SECONDS, CI_POLL_SECONDS, type CiClock, waitForCi } from "./ci.ts";
+import {
+  CI_NO_RUNS_SETTLE_SECONDS,
+  CI_POLL_SECONDS,
+  type CiClock,
+  readCiFrom,
+  waitForCi,
+} from "./ci.ts";
 
 const sha = "a".repeat(40);
 
@@ -25,6 +31,22 @@ function fakeClock(): CiClock & { slept: number[] } {
 }
 
 describe("waiting for CI", () => {
+  it("reads the first later commit with runs when the commit itself has none", () => {
+    const none = (commit: string): ForgeCi => ({ runs: [], sha: commit, state: "passed" });
+    const withRuns = (...commits: string[]) =>
+      vi.fn((commit: string) =>
+        commits.includes(commit) ? { ...reading("failed"), sha: commit } : none(commit),
+      );
+    expect(readCiFrom(withRuns("b", "c"), sha, ["a", "b", "c"])).toMatchObject({
+      sha: "b",
+      state: "failed",
+    });
+    const own = withRuns(sha, "b");
+    expect(readCiFrom(own, sha, ["b"]).sha).toBe(sha);
+    expect(own).toHaveBeenCalledOnce();
+    expect(readCiFrom(withRuns(), sha, ["a"])).toEqual(none(sha));
+  });
+
   it("reads again while a run is pending and returns once every run has finished", async () => {
     const clock = fakeClock();
     const read = vi

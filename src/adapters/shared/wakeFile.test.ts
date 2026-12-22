@@ -48,6 +48,16 @@ describe("wake files", () => {
     );
     expect(isWakeText(notice)).toBe(true);
     expect(isWakeText(notice.replace("msg inbox", "msg send"))).toBe(false);
+    // It counts the waiting messages and names up to three of their senders.
+    const from = (...senders: string[]) => wakeText("ck msg inbox", senders).split(" Run `")[0];
+    expect(from("a")).toBe("Coordination Kit notice: 1 message from a.");
+    expect(from("a", "b/c", "a")).toBe("Coordination Kit notice: 3 messages from a and b/c.");
+    expect(from("a", "b", "c", "d", "e")).toBe(
+      "Coordination Kit notice: 5 messages from a, b, c and 2 others.",
+    );
+    const named = wakeText("ck msg inbox", ["a", "b/c"]);
+    expect(isWakeText(named)).toBe(true);
+    expect(isWakeText(named.replace("2 messages", "Messages"))).toBe(false);
   });
 
   it("refuses an invalid wake and a torn file whose seq is unknown", () => {
@@ -92,20 +102,20 @@ describe("WakeWatcher", () => {
   it("asks at each start whether messages wait, also without a file, and announces once", async () => {
     const { layout } = claudeFixture();
     const path = wakeFilePath(layout, SESSION);
-    let answer!: (pending: boolean) => void;
+    let answer!: (senders: string[]) => void;
     const ask = () =>
-      new Promise<boolean>((resolve) => {
+      new Promise<string[]>((resolve) => {
         answer = resolve;
       });
     const watcher = new WakeWatcher(() => path, undefined, ask);
     expect(watcher.poll()).toBeUndefined();
-    answer(true);
+    answer(["a"]);
     await vi.waitFor(() => expect(watcher.seen).toBe(-1));
     expect(watcher.poll()).toEqual({ count: 0, seq: 0, session: SESSION });
     expect(watcher.poll()).toBeUndefined();
     expect(writeWakeFile(layout, WAKE)).toBe(1);
     expect(watcher.poll()).toBeUndefined();
-    answer(true);
+    answer(["a"]);
     await vi.waitFor(() => expect(watcher.poll()).toMatchObject({ seq: 1 }));
     // A restart asks again; a wake written while it asks is the one announcement.
     rmSync(path);
@@ -113,7 +123,7 @@ describe("WakeWatcher", () => {
     expect(watcher.poll()).toBeUndefined();
     writeWakeFile(layout, WAKE);
     expect(watcher.poll()).toBeUndefined();
-    answer(true);
+    answer(["a"]);
     await vi.waitFor(() => expect(watcher.seen).toBe(-1));
     expect(watcher.poll()).toMatchObject({ seq: 1 });
     expect(watcher.poll()).toBeUndefined();
@@ -123,8 +133,8 @@ describe("WakeWatcher", () => {
     const earlier = answer;
     watcher.restart();
     expect(watcher.poll()).toBeUndefined();
-    earlier(true);
-    answer(false);
+    earlier(["a"]);
+    answer([]);
     await vi.waitFor(() => expect(watcher.seen).toBe(1));
     expect(watcher.poll()).toBeUndefined();
   });
@@ -186,14 +196,14 @@ describe("WakeWatcher", () => {
     const read = new WakeWatcher(
       () => path,
       undefined,
-      () => Promise.resolve(false),
+      () => Promise.resolve([]),
     );
     await settled(read);
     expect(read.poll()).toBeUndefined();
     const waiting = new WakeWatcher(
       () => path,
       undefined,
-      () => Promise.resolve(true),
+      () => Promise.resolve(["a"]),
     );
     await settled(waiting);
     expect(waiting.poll()).toMatchObject({ seq: 1 });
@@ -210,7 +220,7 @@ describe("WakeWatcher", () => {
     const { layout } = claudeFixture();
     const path = wakeFilePath(layout, SESSION);
     writeWakeFile(layout, WAKE);
-    let answer: (waiting: boolean) => void = () => undefined;
+    let answer: (senders: string[]) => void = () => undefined;
     const watcher = new WakeWatcher(
       () => path,
       undefined,
@@ -223,15 +233,15 @@ describe("WakeWatcher", () => {
     writeWakeFile(layout, WAKE);
     // Polls during the check announce nothing.
     expect(watcher.poll()).toBeUndefined();
-    answer(false);
+    answer([]);
     await vi.waitFor(() => expect(watcher.seen).toBe(1));
     // The later wake is checked too, and announces nothing once its messages were read.
     expect(watcher.poll()).toBeUndefined();
-    answer(true);
+    answer(["a"]);
     await vi.waitFor(() => expect(watcher.poll()).toMatchObject({ seq: 2 }));
     writeWakeFile(layout, WAKE);
     expect(watcher.poll()).toBeUndefined();
-    answer(false);
+    answer([]);
     await vi.waitFor(() => expect(watcher.seen).toBe(3));
     expect(watcher.poll()).toBeUndefined();
   });

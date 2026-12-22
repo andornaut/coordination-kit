@@ -152,7 +152,9 @@ describe("wake serve options", () => {
     }
     expect(lines.map((line) => JSON.parse(line).params)).toEqual([
       {
-        content: wakeText(`coordination-kit --root ${layout.root} msg inbox`),
+        content: wakeText(`coordination-kit --root ${layout.root} msg inbox`, [
+          "coordination-kit/operator",
+        ]),
         meta: { kind: "wake", seq: String(seq) },
       },
     ]);
@@ -310,14 +312,18 @@ describe("wake serve options", () => {
       input.end();
       expect(await done).toBe(EXIT_OK);
     }
-    const content = wakeText(`coordination-kit --root ${fixture.layout.root} msg inbox`);
+    const content = (count: number) =>
+      wakeText(
+        `coordination-kit --root ${fixture.layout.root} msg inbox`,
+        Array.from({ length: count }, () => "coordination-kit/operator"),
+      );
     expect(lines.map((line) => JSON.parse(line).params)).toEqual([
       {
-        content,
+        content: content(1),
         meta: { kind: "wake", seq: "1" },
       },
       {
-        content,
+        content: content(3),
         meta: { kind: "wake", seq: "3" },
       },
     ]);

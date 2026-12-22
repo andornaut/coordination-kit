@@ -35,6 +35,7 @@ import {
   messageWithBody,
   offeredIds,
   type Origin,
+  sendersOf,
   sendMessage,
   takeInbox,
   type WriteResult,
@@ -231,15 +232,15 @@ export async function storeInbox(
   });
 }
 
-/** Whether messages offered to `session` of `crew` wait for its next inbox read. */
+/** The sender of each message offered to `session` of `crew` that waits for its next inbox read. */
 export async function storeWaiting(
   context: StoreServiceContext,
   session: { readonly crew: string; readonly name: string },
-): Promise<boolean> {
+): Promise<string[]> {
   const members = await crewState(context, registry(context), session.crew, session.name);
   return withStore(
     context,
-    (store) => offeredIds(store, session.crew, session.name, members).length > 0,
+    (store) => sendersOf(store, offeredIds(store, session.crew, session.name, members)),
     { existingOnly: true },
   );
 }

@@ -42,7 +42,14 @@ import {
   type WakeGuard,
   type WakeOutcome,
 } from "../types.ts";
-import { crewRunState, type CrewState, offeredIds, senderKey, waitingRows } from "./messages.ts";
+import {
+  crewRunState,
+  type CrewState,
+  offeredIds,
+  senderKey,
+  sendersOf,
+  waitingRows,
+} from "./messages.ts";
 import { reportWakeFailures } from "./recovery.ts";
 import { OPEN_MESSAGE_STATES } from "./states.ts";
 import { isCurrentWorkAction } from "./workActions.ts";
@@ -306,7 +313,7 @@ export function claimedCodexWakeText(event: StoredEvent | undefined): string {
   ) {
     throw new StoreError("wake-claim-unavailable");
   }
-  const { crew, harness, inbox, textFormat, wake } = event.payload;
+  const { crew, harness, inbox, senders, textFormat, wake } = event.payload;
   if (
     harness !== "codex" ||
     !isCanonicalUuid(wake) ||
@@ -314,11 +321,13 @@ export function claimedCodexWakeText(event: StoredEvent | undefined): string {
     typeof crew !== "string" ||
     !CREW.test(crew) ||
     textFormat !== WAKE_TEXT_FORMAT ||
-    typeof inbox !== "string"
+    typeof inbox !== "string" ||
+    !Array.isArray(senders) ||
+    !senders.every((sender) => typeof sender === "string")
   ) {
     throw new StoreError("wake-claim-unavailable");
   }
-  return wakeText(inbox);
+  return wakeText(inbox, senders);
 }
 
 function queuedWake(entry: QueueEntry): boolean {
@@ -583,6 +592,7 @@ async function wakeOnce(
         ...(target.harness === "codex"
           ? {
               inbox: command(context.entry, context.layout.root, "msg inbox"),
+              senders: sendersOf(store, messages),
               textFormat: WAKE_TEXT_FORMAT,
             }
           : {}),

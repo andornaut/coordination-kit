@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { bare, CLI, execute } from "../lib/adapter.ts";
+import { bare, execute } from "../lib/adapter.ts";
 import { workspaces } from "../lib/cases.ts";
 import { Channel } from "../lib/claude-fixture.ts";
 import { CodexSocket } from "../lib/codex-socket.ts";
@@ -153,9 +153,7 @@ describe("store messages", () => {
       expect(adds.map((call) => call.params.input)).toEqual([
         [
           {
-            text:
-              `Coordination Kit notice: run \`node ${CLI} --root ${ws.coordinator} msg inbox\`, ` +
-              "act on requests within your authority and ask the user only for their decisions.",
+            text: expect.stringMatching(/^Coordination Kit notice: 1 message from \S+\. Run `/u),
             text_elements: [],
             type: "text",
           },

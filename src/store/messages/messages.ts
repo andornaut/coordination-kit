@@ -306,6 +306,15 @@ export function offeredIds(
     .map(({ id }) => id as string);
 }
 
+/** The sender of each message of `ids` as a wake notice names it, a crew elsewhere by its own name. */
+export function sendersOf(store: Pick<Store, "index">, ids: readonly string[]): string[] {
+  return ids.map((id) => {
+    const row = messageRow(store, id)!;
+    const sender = (row.from_sender as string | null | undefined) ?? (row.from_crew as string);
+    return sender === ELSEWHERE ? "an unknown session" : sender;
+  });
+}
+
 /** The session an `APP:WORK_ID` item is assigned to, or null. */
 export function itemAssignee(store: Pick<Store, "index">, item: string): string | null {
   const at = item.indexOf(":");

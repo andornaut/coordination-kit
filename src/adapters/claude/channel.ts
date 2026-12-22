@@ -1,6 +1,6 @@
 // Wake server: a stdio MCP server started by the recipient Claude session itself. It answers
 // the MCP handshake and, after `notifications/initialized`, emits one notification per increase of
-// the conversation's wake file seq. A wake carries no payload: the recipient pulls its messages.
+// the conversation's wake file seq. A wake names the senders only: the recipient pulls its messages.
 import { wakeText, type WakeWatcher } from "../shared/wakeFile.ts";
 import { initializeResult, wakeNotification } from "./protocol.ts";
 
@@ -81,9 +81,11 @@ export function serve(
         if (!initialized) {
           return;
         }
-        options.wake?.poll((wake) => {
+        options.wake?.poll((wake, senders) => {
           const publish = () =>
-            write(`${JSON.stringify(wakeNotification(wakeText(options.inbox), wake.seq))}\n`);
+            write(
+              `${JSON.stringify(wakeNotification(wakeText(options.inbox, senders), wake.seq))}\n`,
+            );
           if (options.publishWake !== undefined) {
             return options.publishWake(publish);
           }

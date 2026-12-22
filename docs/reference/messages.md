@@ -1,7 +1,8 @@
 # Messages
 
 Crews exchange messages through the coordination store. Sending stores the message, then attempts
-a wake that tells a session of the crew to read its inbox. A wake carries no payload. The session
+a wake that tells a session of the crew to read its inbox. A wake names the senders, never what they
+wrote. The session
 that reads a message with `msg inbox` takes it, and any session of the crew closes it once handled.
 
 ```sh
@@ -207,14 +208,17 @@ wakes that session alone; any other wakes each session of the crew that has mess
 it, the item's assignee or the lead for the new message; see [wakes](store.md#wakes). A wake for a Claude session writes its [wake file](#wake-files), which its
 [wake server](#wake-channel) announces. A wake for a Codex session adds one input to the
 conversation's queue through the Codex control socket. Both carry the same notice, text format
-`action-v5`, which names the exact command: `node`, the CLI path and `--root`, quoted for a shell.
+`action-v6`. It gives the number of messages waiting for the session and up to three of their senders,
+a crew of another workspace by its address there, and never message text. It then names the exact
+command: `node`, the CLI path and `--root`, quoted for a shell. When the senders cannot be read, the
+notice starts at `run`.
 A caller without a CLI path names the installed `coordination-kit` command.
 
 ```text
-Coordination Kit notice: run `node /srv/ws/node_modules/@andornaut/coordination-kit/dist/cli.js --root /srv/ws msg inbox`, act on requests within your authority and ask the user only for their decisions.
+Coordination Kit notice: 2 messages from dashboard/builder and ops. Run `node /srv/ws/node_modules/@andornaut/coordination-kit/dist/cli.js --root /srv/ws msg inbox`, act on requests within your authority and ask the user only for their decisions.
 ```
 
-A Codex claim records the command with the format, and its queue add sends those exact bytes, so
+A Codex claim records the command and the senders with the format, and its queue add sends those exact bytes, so
 an open claim still reads after the CLI path or root changes.
 
 The send reports its attempt as `wake.status`: `accepted`, `refused`, `failed` or `ambiguous`;

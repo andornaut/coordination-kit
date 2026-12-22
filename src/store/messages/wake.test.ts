@@ -43,7 +43,7 @@ const ART_SESSION = "archie-art";
 const ENTRY = "/opt/ck/cli.js";
 /** A notice an earlier claim recorded, under another CLI path and root. */
 const CLAIMED_INBOX = "node /old/cli.js --root /old/ws msg inbox";
-const CURRENT_NOTICE = wakeText(CLAIMED_INBOX);
+const CURRENT_NOTICE = wakeText(CLAIMED_INBOX, ["game-coordinator"]);
 const SECRET_BODY = "Private body that must never reach a native transport.\n";
 
 it("wakes a Codex session of a single-crew app in the shared Codex directory", async () => {
@@ -485,12 +485,13 @@ describe("Codex wakes", () => {
     expect(accepted).toMatchObject({ status: "accepted" });
     const claim = store.event(`wake.claimed:${accepted.wake}`);
     const inbox = `node ${ENTRY} --root ${layout.root} msg inbox`;
-    const notice = wakeText(inbox);
+    const notice = wakeText(inbox, ["game-coordinator"]);
     expect(claim?.payload).toMatchObject({
       count: 1,
       inbox,
       messages: [uuid(1)],
-      textFormat: "action-v5",
+      senders: ["game-coordinator"],
+      textFormat: "action-v6",
     });
     const completion = store.event(`wake.completed:${accepted.wake}`);
     expect(completion?.payload).toEqual({
@@ -518,7 +519,7 @@ describe("Codex wakes", () => {
   });
 
   it("replays a completion with the Codex receipt of an earlier release", async () => {
-    const format = "action-v5";
+    const format = "action-v6";
     const expected = CURRENT_NOTICE;
     const { layout, store } = await setup();
     const id = uuid(50);
@@ -533,6 +534,7 @@ describe("Codex wakes", () => {
         harness: "codex",
         crew: ART_CREW,
         inbox: CLAIMED_INBOX,
+        senders: ["game-coordinator"],
         session: ART_SESSION,
         textFormat: format,
         wake: id,

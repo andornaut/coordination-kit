@@ -1,7 +1,8 @@
 // The CI wait of `work close`: read every CI run the forge reports on a commit until none is
 // still running or the wait ends. A commit without runs passes once the forge has had time to
-// register them. An app whose remote names no GitHub repository has
-// no CI to wait for.
+// register them. A push of several commits runs CI on the last one only, so a commit without runs
+// takes the reading of the first later commit that has some. An app whose remote names no GitHub
+// repository has no CI to wait for.
 import { createForge, type ForgeCi, ForgeError } from "../adapters/forge/index.ts";
 import { StoreError } from "../store/types.ts";
 import { type App, appCheckout, appRemote } from "./apps.ts";
@@ -16,6 +17,9 @@ export const CI_TIMEOUT_MAX_SECONDS = 86_400;
 export const CI_POLL_SECONDS = 30;
 /** How long a commit without CI runs stays pending. */
 export const CI_NO_RUNS_SETTLE_SECONDS = 120;
+
+/** How many later commits a commit without CI runs looks for a reading in. */
+const CI_LATER_COMMITS = 20;
 
 /** The clock a CI wait reads and sleeps on; tests replace it. */
 export interface CiClock {
@@ -79,9 +83,48 @@ export async function waitForCi(
   }
 }
 
+/** The CI runs on `sha`, or without any those on the first of `later` that has some. */
+export function readCiFrom(
+  read: (sha: string) => ForgeCi,
+  sha: string,
+  later: readonly string[],
+): ForgeCi {
+  const own = read(sha);
+  if (own.runs.length > 0) {
+    return own;
+  }
+  for (const commit of later) {
+    const reading = read(commit);
+    if (reading.runs.length > 0) {
+      return reading;
+    }
+  }
+  return own;
+}
+
+/** The first commits after `sha` on the app's published default branch, oldest first. */
+function laterCommits(context: WorkContext, app: App, sha: string): string[] {
+  try {
+    return context
+      .git(appCheckout(app), [
+        "rev-list",
+        "--reverse",
+        "--ancestry-path",
+        `${sha}..refs/remotes/${appRemote(app)}/${app.branch}`,
+      ])
+      .split("\n")
+      .filter((line) => line !== "")
+      .slice(0, CI_LATER_COMMITS);
+  } catch {
+    // Without a readable remote-tracking branch only the commit itself counts.
+    return [];
+  }
+}
+
 /**
- * Every CI run on `sha` once none is still running or `timeoutSeconds` pass. Undefined when the
- * checkout has no remote or its remote names no GitHub repository: then there is no CI to wait for.
+ * Every CI run on `sha`, or on the first later commit with runs when it has none, once none is still
+ * running or `timeoutSeconds` pass. Undefined when the checkout has no remote or its remote names no
+ * GitHub repository: then there is no CI to wait for.
  * A forge failure is refused with its code.
  */
 export async function defaultBranchCi(
@@ -103,9 +146,10 @@ export async function defaultBranchCi(
     throw error;
   }
   const forge = createForge(found);
+  const later = laterCommits(context, app, sha);
   try {
     return await waitForCi(context.ciClock ?? SYSTEM_CI_CLOCK, timeoutSeconds, () =>
-      forge.readCi(sha),
+      readCiFrom((commit) => forge.readCi(commit), sha, later),
     );
   } catch (error) {
     if (error instanceof ForgeError) {

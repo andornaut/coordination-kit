@@ -1176,7 +1176,9 @@ and every
 running, reading the forge every 30 seconds for up to `--ci-timeout`, a
 [duration](#durations): `30m` by default, at most `24h`, and `0` reads once. GitHub's check runs
 and commit statuses count; the latest run of each name decides. A check run passes with `success`
-or `skipped`, and a status with `success`. A commit without runs stays pending until 120 seconds
+or `skipped`, and a status with `success`. When a push of several commits ran CI only on its last one,
+the released commit has no runs: then the first of the next 20 commits on the remote's default branch
+that has runs decides, and `ci` names it. Without one, a commit without runs stays pending until 120 seconds
 of the wait have passed, so the forge can register its runs, and then passes; with
 `--ci-timeout 0` it passes at once, and with a timeout under `2m` it stays pending. A remote that
 names no forge has nothing to wait for. While a

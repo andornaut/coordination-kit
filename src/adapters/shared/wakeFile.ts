@@ -1,7 +1,7 @@
 // Per-session wake files. `.coordination-kit/wake/NAME.json` holds
 // `{"schema":2,"session":NAME,"seq":N,"count":C}` with a monotonic `seq`. A writer replaces it
 // atomically; the wake server of the session announces each increase once, whichever conversation
-// the session has. A wake carries no payload: the session pulls its messages.
+// the session has. The file carries no payload: the session pulls its messages.
 import { mkdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
@@ -114,54 +114,86 @@ export function writeWakeFile(
 }
 
 /**
- * The notice of every wake, naming `inbox`, the exact `msg inbox` command. A Codex claim records
- * `textFormat` and `inbox`, and its queue add sends these exact bytes.
+ * The notice of every wake, naming the senders of the waiting messages and `inbox`, the exact
+ * `msg inbox` command. A Codex claim records `textFormat`, `inbox` and `senders`, and its queue add
+ * sends these exact bytes.
  */
-export const WAKE_TEXT_FORMAT = "action-v5";
-const NOTICE_START = "Coordination Kit notice: run `";
+export const WAKE_TEXT_FORMAT = "action-v6";
+const NOTICE_START = "Coordination Kit notice: ";
+const NOTICE_RUN = "run `";
 const NOTICE_END =
   "`, act on requests within your authority and ask the user only for their decisions.";
 
-export function wakeText(inbox: string): string {
-  return `${NOTICE_START}${inbox}${NOTICE_END}`;
+/** The senders a notice names; the rest are counted. */
+const NAMED_SENDERS = 3;
+
+/** `2 messages from A and B. `, from one sender per waiting message; empty without any. */
+function waitingText(senders: readonly string[]): string {
+  if (senders.length === 0) {
+    return "";
+  }
+  const unique = [...new Set(senders)];
+  const named = unique.slice(0, NAMED_SENDERS);
+  const others = unique.length - named.length;
+  const names = others === 0 ? named : [...named, `${others} other${others === 1 ? "" : "s"}`];
+  const last = names.pop()!;
+  const list = names.length === 0 ? last : `${names.join(", ")} and ${last}`;
+  return `${senders.length} message${senders.length === 1 ? "" : "s"} from ${list}. `;
 }
+
+/** The notice; `senders` holds the sender of each waiting message, or nothing when unknown. */
+export function wakeText(inbox: string, senders: readonly string[] = []): string {
+  const waiting = waitingText(senders);
+  const run = waiting === "" ? NOTICE_RUN : `R${NOTICE_RUN.slice(1)}`;
+  return `${NOTICE_START}${waiting}${run}${inbox}${NOTICE_END}`;
+}
+
+const NOTICE_WAITING = /^(?:[1-9][0-9]* messages? from [^`]+\. R|r)un `/u;
 
 /** Whether `text` is a wake notice of the current format, whatever its command. */
 export function isWakeText(text: unknown): boolean {
   if (typeof text !== "string" || !text.startsWith(NOTICE_START) || !text.endsWith(NOTICE_END)) {
     return false;
   }
-  const inbox = text.slice(NOTICE_START.length, -NOTICE_END.length);
+  const notice = text.slice(NOTICE_START.length, -NOTICE_END.length);
+  const start = NOTICE_WAITING.exec(notice);
+  if (start === null) {
+    return false;
+  }
+  const inbox = notice.slice(start[0].length);
   return !inbox.includes("`") && inbox.endsWith(" msg inbox");
 }
 
 /**
  * Polls one wake file and yields each seq increase once, while messages wait for the session: a
- * session that read them on its own needs no wake. The poll that finds an increase asks `waiting`,
- * and a later poll announces it if they do; a failed check announces. Each start of a watch, the
- * first poll that finds the session or a `restart`, asks too, since messages may have come while no
- * channel was watching, and announces the file's current seq, or seq 0 when there is no file yet.
- * The seq is read before the check, so a later wake is checked again. Without `waiting` every
- * increase and a present wake are announced and an absent file counts as seq 0. Several increases
+ * session that read them on its own needs no wake. The poll that finds an increase asks `waiting`
+ * for their senders, and a later poll announces it if there are any; a failed check announces. Each
+ * start of a watch, the first poll that finds the session or a `restart`, asks too, since messages
+ * may have come while no channel was watching, and announces the file's current seq, or seq 0 when
+ * there is no file yet. The seq is read before the check, so a later wake is checked again. Without
+ * `waiting` every increase and a present wake are announced and an absent file counts as seq 0. Several increases
  * between polls coalesce into one; a torn, malformed or unlocatable file is skipped until a later
  * poll; a lower seq is never announced, and an absent file leaves the last seq seen.
  */
 export class WakeWatcher {
   readonly #locate: () => string;
-  readonly #waiting: (() => Promise<boolean>) | undefined;
+  readonly #waiting: (() => Promise<readonly string[]>) | undefined;
   #seen: number | undefined;
   /** The start the watch is in; a check of an earlier start sets nothing. */
   #start = 0;
   /** The start whose check runs. */
   #checking: number | undefined;
-  /** Whether messages waited at the last check and no wake was announced since. */
-  #pending = false;
+  /**
+   * The senders of the messages that waited at the last check, none after a failed one; undefined
+   * when no message waited or a wake was announced since.
+   */
+  #pending: readonly string[] | undefined;
 
   /**
    * `seen` is the last seq a replaced server announced for the same session record. With
    * `waiting`, the file is read at once, so a wake written after the start is announced.
    */
-  constructor(locate: () => string, seen?: number, waiting?: () => Promise<boolean>) {
+  constructor(locate: () => string, seen?: number, waiting?: () => Promise<readonly string[]>) {
     this.#locate = locate;
     this.#seen = seen;
     this.#waiting = waiting;
@@ -177,11 +209,14 @@ export class WakeWatcher {
   /** Watch a new wake file of the session, which starts at seq 1, from a new start. */
   restart(): void {
     this.#start += 1;
-    this.#pending = false;
+    this.#pending = undefined;
     this.#seen = this.#waiting === undefined ? 0 : undefined;
   }
 
-  poll(announce: (wake: Wake) => boolean = () => true): Wake | undefined {
+  /** `announce` gets the wake and the sender of each waiting message. */
+  poll(
+    announce: (wake: Wake, senders: readonly string[]) => boolean = () => true,
+  ): Wake | undefined {
     let path: string;
     let file: ReturnType<typeof readWakeFile>;
     try {
@@ -202,30 +237,33 @@ export class WakeWatcher {
     } else if (wake.seq <= this.#seen) {
       return undefined;
     }
-    if (this.#waiting !== undefined && !this.#pending) {
+    if (this.#waiting !== undefined && this.#pending === undefined) {
       this.#check(this.#waiting, wake.seq);
       return undefined;
     }
-    if (!announce(wake)) {
+    if (!announce(wake, this.#pending ?? [])) {
       return undefined;
     }
-    this.#pending = false;
+    this.#pending = undefined;
     this.#seen = wake.seq;
     return wake;
   }
 
-  #check(waiting: () => Promise<boolean>, seq: number): void {
+  #check(waiting: () => Promise<readonly string[]>, seq: number): void {
     if (this.#checking === this.#start) {
       return;
     }
     const start = this.#start;
     this.#checking = start;
     void waiting()
-      .catch(() => true)
+      .then(
+        (senders) => (senders.length === 0 ? undefined : senders),
+        () => [],
+      )
       .then((pending) => {
         if (start === this.#start) {
           // One below the seq read: the next poll announces it, or a higher one written since.
-          this.#seen = pending ? seq - 1 : seq;
+          this.#seen = pending === undefined ? seq : seq - 1;
           this.#pending = pending;
         }
         if (this.#checking === start) {

@@ -138,9 +138,9 @@ export async function harnessWakes(
   return relay(
     watch,
     pollMs,
-    (seq) =>
+    (seq, senders) =>
       withWorkspaceWake(loadLayout(root), () => {
-        write(`${JSON.stringify({ seq, text: wakeText(inbox) })}\n`);
+        write(`${JSON.stringify({ seq, text: wakeText(inbox, senders) })}\n`);
         return true;
       }) === true,
     options.input ?? process.stdin,
@@ -151,7 +151,7 @@ export async function harnessWakes(
 function relay(
   watch: SessionWatch,
   pollMs: number,
-  publish: (seq: number) => boolean,
+  publish: (seq: number, senders: readonly string[]) => boolean,
   input: NodeJS.ReadableStream,
 ): Promise<number> {
   return new Promise((done) => {
@@ -168,7 +168,7 @@ function relay(
     };
     const drain = (): void => {
       try {
-        watch.wake.poll((wake) => publish(wake.seq));
+        watch.wake.poll((wake, senders) => publish(wake.seq, senders));
       } catch {
         finish(1);
       }

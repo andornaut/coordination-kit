@@ -495,7 +495,7 @@ describe("store message commands", () => {
     expect((await operator("wake", "resume")).code).toBe(EXIT_OK);
     const waiting = () =>
       storeWaiting({ ...TEST_CONTEXT, layout }, { crew: TECH_CREW, name: "archie-tech" });
-    expect(await waiting()).toBe(false);
+    expect(await waiting()).toEqual([]);
     expect((await tech("crew", "join")).json).toMatchObject({ counts: { inbox: 0 }, next: null });
     expect((await operator("status")).json).toMatchObject({ unread: [] });
     withStore(layout, (store) => expect(store.index.rows("wakes")).toEqual([]));
@@ -510,7 +510,7 @@ describe("store message commands", () => {
     ).toMatchObject({
       wake: { status: "accepted" },
     });
-    expect(await waiting()).toBe(true);
+    expect(await waiting()).toHaveLength(1);
     const peek = await tech("msg", "inbox", "--peek");
     expect(peek.out).toContain(`\nMessage 1 of 3, for information only\nID: ${ID}\n`);
     const inbox = await tech("msg", "inbox");
