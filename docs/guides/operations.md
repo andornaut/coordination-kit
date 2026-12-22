@@ -344,6 +344,28 @@ only the selected sessions; see [stop](../reference/commands.md#stop).
 Restart with `workspace-kit start --all --root .`. Only a verified `start --all`
 resumes wakes.
 
+## Rename the workspace root
+
+Run every command from a plain shell outside the workspace's sessions.
+
+1. In the root's own Claude session, while it is idle, run `/cd` with an app's
+   checkout. It is the only session whose conversation depends on the root's path.
+2. Run `workspace-kit stop --all --root OLD_ROOT`, which also pauses wakes and
+   stops the runner. It reports the root's session as blocked and leaves it open.
+   Exit any other session that it reports.
+3. Rename the directory.
+4. In the root's session, run `/cd NEW_ROOT` and answer the trust prompt. Then
+   exit it, because its wake channel still names the old path.
+5. If the root's remote repository was renamed too, run
+   `git -C NEW_ROOT remote set-url origin URL`.
+6. Update absolute paths to the old root in configuration, instructions and shell
+   files.
+7. Run `git worktree repair` in the root, and in each app inside it, with the paths
+   of its linked worktrees.
+8. Run `workspace-kit start --all --root NEW_ROOT`. It registers Claude sessions
+   again and moves Codex conversations from the old path. Then run
+   `workspace-kit status --root NEW_ROOT`.
+
 ## Change the package set
 
 Install a new Coordination Kit, Delivery Kit or Workspace Kit release, or
