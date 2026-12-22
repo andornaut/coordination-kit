@@ -198,21 +198,21 @@ because in an agent's session it names that session's workspace.
   at the version that runs, the others at the versions it was tested with. A kit
   that `package.json` names keeps its version;
 - registers each app in `coordination-kit.json`, whose ID is the name of its
-  directory in lower case. An ID longer than eight characters gets a `short`,
-  which you can change;
+  directory in lower case. An ID longer than eight characters gets a `short`
+  without the words it shares with other apps, which you can change;
 - creates `workspace-kit.json` with only its `schema`;
 - creates `docs/work/` in each app that it adds;
 - runs [`check`](#check).
 
 It commits nothing, starts no session and answers no trust prompt.
 
-| Field                  | Value                                                                                                                        |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `apps`                 | Each PATH's app `id`, `path` and `action`: `added` or `unchanged`                                                            |
-| `kits`                 | The installed version of each kit                                                                                            |
-| `changed`              | The files to commit                                                                                                          |
-| `problems`, `warnings` | Those of `check`                                                                                                             |
-| `next`                 | The `start` command of each harness whose client is on `PATH`, or the `check` command when there are problems, which exits 1 |
+| Field                  | Value                                                                                                                                                          |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps`                 | Each PATH's app `id`, `path` and `action`: `added` or `unchanged`                                                                                              |
+| `kits`                 | The installed version of each kit                                                                                                                              |
+| `changed`              | The files to commit                                                                                                                                            |
+| `problems`, `warnings` | Those of `check`                                                                                                                                               |
+| `next`                 | The `start` command of each harness whose client is on `PATH`, or the `check` command when there is a problem other than `remote-missing`. Any problem exits 1 |
 
 `init` exits 3 before it changes anything with one of these refusals:
 

@@ -89,18 +89,41 @@ function readObject(path: string): Json | null {
   return value;
 }
 
-/** A short name for ID that no app in TAKEN has as its ID or short name. */
-export function shortName(id: string, taken: ReadonlySet<string>): string {
+/**
+ * A short name for ID that no app in TAKEN has as its ID or short name. It leaves out the first words
+ * that ID shares with one of the other app IDS, which would not tell the apps apart.
+ */
+export function shortName(id: string, taken: ReadonlySet<string>, ids: string[] = []): string {
   if (id.length <= MAX.short) {
     return id;
   }
-  const cut = (length: number) => id.slice(0, length).replace(/[-_]+$/, "");
+  const words = id.split(/[-_]+/);
+  const shared = ids.map((other) => {
+    const found = other.split(/[-_]+/);
+    const end = words.findIndex((word, index) => word !== found[index]);
+    return end === -1 ? 0 : end;
+  });
+  const base = words.slice(Math.max(0, ...shared)).join("-");
+  const cut = (length: number) => {
+    const start = base.slice(0, length);
+    // Whole words, unless the first one alone is too long.
+    const end = base.length > length && base[length] !== "-" ? start.lastIndexOf("-") : -1;
+    return (end > 0 ? start.slice(0, end) : start).replace(/-+$/, "");
+  };
   let short = cut(MAX.short);
   for (let number = 2; taken.has(short); number++) {
     short = `${cut(MAX.short - String(number).length)}${number}`;
   }
   return short;
 }
+
+/** The app ID that the name of DIRECTORY gives. */
+const appId = (directory: string): string =>
+  basename(directory)
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9_-]+/g, "-")
+    .replace(/^[-_]+/, "")
+    .slice(0, MAX.id);
 
 interface AppReport {
   id: string;
@@ -130,11 +153,7 @@ function addApps(
     if (present !== undefined) {
       return { id: present, path: directory, action: "unchanged" };
     }
-    const id = basename(directory)
-      .toLowerCase()
-      .replaceAll(/[^a-z0-9_-]+/g, "-")
-      .replace(/^[-_]+/, "")
-      .slice(0, MAX.id);
+    const id = appId(directory);
     const taken = new Set(
       Object.entries(apps).flatMap(([other, app]) => [
         other,
@@ -148,7 +167,8 @@ function addApps(
         reason,
       });
     }
-    const short = shortName(id, taken);
+    const ids = [...Object.keys(apps), ...directories.map(appId)].filter((other) => other !== id);
+    const short = shortName(id, taken, ids);
     apps[id] = {
       ...(id.length > MAX.name ? { name: id.slice(0, MAX.name) } : {}),
       ...(short === id ? {} : { short }),
@@ -275,7 +295,11 @@ export function runInit(ports: Ports, request: Request): number {
   const harnesses = (Object.keys(CLIENTS) as Harness[]).filter((name) =>
     onPath(CLIENTS[name], env),
   );
-  const next = code
+  // Sessions start without a Git remote. Any other problem comes first.
+  const startable = (check.problems as { code: string }[]).every(
+    (found) => found.code === "remote-missing",
+  );
+  const next = !startable
     ? [`${kit} check ${at}`]
     : (harnesses.length ? harnesses : ["HARNESS"]).map(
         (name) => `${kit} start --harness ${name} ${at}`,

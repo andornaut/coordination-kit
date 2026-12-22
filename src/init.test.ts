@@ -49,10 +49,16 @@ function repositories(t: TestContext, ...names: string[]) {
     chmodSync(join(bin, client), 0o755);
   }
   const installs: string[][] = [];
+  const problems: { code: string; message: string }[] = [];
   let report: any;
   const ports: Ports = {
     env: { PATH: bin, COORDINATION_KIT_ROOT: "/another/workspace" },
-    ck: coordinationKit({ revision: 1, root, crews: [crew("ada", { cwd: join(dir, "ada") })] }),
+    ck: coordinationKit({
+      revision: 1,
+      root,
+      crews: [crew("ada", { cwd: join(dir, "ada") })],
+      problems,
+    }),
     installKits: (at, archives) => {
       installs.push(archives);
       for (const kit of ["coordination-kit", "delivery-kit", "workspace-kit"]) {
@@ -81,6 +87,7 @@ function repositories(t: TestContext, ...names: string[]) {
     dir,
     installs,
     json: (name: string) => JSON.parse(text(name)),
+    problems,
     refusal,
     root,
     run,
@@ -94,7 +101,7 @@ test("init sets up an empty repository, and a repeat changes nothing", (t) => {
   assert.equal(code, 0, JSON.stringify(report.problems));
   assert.deepEqual(json("coordination-kit.json"), {
     schema: 3,
-    apps: { ada: { path: "../ada" }, "dog-walks": { short: "dog-walk", path: "../Dog.Walks" } },
+    apps: { ada: { path: "../ada" }, "dog-walks": { short: "dog", path: "../Dog.Walks" } },
   });
   assert.deepEqual(json("workspace-kit.json"), { schema: 6 });
   assert.equal(text(".gitignore"), "/node_modules/\n/.*-kit/\n");
@@ -198,10 +205,30 @@ test("a problem that check finds is reported with the check command", (t) => {
   assert.match(report.next[0], /workspace-kit check --root/);
 });
 
-test("a short name is a slug of at most eight characters that no app has", () => {
-  assert.equal(shortName("ada", new Set()), "ada");
-  assert.equal(shortName("workspace-kit", new Set()), "workspac");
-  assert.equal(shortName("archie-dog-walks", new Set()), "archie-d");
-  assert.equal(shortName("private-kit", new Set()), "private");
+test("a missing Git remote is reported and does not hold back the start command", (t) => {
+  const { problems, run } = repositories(t, "games", "ada");
+  problems.push({ code: "remote-missing", message: "no remote" });
+  const { code, report } = run("ada");
+  assert.equal(code, 1);
+  assert.match(report.next[0], /workspace-kit start --harness claude /);
+  problems.push({ code: "branch-unresolved", message: "no HEAD" });
+  assert.match(run("ada").report.next[0], /workspace-kit check /);
+});
+
+test("a short name has at most eight characters, is unique and leaves out shared words", () => {
+  const none = new Set<string>();
+  assert.equal(shortName("ada", none), "ada");
+  assert.equal(shortName("workspace-kit", none), "workspac");
+  assert.equal(shortName("archie-dog-walks", none), "archie");
   assert.equal(shortName("workspace-kit", new Set(["workspac", "workspa2"])), "workspa3");
+  const ids = ["pi-workspace", "pi-roam-context-autocompact", "pi-roam-llama-cpp"];
+  const shorts = ids.map((id) =>
+    shortName(
+      id,
+      none,
+      ids.filter((other) => other !== id),
+    ),
+  );
+  assert.deepEqual(shorts, ["workspac", "context", "llama"]);
+  assert.equal(shortName("delivery-kit", none, ["delivery-kit-old"]), "delivery");
 });
