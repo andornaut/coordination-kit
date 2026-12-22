@@ -25,18 +25,18 @@ import {
 } from "./commands/store/questions.ts";
 import { crewJoin, crewLeave, sessionEnd, sessionRebind } from "./commands/store/session.ts";
 import {
-  workAiReview,
   workBlock,
-  workCancel,
+  workClose,
+  workDrop,
   workFile,
   workHistory,
   workList,
   workNew,
   workReady,
+  workReview,
   workShow,
-  workStart,
+  workTake,
   workUnblock,
-  workVerify,
 } from "./commands/work.ts";
 import { workSync } from "./commands/workJournal.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io, type OutputFormat } from "./core/cli/io.ts";
@@ -145,19 +145,19 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "wake pause": wakePause,
   "wake resume": wakeResume,
   "wake serve": wakeServe,
-  "work ai-review": workAiReview,
   "work block": workBlock,
-  "work cancel": workCancel,
+  "work close": workClose,
+  "work drop": workDrop,
   "work file": workFile,
   "work history": workHistory,
   "work list": workList,
   "work new": workNew,
   "work ready": workReady,
+  "work review": workReview,
   "work show": workShow,
-  "work start": workStart,
   "work sync": workSync,
+  "work take": workTake,
   "work unblock": workUnblock,
-  "work verify": workVerify,
 };
 /**
  * Remove `--NAME VALUE` or `--NAME=VALUE` anywhere before the terminator and return VALUE. Each

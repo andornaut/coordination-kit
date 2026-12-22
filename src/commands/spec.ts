@@ -29,13 +29,13 @@ import {
 import { JOIN_OPTIONS, LEAVE_OPTIONS, REBIND_OPTIONS } from "./store/session.ts";
 import {
   WORK_BLOCK_OPTIONS,
+  WORK_CLOSE_OPTIONS,
   WORK_ITEM_OPTIONS,
   WORK_LIST_OPTIONS,
   WORK_NEW_OPTIONS,
   WORK_READY_OPTIONS,
-  WORK_START_OPTIONS,
   WORK_SYNC_OPTIONS,
-  WORK_VERIFY_OPTIONS,
+  WORK_TAKE_OPTIONS,
 } from "./work.ts";
 const BINARY = "coordination-kit";
 /** The placeholder each string option shows in help. */
@@ -324,7 +324,9 @@ export const SPECS = {
     forms: [["WORK"]],
     group: "work",
     options: WORK_ITEM_OPTIONS,
-    summary: "print a work item: its owner, state, store record and covering holds",
+    summary:
+      "print a work item: its owner, state, store record, covering holds, assignee, branch " +
+      "and worktree",
   },
   "work history": {
     forms: [["WORK"]],
@@ -341,12 +343,20 @@ export const SPECS = {
       "committing it; the item exists once the file is on the default branch",
     values: { "ai-review": "required|off", approved: "REF", scope: "TEXT" },
   },
-  "work start": {
-    forms: [["WORK", "parent?", "dispatch?"]],
+  "work take": {
+    forms: [["WORK", "parent?", "session?", "reassign?"]],
     group: "work",
-    options: WORK_START_OPTIONS,
-    summary: "start open, unheld work; starting a proposed item approves it",
-    values: { dispatch: "SESSION_OR_CHECKOUT", parent: "[APP:]WORK_ID" },
+    options: WORK_TAKE_OPTIONS,
+    summary:
+      "assign open, unheld work to the calling session, or to --session from the root; the " +
+      "first take starts it and approves a proposed item",
+    values: { parent: "[APP:]WORK_ID", session: "NAME" },
+  },
+  "work drop": {
+    forms: [["WORK"]],
+    group: "work",
+    options: WORK_ITEM_OPTIONS,
+    summary: "give up a work item the calling session has",
   },
   "work file": {
     forms: [["WORK"]],
@@ -367,7 +377,7 @@ export const SPECS = {
     options: WORK_ITEM_OPTIONS,
     summary: "clear a work-file item's open block",
   },
-  "work ai-review": {
+  "work review": {
     forms: [["WORK"]],
     group: "work",
     options: WORK_ITEM_OPTIONS,
@@ -382,19 +392,14 @@ export const SPECS = {
       "evidence references",
     values: { evidence: "REF", summary: "TEXT" },
   },
-  "work verify": {
+  "work close": {
     forms: [["WORK", "ci-timeout?"]],
     group: "work",
-    options: WORK_VERIFY_OPTIONS,
+    options: WORK_CLOSE_OPTIONS,
     summary:
-      "close a done item once its released commit is pushed and its CI passed, or a superseded one",
+      "close an item as its work file on the default branch says: a done item once its released " +
+      "commit is pushed and its CI passed, a cancelled or superseded one at once",
     values: { "ci-timeout": "DURATION" },
-  },
-  "work cancel": {
-    forms: [["WORK"]],
-    group: "work",
-    options: WORK_ITEM_OPTIONS,
-    summary: "close a work-file item whose file on the default branch says cancelled",
   },
   "work sync": {
     forms: [["[APP]", "resolve?"]],

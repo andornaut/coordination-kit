@@ -76,10 +76,14 @@ export interface InventoryItem {
   readonly blocked: boolean;
   /** When the store recorded the item's close; null while open or closed only in its work file. */
   readonly closedAt: string | null;
-  /** The released commit `work verify` recorded; null otherwise. */
+  /** The released commit `work close` recorded; null otherwise. */
   readonly commit: string | null;
   /** Whether the work file's `approved` names the user. */
   readonly userOriginated: boolean;
+  /** The session the item is assigned to, or null. */
+  readonly assignee: string | null;
+  /** Whether a session ever took the item. */
+  readonly started: boolean;
 }
 
 /** Every configured app's items, open and closed. */
@@ -161,12 +165,14 @@ function inventoryItem(
   const closed = CLOSED.has(state);
   return {
     app,
+    assignee: record?.assignee?.session ?? null,
     blocked: !closed && record?.block != null,
     closedAt: closed ? (record?.finishedAt ?? null) : null,
     commit: record?.commit ?? null,
     id,
     milestone: state,
     owner: work.owner ?? record?.owner ?? null,
+    started: record?.startedAt != null,
     title: work.title,
     userOriginated: /^user\b/i.test(work.approved ?? ""),
   };

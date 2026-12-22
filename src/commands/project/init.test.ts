@@ -89,7 +89,7 @@ describe("standalone init", () => {
     });
     const first = readFileSync(path, "utf8");
     expect(first.startsWith(custom)).toBe(true);
-    expect(first).toContain("Integrate it, then verify the integrated revision");
+    expect(first).toContain("Integrate it, then close it on the integrated revision");
     expect(first).toContain("skip routine lifecycle skill announcements.");
     expect(first).toContain("Surface meaningful decisions, blockers, approvals, and results");
     expect(existsSync(join(root, "docs", "work"))).toBe(true);
@@ -101,7 +101,7 @@ describe("standalone init", () => {
     expect(readFileSync(path, "utf8")).toBe(first);
     writeFileSync(
       path,
-      `${first.replace("Integrate it, then verify the integrated revision", "Stale managed instructions.")}After.\r\n`,
+      `${first.replace("Integrate it, then close it", "Stale managed instructions.")}After.\r\n`,
     );
     expect(await run(init, root, "--app", "sample")).toMatchObject({ code: EXIT_OK });
     expect(readFileSync(path, "utf8")).toBe(`${first}After.\r\n`);
@@ -124,7 +124,7 @@ describe("standalone init", () => {
     const instructions = readFileSync(join(root, "AGENTS.md"), "utf8");
     expect(instructions).toContain("run `crew join sample` once");
     expect(instructions).toContain(`\`coordination-kit --root ${root} COMMAND\``);
-    for (const verb of ["new", "start", "ready", "ai-review", "verify", "list", "show"]) {
+    for (const verb of ["new", "take", "ready", "review", "close", "list", "show"]) {
       expect(instructions).toContain(`\`work ${verb}`);
     }
     expect(instructions).not.toMatch(/task |session start|project register|work commit/);

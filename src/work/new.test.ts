@@ -63,6 +63,7 @@ it("writes a new item's work file for its owner and refuses a linked root", asyn
       json: {
         app: "sample",
         id: "sample-0001",
+        next: "work take sample:sample-0001",
         path,
         schema: 1,
         status: "proposed",
@@ -97,7 +98,7 @@ it("writes a new item's work file for its owner and refuses a linked root", asyn
     );
     expect(checkWork("test-host", repo)).toMatchObject({ findings: [], ok: true });
     // The item exists once its work file is on the default branch.
-    expect(await run(repo, "work", "start", "sample-0001")).toMatchObject({
+    expect(await run(repo, "work", "take", "sample-0001")).toMatchObject({
       code: 3,
       err: '{"error":"work-file-missing"}\n',
     });

@@ -79,11 +79,11 @@ describe("work", () => {
     ).toEqual(["alpha:al-0001", "beta:be-0001"]);
 
     // The working directory selects the app of a bare ID.
-    expect((await run(beta, "--root", repo, "work", "start", "al-0001")).stderr).toBe(
+    expect((await run(beta, "--root", repo, "work", "show", "al-0001")).stderr).toBe(
       '{"error":"work-file-missing"}\n',
     );
-    expect((await run(beta, "--root", repo, "work", "start", "be-0001")).code).toBe(0);
-    expect((await run(beta, "--root", repo, "work", "start", "alpha:al-0001")).code).toBe(0);
+    expect((await run(beta, "--root", repo, "work", "show", "be-0001")).code).toBe(0);
+    expect((await run(beta, "--root", repo, "work", "show", "alpha:al-0001")).code).toBe(0);
     const shown = await run(repo, "work", "show", "beta:be-0001");
     expect(shown.json).toMatchObject({ app: "beta", id: "be-0001" });
   });

@@ -17,10 +17,12 @@ import { main } from "../cli.ts";
 import { OPERATOR } from "../core/address.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { TEST_CONTEXT } from "../core/testFixtures.ts";
+import { registerSessions } from "../registry/testRegistry.ts";
 import { MEMORY, Store } from "../store/db.ts";
 import { canonicalJson } from "../store/eventCodec.ts";
 import { RENAME_KIND, renameEventKey } from "../store/renames.ts";
-import { blockWork, readyWork, startWork, unblockWork } from "../store/work-records/work.ts";
+import { takeAs } from "../store/work-records/testWork.ts";
+import { blockWork, readyWork, unblockWork } from "../store/work-records/work.ts";
 import { localItems, validate } from "../work/journal.ts";
 import { cursorPath } from "../work/sync.ts";
 import {
@@ -96,7 +98,7 @@ async function fixture(workSync: boolean) {
       ready: (id: string) => record((store) => readyWork(store, OPERATOR_ACTOR, { ref: ref(id) })),
       start: (id: string, parent: string | null = null) =>
         record((store) =>
-          startWork(store, OPERATOR_ACTOR, {
+          takeAs(store, OPERATOR_ACTOR, {
             owner: "sample",
             parent: parent === null ? null : ref(parent),
             ref: ref(id),
@@ -281,7 +283,7 @@ function enableSync(f: ReturnType<typeof liveFixture>): void {
   commit(f.root, "Enable work sync", { "coordination-kit.json": `${JSON.stringify(config)}\n` });
 }
 
-it("shares work and its released commit without dispatch or private references", async () => {
+it("shares work and its released commit without assignments or private references", async () => {
   const id = "sk-0001";
   const files = { kit: { [id]: workFile(id, "Kit item", "approved", { owner: KIT }) } };
   const a = liveFixture(files);
@@ -303,10 +305,12 @@ it("shares work and its released commit without dispatch or private references",
       expect(code).toBe(0);
       return JSON.parse(io.output().out);
     }
-    await run(a, "start", id, "--dispatch", "private-checkout");
+    await run(a, "take", id);
     await run(a, "ready", id, "--summary", "Checked", "--evidence", "private-evidence");
     const { tip } = await run(a, "sync");
-    expect(git(a.kit, "show", `${tip}:${id}.json`)).not.toMatch(/private-|nativeId|dispatch/);
+    expect(git(a.kit, "show", `${tip}:${id}.json`)).not.toMatch(
+      /private-|nativeId|session|conversation|work\.taken/,
+    );
     commit(b.kit, "Older checkout", { [`docs/work/${id}.md`]: null });
     // A checkout without the work file on main does not import the item until it has it.
     expect(await run(b, "sync")).toMatchObject({ conflicts: [], invalid: [], items: 0, tip });
@@ -318,7 +322,7 @@ it("shares work and its released commit without dispatch or private references",
       [`docs/work/${id}.md`]: workFile(id, "Kit item", "done", { owner: KIT }),
     });
     git(a.kit, "push", "-q", "origin", "main");
-    await run(a, "verify", id);
+    await run(a, "close", id);
     const closed = await run(a, "sync");
     expect((await run(b, "sync")).tip).toBe(closed.tip);
     expect((await run(b, "show", id)).record).toMatchObject({
@@ -337,8 +341,8 @@ it("exports one lifecycle for work recorded under a former and the current app I
     const actor = { nativeId: IDS.kit, role: KIT };
     const prior = { id: "sk-0001", repository: "old-kit" };
     const current = { id: prior.id, repository: KIT };
-    startWork(store, actor, { owner: KIT, parent: null, ref: prior });
-    startWork(store, actor, { owner: KIT, parent: null, ref: current });
+    takeAs(store, actor, { owner: KIT, parent: null, ref: prior });
+    takeAs(store, actor, { owner: KIT, parent: null, ref: current });
     // Historical paired finish events; nothing writes them any more.
     for (const [ref, paired] of [
       [current, prior],
@@ -402,8 +406,12 @@ it("keeps a journal branch per app for apps sharing a checkout", async () => {
       return JSON.parse(io.output().out);
     }
     const alpha = join(fixture.root, "apps", "alpha");
-    await run(alpha, "start", "al-0001");
-    await run(fixture.root, "start", "beta:be-0001");
+    registerSessions(loadLayout(fixture.root), [
+      { conversation: IDS.kit.replace(/a1$/u, "b1"), crew: "alpha" },
+      { conversation: IDS.kit.replace(/a1$/u, "b2"), crew: "beta" },
+    ]);
+    await run(alpha, "take", "al-0001", "--session", "alpha");
+    await run(fixture.root, "take", "beta:be-0001", "--session", "beta");
     const first = await run(alpha, "sync");
     expect(first).toMatchObject({ items: 1, repository: "alpha" });
     const second = await run(fixture.root, "sync", "beta");
@@ -491,7 +499,7 @@ describe("work sync against the work file on main", () => {
     const tech = workFile(id, "Game item", "approved", { owner: ROLES.tech });
     const { a, b, cleanup, work } = pair("game", { [id]: tech });
     try {
-      expect((await work(a, "start", id)).code).toBe(0);
+      expect((await work(a, "take", id)).code).toBe(0);
       expect((await work(a, "sync")).code).toBe(0);
       commit(b.game, "Reassign to art", {
         [`docs/work/${id}.md`]: workFile(id, "Game item", "approved", { owner: ROLES.art }),
@@ -514,9 +522,9 @@ describe("work sync against the work file on main", () => {
     });
     const cancelled = workFile(id, "Kit item", "cancelled", { owner: KIT });
     try {
-      expect((await work(a, "start", id)).code).toBe(0);
+      expect((await work(a, "take", id)).code).toBe(0);
       commit(a.kit, "Cancel", { [`docs/work/${id}.md`]: cancelled });
-      expect((await work(a, "cancel", id)).code).toBe(0);
+      expect((await work(a, "close", id)).code).toBe(0);
       expect((await work(a, "sync")).code).toBe(0);
       expect(await work(b, "sync")).toMatchObject({
         code: 1,
@@ -549,11 +557,11 @@ describe("work sync against the work file on main", () => {
         code: 0,
         json: { sync: { code: "work-remote-unreachable", status: "pending" } },
       };
-      expect(await failing(b, "unreachable", () => work(b, "start", id))).toMatchObject(pending);
-      expect(await failing(a, "unreachable", () => work(a, "start", id))).toMatchObject(pending);
+      expect(await failing(b, "unreachable", () => work(b, "take", id))).toMatchObject(pending);
+      expect(await failing(a, "unreachable", () => work(a, "take", id))).toMatchObject(pending);
       expect((await work(a, "show", id)).json.record.state).toBe("started");
       commit(a.kit, "Cancel", { [`docs/work/${id}.md`]: cancelled });
-      expect(await work(a, "cancel", id)).toMatchObject({
+      expect(await work(a, "close", id)).toMatchObject({
         code: 0,
         json: { sync: { conflicts: [], status: "synced" } },
       });
@@ -583,8 +591,8 @@ describe("work sync against the work file on main", () => {
       [id]: workFile(id, "Kit item", "approved", { owner: KIT }),
     });
     try {
-      expect((await work(b, "start", id)).json.sync).toMatchObject({ status: "synced" });
-      expect(await work(a, "start", id)).toMatchObject({
+      expect((await work(b, "take", id)).json.sync).toMatchObject({ status: "synced" });
+      expect(await work(a, "take", id)).toMatchObject({
         code: 1,
         json: { sync: { conflicts: [id], status: "problems" } },
       });
@@ -647,9 +655,9 @@ describe("work sync against the work file on main", () => {
         .find((saved) => saved.repository === KIT);
     const head = () => git(bare, "rev-parse", "coordination-kit-work");
     try {
-      expect((await work(a, "start", first)).json.sync).toMatchObject({ status: "synced" });
+      expect((await work(a, "take", first)).json.sync).toMatchObject({ status: "synced" });
       moves(1);
-      const raced = await work(a, "start", second);
+      const raced = await work(a, "take", second);
       expect(raced).toMatchObject({ code: 0, json: { sync: { status: "synced" } } });
       expect(head()).toBe(raced.json.sync.tip);
       expect(git(bare, "rev-list", "--count", "coordination-kit-work")).toBe("3");
@@ -677,7 +685,7 @@ describe("work sync against the work file on main", () => {
       [id]: workFile(id, "Kit item", "approved", { owner: KIT }),
     });
     try {
-      expect(await failing(a, "denied", () => work(a, "start", id))).toMatchObject({
+      expect(await failing(a, "denied", () => work(a, "take", id))).toMatchObject({
         code: 1,
         json: { sync: { code: "work-remote-denied", status: "refused" } },
       });
@@ -698,8 +706,8 @@ describe("work sync against the work file on main", () => {
       [second]: workFile(second, "Second", "approved", { owner: KIT }),
     });
     try {
-      expect((await work(a, "start", first)).code).toBe(0);
-      expect((await work(a, "start", second)).code).toBe(0);
+      expect((await work(a, "take", first)).code).toBe(0);
+      expect((await work(a, "take", second)).code).toBe(0);
       expect((await work(a, "sync")).code).toBe(0);
       commit(b.kit, "Break the owner", {
         [`docs/work/${first}.md`]: workFile(first, "First", "approved", {

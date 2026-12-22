@@ -22,7 +22,7 @@ describe("the verb wrapper", () => {
   it.each([
     // A repeated single-value option is refused before the verb runs; once, the verb runs.
     [["hold", "list", "--state", "active"], EXIT_OK, "hold list"],
-    [["work", "start", "ck-0001", "--parent", "a"], EXIT_REFUSED, "work start"],
+    [["work", "take", "ck-0001", "--parent", "a"], EXIT_REFUSED, "work take"],
   ] as const)("refuses a repeated option to %j", async (argv, once, command) => {
     const { root } = makeFixture();
     const [option, value] = argv.slice(-2) as [string, string];
@@ -116,19 +116,19 @@ describe("the verb wrapper", () => {
       err: 'coordination-kit: unknown command "bogus"\nHint: run coordination-kit --help\n',
       out: "",
     });
-    const help = await run({}, root, "work", "verify", "--help");
+    const help = await run({}, root, "work", "close", "--help");
     expect(help).toMatchObject({ code: EXIT_OK, err: "" });
     for (const argv of [
-      ["work", "--help", "verify"],
-      ["--help", "work", "verify"],
-      ["work", "verify", "ck-0001", "--evidence", "ref", "-h"],
-      ["work", "verify", "--help", "--unknown"],
+      ["work", "--help", "close"],
+      ["--help", "work", "close"],
+      ["work", "close", "ck-0001", "--evidence", "ref", "-h"],
+      ["work", "close", "--help", "--unknown"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
       expect(await run({}, root, ...argv)).toEqual(help);
     }
     // After --, --help is the item argument.
-    expect((await run({}, root, "work", "verify", "--", "--help")).code).toBe(EXIT_REFUSED);
+    expect((await run({}, root, "work", "close", "--", "--help")).code).toBe(EXIT_REFUSED);
   });
 
   it("reports a verb's failures by the one exit-code rule", async () => {

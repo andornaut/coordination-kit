@@ -1,8 +1,9 @@
-// Work records over the store: start, block, ready and finish for each work-file item, keyed by
-// (app, work ID); the key's field is `repository`, as events have always recorded it. A done
-// finish records the released commit. Approval, owner and scope stay in the work file on the app's
-// `main`; the store holds only live progress. Every function trusts its `actor`: the CLI
-// identifies the caller and applies the owner check first (src/work/live.ts).
+// Work records over the store: take, drop, block, ready and finish for each work-file item, keyed
+// by (app, work ID); the key's field is `repository`, as events have always recorded it. The first
+// take records the start. A done finish records the released commit. Approval, owner and scope stay
+// in the work file on the app's `main`; the store holds only live progress and assignment. Every
+// function trusts its `actor`: the CLI identifies the caller and applies the owner and running
+// checks first (src/work/live.ts).
 
 import { WORK_ID } from "../../core/ids.ts";
 import type { Store } from "../db.ts";
@@ -34,8 +35,15 @@ interface WorkBlock {
   readonly at: string;
 }
 
+/** A session that has or had an item. */
+export interface Assignee {
+  readonly session: string;
+  readonly harness: string;
+  readonly conversation: string;
+  readonly takenAt: string;
+}
+
 export interface WorkRecord extends WorkRef {
-  readonly dispatch?: string;
   /** The owner recorded at start or finish; null for a record made only by import. */
   readonly owner: string | null;
   readonly state: WorkState;
@@ -51,6 +59,12 @@ export interface WorkRecord extends WorkRef {
   readonly block: WorkBlock | null;
   /** The released commit a done finish records; null otherwise. */
   readonly commit: string | null;
+  /** The session the item is assigned to; null when none is. */
+  readonly assignee: Assignee | null;
+  /** The sessions that had the item before, oldest first. */
+  readonly previous: readonly (Assignee & { readonly droppedAt: string })[];
+  /** The session the current assignee took the item from while it was assigned; else null. */
+  readonly takenFrom: string | null;
   readonly updatedAt: string;
 }
 
@@ -153,9 +167,18 @@ function workView(
   const parentRepository = nullable(row, "parent_repository");
   const parentId = nullable(row, "parent_id");
   const finishedAt = nullable(row, "finished_at");
-  const dispatch = nullable(row, "dispatch");
+  const assignee = nullable(row, "assignee");
   const finish = finishedAt === null ? null : finishOutcome(store, ref);
   return {
+    assignee:
+      assignee === null
+        ? null
+        : {
+            conversation: row.assignee_conversation as string,
+            harness: row.assignee_harness as string,
+            session: assignee,
+            takenAt: row.taken_at as string,
+          },
     block: row.block == null ? null : (JSON.parse(row.block as string) as WorkBlock),
     children: (related.children.get(key) ?? []).map((child) => ({
       id: child.id as string,
@@ -164,18 +187,19 @@ function workView(
     commit: finish?.finishedStatus === "done" ? finish.sha : null,
     finishedAt,
     finishedStatus: finish?.finishedStatus ?? null,
-    successors: finish?.successors ?? [],
-    ...(dispatch === null ? {} : { dispatch }),
     id: ref.id,
     owner: nullable(row, "owner"),
     parent:
       parentRepository === null || parentId === null
         ? null
         : { id: parentId, repository: parentRepository },
+    previous: JSON.parse((row.previous as string | null) ?? "[]") as WorkRecord["previous"],
     readyAt: nullable(row, "ready_at"),
     repository: ref.repository,
     startedAt: nullable(row, "started_at"),
     state: row.state as WorkState,
+    successors: finish?.successors ?? [],
+    takenFrom: nullable(row, "taken_from"),
     updatedAt: row.updated_at as string,
   };
 }
@@ -189,6 +213,31 @@ export function readWorkRecords(store: Reader): Map<string, WorkRecord> {
     records.set(workKey(ref.repository, ref.id), workView(store, row, ref, related));
   }
   return records;
+}
+
+/**
+ * The open items `session` has, as `APP:WORK_ID`, and those another session took from it after its
+ * last start and still has.
+ */
+export function sessionWork(
+  store: Pick<Store, "index">,
+  session: string,
+): { items: string[]; lost: { item: string; session: string }[] } {
+  const since = Number(store.index.get("sessions", [session])?.seq ?? 0);
+  const items: string[] = [];
+  const lost: { item: string; session: string }[] = [];
+  for (const row of store.index.rows("work")) {
+    const item = `${row.repository as string}:${row.id as string}`;
+    if (row.finished_at != null) {
+      continue;
+    }
+    if (row.assignee === session) {
+      items.push(item);
+    } else if (row.taken_from === session && Number(row.taken_seq) > since) {
+      lost.push({ item, session: row.assignee as string });
+    }
+  }
+  return { items: items.sort(), lost };
 }
 
 export interface WorkWrite {
@@ -205,53 +254,95 @@ function updatedSeq(store: Store, ref: WorkRef): number {
   return Number(workRow(store.index, ref)?.updated_seq ?? 0);
 }
 
-/** `work.started`, once per item. A repeat with the same parent is a duplicate. */
-export function startWork(
+/** The session a take assigns an item to. */
+export interface Taker {
+  readonly name: string;
+  readonly harness: string;
+  readonly conversation: string;
+}
+
+/**
+ * `work.taken`: assign the item to `session`, displacing `holder`, the assignee the caller checked;
+ * another assignee by now is `work-taken`. The first take also records `work.started` with the owner
+ * and parent. Taking it again by its assignee is a duplicate; a parent other than the recorded one
+ * is `parent-conflict`.
+ */
+export function takeWork(
   store: Store,
   actor: Actor,
   input: {
     readonly ref: WorkRef;
     readonly owner: string;
     readonly parent: WorkRef | null;
-    readonly dispatch?: string;
+    readonly session: Taker;
+    readonly holder: string | null;
   },
 ): WorkWrite {
   const ref = checkRef(input.ref);
   const parent = input.parent === null ? null : checkRef(input.parent);
-  const dispatch = input.dispatch?.trim();
-  ensure(
-    dispatch === undefined ||
-      (dispatch.length > 0 && dispatch.length <= 512 && !/[\r\n]/u.test(dispatch)),
-    "invalid-dispatch",
-  );
   ensure(
     parent === null || parent.repository !== ref.repository || parent.id !== ref.id,
     "invalid-parent",
   );
+  const { session } = input;
   return store.transaction(() => {
     const existing = readWorkRecord(store, ref);
-    if (existing?.startedAt != null) {
-      const same =
-        (existing.parent === null && parent === null) ||
-        (existing.parent !== null &&
-          parent !== null &&
-          existing.parent.repository === parent.repository &&
-          existing.parent.id === parent.id);
-      ensure(same, "parent-conflict");
-      ensure(dispatch === undefined || existing.dispatch === dispatch, "dispatch-conflict");
-      return { duplicate: true, record: existing };
-    }
     ensure(existing?.finishedAt == null, "work-finished");
+    const recorded = existing?.parent ?? null;
+    ensure(
+      existing?.startedAt == null ||
+        parent === null ||
+        (recorded?.repository === parent.repository && recorded.id === parent.id),
+      "parent-conflict",
+    );
+    const holder = existing?.assignee ?? null;
+    if (holder?.session === session.name) {
+      return { duplicate: true, record: existing! };
+    }
+    if ((holder?.session ?? null) !== input.holder) {
+      throw new ReasonedStoreError("work-taken", reasonLine(holder?.session ?? "nobody"));
+    }
+    if (existing?.startedAt == null) {
+      store.append({
+        actor,
+        key: `work.started:${ref.repository}:${ref.id}`,
+        kind: "work.started",
+        payload: {
+          ...ref,
+          owner: input.owner,
+          parent: parent === null ? null : { id: parent.id, repository: parent.repository },
+        },
+      });
+    }
     store.append({
       actor,
-      key: `work.started:${ref.repository}:${ref.id}`,
-      kind: "work.started",
+      key: `work.taken:${ref.repository}:${ref.id}:${updatedSeq(store, ref)}`,
+      kind: "work.taken",
       payload: {
         ...ref,
-        ...(dispatch === undefined ? {} : { dispatch }),
-        owner: input.owner,
-        parent: parent === null ? null : { id: parent.id, repository: parent.repository },
+        conversation: session.conversation,
+        harness: session.harness,
+        session: session.name,
       },
+    });
+    return result(store, ref, false);
+  });
+}
+
+/** `work.dropped`: the item's assignee no longer has it. An item nobody has is a duplicate. */
+export function dropWork(store: Store, actor: Actor, input: { readonly ref: WorkRef }): WorkWrite {
+  const ref = checkRef(input.ref);
+  return store.transaction(() => {
+    const existing = readWorkRecord(store, ref);
+    ensure(existing !== null, "work-unknown");
+    if (existing.assignee === null) {
+      return { duplicate: true, record: existing };
+    }
+    store.append({
+      actor,
+      key: `work.dropped:${ref.repository}:${ref.id}:${updatedSeq(store, ref)}`,
+      kind: "work.dropped",
+      payload: { ...ref, session: existing.assignee.session },
     });
     return result(store, ref, false);
   });

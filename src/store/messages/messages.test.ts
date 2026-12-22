@@ -6,7 +6,8 @@ import type { Clock } from "../../core/clock.ts";
 import { MEMORY, Store } from "../db.ts";
 import { openQuestion, recordQuestionAnswer } from "../decisions/questions.ts";
 import { SECRET_SHAPES, secretShape } from "../secrets.ts";
-import { finishWork, startWork } from "../work-records/work.ts";
+import { takeAs } from "../work-records/testWork.ts";
+import { finishWork } from "../work-records/work.ts";
 import {
   closeMessage,
   messageStatus,
@@ -66,7 +67,7 @@ it("transfers a taken message to live work with addressed acceptance", () => {
   );
   takeAll(store, recipient);
   expect(messageStatus(store, ID).state).toBe("taken");
-  startWork(store, owner, { owner: ART.role, parent: null, ref });
+  takeAs(store, owner, { owner: ART.role, parent: null, ref });
   takeAll(store, recipient);
   expect(() => transferMessage(store, recipient, authority, ID, target)).toThrow(
     "message-transfer-acceptance-required",
@@ -134,7 +135,7 @@ it("transfers to live work whoever started it, and refuses finished work", () =>
         kind: "work" as const,
         ref: `archies-dog-walks:${work}`,
       };
-      startWork(store, starter, { owner: TECH.role, parent: null, ref });
+      takeAs(store, starter, { owner: TECH.role, parent: null, ref });
       expect(transferMessage(store, TECH, authority, id, target).message).toMatchObject({
         state: "closed",
         transfer: { kind: "work", owner: TECH.role, ref: target.ref },
@@ -143,7 +144,7 @@ it("transfers to live work whoever started it, and refuses finished work", () =>
     const ref = { id: "adw-0032", repository: "archies-dog-walks" };
     sendMessage(store, COORDINATOR, { body: "Too late.", id: OTHER, to: TECH.role });
     takeAll(store, TECH);
-    startWork(store, operator, { owner: TECH.role, parent: null, ref });
+    takeAs(store, operator, { owner: TECH.role, parent: null, ref });
     finishWork(store, operator, { owner: TECH.role, ref });
     expect(() =>
       transferMessage(store, TECH, authority, OTHER, {

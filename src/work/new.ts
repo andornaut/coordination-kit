@@ -102,6 +102,8 @@ export async function workNew(context: WorkContext, item: ItemRef, input: NewWor
   return {
     app: item.app.id,
     id: item.id,
+    // The item exists once its work file is committed to the default branch.
+    next: `work take ${item.app.id}:${item.id}`,
     path,
     schema: 1,
     status: input.approved === undefined ? "proposed" : "approved",

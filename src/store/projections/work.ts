@@ -1,10 +1,12 @@
-// Work records.
+// Work records, with the session each item is assigned to and the sessions that had it before.
 import { payloadText as text } from "../eventCodec.ts";
 import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
 import type { JsonObject, Projection, StoredEvent } from "../types.ts";
 
 export const WORK_KINDS = [
   "work.started",
+  "work.taken",
+  "work.dropped",
   "work.blocked",
   "work.unblocked",
   "work.ready",
@@ -16,15 +18,22 @@ function touch(index: ProjectionIndex, event: StoredEvent, changes: ProjectionRo
   const id = text(event.payload, "id");
   const key = [repository, id];
   const row: ProjectionRow = {
+    assignee: null,
+    assignee_conversation: null,
+    assignee_harness: null,
     block: null,
     finished_at: null,
     id,
     owner: null,
     parent_id: null,
     parent_repository: null,
+    previous: "[]",
     ready_at: null,
     repository,
     started_at: null,
+    taken_at: null,
+    taken_from: null,
+    taken_seq: null,
     ...index.get("work", key),
     ...changes,
     updated_at: event.at,
@@ -55,7 +64,6 @@ function parentOf(payload: JsonObject): { repository: string | null; id: string 
 const started = (index: ProjectionIndex, event: StoredEvent): void => {
   const parent = parentOf(event.payload);
   touch(index, event, {
-    dispatch: text(event.payload, "dispatch"),
     owner: text(event.payload, "owner"),
     parent_id: parent.id,
     parent_repository: parent.repository,
@@ -78,13 +86,75 @@ const finished = (index: ProjectionIndex, event: StoredEvent): void => {
   touch(index, event, { block: null, finished_at: event.at, ...(owner === null ? {} : { owner }) });
 };
 
+/** The assignee's fields with the assignee moved to `previous`, dropped at the event. */
+function released(row: ProjectionRow, event: StoredEvent): ProjectionRow {
+  const previous = JSON.parse(row.previous as string) as unknown[];
+  previous.push({
+    conversation: row.assignee_conversation,
+    droppedAt: event.at,
+    harness: row.assignee_harness,
+    session: row.assignee,
+    takenAt: row.taken_at,
+  });
+  return {
+    assignee: null,
+    assignee_conversation: null,
+    assignee_harness: null,
+    previous: JSON.stringify(previous),
+    taken_at: null,
+    taken_from: null,
+    taken_seq: null,
+  };
+}
+
+/**
+ * The item goes to the session in the payload. A session that had it is displaced: `taken_from`
+ * names it, and `taken_seq` is the take, until the item changes hands again.
+ */
+const taken = (index: ProjectionIndex, event: StoredEvent): void => {
+  const row = index.get("work", [text(event.payload, "repository"), text(event.payload, "id")]);
+  const holder = (row?.assignee as string | null | undefined) ?? null;
+  touch(index, event, {
+    ...(holder === null ? {} : released(row!, event)),
+    assignee: text(event.payload, "session"),
+    assignee_conversation: text(event.payload, "conversation"),
+    assignee_harness: text(event.payload, "harness"),
+    taken_at: event.at,
+    taken_from: holder,
+    taken_seq: event.seq,
+  });
+};
+
+const dropped = (index: ProjectionIndex, event: StoredEvent): void => {
+  const row = index.get("work", [text(event.payload, "repository"), text(event.payload, "id")]);
+  if (row?.assignee != null) {
+    touch(index, event, released(row, event));
+  }
+};
+
+/** A session left its crew: each item assigned to it is free. */
+const left = (index: ProjectionIndex, event: StoredEvent): void => {
+  const session = text(event.payload, "session");
+  for (const row of index.rows("work").filter(({ assignee }) => assignee === session)) {
+    index.put("work", [row.repository!, row.id!], {
+      ...row,
+      ...released(row, event),
+      updated_at: event.at,
+      updated_seq: event.seq,
+    });
+  }
+};
+
 /** Work records. */
 export const WORK_PROJECTION: Projection = {
   apply: {
+    "session.left": left,
     "work.blocked": blocked,
+    "work.dropped": dropped,
     "work.finished": finished,
     "work.ready": (index, event) => touch(index, event, { ready_at: event.at }),
     "work.started": started,
+    "work.taken": taken,
     "work.unblocked": (index, event) => touch(index, event, { block: null }),
   },
   tables: ["work"],

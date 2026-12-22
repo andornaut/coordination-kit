@@ -7,6 +7,7 @@ import type { Options } from "../core/cli/usage.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { findNamedWork } from "../core/discovery.ts";
 import { type GitRunner, localGit } from "../core/git.ts";
+import { readRegistry } from "../registry/store.ts";
 import {
   CLOSED,
   collectInventory,
@@ -16,6 +17,7 @@ import {
 } from "../status/collect.ts";
 import { storeUnavailableReason } from "../status/sources.ts";
 import { journalRenames } from "../store/context.ts";
+import { runningSessions } from "../store/sessions/running.ts";
 import { ensure, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
 import { aiReviewSucceeded, runAiReview } from "../work/aiReview.ts";
 import { type App, type ItemRef, listApps, resolveItem } from "../work/apps.ts";
@@ -25,14 +27,14 @@ import { syncAfter, syncNeedsHandling, type SyncNote } from "../work/journalSync
 import {
   wakeWorkNotice,
   workBlock as blockFile,
-  workCancel as cancelFile,
+  workClose as closeFile,
+  workDrop as dropFile,
   workHistoryOf,
   workReady as readyFile,
   workReviewSettings,
   workShow as showFile,
-  workStart as startFile,
+  workTake as takeFile,
   workUnblock as unblockFile,
-  workVerify as verifyFile,
 } from "../work/live.ts";
 import { workNew as createWork } from "../work/new.ts";
 import { ownerAddress } from "../workfiles/owner.ts";
@@ -56,9 +58,10 @@ export const WORK_NEW_OPTIONS = {
   scope: { type: "string" },
   title: { type: "string" },
 } as const;
-export const WORK_START_OPTIONS = {
-  dispatch: { type: "string" },
+export const WORK_TAKE_OPTIONS = {
   parent: { type: "string" },
+  reassign: { type: "boolean" },
+  session: { type: "string" },
 } as const;
 export const WORK_BLOCK_OPTIONS = {
   owner: { type: "string" },
@@ -68,7 +71,7 @@ export const WORK_READY_OPTIONS = {
   evidence: { multiple: true, type: "string" },
   summary: { type: "string" },
 } as const;
-export const WORK_VERIFY_OPTIONS = { "ci-timeout": { type: "string" } } as const;
+export const WORK_CLOSE_OPTIONS = { "ci-timeout": { type: "string" } } as const;
 export const WORK_ITEM_OPTIONS = {} as const;
 export const WORK_SYNC_OPTIONS = { resolve: { multiple: true, type: "string" } } as const;
 export const WORK_LIST_OPTIONS = {
@@ -211,17 +214,22 @@ export const workNew = work(
   (result) => syncOutcome(result),
 );
 
-export const workStart = transition("work start", WORK_START_OPTIONS, (context, values, item) => {
+export const workTake = transition("work take", WORK_TAKE_OPTIONS, (context, values, item) => {
   const parent = text(values, "parent");
-  const dispatch = text(values, "dispatch");
-  return startFile(context, item, {
-    ...(dispatch === undefined ? {} : { dispatch }),
+  const session = text(values, "session");
+  return takeFile(context, item, {
     ...(parent === undefined ? {} : { parent }),
+    reassign: values.reassign === true,
+    ...(session === undefined ? {} : { session }),
   });
 });
 
-export const workFile = verb("work file", WORK_ITEM_OPTIONS, (context, _values, item) => {
-  const { workFile } = showFile(context, item);
+export const workDrop = transition("work drop", WORK_ITEM_OPTIONS, (context, _values, item) =>
+  dropFile(context, item),
+);
+
+export const workFile = verb("work file", WORK_ITEM_OPTIONS, async (context, _values, item) => {
+  const { workFile } = await showFile(context, item);
   if (workFile === null) {
     throw new StoreError("work-file-missing");
   }
@@ -260,10 +268,18 @@ export const workReady = transition("work ready", WORK_READY_OPTIONS, (context, 
   ),
 );
 
-export const workAiReview = verb(
-  "work ai-review",
+export const workReview = verb(
+  "work review",
   WORK_ITEM_OPTIONS,
-  (context, _values, item) => runAiReview(workReviewSettings(context, item)),
+  (context, _values, item) => {
+    const result = runAiReview(workReviewSettings(context, item));
+    return {
+      ...result,
+      next: aiReviewSucceeded(result)
+        ? `work ready ${item.app.id}:${item.id} --summary TEXT --evidence REF`
+        : null,
+    };
+  },
   1,
   (result) => {
     const { reports, status } = result as {
@@ -289,25 +305,21 @@ export const workAiReview = verb(
   },
 );
 
-export const workVerify = transition(
-  "work verify",
-  WORK_VERIFY_OPTIONS,
+export const workClose = transition(
+  "work close",
+  WORK_CLOSE_OPTIONS,
   (context, values, item) => {
     // `--ci-timeout DURATION`: how long to wait for CI in seconds, 0 to read it once.
     const seconds =
       duration(values, "ci-timeout", CI_TIMEOUT_SECONDS * 1000, CI_TIMEOUT_MAX_SECONDS * 1000) /
       1000;
-    return verifyFile(context, item, (sha) => defaultBranchCi(context, item.app, sha, seconds));
+    return closeFile(context, item, (sha) => defaultBranchCi(context, item.app, sha, seconds));
   },
   // CI runs that failed or still run leave the item open: problems, not a refusal.
   (result) => {
     const { ci } = result as { ci?: { state: string } };
     return ci !== undefined && ci.state !== "passed" ? "problems" : undefined;
   },
-);
-
-export const workCancel = transition("work cancel", WORK_ITEM_OPTIONS, (context, _values, item) =>
-  cancelFile(context, item),
 );
 
 export const workShow = verb("work show", WORK_ITEM_OPTIONS, (context, _values, item) =>
@@ -332,6 +344,8 @@ interface Listed {
   readonly commit: string | null;
   readonly closed: boolean;
   readonly userOriginated: boolean;
+  readonly assignee: string | null;
+  readonly started: boolean;
 }
 
 function listed(context: WorkContext): {
@@ -370,10 +384,40 @@ function closedSince(items: readonly Listed[], since: string | null, audit: bool
     .sort((left, right) => time(right.closedAt) - time(left.closedAt));
 }
 
-/** The listed fields of an item: `closed` and `userOriginated` serve the selection only. */
-function shown(item: Listed): Omit<Listed, "closed" | "userOriginated"> {
-  const { app, blocked, closedAt, commit, id, milestone, owner, title } = item;
-  return { app, blocked, closedAt, commit, id, milestone, owner, title };
+/** Whether each session that has an item runs, by name; a session that left does not. */
+async function assigneesRunning(
+  context: WorkContext,
+  items: readonly Listed[],
+): Promise<Map<string, boolean | null>> {
+  const names = new Set(items.flatMap(({ assignee }) => (assignee === null ? [] : [assignee])));
+  if (names.size === 0) {
+    return new Map();
+  }
+  const sessions = readRegistry(context.layout).sessions.filter(({ name }) => names.has(name));
+  return runningSessions(context, sessions);
+}
+
+/**
+ * The listed fields of an item, with whether its assignee runs: `closed` and `userOriginated`
+ * serve the selection only.
+ */
+function shown(running: ReadonlyMap<string, boolean | null>) {
+  return (item: Listed) => {
+    const { app, assignee, blocked, closedAt, commit, id, milestone, owner, started, title } = item;
+    return {
+      app,
+      assignee:
+        assignee === null ? null : { running: running.get(assignee) ?? false, session: assignee },
+      blocked,
+      closedAt,
+      commit,
+      id,
+      milestone,
+      owner,
+      started,
+      title,
+    };
+  };
 }
 
 /**
@@ -412,28 +456,34 @@ export const workList = work(
           : { reason: storeUnavailableReason(failure), status: "unavailable" },
       ...(failure === undefined ? {} : { [statusStoreFailure]: failure }),
     };
+    const selected = closed
+      ? closedSince(items, from, audit)
+      : query === null
+        ? items.filter((item) => !item.closed)
+        : null;
+    const found = selected === null ? findNamedWork(query!, items, complete) : null;
+    const show = shown(await assigneesRunning(context, selected ?? found!.matches));
     if (closed) {
       return {
         ...common,
         audit,
-        items: closedSince(items, from, audit).map(shown),
+        items: selected!.map(show),
         since: from,
         status: complete ? "listed" : "unavailable",
       };
     }
-    if (query === null) {
+    if (found === null) {
       return {
         ...common,
-        items: items.filter((item) => !item.closed).map(shown),
+        items: selected!.map(show),
         match: null,
         query,
         status: complete ? "listed" : "unavailable",
       };
     }
-    const found = findNamedWork(query, items, complete);
     return {
       ...common,
-      items: found.matches.map(shown),
+      items: found.matches.map(show),
       match: found.match,
       query,
       status: found.status,

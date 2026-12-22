@@ -131,7 +131,7 @@ describe("dispatcher", () => {
       "--continue work:[APP:]WORK_ID|question:ID|message:ID",
     );
     expect((await dispatch("help", "crew")).out).toContain("crew check [CREW...]");
-    expect((await dispatch("help", "work")).out).toContain("work verify WORK [--ci-timeout ");
+    expect((await dispatch("help", "work")).out).toContain("work close WORK [--ci-timeout ");
   });
 
   it("requires positional syntax for every supplied ID", () => {
@@ -150,7 +150,7 @@ describe("dispatcher", () => {
   it.each([
     ["question", "open", "q1", "--title", "Title", "--id", "q2"],
     ["hold", "release", "h", "--id=h"],
-    ["work", "cancel", "one", "two"],
+    ["work", "close", "one", "two"],
     ["status", "--repository-root", "repo"],
     ["work", "list", "--repository-root", "repo"],
     ["check", "--coordinator-root", "workspace"],

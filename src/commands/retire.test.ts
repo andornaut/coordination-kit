@@ -418,12 +418,12 @@ describe("app retire blockers", () => {
     [
       "work",
       ({ root }) => append(root, work(GAME, "adw-0001", TECH_ROLE, false)),
-      `work verify ${GAME}:adw-0001, or work cancel ${GAME}:adw-0001`,
+      `work close ${GAME}:adw-0001`,
     ],
     [
       "work",
       ({ root }) => append(root, work("art-kit", "ak-0001", TECH_ROLE, false)),
-      "work verify art-kit:ak-0001, or work cancel art-kit:ak-0001",
+      "work close art-kit:ak-0001",
     ],
     [
       "session",
@@ -473,7 +473,7 @@ describe("app retire blockers", () => {
     expect(refused.err).toBe(
       `{"error":"retire-blocked","reason":"hold t-1; work ${item}","app":"${GAME}",` +
         `"blockers":[{"id":"t-1","kind":"hold","settle":"hold release t-1"},` +
-        `{"id":"${item}","kind":"work","settle":"work verify ${item}, or work cancel ${item}"}]}\n`,
+        `{"id":"${item}","kind":"work","settle":"work close ${item}"}]}\n`,
     );
   });
 

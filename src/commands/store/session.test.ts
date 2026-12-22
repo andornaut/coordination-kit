@@ -141,6 +141,32 @@ describe("crew join", () => {
     expect(starts()).toHaveLength(2);
   });
 
+  it("prints the session's items and those taken from it since its start, once", async () => {
+    const { append, kit, operator } = setup();
+    const taken = (id: string, session: string, conversation: string) => ({
+      key: `work.taken:${id}:${session}`,
+      kind: "work.taken",
+      payload: { conversation, harness: "claude", id, repository: KIT, session },
+    });
+    append({ nativeId: KIT_CLAUDE, role: KIT }, [
+      taken("ak-0001", KIT, KIT_CLAUDE),
+      taken("ak-0001", "art-kit-2", KIT_CODEX),
+      taken("ak-0002", KIT, KIT_CLAUDE),
+    ]);
+    expect((await kit("crew", "join")).json).toMatchObject({
+      items: [`${KIT}:ak-0002`],
+      lost: [{ item: `${KIT}:ak-0001`, session: "art-kit-2" }],
+      next: `work show ${KIT}:ak-0002`,
+    });
+    expect((await kit("crew", "join")).json).toMatchObject({ lost: [] });
+    expect((await operator("crew", "check", KIT)).json).toMatchObject({
+      sessions: [
+        { items: [`${KIT}:ak-0002`], lost: [], name: KIT },
+        { items: [`${KIT}:ak-0001`], lost: [], name: "art-kit-2" },
+      ],
+    });
+  });
+
   it("counts active app holds", async () => {
     const { append, tech } = setup();
     const actor = { nativeId: COORDINATOR, role: "game-coordinator" };

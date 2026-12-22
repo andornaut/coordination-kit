@@ -13,7 +13,8 @@ import { closeMessage, sendMessage } from "../messages/messages.ts";
 import { takeAll } from "../messages/testInbox.ts";
 import { recordSession } from "../sessions/sessions.ts";
 import { GAME, storeFixture, TECH } from "../testStore.ts";
-import { finishWork, readWorkRecords, startWork } from "../work-records/work.ts";
+import { takeAs } from "../work-records/testWork.ts";
+import { finishWork, readWorkRecords } from "../work-records/work.ts";
 import { storePrune } from "./prune.ts";
 
 const COORDINATOR = { nativeId: "00000000-0000-4000-8000-0000000000c1", role: "game-coordinator" };
@@ -29,7 +30,7 @@ function populate(store: Store): void {
   closeMessage(store, TECH_ACTOR, id(1));
   sendMessage(store, COORDINATOR, { body: "Unread.", id: id(4), to: TECH_ACTOR.role });
   for (const work of ["adw-0001", "adw-0002"]) {
-    startWork(store, TECH_ACTOR, { owner: TECH_ACTOR.role, parent: null, ref: ref(work) });
+    takeAs(store, TECH_ACTOR, { owner: TECH_ACTOR.role, parent: null, ref: ref(work) });
   }
   finishWork(store, TECH_ACTOR, { owner: TECH_ACTOR.role, ref: ref("adw-0001") });
   for (const key of ["first", "second"]) {
@@ -73,6 +74,7 @@ describe("store prune", () => {
       "msg.taken",
       "msg.sent",
       "work.started",
+      "work.taken",
       "work.finished",
       "session.started",
       "question.opened",

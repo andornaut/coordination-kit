@@ -224,7 +224,7 @@ function storeBlockers(store: Store, plan: Pick<Plan, "app" | "roles">): Blocker
       blockers.push({
         id: ref,
         kind: "work",
-        settle: `work verify ${ref}, or work cancel ${ref}`,
+        settle: `work close ${ref}`,
       });
     }
   }

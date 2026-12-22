@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { collectInventory } from "../status/collect.ts";
-import { workStart } from "../work/live.ts";
+import { workTake } from "../work/live.ts";
 import { commit, IDS, itemOf, KIT, live, liveFixture, workFile } from "../work/testLive.ts";
 import { checkWork, type FindingCode } from "./check.ts";
 import { parseFrontMatter } from "./files.ts";
@@ -319,7 +319,7 @@ describe("checkWork", () => {
 });
 
 describe("files below docs/work", () => {
-  it("keeps the work ID set identical for live commands and work list", () => {
+  it("keeps the work ID set identical for live commands and work list", async () => {
     const fixture = liveFixture({
       kit: { "sk-0001": workFile("sk-0001", "Direct item", "approved") },
     });
@@ -330,7 +330,9 @@ describe("files below docs/work", () => {
     const context = live(fixture, IDS.kit);
     const status = collectInventory({ git: context.git, io: { env: context.env } }, fixture.root);
     expect(status.items.filter(({ app }) => app === KIT).map(({ id }) => id)).toEqual(["sk-0001"]);
-    expect(() => workStart(context, itemOf(context, KIT, decoy))).toThrow("work-file-missing");
-    expect(workStart(context, itemOf(context, KIT, "sk-0001")).id).toBe("sk-0001");
+    await expect(workTake(context, itemOf(context, KIT, decoy))).rejects.toThrow(
+      "work-file-missing",
+    );
+    expect((await workTake(context, itemOf(context, KIT, "sk-0001"))).id).toBe("sk-0001");
   });
 });

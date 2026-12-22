@@ -16,7 +16,8 @@ import {
   setHold,
 } from "../../store/decisions/questions.ts";
 import { ART, GAME, storeFixture, TECH, TECH_CODEX } from "../../store/testStore.ts";
-import { readWorkRecord, startWork } from "../../store/work-records/work.ts";
+import { takeAs } from "../../store/work-records/testWork.ts";
+import { readWorkRecord } from "../../store/work-records/work.ts";
 
 vi.mock("../../adapters/codex/rpc.ts", async (original) => ({
   ...(await original<typeof import("../../adapters/codex/rpc.ts")>()),
@@ -115,7 +116,7 @@ describe("session rebind", () => {
         harness: "codex",
       });
       setHold(store, actor, { id: "h-reset", reason: "Pause", scope: "crew" });
-      startWork(store, actor, { ref: REF, owner: ROLE, parent: null });
+      takeAs(store, actor, { ref: REF, owner: ROLE, parent: null });
     });
     const before = read((store) => ({
       questions: listQuestions(store, { role: ROLE }),

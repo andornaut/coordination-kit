@@ -1,6 +1,6 @@
 // `crew check [CREW...]`: read-only facts per session, for operators and Workspace Kit. It needs no
-// session and sends nothing: whether each session's harness has its conversation and whether the
-// session runs. A session that does not run is not a problem.
+// session and sends nothing: whether each session's harness has its conversation, whether the
+// session runs and which items it has. A session that does not run is not a problem.
 import { claudeProjectsDir, transcriptPath } from "../adapters/claude/lineage.ts";
 import type { RpcClient } from "../adapters/codex/rpc.ts";
 import { mistralSessionView } from "../adapters/mistral/session.ts";
@@ -13,7 +13,9 @@ import { isRecord } from "../core/validate.ts";
 import { crewSessions } from "../registry/crews.ts";
 import type { Harness, Registry, SessionRecord } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
+import { Store } from "../store/db.ts";
 import { codexClient, runningSessions } from "../store/sessions/running.ts";
+import { sessionWork } from "../store/work-records/work.ts";
 import { usage } from "./args.ts";
 import { crewAddresses, crewFailure } from "./crewList.ts";
 
@@ -115,6 +117,7 @@ export async function crewCheck(
     ? await codexClient(context)
     : undefined;
   const entries: CrewCheckSession[] = [];
+  const store = Store.readLayout(context, layout);
   try {
     if (client === null) {
       const path = socketPath(env);
@@ -162,8 +165,7 @@ export async function crewCheck(
         crew: session.crew,
         exists,
         harness,
-        items: [],
-        lost: [],
+        ...(store === null ? { items: [], lost: [] } : sessionWork(store, name)),
         name,
         running: running.get(name) ?? null,
         socket: harness === "codex" ? client != null : null,
@@ -171,6 +173,7 @@ export async function crewCheck(
     }
   } finally {
     client?.close();
+    store?.close();
   }
   return {
     ok: problems.length === 0,

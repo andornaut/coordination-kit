@@ -1010,7 +1010,7 @@ export function holdGuard(store: Store, role: string): GuardResult {
 }
 
 /**
- * The `work start` and `work show` hold port: active holds that cover the item. A `work:` hold
+ * The `work take` and `work show` hold port: active holds that cover the item. A `work:` hold
  * covers it by ID and app, a role hold when it holds the item's
  * owner, and an app hold when it names the item's app or the repository it is stored under.
  */
@@ -1044,7 +1044,7 @@ export const storeHolds: HoldLookup = (store, ref, cover) => {
     .map(({ hold }): CoveringHold => hold);
 };
 
-/** An open hold that covers a work item, as `work start` sees it. */
+/** An open hold that covers a work item, as `work take` sees it. */
 export interface CoveringHold {
   readonly id: string;
   readonly owner: string | null;
@@ -1058,7 +1058,7 @@ export interface HoldCover {
   readonly appId: string | null;
 }
 
-/** The hold seam of `work start` and `work show`; the default is `storeHolds`. */
+/** The hold seam of `work take` and `work show`; the default is `storeHolds`. */
 export type HoldLookup = (
   store: Pick<Store, "index" | "events">,
   ref: WorkRef,

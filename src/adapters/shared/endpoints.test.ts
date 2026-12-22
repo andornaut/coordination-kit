@@ -25,6 +25,7 @@ mkdirSync(join(BASE, "game-coordinator"));
 const LAYOUT = {
   config: validateConfig(coordinatorConfig()),
   root: join(BASE, "game-coordinator"),
+  varDir: join(BASE, "game-coordinator", ".coordination-kit"),
 } as unknown as Layout;
 const REGISTRY = {
   revision: 1,

@@ -41,6 +41,7 @@ import { isOpenMessageState } from "../messages/states.ts";
 import { wakeRecipient } from "../messages/wake.ts";
 import type { ProjectionRow } from "../projectionIndex.ts";
 import { ReasonedStoreError, StoreError } from "../types.ts";
+import { sessionWork } from "../work-records/work.ts";
 import {
   identifyCaller,
   isOperator,
@@ -327,7 +328,6 @@ export async function storeJoin(
   return startSession(context, next, name, request, { joined: true });
 }
 
-/** The crew's counts, the session's items and the next command, as `crew join` prints them. */
 /**
  * Whether an open message of the crew waits for `session`, without a running check: one taken by it,
  * else one nobody has taken that is not sent to another session alone or a broadcast it took.
@@ -339,6 +339,10 @@ function waitsFor(row: ProjectionRow, session: string): boolean {
   return row.taken_by === session || (row.state === "sent" && (row.session ?? session) === session);
 }
 
+/**
+ * The crew's counts, the session's items, those it lost since its last start and the next command,
+ * as `crew join` prints them. Read before the join records the new start.
+ */
 function orientation(store: Store, crew: string, session: string) {
   const counts = {
     holds: store.index
@@ -356,7 +360,7 @@ function orientation(store: Store, crew: string, session: string) {
       .rows("questions")
       .filter((question) => question.role === crew && question.state === "pending").length,
   };
-  const items: string[] = [];
+  const { items, lost } = sessionWork(store, session);
   let next: string | null = null;
   if (counts.inbox > 0) {
     next = "msg inbox";
@@ -365,7 +369,7 @@ function orientation(store: Store, crew: string, session: string) {
   } else if (items.length > 0) {
     next = `work show ${items[0]}`;
   }
-  return { counts, items, lost: [] as { item: string; session: string }[], next };
+  return { counts, items, lost, next };
 }
 
 /** Record a `session.started` event for the named session and print its orientation. */
@@ -387,6 +391,7 @@ function startSession(
       : current;
   const record = sessionNamed(roles, name)!;
   return withStore(context, (store) => {
+    const oriented = orientation(store, record.crew, name);
     recordSession(
       store,
       { nativeId: record.conversation, role: record.crew },
@@ -404,7 +409,7 @@ function startSession(
       joined: change.joined,
       schema: 1 as const,
       session: sessionView(roles, record),
-      ...orientation(store, record.crew, name),
+      ...oriented,
     };
   });
 }

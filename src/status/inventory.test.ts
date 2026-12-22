@@ -8,7 +8,7 @@ import { main } from "../cli.ts";
 import { EXIT_INVALID, EXIT_OK } from "../core/cli/io.ts";
 import { type GitRunner, systemGit } from "../core/git.ts";
 import { TEST_CLOCK } from "../core/testFixtures.ts";
-import { workBlock, workReady, workStart, workVerify } from "../work/live.ts";
+import { workBlock, workClose, workReady, workTake } from "../work/live.ts";
 import {
   commit,
   GAME,
@@ -80,12 +80,12 @@ describe("work inventory", () => {
     });
     const kit = live(fixture, IDS.kit, fixture.kit);
     const item = (id: string) => itemOf(kit, KIT, id);
-    for (const id of ["sk-0003", "sk-0004", "sk-0005", "sk-0012"]) {
-      workStart(kit, item(id));
-    }
+    await Promise.all(
+      ["sk-0003", "sk-0004", "sk-0005", "sk-0012"].map((id) => workTake(kit, item(id))),
+    );
     workReady(kit, item("sk-0004"));
     workBlock(kit, item("sk-0005"), { reason: "Waiting" });
-    const released = await workVerify(kit, item("sk-0011"), NO_CI);
+    const released = await workClose(kit, item("sk-0011"), NO_CI);
     // Uncommitted and index-only work files do not count: the inventory reads the default branch.
     commit(fixture.kit, "Remove sk-0012 and add an index page", {
       "docs/work/index/sk-9999.md": workFile("sk-9999", "Index page", "approved"),
@@ -115,18 +115,25 @@ describe("work inventory", () => {
     expect([items["sg-0001"]!.owner, items["sg-0002"]!.owner]).toEqual([ROLES.tech, ROLES.art]);
     expect(items["sk-0011"]).toEqual({
       app: KIT,
+      assignee: null,
       blocked: false,
       closedAt: TEST_CLOCK().toISOString(),
       commit: released.record.commit,
       id: "sk-0011",
       milestone: "done",
       owner: KIT,
+      started: false,
       title: "Released",
       userOriginated: true,
     });
     // A file-only close has no recorded time; a record without its work file keeps its state.
     expect(items["sk-0006"]).toMatchObject({ closedAt: null, commit: null });
-    expect(items["sk-0012"]).toMatchObject({ owner: KIT, title: null });
+    expect(items["sk-0012"]).toMatchObject({
+      assignee: KIT,
+      owner: KIT,
+      started: true,
+      title: null,
+    });
     expect(items["sk-0002"]!.userOriginated).toBe(false);
     expect(inventory(fixture.root).apps.find(({ app }) => app === GAME)).toMatchObject({
       path: fixture.game,

@@ -1,4 +1,4 @@
-// The CI wait of `work verify`: read every CI run the forge reports on a commit until none is
+// The CI wait of `work close`: read every CI run the forge reports on a commit until none is
 // still running or the wait ends. A commit without runs passes once the forge has had time to
 // register them, as in Delivery Kit's CI watch. An app whose remote names no GitHub repository has
 // no CI to wait for.
