@@ -128,8 +128,10 @@ within the checkout is supported.
    that already serves another workspace cannot serve this one: set
    [`harnesses.pi-roam.server`](../reference/configuration.md#pi-roam-server) to
    another name.
-2. Start it with `pi-roam start --pi SERVER`, open the page it prints, and sign in
-   to a model provider there. Pi Roam does not use the sign-ins of the `pi` program.
+2. Start it with `pi-roam start --pi SERVER`, open the page it prints, sign in to a
+   model provider there, and choose a model in the server's Session defaults. Pi
+   Roam does not use the sign-ins of the `pi` program. Without a default model,
+   `start` creates no session.
 3. Install Coordination Kit's plugin from the root:
 
    ```sh
