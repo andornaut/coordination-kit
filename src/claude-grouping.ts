@@ -222,13 +222,17 @@ async function rename(pane: ClaudePane, title: string, readyMs: number): Promise
  */
 export async function arriveIn(pane: ClaudePane, directory: string, trust?: Trust): Promise<void> {
   const arrived = () => (pane.directory() === directory ? "arrived" : null);
-  let shown = await pane.until(
-    MOVE_STEP_TIMEOUT_MS,
-    () => arrived() ?? (trust && pane.trustSelection(directory) ? "trust" : null),
-  );
-  if (shown === "trust") {
+  const look = () =>
+    pane.until(
+      MOVE_STEP_TIMEOUT_MS,
+      () => arrived() ?? (trust && pane.trustSelection(directory) ? "trust" : null),
+    );
+  let shown = await look();
+  while (shown === "trust") {
+    // eslint-disable-next-line no-await-in-loop
     await pane.answerTrust(trust!, directory);
-    shown = await pane.until(MOVE_STEP_TIMEOUT_MS, arrived);
+    // eslint-disable-next-line no-await-in-loop
+    shown = await look();
   }
   if (shown === null) {
     throw new StepFailed(pane.view().obstacle ?? "The session did not change its directory");
