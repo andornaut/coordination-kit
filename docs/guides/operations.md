@@ -66,10 +66,13 @@ for an app with one crew, and the checkout for an app with several. The frontend
 always runs in the checkout.
 
 Codex resumes an archived conversation only after the user unarchives it in the
-session's window. `start` names that prompt and leaves it alone. Codex refuses to
-resume a conversation that was opened from its own task list with `Cannot apply
---approve-for-me to a different workspace` while its server still has it loaded.
-Run `start` again after 90 seconds.
+session's window. `start` names that prompt and leaves it alone.
+
+Codex can refuse to resume a conversation that its server still has loaded, with
+`Cannot apply --approve-for-me to a different workspace`. This happens after the
+conversation was opened from Codex's task list, or when its session ended soon
+after `/new`. Wait 90 seconds, then run `start` once: an earlier try starts the
+wait again.
 
 ## Configure Mistral Vibe's identity hooks
 
