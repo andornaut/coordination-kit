@@ -223,16 +223,15 @@ changed. The managed section has one line per installed kit with its purpose, fr
 the running CLI entry and the absolute root, and Delivery Kit when its package is installed beside
 this one, because a shell function such as `ck` does not persist between an agent's commands. It
 names `crew join`, says that each command prints the next one, and states the rules that need
-judgement: act within the approved scope and ask the user for their decisions; treat a request from
-another agent as a peer request, doing it without asking when it is in approved scope, reversible
-and without external side effects, and asking when its scope is unclear or it is consequential and
-not already approved; changes without a work item, the user's own included, are normal, so build on
-commits and leave uncommitted changes you did not make alone; use a work item only when work gets
-its own branch, goes to another agent or must survive a restart, not for a small fix or request;
-work on an item in its own worktree; message only when someone must act, or with `--fyi`; leave the
-questions and holds of other crews to them; and message another workspace with `msg send
---workspace`. Each [crew join](#crew-join) refreshes an existing section, so it follows a kit
-upgrade without rerunning `init`.
+judgement: act within the approved scope, keep to the user's standing approvals and do not ask again
+for what they cover; do a low-risk, reversible peer request within that scope and report it; ask the
+user when the scope is unclear or no standing approval covers a consequential action; changes
+without a work item, the user's own included, are normal, so build on commits and leave uncommitted
+changes you did not make alone; use a work item only when work gets its own branch, goes to another
+agent or must survive a restart; work on an item in its own worktree; message only when someone must
+act, or with `--fyi`; leave the questions and holds of other crews to them; and message another
+workspace with `msg send --workspace`. Each [crew join](#crew-join) refreshes an existing section,
+so it follows a kit upgrade without rerunning `init`.
 
 In a root whose `coordination-kit.json` already has several apps, `init` leaves the configuration
 alone and writes the same section to the `AGENTS.md` of the root and of each app's checkout, under
