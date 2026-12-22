@@ -173,7 +173,11 @@ function inventoryItem(
 }
 
 /** One item per work file on the app's default branch, with its store record. */
-function appItems(git: GitRunner, app: App, storeWork: StoreWorkSnapshot): InventoryItem[] {
+function appItems(
+  git: GitRunner,
+  app: App,
+  storeWork: Pick<StoreWorkSnapshot, "records">,
+): InventoryItem[] {
   const directory = workDirectory(app);
   const files = readFilesAt(git, app.checkout!, defaultBranchRef(app), directory);
   const works = [...files]
@@ -205,6 +209,25 @@ function appItems(git: GitRunner, app: App, storeWork: StoreWorkSnapshot): Inven
       superseded: supersededBy.has(id),
       title: text(fields.title),
     }),
+  );
+}
+
+/**
+ * The items the store closes whose work files, read without the store, are open: another root,
+ * which has no record of the close, would list them as open.
+ */
+export function storeClosedItems(
+  git: GitRunner,
+  app: App,
+  records: StoreWorkSnapshot["records"],
+): InventoryItem[] {
+  const open = new Set(
+    appItems(git, app, { records: new Map() })
+      .filter((item) => !CLOSED.has(item.milestone))
+      .map(({ id }) => id),
+  );
+  return appItems(git, app, { records }).filter(
+    (item) => CLOSED.has(item.milestone) && open.has(item.id),
   );
 }
 

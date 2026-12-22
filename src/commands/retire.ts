@@ -19,10 +19,12 @@ import { validateConfig } from "../core/configuration/config.ts";
 import { appRoleKeys, type Layout, loadLayout, rootApp } from "../core/configuration/layout.ts";
 import { readJsonIfExists, writeDurable, writeJsonDurable } from "../core/files/durable.ts";
 import { holdLock } from "../core/files/lock.ts";
+import { type GitRunner, systemGit } from "../core/git.ts";
 import { isCanonicalUuid } from "../core/ids.ts";
 import { isRecord } from "../core/validate.ts";
 import { type Harness, type Registry, validateRegistry } from "../registry/schema.ts";
 import { appKey, checkRetirement, retireRegistry } from "../registry/store.ts";
+import { storeClosedItems } from "../status/collect.ts";
 import { type StoreServiceContext, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
 import { holdsRole, listHolds, listQuestions } from "../store/decisions/questions.ts";
@@ -38,6 +40,8 @@ import {
   reasonLine,
   StoreError,
 } from "../store/types.ts";
+import { readWorkRecords } from "../store/work-records/work.ts";
+import { type App, appCheckout, appGitFailed, defaultBranchRef, listApps } from "../work/apps.ts";
 import { Usage } from "./args.ts";
 import { storeVerb } from "./store/context.ts";
 
@@ -49,7 +53,14 @@ const PROBE_MS = 5000;
 /** One thing that keeps the app from retiring, and the command that settles it. */
 export interface Blocker {
   readonly kind:
-    "handoff" | "hold" | "message" | "question" | "session" | "session-unknown" | "work";
+    | "handoff"
+    | "hold"
+    | "message"
+    | "question"
+    | "session"
+    | "session-unknown"
+    | "work"
+    | "work-file";
   readonly id: string;
   readonly settle: string;
 }
@@ -299,6 +310,31 @@ function storeBlockers(store: Store, plan: Pick<Plan, "app" | "roles">): Blocker
   return blockers;
 }
 
+/**
+ * The app's work files that are open while the journal closes their items. The journal stays in
+ * this root, so the next root would list those items as open. An app without a readable checkout or
+ * default branch has no work files to read; a Git failure is `app-git-failed`.
+ */
+function workFileBlockers(git: GitRunner, store: Store, app: App | undefined): Blocker[] {
+  if (app === undefined || (app.checkout === null && app.gitFailed !== true)) {
+    return [];
+  }
+  const checkout = appCheckout(app);
+  try {
+    const ref = defaultBranchRef(app);
+    if (git(checkout, ["for-each-ref", "--format=%(objectname)", ref]).trim() === "") {
+      return [];
+    }
+    return storeClosedItems(git, app, readWorkRecords(store)).map(({ id, milestone }) => ({
+      id: `${app.id}:${id}`,
+      kind: "work-file",
+      settle: `commit status: ${milestone} in the work file of ${app.id}:${id}`,
+    }));
+  } catch (error) {
+    throw appGitFailed(error);
+  }
+}
+
 function refuseBlockers(app: string, blockers: readonly Blocker[]): void {
   if (blockers.length > 0) {
     throw new DetailedStoreError(
@@ -378,10 +414,16 @@ export async function retireApp(context: StoreServiceContext, app: string): Prom
   }
   // The probe precedes the locks; the store blockers are read again inside the transaction.
   const sessions = resumed ? [] : await sessionBlockers(context, registry, step.roles);
+  const git = systemGit(context.env);
   const written = await withStore(context, (store) =>
     store.transaction(() => {
       if (!resumed) {
-        refuseBlockers(app, [...sessions, ...storeBlockers(store, step)]);
+        const target = listApps(git, layout, () => store.renames()).find(({ id }) => id === app);
+        refuseBlockers(app, [
+          ...sessions,
+          ...storeBlockers(store, step),
+          ...workFileBlockers(git, store, target),
+        ]);
       }
       const marker: Marker = step.marker ?? {
         app,

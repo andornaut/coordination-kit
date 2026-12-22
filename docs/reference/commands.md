@@ -535,6 +535,10 @@ another event.
   | `handoff`         | handoff ID    | A role of the app is in an open handoff.                                          |
   | `message`         | message ID    | A message to a role of the app is not closed, collected or not.                   |
   | `work`            | `APP:WORK_ID` | A work item of the app, or owned by one of its roles, is started and unfinished.  |
+  | `work-file`       | `APP:WORK_ID` | The journal closes an item whose committed work file is still open.               |
+
+  The journal stays in this root, so an item closed only there would read as open in the next one.
+  Commit the status that `settle` names on the app's default branch.
 
   A session runs on the role's effective harness when: on Claude, the PID in the role's channel
   status file is alive and its command line is still the recorded channel server's; on Mistral, a

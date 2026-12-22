@@ -20,7 +20,7 @@ import * as retirements from "../store/retirements.ts";
 import { RETIRE_KIND } from "../store/retirements.ts";
 import { ART, COORDINATOR, GAME, GAMEPLAY, storeFixture, TECH } from "../store/testStore.ts";
 import { DetailedStoreError } from "../store/types.ts";
-import { GAME as SAMPLE, git, IDS, KIT, liveFixture, ROLES } from "../work/testLive.ts";
+import { commit, GAME as SAMPLE, git, IDS, KIT, liveFixture, ROLES } from "../work/testLive.ts";
 import { retireApp } from "./retire.ts";
 
 type Run = (...argv: string[]) => Promise<{
@@ -280,6 +280,43 @@ describe("role retire", () => {
     const events = retiredEvents(root);
     expect(events).toHaveLength(2);
     expect(events[1]!.key).not.toBe(events[0]!.key);
+  });
+
+  it("refuses work the journal closes while its work file is open", async () => {
+    const file = (id: string, status: string, extra = "") =>
+      `---\nid: ${id}\ntitle: Item\nstatus: ${status}\n${extra}---\n`;
+    const { kit, root } = liveFixture({
+      kit: {
+        "sk-0001": file("sk-0001", "approved"),
+        "sk-0002": file("sk-0002", "done"),
+        "sk-0003": file("sk-0003", "approved"),
+        "sk-0004": file("sk-0004", "done", "supersedes: sk-0003\n"),
+        "sk-0005": file("sk-0005", "approved"),
+      },
+    });
+    const operator = cli(root);
+    append(
+      root,
+      // sk-0005 was never started, and sk-0006 has no work file.
+      ["sk-0001", "sk-0002", "sk-0003", "sk-0006"].flatMap((id) => work(KIT, id, KIT, true)),
+    );
+    const refused = await operator("role", "retire", KIT);
+    expect(refused.code).toBe(EXIT_REFUSED);
+    const { blockers } = JSON.parse(refused.err) as { blockers: unknown };
+    expect(blockers).toEqual([
+      {
+        id: `${KIT}:sk-0001`,
+        kind: "work-file",
+        settle: `commit status: done in the work file of ${KIT}:sk-0001`,
+      },
+    ]);
+    const path = join(kit, "docs", "work", "sk-0001.md");
+    writeFileSync(path, file("sk-0001", "done"));
+    // The default branch decides, not the working tree.
+    expect((await operator("role", "retire", KIT)).code).toBe(EXIT_REFUSED);
+    commit(kit, "Close sk-0001", {});
+    const retired = await operator("role", "retire", KIT);
+    expect(retired.code, retired.err).toBe(EXIT_OK);
   });
 
   it("retires an app under the name an earlier rename gave it", async () => {

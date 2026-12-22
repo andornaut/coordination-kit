@@ -91,8 +91,8 @@ To rename the workspace coordinator, the app at `.`, rename its app. It keeps re
 An app belongs to [one root](../reference/configuration.md#one-root-per-app). To move it:
 
 1. Settle what keeps it in this root: end its sessions, release the holds on it, answer or cancel
-   its questions, finish or cancel its handoffs, close the messages to it and finish or cancel its
-   started work. `ck role retire APP` refuses with `retire-blocked` and lists each one left.
+   its questions, finish or cancel its handoffs, close the messages to it, finish or cancel its
+   started work and commit the closing status of work files whose items are closed. `ck role retire APP` refuses with `retire-blocked` and lists each one left.
 2. From a plain shell or the coordinator's session, run `ck role retire APP`, then commit
    `coordination-kit.json`. The app's history stays readable in this root's store.
 3. Add the app to the other root's `coordination-kit.json`, commit it, and run `ck role join ADDRESS`
