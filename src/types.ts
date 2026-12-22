@@ -195,6 +195,8 @@ export interface Session {
   groupingReason?: string;
   missingMarkers?: boolean;
   pane?: string;
+  /** The process of a session verified in its checkout or launch directory. */
+  frontendPid?: number;
   shell?: boolean;
   marker?: string;
   create?: boolean;

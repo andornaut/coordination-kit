@@ -138,14 +138,15 @@ export function launchArgs(
 
   const { cwd, launchCwd } = session;
   if (launchCwd !== undefined) {
-    // `/cd` takes the one prompt, so other text follows the move: through the inbox, or for a held
-    // handoff target through its launch settings.
+    // A prompt would run in the launch directory. Text follows the move: through the inbox, or for a
+    // held handoff target through its launch settings.
     const reason =
-      initialPrompt === undefined ? checkoutPathReason(cwd) : "/cd is the launch prompt";
+      initialPrompt === undefined
+        ? checkoutPathReason(cwd)
+        : "a session that moves to its checkout takes no launch prompt";
     if (reason) {
       throw new Error(`${session.role}: ${reason}`);
     }
-    prompt.push("--", `/cd ${cwd}`);
   }
   const title = session.title ?? session.role;
   const args = [
@@ -202,11 +203,13 @@ export function modeMatches(
 
 /** Session fields Workspace Kit uses internally and leaves out of reports. */
 const INTERNAL_FIELDS = new Set([
+  "frontendPid",
   "missingMarkers",
   "problemCode",
   "remoteRequested",
   "requestedMode",
   "threadTitleConfigured",
+  "unregistered",
 ]);
 
 /** A session as reports show it: without the internal fields. */
@@ -567,6 +570,9 @@ export function plan(
       state,
       ...(reason ? { reason } : {}),
       ...(problemCode ? { problemCode } : {}),
+      ...((state === "live" || problemCode) && first?.frontends[0]?.pid !== undefined
+        ? { frontendPid: first.frontends[0].pid }
+        : {}),
       ...(state === "live" && first
         ? {
             remoteRequested: first.frontends[0]?.remoteRequested === true,

@@ -26,6 +26,7 @@ import {
   promptHook,
   writeLaunchSettings,
 } from "./claude-launch.ts";
+import { MOVE_TIMEOUT_MS } from "./start.ts";
 
 function checkout(t: TestContext) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "claude-launch-")));
@@ -325,7 +326,7 @@ test("the prompt hook ends without delivery when the session's process exits", a
 test("the prompt hook outlasts both waits of start, and its timeout outlasts the hook", () => {
   const [hook] = promptHook("/app", "/prompt").hooks;
   const wait = Number(/-lt (\d+)/.exec(String(hook!.command))?.[1]);
-  assert.ok(wait > 120);
+  assert.ok(wait * 1000 > 60000 + MOVE_TIMEOUT_MS);
   assert.ok(Number(hook!.timeout) > wait);
   assert.equal(hook!.asyncRewake, true);
 });

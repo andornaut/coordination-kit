@@ -120,15 +120,15 @@ launching it. `check`, `status` and `instructions` report it as a problem.
 
 ### Claude launch directory
 
-A Claude session keeps the group it had when it registered Remote Control, and
-one that registers while launching from the workspace root is grouped under the
-workspace. Coordination Kit owns the launch directory: the workspace root for an app with one role and the
-role's checkout for an app with several, which `role list` reports as
-`claudeLaunchCwd`.
+Claude groups a session in its app by the Git repository of the session's
+directory at the time it registers Remote Control, and the session keeps that
+group when it moves. Coordination Kit owns the launch directory: the workspace
+root for an app with one role and the role's checkout for an app with several,
+which `role list` reports as `claudeLaunchCwd`.
 
 When the launch directory is the checkout, the session starts there. Otherwise
-Workspace Kit launches Claude in the root with `/cd CHECKOUT` as its launch
-prompt. The session's process, transcript, instructions, skills, settings, tool
+Workspace Kit launches Claude in the root without a prompt and moves the session
+with `/cd CHECKOUT` once it has registered. The session's process, transcript, instructions, skills, settings, tool
 hooks and MCP servers are then the checkout's, and the root's permission rules
 and tool hooks stop applying.
 
@@ -153,10 +153,22 @@ file that each launch rewrites:
 Workspace Kit reads only these keys and reports an invalid file by its path,
 without its contents.
 
-`start` confirms the development-channels warning, waits up to 60 seconds for
-the frontend's process directory to be the checkout, and only then sends the
-startup instructions through the inbox, as `instructions --send` does. Until it
-arrives, the session is `blocked` with the problem `checkout-not-reached`: it
+After `start` confirms the development-channels warning, it takes these steps
+for each session independently:
+
+1. With Remote Control on, wait up to 30 seconds for the pane to show
+   `/remote-control is active`. A session that does not show it is moved anyway
+   and reported as `remote-control-not-registered`.
+2. Type `/cd CHECKOUT` in the pane once, and submit it only when the prompt
+   holds exactly that command. `start` types only while the pane runs the
+   verified session in its launch directory, outside copy mode, with no dialog
+   and an empty prompt; a dim suggestion counts as empty. It waits up to 30
+   seconds for that, and never clears a draft.
+3. Wait up to 60 seconds for the frontend's process directory to be the
+   checkout, and only then send the startup instructions through the inbox, as
+   `instructions --send` does.
+
+Until it arrives, the session is `blocked` with the problem `checkout-not-reached`: it
 is preserved, receives no instructions and is not relaunched or stopped; see
 [Recover a session that did not reach its checkout](../guides/operations.md#recover-a-session-that-did-not-reach-its-checkout).
 

@@ -48,8 +48,9 @@ When it stays in the root, `start`, `status`, `stop` and `instructions` report
 `checkout-not-reached` and leave it running. In its tmux pane, answer any
 prompt, then do one of these:
 
-- If the session did not move, run `/cd CHECKOUT` with the checkout from the
-  message. Then send its startup instructions with
+- If the session did not move, type `/cd CHECKOUT` with the checkout from the
+  message, after `/remote-control is active` shows when Remote Control is on.
+  Submit or clear your own draft first. Then send its startup instructions with
   `workspace-kit instructions --send ADDRESS`. A held handoff target instead
   gets its handoff prompt by itself when it moves within 300 seconds of its
   launch; after that, exit it and run `workspace-kit start --handoff ID` again.
@@ -57,12 +58,13 @@ prompt, then do one of these:
 
 ### Move an existing conversation to the workspace group
 
-A Claude session keeps the group it had when it registered Remote Control. To
-group an existing conversation under the workspace, register it again while
-launching from the workspace root:
+Claude takes a session's group from the Git repository of its directory when it
+registers Remote Control. A session that registered under its checkout, or that
+`start` reports as `remote-control-not-registered`, needs a new registration
+from the workspace root:
 
 1. In the session, run `/remote-control` and choose "Disconnect this session".
-2. Exit the session.
+2. Run `workspace-kit stop ADDRESS`, or exit the session.
 3. Run `workspace-kit start ADDRESS`, which resumes the same conversation.
 
 Claude Remote Control refuses a root whose `origin` URL has a path segment

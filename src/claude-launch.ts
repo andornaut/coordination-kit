@@ -183,7 +183,7 @@ export function hooksDisabled(root: string, cwd: string, env: Env): boolean {
     .some((settings) => settings.disableAllHooks === true);
 }
 
-/** Longer than start's waits for the launch prompt and the move, 60 seconds each. */
+/** Longer than start's waits for the launch prompt, 60 seconds, and the move, MOVE_TIMEOUT_MS. */
 const PROMPT_WAIT_SECONDS = 300;
 
 /**

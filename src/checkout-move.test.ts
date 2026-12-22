@@ -19,11 +19,19 @@ import { fileURLToPath } from "node:url";
 import { test, type TestContext } from "vitest";
 
 import { main as check } from "./check.ts";
+import { normaliseRoleList } from "./coordination-cli.ts";
 import { main as sessions } from "./sessions.ts";
-import { main as start } from "./start.ts";
+import { main as start, reachCheckouts } from "./start.ts";
 import { main as stop } from "./stop.ts";
+import { virtualClock } from "./testing/clock.ts";
 import { coordinationKit, roleEntry, sendingKit } from "./testing/coordination-kit.ts";
 import type { Pane, Ports, ProcessInfo } from "./types.ts";
+
+/** The literal text that a guarded send types, or the name of its key. */
+const typedKeys = (args: string[]): string => {
+  const command = args.at(-1)!;
+  return / -l "(.*)" ;/.exec(command)?.[1] ?? / (\w+) ;/.exec(command)![1]!;
+};
 
 const id = "12345678-1234-1234-1234-123456789abc";
 const fresh = "abcdefab-1234-4234-8234-123456789abc";
@@ -34,7 +42,14 @@ const dialog = [
   "  2. Exit",
 ].join("\n");
 
-/** `moves` is whether `/cd` works, and `exits` whether the frontend exits instead. */
+/** Claude's prompt as `capture-pane -e -p` prints it, holding TEXT, between its rules. */
+const promptOf = (text = "") => `────\n\u001b[39m❯\u00a0${text}\n────\n  ? for shortcuts`;
+const ACTIVE = "  /remote-control is active · Continue here, on your phone, or at https://example";
+
+/**
+ * `moves` is whether a submitted `/cd` works, and `exits` whether the frontend exits once the channel
+ * dialog is confirmed. world.registersAt is when Remote Control registers.
+ */
 function workspace(t: TestContext, { exits = false, moves = false } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "checkout-move-")));
   t.onTestFinished(() => rmSync(dir, { recursive: true }));
@@ -68,7 +83,21 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
       }),
     ],
   };
-  const world = { moves, exits, confirmed: false, now: 0, screen: "Welcome back" };
+  const world = {
+    moves,
+    exits,
+    confirmed: false,
+    now: 0,
+    screen: "Welcome back",
+    registersAt: Infinity,
+    /** What the prompt holds, in capture-pane form. */
+    prompt: "",
+    copyMode: false,
+    /** When `/cd` was submitted. */
+    submitted: 0,
+  };
+  const screen = () =>
+    [world.screen, world.now >= world.registersAt ? ACTIVE : "", promptOf(world.prompt)].join("\n");
   const process: ProcessInfo = { pid: 42, harness: "claude", id, mode: "auto", cwd: root };
   const pane: Pane = {
     pane: "%1",
@@ -105,14 +134,28 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
         pane.id = launchedId;
         pane.frontends = [process];
         world.confirmed = false;
+        world.submitted = 0;
         process.cwd = args[args.indexOf("-c") + 1]!;
         return "%1";
       }
       if (args[0] === "capture-pane") {
-        return world.confirmed ? world.screen : dialog;
+        return world.confirmed ? screen() : dialog;
       }
       if (args[0] === "send-keys") {
         world.confirmed = true;
+      }
+      if (args[0] === "display-message") {
+        return world.copyMode ? "1" : "0";
+      }
+      if (args[0] === "if-shell") {
+        const text = typedKeys(args);
+        if (text === "Enter") {
+          world.submitted = world.now;
+          world.prompt = "";
+        } else {
+          world.prompt += text;
+        }
+        return "sent";
       }
       return "";
     },
@@ -121,7 +164,7 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
       world.now += ms;
       if (world.confirmed && world.exits) {
         exit();
-      } else if (world.confirmed && world.moves) {
+      } else if (world.submitted && world.moves) {
         process.cwd = cwd;
       }
     },
@@ -141,6 +184,8 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
   ) => ({ code: await command(ports, [...args, "--root", root]), report });
   const launches = () =>
     tmuxCalls.filter(([name]) => name === "new-session" || name === "respawn-pane");
+  /** The keys sent to the pane after the channel dialog. */
+  const typed = () => tmuxCalls.filter(([name]) => name === "if-shell").map(typedKeys);
   return {
     configure,
     cwd,
@@ -154,12 +199,13 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
     sent,
     state,
     tmuxCalls,
+    typed,
     world,
   };
 }
 
 test("start launches in the root, and instructs the session only in its checkout", async (t) => {
-  const { cwd, launches, root, run, sent } = workspace(t, { moves: true });
+  const { cwd, launches, root, run, sent, typed } = workspace(t, { moves: true });
   const { code, report } = await run(start, "app");
   assert.equal(code, 0, JSON.stringify(report.problems));
   const [launch] = launches();
@@ -167,7 +213,8 @@ test("start launches in the root, and instructs the session only in its checkout
   const settings = join(root, `.workspace-kit/session-frontends/${id}.settings.json`);
   assert.ok(launch!.at(-1)!.includes(`'claude' '--resume' '${id}'`));
   assert.ok(launch!.at(-1)!.includes(`'--settings' '${settings}' '--mcp-config'`));
-  assert.ok(launch!.at(-1)!.endsWith(`'--' '/cd ${cwd}'`));
+  assert.doesNotMatch(launch!.at(-1)!, /\/cd |'--'/);
+  assert.deepEqual(typed(), [`/cd ${cwd}`, "Enter"]);
   assert.match(JSON.parse(readFileSync(settings, "utf8")).autoMemoryDirectory, /-app\/memory$/);
   assert.deepEqual(
     sent.map((message) => message.cwd),
@@ -244,7 +291,6 @@ test("a frontend that exits before it moves is blocked without waiting for the t
   // The exited pane is relaunched from the root.
   await run(start, "app");
   assert.equal(launches().at(-1)![0], "respawn-pane");
-  assert.ok(launches().at(-1)!.at(-1)!.includes("'/cd "));
 });
 
 test("a live session without its instructions is a problem that does not block it", async (t) => {
@@ -280,7 +326,7 @@ function handoff({ state }: ReturnType<typeof workspace>, target: string | null)
 
 test("a held handoff target launches in the root and gets its prompt from its launch settings", async (t) => {
   const fixture = workspace(t, { moves: true });
-  const { cwd, launches, root, run, sent, state } = fixture;
+  const { cwd, launches, root, run, sent, state, typed } = fixture;
   handoff(fixture, id);
   const { code, report } = await run(start, "--handoff", "ho-1");
   assert.equal(code, 0, JSON.stringify(report.problems));
@@ -292,8 +338,8 @@ test("a held handoff target launches in the root and gets its prompt from its la
   assert.deepEqual(sent, []);
   const [launch] = launches();
   assert.equal(launch![launch!.indexOf("-c") + 1], root);
-  assert.ok(launch!.at(-1)!.endsWith(`'--' '/cd ${cwd}'`));
-  assert.doesNotMatch(launch!.at(-1)!, /Prepare handoff/);
+  assert.deepEqual(typed(), [`/cd ${cwd}`, "Enter"]);
+  assert.doesNotMatch(launch!.at(-1)!, /\/cd |'--'|Prepare handoff/);
   const files = join(root, ".workspace-kit/session-frontends");
   const settings = () => readFileSync(join(files, `${id}.settings.json`), "utf8");
   assert.match(readFileSync(join(files, `${id}.prompt.txt`), "utf8"), /^Prepare handoff ho-1 /);
@@ -392,4 +438,253 @@ test("a rejected root origin is reported only for Remote Control launches from t
   state.roles[0]!.claudeLaunchCwd = root;
   origin("set-url", "origin", "git@host:owner/app.git");
   assert.deepEqual(await codes(), [[], []], "an accepted origin");
+});
+
+test("the move waits for Remote Control to register", async (t) => {
+  const { configure, ports, process, run, typed, world } = workspace(t, { moves: true });
+  configure(true);
+  process.remoteRequested = true;
+  world.registersAt = 12000;
+  const { tmux } = ports;
+  ports.tmux = (args) => {
+    assert.ok(args[0] !== "if-shell" || world.now >= 12000, "typed before the registration");
+    return tmux!(args);
+  };
+  const { code, report } = await run(start, "app");
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.equal(typed().length, 2);
+});
+
+test("a quoted registration message does not count, and the session still moves", async (t) => {
+  const { configure, process, run, world } = workspace(t, { moves: true });
+  configure(true);
+  process.remoteRequested = true;
+  world.screen = 'the pane shows /remote-control is active\n"/remote-control is active"';
+  const { code, report } = await run(start, "app");
+  assert.equal(code, 1);
+  assert.ok(world.submitted >= 30000 && world.submitted < 33000, String(world.submitted));
+  assert.equal(report.sessions[0].state, "live");
+  assert.equal(Object.hasOwn(report.sessions[0], "unregistered"), false);
+  assert.deepEqual(
+    report.problems.map((found: any) => found.code),
+    ["remote-control-not-registered"],
+  );
+});
+
+test("the move is typed at an empty prompt or over a suggestion, whatever draws the cursor", async (t) => {
+  for (const prompt of [
+    "",
+    "\u001b[7m \u001b[0m",
+    "\u001b[2mTry a task\u001b[0m",
+    "\u001b[7mT\u001b[0;2mry a task\u001b[0m",
+    "\u001b[0;38;2;9;9;9;2mTry\u001b[0m",
+  ]) {
+    const { ports, run, typed, world } = workspace(t, { moves: true });
+    world.prompt = prompt;
+    const { tmux } = ports;
+    ports.tmux = (args) => {
+      // Typing replaces a suggestion.
+      if (args[0] === "if-shell" && typedKeys(args) !== "Enter") {
+        world.prompt = "";
+      }
+      return tmux!(args);
+    };
+    // eslint-disable-next-line no-await-in-loop
+    assert.equal((await run(start, "app")).code, 0, JSON.stringify(prompt));
+    assert.equal(typed().length, 2);
+  }
+});
+
+test("a pane that is not ready is never typed in, and the reason names only the obstacle", async (t) => {
+  for (const [change, reason] of [
+    [{ prompt: "SECRET draft" }, /holds a draft/],
+    [{ prompt: "\u001b[38;2;1;2;3mSECRET" }, /holds a draft/],
+    [{ prompt: "\n  SECRET second line" }, /holds a draft/],
+    [{ copyMode: true }, /in copy mode/],
+    [{ screen: "Do you trust the files in this folder?" }, /Directory-trust prompt/],
+    [{ screen: "❯ 1. Yes\n  2. No" }, /unrecognized prompt/],
+  ] as [Partial<ReturnType<typeof workspace>["world"]>, RegExp][]) {
+    const { cwd, run, sent, typed, world } = workspace(t, { moves: true });
+    Object.assign(world, change);
+    // eslint-disable-next-line no-await-in-loop
+    const { code, report } = await run(start, "app");
+    assert.equal(code, 1);
+    assert.equal(report.problems[0].code, "checkout-not-reached");
+    assert.match(report.problems[0].message, reason);
+    assert.ok(report.problems[0].message.includes(cwd));
+    assert.doesNotMatch(JSON.stringify(report), /SECRET/);
+    assert.deepEqual(typed(), []);
+    assert.deepEqual(sent, []);
+  }
+});
+
+test("a draft that the user finishes delays the move and does not prevent it", async (t) => {
+  const { ports, run, typed, world } = workspace(t, { moves: true });
+  world.prompt = "draft";
+  const { sleep } = ports;
+  ports.sleep = async (ms) => {
+    await sleep!(ms);
+    if (world.now >= 20000 && world.prompt === "draft") {
+      world.prompt = "";
+    }
+  };
+  assert.equal((await run(start, "app")).code, 0);
+  assert.equal(typed().length, 2);
+  assert.ok(world.submitted >= 20000);
+});
+
+test("Enter needs exactly the typed command, which is typed once", async (t) => {
+  const { ports, run, typed, world } = workspace(t, { moves: true });
+  const { tmux } = ports;
+  ports.tmux = (args) => {
+    const result = tmux!(args);
+    if (args[0] === "if-shell") {
+      world.prompt += " and more";
+    }
+    return result;
+  };
+  const { report } = await run(start, "app");
+  assert.equal(typed().length, 1);
+  assert.equal(report.problems[0].code, "checkout-not-reached");
+  assert.match(report.problems[0].message, /does not hold exactly/);
+  assert.ok(world.now < 20000);
+});
+
+test("a command that wraps in a narrow pane is still recognised", async (t) => {
+  const { ports, run, typed, world } = workspace(t, { moves: true });
+  const { tmux } = ports;
+  ports.tmux = (args) => {
+    const result = tmux!(args);
+    if (args[0] === "if-shell" && world.prompt) {
+      world.prompt = `${world.prompt.slice(0, 20)}\n  ${world.prompt.slice(20)}`;
+    }
+    return result;
+  };
+  assert.equal((await run(start, "app")).code, 0);
+  assert.equal(typed().length, 2);
+});
+
+test("keys that the guard refuses are not counted as typed", async (t) => {
+  const { ports, run, typed, world } = workspace(t, { moves: true });
+  const { tmux } = ports;
+  ports.tmux = (args) => (args[0] === "if-shell" && world.now < 10000 ? "" : tmux!(args));
+  assert.equal((await run(start, "app")).code, 0);
+  assert.equal(typed().length, 2);
+  assert.ok(world.submitted >= 10000);
+});
+
+test("a start interrupted before the move leaves a session that every command reports", async (t) => {
+  const { launches, ports, run, sent, typed, world } = workspace(t, { moves: true });
+  const { sleep } = ports;
+  world.prompt = "draft";
+  ports.sleep = async (ms) => {
+    await sleep!(ms);
+    if (world.now > 5000) {
+      // The process is gone: nothing later in start runs.
+      throw new Error("interrupted");
+    }
+  };
+  await run(start, "app");
+  ports.sleep = sleep!;
+  for (const [command, ...args] of [
+    [sessions, "status", "app"],
+    [sessions, "instructions", "--send", "app"],
+    [stop, "app"],
+    [start, "app"],
+  ] as [typeof start, ...string[]][]) {
+    // eslint-disable-next-line no-await-in-loop
+    const { report } = await run(command, ...args);
+    assert.ok(report.problems.some((found: any) => found.code === "checkout-not-reached"));
+  }
+  assert.equal(launches().length, 1);
+  assert.deepEqual(typed(), []);
+  assert.deepEqual(sent, []);
+});
+
+test("a slow session does not delay another", async () => {
+  const root = "/workspace";
+  const names = ["fast", "slow"];
+  const ids: Record<string, string> = { fast: id, slow: fresh };
+  const processes = names.map((_, index): ProcessInfo => {
+    return { pid: index + 1, harness: "claude", id: ids[names[index]!]!, mode: "auto", cwd: root };
+  });
+  const clock = virtualClock();
+  const prompts = ["", ""];
+  const movedAt: number[] = [];
+  const roleList = normaliseRoleList({
+    schema: 1,
+    revision: 1,
+    root,
+    stateDir: `${root}/.coordination-kit`,
+    codexControlSocket: null,
+    apps: names.map((app) => ({ app, short: app, instructions: null })),
+    roles: names.map((name) =>
+      roleEntry(name, {
+        harness: "claude",
+        conversations: { claude: ids[name]! },
+        cwd: `/${name}`,
+        claudeLaunchCwd: root,
+      }),
+    ),
+  });
+  const panes = names.map((name, index): Pane => {
+    return {
+      pane: `%${index}`,
+      session: "claude-fixture",
+      name,
+      role: name,
+      harness: "claude",
+      id: ids[name]!,
+      frontends: [processes[index]!],
+    };
+  });
+  const results = await reachCheckouts(
+    {
+      ...clock,
+      processes: () => processes,
+      panes: () => panes,
+      tmux: (args) => {
+        const index = Number(args[args.indexOf("-t") + 1]!.slice(1));
+        if (args[0] === "display-message") {
+          return "0";
+        }
+        if (args[0] === "capture-pane") {
+          const active = index === 0 || clock.now() >= 20000;
+          return `${active ? ACTIVE : ""}\n${promptOf(prompts[index])}`;
+        }
+        if (typedKeys(args) === "Enter") {
+          processes[index]!.cwd = `/${names[index]}`;
+          movedAt[index] = clock.now();
+        } else {
+          prompts[index] = typedKeys(args);
+        }
+        return "sent";
+      },
+    },
+    roleList,
+    {
+      tmuxSessionSuffix: "fixture",
+      claude: { mode: "auto", remoteControl: true },
+      codex: { mode: "auto" },
+      mistral: { mode: "auto" },
+      deliveryManaged: false,
+      deliveryNotify: [],
+    },
+    names.map((role, index) => ({
+      role,
+      harness: "claude",
+      state: "blocked",
+      pane: `%${index}`,
+    })),
+    { id: "ho-1", state: "preparing", to: "claude", roles: names },
+  );
+  assert.deepEqual(
+    results.map(({ role, state, unregistered }) => [role, state, unregistered]),
+    [
+      ["fast", "live", undefined],
+      ["slow", "live", undefined],
+    ],
+  );
+  assert.ok(movedAt[0]! < 2000);
+  assert.ok(movedAt[1]! >= 20000 && movedAt[1]! < 23000);
 });

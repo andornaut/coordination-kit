@@ -2,6 +2,15 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+import {
+  ClaudePane,
+  FrontendExited,
+  type PanePorts,
+  PROMPT_REASONS,
+  showsRegistration,
+  StepFailed,
+  TYPED_TIMEOUT_MS,
+} from "./claude-pane.ts";
 import { codexThreadName } from "./codex-thread-name.ts";
 import { EXIT_OK, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
 import {
@@ -24,7 +33,7 @@ import {
   startRunner,
   workspaceDk,
 } from "./delivery-runner.ts";
-import { classifyPane, type PaneKind } from "./frontend-stop.ts";
+import { classifyPane } from "./frontend-stop.ts";
 import { BUNDLED_SKILLS, type SkillSync, startSkillSync } from "./managed-skills.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
 import { observeRegisteredSessions, runTmux } from "./session-observation.ts";
@@ -49,9 +58,7 @@ import type {
   ResolvedRequest,
   RoleList,
   Session,
-  Sleep,
   StartupInstructions,
-  Tmux,
   WakeControl,
   WorkspaceSettings,
 } from "./types.ts";
@@ -84,11 +91,6 @@ export function verifyStarted(status: RunnerStatus, expectedPid: number | undefi
 
 export { classifyPane };
 
-const PROMPT_REASONS: Partial<Record<PaneKind, string>> = {
-  trust: "Directory-trust prompt is waiting for the user",
-  "other-prompt": "An unrecognized prompt is waiting for the user",
-};
-
 export interface PromptItem {
   role: string;
   pane: string;
@@ -99,13 +101,7 @@ export interface PromptItem {
   result?: string;
 }
 
-interface PromptPorts {
-  tmux: Tmux;
-  now: () => number;
-  sleep: Sleep;
-}
-
-function promptStep(ports: PromptPorts, item: PromptItem): PromptItem {
+function promptStep(ports: PanePorts, item: PromptItem): PromptItem {
   let text;
   try {
     text = ports.tmux(["capture-pane", "-p", "-t", item.pane]);
@@ -128,7 +124,7 @@ function promptStep(ports: PromptPorts, item: PromptItem): PromptItem {
 }
 
 export async function confirmChannelPrompts(
-  ports: PromptPorts,
+  ports: PanePorts,
   timeoutMs: number,
   items: PromptItem[],
 ): Promise<PromptItem[]> {
@@ -170,6 +166,8 @@ export interface RoleResult {
   /** The directory a Claude session launched in before moving to its checkout. */
   launchCwd?: string;
   launchReason?: string;
+  /** The session moved before Claude reported that it registered Remote Control. */
+  unregistered?: boolean;
   roleCheck?: unknown;
   prompt?: string | undefined;
   conversation?: string | null;
@@ -412,99 +410,135 @@ function mergePrompts(roles: RoleResult[], prompts: PromptItem[]): RoleResult[] 
   });
 }
 
-/** How long a launched session may take to move to its checkout once its prompt is confirmed. */
+/** How long start waits for Claude to register Remote Control before it moves the session anyway. */
+const REGISTRATION_TIMEOUT_MS = 30000;
+/** How long start waits for a prompt it can type in. */
+const READY_TIMEOUT_MS = 30000;
+/** How long a session may take to move to its checkout once its command is submitted. */
 const CHECKOUT_TIMEOUT_MS = 60000;
+const INSTRUCTION_ATTEMPTS = 30;
+/** The longest wait between the launch prompt and the checkout. */
+export const MOVE_TIMEOUT_MS =
+  REGISTRATION_TIMEOUT_MS + READY_TIMEOUT_MS + TYPED_TIMEOUT_MS + CHECKOUT_TIMEOUT_MS;
 
 /**
- * Wait for each launched session that starts outside its checkout to move there, then send it its
- * startup instructions. A held target of HANDOFF gets none: its launch settings deliver its prompt.
- * A session that does not arrive is blocked and preserved. An orientation
- * that was not stored is retried until the timeout, because Claude moves the transcript that the
- * role check reads.
+ * Move each launched session that starts outside its checkout there, then send it its startup
+ * instructions. Claude groups a session by the repository of its directory when it registers Remote
+ * Control, so the move waits for the registration. Sessions proceed independently.
+ *
+ * A held target of HANDOFF gets no instructions: its launch settings deliver its prompt. A session
+ * that does not arrive is blocked and preserved.
  */
-export async function reachCheckouts(
-  ports: PromptPorts & Ports,
+export function reachCheckouts(
+  ports: PanePorts & Ports,
   roleList: RoleList,
   settings: WorkspaceSettings,
   roles: RoleResult[],
   handoff: ResolvedRequest["handoff"],
 ): Promise<RoleResult[]> {
-  const { revision, root } = roleList;
-  const deadline = ports.now() + CHECKOUT_TIMEOUT_MS;
-  const step = async (role: RoleResult, last: boolean): Promise<RoleResult | null> => {
-    let session: Session | undefined;
-    let failure = "Frontend could not be verified in its checkout";
-    try {
-      const target = handoff && {
+  return Promise.all(roles.map((role) => reachCheckout(ports, roleList, settings, role, handoff)));
+}
+
+async function reachCheckout(
+  ports: PanePorts & Ports,
+  roleList: RoleList,
+  settings: WorkspaceSettings,
+  role: RoleResult,
+  handoff: ResolvedRequest["handoff"],
+): Promise<RoleResult> {
+  const { cwd } = roleEntry(roleList, role.role);
+  const target = handoff
+    ? {
         harness: handoff.to,
         fresh: role.conversation ? { [role.role]: role.conversation } : {},
-      };
-      session = observeRegisteredSessions(roleList, settings, ports, undefined, target ?? {}).find(
-        (candidate) => candidate.role === role.role,
+      }
+    : {};
+  const pane = new ClaudePane(ports, String(role.pane), CHANNEL_SERVER, () =>
+    observeRegisteredSessions(roleList, settings, ports, undefined, target).find(
+      (session) => session.role === role.role,
+    ),
+  );
+  const arrived = () => pane.directory() === cwd;
+  let unregistered = false;
+  try {
+    if (settings.claude.remoteControl) {
+      const seen = await pane.until(REGISTRATION_TIMEOUT_MS, () =>
+        arrived() || (pane.directory() !== null && showsRegistration(pane.view().lines))
+          ? true
+          : null,
       );
-    } catch (error) {
-      failure = errorMessage(error);
+      unregistered = seen === null;
     }
-    if (session?.state === "live" && session.pane === role.pane) {
-      if (handoff) {
-        return { ...role, state: "live" };
-      }
-      let { orientation } = role;
-      try {
-        orientation = (await sendInstructions(ports, root, role.role, revision)) ?? orientation;
-      } catch (error) {
-        orientation = orientation && { ...orientation, reason: errorMessage(error) };
-      }
-      return !last && orientation?.state === "not-sent"
-        ? null
-        : { ...role, state: "live", ...(orientation ? { orientation } : {}) };
+    await pane.submit(`/cd ${cwd}`, READY_TIMEOUT_MS, () => pane.session?.state === "live");
+    if (!(await pane.until(CHECKOUT_TIMEOUT_MS, () => arrived() || null))) {
+      throw new StepFailed(pane.view().obstacle ?? "");
     }
-    const exited = session?.state === "dead" || session?.state === "missing";
-    if (!last && !exited) {
-      return null;
-    }
-    let kind: PaneKind = "none";
-    if (!exited) {
-      try {
-        kind = classifyPane(
-          ports.tmux(["capture-pane", "-p", "-t", String(role.pane)]),
-          CHANNEL_SERVER,
-        );
-      } catch {
-        /* The observed session state is the reason. */
-      }
-    }
+  } catch (error) {
+    const exited = error instanceof FrontendExited;
     return {
       ...role,
       state: "blocked",
-      problemCode: exited ? "checkout-not-reached" : (session?.problemCode ?? "session-blocked"),
+      problemCode: exited
+        ? "checkout-not-reached"
+        : (pane.session?.problemCode ?? "session-blocked"),
       reason: [
-        exited ? "Frontend exited before it reached its checkout" : (session?.reason ?? failure),
-        ...(PROMPT_REASONS[kind] ? [PROMPT_REASONS[kind]] : []),
-      ].join(". "),
+        exited ? "Frontend exited before it reached its checkout" : pane.session?.reason,
+        exited ? "" : errorMessage(error),
+      ]
+        .filter(Boolean)
+        .join(". "),
     };
-  };
-  let pending = roles;
-  const finished: RoleResult[] = [];
-  while (pending.length) {
-    const last = ports.now() >= deadline;
-    const waiting: RoleResult[] = [];
-    for (const role of pending) {
-      // eslint-disable-next-line no-await-in-loop
-      const result = await step(role, last);
-      if (result) {
-        finished.push(result);
-      } else {
-        waiting.push(role);
-      }
-    }
-    pending = waiting;
-    if (pending.length) {
-      // eslint-disable-next-line no-await-in-loop
-      await ports.sleep(1000);
-    }
   }
-  return finished;
+  const moved: RoleResult = {
+    ...role,
+    state: "live",
+    ...(unregistered ? { unregistered } : {}),
+  };
+  if (handoff) {
+    return moved;
+  }
+  return { ...moved, ...(await instruct(ports, roleList, role)) };
+}
+
+/**
+ * Send ROLE its startup instructions. One that was not stored is retried for a bounded time, because
+ * Claude moves the transcript that the role check reads.
+ */
+async function instruct(
+  ports: PanePorts & Ports,
+  { revision, root }: RoleList,
+  role: RoleResult,
+): Promise<Pick<RoleResult, "orientation">> {
+  let { orientation } = role;
+  for (let attempt = 0; attempt < INSTRUCTION_ATTEMPTS; attempt++) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      orientation = (await sendInstructions(ports, root, role.role, revision)) ?? orientation;
+    } catch (error) {
+      orientation = orientation && { ...orientation, reason: errorMessage(error) };
+    }
+    if (orientation?.state !== "not-sent") {
+      break;
+    }
+    // eslint-disable-next-line no-await-in-loop
+    await ports.sleep(1000);
+  }
+  return orientation ? { orientation } : {};
+}
+
+/** Each session that moved before Claude reported Remote Control, which blocks nothing. */
+function unregisteredProblems(roles: RoleResult[]): Problem[] {
+  return roles
+    .filter(({ unregistered }) => unregistered)
+    .map(({ role }) =>
+      problem(
+        "remote-control-not-registered",
+        `${role}: Claude did not report Remote Control before the move, so the Claude app may ` +
+          "group the session under its checkout; see Move an existing conversation to the " +
+          "workspace group in docs/guides/operations.md",
+        role,
+      ),
+    );
 }
 
 /** Each moved session that is live without its startup instructions, which blocks nothing. */
@@ -676,6 +710,7 @@ async function startWorkspace(
   const problems = [
     ...blockedProblems(report, runner),
     ...unsentProblems(report),
+    ...unregisteredProblems(report),
     ...threadNameProblems(report),
     ...report
       .filter((result) => result.groupingStatus === "failed")
