@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -11,11 +11,10 @@ import { coordinatorConfig, TEST_CONTEXT, writeFixtureJson } from "../../core/te
 import { Store } from "../db.ts";
 import { openQuestion, releaseHold, setHold } from "../decisions/questions.ts";
 import { COORDINATOR, GAME, storeFixture, TECH } from "../testStore.ts";
-import type { WakeGuard } from "../types.ts";
 import { messageRows, messageStatus, sendMessage } from "./messages.ts";
 import { wakeFailureReportId, workspaceCoordinator } from "./recovery.ts";
 import { takeAll } from "./testInbox.ts";
-import { outstandingWake, type WakePorts, wakeRecipient } from "./wake.ts";
+import { outstandingWake, wakeRecipient } from "./wake.ts";
 
 const SENDER = { conversation: COORDINATOR, crew: "game-coordinator" };
 const TECH_ACTOR = { conversation: TECH, crew: "archies-dog-walks/tech" };
@@ -48,7 +47,7 @@ function breakWakeFile(layout: Layout, session: string): void {
 }
 
 /** The store fixture with running wake servers for the tech crew and the coordinator. */
-async function setup(options: { rootApp?: boolean; ports?: WakePorts } = {}) {
+async function setup(options: { rootApp?: boolean } = {}) {
   const fixture = storeFixture();
   await runningServer(fixture.layout, TECH_SESSION);
   await runningServer(fixture.layout, "game-coordinator");
@@ -58,15 +57,7 @@ async function setup(options: { rootApp?: boolean; ports?: WakePorts } = {}) {
   const send = async (to: string) => {
     n++;
     sendMessage(store, SENDER, { body: `Hello ${n}.`, id: uuid(n), to });
-    return wakeRecipient(
-      {
-        env: {},
-        layout,
-        store,
-        ...(options.ports ? { ports: options.ports } : {}),
-      },
-      to,
-    );
+    return wakeRecipient({ env: {}, layout, store }, to);
   };
   const reports = () =>
     messageRows(store, "game-coordinator").filter(
@@ -88,17 +79,24 @@ describe("wake recovery", () => {
   });
 
   it("reports a crew once after three failed or unexpectedly refused wakes, and a pull resets the streak", async () => {
-    const clear: WakeGuard = { status: "clear" };
-    let gate = clear;
-    const storeGuard = (_store: Store, crew: string) => (crew === TECH_CREW ? gate : clear);
-    const { layout, reports, send, store } = await setup({ ports: { storeGuard } });
+    const { layout, reports, send, store } = await setup();
     breakWakeFile(layout, TECH_SESSION);
     const failed = [await send(TECH_CREW), await send(TECH_CREW)];
     expect(reports()).toEqual([]);
-    // A wake refused for a reason outside the recipient's own state counts toward the same streak.
-    gate = { reason: "delivery-gate-closed", status: "blocked" };
+    // A wake refused for a reason outside the recipient's own state counts toward the same streak:
+    // here a wake server left running older code than the package installed beside it.
+    const installed = join(layout.root, "installed");
+    await runningServer(layout, TECH_SESSION, {
+      entry: join(installed, "dist", "cli.js"),
+      version: "20.3.3",
+    });
+    writeFileSync(join(installed, "package.json"), JSON.stringify({ version: "20.3.4" }));
     const refused = await send(TECH_CREW);
-    expect(refused).toMatchObject({ reason: "delivery-gate-closed", status: "refused" });
+    expect(refused).toMatchObject({ status: "refused" });
+    expect(store.index.get("wakes", [refused.wake!])).toMatchObject({
+      detail: "wake-server-stale",
+      outcome: "refused",
+    });
     const wakes = [...failed, refused].map(({ wake }) => wake!);
     const first = wakeFailureReportId(TECH_CREW, 0);
     expect(reports().map(({ id }) => id)).toEqual([first]);

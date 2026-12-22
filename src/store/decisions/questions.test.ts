@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { clockAt, TEST_HOST } from "../../core/testFixtures.ts";
+import type { Actor } from "../../registry/schema.ts";
 import { Store } from "../db.ts";
 import { COORDINATOR, TECH } from "../testStore.ts";
 import {
-  answerQuestion,
+  type AnswerRequest,
   assignAnswerWork,
   cancelQuestion,
   keepAnswerInStore,
@@ -29,6 +30,18 @@ function decisions(store: Store, work?: string) {
     .rows("decisions")
     .filter((row) => work === undefined || row.work === work)
     .sort((a, b) => Number(a.seq) - Number(b.seq));
+}
+
+/** Answer as `question answer` does: record the answer, then number its decision. */
+function answer(
+  store: Store,
+  actor: Actor,
+  id: string,
+  input: AnswerRequest,
+  fileNumbers: readonly number[] = [],
+) {
+  recordQuestionAnswer(TEST_HOST, store, actor, id, input);
+  return numberRecordedAnswer(store, actor, id, fileNumbers);
 }
 
 function memory(): Store {
@@ -84,11 +97,14 @@ describe("questions", () => {
     openQuestion(store, TECH_ACTOR, { id: "q-a", title: "First" });
     openQuestion(store, TECH_ACTOR, { id: "q-b", title: "Second", work: "ag-0001" });
     openQuestion(store, COORDINATOR_ACTOR, { id: "q-c", title: "Third" });
-    const first = answerQuestion(TEST_HOST, store, TECH_ACTOR, "q-a", {
-      fileNumbers: [1],
-      text: "Use the warm palette.",
-      work: "ag-0001",
-    });
+    openQuestion(store, TECH_ACTOR, { id: "q-d", title: "Fourth", work: "ag-0002" });
+    const first = answer(
+      store,
+      TECH_ACTOR,
+      "q-a",
+      { text: "Use the warm palette.", work: "ag-0001" },
+      [1],
+    );
     expect(first).toMatchObject({
       decision: {
         at: "2026-11-19T15:00:00.000Z",
@@ -105,37 +121,27 @@ describe("questions", () => {
       question: { decision: "ag-0001/D2", state: "answered" },
     });
     expect(
-      answerQuestion(TEST_HOST, store, TECH_ACTOR, "q-a", {
-        text: "Use the warm palette.",
-        work: "ag-0001",
-      }),
+      answer(store, TECH_ACTOR, "q-a", { text: "Use the warm palette.", work: "ag-0001" }),
     ).toMatchObject({ duplicate: true, n: 2 });
     expect(
-      codeOf(() =>
-        answerQuestion(TEST_HOST, store, TECH_ACTOR, "q-a", { text: "Other.", work: "ag-0001" }),
-      ),
+      codeOf(() => answer(store, TECH_ACTOR, "q-a", { text: "Other.", work: "ag-0001" })),
     ).toBe("already-closed");
+    expect(codeOf(() => answer(store, TECH_ACTOR, "q-b", { text: "No.", work: "ag-0002" }))).toBe(
+      "work-mismatch",
+    );
+    // A decision it supersedes must exist; the recorded answer then waits for its numbering.
     expect(
       codeOf(() =>
-        answerQuestion(TEST_HOST, store, TECH_ACTOR, "q-b", { text: "No.", work: "ag-0002" }),
-      ),
-    ).toBe("work-mismatch");
-    expect(
-      codeOf(() =>
-        answerQuestion(TEST_HOST, store, TECH_ACTOR, "q-b", {
-          supersedes: "D9",
-          text: "No.",
-          work: "ag-0001",
-        }),
+        answer(store, TECH_ACTOR, "q-d", { supersedes: "D9", text: "No.", work: "ag-0002" }),
       ),
     ).toBe("invalid-supersedes");
-    const second = answerQuestion(TEST_HOST, store, TECH_ACTOR, "q-b", {
+    const second = answer(store, TECH_ACTOR, "q-b", {
       supersedes: "D2",
       text: "Use the cool palette.",
       work: "ag-0001",
     });
     expect(second.decision).toMatchObject({ id: "ag-0001/D3", supersedes: "ag-0001/D2" });
-    answerQuestion(TEST_HOST, store, COORDINATOR_ACTOR, "q-c", {
+    answer(store, COORDINATOR_ACTOR, "q-c", {
       by: "game-coordinator",
       text: "Keep.",
       work: "gc-0001",
@@ -146,7 +152,7 @@ describe("questions", () => {
       "gc-0001/D1",
     ]);
     expect(decisions(store, "ag-0001")).toHaveLength(2);
-    expect(listQuestions(store, { states: ["answered"] })).toHaveLength(3);
+    expect(listQuestions(store, { states: ["answered"] })).toHaveLength(4);
   });
 
   it("keeps decision text public", () => {
@@ -170,11 +176,9 @@ describe("questions", () => {
       question: { reason: "Superseded by the plan", state: "cancelled" },
     });
     expect(cancelQuestion(store, TECH_ACTOR, "q-a", "Superseded by the plan").duplicate).toBe(true);
-    expect(
-      codeOf(() =>
-        answerQuestion(TEST_HOST, store, TECH_ACTOR, "q-a", { text: "Yes.", work: "ag-0001" }),
-      ),
-    ).toBe("already-closed");
+    expect(codeOf(() => answer(store, TECH_ACTOR, "q-a", { text: "Yes.", work: "ag-0001" }))).toBe(
+      "already-closed",
+    );
   });
 });
 
@@ -266,9 +270,6 @@ describe("wake guard", () => {
     const head = store.head();
     expect(keepAnswerInStore(store, TECH_ACTOR, id)).toEqual({ ...kept, duplicate: true });
     expect(codeOf(() => numberRecordedAnswer(store, TECH_ACTOR, id, []))).toBe(
-      "question-store-only",
-    );
-    expect(codeOf(() => answerQuestion(TEST_HOST, store, TECH_ACTOR, id, input))).toBe(
       "question-store-only",
     );
     expect(store.eventByKey(`question.answer-recorded:${id}`)).toEqual(receipt);

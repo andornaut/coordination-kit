@@ -54,18 +54,9 @@ import { crewRunState, type CrewState, messageRows, offeredIds } from "./message
 import { reportWakeFailures } from "./recovery.ts";
 import { isCurrentWorkAction } from "./workActions.ts";
 
-/**
- * The store question and hold check, run after the registry checks. The default,
- * `questionHoldGuard`, blocks holds on the recipient crew or its app, and the pending questions of
- * the woken session.
- */
-export type StoreWakeGuard = (store: Store, crew: string, session: string | null) => WakeGuard;
-
 export interface WakePorts {
   /** The Codex control connection; defaults to the resolved control socket. */
   readonly connect?: () => Promise<RpcClient>;
-  /** Defaults to `questionHoldGuard`. */
-  readonly storeGuard?: StoreWakeGuard;
 }
 
 export interface WakeContext {
@@ -244,7 +235,7 @@ function localGuard(context: WakeContext, crew: string, session: string | null):
     return { reason: WORKSPACE_WAKE_PAUSED, status: "blocked" };
   }
   context.store.refresh();
-  return (context.ports?.storeGuard ?? questionHoldGuard)(context.store, crew, session);
+  return questionHoldGuard(context.store, crew, session);
 }
 
 /** The local guard of a wake to `target`; a session that reads its inbox by hand is refused. */

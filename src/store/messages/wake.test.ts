@@ -19,6 +19,7 @@ import { TEST_CLOCK, TEST_CONTEXT, TEST_NOW } from "../../core/testFixtures.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { collectStatus } from "../../status/collect.ts";
 import { Store, storeRoot } from "../db.ts";
+import * as questions from "../decisions/questions.ts";
 import { cancelQuestion, openQuestion, setHold } from "../decisions/questions.ts";
 import { sessionStates } from "../sessions/running.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture, TECH, withStore } from "../testStore.ts";
@@ -884,24 +885,16 @@ describe("keyed send retries", () => {
   it("wakes on a retry when the first send stored the message but its wake threw", async () => {
     const { layout } = storeFixture();
     await runningServer(layout, TECH_SESSION);
-    let fail = true;
-    const storeGuard = vi.fn(() => {
-      if (fail) {
-        throw new Error("guard unavailable");
-      }
-      return { status: "clear" as const };
+    // The first send's wake throws in its store guard, after the message is stored.
+    const guard = vi.spyOn(questions, "questionHoldGuard").mockImplementationOnce(() => {
+      throw new Error("guard unavailable");
     });
-    const sender = {
-      clock: TEST_CLOCK,
-      env: { CLAUDE_CODE_SESSION_ID: COORDINATOR },
-      layout,
-      ports: { storeGuard },
-    };
+    const sender = { clock: TEST_CLOCK, env: { CLAUDE_CODE_SESSION_ID: COORDINATOR }, layout };
     const request = { body: "Retry me.", key: "retry", to: TECH_CREW };
     const id = keyedMessageId("game-coordinator", "retry");
     await expect(storeSend(sender, request)).rejects.toThrow("guard unavailable");
     expect(existsSync(wakeFilePath(layout, TECH_SESSION))).toBe(false);
-    fail = false;
+    guard.mockRestore();
     expect(await storeSend(sender, request)).toMatchObject({
       duplicate: true,
       message: { id, state: "sent" },

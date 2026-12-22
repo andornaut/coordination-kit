@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import type { Layout } from "../../core/configuration/layout.ts";
 import { TEST_CLOCK } from "../../core/testFixtures.ts";
+import { cancelQuestion, openQuestion } from "../decisions/questions.ts";
 import { safeWakeBlocker } from "../projections/messageWake.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture, withStore } from "../testStore.ts";
 import { keyedMessageId, storeClose, storeInbox, storePeekMessage, storeSend } from "./service.ts";
@@ -10,6 +12,13 @@ const TECH_CREW = "archies-dog-walks/tech";
 const FIRST = keyedMessageId("game-coordinator", "first");
 const SECOND = keyedMessageId("game-coordinator", "second");
 const INDEPENDENT = keyedMessageId("game-coordinator", "independent");
+const ART_ACTOR = { conversation: ART, crew: ART_CREW, session: "archie-art" };
+
+/** Open the art session's question `id`, which withholds its wakes until `settle` cancels it. */
+function ask(layout: Layout, id: string) {
+  withStore(layout, (store) => openQuestion(store, ART_ACTOR, { id, title: "Proceed?" }));
+  return () => withStore(layout, (store) => cancelQuestion(store, ART_ACTOR, id, "Settled"));
+}
 
 describe("per-message wake status", () => {
   it("binds a blocker to the recipient", () => {
@@ -22,22 +31,12 @@ describe("per-message wake status", () => {
   it("keeps a refused message visible to its recipient and never retries an identical send", async () => {
     const { layout } = storeFixture();
     const codex = fakeCodex(ART);
-    let pending = true;
+    const settle = ask(layout, "q-art-17");
     const sender = {
       clock: TEST_CLOCK,
       env: { CLAUDE_CODE_SESSION_ID: COORDINATOR },
       layout,
-      ports: {
-        connect: () => Promise.resolve(codex.client),
-        storeGuard: () =>
-          pending
-            ? {
-                blocker: { id: "q-art-17", kind: "question" as const, owner: ART_CREW },
-                reason: "recipient-question-pending",
-                status: "blocked" as const,
-              }
-            : { status: "clear" as const },
-      },
+      ports: { connect: () => Promise.resolve(codex.client) },
     };
     const recipient = { clock: TEST_CLOCK, env: { CODEX_THREAD_ID: ART }, layout };
     const request = { body: "Hello, kept in the store.", key: "first", to: ART_CREW };
@@ -52,7 +51,7 @@ describe("per-message wake status", () => {
       status: "refused",
     });
 
-    pending = false;
+    settle();
     const repeated = await storeSend(sender, request);
     expect(repeated.duplicate).toBe(true);
     expect(repeated.wake).toEqual(result.wake);
@@ -131,22 +130,16 @@ describe("per-message wake status", () => {
   it("keeps the first exact wake visible after a later successful attempt", async () => {
     const { layout } = storeFixture();
     const codex = fakeCodex(ART);
-    let blocked = true;
+    const settle = ask(layout, "q-art-1");
     const sender = {
       clock: TEST_CLOCK,
       env: { CLAUDE_CODE_SESSION_ID: COORDINATOR },
       layout,
-      ports: {
-        connect: () => Promise.resolve(codex.client),
-        storeGuard: () =>
-          blocked
-            ? { reason: "recipient-question-pending", status: "blocked" as const }
-            : { status: "clear" as const },
-      },
+      ports: { connect: () => Promise.resolve(codex.client) },
     };
     const recipient = { clock: TEST_CLOCK, env: { CODEX_THREAD_ID: ART }, layout };
     const first = await storeSend(sender, { body: "Hello.", key: "first", to: ART_CREW });
-    blocked = false;
+    settle();
     const later = await storeSend(sender, { body: "New arrival.", key: "second", to: ART_CREW });
     await storeInbox(recipient, {});
     await storeClose(recipient, FIRST, {});

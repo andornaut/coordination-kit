@@ -442,22 +442,18 @@ function decisionRow(row: Row): DecisionRow {
   };
 }
 
-export interface AnswerInput {
-  readonly work: string;
+/**
+ * An owned question's recorded work can supply the answer's target. Without either, the answer
+ * is recorded with no work and is numbered once `question project --work` supplies one.
+ */
+export interface AnswerRequest {
+  readonly work?: string;
   readonly text: string;
   /** `user` unless another decider is named. */
   readonly by?: string;
   /** `D<k>` of the same work item. */
   readonly supersedes?: string;
-  /** Decision numbers the work file already uses; the new one takes the next free number. */
-  readonly fileNumbers?: readonly number[];
 }
-
-/**
- * An owned question's recorded work can supply the answer's target. Without either, the answer
- * is recorded with no work and is numbered once `question project --work` supplies one.
- */
-export type AnswerRequest = Omit<AnswerInput, "work"> & { readonly work?: string };
 
 export interface AnswerResult extends QuestionResult {
   readonly decision: DecisionRow;
@@ -471,7 +467,7 @@ type LinkedAnswer = AnswerDetails & { readonly work: string };
 
 function validatedAnswer(
   hostname: string,
-  input: Omit<AnswerInput, "work"> & { readonly work: string | null },
+  input: Omit<AnswerRequest, "work"> & { readonly work: string | null },
 ): AnswerDetails {
   ensure(input.work === null || WORK_ID.test(input.work), "invalid-work");
   const decisionText = publicText(hostname, input.text);
@@ -487,11 +483,6 @@ function validatedAnswer(
     text: decisionText,
     work: input.work,
   };
-}
-
-function linkedAnswer(hostname: string, input: AnswerInput): LinkedAnswer {
-  ensure(WORK_ID.test(input.work), "invalid-work");
-  return validatedAnswer(hostname, input) as LinkedAnswer;
 }
 
 /** The same answer; a recorded answer without work matches a repeat that now names one. */
@@ -674,18 +665,6 @@ function numberDecision(
     n,
     question: questionView(store, updated),
   };
-}
-
-/** Answer directly when decision numbering is already available to the store caller. */
-export function answerQuestion(
-  hostname: string,
-  store: Store,
-  actor: Actor,
-  id: string,
-  input: AnswerInput,
-): AnswerResult {
-  const answer = linkedAnswer(hostname, input);
-  return store.transaction(() => numberDecision(store, actor, id, answer, input.fileNumbers ?? []));
 }
 
 /** Allocate or retrieve a numbered decision for a durable answer under the store write lock. */
