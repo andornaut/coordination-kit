@@ -136,30 +136,40 @@ describe("msg send --workspace", () => {
     });
   });
 
-  it("sends as the operator only for a caller its root does not have", async () => {
+  it("sends from a session whose crew is unknown as an unknown session, never the operator", async () => {
     const here = storeFixture();
     const there = storeFixture();
-    const send = ["msg", "send", "--workspace", there.root, "--body", "x"];
+    const hereRoot = realpathSync(here.root);
+    const send = ["msg", "send", "--workspace", there.root, "--body"];
     const unbound = cli(here.root, here.base, {
       CLAUDE_CODE_SESSION_ID: "00000000-0000-4000-8000-0000000000e1",
-    });
-    expect((await unbound(...send)).json).toMatchObject({
-      message: { from: OPERATOR, fromRoot: null },
     });
     const ambiguous = cli(here.root, here.base, {
       CLAUDE_CODE_SESSION_ID: TECH,
       CODEX_THREAD_ID: TECH,
     });
-    expect(await ambiguous(...send)).toMatchObject({
-      code: EXIT_REFUSED,
-      err: '{"error":"caller-ambiguous"}\n',
-    });
-    writeFileSync(here.layout.registryFile, "{}\n");
-    const tech = cli(here.root, here.base, { CLAUDE_CODE_SESSION_ID: TECH });
-    expect((await tech(...send)).err).toMatch(/^\{"error":"registry-invalid"/u);
-    withStore(there.layout, (store) => {
-      expect(store.events({ kinds: ["msg.sent"] })).toHaveLength(1);
-    });
+    const outside = scratchDirectory("coordination-kit-outside-");
+    const rootless = (...argv: string[]) =>
+      runCli(outside, { CLAUDE_CODE_SESSION_ID: TECH, HOME: "/home/fixture" }, argv);
+    for (const [run, body, fromRoot] of [
+      [unbound, "Unregistered.", hereRoot],
+      [ambiguous, "Ambiguous.", hereRoot],
+      [rootless, "Rootless.", null],
+    ] as const) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await run(...send, body)).json).toMatchObject({
+        message: { from: ELSEWHERE, fromRoot },
+      });
+    }
+    const coordinator = cli(there.root, there.base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
+    const { out } = await coordinator("msg", "inbox");
+    expect(out).toContain(
+      [
+        `From: unknown session in ${hereRoot}`,
+        `Reply: msg send --workspace ${hereRoot} --body TEXT`,
+      ].join("\n"),
+    );
+    expect(out).toMatch(/^From: unknown session\nSent: /mu);
   });
 
   it("reads a linked worktree as its main checkout, the target's and the caller's", async () => {

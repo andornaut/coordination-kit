@@ -1,4 +1,5 @@
 // The text forms of `msg inbox` and `msg close`, which agents read by default, and of `msg show`.
+import { ELSEWHERE } from "../../core/address.ts";
 import { shellWord } from "../../core/cli/command.ts";
 import type { CloseOutput, InboxOutput } from "../../store/messages/service.ts";
 import type { MessageView, MessageWakeView } from "../../store/types.ts";
@@ -22,26 +23,38 @@ function indented(body: string): string[] {
     });
 }
 
-/** The sender: a crew of this root, or of another workspace's root. */
-function sender({ from, fromRoot }: Pick<MessageView, "from" | "fromRoot">): string {
-  return fromRoot === null ? from : `${from} in ${fromRoot}`;
+type Sender = Pick<MessageView, "from" | "fromRoot">;
+
+/** A session elsewhere whose crew is unknown. */
+const unknown = ({ from }: Sender) => from === ELSEWHERE;
+
+/** The sender: a crew of this root, or a crew or unknown session of another workspace. */
+function sender(message: Sender): string {
+  const name = unknown(message) ? "unknown session" : message.from;
+  return message.fromRoot === null ? name : `${name} in ${message.fromRoot}`;
+}
+
+/** The command that answers a message from another workspace; an unknown session's default crew. */
+function reply({ from, fromRoot }: Sender): string[] {
+  if (fromRoot === null) {
+    return [];
+  }
+  const to = from === ELSEWHERE ? "" : ` --to ${from}`;
+  return [`Reply: msg send --workspace ${shellWord(fromRoot)}${to} --body TEXT`];
 }
 
 function messageLines(message: MessageView, position: string | null): string[] {
   const links = message.links.map(({ kind, ref }) => `${kind}:${ref}`);
-  const { from, fromRoot } = message;
   return [
     "",
     `Message${position === null ? "" : ` ${position}`}${message.fyi ? ", for information only" : ""}${
       message.state === "closed" ? ", closed" : ""
     }`,
     `ID: ${message.id}`,
-    fromRoot === null
-      ? `From: ${from} (${message.senderVerification})`
+    message.fromRoot === null && !unknown(message)
+      ? `From: ${message.from} (${message.senderVerification})`
       : `From: ${sender(message)}`,
-    ...(fromRoot === null
-      ? []
-      : [`Reply: msg send --workspace ${shellWord(fromRoot)} --to ${from} --body TEXT`]),
+    ...reply(message),
     `Sent: ${message.createdAt}`,
     ...(message.item === null ? [] : [`Item: ${message.item}`]),
     ...(links.length === 0 ? [] : [`Links: ${links.join(", ")}`]),

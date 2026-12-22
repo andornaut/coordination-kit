@@ -107,7 +107,10 @@ export interface MessageLink {
 export interface MessageView {
   readonly id: string;
   readonly from: string;
-  /** The root of the workspace whose crew `from` is, when it is another one; else null. */
+  /**
+   * The root of the other workspace whose crew `from` is; else null. `from` is
+   * `coordination-kit/workspace` for a session elsewhere whose crew is unknown.
+   */
   readonly fromRoot: string | null;
   /**
    * The conversation that sent a `verified` message: the sender's bound session. Null for a

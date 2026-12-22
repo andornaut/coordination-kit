@@ -57,10 +57,13 @@ worktree, the target's or the caller's own, stands for its main checkout when th
   it, so no reader there takes the crew for one of its own. `msg inbox` and `msg show` print
   `From: CREW in PATH` and the reply command, and JSON gives `from` and `fromRoot`. The message is
   `declared`.
-- From a plain shell, a session that its root does not have (`caller-unbound`), or a folder
-  without a root, the sender is the operator, with no root. Any other failure to identify the
-  caller, such as `caller-ambiguous` or an unreadable registry or configuration of its own root,
-  refuses the send as within a root.
+- Without a session variable the sender is the operator, with no root.
+- A send is never refused for its sender. A session whose crew cannot be found, for any reason
+  such as `caller-unbound`, `caller-ambiguous` or an unreadable registry or configuration of its
+  own root, is an unknown session: JSON gives `from` as `coordination-kit/workspace` and `fromRoot`
+  as its root, or null without one. The text reads `From: unknown session in PATH` with
+  `Reply: msg send --workspace PATH --body TEXT`, which reaches that root's default crew, or
+  `From: unknown session` without a reply when it has no root.
 - `--key`, `--body-file` and `--fyi` work as within a root; a key is the sender's own in its root,
   by the root's resolved path. `--from`, `--session`, an `APP:WORK_ID` recipient and a `work` link
   are usage errors.

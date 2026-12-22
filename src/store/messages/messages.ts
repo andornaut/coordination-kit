@@ -62,12 +62,14 @@ function verifiedSender(
 
 type Reader = Pick<Store, "index" | "event" | "eventAt">;
 
-/** The sender as reads show it: a crew of this root, or a crew of `fromRoot`, another workspace. */
+/**
+ * The sender as reads show it: a crew of this root, or of `fromRoot`, another workspace. A session
+ * elsewhere whose crew is unknown reads as `ELSEWHERE`, with its root or null.
+ */
 export function senderOf(row: Row): { readonly from: string; readonly fromRoot: string | null } {
-  const fromRoot = (row.from_root as string | null | undefined) ?? null;
   return {
-    from: (fromRoot === null ? row.from_crew : row.from_sender) as string,
-    fromRoot,
+    from: ((row.from_sender as string | null | undefined) ?? row.from_crew) as string,
+    fromRoot: (row.from_root as string | null | undefined) ?? null,
   };
 }
 
@@ -149,8 +151,10 @@ export interface SendInput {
 
 /** A session of another workspace: its crew and the absolute path of its root. */
 export interface Origin {
-  readonly crew: string;
-  readonly root: string;
+  /** The session's crew, null when it could not be identified. */
+  readonly crew: string | null;
+  /** The absolute path of its root, null without one. */
+  readonly root: string | null;
 }
 
 export interface SendResult {
@@ -172,7 +176,9 @@ export function sendMessage(store: Store, actor: Actor, input: SendInput): SendR
   const { origin } = input;
   ensure(
     (origin === undefined) === (actor.crew !== ELSEWHERE) &&
-      (origin === undefined || (CREW.test(origin.crew) && origin.root.startsWith("/"))),
+      (origin === undefined ||
+        ((origin.crew === null || CREW.test(origin.crew)) &&
+          (origin.root === null || origin.root.startsWith("/")))),
     "invalid-actor",
   );
   return store.transaction(() => {
@@ -205,7 +211,8 @@ export function sendMessage(store: Store, actor: Actor, input: SendInput): SendR
         createdAt: at,
         from: actor.crew,
         // Flat fields: a rename here maps `from`, `to` and `crew`, never another root's crew.
-        ...(origin === undefined ? {} : { fromCrew: origin.crew, fromRoot: origin.root }),
+        ...(origin?.crew == null ? {} : { fromCrew: origin.crew }),
+        ...(origin?.root == null ? {} : { fromRoot: origin.root }),
         id: input.id,
         links: links as unknown as Json,
         to: input.to,

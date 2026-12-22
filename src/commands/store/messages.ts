@@ -29,7 +29,7 @@ import {
   storePeekMessage,
   storeSend,
 } from "../../store/messages/service.ts";
-import { identifyCaller, withoutSession } from "../../store/sessions/identity.ts";
+import { identifyCaller, sessionOf, withoutSession } from "../../store/sessions/identity.ts";
 import { type MessageLink, ReasonedStoreError, reasonLine, StoreError } from "../../store/types.ts";
 import { openWorkTarget } from "../../work/live.ts";
 import {
@@ -222,38 +222,50 @@ function workspaceLayout(env: NodeJS.ProcessEnv, path: string): Layout {
   }
 }
 
-/** The caller's own root, or null without one; a root it cannot read refuses the send. */
-function ownLayout(env: NodeJS.ProcessEnv, root: string): Layout | null {
+interface OwnRoot {
+  readonly root: string;
+  /** Null when this version cannot read the root. */
+  readonly layout: Layout | null;
+}
+
+/** The caller's own root, or null without one. */
+function ownRoot(env: NodeJS.ProcessEnv, root: string): OwnRoot | null {
+  if (!isFolder(root)) {
+    return null;
+  }
+  let path = realpathSync(root);
   try {
-    return isFolder(root) ? loadLayout(checkoutRoot(env, root)) : null;
+    path = checkoutRoot(env, root);
+    return { layout: loadLayout(path), root: path };
   } catch (error) {
-    if (error instanceof ConfigMissing) {
-      return null;
-    }
-    throw error;
+    return error instanceof ConfigMissing ? null : { layout: null, root: path };
   }
 }
 
 /**
- * The sender of a message to another workspace: the calling session's crew in its own root, else
- * the operator: a plain shell, a session its root does not have, or a caller without a root. Any
- * other failure to identify the caller refuses the send, which would otherwise read as the user's.
+ * The sender of a message to another workspace, never refused: the operator without a session
+ * variable, else the session's crew in its own root, or an unknown session when its crew cannot be
+ * found, so that the message never reads as the user's.
  */
-function origin(io: Parameters<Handler>[0], own: Layout | null): Origin | "operator" {
-  if (own === null) {
-    return "operator";
-  }
-  let actor;
+function origin(io: Parameters<Handler>[0], own: OwnRoot | null): Origin | "operator" {
+  const layout = own?.layout ?? undefined;
+  const unknown = { crew: null, root: own?.root ?? null };
   try {
-    const context = { clock: systemClock, env: io.env, layout: own };
-    actor = identifyCaller(registry(context), io.env, own);
-  } catch (error) {
-    if (error instanceof StoreError && error.code === "caller-unbound") {
+    if (sessionOf(io.env, layout) === null) {
       return "operator";
     }
-    throw error;
+    if (layout === undefined) {
+      return unknown;
+    }
+    const actor = identifyCaller(
+      registry({ clock: systemClock, env: io.env, layout }),
+      io.env,
+      layout,
+    );
+    return { crew: actor.crew!, root: layout.root };
+  } catch {
+    return unknown;
   }
-  return actor.conversation === null ? "operator" : { crew: actor.crew!, root: own.root };
 }
 
 /**
@@ -318,7 +330,7 @@ export const msgSend: Handler = async (io, root, args) => {
     if (request.workspace !== undefined) {
       const path = resolve(io.cwd, request.workspace);
       const layout = workspaceLayout(io.env, path);
-      const own = ownLayout(io.env, root);
+      const own = ownRoot(io.env, root);
       if (own === null || own.root !== layout.root) {
         const context = workspaceContext(io, layout);
         const elsewhere = origin(io, own);
