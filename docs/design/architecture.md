@@ -265,6 +265,13 @@ it reconnects Remote Control when the group is not verified, moves the session t
 its checkout and sends its startup instructions, whose message key keeps them
 from being sent twice.
 
+`start --handoff ID` continues for a held Claude target in the same way. It
+accepts only the role's registered conversation, or before the target joins, the
+one frontend in the role's window whose pane markers name the role, its
+conversation and the handoff. The launch hook then delivers the handoff prompt.
+It removes the prompt's file first, so a file that remains 10 seconds after the
+move is reported as not delivered.
+
 ## Startup instructions
 
 `start` writes the startup instructions for each role it launches and sends

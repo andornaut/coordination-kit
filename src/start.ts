@@ -34,9 +34,21 @@ import {
   workspaceDk,
 } from "./delivery-runner.ts";
 import { classifyPane, PROMPT_REASONS } from "./frontend-stop.ts";
+import {
+  finishTarget,
+  type HeldResult,
+  strandedTarget,
+  undeliveredProblems,
+} from "./held-target.ts";
 import { BUNDLED_SKILLS, type SkillSync, startSkillSync } from "./managed-skills.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
-import { CODEX_NOT_IDLE, groupingFor, recordRegroup, scheduleRegroup } from "./session-grouping.ts";
+import {
+  CODEX_NOT_IDLE,
+  groupingFor,
+  groupingPorts,
+  recordRegroup,
+  scheduleRegroup,
+} from "./session-grouping.ts";
 import { observeRegisteredSessions, runTmux } from "./session-observation.ts";
 import { modeMatches, remoteMatches, reportedSession } from "./session-plan.ts";
 import {
@@ -185,6 +197,7 @@ export interface RoleResult {
   instructions?: StartupInstructions | null;
   orientation?: Orientation;
   initialPrompt?: "requested";
+  handoffPrompt?: HeldResult["handoffPrompt"] | undefined;
 }
 
 /** The actions after which a session runs: launched, kept, or kept with repaired markers. */
@@ -521,18 +534,23 @@ async function reachCheckout(
   return { ...moved, orientation };
 }
 
+/** Whether a Codex conversation kept its earlier directory because it was not idle at its launch. */
+const deferred = ({ action, groupingStatus }: RoleResult): boolean =>
+  action === "launch-requested" && groupingStatus === "deferred";
+
 /** Schedule the regroup of each session that a turn kept from it. A failure leaves it to the user. */
 function scheduleBusy(ports: PanePorts, roleList: RoleList, roles: RoleResult[]): RoleResult[] {
   const { root, stateDir } = workspaceLayout(roleList);
   return roles.map((result) => {
-    const id = roleEntry(roleList, result.role).conversations.claude;
-    if (!result.busy || id === null) {
+    const { conversations, harness } = roleEntry(roleList, result.role);
+    const id = conversations[harness];
+    if (!(result.busy || deferred(result)) || id === null) {
       return result;
     }
     const regroup: LastRegroup = {
       at: new Date(ports.now()).toISOString(),
       action: "scheduled",
-      reason: "The session was busy during start",
+      reason: result.busy ? "The session was busy during start" : CODEX_NOT_IDLE,
     };
     try {
       scheduleRegroup(ports.tmux, root, result.role);
@@ -656,8 +674,20 @@ async function startWorkspace(
       pendingFreshTargets.splice(pendingFreshTargets.indexOf(exact), 1);
     }
   };
+  const held = options.handoff?.state === "completed" ? null : options.handoff;
+  const stranded: NonNullable<ReturnType<typeof strandedTarget>>[] = [];
   for (const role of roles) {
     refreshFreshTargets();
+    // Such a target is finished rather than launched. --new asks for another one instead.
+    const target =
+      held?.to === "claude" && !options.newConversation
+        ? strandedTarget(ports, confirmedRoleList, settings, held, role)
+        : null;
+    if (target) {
+      stranded.push(target);
+      roleResults.push({ role, harness: "claude", state: "blocked" });
+      continue;
+    }
     const entry = roleEntry(confirmedRoleList, role);
     const harness = options.handoff?.to ?? entry.harness;
     // start --all skips roles that Coordination Kit has not bound.
@@ -699,8 +729,22 @@ async function startWorkspace(
     options.handoff,
     options.newConversation,
   );
+  const finished: RoleResult[] = held
+    ? await Promise.all(
+        stranded.map((target) =>
+          finishTarget(
+            { ...ports, ...groupingPorts(ports) },
+            confirmedRoleList,
+            settings,
+            held,
+            target,
+          ),
+        ),
+      )
+    : [];
   const settled = prompted.map(
-    (result) => moved.find((candidate) => candidate.role === result.role) ?? result,
+    (result) =>
+      [...moved, ...finished].find((candidate) => candidate.role === result.role) ?? result,
   );
   const runnerPorts: RunnerPorts = {
     dk: ports.dk ?? workspaceDk(root),
@@ -709,24 +753,21 @@ async function startWorkspace(
   const runner = manageRunner ? reconcileRunner(runnerPorts, root, deliveryNotify) : null;
   // Last, because a scheduled regroup waits only a bounded time for the locks of start. A held
   // handoff target is not its role's session yet.
-  const report = options.handoff ? settled : scheduleBusy(ports, confirmedRoleList, settled);
+  const report = held ? settled : scheduleBusy(ports, confirmedRoleList, settled);
   const problems = [
     ...blockedProblems(report, runner),
     ...unsentProblems(report),
+    ...undeliveredProblems(held, report),
     ...unverifiedGroupProblems(
       // A Codex conversation that is not idle at its launch keeps its earlier directory.
-      report.map(({ action, group, groupingStatus, regroup, role }) =>
-        action === "launch-requested" && groupingStatus === "deferred"
-          ? {
-              role,
-              group: {
-                state: "unverified",
-                directory: null,
-                reason: CODEX_NOT_IDLE,
-              },
-            }
-          : { role, ...(group ? { group } : {}), ...(regroup ? { regroup } : {}) },
-      ),
+      report.map((result) => {
+        const { regroup, role } = result;
+        const group: Group | undefined = deferred(result)
+          ? { state: "unverified", directory: null, reason: CODEX_NOT_IDLE }
+          : result.group;
+        return { role, ...(group ? { group } : {}), ...(regroup ? { regroup } : {}) };
+      }),
+      held !== null,
     ),
     ...threadNameProblems(report),
     ...report

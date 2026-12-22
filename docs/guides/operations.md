@@ -63,10 +63,11 @@ conversation.
 If `regroup` fails, exit the session and run `workspace-kit start ADDRESS`.
 
 A held handoff target is not its role's session yet, so `regroup` does not reach
-it. Type `/cd CHECKOUT` in it with the checkout from the message, after
-`/remote-control is active` shows when Remote Control is on. It gets its handoff
-prompt by itself when it moves within 600 seconds of its launch; after that, exit
-it and run `workspace-kit start --handoff ID` again.
+it. Run `workspace-kit start --handoff ID` again, without `--new`. It finds the
+target that it launched, moves it in the same way and reports whether the target
+collected its handoff prompt, which waits 600 seconds from the launch. After that
+it reports `handoff-prompt-not-delivered`: exit the session and run the command
+that the message names.
 
 ### Regroup a session in its native app
 
@@ -83,7 +84,8 @@ question, and reports it. A session can regroup itself: the work runs once its
 turn ends, and `status` shows the outcome as `regroup`. See
 [regroup](../reference/commands.md#regroup).
 
-By hand, in an idle Claude session: run `/remote-control` and choose
+Only as a fallback, when the command itself cannot run, regroup by hand in an
+idle Claude session: run `/remote-control` and choose
 "Disconnect this session". If `status` gives the session a `launchCwd`, run
 `/cd ROOT/.workspace-kit/group`, after checking that its `.claude/settings.json`
 has the [content that `regroup` writes](../design/architecture.md#session-groups).
@@ -145,7 +147,8 @@ explicitly for repository commands because the saved Codex working directory can
 be the workspace.
 
 Run `workspace-kit regroup ADDRESS` for an idle managed conversation to restore its
-grouping without restarting its frontend. `start` does the same. A busy conversation defers the change.
+grouping without restarting its frontend. `start` does the same, and schedules a
+`regroup --when-idle` for a conversation that is not idle at its launch.
 After `/clear` or `/new`, the managed pane hook reapplies grouping after verifying
 the new binding. Fresh manual Codex launches join first, then use the same
 `start` command once Workspace Kit can verify the managed frontend.

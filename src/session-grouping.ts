@@ -31,6 +31,8 @@ export interface GroupingContext {
   observe: (role: string) => Session | undefined;
   /** The registry now, or null when it changed since roleList. */
   current: () => RoleList | null;
+  /** The command that finishes an interrupted regroup: `regroup ROLE` when absent. */
+  finish?: string;
 }
 
 /**

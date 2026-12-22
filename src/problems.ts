@@ -46,6 +46,7 @@ export type ProblemCode =
   // start
   | "skills-install-failed"
   | "instructions-not-sent"
+  | "handoff-prompt-not-delivered"
   | "codex-thread-name-failed"
   | "codex-thread-grouping-failed"
   | "codex-pane-hook-failed"

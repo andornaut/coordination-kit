@@ -20,6 +20,7 @@ import { fileURLToPath } from "node:url";
 import { test, type TestContext } from "vitest";
 
 import { main as regroup } from "./regroup.ts";
+import { marker } from "./session-plan.ts";
 import { main as sessions } from "./sessions.ts";
 import { main as start } from "./start.ts";
 import { main as stop } from "./stop.ts";
@@ -106,7 +107,11 @@ function workspace(t: TestContext, names = ["app"], directory = "workspace") {
   /** Runs for each launched session once its channel dialog is confirmed. */
   const launch = { register: (claude: FakeClaude) => claude.register() };
   const all = () => Object.values(claudes).filter(({ running }) => running);
-  const extra: { panes: Pane[]; processes: ProcessInfo[] } = { panes: [], processes: [] };
+  const extra: { panes: Pane[]; processes: ProcessInfo[]; handoffMarker: string } = {
+    panes: [],
+    processes: [],
+    handoffMarker: "",
+  };
   let report: any;
   const ports: Ports = {
     env: { HOME: join(dir, "home") },
@@ -123,6 +128,9 @@ function workspace(t: TestContext, names = ["app"], directory = "workspace") {
       tmuxCalls.push(args);
       if (args[0] === "list-sessions" || args[0] === "set-option" || args[0] === "run-shell") {
         return "";
+      }
+      if (args[0] === "show-options" && args.at(-1) === "@session-handoff-marker") {
+        return extra.handoffMarker;
       }
       if (args[0] === "new-session") {
         const claude = live(args[args.indexOf("-n") + 1]!);
@@ -529,7 +537,7 @@ test("a scheduled regroup gives up after its bounded wait and says why", async (
 });
 
 test("regroup sets a Codex directory, skips a busy thread and reports Vibe as unsupported", async (t) => {
-  const { extra, ports, root, run, state } = workspace(t, ["codex", "vibe"]);
+  const { extra, ports, root, run, state, tmuxCalls } = workspace(t, ["codex", "vibe"]);
   const [codex, vibe] = state.roles as [any, any];
   Object.assign(codex, { harness: "codex", codexNativeCwd: root });
   codex.conversations = { claude: null, codex: conversation(0), mistral: null };
@@ -599,6 +607,12 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
   assert.equal(launched.code, 1);
   assert.ok(codes(launched.report).includes("group-unverified"));
   assert.equal(launched.report.sessions[0].groupingStatus, "deferred");
+  assert.equal(launched.report.sessions[0].regroup.action, "scheduled");
+  assert.match(launched.report.problems.at(-1).message, /A regroup is scheduled/);
+  const scheduled = tmuxCalls.filter((args) =>
+    args.at(-1)!.includes("'regroup' '--when-idle' 'codex'"),
+  );
+  assert.equal(scheduled.length, 1);
   // Its commands run under the app server, so only the thread ID identifies the caller.
   directory = codex.cwd;
   ports.env = { ...ports.env, CODEX_THREAD_ID: conversation(0) };
@@ -806,6 +820,108 @@ test("regroup refuses a group directory that is not its own in the same reposito
     assert.deepEqual(app.submitted, []);
     assert.deepEqual(readdirSync(cwd("app")), []);
   }
+});
+
+/** A Claude target of a held handoff, live in DIRECTORY with its prompt waiting. */
+function heldTarget(t: TestContext, directory: (root: string) => string, joined: boolean) {
+  const fixture = workspace(t);
+  const { extra, live, root, state } = fixture;
+  const app = live("app");
+  app.process.cwd = directory(root);
+  const id = conversation(0);
+  app.pane.marker = marker(1, "app", "claude", id);
+  extra.handoffMarker = "ho-1";
+  Object.assign(state.roles[0]!, {
+    harness: "codex",
+    conversations: { claude: joined ? id : null, codex: conversation(1), mistral: null },
+  });
+  Object.assign(state, {
+    handoffs: { "ho-1": { state: "preparing", to: "claude", roles: ["app"] } },
+  });
+  const prompt = join(root, `.workspace-kit/session-frontends/${id}.prompt.txt`);
+  mkdirSync(join(prompt, ".."), { recursive: true });
+  writeFileSync(prompt, "Prepare handoff ho-1");
+  return { ...fixture, app, prompt };
+}
+
+test("start --handoff finishes a held target that was left outside its checkout", async (t) => {
+  for (const [directory, joined, hookWaits] of [
+    [(root) => root, true, true],
+    [groupDir, false, true],
+    [groupDir, true, false],
+    [(root) => root, false, false],
+  ] as [(root: string) => string, boolean, boolean][]) {
+    const { app, clock, cwd, prompt, root, run, sent, tmuxCalls } = heldTarget(
+      t,
+      directory,
+      joined,
+    );
+    if (hookWaits) {
+      app.after = (command) => {
+        if (command === `/cd ${cwd("app")}`) {
+          clock.at(clock.now() + 1000, () => rmSync(prompt));
+        }
+      };
+    }
+    // eslint-disable-next-line no-await-in-loop
+    const { code, report } = await run(start, "--handoff", "ho-1");
+    const [session] = report.sessions;
+    assert.equal(session.state, "live", JSON.stringify(report.problems));
+    assert.equal(session.action, "moved");
+    assert.equal(session.conversation, conversation(0));
+    assert.equal(session.registered, joined);
+    assert.deepEqual(session.group, { state: "verified", directory: root });
+    assert.deepEqual(app.submitted, [
+      "/remote-control",
+      "Up",
+      "Up",
+      "Enter",
+      "/rename app",
+      "/remote-control",
+      `/cd ${cwd("app")}`,
+    ]);
+    assert.equal(session.handoffPrompt, hookWaits ? "collected" : "not-collected");
+    assert.equal(code, hookWaits ? 0 : 1);
+    assert.deepEqual(codes(report), hookWaits ? [] : ["handoff-prompt-not-delivered"]);
+    if (!hookWaits) {
+      const command = `start --handoff ho-1 app${joined ? "" : " --new"}`;
+      assert.ok(report.problems[0].message.endsWith(command), report.problems[0].message);
+    }
+    assert.deepEqual(sent, []);
+    assert.ok(!tmuxCalls.some(([name]) => name === "new-session" || name === "run-shell"));
+  }
+});
+
+test("start --handoff leaves a target that is not ready or not its own", async (t) => {
+  const { app, run } = heldTarget(t, (root) => root, false);
+  app.footer = "  esc to interrupt";
+  const busy = await run(start, "--handoff", "ho-1");
+  assert.equal(busy.code, 1);
+  assert.deepEqual(codes(busy.report), ["checkout-not-reached"]);
+  assert.match(busy.report.problems[0].message, /is busy.*start --handoff ho-1 app$/);
+  assert.deepEqual(app.submitted, []);
+  // Neither another handoff's target nor a pane with an inexact marker is this one's.
+  for (const change of [
+    ({ extra }: ReturnType<typeof heldTarget>) => (extra.handoffMarker = "ho-2"),
+    ({ app }: ReturnType<typeof heldTarget>) => (app.pane.marker = "sessions-r1-0"),
+  ]) {
+    const fixture = heldTarget(t, (root) => root, false);
+    change(fixture);
+    // eslint-disable-next-line no-await-in-loop
+    const { report } = await fixture.run(start, "--handoff", "ho-1");
+    assert.equal(report.sessions[0].state, "blocked");
+    assert.match(report.problems[0].message, /no registered claude conversation/);
+    assert.deepEqual(fixture.app.submitted, []);
+  }
+});
+
+test("a failed step in a held target names the handoff command", async (t) => {
+  const { app, run } = heldTarget(t, (root) => root, true);
+  app.ignored.add("/remote-control");
+  const { code, report } = await run(start, "--handoff", "ho-1");
+  assert.equal(code, 1);
+  assert.match(JSON.stringify(report.sessions[0]), /run workspace-kit start --handoff ho-1 app/);
+  assert.doesNotMatch(JSON.stringify(report), /run workspace-kit regroup app"/);
 });
 
 test("regroup refuses a root whose path has glob characters", async (t) => {

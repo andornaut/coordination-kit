@@ -499,9 +499,10 @@ export class LaunchRefused extends Error {
   }
 }
 
-/** A problem for each of SESSIONS whose group is not verified. */
+/** A problem for each of SESSIONS whose group is not verified. HELD is for handoff targets. */
 export function unverifiedGroupProblems(
   sessions: Pick<Session, "group" | "regroup" | "role">[],
+  held = false,
 ): Problem[] {
   return sessions
     .filter(({ group }) => group?.state === "unverified")
@@ -511,7 +512,7 @@ export function unverifiedGroupProblems(
         `${role}: the session's group in its app is not verified: ${String(group?.reason)}. ${
           regroup?.action === "scheduled"
             ? "A regroup is scheduled for when the session is idle"
-            : `Run workspace-kit regroup ${role}`
+            : `Run workspace-kit regroup ${role}${held ? " once the handoff completes" : ""}`
         }`,
         role,
       ),
