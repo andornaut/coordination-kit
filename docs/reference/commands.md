@@ -228,23 +228,24 @@ another agent as a peer request, doing it without asking when it is in approved 
 and without external side effects, and asking when its scope is unclear or it is consequential and
 not already approved; changes without a work item, the user's own included, are normal, so build on
 commits and leave uncommitted changes you did not make alone; use a work item only when work gets
-its own branch, goes to another agent or must survive a restart, not for a small fix or request; and
-message another workspace with `msg send --workspace`. Each [crew join](#crew-join) refreshes an
-existing section, so it follows a kit upgrade without rerunning `init`.
+its own branch, goes to another agent or must survive a restart, not for a small fix or request;
+work on an item in its own worktree; message only when someone must act, or with `--fyi`; leave the
+questions and holds of other crews to them; and message another workspace with `msg send
+--workspace`. Each [crew join](#crew-join) refreshes an existing section, so it follows a kit
+upgrade without rerunning `init`.
 
 In a root whose `coordination-kit.json` already has several apps, `init` leaves the configuration
 alone and writes the same section to the `AGENTS.md` of the root and of each app's checkout, under
 the rules above for each file and that checkout's own `.git/info/exclude`. Apps that share a
 checkout, an app inside the root's checkout included, share one section, which names all their
 crews; the root's names the crews of the app at `.` and of any app inside it. The Coordination Kit
-command carries the workspace's `--root`, and the Delivery Kit line appears when Delivery Kit is
-installed in the root's `node_modules`, the one Workspace Kit runs, as
-`node <path> --root <root> COMMAND`. The output is `{apps, configFile, duplicate: true,
-registryFile, revision, instructions, unavailable}`: `instructions` lists each file as `{apps,
-action, content, path, localExclude}`, and `unavailable` each app whose checkout cannot be read as
-`{app, reason}`, with `app-path-missing` or `app-checkout-unavailable`; nothing is written there. The
-options `--app`, `--name`, `--short` and `--crew` set up a new standalone root and are refused there
-with `shared-workspace-layout`.
+command carries the workspace's `--root`, and Delivery Kit and Workspace Kit each have a line, as
+`node <path> --root <root> COMMAND`, when installed in the root's `node_modules`. The output is
+`{apps, configFile, duplicate: true, registryFile, revision, instructions, unavailable}`:
+`instructions` lists each file as `{apps, action, content, path, localExclude}`, and `unavailable`
+each app whose checkout cannot be read as `{app, reason}`, with `app-path-missing` or
+`app-checkout-unavailable`; nothing is written there. The options `--app`, `--name`, `--short` and
+`--crew` set up a new standalone root and are refused there with `shared-workspace-layout`.
 
 `init` never creates or edits `.gitignore`. Git must already ignore the
 [state folder](configuration.md#kit-state) `.coordination-kit/`, which the store requires;

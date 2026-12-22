@@ -215,6 +215,11 @@ describe("standalone init", () => {
         "  and ask only when they conflict with its intent.",
         "- Use a work item when work gets its own branch, goes to another agent or must survive a",
         "  restart. A small fix the user asks for, or a small request from another agent, needs none.",
+        "- Work on an item in `.worktrees/<work-id>` on branch `<work-id>`. Remove both once the work is",
+        "  merged or abandoned.",
+        "- Send a message only when another agent must act or decide, or add `--fyi` for news. Close each",
+        "  message once it is handled.",
+        "- Never answer, cancel or release another crew's question or hold.",
         "- Message another workspace on this machine with `msg send --workspace PATH --body TEXT`,",
         "  PATH being the folder of its coordination-kit.json.",
         "<!-- END coordination-kit: standalone -->",
@@ -658,6 +663,7 @@ describe("workspace init", () => {
     for (const [name, description] of [
       ["coordination-kit", "Crews and messages."],
       ["delivery-kit", "Scheduled delivery."],
+      ["workspace-kit", "Session orchestration"],
     ] as const) {
       mkdirSync(join(modules, name, "dist"), { recursive: true });
       writeFileSync(
@@ -685,6 +691,7 @@ describe("workspace init", () => {
     const { base, config, initAt, modules, root } = workspace();
     const ck = `node ${join(modules, "coordination-kit", "dist/cli.js")}`;
     const dk = `node ${join(modules, "delivery-kit", "dist/cli.js")}`;
+    const wk = `node ${join(modules, "workspace-kit", "dist/cli.js")}`;
     const exclude = (path: string) => join(path, ".git", "info", "exclude");
     const archieExclude = read(exclude(join(base, "archie")));
     const first = await initAt();
@@ -717,7 +724,7 @@ describe("workspace init", () => {
     expect(read(join(root, "coordination-kit.json"))).toBe(config);
     expect(existsSync(join(root, "docs"))).toBe(false);
     const ada = read(join(base, "ada", "AGENTS.md"));
-    expect(ada.split("\n").slice(0, 10)).toEqual([
+    expect(ada.split("\n").slice(0, 11)).toEqual([
       "<!-- BEGIN coordination-kit: standalone -->",
       "## Coordination Kit for ada, ada-docs",
       "",
@@ -726,6 +733,8 @@ describe("workspace init", () => {
       `- Coordination Kit: Crews and messages. Run \`${ck} --root ${root} COMMAND\`; \`help\` ` +
         "lists the commands.",
       `- Delivery Kit: Scheduled delivery. Run \`${dk} --root ${root} COMMAND\`; \`help\` ` +
+        "lists the commands.",
+      `- Workspace Kit: Session orchestration. Run \`${wk} --root ${root} COMMAND\`; \`help\` ` +
         "lists the commands.",
       "",
       "In each new session, run `crew join CREW` with your crew (ada/art, ada/tech, ada-docs) once. " +

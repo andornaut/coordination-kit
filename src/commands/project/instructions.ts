@@ -53,7 +53,8 @@ export function standaloneScope(root: string, config: ProjectSettings): SectionS
 /**
  * One line per installed kit: its purpose and command prefix. Coordination Kit is the running
  * package. Delivery Kit counts when its package is installed beside it in a standalone root, which
- * it runs from, and in a workspace's own `node_modules`, the one Workspace Kit runs, with `--root`.
+ * it runs from. In a workspace it and Workspace Kit count in the root's own `node_modules` and run
+ * with `--root`.
  */
 function kitLines(entry: string | undefined, scope: SectionScope): string[] {
   const own =
@@ -68,19 +69,24 @@ function kitLines(entry: string | undefined, scope: SectionScope): string[] {
         "`help` lists the commands.",
     );
   }
-  const delivery = scope.workspace
-    ? join(scope.root, "node_modules", "@andornaut", "delivery-kit")
-    : join(dirname(own), "delivery-kit");
-  const deliveryKit = entry === undefined ? null : packageOf(delivery);
-  if (deliveryKit !== null) {
-    const cli = `node ${shellWord(join(delivery, deliveryKit.bin))}`;
-    lines.push(
-      `- Delivery Kit: ${deliveryKit.description} ${
-        scope.workspace
-          ? `Run \`${cli} --root ${shellWord(scope.root)} COMMAND\`; `
-          : `Run \`${cli} COMMAND\` from this directory; `
-      }\`help\` lists the commands.`,
-    );
+  const beside = scope.workspace ? join(scope.root, "node_modules", "@andornaut") : dirname(own);
+  const others: readonly (readonly [name: string, folder: string])[] = [
+    ["Delivery Kit", "delivery-kit"],
+    ...(scope.workspace ? ([["Workspace Kit", "workspace-kit"]] as const) : []),
+  ];
+  for (const [name, folder] of entry === undefined ? [] : others) {
+    const kit = packageOf(join(beside, folder));
+    if (kit !== null) {
+      const cli = `node ${shellWord(join(beside, folder, kit.bin))}`;
+      const purpose = kit.description.replace(/\.?$/u, ".");
+      lines.push(
+        `- ${name}: ${purpose} ${
+          scope.workspace
+            ? `Run \`${cli} --root ${shellWord(scope.root)} COMMAND\`; `
+            : `Run \`${cli} COMMAND\` from this directory; `
+        }\`help\` lists the commands.`,
+      );
+    }
   }
   return lines;
 }
@@ -117,6 +123,11 @@ function projectInstructions(entry: string | undefined, scope: SectionScope): st
     "  and ask only when they conflict with its intent.",
     "- Use a work item when work gets its own branch, goes to another agent or must survive a",
     "  restart. A small fix the user asks for, or a small request from another agent, needs none.",
+    "- Work on an item in `.worktrees/<work-id>` on branch `<work-id>`. Remove both once the work is",
+    "  merged or abandoned.",
+    "- Send a message only when another agent must act or decide, or add `--fyi` for news. Close each",
+    "  message once it is handled.",
+    "- Never answer, cancel or release another crew's question or hold.",
     "- Message another workspace on this machine with `msg send --workspace PATH --body TEXT`,",
     "  PATH being the folder of its coordination-kit.json.",
     "",
