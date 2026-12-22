@@ -110,7 +110,9 @@ describe("the verb wrapper", () => {
     const { root } = makeFixture();
     expect(await run({}, root, "work", "lst")).toEqual({
       code: EXIT_USAGE,
-      err: 'coordination-kit: unknown command "lst"\nHint: run coordination-kit work --help\n',
+      err:
+        'coordination-kit: unknown command "lst"; work takes list, show, history, new, take, drop, ' +
+        "file, block, unblock, review, ready, close, sync\nHint: run coordination-kit work --help\n",
       out: "",
     });
     expect(await run({}, root, "bogus")).toEqual({

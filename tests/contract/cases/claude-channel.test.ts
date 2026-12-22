@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { CLI } from "../lib/adapter.ts";
+import { bare, CLI, execute } from "../lib/adapter.ts";
 import { Channel, claudeGame } from "../lib/claude-fixture.ts";
 import { workspaces } from "../lib/cases.ts";
 import type { Workspace } from "../lib/workspace.ts";
@@ -20,6 +20,12 @@ function wake(ws: Workspace, seq: number, count: number): void {
   );
 }
 
+/** Leave a message waiting for the coordinator, without which no wake is announced. */
+async function message(ws: Workspace): Promise<void> {
+  const send = ["msg", "send", "--to", "game-coordinator", "--body", "Waiting."];
+  expect((await execute(bare(ws, ["--root", ws.coordinator, ...send]))).code).toBe(0);
+}
+
 describe("wake serve server", () => {
   const workspace = workspaces();
 
@@ -32,6 +38,7 @@ describe("wake serve server", () => {
     const { result } = channel.messages.find((message) => message.id === 1)!;
     expect(result.capabilities).toEqual({ experimental: { "claude/channel": {} } });
     expect(result.serverInfo).toEqual({ name: "coordination-kit", version: "1" });
+    await message(ws);
     wake(ws, 1, 2);
     await channel.collect(300);
     expect(channel.channel()).toEqual([]);
@@ -67,9 +74,9 @@ describe("wake serve server", () => {
     const channel = Channel.open(ws, entry);
     const { pid } = channel.resident.child;
     channel.initialize();
-    // A wake file present at the start, with no message waiting, is not announced.
     await channel.waitFor(() => channel.messages.some((message) => message.id === 1));
     channel.initialized();
+    await message(ws);
     wake(ws, 1, 1);
     await channel.waitFor(() => channel.channel().length === 1);
     expect(status()).toMatchObject({ distSha256: first, pid, replaces: true });

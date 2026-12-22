@@ -85,7 +85,8 @@ const INBOX = {
   options: INBOX_OPTIONS,
   summary:
     "take the messages offered to your session and list them with their bodies beside your " +
-    "crew's other open messages, closing those for information only; --peek records nothing",
+    "crew's other open messages, closing those for information only; close each other one with " +
+    "msg close once handled; --peek lists them without taking them",
   text: "default",
 } as const satisfies GroupedSpec;
 /** Commands by their words: a noun group and its verb. */
@@ -132,7 +133,7 @@ export const SPECS = {
     options: MSG_CLOSE_OPTIONS,
     summary:
       "close messages as handled or superseded, all or none, optionally citing the linked user answer as question:ID " +
-      "evidence and recording the work item it continues in",
+      "evidence and recording the work item it continues in; REF is one word, such as commit:SHA",
     text: "default",
     values: { question: "SAFE_ID" },
   },
@@ -416,7 +417,7 @@ export const SPECS = {
     options: WORK_CLOSE_OPTIONS,
     summary:
       "close an item as its work file on the default branch says: a done item once its released " +
-      "commit is pushed and its CI passed, a cancelled or superseded one at once",
+      "commit is pushed and its CI passed, or had no runs for 120 seconds, a cancelled or superseded one at once",
     values: { "ci-timeout": "DURATION" },
   },
   "work sync": {

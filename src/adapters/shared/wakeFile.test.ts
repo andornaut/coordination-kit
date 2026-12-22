@@ -104,7 +104,9 @@ describe("WakeWatcher", () => {
     expect(watcher.poll()).toEqual({ count: 0, seq: 0, session: SESSION });
     expect(watcher.poll()).toBeUndefined();
     expect(writeWakeFile(layout, WAKE)).toBe(1);
-    expect(watcher.poll()).toMatchObject({ seq: 1 });
+    expect(watcher.poll()).toBeUndefined();
+    answer(true);
+    await vi.waitFor(() => expect(watcher.poll()).toMatchObject({ seq: 1 }));
     // A restart asks again; a wake written while it asks is the one announcement.
     rmSync(path);
     watcher.restart();
@@ -223,7 +225,14 @@ describe("WakeWatcher", () => {
     expect(watcher.poll()).toBeUndefined();
     answer(false);
     await vi.waitFor(() => expect(watcher.seen).toBe(1));
-    expect(watcher.poll()).toMatchObject({ seq: 2 });
+    // The later wake is checked too, and announces nothing once its messages were read.
+    expect(watcher.poll()).toBeUndefined();
+    answer(true);
+    await vi.waitFor(() => expect(watcher.poll()).toMatchObject({ seq: 2 }));
+    writeWakeFile(layout, WAKE);
+    expect(watcher.poll()).toBeUndefined();
+    answer(false);
+    await vi.waitFor(() => expect(watcher.seen).toBe(3));
     expect(watcher.poll()).toBeUndefined();
   });
 

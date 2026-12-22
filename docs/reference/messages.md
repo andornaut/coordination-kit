@@ -288,14 +288,16 @@ conversation and a renamed crew apply at once.
 
 After `notifications/initialized` the server polls its session's wake file after every client message
 and every 5 seconds (`--poll DURATION`). Each seq increase emits one notification with the
-[notice](#wake-notices) and `meta` `{"kind":"wake","seq":"N"}`. Increases between two polls
+[notice](#wake-notices) and `meta` `{"kind":"wake","seq":"N"}`, once a check at that poll finds
+that messages offered to the session still wait; a session that already read them gets no wake.
+Increases between two polls
 coalesce, a seq is never announced twice and a lower seq is never announced. At each start of its
 watch (the server's start, the first poll that finds its session after a later join, and a new
 session record after a leave and a join or a rename) the server writes its status file, then asks
 whether messages offered to the session wait, and announces once if they do: the wake file's seq,
 or seq 0 when the session has no wake file yet, as when its first message came before the server
 ran. Otherwise the present seq counts as announced, so a restart does not repeat it. The seq is
-read before that check, so a wake written during it is announced, and one written before the next
+read before that check, so a wake written during it is checked too, and one written before the next
 poll is the one announcement. A replaced server keeps the seq its predecessor announced only for
 the same session record. A torn or malformed file is skipped until a later poll. While
 [wakes are paused](commands.md#wake-pause) the server announces nothing, and it announces a

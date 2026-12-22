@@ -89,7 +89,7 @@ describe("standalone init", () => {
     });
     const first = readFileSync(path, "utf8");
     expect(first.startsWith(custom)).toBe(true);
-    expect(first).toContain("Each command prints the next one.");
+    expect(first).toContain("lists a topic's commands.");
     expect(existsSync(join(root, "docs", "work"))).toBe(true);
     expect(git(root, ["check-ignore", "--", "AGENTS.md"])).toContain("AGENTS.md");
     expect(await run(init, root, "--app", "sample")).toMatchObject({
@@ -99,7 +99,7 @@ describe("standalone init", () => {
     expect(readFileSync(path, "utf8")).toBe(first);
     writeFileSync(
       path,
-      `${first.replace("Each command prints", "Stale managed instructions.")}After.\r\n`,
+      `${first.replace("`help TOPIC` lists", "Stale managed instructions.")}After.\r\n`,
     );
     expect(await run(init, root, "--app", "sample")).toMatchObject({ code: EXIT_OK });
     expect(readFileSync(path, "utf8")).toBe(`${first}After.\r\n`);
@@ -196,7 +196,9 @@ describe("standalone init", () => {
         `- Delivery Kit: Scheduled delivery. Run \`${dk} COMMAND\` from this directory; \`help\` ` +
           "lists the commands.",
         "",
-        `In each new session, run \`crew join ${project}\` once. Each command prints the next one.`,
+        `In each new session, run \`crew join ${project}\` once. A session that restarts, resumes or ` +
+          "compacts its",
+        "context stays joined. `help TOPIC` lists a topic's commands.",
         "",
         "- Act only within the approved scope. The user's standing approvals and restrictions, in this",
         "  conversation, your work items and these instructions, carry over into this session. Keep to",
@@ -215,14 +217,17 @@ describe("standalone init", () => {
         "  commit, stash, revert or tidy uncommitted changes you did not make. Adapt your work to them,",
         "  and ask only when they conflict with its intent.",
         "- Use a work item when work gets its own branch, goes to another agent or must survive a",
-        "  restart. A small fix the user asks for needs none.",
+        "  restart. A small fix the user asks for needs none. Stricter rules of this project win.",
+        "- An item goes through `work new`, `work take`, `work ready` and `work close`. Commit its work file",
+        "  on the default branch; set `status: done` there with the finished change.",
         "- Work on an item in `.worktrees/<work-id>` on branch `<work-id>`. Remove both once the work is",
         "  merged or abandoned.",
-        "- Send a message only when another agent must act or decide, or add `--fyi` for news. Close each",
-        "  message once it is handled.",
+        "- Send a message only when another agent must act or decide, or add `--fyi` for news. `msg inbox`",
+        "  takes the messages for you; close each one once it is handled. `--peek` only looks.",
         "- Never answer, cancel or release another crew's question or hold.",
-        "- Message another workspace on this machine with `msg send --workspace PATH --body TEXT`,",
-        "  PATH being the folder of its coordination-kit.json.",
+        "- Message another workspace on this machine with",
+        "  `msg send --workspace PATH --to CREW --body TEXT`, PATH being the folder of its",
+        "  coordination-kit.json. Without `--to` it goes to that root's own crew.",
         "<!-- END coordination-kit: standalone -->",
         "",
       ].join("\n"),
@@ -733,19 +738,22 @@ describe("workspace init", () => {
       "",
       `- Coordination Kit: Crews and messages. Run \`${ck} --root ${root} COMMAND\`; \`help\` ` +
         "lists the commands.",
-      `- Delivery Kit: Scheduled delivery. Run \`${dk} --root ${root} COMMAND\`; \`help\` ` +
-        "lists the commands.",
       `- Workspace Kit: Session orchestration. Run \`${wk} --root ${root} COMMAND\`; \`help\` ` +
         "lists the commands.",
       "",
       "In each new session, run `crew join CREW` with your crew (ada/art, ada/tech, ada-docs) once. " +
-        "Each command prints the next one.",
+        "A session that restarts, resumes or compacts its",
+      "context stays joined. `help TOPIC` lists a topic's commands.",
       "",
     ]);
     // The rules are those of a standalone root.
     const rules = (text: string) => text.slice(text.indexOf("- Act only"));
     const games = read(join(root, "AGENTS.md"));
     expect(games).toContain("## Coordination Kit for games, tools\n");
+    // The root runs Delivery Kit; an app names it only with a delivery-kit.json.
+    const delivery = `- Delivery Kit: Scheduled delivery. Run \`${dk} --root ${root} COMMAND\`; `;
+    expect(games).toContain(delivery);
+    expect(ada).not.toContain("Delivery Kit:");
     expect(games).toContain("your crew (games/lead, games/tech, tools) once.");
     expect(rules(games)).toBe(rules(ada));
     expect(rules(ada)).toContain("- Message another workspace on this machine");
@@ -766,6 +774,9 @@ describe("workspace init", () => {
     });
     expect(read(join(root, "AGENTS.md"))).toBe(games);
     expect(read(join(base, "ada", "AGENTS.md"))).toBe(ada);
+    writeFileSync(join(base, "ada", "delivery-kit.json"), "{}\n");
+    await initAt();
+    expect(read(join(base, "ada", "AGENTS.md"))).toContain(delivery);
     expect([root, join(base, "ada")].map((path) => read(exclude(path)))).toEqual(excludes);
 
     // The options of a new standalone root do not apply.

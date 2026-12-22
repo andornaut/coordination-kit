@@ -43,18 +43,26 @@ export interface SectionScope {
   readonly root: string;
   /** Whether the root is a workspace of several apps rather than the section's own folder. */
   readonly workspace: boolean;
+  /** Whether the section names Delivery Kit when it is installed. */
+  readonly delivery: boolean;
 }
 
 /** The scope of a standalone root's section. */
 export function standaloneScope(root: string, config: ProjectSettings): SectionScope {
-  return { crews: config.project.crews, root, title: config.project.id, workspace: false };
+  return {
+    crews: config.project.crews,
+    delivery: true,
+    root,
+    title: config.project.id,
+    workspace: false,
+  };
 }
 
 /**
  * One line per installed kit: its purpose and command prefix. Coordination Kit is the running
  * package. Delivery Kit counts when its package is installed beside it in a standalone root, which
- * it runs from. In a workspace it and Workspace Kit count in the root's own `node_modules` and run
- * with `--root`.
+ * it runs from. In a workspace the root and each app with a `delivery-kit.json` name it; it and
+ * Workspace Kit count in the root's own `node_modules` and run with `--root`.
  */
 function kitLines(entry: string | undefined, scope: SectionScope): string[] {
   const own =
@@ -71,7 +79,7 @@ function kitLines(entry: string | undefined, scope: SectionScope): string[] {
   }
   const beside = scope.workspace ? join(scope.root, "node_modules", "@andornaut") : dirname(own);
   const others: readonly (readonly [name: string, folder: string])[] = [
-    ["Delivery Kit", "delivery-kit"],
+    ...(scope.delivery ? ([["Delivery Kit", "delivery-kit"]] as const) : []),
     ...(scope.workspace ? ([["Workspace Kit", "workspace-kit"]] as const) : []),
   ];
   for (const [name, folder] of entry === undefined ? [] : others) {
@@ -104,7 +112,8 @@ function projectInstructions(entry: string | undefined, scope: SectionScope): st
     "",
     ...kitLines(entry, scope),
     "",
-    `In each new session, run ${joining} once. Each command prints the next one.`,
+    `In each new session, run ${joining} once. A session that restarts, resumes or compacts its`,
+    "context stays joined. `help TOPIC` lists a topic's commands.",
     "",
     // The rules up to the worktree one are worded as in Workspace Kit's startup instructions.
     "- Act only within the approved scope. The user's standing approvals and restrictions, in this",
@@ -124,14 +133,17 @@ function projectInstructions(entry: string | undefined, scope: SectionScope): st
     "  commit, stash, revert or tidy uncommitted changes you did not make. Adapt your work to them,",
     "  and ask only when they conflict with its intent.",
     "- Use a work item when work gets its own branch, goes to another agent or must survive a",
-    "  restart. A small fix the user asks for needs none.",
+    "  restart. A small fix the user asks for needs none. Stricter rules of this project win.",
+    "- An item goes through `work new`, `work take`, `work ready` and `work close`. Commit its work file",
+    "  on the default branch; set `status: done` there with the finished change.",
     "- Work on an item in `.worktrees/<work-id>` on branch `<work-id>`. Remove both once the work is",
     "  merged or abandoned.",
-    "- Send a message only when another agent must act or decide, or add `--fyi` for news. Close each",
-    "  message once it is handled.",
+    "- Send a message only when another agent must act or decide, or add `--fyi` for news. `msg inbox`",
+    "  takes the messages for you; close each one once it is handled. `--peek` only looks.",
     "- Never answer, cancel or release another crew's question or hold.",
-    "- Message another workspace on this machine with `msg send --workspace PATH --body TEXT`,",
-    "  PATH being the folder of its coordination-kit.json.",
+    "- Message another workspace on this machine with",
+    "  `msg send --workspace PATH --to CREW --body TEXT`, PATH being the folder of its",
+    "  coordination-kit.json. Without `--to` it goes to that root's own crew.",
     "",
   ].join("\n");
 }
@@ -254,6 +266,7 @@ export function workspaceFolders(
     folder,
     scope: {
       crews: ids.flatMap((id) => layout.config.apps[id]!.crews),
+      delivery: folder === root || existsSync(join(folder, "delivery-kit.json")),
       root,
       title: ids.length === 0 ? basename(root) : ids.join(", "),
       workspace: true,

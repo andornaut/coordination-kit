@@ -1,5 +1,5 @@
 // The text forms of `msg inbox` and `msg close`, which agents read by default, and of `msg show`.
-import { ELSEWHERE } from "../../core/address.ts";
+import { ELSEWHERE, RESERVED_CREWS } from "../../core/address.ts";
 import { shellWord } from "../../core/cli/command.ts";
 import type { CloseOutput, InboxOutput } from "../../store/messages/service.ts";
 import type { MessageView, MessageWakeView } from "../../store/types.ts";
@@ -34,10 +34,19 @@ function sender(message: Sender): string {
   return message.fromRoot === null ? name : `${name} in ${message.fromRoot}`;
 }
 
-/** The command that answers a message from another workspace; CREW for an unknown session. */
-function reply({ from, fromRoot }: Sender): string[] {
+/**
+ * The command that answers a message; CREW for an unknown session of another workspace. A reserved
+ * sender and a declared one of this root, such as a delivery runner, may have no crew to answer.
+ */
+function reply({
+  from,
+  fromRoot,
+  senderVerification,
+}: Pick<MessageView, "from" | "fromRoot" | "senderVerification">): string[] {
   if (fromRoot === null) {
-    return [];
+    return senderVerification === "verified" && !RESERVED_CREWS.includes(from)
+      ? [`Reply: msg send --to ${from} --body TEXT`]
+      : [];
   }
   const to = from === ELSEWHERE ? "CREW" : from;
   return [`Reply: msg send --workspace ${shellWord(fromRoot)} --to ${to} --body TEXT`];

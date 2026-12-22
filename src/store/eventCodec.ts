@@ -2,9 +2,9 @@
 import { createHash } from "node:crypto";
 
 import {
-  ensure,
   type JsonObject,
   type MessageLink,
+  ReasonedStoreError,
   STORE_SCHEMA,
   type StoredEvent,
   StoreError,
@@ -12,6 +12,9 @@ import {
 
 /** A link or record reference: one token of at most 512 characters. */
 export const REF = /^[A-Za-z0-9][A-Za-z0-9._:/#@+-]{0,511}$/;
+/** What `REF` accepts, as refusals say it. */
+export const REF_FORM =
+  "a reference is one word without spaces or commas, such as commit:SHA, work:APP:ID or a path";
 const LINK_KIND = /^[a-z][a-z0-9-]{0,31}$/;
 
 /** JSON with object keys sorted at every depth and no whitespace; the hash input form. */
@@ -70,7 +73,12 @@ export function payloadJson(payload: JsonObject, key: string): string {
 export function normalizeLinks(links: readonly MessageLink[]): MessageLink[] {
   const seen = new Map<string, MessageLink>();
   for (const link of links) {
-    ensure(LINK_KIND.test(link.kind) && REF.test(link.ref), "invalid-link");
+    if (!LINK_KIND.test(link.kind) || !REF.test(link.ref)) {
+      throw new ReasonedStoreError(
+        "invalid-link",
+        `use KIND:ID with a lowercase KIND; ${REF_FORM}`,
+      );
+    }
     seen.set(`${link.kind}=${link.ref}`, { kind: link.kind, ref: link.ref });
   }
   return [...seen.entries()]

@@ -7,7 +7,7 @@
 
 import { WORK_ID } from "../../core/ids.ts";
 import type { Store } from "../db.ts";
-import { payloadText as text } from "../eventCodec.ts";
+import { payloadText as text, REF_FORM } from "../eventCodec.ts";
 import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
 import { WORK_KINDS } from "../projections/work.ts";
 import { secretShape } from "../secrets.ts";
@@ -410,7 +410,9 @@ export function readyWork(store: Store, actor: Actor, input: ReadyInput): WorkWr
     workText(input.summary, "invalid-summary");
   }
   for (const reference of input.evidence ?? []) {
-    ensure(reference.length <= 512 && !/\s/u.test(reference), "invalid-ref");
+    if (reference.length > 512 || /\s/u.test(reference)) {
+      throw new ReasonedStoreError("invalid-ref", REF_FORM);
+    }
     workText(reference, "invalid-ref");
   }
   return store.transaction(() => {

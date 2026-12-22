@@ -259,7 +259,13 @@ function unknownCommand(io: Io, words: readonly string[]): number | undefined {
   }
   // The hint names the help of the topic the word follows, or the top-level help.
   const topic = known.length === 0 ? null : known.join(" ");
-  return usage(io, topic, {}, new Usage(`unknown command ${JSON.stringify(word)}`));
+  const verbs =
+    topic === null
+      ? ""
+      : `; ${topic} takes ${COMMANDS.filter((name) => name.startsWith(`${topic} `))
+          .map((name) => name.slice(topic.length + 1))
+          .join(", ")}`;
+  return usage(io, topic, {}, new Usage(`unknown command ${JSON.stringify(word)}${verbs}`));
 }
 
 /** Help for the command or topic the words before `--` name, when `--help` or `-h` is among them. */

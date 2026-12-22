@@ -55,7 +55,7 @@ describe("msg send", () => {
     const elsewhere = ["msg", "send", "--from", "delivery-kit", "--key", "run-1", "--to", ART_CREW];
     expect(await shell(...elsewhere, "--body", "x")).toEqual({
       code: EXIT_REFUSED,
-      err: '{"error":"id-conflict"}\n',
+      err: expect.stringMatching(/^\{"error":"id-conflict","reason":"you used this --key/u),
       json: null,
       out: "",
     });
@@ -433,6 +433,7 @@ describe("store message commands", () => {
         "Message 1 of 2",
         `ID: ${first}`,
         "From: game-coordinator (verified)",
+        "Reply: msg send --to game-coordinator --body TEXT",
         expect.stringMatching(/^Sent: \d{4}-\S+Z$/u),
         "Links: pr:7, work:ck-0017",
         "Body:",
@@ -445,6 +446,7 @@ describe("store message commands", () => {
         "Message 2 of 2",
         `ID: ${second}`,
         "From: game-coordinator (verified)",
+        "Reply: msg send --to game-coordinator --body TEXT",
         expect.stringMatching(/^Sent: /u),
         "Body:",
         "    Second.",

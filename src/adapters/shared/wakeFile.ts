@@ -136,12 +136,13 @@ export function isWakeText(text: unknown): boolean {
 }
 
 /**
- * Polls one wake file and yields each seq increase once. Each start of a watch, the first poll that
- * finds the session or a `restart`, asks `waiting` whether messages wait for the session, since they
- * may have come while no channel was watching, and announces once if they do: the file's current
- * seq, or seq 0 when there is no file yet. The seq is read before that check, so a later wake is
- * announced; until the check ends nothing is announced, and a failed check announces. Without
- * `waiting` a present wake is announced and an absent file counts as seq 0. Several increases
+ * Polls one wake file and yields each seq increase once, while messages wait for the session: a
+ * session that read them on its own needs no wake. The poll that finds an increase asks `waiting`,
+ * and a later poll announces it if they do; a failed check announces. Each start of a watch, the
+ * first poll that finds the session or a `restart`, asks too, since messages may have come while no
+ * channel was watching, and announces the file's current seq, or seq 0 when there is no file yet.
+ * The seq is read before the check, so a later wake is checked again. Without `waiting` every
+ * increase and a present wake are announced and an absent file counts as seq 0. Several increases
  * between polls coalesce into one; a torn, malformed or unlocatable file is skipped until a later
  * poll; a lower seq is never announced, and an absent file leaves the last seq seen.
  */
@@ -153,6 +154,8 @@ export class WakeWatcher {
   #start = 0;
   /** The start whose check runs. */
   #checking: number | undefined;
+  /** Whether messages waited at the last check and no wake was announced since. */
+  #pending = false;
 
   /**
    * `seen` is the last seq a replaced server announced for the same session record. With
@@ -174,6 +177,7 @@ export class WakeWatcher {
   /** Watch a new wake file of the session, which starts at seq 1, from a new start. */
   restart(): void {
     this.#start += 1;
+    this.#pending = false;
     this.#seen = this.#waiting === undefined ? 0 : undefined;
   }
 
@@ -191,20 +195,21 @@ export class WakeWatcher {
     }
     const wake = file === "absent" ? { count: 0, seq: 0, session: basename(path, ".json") } : file;
     if (this.#seen === undefined) {
-      if (this.#waiting !== undefined) {
-        this.#check(this.#waiting, wake.seq);
-        return undefined;
-      }
-      if (file === "absent") {
+      if (this.#waiting === undefined && file === "absent") {
         this.#seen = 0;
         return undefined;
       }
     } else if (wake.seq <= this.#seen) {
       return undefined;
     }
+    if (this.#waiting !== undefined && !this.#pending) {
+      this.#check(this.#waiting, wake.seq);
+      return undefined;
+    }
     if (!announce(wake)) {
       return undefined;
     }
+    this.#pending = false;
     this.#seen = wake.seq;
     return wake;
   }
@@ -218,9 +223,10 @@ export class WakeWatcher {
     void waiting()
       .catch(() => true)
       .then((pending) => {
-        if (start === this.#start && this.#seen === undefined) {
+        if (start === this.#start) {
           // One below the seq read: the next poll announces it, or a higher one written since.
           this.#seen = pending ? seq - 1 : seq;
+          this.#pending = pending;
         }
         if (this.#checking === start) {
           this.#checking = undefined;

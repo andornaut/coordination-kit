@@ -9,7 +9,7 @@ import type { Registry } from "../../registry/schema.ts";
 import { crewNames } from "../../registry/store.ts";
 import type { Store } from "../db.ts";
 import { requireMessageAnswer } from "../decisions/questions.ts";
-import { canonicalJson, normalizeLinks, REF, sha256 } from "../eventCodec.ts";
+import { canonicalJson, normalizeLinks, REF, REF_FORM, sha256 } from "../eventCodec.ts";
 import type { Cell, ProjectionRow } from "../projectionIndex.ts";
 import { secretShape } from "../secrets.ts";
 import { isOperator, type SessionActor, systemSender } from "../sessions/identity.ts";
@@ -29,6 +29,7 @@ import {
   type MessageLink,
   type MessageState,
   type MessageView,
+  ReasonedStoreError,
   type StoredEvent,
 } from "../types.ts";
 import { OPEN_MESSAGE_STATES } from "./states.ts";
@@ -184,15 +185,19 @@ export function sendMessage(store: Store, actor: Actor, input: SendInput): SendR
   return store.transaction(() => {
     const existing = messageRow(store, input.id);
     if (existing !== undefined) {
-      ensure(
+      const same =
         existing.from_crew === actor.crew &&
-          (existing.from_root ?? null) === (origin?.root ?? null) &&
-          (existing.from_sender ?? null) === (origin?.crew ?? null) &&
-          existing.to_crew === input.to &&
-          (existing.session ?? null) === (input.session ?? null) &&
-          (existing.item ?? null) === (input.item ?? null),
-        "id-conflict",
-      );
+        (existing.from_root ?? null) === (origin?.root ?? null) &&
+        (existing.from_sender ?? null) === (origin?.crew ?? null) &&
+        existing.to_crew === input.to &&
+        (existing.session ?? null) === (input.session ?? null) &&
+        (existing.item ?? null) === (input.item ?? null);
+      if (!same) {
+        throw new ReasonedStoreError(
+          "id-conflict",
+          "you used this --key for another recipient; use one key per recipient",
+        );
+      }
       return { duplicate: true, message: rowView(store, existing, false) };
     }
     ensure(typeof input.body === "string" && input.body !== "", "empty-body");
@@ -400,10 +405,9 @@ export interface WriteResult {
 
 function evidenceRefs(input: readonly string[]): string[] {
   const evidence = [...new Set(input)].sort();
-  ensure(
-    evidence.every((ref) => REF.test(ref)),
-    "invalid-evidence",
-  );
+  if (!evidence.every((ref) => REF.test(ref))) {
+    throw new ReasonedStoreError("invalid-evidence", REF_FORM);
+  }
   return evidence;
 }
 

@@ -7,7 +7,7 @@ options, output and error format, and one vocabulary across the kits.
 topic's verbs, and `coordination-kit help work list` or `coordination-kit work list --help` prints
 one command's syntax. `--help` or `-h` anywhere before `--` prints the help of the command or topic
 the other words name. A missing command, a topic without its verb and an unknown command word are
-usage errors that name the problem and the help to read.
+usage errors that name the problem and the help to read; an unknown verb also lists the topic's verbs.
 
 ## Usage
 
@@ -222,7 +222,8 @@ changed. The managed section has one line per installed kit with its purpose, fr
 `description`, and its exact command prefix: Coordination Kit as `node <entry> --root <root>` with
 the running CLI entry and the absolute root, and Delivery Kit when its package is installed beside
 this one, because a shell function such as `ck` does not persist between an agent's commands. It
-names `crew join`, says that each command prints the next one, and states the rules that need
+names `crew join`, says that a restart or a compacted context needs no new join, gives the order of
+the `work` commands and what `msg inbox`, `--peek` and `msg close` do, and states the rules that need
 judgement: act within the approved scope, keep to the user's standing approvals and do not ask again
 for what they cover; do a low-risk, reversible peer request within that scope and report it; ask the
 user when the scope is unclear or no standing approval covers a consequential action; changes
@@ -239,7 +240,8 @@ the rules above for each file and that checkout's own `.git/info/exclude`. Apps 
 checkout, an app inside the root's checkout included, share one section, which names all their
 crews; the root's names the crews of the app at `.` and of any app inside it. The Coordination Kit
 command carries the workspace's `--root`, and Delivery Kit and Workspace Kit each have a line, as
-`node <path> --root <root> COMMAND`, when installed in the root's `node_modules`. The output is
+`node <path> --root <root> COMMAND`, when installed in the root's `node_modules`; an app's section
+names Delivery Kit only when its checkout has a `delivery-kit.json`. The output is
 `{apps, configFile, duplicate: true, registryFile, revision, instructions, unavailable}`:
 `instructions` lists each file as `{apps, action, content, path, localExclude}`, and `unavailable`
 each app whose checkout cannot be read as `{app, reason}`, with `app-path-missing` or
@@ -796,7 +798,8 @@ Only the listing itself has unindented lines, so a body cannot imitate another m
 CR, VT, FF, NEL, LS and PS become line breaks, and other control characters except the tab print as
 `\xNN`, which looks the same as those four characters written in the body; `--format json` has the
 exact body. `Item` is the item the message was sent to and `Links` its links. A message from a
-session of another workspace reads `From: CREW in PATH`, followed by
+registered session of this root is followed by `Reply: msg send --to CREW --body TEXT`. A message
+from a session of another workspace reads `From: CREW in PATH`, followed by
 `Reply: msg send --workspace PATH --to CREW --body TEXT`; from a session whose crew is unknown,
 `From: unknown session in PATH` and the reply with `--to CREW` for a crew to name there.
 
