@@ -408,7 +408,9 @@ function shown(running: ReadonlyMap<string, boolean | null>) {
     return {
       app,
       assignee:
-        assignee === null ? null : { running: running.get(assignee) ?? false, session: assignee },
+        assignee === null
+          ? null
+          : { running: running.has(assignee) ? running.get(assignee)! : false, session: assignee },
       blocked,
       closedAt,
       commit,

@@ -326,6 +326,13 @@ describe("work verbs on work-file items", () => {
     // A Codex assignee whose running cannot be told keeps the item until it is reassigned.
     await workTake(operator, sk, { session: `${KIT}-3` });
     expect(await refusal(() => workTake(kit, sk))).toBe("work-assignee-unknown");
+    const listing = liveIo(fixture, fixture.kit);
+    expect(await main(listing, ["work", "list"])).toBe(EXIT_OK);
+    expect(
+      (
+        JSON.parse(listing.output().out) as { items: { id: string; assignee: unknown }[] }
+      ).items.find(({ id }) => id === "sk-0001")?.assignee,
+    ).toEqual({ running: null, session: `${KIT}-3` });
     // The branch named after the item and its worktree.
     const path = join(fixture.base, "sk-0001-worktree");
     git(fixture.kit, "worktree", "add", "-q", "-b", "sk-0001", path);
