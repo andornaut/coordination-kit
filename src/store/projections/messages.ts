@@ -1,13 +1,8 @@
-// Messages, the per-crew wake state and the wake attempts.
+// Messages, each session's outstanding wake and the wake attempts.
 import { payloadJson as json, payloadText as text } from "../eventCodec.ts";
 import { isOpenMessageState } from "../messages/states.ts";
 import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
 import { ensure, type Projection, type StoredEvent } from "../types.ts";
-
-function setPending(index: ProjectionIndex, crew: string): void {
-  const current = index.get("wake_state", [crew]);
-  index.put("wake_state", [crew], { crew, outstanding: current?.outstanding ?? null, pending: 1 });
-}
 
 function sent(index: ProjectionIndex, event: StoredEvent): void {
   const p = event.payload;
@@ -36,7 +31,6 @@ function sent(index: ProjectionIndex, event: StoredEvent): void {
     updated_seq: event.seq,
     work: null,
   });
-  setPending(index, to);
 }
 
 function updateMessage(
@@ -54,17 +48,9 @@ function updateMessage(
   });
 }
 
-/** Clear the crew's pending flag once nothing waits, and a wake that went to `session`. */
-function settleWake(index: ProjectionIndex, crew: string, session: string | null): void {
-  const row = index.get("wake_state", [crew]);
-  const outstanding = (row?.outstanding as string | null | undefined) ?? null;
-  const woken = outstanding !== null && index.get("wakes", [outstanding])?.session === session;
-  const waiting = index.rows("messages").some((m) => m.to_crew === crew && m.state === "sent");
-  index.put("wake_state", [crew], {
-    crew,
-    outstanding: woken ? null : outstanding,
-    pending: waiting ? 1 : 0,
-  });
+/** The session read its inbox or left: no wake to it is outstanding. */
+function settleWake(index: ProjectionIndex, crew: string, session: string): void {
+  index.remove("wake_state", [crew, session]);
 }
 
 function taken(index: ProjectionIndex, event: StoredEvent): void {
@@ -180,8 +166,8 @@ function wakeAttempt(index: ProjectionIndex, event: StoredEvent): void {
   if (refused) {
     wakeFailed(index, crew, id, text(p, "reason"));
   } else {
-    const row = index.get("wake_state", [crew]);
-    index.put("wake_state", [crew], { crew, outstanding: id, pending: row?.pending ?? 1 });
+    const session = text(p, "session")!;
+    index.put("wake_state", [crew, session], { crew, outstanding: id, session });
   }
 }
 
@@ -198,12 +184,12 @@ function wakeCompleted(index: ProjectionIndex, event: StoredEvent): void {
     });
   }
   // A refused or failed wake leaves nothing outstanding, so the next stored message retries
-  // one wake. Accepted and ambiguous wakes coalesce later sends until the recipient pulls.
+  // one wake. Accepted and ambiguous wakes coalesce later sends until the session reads.
   if (p.outcome === "refused" || p.outcome === "failed") {
     const crew = text(p, "crew")!;
-    const state = index.get("wake_state", [crew]);
-    if (state?.outstanding === id) {
-      index.put("wake_state", [crew], { ...state, outstanding: null });
+    const key = [crew, (row?.session as string | null | undefined) ?? null];
+    if (index.get("wake_state", key)?.outstanding === id) {
+      index.remove("wake_state", key);
     }
     wakeFailed(index, crew, id, p.outcome === "refused" ? text(p, "detail") : undefined);
   }

@@ -117,9 +117,9 @@ Projections, rebuilt from the events:
 - `messages`: one row per message: sender, crew, the session or item it was sent to, body and
   `body_sha256`, links, state (`sent`, `taken` or `closed`), the
   session that took it, take and close times, work ID, successor, evidence and transfer.
-- `wake_state`, `wake_failures`, `wakes` and `message_wakes`: per crew, whether a wake is pending
-  and which is outstanding, and the refused and failed wakes since the last inbox read;
-  the wake log; the wake evidence of each message.
+- `wake_state`, `wake_failures`, `wakes` and `message_wakes`: per session, the wake it has not
+  read since; per crew, the refused and failed wakes since the last inbox read; the wake log; the
+  wake evidence of each message.
 - `questions`, `question_answers`, `decisions` and `holds`, with the Codex question records.
 - `work`: [work records](#work-records).
 - `sessions`: the latest session start per session.
@@ -128,7 +128,7 @@ Projections, rebuilt from the events:
 
 ## Message lifecycle
 
-1. `msg send` commits the message as `msg.sent` and marks the crew wake-pending. Nothing native
+1. `msg send` commits the message as `msg.sent`. Nothing native
    happens before that commit. The sender is the caller, or the address `--from` names, configured
    or not. See [send a message](messages.md#send-a-message).
 2. It then attempts its [wakes](#wakes). The wake outcome never changes the message.
@@ -205,9 +205,12 @@ check. The wake counts the untaken messages that session may take. One adapter p
   completion is stored, the wake removes its receipt and the receipt's `.lock`: nothing sends that
   wake again, and a later read of it uses the journal proof. An `ambiguous` wake keeps both.
 
-A wake is attempted only when the crew is wake-pending, has `sent` messages and has no
-outstanding wake for the chosen session's conversation that covers them. An outstanding wake covers a later
-message whose sender already sent one of the messages that wake was claimed or coalesced for.
+A wake is attempted only when the crew has `sent` messages the chosen session may take and that
+session has no outstanding wake that covers them. A session's wake is outstanding from its claim
+until the session reads its inbox or leaves, or the wake is refused or fails; a wake to one
+session neither replaces nor covers another session's. An outstanding wake covers a later message
+for the session whose sender already sent one of the messages that wake was claimed or coalesced
+for.
 A message from any other sender, or any message while a Claude session's wake server is
 stale, gets a new wake, which becomes the outstanding one. A generated work notice whose block or ready transition
 is no longer current does not count as a `sent` message here. The store then checks, in order:
@@ -233,15 +236,15 @@ does not run and the wake is `session-not-running`.
 
 An inbox read by the woken session clears the outstanding wake on either harness. A `refused` or
 `failed` wake leaves nothing outstanding, so the next stored message attempts one new wake. An
-`accepted` or Codex `ambiguous` wake stays outstanding until that session reads its inbox; a wake
-for another session of the crew does not coalesce with it. An adapter error raised
+`accepted` or Codex `ambiguous` wake stays outstanding until that session reads its inbox or
+leaves, whatever conversation the session has by then; a wake for another session of the crew
+does not coalesce with it. An adapter error raised
 before anything reaches the harness is `failed`, with its cause as the reason: the refusal code,
 `wake-error-CODE` for a system error such as `wake-error-enoent`, else `wake-error`. Only a Codex
 error after the queue request may have gone out is `ambiguous`. A claim with no completion after
 10 minutes belongs to a process that stopped: the next wake attempt for the crew records it as
 `failed` with `wake-claim-abandoned` and wakes again. A message covered by an outstanding wake
-records `wake.coalesced`. A new conversation leaves the earlier conversation's outstanding
-wake unmatched, so the next send wakes the new one once.
+records `wake.coalesced`.
 
 Answering or cancelling a question and releasing a hold each
 attempt one wake of the affected crew, since the write may clear its last guard. When that

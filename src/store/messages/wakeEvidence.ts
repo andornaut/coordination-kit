@@ -6,21 +6,6 @@ import { messageRow, messageRows } from "./messages.ts";
 
 type Reader = Pick<Store, "index">;
 
-/** Later arrivals were outside the outstanding attempt, even when older membership is unknown. */
-export function coalescedMessages(
-  store: Reader,
-  crew: string,
-  wake: string,
-  afterSeq: number,
-): string[] {
-  return messageRows(store, crew, ["sent"])
-    .filter(
-      ({ id, sent_seq }) =>
-        Number(sent_seq) > afterSeq && store.index.get("message_wakes", [id!, wake]) === undefined,
-    )
-    .map(({ id }) => id as string);
-}
-
 interface WakeRow {
   readonly wake_id: string;
   readonly coalesced: number;

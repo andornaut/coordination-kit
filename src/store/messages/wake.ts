@@ -52,7 +52,6 @@ import { codexReceiptDirectory, removeCompletedCodexReceipt } from "./codexRecei
 import { codexWakeProof } from "./codexWakeProof.ts";
 import { messageRows } from "./messages.ts";
 import { reportWakeFailures } from "./recovery.ts";
-import { coalescedMessages } from "./wakeEvidence.ts";
 import { isCurrentWorkAction } from "./workActions.ts";
 
 /**
@@ -266,29 +265,14 @@ function untakenIds(store: Store, crew: string, session: string | null): string[
     .map(({ id }) => id as string);
 }
 
-/** One recipient's wake state: pending since a send, and the outstanding wake if any. */
-export function wakeState(
-  store: Store,
+/** The wake to the crew's `session` that it has not read since, or null. */
+export function outstandingWake(
+  store: Pick<Store, "index">,
   crew: string,
-): { readonly pending: boolean; readonly outstanding: string | null } {
-  const row = store.index.get("wake_state", [crew]);
-  return { outstanding: (row?.outstanding as string | null) ?? null, pending: row?.pending === 1 };
-}
-
-function outstandingWake(store: Store, crew: string, target: Target | null) {
-  const id = wakeState(store, crew).outstanding;
-  if (id === null) {
-    return null;
-  }
-  const current = store.index.get("wakes", [id]);
-  if (
-    current?.crew !== crew ||
-    (target !== null &&
-      (current.harness !== target.harness || current.conversation !== target.conversation))
-  ) {
-    return null;
-  }
-  return { id, seq: Number(current.seq) };
+  session: string,
+): { readonly id: string; readonly seq: number } | null {
+  const id = store.index.get("wake_state", [crew, session])?.outstanding;
+  return typeof id === "string" ? { id, seq: Number(store.index.get("wakes", [id])!.seq) } : null;
 }
 
 /** The guard reason of a Claude wake whose wake server runs code no longer installed. */
@@ -512,26 +496,29 @@ export async function wakeRecipient(
   const { store } = context;
   const wake = randomUUID();
   store.refresh();
-  if (
-    !wakeState(store, crew).pending ||
-    untakenIds(store, crew, aim.session ?? null).length === 0
-  ) {
+  if (untakenIds(store, crew, aim.session ?? null).length === 0) {
     return { status: "none" };
   }
   const chosen = await chooseTarget(context, crew, aim);
   const claim = store.transaction<(WakeResult & { reported?: string | null }) | WakeClaim>(() => {
-    const state = wakeState(store, crew);
     const messages = untakenIds(
       store,
       crew,
       "session" in chosen ? chosen.session : (aim.session ?? null),
     );
     const count = messages.length;
-    if (!state.pending || count === 0) {
+    if (count === 0) {
       return { status: "none" };
     }
     const target = currentTarget(context, chosen);
-    let outstanding = outstandingWake(store, crew, "session" in target ? target : null);
+    let outstanding = "session" in target ? outstandingWake(store, crew, target.session) : null;
+    // The messages for this session sent since its outstanding wake and outside it.
+    const later = (wake: { readonly id: string; readonly seq: number }) =>
+      messages.filter(
+        (id) =>
+          Number(store.index.get("messages", [id])!.sent_seq) > wake.seq &&
+          store.index.get("message_wakes", [id, wake.id]) === undefined,
+      );
     if (outstanding !== null && abandonedClaim(store, outstanding.id)) {
       // The claiming process stopped before completing: end its claim as failed and wake again.
       store.append({
@@ -550,7 +537,7 @@ export async function wakeRecipient(
     }
     if (
       outstanding !== null &&
-      (newSender(store, crew, outstanding) ||
+      (newSender(store, outstanding, later(outstanding)) ||
         ("session" in target &&
           target.harness === "claude" &&
           wakeServerStale(context.layout, target.session, Date.parse(store.now()))))
@@ -561,14 +548,14 @@ export async function wakeRecipient(
       outstanding = null;
     }
     if (outstanding !== null) {
-      const later = coalescedMessages(store, crew, outstanding.id, outstanding.seq);
-      const last = later.at(-1);
+      const coalesced = later(outstanding);
+      const last = coalesced.at(-1);
       if (last !== undefined) {
         store.append({
           actor: SYSTEM,
           key: `wake.coalesced:${outstanding.id}:${last}`,
           kind: "wake.coalesced",
-          payload: { crew, messages: later, wake: outstanding.id },
+          payload: { crew, messages: coalesced, wake: outstanding.id },
         });
       }
       return { status: "coalesced", wake: outstanding.id };
@@ -696,7 +683,12 @@ export async function wakeRecipient(
  * messages that wake covers, by claim or by coalescing, came from. A wake recorded without its
  * messages covers every sender.
  */
-function newSender(store: Store, crew: string, outstanding: { id: string; seq: number }): boolean {
+/** Whether one of `later` comes from a sender none of the outstanding wake's messages has. */
+function newSender(
+  store: Store,
+  outstanding: { readonly id: string },
+  later: readonly string[],
+): boolean {
   const covered = new Set(
     store.index
       .rows("message_wakes")
@@ -705,9 +697,7 @@ function newSender(store: Store, crew: string, outstanding: { id: string; seq: n
   );
   return (
     covered.size > 0 &&
-    coalescedMessages(store, crew, outstanding.id, outstanding.seq).some(
-      (id) => !covered.has(store.index.get("messages", [id])?.from_crew),
-    )
+    later.some((id) => !covered.has(store.index.get("messages", [id])?.from_crew))
   );
 }
 

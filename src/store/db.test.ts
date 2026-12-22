@@ -111,7 +111,7 @@ describe("Store", () => {
     const row = store.index.get("messages", [uuid(1)])!;
     store.index.put("messages", [uuid(1)], { ...row, body: "lost" });
     for (const wake of wakes) {
-      store.index.remove("wake_state", [wake.crew!]);
+      store.index.remove("wake_state", [wake.crew!, wake.session!]);
     }
     const result = store.rebuild();
     expect(result.events).toBe(store.events().length);

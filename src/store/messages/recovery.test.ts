@@ -15,7 +15,7 @@ import type { WakeGuard } from "../types.ts";
 import { messageRows, messageStatus, sendMessage } from "./messages.ts";
 import { wakeFailureReportId, workspaceCoordinator } from "./recovery.ts";
 import { takeAll } from "./testInbox.ts";
-import { type WakePorts, wakeRecipient, wakeState } from "./wake.ts";
+import { outstandingWake, type WakePorts, wakeRecipient } from "./wake.ts";
 
 const SENDER = { conversation: COORDINATOR, crew: "game-coordinator" };
 const TECH_ACTOR = { conversation: TECH, crew: "archies-dog-walks/tech" };
@@ -81,10 +81,10 @@ describe("wake recovery", () => {
     const { layout, send, store } = await setup();
     breakWakeFile(layout, TECH_SESSION);
     expect(await send(TECH_CREW)).toMatchObject({ status: "failed" });
-    expect(wakeState(store, TECH_CREW)).toEqual({ outstanding: null, pending: true });
+    expect(outstandingWake(store, TECH_CREW, TECH_SESSION)).toBeNull();
     expect(await send(TECH_CREW)).toMatchObject({ status: "failed" });
     store.rebuild();
-    expect(wakeState(store, TECH_CREW)).toEqual({ outstanding: null, pending: true });
+    expect(outstandingWake(store, TECH_CREW, TECH_SESSION)).toBeNull();
   });
 
   it("reports a crew once after three failed or unexpectedly refused wakes, and a pull resets the streak", async () => {

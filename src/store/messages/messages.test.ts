@@ -229,7 +229,7 @@ it("transfers to an exact pending question without changing the decision", () =>
 });
 
 describe("sendMessage", () => {
-  it("commits the message with its body hash and links, sent and wake-pending", () => {
+  it("commits the message with its body hash and links, sent", () => {
     const store = open();
     const { duplicate, message } = send(store);
     expect(duplicate).toBe(false);
@@ -244,7 +244,6 @@ describe("sendMessage", () => {
     expect(message).not.toHaveProperty("body");
     expect(messageWithBody(store, ID).body).toBe("Please review.\n");
     expect(messageStatus(store, ID)).not.toHaveProperty("body");
-    expect(store.index.get("wake_state", [TECH.crew])?.pending).toBe(1);
     expect(store.events().map((event) => event.key)).toEqual([`msg.sent:${ID}`]);
   });
 
@@ -349,6 +348,9 @@ describe("message lifecycle", () => {
       kind: "wake.claimed",
       payload: { count: 2, harness: "codex", crew: TECH.crew, session: "tech", wake: "fixture" },
     });
+    expect(store.index.get("wake_state", [TECH.crew, "tech"])).toMatchObject({
+      outstanding: "fixture",
+    });
     const first = takeAll(store, TECH, "tech");
     expect(first.messages.map((message) => [message.id, message.state, message.body])).toEqual([
       [ID, "taken", "Please review.\n"],
@@ -358,10 +360,7 @@ describe("message lifecycle", () => {
     const events = store.events().length;
     expect(takeAll(store, TECH, "tech")).toEqual(first);
     expect(store.events()).toHaveLength(events);
-    expect(store.index.get("wake_state", [TECH.crew])).toMatchObject({
-      outstanding: null,
-      pending: 0,
-    });
+    expect(store.index.get("wake_state", [TECH.crew, "tech"])).toBeUndefined();
   });
 
   it("offers a crew's message to its lead, else to the longest-joined session known to run", () => {
@@ -453,6 +452,15 @@ describe("message lifecycle", () => {
       id: "q-left",
       title: "?",
     });
+    const claim = (session: string) =>
+      store.append({
+        actor: COORDINATOR,
+        key: `wake.claimed:${session}`,
+        kind: "wake.claimed",
+        payload: { count: 1, harness: "codex", crew: TECH.crew, session, wake: session },
+      });
+    claim("tech");
+    claim("tech-2");
     store.append({
       actor: TECH,
       key: "session.left:fixture",
@@ -462,7 +470,11 @@ describe("message lifecycle", () => {
     expect(messageStatus(store, ID).state).toBe("closed");
     expect(messageStatus(store, OTHER)).toMatchObject({ state: "sent", takenBy: null });
     expect(store.index.get("questions", ["q-left"])?.session).toBe("tech");
-    expect(store.index.get("wake_state", [TECH.crew])?.pending).toBe(1);
+    // The wake to the session that left is settled; another session's stays outstanding.
+    expect(store.index.get("wake_state", [TECH.crew, "tech-2"])).toBeUndefined();
+    expect(store.index.get("wake_state", [TECH.crew, "tech"])).toMatchObject({
+      outstanding: "tech",
+    });
     store.close();
   });
 

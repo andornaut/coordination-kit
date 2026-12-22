@@ -89,8 +89,8 @@ export interface HoldOutput {
 }
 
 /**
- * One wake attempt for `crew`, which wakes only when it is wake-pending with untaken messages,
- * aimed first at `prefer`: the session that asked an answered question.
+ * One wake attempt for `crew`, which wakes only when it has untaken messages, aimed first at
+ * `prefer`: the session that asked an answered question.
  */
 export async function wakeOwner(
   context: StoreServiceContext,

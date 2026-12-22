@@ -150,7 +150,7 @@ evidence. An answer wakes the session that asked, else the crew's lead.
 
 ## Wake notices
 
-`msg send` marks the crew wake-pending and attempts one wake. A wake outcome never changes message
+`msg send` attempts one wake. A wake outcome never changes message
 state. A wake goes to one running session of the crew: the addressed session alone for
 `--session`, else the item's assignee or the lead first; see [wakes](store.md#wakes). A wake for a Claude session writes its [wake file](#wake-files), which its
 [wake server](#wake-channel) announces. A wake for a Codex session adds one input to the
@@ -166,7 +166,7 @@ A Codex claim records the command with the format, and its receipt binds the exa
 open claim still verifies after the CLI path or root changes.
 
 The send reports its attempt as `wake.status`: `accepted`, `refused`, `failed` or `ambiguous`;
-`coalesced` when an outstanding wake already covers the message's sender; or `none` when no wake
+`coalesced` when an outstanding wake to the chosen session already covers the message's sender; or `none` when no wake
 is due. A sender the outstanding wake
 does not cover gets a new wake, so an accepted wake that never reached the conversation holds back
 only further messages from the senders it covers.

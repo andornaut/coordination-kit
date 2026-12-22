@@ -261,10 +261,8 @@ export function takeInbox(
     const open = messageRows(store, crew, OPEN_MESSAGE_STATES);
     const mine = open.filter((row) => offered(store, row, session, sessions, state));
     const taking = mine.filter((row) => row.taken_by !== session).map((row) => row.id as string);
-    const wake = store.index.get("wake_state", [crew]);
-    const woken =
-      wake?.outstanding != null &&
-      store.index.get("wakes", [wake.outstanding])?.session === session;
+    // A read with nothing new still records itself when it settles a wake to the session.
+    const woken = store.index.get("wake_state", [crew, session]) !== undefined;
     if (!peek && (taking.length > 0 || woken)) {
       store.append({
         actor,

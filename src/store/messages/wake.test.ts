@@ -29,9 +29,9 @@ import { takeAll } from "./testInbox.ts";
 import {
   ABANDONED_CLAIM_MS,
   claimedCodexWakeText,
+  outstandingWake,
   type WakePorts,
   wakeRecipient,
-  wakeState,
 } from "./wake.ts";
 import { messageWake, staleServers } from "./wakeEvidence.ts";
 
@@ -115,13 +115,13 @@ describe("wakes behind an accepted wake", () => {
     const context = { env: {}, layout, store };
     const path = wakeFilePath(layout, TECH_SESSION);
     expect(await send(TECH_CREW)).toMatchObject({ status: "accepted" });
-    const first = wakeState(store, TECH_CREW).outstanding!;
+    const first = outstandingWake(store, TECH_CREW, TECH_SESSION)!.id;
     expect(await send(TECH_CREW)).toEqual({ status: "coalesced", wake: first });
     // Another sender's message gets its own wake while the first is still outstanding.
     sendMessage(store, OTHER, { body: SECRET_BODY, id: uuid(90), to: TECH_CREW });
     const second = await wakeRecipient(context, TECH_CREW);
     expect(second).toMatchObject({ status: "accepted" });
-    expect(wakeState(store, TECH_CREW).outstanding).toBe(second.wake);
+    expect(outstandingWake(store, TECH_CREW, TECH_SESSION)?.id).toBe(second.wake);
     expect(onDisk(path)).toMatchObject({ count: 3, seq: 2 });
     expect(messageWake(store, uuid(90), TECH_CREW, "sent")).toMatchObject({
       outcome: "accepted",
@@ -140,7 +140,7 @@ describe("wakes behind an accepted wake", () => {
     });
     expect(await send(TECH_CREW)).toEqual({ status: "coalesced", wake: second.wake });
     takeAll(store, { conversation: TECH, crew: TECH_CREW }, "archie-tech");
-    expect(wakeState(store, TECH_CREW)).toEqual({ outstanding: null, pending: false });
+    expect(outstandingWake(store, TECH_CREW, TECH_SESSION)).toBeNull();
     expect(await send(TECH_CREW)).toMatchObject({ status: "accepted" });
     expect(wakes().map(({ outcome }) => outcome)).toEqual(["accepted", "accepted", "accepted"]);
   });
@@ -161,7 +161,7 @@ describe("wakes behind an accepted wake", () => {
     const stale = await send(TECH_CREW);
     expect(stale).toMatchObject({ status: "refused" });
     expect(wakes().at(-1)).toMatchObject({ detail: "wake-server-stale", outcome: "refused" });
-    expect(wakeState(store, TECH_CREW).outstanding).toBeNull();
+    expect(outstandingWake(store, TECH_CREW, TECH_SESSION)).toBeNull();
     expect(staleServers(store)).toEqual([
       {
         at: expect.any(String) as string,
@@ -270,6 +270,29 @@ describe("wake targets", () => {
     expect(takeInbox(store, asker, members).messages.map(({ id }) => id)).toEqual([uuid(2)]);
   });
 
+  it("keeps each session's wake apart: one neither replaces nor covers another's", async () => {
+    const { context, seq, store } = await crew(TECH_SESSION, TECH_2);
+    sendMessage(store, SENDER, { body: "Crew.", id: uuid(1), to: TECH_CREW });
+    const lead = await wakeRecipient(context, TECH_CREW);
+    expect(lead).toMatchObject({ status: "accepted" });
+    // The same sender's message to the other session wakes that session.
+    sendMessage(store, SENDER, { body: "You.", id: uuid(2), session: TECH_2, to: TECH_CREW });
+    const other = await wakeRecipient(context, TECH_CREW, { session: TECH_2 });
+    expect(other).toMatchObject({ status: "accepted" });
+    expect([seq(TECH_SESSION), seq(TECH_2)]).toEqual([1, 1]);
+    expect(outstandingWake(store, TECH_CREW, TECH_SESSION)?.id).toBe(lead.wake);
+    expect(outstandingWake(store, TECH_CREW, TECH_2)?.id).toBe(other.wake);
+    // The lead's read settles its own wake only.
+    takeAll(store, { conversation: TECH, crew: TECH_CREW }, TECH_SESSION);
+    expect(outstandingWake(store, TECH_CREW, TECH_SESSION)).toBeNull();
+    expect(outstandingWake(store, TECH_CREW, TECH_2)?.id).toBe(other.wake);
+    sendMessage(store, SENDER, { body: "Again.", id: uuid(3), session: TECH_2, to: TECH_CREW });
+    expect(await wakeRecipient(context, TECH_CREW, { session: TECH_2 })).toEqual({
+      status: "coalesced",
+      wake: other.wake,
+    });
+  });
+
   it("offers to and wakes a session known to run before a lead assumed to run", async () => {
     const { context, seq, store } = await crew(TECH_2);
     // A question without a session withholds no session's wakes and leaves the choice alone.
@@ -304,7 +327,7 @@ describe("Claude wakes", () => {
     expect(await send(TECH_CREW)).toMatchObject({ status: "coalesced" });
     expect(onDisk(path)).toEqual({ count: 1, schema: 2, seq: 1, session: TECH_SESSION });
     takeAll(store, { conversation: TECH, crew: TECH_CREW }, "archie-tech");
-    expect(wakeState(store, TECH_CREW)).toEqual({ outstanding: null, pending: false });
+    expect(outstandingWake(store, TECH_CREW, TECH_SESSION)).toBeNull();
     expect(await send(TECH_CREW)).toMatchObject({ status: "accepted" });
     expect(onDisk(path)).toEqual({ count: 1, schema: 2, seq: 2, session: TECH_SESSION });
     expect(wakes()).toEqual([
@@ -313,7 +336,7 @@ describe("Claude wakes", () => {
     ]);
   });
 
-  it("keeps the session's wake file across a new conversation and wakes that conversation", async () => {
+  it("keeps a session's outstanding wake across a new conversation until the session reads", async () => {
     const { layout, send, store, wakes } = await setup();
     const path = wakeFilePath(layout, TECH_SESSION);
     expect(await send(TECH_CREW)).toMatchObject({ status: "accepted" });
@@ -321,11 +344,12 @@ describe("Claude wakes", () => {
     updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
       draft.sessions.find(({ name }) => name === TECH_SESSION)!.conversation = rotated;
     });
-    // The outstanding wake belongs to the earlier conversation, so the next send wakes the new one.
-    expect(await send(TECH_CREW)).toMatchObject({ status: "accepted" });
-    expect(onDisk(path)).toEqual({ count: 2, schema: 2, seq: 2, session: TECH_SESSION });
+    // The wake is the session's, whatever its conversation: the next send coalesces behind it.
     expect(await send(TECH_CREW)).toMatchObject({ status: "coalesced" });
-    expect(onDisk(path)).toEqual({ count: 2, schema: 2, seq: 2, session: TECH_SESSION });
+    expect(onDisk(path)).toEqual({ count: 1, schema: 2, seq: 1, session: TECH_SESSION });
+    takeAll(store, { conversation: rotated, crew: TECH_CREW }, TECH_SESSION);
+    expect(await send(TECH_CREW)).toMatchObject({ status: "accepted" });
+    expect(onDisk(path)).toEqual({ count: 1, schema: 2, seq: 2, session: TECH_SESSION });
     expect(
       store.index
         .rows("wakes")
@@ -447,7 +471,7 @@ describe("Codex wakes", () => {
     ]);
     expect(JSON.stringify(codex.calls)).not.toContain("Private body");
     expect(codex.calls.map(({ method }) => method)).not.toContain("thread/items/list");
-    expect(wakeState(store, ART_CREW).outstanding).not.toBeNull();
+    expect(outstandingWake(store, ART_CREW, ART_SESSION)).not.toBeNull();
   });
 
   it("replays the exact durable Codex proof after the CLI path and root change", async () => {
@@ -466,6 +490,7 @@ describe("Codex wakes", () => {
         harness: "codex",
         crew: ART_CREW,
         inbox: CLAIMED_INBOX,
+        session: ART_SESSION,
         textFormat: format,
         wake: id,
       },
@@ -653,7 +678,7 @@ describe("Codex wakes", () => {
       recipient: ART,
       status: "rejected",
     });
-    expect(wakeState(store, ART_CREW)).toEqual({ outstanding: null, pending: true });
+    expect(outstandingWake(store, ART_CREW, ART_SESSION)).toBeNull();
     expect(await send(ART_CREW)).toMatchObject({ status: "failed" });
     expect(codex.adds()).toHaveLength(2);
   });
@@ -687,7 +712,7 @@ describe("Codex wakes", () => {
     });
     lookup.mockRestore();
     expect(codex.adds()).toHaveLength(0);
-    expect(wakeState(store, ART_CREW).outstanding).toBeNull();
+    expect(outstandingWake(store, ART_CREW, ART_SESSION)).toBeNull();
     expect(store.index.get("wake_failures", [ART_CREW])).toMatchObject({ count: 1 });
     expect(await send(ART_CREW)).toMatchObject({ status: "accepted" });
     expect(codex.adds()).toHaveLength(1);
@@ -744,7 +769,7 @@ describe("Codex wakes", () => {
     });
     expect(await send(ART_CREW)).toMatchObject({ status: "refused" });
     expect(codex.adds()).toEqual([]);
-    expect(wakeState(store, ART_CREW)).toEqual({ outstanding: null, pending: true });
+    expect(outstandingWake(store, ART_CREW, ART_SESSION)).toBeNull();
     expect(await send(ART_CREW)).toMatchObject({
       reason: "recipient-hold-active",
       status: "refused",
@@ -827,6 +852,7 @@ describe("abandoned claims", () => {
           harness: "claude",
           messages: [uuid(71)],
           crew: TECH_CREW,
+          session: TECH_SESSION,
           wake: stuck,
         },
       });
