@@ -26,10 +26,16 @@ import {
 } from "./delivery-runner.ts";
 import { classifyPane, type PaneKind } from "./frontend-stop.ts";
 import { BUNDLED_SKILLS, type SkillSync, startSkillSync } from "./managed-skills.ts";
-import { type Problem, problem } from "./problems.ts";
+import { type Problem, problem, type ProblemCode } from "./problems.ts";
 import { observeRegisteredSessions, runTmux } from "./session-observation.ts";
 import { modeMatches, remoteMatches, reportedSession } from "./session-plan.ts";
-import { CHANNEL_SERVER, launchSessions, resumeLock } from "./sessions.ts";
+import {
+  CHANNEL_SERVER,
+  LaunchRefused,
+  launchSessions,
+  resumeLock,
+  sendInstructions,
+} from "./sessions.ts";
 import type {
   CodexThreadNamePort,
   DkPort,
@@ -160,6 +166,9 @@ export interface RoleResult {
   action?: string | undefined;
   pane?: string | undefined;
   reason?: string;
+  problemCode?: ProblemCode | undefined;
+  /** The directory a Claude session launched in before moving to its checkout. */
+  launchCwd?: string;
   roleCheck?: unknown;
   prompt?: string | undefined;
   conversation?: string | null;
@@ -246,7 +255,14 @@ export async function launchRole(
       throw new Error(`${role}: no session launched`);
     }
   } catch (error) {
-    return { role, state: "blocked", reason: errorMessage(error) };
+    return {
+      role,
+      state: "blocked",
+      reason: errorMessage(error),
+      ...(error instanceof LaunchRefused && error.problemCode
+        ? { problemCode: error.problemCode }
+        : {}),
+    };
   }
   return {
     role,
@@ -254,6 +270,10 @@ export async function launchRole(
     state: session.observedState ?? session.state,
     action: session.action,
     pane: session.pane,
+    ...(session.launchCwd ? { launchCwd: session.launchCwd } : {}),
+    ...(session.launchCwd && session.action === "launch-requested" && session.orientation
+      ? { orientation: session.orientation }
+      : {}),
     ...(session.hookReason ? { hookReason: session.hookReason } : {}),
     ...(session.groupingStatus ? { groupingStatus: session.groupingStatus } : {}),
     ...(session.groupingReason ? { groupingReason: session.groupingReason } : {}),
@@ -338,14 +358,23 @@ export function formatReport(
 
 /** A problem for each blocked session and a blocked runner, as start and stop report them. */
 export function blockedProblems(
-  sessions: { role: string; state?: string | undefined; reason?: string | undefined }[],
+  sessions: {
+    role: string;
+    state?: string | undefined;
+    reason?: string | undefined;
+    problemCode?: ProblemCode | undefined;
+  }[],
   runner: RunnerResult | null,
 ): Problem[] {
   return [
     ...sessions
       .filter((session) => session.state === "blocked")
       .map((session) =>
-        problem("session-blocked", `${session.role}: ${String(session.reason)}`, session.role),
+        problem(
+          session.problemCode ?? "session-blocked",
+          `${session.role}: ${String(session.reason)}`,
+          session.role,
+        ),
       ),
     ...(runner?.action === "blocked"
       ? [problem("runner-blocked", `runner: ${String(runner.reason)}`)]
@@ -376,6 +405,111 @@ function mergePrompts(roles: RoleResult[], prompts: PromptItem[]): RoleResult[] 
       ? { ...role, state: "blocked", reason: prompt.blocked }
       : { ...role, prompt: prompt.result };
   });
+}
+
+/** How long a launched session may take to move to its checkout once its prompt is confirmed. */
+const CHECKOUT_TIMEOUT_MS = 60000;
+
+/**
+ * Wait for each launched session that starts outside its checkout to move there, then send it its
+ * startup instructions. A session that does not arrive is blocked and preserved. An orientation
+ * that was not stored is retried until the timeout, because Claude moves the transcript that the
+ * role check reads.
+ */
+export async function reachCheckouts(
+  ports: PromptPorts & Ports,
+  roleList: RoleList,
+  settings: WorkspaceSettings,
+  roles: RoleResult[],
+): Promise<RoleResult[]> {
+  const { revision, root } = roleList;
+  const deadline = ports.now() + CHECKOUT_TIMEOUT_MS;
+  const step = async (role: RoleResult, last: boolean): Promise<RoleResult | null> => {
+    let session: Session | undefined;
+    let failure = "Frontend could not be verified in its checkout";
+    try {
+      session = observeRegisteredSessions(roleList, settings, ports).find(
+        (candidate) => candidate.role === role.role,
+      );
+    } catch (error) {
+      failure = errorMessage(error);
+    }
+    if (session?.state === "live" && session.pane === role.pane) {
+      let { orientation } = role;
+      try {
+        orientation = (await sendInstructions(ports, root, role.role, revision)) ?? orientation;
+      } catch (error) {
+        orientation = orientation && { ...orientation, reason: errorMessage(error) };
+      }
+      return !last && orientation?.state === "not-sent"
+        ? null
+        : { ...role, state: "live", ...(orientation ? { orientation } : {}) };
+    }
+    const exited = session?.state === "dead" || session?.state === "missing";
+    if (!last && !exited) {
+      return null;
+    }
+    let kind: PaneKind = "none";
+    if (!exited) {
+      try {
+        kind = classifyPane(
+          ports.tmux(["capture-pane", "-p", "-t", String(role.pane)]),
+          CHANNEL_SERVER,
+        );
+      } catch {
+        /* The observed session state is the reason. */
+      }
+    }
+    return {
+      ...role,
+      state: "blocked",
+      problemCode: exited ? "checkout-not-reached" : (session?.problemCode ?? "session-blocked"),
+      reason: [
+        exited ? "Frontend exited before it reached its checkout" : (session?.reason ?? failure),
+        ...(PROMPT_REASONS[kind] ? [PROMPT_REASONS[kind]] : []),
+      ].join(". "),
+    };
+  };
+  let pending = roles;
+  const finished: RoleResult[] = [];
+  while (pending.length) {
+    const last = ports.now() >= deadline;
+    const waiting: RoleResult[] = [];
+    for (const role of pending) {
+      // eslint-disable-next-line no-await-in-loop
+      const result = await step(role, last);
+      if (result) {
+        finished.push(result);
+      } else {
+        waiting.push(role);
+      }
+    }
+    pending = waiting;
+    if (pending.length) {
+      // eslint-disable-next-line no-await-in-loop
+      await ports.sleep(1000);
+    }
+  }
+  return finished;
+}
+
+/** Each moved session that is live without its startup instructions, which blocks nothing. */
+function unsentProblems(roles: RoleResult[]): Problem[] {
+  return roles
+    .filter(
+      ({ launchCwd, orientation, state }) =>
+        launchCwd !== undefined &&
+        state === "live" &&
+        orientation !== undefined &&
+        ["not-sent", "unavailable"].includes(orientation.state),
+    )
+    .map(({ orientation, role }) =>
+      problem(
+        "instructions-not-sent",
+        `${role}: startup instructions not sent: ${String(orientation?.reason)}`,
+        role,
+      ),
+    );
 }
 
 type StartPorts = Ports &
@@ -506,14 +640,27 @@ async function startWorkspace(
     )
     .map((item) => ({ ...item, channel }));
   const prompts = await confirmChannelPrompts(ports, 60000, launched);
+  const prompted = mergePrompts(roleResults, prompts);
+  const moved = await reachCheckouts(
+    ports,
+    confirmedRoleList,
+    settings,
+    prompted.filter(
+      (result) =>
+        result.launchCwd && result.action === "launch-requested" && result.prompt !== undefined,
+    ),
+  );
+  const report = prompted.map(
+    (result) => moved.find((candidate) => candidate.role === result.role) ?? result,
+  );
   const runnerPorts: RunnerPorts = {
     dk: ports.dk ?? workspaceDk(root),
     env: ports.env,
   };
   const runner = manageRunner ? reconcileRunner(runnerPorts, root, deliveryNotify) : null;
-  const report = mergePrompts(roleResults, prompts);
   const problems = [
     ...blockedProblems(report, runner),
+    ...unsentProblems(report),
     ...threadNameProblems(report),
     ...report
       .filter((result) => result.groupingStatus === "failed")

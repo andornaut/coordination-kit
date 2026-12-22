@@ -40,6 +40,32 @@ npx --no-install workspace-kit instructions --send ADDRESS --root .
 The Coordination Kit send receipt supplies `senderVerification`, message
 state and wake outcome.
 
+### Recover a session that did not reach its checkout
+
+A Claude session that launches in the workspace root moves to its checkout; see
+[Claude launch directory](../design/architecture.md#claude-launch-directory).
+When it stays in the root, `start`, `status`, `stop` and `instructions` report
+`checkout-not-reached` and leave it running. In its tmux pane, answer any
+prompt, then do one of these:
+
+- If the session did not move, run `/cd CHECKOUT` with the checkout from the
+  message. Then send its startup instructions with
+  `workspace-kit instructions --send ADDRESS`.
+- Exit the session, then run `workspace-kit start ADDRESS`.
+
+### Move an existing conversation to the workspace group
+
+A Claude conversation that launched in its checkout keeps its group in the
+Claude app until it registers Remote Control again from the workspace root:
+
+1. In the session, run `/remote-control` and choose "Disconnect this session".
+2. Exit the session.
+3. Run `workspace-kit start ADDRESS`, which resumes the same conversation.
+
+Claude Remote Control refuses a root whose `origin` URL has a path segment
+named `.git`, which `check` and `status` report as
+`remote-control-origin-rejected`. Set an `origin` URL without that segment.
+
 ### Verify native project membership
 
 After startup, recovery or handoff, check the exact conversation in its native
@@ -97,7 +123,7 @@ which conversation is bound, and replacing one that is gone with
    frontend, conversation and role check. A `live` session needs nothing.
 2. `workspace-kit start ADDRESS` launches a `missing` or `exited` session
    with its registered conversation, on its registered harness, in its tmux
-   window and working directory, and sends its startup instructions.
+   window, and sends its startup instructions in its working directory.
 3. `workspace-kit status ADDRESS` again: the session is `live` with the
    registered conversation, and the report adds no
    `remote-configuration-mismatch`, `mode-mismatch` or `wake-channel-stale`

@@ -67,6 +67,10 @@ not start with a letter or digit. Window names come from
 Claude launch, with the title described under
 [Session names](../design/architecture.md#session-names). A live Claude
 frontend must match it; see [Remote configuration](#remote-configuration).
+The Claude app groups Remote Control sessions by their
+[launch directory](../design/architecture.md#claude-launch-directory). When that
+is the workspace root, the root's `origin` URL must not have a path segment
+named `.git`.
 
 Workspace Kit does not configure:
 

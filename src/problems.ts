@@ -17,6 +17,11 @@ export type ProblemCode =
   | "delivery-check-failed"
   // check, status, instructions
   | "working-directory-missing"
+  // check, status, instructions, start
+  | "checkout-path-unsupported"
+  | "checkout-settings-invalid"
+  // check, status
+  | "remote-control-origin-rejected"
   // status, instructions
   | "remote-configuration-mismatch"
   | "mode-mismatch"
@@ -30,10 +35,12 @@ export type ProblemCode =
   | "wake-channel-stale"
   // status, instructions, start, stop
   | "session-blocked"
+  | "checkout-not-reached"
   // start, stop
   | "runner-blocked"
   // start
   | "skills-install-failed"
+  | "instructions-not-sent"
   | "codex-thread-name-failed"
   | "codex-thread-grouping-failed"
   | "codex-pane-hook-failed"

@@ -1,6 +1,6 @@
 // Shapes shared across Workspace Kit modules.
 
-import type { Problem } from "./problems.ts";
+import type { Problem, ProblemCode } from "./problems.ts";
 
 export type Harness = "claude" | "codex" | "mistral";
 export type Env = Record<string, string | undefined>;
@@ -167,6 +167,8 @@ export interface Session {
   harness: Harness;
   id: string | null;
   cwd: string;
+  /** Claude only: the directory the session launches in before it moves to `cwd`, when it differs. */
+  launchCwd?: string;
   tmuxSession?: string;
   /** The tmux window name. */
   name?: string;
@@ -183,6 +185,8 @@ export interface Session {
   mode: LaunchMode;
   state?: SessionState;
   reason?: string;
+  /** The problem code of a blocked session, when it has its own. */
+  problemCode?: ProblemCode;
   remoteRequested?: boolean;
   /** Live only: the launch mode the frontend's command line requests, null for none known. */
   requestedMode?: LaunchMode | null;
@@ -199,6 +203,8 @@ export interface Session {
   registered?: boolean;
   channelConfig?: string;
   channelServer?: string;
+  /** The `--settings` file of a session with a `launchCwd`. */
+  settingsFile?: string;
   action?: string;
   /** A positional initial native user prompt was requested on a held target launch. */
   initialPrompt?: "requested";

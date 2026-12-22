@@ -12,6 +12,7 @@ import {
 import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { checkoutProblem, remoteOriginProblems, writeLaunchSettings } from "./claude-launch.ts";
 import { codexThreadGrouping } from "./codex-grouping.ts";
 import { installCodexPaneHook, setCodexThreadShort } from "./codex-pane.ts";
 import {
@@ -40,7 +41,7 @@ import {
 import { deliveryDiagnostics } from "./delivery-runner.ts";
 import { stopFrontend } from "./frontend-stop.ts";
 import { installedMessaging } from "./installed-kits.ts";
-import { type Problem, problem } from "./problems.ts";
+import { type Problem, problem, type ProblemCode } from "./problems.ts";
 import {
   handoffLaunchPrompt,
   orientationId,
@@ -59,6 +60,7 @@ import {
 } from "./session-plan.ts";
 import type {
   Layout,
+  Orientation,
   Pane,
   Ports,
   Request,
@@ -320,7 +322,7 @@ export function launchSession(
       "-t",
       pane,
       "-c",
-      session.cwd,
+      session.launchCwd ?? session.cwd,
       command,
     ]);
   } else {
@@ -346,7 +348,7 @@ export function launchSession(
       "-n",
       name,
       "-c",
-      session.cwd,
+      session.launchCwd ?? session.cwd,
       command,
     ]);
   }
@@ -417,6 +419,46 @@ export async function launchSessions(
   return (await sessionReport(ports, request, "launch", expectedRevision)).sessions;
 }
 
+/**
+ * Send one role its startup instructions as `instructions --send ADDRESS` does, with its checks, and
+ * return the orientation.
+ */
+export async function sendInstructions(
+  ports: Ports,
+  root: string,
+  role: string,
+  expectedRevision: number,
+): Promise<Orientation | undefined> {
+  const request: ResolvedRequest = {
+    command: "instructions",
+    addresses: [role],
+    all: false,
+    root,
+    handoff: null,
+    send: true,
+    newConversation: false,
+  };
+  const { sessions } = await sessionReport(ports, request, "instructions", expectedRevision);
+  return sessions[0]?.orientation;
+}
+
+const CHECKOUT_PROBLEMS: ProblemCode[] = [
+  "checkout-not-reached",
+  "checkout-path-unsupported",
+  "checkout-settings-invalid",
+];
+
+/** A refused launch whose problems share a code that `start` reports instead of session-blocked. */
+export class LaunchRefused extends Error {
+  readonly problemCode: ProblemCode | undefined;
+  constructor(message: string, problems: Problem[]) {
+    super(message);
+    this.problemCode = CHECKOUT_PROBLEMS.find((code) =>
+      problems.every((entry) => entry.code === code),
+    );
+  }
+}
+
 type SessionMode = "status" | "instructions" | "launch";
 
 /**
@@ -477,6 +519,7 @@ async function sessionReport(
     harness: handoff?.to,
     settings,
     requireNamedPane: relaunch,
+    held,
   };
   if (expectedRevision !== undefined && roleList.revision !== expectedRevision) {
     throw new Error("Registry changed; re-plan");
@@ -541,7 +584,7 @@ async function sessionReport(
     .filter((s) => s.state === "blocked")
     .map((s) =>
       problem(
-        s.reason === inspection.failure ? "tmux-unavailable" : "session-blocked",
+        s.reason === inspection.failure ? "tmux-unavailable" : (s.problemCode ?? "session-blocked"),
         `${s.role}: ${s.reason}`,
         s.role,
       ),
@@ -586,6 +629,23 @@ async function sessionReport(
     } catch (error) {
       problems.push(problem("wake-channel-invalid", errorMessage(error), session.role));
     }
+    const found = session.launchCwd
+      ? checkoutProblem(session.role, session.cwd, ports.env ?? process.env)
+      : null;
+    if (found) {
+      problems.push(found);
+    }
+  }
+  if (command === "status") {
+    problems.push(
+      ...remoteOriginProblems(
+        settings,
+        root,
+        sessions
+          .filter((session) => session.harness === "claude")
+          .map((session) => session.launchCwd ?? session.cwd),
+      ),
+    );
   }
   if (command === "instructions" && request.send) {
     for (const [index, session] of sessions.entries()) {
@@ -632,12 +692,13 @@ async function sessionReport(
   }
   if (command === "launch") {
     if (problems.length) {
-      throw new Error(
+      throw new LaunchRefused(
         problems.map(({ message }) => message).join("; ") +
           (relaunch
             ? "; if a hand-started frontend cannot be verified, exit it normally and remove " +
               "its idle unmarked pane before retrying"
             : ""),
+        problems,
       );
     }
     const lockPath = resolve(layout.stateDir, "session-resume.lock");
@@ -674,7 +735,11 @@ async function sessionReport(
         }
         const instructions = startupInstructions(layout, roleList, fresh, held, true);
         if (fresh.state !== "live") {
-          fresh = roleChannel(layout, true, fresh);
+          fresh = writeLaunchSettings(
+            layout,
+            roleChannel(layout, true, fresh),
+            ports.env ?? process.env,
+          );
         }
         const initialPrompt =
           held && handoff && fresh.state !== "live"
@@ -689,7 +754,10 @@ async function sessionReport(
           initialPrompt,
         );
         const observe = () => observeSession(session.role);
-        const started = result.action === "launch-requested" && !held;
+        // A session that moves to its checkout answers a client prompt first. Start confirms the
+        // prompt, verifies the move and then sends the instructions; see reachCheckouts.
+        const moving = result.action === "launch-requested" && fresh.launchCwd !== undefined;
+        const started = result.action === "launch-requested" && !held && !moving;
         const waitForVibeTarget =
           held && result.action === "launch-requested" && fresh.harness === "mistral";
         const observed =
@@ -749,9 +817,11 @@ async function sessionReport(
                 state: "not-sent",
                 reason: held
                   ? "Handoff startup instructions are stored; inbox orientation stays held"
-                  : started
-                    ? "Fresh frontend or unchanged binding could not be verified"
-                    : "Existing owner preserved",
+                  : moving
+                    ? "The session has not reached its checkout"
+                    : started
+                      ? "Fresh frontend or unchanged binding could not be verified"
+                      : "Existing owner preserved",
                 ...(started
                   ? {
                       nextAction:

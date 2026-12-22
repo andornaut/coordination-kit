@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { codexTitleMatches } from "./codex-title.ts";
-import { resolveAddresses, roleEntry } from "./coordination-cli.ts";
+import { launchDirectory, resolveAddresses, roleEntry } from "./coordination-cli.ts";
 import { coordinationCommand } from "./installed-kits.ts";
 import { sessionGroup } from "./session-group.ts";
 import type {
@@ -71,8 +71,19 @@ export function quote(value: unknown): string {
   return `'${String(value).replaceAll("'", "'\\''")}'`;
 }
 
-// The harnesses start in the role's working directory without --add-dir: an added directory in
-// another repository raises a Claude directory-trust prompt, and Codex resume rejects the flag.
+/**
+ * Why `/cd CWD` cannot name a checkout, or null. Claude documents no quoting for `/cd`, so only
+ * characters that no parser treats specially are accepted.
+ */
+export function checkoutPathReason(cwd: string): string | null {
+  return cwd.length <= 200 && /^(?:\/[A-Za-z0-9._+-]+)+$/.test(cwd)
+    ? null
+    : `Claude cannot be moved to the checkout ${JSON.stringify(cwd)}: its path must have at most ` +
+        "200 characters, only letters, digits, `.`, `_`, `+`, `-` and `/`";
+}
+
+// The harnesses start without --add-dir: an added directory in another repository raises a Claude
+// directory-trust prompt, and Codex resume rejects the flag.
 export type LaunchTarget = Pick<Session, "cwd" | "harness" | "id" | "mode" | "role"> &
   Partial<Session>;
 
@@ -126,6 +137,16 @@ export function launchArgs(
     throw new Error("Invalid harness");
   }
 
+  const { cwd, launchCwd } = session;
+  if (launchCwd !== undefined) {
+    // `/cd` takes the one prompt, so other text goes through the inbox after the move.
+    const reason =
+      initialPrompt === undefined ? checkoutPathReason(cwd) : "/cd is the launch prompt";
+    if (reason) {
+      throw new Error(`${session.role}: ${reason}`);
+    }
+    prompt.push("--", `/cd ${cwd}`);
+  }
   const title = session.title ?? session.role;
   const args = [
     "claude",
@@ -137,6 +158,9 @@ export function launchArgs(
   ];
   if (session.remoteControl) {
     args.push("--remote-control", title);
+  }
+  if (session.settingsFile) {
+    args.push("--settings", session.settingsFile);
   }
   if (session.channelConfig || session.channelServer) {
     if (!session.channelConfig || !session.channelServer) {
@@ -179,6 +203,7 @@ export function modeMatches(
 /** Session fields Workspace Kit uses internally and leaves out of reports. */
 const INTERNAL_FIELDS = new Set([
   "missingMarkers",
+  "problemCode",
   "remoteRequested",
   "requestedMode",
   "threadTitleConfigured",
@@ -313,6 +338,11 @@ export interface PlanOptions {
   settings: SessionSettings;
   previousSession?: Session | undefined;
   requireNamedPane?: boolean;
+  /**
+   * The sessions are held handoff targets, which launch in their checkout: their prompt must be the
+   * launch prompt, because the inbox of a held role still belongs to its source.
+   */
+  held?: boolean;
 }
 
 export function plan(
@@ -336,6 +366,10 @@ export function plan(
     const freshId = options.fresh?.[role];
     const id = freshId ?? record.conversations[harness];
     const { cwd } = record;
+    const launchCwd =
+      harness === "claude" && !options.held && launchDirectory(record) !== cwd
+        ? launchDirectory(record)
+        : undefined;
     const appId = appForRole(record);
     const tmuxSession = `${harness}-${tmuxSessionSuffix}`;
     const name = sessionName(record);
@@ -357,6 +391,7 @@ export function plan(
       harness,
       id: id ?? null,
       cwd,
+      ...(launchCwd === undefined ? {} : { launchCwd }),
       tmuxSession,
       name,
       title,
@@ -456,6 +491,7 @@ export function plan(
         (!pane.id || own(pane.id)));
     let state: SessionState = "missing";
     let reason;
+    let problemCode: Session["problemCode"];
     const live = relevant.filter((p) => !p.dead);
     const [first] = live;
     const unreadableOwner = processes.find(
@@ -490,27 +526,29 @@ export function plan(
       // An exact session whose frontend exited back to its shell is relaunchable.
       state = "dead";
     } else if (first) {
-      const matchesRoot = (frontend: ProcessInfo) =>
+      const matches = (directory: string) => (frontend: ProcessInfo) =>
         sameConversation(frontend) &&
-        frontend.cwd === cwd &&
+        frontend.cwd === directory &&
         (harness !== "mistral" || mistralMatches(first, frontend)) &&
         (harness !== "codex" ||
           (!frontend.threadTitleConfigured && !oldCodex(frontend.id)) ||
           (frontend.threadTitleConfigured &&
             codexTitleMatches(first.title, id) &&
             (!oldCodex(frontend.id) || (markedCodex(first) && frontend.remoteRequested === true))));
-      state =
-        first.frontends.filter(matchesRoot).length === 1 &&
-        first.frontends.every(matchesRoot) &&
+      const runsIn = (directory: string) =>
+        first.frontends.filter(matches(directory)).length === 1 &&
+        first.frontends.every(matches(directory)) &&
         (!first.id ||
           own(first.id) ||
           markedCodex(first) ||
           first.frontends.some((frontend) => mistralMatches(first, frontend))) &&
         (!first.role || first.role === role) &&
-        (!first.harness || first.harness === harness)
-          ? "live"
-          : "blocked";
-      if (state === "blocked") {
+        (!first.harness || first.harness === harness);
+      state = runsIn(cwd) ? "live" : "blocked";
+      if (state === "blocked" && launchCwd !== undefined && runsIn(launchCwd)) {
+        problemCode = "checkout-not-reached";
+        reason = `Frontend is in its launch directory ${launchCwd}, not its checkout ${cwd}; preserve it`;
+      } else if (state === "blocked") {
         reason =
           harness === "mistral"
             ? "Vibe native session identity is unverified; preserve it"
@@ -530,6 +568,7 @@ export function plan(
       ...session,
       state,
       ...(reason ? { reason } : {}),
+      ...(problemCode ? { problemCode } : {}),
       ...(state === "live" && first
         ? {
             remoteRequested: first.frontends[0]?.remoteRequested === true,

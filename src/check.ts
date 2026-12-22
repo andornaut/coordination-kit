@@ -5,6 +5,7 @@
 // state: no process, pane, conversation or Coordination Kit store.
 import { existsSync } from "node:fs";
 
+import { claudeLaunchProblems } from "./claude-launch.ts";
 import { EXIT_OK, EXIT_PROBLEMS, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
 import {
   coordinationCheck,
@@ -98,6 +99,14 @@ export function runCheck(ports: Ports, request: Request): number {
       : Object.keys(roleList.roles).sort();
     if (settings) {
       problems.push(...sessionProblems(settings, roleList, roles));
+      problems.push(
+        ...claudeLaunchProblems(
+          settings,
+          root,
+          roles.map((role) => roleEntry(roleList, role)),
+          ports.env ?? process.env,
+        ),
+      );
       problems.push(...notifyProblems(roleList, settings.deliveryNotify));
     }
   }

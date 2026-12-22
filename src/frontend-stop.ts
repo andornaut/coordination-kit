@@ -44,6 +44,7 @@ interface StopResult {
   state: string;
   action?: string;
   reason?: string | undefined;
+  problemCode?: Session["problemCode"];
 }
 
 export async function stopFrontend(
@@ -61,7 +62,12 @@ export async function stopFrontend(
     return { ...label, state, action: "none" };
   }
   if (state !== "live") {
-    return { ...label, state: "blocked", reason };
+    return {
+      ...label,
+      state: "blocked",
+      reason,
+      ...(session.problemCode ? { problemCode: session.problemCode } : {}),
+    };
   }
 
   const blocked = (problem: string) => ({
