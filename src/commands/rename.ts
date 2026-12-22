@@ -51,13 +51,15 @@ function former(steps: readonly RenameStep[], name: string): boolean {
   );
 }
 
-/** Whether the store holds history under `name`: an app's crews, or the crew itself. */
+/**
+ * Whether `name`, an app with its crews or one crew, owned something in the store: work records,
+ * questions, received messages or sessions. A name only ever used as a declared sender owned none.
+ */
 function history(store: Store, kind: "app" | "crew", name: string): boolean {
   const named = (value: unknown) =>
     typeof value === "string" && (kind === "app" ? appKey(name, value) : value === name);
   const columns = {
-    holds: ["crew"],
-    messages: ["from_crew", "to_crew"],
+    messages: ["to_crew"],
     questions: ["crew"],
     sessions: ["crew"],
     work: ["owner", "repository"],

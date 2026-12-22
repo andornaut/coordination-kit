@@ -35,8 +35,16 @@ interface Entry {
   readonly settle: string;
 }
 
-/** What the app has open in the store: holds, pending questions, open messages, started work. */
-function openItems(store: Store, app: string, crews: readonly string[]): Entry[] {
+/**
+ * What the app has open in the store: holds, pending questions, open messages, started work.
+ * `configured` names the apps whose work `work close` can settle.
+ */
+function openItems(
+  store: Store,
+  app: string,
+  crews: readonly string[],
+  configured: (app: string) => boolean,
+): Entry[] {
   const open: Entry[] = [];
   for (const hold of listHolds(store, { states: ["active"] })) {
     if (
@@ -57,13 +65,18 @@ function openItems(store: Store, app: string, crews: readonly string[]): Entry[]
     }
   }
   for (const row of store.index.rows("work")) {
-    const ref = `${row.repository as string}:${row.id as string}`;
+    const repository = row.repository as string;
+    const ref = `${repository}:${row.id as string}`;
     if (
       row.started_at != null &&
       row.finished_at == null &&
-      (row.repository === app || crews.includes(row.owner as string))
+      (repository === app || crews.includes(row.owner as string))
     ) {
-      open.push({ id: ref, kind: "work", settle: `work close ${ref}` });
+      const close = `work close ${ref}`;
+      const settle = configured(repository)
+        ? close
+        : `add ${repository} to coordination-kit.json again, then ${close}`;
+      open.push({ id: ref, kind: "work", settle });
     }
   }
   return open;
@@ -105,9 +118,11 @@ export async function retireApp(context: StoreServiceContext, app: string): Prom
     ? appCrewKeys(layout.config, app)
     : [...new Set(sessions.map(({ crew }) => crew))].sort();
   const states = await sessionStates(context, sessions);
-  const found = await withStore(context, (store) => openItems(store, app, crews), {
-    existingOnly: true,
-  });
+  const found = await withStore(
+    context,
+    (store) => openItems(store, app, crews, (id) => Object.hasOwn(layout.config.apps, id)),
+    { existingOnly: true },
+  );
   const open = found.filter(({ kind }) => kind !== "work");
   const blockers = sessions.flatMap(({ name }): Entry[] => {
     switch (states.get(name)) {

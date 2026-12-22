@@ -242,6 +242,24 @@ describe("app rename and crew rename", () => {
     expect(JSON.parse(result.err).error).toBe(code);
   });
 
+  it("takes a name that only sent as a declared sender, not one that owned work", async () => {
+    const { append, operator } = setup();
+    const sent = await operator("msg", "send", "--from", "paint-kit", "--to", OLD, "--body", "Hi.");
+    expect(sent.code, sent.err).toBe(EXIT_OK);
+    append({ conversation: null, crew: OLD }, [
+      {
+        key: "work.started:brush-kit:bk-0001",
+        kind: "work.started",
+        payload: { id: "bk-0001", owner: "brush-kit", parent: null, repository: "brush-kit" },
+      },
+    ]);
+    expect((await operator(...rename("art-kit", "brush-kit"))).err).toBe(
+      '{"error":"rename-target-exists","reason":"brush-kit"}\n',
+    );
+    const renamed = await operator(...rename("art-kit", "paint-kit"));
+    expect(renamed.code, renamed.err).toBe(EXIT_OK);
+  });
+
   it("refuses a new session name another crew has, or a renamed session that runs", async () => {
     const { configFile, layout, operator } = setup();
     const config = readFileSync(configFile, "utf8");

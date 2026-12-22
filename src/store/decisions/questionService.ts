@@ -27,13 +27,20 @@ import {
   setHold,
 } from "./questions.ts";
 
+/** A decision line of a work file: its number, the question it answers and the line itself. */
+export interface FileDecision {
+  readonly n: number;
+  readonly answers: string | null;
+  readonly line: string;
+}
+
 /**
- * The answer verb's context: the host name decision text must not contain, and the next free
- * decision number of work item `work` of `owner`'s app, or null when its work file cannot be read.
+ * The answer verb's context: the host name decision text must not contain, and the decision lines
+ * of work item `work` of `owner`'s app, or null when its work file cannot be read.
  */
 export interface AnswerContext extends StoreServiceContext {
   readonly hostname: string;
-  readonly nextDecision: (owner: string, work: string) => number | null;
+  readonly workDecisions: (owner: string, work: string) => readonly FileDecision[] | null;
 }
 
 export interface QuestionOutput {
@@ -49,7 +56,10 @@ interface OwnerWake {
 }
 
 export interface AnswerOutput extends QuestionOutput {
-  /** The line for the work file's Decisions section, with `D<n>` when its number is unknown. */
+  /**
+   * The work file's line that answers the question, else the line to add, numbered one above the
+   * file's highest, with `D<n>` when the file cannot be read or has several lines for the question.
+   */
   readonly decisionLine: string;
   readonly wake: OwnerWake;
 }
@@ -133,10 +143,18 @@ export function storeQuestionAnswer(
       ...(work === undefined ? {} : { work: owner === null ? work.id : ownedWork(owner, work) }),
     });
     const { at, by, text, work: item } = result.question.answer!;
-    const n = item === null ? null : context.nextDecision(result.question.crew, item);
+    const decisions = item === null ? null : context.workDecisions(result.question.crew, item);
+    const own = decisions?.filter(({ answers }) => answers === id) ?? [];
+    const n =
+      decisions === null || own.length > 1
+        ? "<n>"
+        : Math.max(0, ...decisions.map((decision) => decision.n)) + 1;
     return {
       ...result,
-      decisionLine: `- D${n ?? "<n>"} (${by}, ${at.slice(0, 10)}; answers ${id}): ${text}`,
+      decisionLine:
+        own.length === 1
+          ? own[0]!.line
+          : `- D${n} (${by}, ${at.slice(0, 10)}; answers ${id}): ${text}`,
       schema: 1,
       wake: await wakeOwner(context, store, result.question.crew),
     };

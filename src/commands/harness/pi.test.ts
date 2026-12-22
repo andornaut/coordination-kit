@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
+import { setTimeout } from "node:timers/promises";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -17,8 +18,9 @@ import { sessionNamed } from "../../registry/crews.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { registerSessions } from "../../registry/testRegistry.ts";
 import { sendMessage } from "../../store/messages/messages.ts";
+import { storeSend } from "../../store/messages/service.ts";
 import { OPERATOR_ACTOR } from "../../store/sessions/identity.ts";
-import { storeFrontendRebind } from "../../store/sessions/service.ts";
+import { storeFrontendRebind, storeJoin } from "../../store/sessions/service.ts";
 import { withStore } from "../../store/testStore.ts";
 import { storeContext } from "../store/context.ts";
 import { harnessExtension, harnessWakes } from "./pi.ts";
@@ -139,6 +141,24 @@ describe("harness wakes", () => {
       },
       pid: process.pid,
     });
+  });
+
+  it("prints one wake for a message to a session that joined after its relay started", async () => {
+    const layout = piFixture();
+    const context = storeContext(io(undefined, { PI_SESSION_ID: THIRD }), layout.root);
+    const operator = storeContext(io(), layout.root);
+    const { lines } = await relay(
+      layout,
+      ["--harness", "pi", "--conversation", THIRD],
+      async (lines) => {
+        await setTimeout(100);
+        const { session } = await storeJoin(context, { address: CREW, version: "0.0.0" });
+        await storeSend(operator, { body: "First.", session: session.name });
+        await vi.waitFor(() => expect(lines).toHaveLength(1));
+        await setTimeout(200);
+      },
+    );
+    expect(lines).toHaveLength(1);
   });
 
   it("records no frontend for a Pi Roam session", async () => {

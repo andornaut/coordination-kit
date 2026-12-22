@@ -269,11 +269,14 @@ export function collectInventory(context: StatusContext, root: string): WorkInve
   const listed = new Set(
     reports.flatMap(({ items }) => items.map(({ app, id }) => `${app}\n${id}`)),
   );
-  // A record of a configured app whose work file left the default branch, or whose app cannot be
-  // read. An app that is not configured lists none.
+  // A record whose work file left the default branch, or whose app cannot be read or is not
+  // configured. An app that is not configured, as after `app retire`, lists only its started and
+  // unfinished records.
   const recordOnly = [...storeWork.records.values()].flatMap((record) => {
-    const app = named(record.repository)?.id;
-    return app === undefined || listed.has(`${app}\n${record.id}`)
+    const configured = named(record.repository);
+    const app = configured?.id ?? record.repository;
+    const live = record.startedAt != null && record.finishedAt == null;
+    return listed.has(`${app}\n${record.id}`) || (configured === undefined && !live)
       ? []
       : [
           inventoryItem(app, record.id, record, {

@@ -248,7 +248,7 @@ schema            4
 root, store       {status: available | absent | unavailable, reason?}; reason is the store's
                   refusal code, or store-unreadable for any other failure
 filters           {address}
-pendingQuestions  [{id, crew, session, title, work, options, state, openedAt, decision, ...}]
+pendingQuestions  [{id, crew, session, title, work, options, state, openedAt, ...}]
 unread            [{id, from, to, session, wake}]
 activeHolds       [{id, crew, scope, source, reason, state, setAt, releasedAt}]; scope is crew,
                   crew:ADDRESS, app:APP or work:APP:WORK_ID
@@ -508,8 +508,8 @@ never configured again.
 - Refusals (exit 3), before anything is written: `rename-reserved`, either name is
   `coordination-kit/operator` or `coordination-kit/watchdog`; `rename-unknown`, `OLD` is not
   configured, or was renamed to another name; `rename-target-exists` with `NEW` as `reason`, `NEW`
-  is configured, is a former name or has history in the store, as a [retired](#app-retire) app
-  has; `session-name-taken` with the
+  is configured, is a former name or owned work records, questions, received messages or sessions
+  in the store, as a [retired](#app-retire) app did; `session-name-taken` with the
   name as `reason`, a session of another crew has a new session name; `session-running` with the
   names as `reason`, a session to rename is known to run or its state is unknown.
 - `config-conflict` and `registry-conflict` (exit 1): the configuration or registry changed
@@ -535,8 +535,9 @@ Removes an app from this root, for an app that has moved to another root or ende
 
 It writes them in that order, so a run that stops in between leaves a valid root, and running it
 again finishes the retirement. The app's history stays in the journal and reads as before;
-[work list](#work-list) omits its records while it is not configured, and a send to it is refused
-with `recipient-unregistered`, as for any address the configuration does not name. Work files,
+[work list](#work-list) lists only its started, unfinished records while it is not configured,
+and a send to it is refused with `recipient-unregistered`, as for any address the configuration
+does not name. Work files,
 instructions files and the app's checkout are unchanged. The app may be configured again, in this
 root or another: its history then reads again. An app removed from the configuration by hand while
 the registry keeps its sessions has those sessions removed.
@@ -556,7 +557,8 @@ the registry keeps its sessions has those sessions removed.
   | `work`            | `APP:WORK_ID` | A work item of the app, or owned by one of its crews, is started and unfinished.  |
 
   `work close` reads the item's work file through its configured app, so started work is settled
-  before the retirement.
+  before the retirement. For an app that is not configured, `settle` says to add it to
+  `coordination-kit.json` again first.
 
   ```json
   {
@@ -770,9 +772,11 @@ failure adds a `Hint:` line naming the question and the crew whose wakes it with
 
 Prints `{schema: 1, question, duplicate, decisionLine, wake}`. `decisionLine` is the
 [decision line](work-files.md#decision-lines) for the answer's work file, which the command leaves
-unchanged. Its number is the next free one in the work file in the main checkout of the question
-crew's app, or `D<n>` when the answer has no work item or that file cannot be read. Repeating the
-same answer prints it with `duplicate: true`; a different answer is `already-closed`.
+unchanged. When the work file in the main checkout of the question crew's app has one line that
+answers the question, that line is printed. Otherwise its number is one above the file's highest,
+or `D<n>` when the answer has no work item, that file cannot be read or several of its lines answer
+the question. Repeating the same answer prints it with `duplicate: true`; a different answer is
+`already-closed`.
 
 ### question cancel
 
@@ -881,8 +885,8 @@ Lists the open work of every configured app: each item with its app, title, owne
 null, where `running` is null when it cannot be told; `started` is true once a session first took
 the item. An open item is a work file on the default branch, joined with
 its [store work record](store.md), whose milestone is not `done`, `declined`, `cancelled` or
-`superseded`. A store record of a configured app without a work file keeps its item; the records
-of an app that is not configured, as after [app retire](#app-retire), are left out. Prints
+`superseded`. A store record of a configured app without a work file keeps its item. Of an app that is not
+configured, as after [app retire](#app-retire), only the started, unfinished records are listed. Prints
 `{schema, status, match: null, query: null, items, apps, store, complete}`.
 
 With `TEXT`, lists the items, open or closed, whose ID or title matches it: an exact ID first, then

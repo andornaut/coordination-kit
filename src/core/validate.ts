@@ -24,7 +24,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** Anything shaped like a UUID in either case: names must never look like one. */
 export const UUID_PATTERN = new RegExp(CANONICAL_UUID.source, "i");
-/** A conversation ID in the canonical lowercase form native receipts and routes compare. */
+/** A conversation ID in the canonical lowercase form routes and the registry compare. */
 export const CONVERSATION_ID_PATTERN = CANONICAL_UUID;
 export const SECRET_KEY_PATTERN = /secret|token|passw|api[-_]?key|credential|private[-_]?key|auth/i;
 

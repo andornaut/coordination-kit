@@ -283,9 +283,10 @@ pause stays in the native queue.
   different one is `work-mismatch`. `--by` defaults to `user`. Repeating the recorded answer is a
   no-op (`duplicate: true`).
 - The command prints the [decision line](work-files.md#decision-lines) for the answer's work file
-  and leaves the file as it is: the agent adds the line. Its number is one above the highest in
-  `<app path>/docs/work/<W>.md` in the main checkout of the question owner's app, or `D<n>` when
-  the answer has no work item or that file cannot be read.
+  and leaves the file as it is: the agent adds the line. It reads `<app path>/docs/work/<W>.md` in
+  the main checkout of the question owner's app: one line there that answers the question is
+  printed as it is; otherwise the number is one above the file's highest, or `D<n>` when the answer
+  has no work item, the file cannot be read or several of its lines answer the question.
 - `question cancel Q --reason R` cancels a pending question. Repeating the recorded close is a
   no-op; anything else on a closed question is `already-closed`.
 - `--depends-on [APP:]WORK_ID` on `question open` fences that work item at start, ready and verify

@@ -96,6 +96,7 @@ describe("app retire", () => {
     append(root, [
       ...work(SAMPLE, "sg-0001", CREWS.tech, true),
       ...work("old-kit", "ok-0001", "old-kit", true),
+      ...work("old-kit", "ok-0002", "old-kit", false),
     ]);
     const sent = await cli(root, IDS.tech)(
       "msg",
@@ -112,9 +113,13 @@ describe("app retire", () => {
       ((await operator("work", "list", "--state", "closed")).json!.items as { id: string }[]).map(
         ({ id }) => id,
       );
-    // A record of an app that is not configured is left out.
+    // An app that is not configured lists only its started, unfinished records.
     expect(await closedIds()).toContain("sg-0001");
     expect(await closedIds()).not.toContain("ok-0001");
+    const listed = await operator("work", "list");
+    expect(listed.json!.items).toContainEqual(
+      expect.objectContaining({ app: "old-kit", id: "ok-0002" }),
+    );
 
     const entry = JSON.parse(readFileSync(layout.configFile, "utf8")).apps[SAMPLE];
     const retired = await coordinator("app", "retire", SAMPLE);
@@ -302,6 +307,7 @@ describe("app retire with work open", () => {
     append(root, [
       ...work(GAME, "adw-0001", TECH_CREW, false),
       ...work("art-kit", "ak-0001", TECH_CREW, false),
+      ...work("old-kit", "ok-0001", TECH_CREW, false),
     ]);
     const before = readFileSync(layout.configFile, "utf8");
     const refused = await cli(root)("app", "retire", GAME);
@@ -310,6 +316,11 @@ describe("app retire with work open", () => {
       blockers: [
         { id: `${GAME}:adw-0001`, kind: "work", settle: `work close ${GAME}:adw-0001` },
         { id: "art-kit:ak-0001", kind: "work", settle: "work close art-kit:ak-0001" },
+        {
+          id: "old-kit:ok-0001",
+          kind: "work",
+          settle: "add old-kit to coordination-kit.json again, then work close old-kit:ok-0001",
+        },
       ],
       error: "retire-blocked",
     });

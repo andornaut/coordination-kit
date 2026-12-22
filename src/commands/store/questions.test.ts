@@ -347,9 +347,19 @@ describe("question commands", () => {
     });
     expect(existsSync(wakeFilePath(layout, TECH_SESSION))).toBe(true);
     expect(readFileSync(path, "utf8")).toBe(decided);
+    // A repeat prints the line the agent added, not the next number.
+    const line = answered.json!.decisionLine as string;
+    const later = "- D3 (user, 2026-11-19): Later choice.";
+    const added = decided.replace("Existing choice.", `Existing choice.\n${line}\n${later}`);
+    writeFileSync(path, added);
     expect((await answer("q-palette", "Use the warm palette.")).json).toMatchObject({
-      decisionLine: answered.json!.decisionLine,
+      decisionLine: line,
       duplicate: true,
+    });
+    // Two lines for the question tie neither to it.
+    writeFileSync(path, added.replace(later, line.replace("- D2", "- D4")));
+    expect((await answer("q-palette", "Use the warm palette.")).json).toMatchObject({
+      decisionLine: line.replace("- D2", "- D<n>"),
     });
     // An answer without a work item, or with a missing work file, has no number.
     await tech("question", "open", "q-font", "--title", "Font?");

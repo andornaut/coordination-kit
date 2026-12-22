@@ -115,7 +115,7 @@ export function writeWakeFile(
 
 /**
  * The notice of every wake, naming `inbox`, the exact `msg inbox` command. A Codex claim records
- * `textFormat` and `inbox`, and its receipt binds these exact bytes.
+ * `textFormat` and `inbox`, and its queue add sends these exact bytes.
  */
 export const WAKE_TEXT_FORMAT = "action-v5";
 const NOTICE_START = "Coordination Kit notice: run `";

@@ -97,21 +97,24 @@ function addresses(values: Values): string[] {
 }
 
 /**
- * The answer verb's context: this host's name, and the next decision number in the work file in
- * the main checkout of the owner's app.
+ * The answer verb's context: this host's name, and the decision lines of the work file in the main
+ * checkout of the owner's app.
  */
 function answerContext(context: ReturnType<typeof storeContext>): AnswerContext {
   return {
     ...context,
     hostname: hostname(),
-    nextDecision: (owner, work) => {
+    workDecisions: (owner, work) => {
       try {
         const apps = listApps(systemGit(context.env), context.layout);
         const app = appNamed(apps, splitCrewKey(owner).app);
         const file = readFileSync(join(appCheckout(app), workFilePath(app, work)), "utf8");
-        return (
-          Math.max(0, ...parseDecisions(file).decisions.map(({ id }) => Number(id.slice(1)))) + 1
-        );
+        const lines = file.split("\n");
+        return parseDecisions(file).decisions.map(({ answers, id, line }) => ({
+          answers,
+          line: lines[line - 1]!.trimEnd(),
+          n: Number(id.slice(1)),
+        }));
       } catch {
         return null;
       }
