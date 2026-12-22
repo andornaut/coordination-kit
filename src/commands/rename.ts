@@ -15,7 +15,7 @@ import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { writeDurable } from "../core/files/durable.ts";
 import { sessionBase } from "../registry/crews.ts";
 import type { Registry } from "../registry/schema.ts";
-import { renameRegistry, writtenRegistry } from "../registry/store.ts";
+import { appKey, renameRegistry, writtenRegistry } from "../registry/store.ts";
 import { registry as readRegistry, type StoreServiceContext, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
 import {
@@ -25,7 +25,6 @@ import {
   type RenameStep,
   type SessionMove,
 } from "../store/renames.ts";
-import { retiredApps } from "../store/retirements.ts";
 import { authorizeCaller, callerIn } from "../store/sessions/identity.ts";
 import { reachable, sessionStates } from "../store/sessions/running.ts";
 import { type Actor, ReasonedStoreError, StoreError } from "../store/types.ts";
@@ -52,14 +51,25 @@ function former(steps: readonly RenameStep[], name: string): boolean {
   );
 }
 
+/** Whether the store holds history under `name`: an app's crews, or the crew itself. */
+function history(store: Store, kind: "app" | "crew", name: string): boolean {
+  const named = (value: unknown) =>
+    typeof value === "string" && (kind === "app" ? appKey(name, value) : value === name);
+  const columns = {
+    holds: ["crew"],
+    messages: ["from_crew", "to_crew"],
+    questions: ["crew"],
+    sessions: ["crew"],
+    work: ["owner", "repository"],
+  };
+  return Object.entries(columns).some(([table, keys]) =>
+    store.index.rows(table).some((row) => keys.some((key) => named(row[key]))),
+  );
+}
+
 /** Check the two names and work out what the rename changes. */
-function plan(
-  config: WorkspaceConfig,
-  steps: readonly RenameStep[],
-  retired: ReadonlySet<string>,
-  from: string,
-  to: string,
-): Plan {
+function plan(config: WorkspaceConfig, store: Store, from: string, to: string): Plan {
+  const steps = store.renameSteps();
   const source = parseAddress(from);
   const target = parseAddress(to);
   if ((source.crew === null) !== (target.crew === null)) {
@@ -93,8 +103,8 @@ function plan(
     }
     throw new StoreError("rename-unknown");
   }
-  // A retired app keeps its history under its name, which only that app may take again.
-  if (configured(to) || former(steps, to) || (kind === "app" && retired.has(to))) {
+  // History under a name stays its own: an app or crew removed from the configuration keeps it.
+  if (configured(to) || former(steps, to) || history(store, kind, to)) {
     throw new ReasonedStoreError("rename-target-exists", to);
   }
   const crews = config.apps[app]!.crews.filter(
@@ -279,7 +289,7 @@ export async function renameIdentity(
   const configBytes = readFileSync(layout.configFile);
   let recorded: { readonly actor: Actor; readonly step: RenameStep } | undefined;
   const output = await withStore(context, async (store) => {
-    const planned = plan(layout.config, store.renameSteps(), retiredApps(store), from, to);
+    const planned = plan(layout.config, store, from, to);
     // A resumed rename reads a registry that may still hold the former keys.
     const registry = planned.resumed
       ? writtenRegistry(layout)

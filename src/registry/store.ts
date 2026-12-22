@@ -261,10 +261,7 @@ export function appKey(app: string, key: string): boolean {
   return key === app || key.startsWith(`${app}/`);
 }
 
-/**
- * Remove the sessions of an app's crews under the registry lock, once `layout.config` no longer
- * names the app; see `rewriteRegistry`.
- */
+/** Remove the sessions of an app's crews under the registry lock; see `rewriteRegistry`. */
 export function retireRegistry(
   clock: Clock,
   layout: Layout,
@@ -276,21 +273,9 @@ export function retireRegistry(
     clock,
     layout,
     expectedRevision,
-    (draft) => withoutApp(draft, app),
+    (draft) => {
+      draft.sessions = draft.sessions.filter(({ crew }) => !appKey(app, crew));
+    },
     options,
   );
-}
-
-/** Remove the app's entries from a registry draft, as `retireRegistry` does. */
-export function withoutApp(draft: RegistryDraft, app: string): RegistryDraft {
-  draft.sessions = draft.sessions.filter(({ crew }) => !appKey(app, crew));
-  return draft;
-}
-
-/**
- * Refuse, before anything is written, a registry that retiring `app` would leave invalid under
- * `layout.config`: RegistryCrewUnconfigured for another stale crew, else RegistryInvalid.
- */
-export function checkRetirement(layout: Layout, registry: Registry, app: string): void {
-  validateConfigured(layout, withoutApp(structuredClone(registry) as RegistryDraft, app));
 }

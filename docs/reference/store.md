@@ -18,9 +18,7 @@ Projections and event reads map former app IDs, crew keys and session names thro
 `name.renamed` event that [app rename and crew rename](commands.md#app-rename-and-crew-rename)
 record, `{kind, from, to, sessions?: [{from, to}]}`, including app IDs inside event keys such as
 `work.started:APP:WORK_ID`. An event recorded after a rename keeps the name it recorded.
-An `app.retired` event, which [app retire](commands.md#app-retire) records with the app and its
-crew keys, changes no projection: the retired app's history stays readable, and
-[work list](commands.md#work-list) omits its records while the app is not configured.
+`app.retired` events, which `app retire` recorded before 27.0.0, change no projection.
 
 ## Filesystem layout
 

@@ -508,7 +508,8 @@ never configured again.
 - Refusals (exit 3), before anything is written: `rename-reserved`, either name is
   `coordination-kit/operator` or `coordination-kit/watchdog`; `rename-unknown`, `OLD` is not
   configured, or was renamed to another name; `rename-target-exists` with `NEW` as `reason`, `NEW`
-  is configured, is a former name or is a [retired](#app-retire) app; `session-name-taken` with the
+  is configured, is a former name or has history in the store, as a [retired](#app-retire) app
+  has; `session-name-taken` with the
   name as `reason`, a session of another crew has a new session name; `session-running` with the
   names as `reason`, a session to rename is known to run or its state is unknown.
 - `config-conflict` and `registry-conflict` (exit 1): the configuration or registry changed
@@ -528,21 +529,22 @@ coordination-kit app retire APP
 
 Removes an app from this root, for an app that has moved to another root or ended:
 
-- `coordination-kit.json`: the app's entry.
+- The state directory: the app's sessions' wake files, wake server files and wake locks.
 - The registry: the app's sessions.
-- The store: an `app.retired` event with the app and its crews. The app's history stays in the
-  journal and reads as before; [work list](#work-list) omits its records, and a send to it is
-  refused with `recipient-unregistered`, as for any address the configuration does not name.
-- The state directory: the sessions' wake files, wake server files and wake locks.
+- `coordination-kit.json`: the app's entry.
 
-Work files, instructions files and the app's checkout are unchanged. The app may be configured
-again, in this root or another: its history then reads again, and a later retirement records
-another event.
+It writes them in that order, so a run that stops in between leaves a valid root, and running it
+again finishes the retirement. The app's history stays in the journal and reads as before;
+[work list](#work-list) omits its records while it is not configured, and a send to it is refused
+with `recipient-unregistered`, as for any address the configuration does not name. Work files,
+instructions files and the app's checkout are unchanged. The app may be configured again, in this
+root or another: its history then reads again. An app removed from the configuration by hand while
+the registry keeps its sessions has those sessions removed.
 
 - Only the operator or a session of the app at `.` may retire; another session is refused with
   `crew-not-authorized`. `APP/CREW` is a usage error.
-- Refusals (exit 3): `retire-unknown`, `APP` is not configured and nothing remains of an earlier
-  retirement; `retire-root-app`, `APP` is the app at `.`.
+- Refusals (exit 3): `retire-unknown`, `APP` is not configured and the registry has no session of
+  it; `retire-root-app`, `APP` is the app at `.`.
 - `retire-blocked` (exit 3) names everything that keeps the app from retiring. `reason` lists
   each blocker as `KIND ID`, and the line adds `app` and `blockers`, each `{id, kind, settle}`
   where `settle` says how to clear it:
@@ -551,22 +553,18 @@ another event.
   | ----------------- | ------------- | --------------------------------------------------------------------------------- |
   | `session`         | session name  | A session of the app is known to run.                                             |
   | `session-unknown` | session name  | The Codex control socket does not answer, so whether the session runs is unknown. |
-  | `hold`            | hold ID       | An active hold is owned by a crew of the app or holds one, the app or its work.   |
-  | `question`        | question ID   | A crew of the app has a pending question.                                         |
-  | `message`         | message ID    | A message to a crew of the app is not closed, taken or not.                       |
   | `work`            | `APP:WORK_ID` | A work item of the app, or owned by one of its crews, is started and unfinished.  |
-  | `work-file`       | `APP:WORK_ID` | The journal closes an item whose committed work file is still open.               |
 
-  The journal stays in this root, so an item closed only there would read as open in the next one.
-  Commit the status that `settle` names on the app's default branch.
+  `work close` reads the item's work file through its configured app, so started work is settled
+  before the retirement.
 
   ```json
   {
     "error": "retire-blocked",
-    "reason": "hold h-1; work game:g-0001",
+    "reason": "session game-tech; work game:g-0001",
     "app": "game",
     "blockers": [
-      { "id": "h-1", "kind": "hold", "settle": "hold release h-1" },
+      { "id": "game-tech", "kind": "session", "settle": "end the session game-tech" },
       {
         "id": "game:g-0001",
         "kind": "work",
@@ -579,13 +577,15 @@ another event.
 - `config-conflict` and `registry-conflict` (exit 1): the configuration or registry changed
   during the command; run it again.
 
-The command records the retirement in `.coordination-kit/retire/APP.json` before it writes the
-configuration, then removes the app's sessions from the registry, records the event last and
-removes the record. When it stops in between, run it again: with the record present it finishes
-the registry, the event and the files and reports `resumed: true`. An app removed from the
-configuration by hand while the registry keeps its sessions retires with the checks above. Prints
-`{schema, app, crews, config, registry: {revision} | null, event: {key, seq}, removed, resumed}`,
-where `removed` lists the files removed.
+Prints `{schema, app, crews, config, registry: {revision} | null, removed, open}`, where `removed`
+lists the files removed and `open` what the app leaves open in the store, each `{id, kind,
+settle}`, for the operator to settle afterwards:
+
+| Kind       | ID          | Open while                                                                      | `settle`                                    |
+| ---------- | ----------- | ------------------------------------------------------------------------------- | ------------------------------------------- |
+| `hold`     | hold ID     | An active hold is owned by a crew of the app or holds one, the app or its work. | `hold release ID`                           |
+| `question` | question ID | A crew of the app has a pending question.                                       | `question answer ID, or question cancel ID` |
+| `message`  | message ID  | A message to a crew of the app is not closed, taken or not.                     | `msg close ID`                              |
 
 ### wake pause
 
@@ -899,8 +899,8 @@ Lists the open work of every configured app: each item with its app, title, owne
 null, where `running` is null when it cannot be told; `started` is true once a session first took
 the item. An open item is a work file on the default branch, joined with
 its [store work record](store.md), whose milestone is not `done`, `declined`, `cancelled` or
-`superseded`. A store record without a work file keeps its item, except the records of an app
-[retired](#app-retire) and not configured again. Prints
+`superseded`. A store record of a configured app without a work file keeps its item; the records
+of an app that is not configured, as after [app retire](#app-retire), are left out. Prints
 `{schema, status, match: null, query: null, items, apps, store, complete}`.
 
 With `TEXT`, lists the items, open or closed, whose ID or title matches it: an exact ID first, then

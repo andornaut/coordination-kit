@@ -221,25 +221,6 @@ function appItems(
   );
 }
 
-/**
- * The items the store closes whose work files, read without the store, are open: another root,
- * which has no record of the close, would list them as open.
- */
-export function storeClosedItems(
-  git: GitRunner,
-  app: App,
-  records: StoreWorkSnapshot["records"],
-): InventoryItem[] {
-  const open = new Set(
-    appItems(git, app, { records: new Map() })
-      .filter((item) => !CLOSED.has(item.milestone))
-      .map(({ id }) => id),
-  );
-  return appItems(git, app, { records }).filter(
-    (item) => CLOSED.has(item.milestone) && open.has(item.id),
-  );
-}
-
 function readApp(
   git: GitRunner,
   app: App,
@@ -288,14 +269,11 @@ export function collectInventory(context: StatusContext, root: string): WorkInve
   const listed = new Set(
     reports.flatMap(({ items }) => items.map(({ app, id }) => `${app}\n${id}`)),
   );
-  // A record whose work file left the default branch, or whose app cannot be read. A retired app
-  // that is not configured again lists none.
+  // A record of a configured app whose work file left the default branch, or whose app cannot be
+  // read. An app that is not configured lists none.
   const recordOnly = [...storeWork.records.values()].flatMap((record) => {
-    const configured = named(record.repository);
-    const app = configured?.id ?? record.repository;
-    return listed.has(`${app}\n${record.id}`) ||
-      listed.has(`${record.repository}\n${record.id}`) ||
-      (configured === undefined && storeWork.retired.has(record.repository))
+    const app = named(record.repository)?.id;
+    return app === undefined || listed.has(`${app}\n${record.id}`)
       ? []
       : [
           inventoryItem(app, record.id, record, {

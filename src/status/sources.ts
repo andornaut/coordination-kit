@@ -8,7 +8,6 @@ import {
   type QuestionView,
 } from "../store/decisions/questions.ts";
 import { type StaleServer, staleServers, unreadMessages } from "../store/messages/wakeEvidence.ts";
-import { retiredApps } from "../store/retirements.ts";
 import { StoreError, type UnreadMessage } from "../store/types.ts";
 import { readWorkRecords, type WorkRecord } from "../store/work-records/work.ts";
 
@@ -23,8 +22,6 @@ export interface StoreWorkSnapshot {
   readonly records: ReadonlyMap<string, WorkRecord>;
   readonly questions: readonly QuestionView[];
   readonly holds: readonly HoldView[];
-  /** The apps the journal records as retired. */
-  readonly retired: ReadonlySet<string>;
   readonly unread: readonly UnreadMessage[];
   /** Crews whose latest wake was refused because their wake server is stale. */
   readonly staleServers: readonly StaleServer[];
@@ -43,7 +40,6 @@ function empty(state: StoreSourceState, failure?: unknown): StoreWorkSnapshot {
     holds: [],
     questions: [],
     records: new Map(),
-    retired: new Set(),
     staleServers: [],
     state,
     unread: [],
@@ -55,7 +51,6 @@ export function snapshotStoreWork(store: Store): StoreWorkSnapshot {
     holds: listHolds(store, { states: ["active"] }),
     questions: listQuestions(store),
     records: readWorkRecords(store),
-    retired: retiredApps(store),
     staleServers: staleServers(store),
     state: { status: "available" },
     unread: unreadMessages(store, null),

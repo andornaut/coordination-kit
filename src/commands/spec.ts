@@ -282,8 +282,8 @@ export const SPECS = {
     group: "app",
     options: RETIRE_OPTIONS,
     summary:
-      "remove an app with nothing in flight from the configuration and the registry, keeping " +
-      "its store history",
+      "remove an app without running sessions or started work from the configuration and the " +
+      "registry, keeping its store history, and list what it leaves open",
   },
   "wake pause": {
     forms: [[]],

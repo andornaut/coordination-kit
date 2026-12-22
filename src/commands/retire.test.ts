@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { RpcClient } from "../adapters/codex/rpc.ts";
-import * as wakeFiles from "../adapters/shared/wakeFile.ts";
 import { wakeFilePath, wakeServerPath, writeWakeFile } from "../adapters/shared/wakeFile.ts";
 import { wakeServerLive, writeWakeServerStatus } from "../adapters/shared/wakeServer.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
@@ -14,12 +13,10 @@ import * as durable from "../core/files/durable.ts";
 import { TEST_CLOCK, TEST_NOW } from "../core/testFixtures.ts";
 import * as registryStore from "../registry/store.ts";
 import { readRegistry } from "../registry/store.ts";
-import * as retirements from "../store/retirements.ts";
-import { RETIRE_KIND } from "../store/retirements.ts";
 import { ART, GAME, GAMEPLAY, storeFixture, TECH, withStore } from "../store/testStore.ts";
 import { DetailedStoreError } from "../store/types.ts";
 import { cliAt } from "../testCli.ts";
-import { commit, CREWS, GAME as SAMPLE, git, IDS, KIT, liveFixture } from "../work/testLive.ts";
+import { CREWS, GAME as SAMPLE, git, IDS, KIT, liveFixture } from "../work/testLive.ts";
 import { retireApp } from "./retire.ts";
 
 function cli(root: string, session?: string) {
@@ -58,9 +55,6 @@ function work(repository: string, id: string, owner: string, finished: boolean) 
 
 const TECH_SESSION = "sample-tech";
 
-const retiredEvents = (root: string) =>
-  withStore(loadLayout(root), (store) => store.events({ kinds: [RETIRE_KIND] }));
-
 /** A sleeping Node process run as `node SCRIPT wake serve`, killed when the test ends. */
 function server(directory: string) {
   const script = join(directory, "server.mjs");
@@ -93,7 +87,7 @@ async function started(child: ReturnType<typeof spawn>) {
 }
 
 describe("app retire", () => {
-  it("removes the app, keeps its history readable and hides its work records", async () => {
+  it("removes the app, keeps its history readable and leaves out its work records", async () => {
     const fixture = liveFixture();
     const { root } = fixture;
     const layout = loadLayout(root);
@@ -102,36 +96,7 @@ describe("app retire", () => {
     append(root, [
       ...work(SAMPLE, "sg-0001", CREWS.tech, true),
       ...work("old-kit", "ok-0001", "old-kit", true),
-      {
-        key: "wake.claimed:w-1",
-        kind: "wake.claimed",
-        payload: {
-          conversation: IDS.tech,
-          count: 1,
-          harness: "claude",
-          messages: [],
-          crew: CREWS.tech,
-          session: TECH_SESSION,
-          wake: "w-1",
-        },
-      },
-      {
-        key: "wake.completed:w-1",
-        kind: "wake.completed",
-        payload: {
-          blocker: null,
-          detail: "wake-server-stale",
-          outcome: "refused",
-          crew: CREWS.tech,
-          wake: "w-1",
-        },
-      },
     ]);
-    const staleSessions = async () =>
-      ((await operator("status")).json!.staleServers as { session: string }[]).map(
-        ({ session }) => session,
-      );
-    expect(await staleSessions()).toEqual([TECH_SESSION]);
     const sent = await cli(root, IDS.tech)(
       "msg",
       "send",
@@ -147,43 +112,33 @@ describe("app retire", () => {
       ((await operator("work", "list", "--state", "closed")).json!.items as { id: string }[]).map(
         ({ id }) => id,
       );
-    expect(await closedIds()).toEqual(expect.arrayContaining(["sg-0001", "ok-0001"]));
+    // A record of an app that is not configured is left out.
+    expect(await closedIds()).toContain("sg-0001");
+    expect(await closedIds()).not.toContain("ok-0001");
 
     const entry = JSON.parse(readFileSync(layout.configFile, "utf8")).apps[SAMPLE];
     const retired = await coordinator("app", "retire", SAMPLE);
     expect(retired.code, retired.err).toBe(EXIT_OK);
-    const event = retiredEvents(root);
-    expect(event).toHaveLength(1);
-    expect(event[0]).toMatchObject({
-      actor: { crew: CREWS.coordinator },
-      payload: { app: SAMPLE, crews: [CREWS.art, CREWS.tech] },
-    });
     const wake = wakeFilePath(layout, TECH_SESSION);
     expect(retired.json).toEqual({
       app: SAMPLE,
       config: join(root, "coordination-kit.json"),
-      event: { key: event[0]!.key, seq: event[0]!.seq },
+      crews: [CREWS.art, CREWS.tech],
+      open: [],
       registry: { revision: 2 },
       removed: [wakeServerPath(layout, TECH_SESSION), wake, wake.replace(/\.json$/u, ".lock")],
-      resumed: false,
-      crews: [CREWS.art, CREWS.tech],
       schema: 1,
     });
-    expect(event[0]!.key).toMatch(new RegExp(`^app\\.retired:${SAMPLE}:[0-9a-f-]{36}$`, "u"));
     const configured = JSON.parse(readFileSync(layout.configFile, "utf8"));
     expect(Object.keys(configured.apps)).toEqual([KIT, "game-coordinator"]);
     const registry = readRegistry(loadLayout(root));
     expect(registry.sessions.map(({ crew }) => crew).sort()).toEqual([CREWS.coordinator, KIT]);
     expect(existsSync(wake)).toBe(false);
-    expect(existsSync(join(layout.varDir, "retire", `${SAMPLE}.json`))).toBe(false);
 
-    // History reads; the retired app's records leave work list, an unconfigured app's stay.
     const history = await operator("msg", "history");
     expect(history.code, history.err).toBe(EXIT_OK);
     expect(history.out).toContain(CREWS.tech);
-    expect(await closedIds()).toEqual(expect.arrayContaining(["ok-0001"]));
     expect(await closedIds()).not.toContain("sg-0001");
-    expect(await staleSessions()).toEqual([]);
     for (const argv of [
       ["crew", "list"],
       ["status"],
@@ -199,12 +154,11 @@ describe("app retire", () => {
       const result = await coordinator(...argv);
       expect([argv, result.code, result.err]).toEqual([argv, EXIT_OK, ""]);
     }
-    expect(await closedIds()).not.toContain("sg-0001");
-    expect(retiredEvents(root)).toHaveLength(1);
     expect(await operator("msg", "send", "--to", SAMPLE, "--body", "Hello.")).toMatchObject({
       code: EXIT_REFUSED,
       err: '{"error":"recipient-unregistered"}\n',
     });
+    // The retired app's history stays its own.
     expect(await operator("app", "rename", KIT, SAMPLE)).toMatchObject({
       code: EXIT_REFUSED,
       err: `{"error":"rename-target-exists","reason":"${SAMPLE}"}\n`,
@@ -232,48 +186,25 @@ describe("app retire", () => {
     expect(await closedIds()).toContain("sg-0001");
     const rejoined = await cli(root, IDS.tech)("crew", "join", CREWS.tech);
     expect(rejoined.code, rejoined.err).toBe(EXIT_OK);
-    const again = await coordinator("app", "retire", SAMPLE);
-    expect(again.code, again.err).toBe(EXIT_OK);
-    const events = retiredEvents(root);
-    expect(events).toHaveLength(2);
-    expect(events[1]!.key).not.toBe(events[0]!.key);
+    expect((await coordinator("app", "retire", SAMPLE)).code).toBe(EXIT_OK);
   });
 
-  it("refuses work the journal closes while its work file is open", async () => {
-    const file = (id: string, status: string, extra = "") =>
-      `---\nid: ${id}\ntitle: Item\nstatus: ${status}\n${extra}---\n`;
-    const { kit, root } = liveFixture({
-      kit: {
-        "sk-0001": file("sk-0001", "approved"),
-        "sk-0002": file("sk-0002", "done"),
-        "sk-0003": file("sk-0003", "approved"),
-        "sk-0004": file("sk-0004", "done", "supersedes: sk-0003\n"),
-        "sk-0005": file("sk-0005", "approved"),
-      },
-    });
+  it("replays the app.retired events of earlier releases", async () => {
+    const { root } = liveFixture();
     const operator = cli(root);
-    append(
-      root,
-      // sk-0005 was never started, and sk-0006 has no work file.
-      ["sk-0001", "sk-0002", "sk-0003", "sk-0006"].flatMap((id) => work(KIT, id, KIT, true)),
-    );
-    const refused = await operator("app", "retire", KIT);
-    expect(refused.code).toBe(EXIT_REFUSED);
-    const { blockers } = JSON.parse(refused.err) as { blockers: unknown };
-    expect(blockers).toEqual([
+    append(root, [
+      ...work("old-kit", "ok-0001", "old-kit", true),
       {
-        id: `${KIT}:sk-0001`,
-        kind: "work-file",
-        settle: `commit status: done in the work file of ${KIT}:sk-0001`,
+        key: "app.retired:old-kit:00000000-0000-4000-8000-0000000000f1",
+        kind: "app.retired",
+        payload: { app: "old-kit", crews: ["old-kit"] },
       },
     ]);
-    const path = join(kit, "docs", "work", "sk-0001.md");
-    writeFileSync(path, file("sk-0001", "done"));
-    // The default branch decides, not the working tree.
-    expect((await operator("app", "retire", KIT)).code).toBe(EXIT_REFUSED);
-    commit(kit, "Close sk-0001", {});
-    const retired = await operator("app", "retire", KIT);
-    expect(retired.code, retired.err).toBe(EXIT_OK);
+    const rebuilt = await operator("store", "rebuild");
+    expect(rebuilt.code, rebuilt.err).toBe(EXIT_OK);
+    const closed = await operator("work", "list", "--state", "closed");
+    expect(closed.code, closed.err).toBe(EXIT_OK);
+    expect(closed.json!.items).toEqual([]);
   });
 
   it("retires an app under the name an earlier rename gave it", async () => {
@@ -285,7 +216,7 @@ describe("app retire", () => {
     expect(listed.json!.items).toMatchObject([{ app: "paint-kit", id: "sk-0001" }]);
     const retired = await operator("app", "retire", "paint-kit");
     expect(retired.code, retired.err).toBe(EXIT_OK);
-    expect(retiredEvents(root)[0]?.payload).toEqual({ app: "paint-kit", crews: ["paint-kit"] });
+    expect(retired.json).toMatchObject({ app: "paint-kit", crews: ["paint-kit"] });
     const closed = await operator("work", "list", "--state", "closed");
     expect(closed.code, closed.err).toBe(EXIT_OK);
     expect(closed.json!.items).toEqual([]);
@@ -323,126 +254,87 @@ function claudeFixture() {
   });
 }
 
-describe("app retire blockers", () => {
+describe("app retire with work open", () => {
   const TECH_CREW = `${GAME}/tech`;
 
-  it.each<[string, (fixture: ReturnType<typeof claudeFixture>) => Promise<void> | void, string]>([
-    [
-      "hold",
-      ({ root }) =>
-        append(root, [
-          {
-            key: "hold.set:c-1",
-            kind: "hold.set",
-            payload: { id: "c-1", reason: "Wait", crew: "game-coordinator", scope: `app:${GAME}` },
-          },
-        ]),
-      "hold release c-1",
-    ],
-    [
-      "hold",
-      ({ root }) =>
-        append(root, [
-          {
-            key: "hold.set:c-2",
-            kind: "hold.set",
-            payload: {
-              id: "c-2",
-              reason: "Wait",
-              crew: "game-coordinator",
-              scope: `work:${GAME}:adw-0001`,
-            },
-          },
-        ]),
-      "hold release c-2",
-    ],
-    [
-      "question",
-      async ({ root }) => {
-        expect((await cli(root, TECH)("question", "open", "q-1", "--title", "Ship?")).code).toBe(
-          EXIT_OK,
-        );
-      },
-      "question answer q-1, or question cancel q-1",
-    ],
-    [
-      "message",
-      async ({ root }) => {
-        const sent = await cli(root)("msg", "send", "--to", TECH_CREW, "--body", "Go.");
-        expect(sent.code, sent.err).toBe(EXIT_OK);
-      },
-      "msg close ",
-    ],
-    [
-      "message",
-      async ({ root }) => {
-        const sent = await cli(root)("msg", "send", "--to", TECH_CREW, "--body", "Go.");
-        expect(sent.code, sent.err).toBe(EXIT_OK);
-        // Taken but not closed.
-        expect((await cli(root, TECH)("msg", "inbox")).code).toBe(EXIT_OK);
-      },
-      "msg close ",
-    ],
-    [
-      "work",
-      ({ root }) => append(root, work(GAME, "adw-0001", TECH_CREW, false)),
-      `work close ${GAME}:adw-0001`,
-    ],
-    [
-      "work",
-      ({ root }) => append(root, work("art-kit", "ak-0001", TECH_CREW, false)),
-      "work close art-kit:ak-0001",
-    ],
-    [
-      "session",
-      async ({ base, layout }) => {
-        const { argv, child } = server(base);
-        await started(child);
-        serve(layout, "archie-gameplay", child.pid!, argv);
-      },
-      "end the session archie-gameplay",
-    ],
-  ])("refuses a %s and changes nothing", async (kind, block, settle) => {
-    const fixture = claudeFixture();
-    const { layout, root } = fixture;
-    await block(fixture);
-    const before = {
-      config: readFileSync(layout.configFile, "utf8"),
-      head: withStore(loadLayout(root), (store) => store.head()),
-      registry: readRegistry(layout).revision,
-    };
-    const refused = await cli(root)("app", "retire", GAME);
-    expect(refused.code).toBe(EXIT_REFUSED);
-    const line = JSON.parse(refused.err) as { blockers: Record<string, string>[] };
-    expect(line).toMatchObject({ app: GAME, error: "retire-blocked" });
-    expect(line.blockers).toHaveLength(1);
-    expect(line.blockers[0]).toMatchObject({ kind });
-    expect(line.blockers[0]!.settle).toContain(settle);
-    expect({
-      config: readFileSync(layout.configFile, "utf8"),
-      head: withStore(loadLayout(root), (store) => store.head()),
-      registry: readRegistry(layout).revision,
-    }).toEqual(before);
-    expect(existsSync(join(layout.varDir, "retire"))).toBe(false);
-  });
-
-  it("names every blocker at once in its refusal line", async () => {
+  it("prints what the app leaves open, and the operator settles each after it is gone", async () => {
     const { root } = claudeFixture();
+    const operator = cli(root);
     append(root, [
-      ...work(GAME, "adw-0001", TECH_CREW, false),
       {
-        key: "hold.set:t-1",
+        key: "hold.set:c-1",
         kind: "hold.set",
-        payload: { id: "t-1", reason: "Wait", crew: TECH_CREW, scope: "crew" },
+        payload: { crew: "game-coordinator", id: "c-1", reason: "Wait", scope: `app:${GAME}` },
       },
     ]);
-    const refused = await cli(root)("app", "retire", GAME);
-    const item = `${GAME}:adw-0001`;
-    expect(refused.err).toBe(
-      `{"error":"retire-blocked","reason":"hold t-1; work ${item}","app":"${GAME}",` +
-        `"blockers":[{"id":"t-1","kind":"hold","settle":"hold release t-1"},` +
-        `{"id":"${item}","kind":"work","settle":"work close ${item}"}]}\n`,
+    expect((await cli(root, TECH)("question", "open", "q-1", "--title", "Ship?")).code).toBe(
+      EXIT_OK,
     );
+    const sent = await operator("msg", "send", "--to", TECH_CREW, "--body", "Go.");
+    expect(sent.code, sent.err).toBe(EXIT_OK);
+    const message = (sent.json!.message as { id: string }).id;
+    const retired = await operator("app", "retire", GAME);
+    expect(retired.code, retired.err).toBe(EXIT_OK);
+    const open = retired.json!.open as { kind: string; id: string; settle: string }[];
+    expect(open).toEqual([
+      { id: "c-1", kind: "hold", settle: "hold release c-1" },
+      { id: "q-1", kind: "question", settle: "question answer q-1, or question cancel q-1" },
+      { id: message, kind: "message", settle: `msg close ${message}` },
+    ]);
+    for (const argv of [
+      ["hold", "release", "c-1"],
+      ["question", "cancel", "q-1", "--reason", "Gone."],
+      ["msg", "close", message],
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      const result = await operator(...argv);
+      expect([argv, result.code, result.err]).toEqual([argv, EXIT_OK, ""]);
+    }
+  });
+
+  it("refuses started work, which work close settles only while the app is configured", async () => {
+    const { layout, root } = claudeFixture();
+    append(root, [
+      ...work(GAME, "adw-0001", TECH_CREW, false),
+      ...work("art-kit", "ak-0001", TECH_CREW, false),
+    ]);
+    const before = readFileSync(layout.configFile, "utf8");
+    const refused = await cli(root)("app", "retire", GAME);
+    expect(refused.code).toBe(EXIT_REFUSED);
+    expect(JSON.parse(refused.err)).toMatchObject({
+      blockers: [
+        { id: `${GAME}:adw-0001`, kind: "work", settle: `work close ${GAME}:adw-0001` },
+        { id: "art-kit:ak-0001", kind: "work", settle: "work close art-kit:ak-0001" },
+      ],
+      error: "retire-blocked",
+    });
+    expect(readFileSync(layout.configFile, "utf8")).toBe(before);
+  });
+
+  it("refuses while a session of the app runs and changes nothing", async () => {
+    const fixture = claudeFixture();
+    const { base, layout, root } = fixture;
+    const { argv, child } = server(base);
+    await started(child);
+    serve(layout, "archie-gameplay", child.pid!, argv);
+    const before = {
+      config: readFileSync(layout.configFile, "utf8"),
+      registry: readRegistry(layout),
+    };
+    const refused = await cli(root)("app", "retire", GAME);
+    expect(refused).toMatchObject({ code: EXIT_REFUSED });
+    expect(JSON.parse(refused.err)).toEqual({
+      app: GAME,
+      blockers: [
+        { id: "archie-gameplay", kind: "session", settle: "end the session archie-gameplay" },
+      ],
+      error: "retire-blocked",
+      reason: "session archie-gameplay",
+    });
+    expect({
+      config: readFileSync(layout.configFile, "utf8"),
+      registry: readRegistry(layout),
+    }).toEqual(before);
   });
 
   it("refuses a loaded Codex thread, and an unanswered socket as unknown", async () => {
@@ -484,7 +376,7 @@ describe("app retire blockers", () => {
       },
     ]);
     const done = await retire(() => Promise.resolve(client([])));
-    expect(done).toMatchObject({ app: GAME, resumed: false });
+    expect(done).toMatchObject({ app: GAME, open: [] });
   });
 });
 
@@ -515,23 +407,19 @@ describe("wake server liveness", () => {
   });
 });
 
-/** Make the spied function throw on its next call only. */
-function once(spy: {
-  mockImplementationOnce: (fn: () => never) => unknown;
-  mockRestore: () => void;
-}) {
-  spy.mockImplementationOnce(() => {
-    throw new Error("interrupted");
-  });
-  return spy;
-}
-
 describe("app retire interruptions", () => {
   const crews = [`${GAME}/art`, `${GAME}/gameplay`, `${GAME}/tech`];
 
   it.each([
     [
-      "the marker",
+      "the wake files",
+      () =>
+        vi.spyOn(registryStore, "retireRegistry").mockImplementationOnce(() => {
+          throw new Error("interrupted");
+        }),
+    ],
+    [
+      "the registry",
       (layout: Layout) => {
         const write = durable.writeDurable;
         return vi.spyOn(durable, "writeDurable").mockImplementation((path, ...rest) => {
@@ -541,67 +429,52 @@ describe("app retire interruptions", () => {
           return write(path, ...rest);
         });
       },
-      false,
     ],
-    ["the configuration", () => once(vi.spyOn(registryStore, "retireRegistry")), true],
-    ["the registry", () => once(vi.spyOn(retirements, "retireEventKey")), true],
-    ["the journal", () => once(vi.spyOn(wakeFiles, "sessionWakeFiles")), true],
-  ])("finishes a retirement interrupted after %s", async (_after, interrupt, resumed) => {
+  ])("finishes a retirement interrupted after %s", async (_after, interrupt) => {
     const { layout, root } = claudeFixture();
     const operator = cli(root);
+    writeWakeFile(layout, { count: 1, session: "archie-tech" });
     const spy = interrupt(layout);
     try {
       expect((await operator("app", "retire", GAME)).code).toBe(EXIT_INVALID);
     } finally {
       spy.mockRestore();
     }
+    expect(Object.keys(loadLayout(root).config.apps)).toContain(GAME);
     const finished = await operator("app", "retire", GAME);
     expect(finished.code, finished.err).toBe(EXIT_OK);
-    expect(finished.json).toMatchObject({ app: GAME, resumed, crews });
+    expect(finished.json).toMatchObject({ app: GAME, crews, open: [] });
     expect(Object.keys(loadLayout(root).config.apps)).not.toContain(GAME);
     expect(readRegistry(loadLayout(root)).sessions.map(({ crew }) => crew)).toEqual([
       "game-coordinator",
     ]);
-    expect(retiredEvents(root)).toHaveLength(1);
-    expect(existsSync(join(layout.varDir, "retire", `${GAME}.json`))).toBe(false);
+    expect(existsSync(wakeFilePath(layout, "archie-tech"))).toBe(false);
     expect((await operator("app", "retire", GAME)).err).toBe('{"error":"retire-unknown"}\n');
   });
 
-  it("refuses before any write when the registry would stay invalid", async () => {
+  it("refuses an invalid registry and leaves the configuration", async () => {
     const { layout, root } = claudeFixture();
     const raw = JSON.parse(readFileSync(layout.configFile, "utf8"));
     delete raw.apps[GAME];
     writeFileSync(layout.configFile, `${JSON.stringify(raw, null, 2)}\n`);
     const before = readFileSync(layout.configFile, "utf8");
     expect(await cli(root)("app", "retire", "art-kit")).toMatchObject({
-      code: EXIT_REFUSED,
-      err: `{"error":"registry-crew-unconfigured","reason":"${GAME}/tech"}\n`,
+      code: EXIT_INVALID,
+      err: expect.stringContaining("registry.json is invalid"),
     });
     expect(readFileSync(layout.configFile, "utf8")).toBe(before);
-    expect(existsSync(join(layout.varDir, "retire"))).toBe(false);
-    expect(retiredEvents(root)).toEqual([]);
   });
 
-  it("retires an app removed from the configuration by hand, with its checks", async () => {
+  it("retires the sessions of an app removed from the configuration by hand", async () => {
     const { layout, root } = claudeFixture();
     const raw = JSON.parse(readFileSync(layout.configFile, "utf8"));
     delete raw.apps[GAME];
     writeFileSync(layout.configFile, `${JSON.stringify(raw, null, 2)}\n`);
-    append(root, work(GAME, "adw-0001", `${GAME}/tech`, false));
-    const refused = await cli(root)("app", "retire", GAME);
-    expect(JSON.parse(refused.err)).toMatchObject({ error: "retire-blocked" });
-    append(root, [
-      {
-        key: `work.finished:${GAME}:adw-0001`,
-        kind: "work.finished",
-        payload: { id: "adw-0001", owner: `${GAME}/tech`, repository: GAME },
-      },
-    ]);
     const retired = await cli(root)("app", "retire", GAME);
     expect(retired.code, retired.err).toBe(EXIT_OK);
-    expect(retired.json).toMatchObject({ registry: { revision: 2 }, resumed: false, crews });
-    expect(readRegistry(loadLayout(root)).sessions.map(({ crew }) => crew)).not.toContain(
-      `${GAME}/tech`,
-    );
+    expect(retired.json).toMatchObject({ crews, registry: { revision: 2 } });
+    expect(readRegistry(loadLayout(root)).sessions.map(({ crew }) => crew)).toEqual([
+      "game-coordinator",
+    ]);
   });
 });
