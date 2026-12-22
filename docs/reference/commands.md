@@ -537,7 +537,7 @@ again, in this root or another: its history then reads again, and a later retire
 another event.
 
 - Only the operator or a session of the app at `.` may retire; another session is refused with
-  `retire-not-authorized`. `APP/CREW` is a usage error.
+  `crew-not-authorized`. `APP/CREW` is a usage error.
 - Refusals (exit 3): `retire-unknown`, `APP` is not configured and nothing remains of an earlier
   retirement; `retire-root-app`, `APP` is the app at `.`.
 - `retire-blocked` (exit 3) names everything that keeps the app from retiring. `reason` lists

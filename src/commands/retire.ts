@@ -24,7 +24,7 @@ import { holdsCrew, listHolds, listQuestions } from "../store/decisions/question
 import { messageRows } from "../store/messages/messages.ts";
 import { OPEN_MESSAGE_STATES } from "../store/messages/states.ts";
 import { RETIRE_KIND, retireEventKey } from "../store/retirements.ts";
-import { authorizeCaller, callerIn } from "../store/sessions/identity.ts";
+import { callerIn, rootCaller } from "../store/sessions/identity.ts";
 import { sessionStates } from "../store/sessions/running.ts";
 import { type Actor, DetailedStoreError, reasonLine, StoreError } from "../store/types.ts";
 import { readWorkRecords } from "../store/work-records/work.ts";
@@ -119,20 +119,14 @@ function plan(layout: Layout, registry: Registry | undefined, app: string): Plan
   throw new StoreError("retire-unknown");
 }
 
-/** Only the operator or a session bound to a crew of the app at `.` may retire. */
+/** Only the operator or a session of the app at `.` may retire. */
 function authorize(
   context: StoreServiceContext,
   registry: Registry | undefined,
   layout: Layout,
 ): Actor {
   const actor = callerIn(registry, context.env, layout);
-  const root = rootApp(layout);
-  authorizeCaller(
-    actor,
-    (crew) => root !== null && appCrewKeys(layout.config, root).includes(crew),
-    "retire-not-authorized",
-    root,
-  );
+  rootCaller(layout, actor);
   return actor;
 }
 

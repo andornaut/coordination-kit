@@ -309,7 +309,7 @@ describe("app retire", () => {
     expect((await operator("app", "retire", `${GAME}/tech`)).code).toBe(EXIT_USAGE);
     expect(await cli(root, TECH)("app", "retire", "art-kit")).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"retire-not-authorized","reason":"run as the operator or a session of game-coordinator"}\n',
+      err: '{"error":"crew-not-authorized","reason":"run as the operator or a session of game-coordinator"}\n',
     });
   });
 });
