@@ -2,7 +2,6 @@
 import { type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
 import { payloadText } from "../eventCodec.ts";
-import { codexReceiptDirectory, sweepCodexReceipts } from "../messages/codexReceipts.ts";
 import { isOpenMessageState } from "../messages/states.ts";
 import { WORK_KINDS } from "../projections/work.ts";
 import type { StoredEvent } from "../types.ts";
@@ -53,28 +52,16 @@ export interface PruneResult {
   /** Events in the journal before and after the prune. */
   readonly events: { readonly before: number; readonly after: number };
   readonly head: { readonly seq: number; readonly hash: string };
-  /** Codex wake receipts and locks removed because their completion is stored. */
-  readonly wakeReceipts: {
-    readonly receipts: number;
-    readonly locks: number;
-    readonly kept: number;
-  };
 }
 
-/** Prune the store under its writer lock, removing redundant Codex wake receipts first. */
+/** Prune the store under its writer lock. */
 export async function storePrune(context: StoreServiceContext): Promise<PruneResult> {
   return withStore(context, (store) => {
     let before = 0;
-    let wakeReceipts: PruneResult["wakeReceipts"] = { kept: 0, locks: 0, receipts: 0 };
     const { events, head } = store.rewrite((recorded) => {
       before = recorded.length;
-      wakeReceipts = sweepCodexReceipts(
-        (key) => store.event(key),
-        codexReceiptDirectory(context.layout),
-        true,
-      );
       return recorded.filter(liveEvent(store));
     });
-    return { events: { after: events, before }, head, schema: 1, wakeReceipts };
+    return { events: { after: events, before }, head, schema: 1 };
   });
 }

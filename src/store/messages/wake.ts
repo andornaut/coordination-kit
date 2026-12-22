@@ -4,20 +4,13 @@
 // One adapter per harness delivers it: Claude, Pi and Pi Roam through the session's wake file, which
 // its wake server announces, and Codex through one control-socket queue add.
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
 
 import {
   queueEntries,
   type QueueEntry,
   QueueInventoryError,
 } from "../../adapters/codex/inventory.ts";
-import {
-  type CodexQueueProof,
-  codexQueueTransport,
-  inputUnavailable,
-  type QueueClearance,
-  type TransportReceipt,
-} from "../../adapters/codex/queue.ts";
+import { inputUnavailable, queueAdd } from "../../adapters/codex/queue.ts";
 import { NativeTimeout, type RpcClient, RpcError } from "../../adapters/codex/rpc.ts";
 import {
   isWakeText,
@@ -30,7 +23,7 @@ import { command } from "../../core/cli/command.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { withWorkspaceWake, workspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import { JsonFileError } from "../../core/files/durable.ts";
-import { isCanonicalUuid, sha256Hex } from "../../core/ids.ts";
+import { isCanonicalUuid } from "../../core/ids.ts";
 import { isRecord } from "../../core/validate.ts";
 import { crewLead, crewSessions, sessionNamed } from "../../registry/crews.ts";
 import type { Harness, Registry } from "../../registry/schema.ts";
@@ -49,8 +42,6 @@ import {
   type WakeGuard,
   type WakeOutcome,
 } from "../types.ts";
-import { codexReceiptDirectory, removeCompletedCodexReceipt } from "./codexReceipts.ts";
-import { codexWakeProof } from "./codexWakeProof.ts";
 import { crewRunState, type CrewState, messageRows, offeredIds } from "./messages.ts";
 import { reportWakeFailures } from "./recovery.ts";
 import { OPEN_MESSAGE_STATES } from "./states.ts";
@@ -102,7 +93,6 @@ interface WakeClaim {
 }
 
 interface Delivery {
-  readonly codexReceipt?: CodexQueueProof;
   readonly outcome: WakeOutcome;
   readonly detail: string | null;
   readonly blocker: WakeBlocker | null;
@@ -315,21 +305,7 @@ const fileWake: WakeAdapter = (context, crew, target, wake) => {
   return Promise.resolve({ blocker: null, detail: null, outcome: "accepted" });
 };
 
-function codexOutcome(receipt: TransportReceipt): WakeOutcome {
-  switch (receipt.status) {
-    case "accepted":
-      return "accepted";
-    case "blocked":
-      return "refused";
-    case "ambiguous":
-    case "queued":
-      return "ambiguous";
-    default:
-      return "failed";
-  }
-}
-
-/** A claim pins the text used to bind native queue entries and definitive receipts. */
+/** A claim pins the text its queue add sends. */
 export function claimedCodexWakeText(event: StoredEvent | undefined): string {
   if (
     event?.kind !== "wake.claimed" ||
@@ -381,87 +357,64 @@ async function noticeQueueGuard(client: RpcClient, recipient: string): Promise<W
   }
 }
 
+/**
+ * The Codex wake: the local guard, then on the control socket the thread's input state and the
+ * notice queue, then one queue add of the claimed text. A guard that cannot be read refuses.
+ */
 const codexWake: WakeAdapter = async (context, crew, target, wake, attempt) => {
-  const { layout } = context;
   const recipient = target.conversation;
-  let refused: WakeGuard | undefined;
-  const locallyClear = (): boolean => {
-    if (!sameTarget(context, target)) {
-      refused = {
-        blocker: { id: crew, kind: "registry", owner: crew },
-        reason: "recipient-conversation-changed",
-        status: "blocked",
-      };
-      return false;
-    }
-    const guard = checkStoreGuard(context, crew, target);
-    refused = guard.status === "blocked" ? guard : undefined;
-    return refused === undefined;
-  };
-  const transport = codexQueueTransport({
-    canConnect: locallyClear,
-    connect: () => connectCodex(context, 15_000),
-    guards: {
-      beforeAdd: async (client): Promise<QueueClearance> => {
-        if (!locallyClear()) {
-          return { status: "blocked" };
-        }
-        const diagnostic = await inputUnavailable(client, recipient);
-        if (diagnostic !== null) {
-          return { diagnostic, status: "blocked" };
-        }
-        const queue = await noticeQueueGuard(client, recipient);
-        if (queue.status === "blocked") {
-          refused = queue;
-          return { status: "blocked" };
-        }
-        return { status: locallyClear() ? "clear" : "blocked" };
-      },
-    },
-    readTerminalProof: (id) => {
-      context.store.refresh();
-      const event = context.store.event(`wake.completed:${id}`);
-      const proof = codexWakeProof(event);
-      if (proof === undefined && event !== undefined) {
-        throw new StoreError("wake-proof-unavailable");
-      }
-      return proof;
-    },
-  });
   const claim = context.store.event(`wake.claimed:${wake.id}`);
   if (claim?.payload.conversation !== recipient || claim.payload.crew !== crew) {
     throw new StoreError("wake-claim-unavailable");
   }
   const text = claimedCodexWakeText(claim);
-  attempt.sending = true;
-  const receipt = await transport.send(join(codexReceiptDirectory(layout), `${wake.id}.json`), {
-    recipient,
-    requestId: wake.id,
-    text,
+  const local = (): WakeGuard =>
+    sameTarget(context, target)
+      ? checkStoreGuard(context, crew, target)
+      : {
+          blocker: { id: crew, kind: "registry", owner: crew },
+          reason: "recipient-conversation-changed",
+          status: "blocked",
+        };
+  const refused = (guard: WakeGuard): Delivery => ({
+    blocker: safeWakeBlocker(guard.blocker, crew),
+    detail: safeWakeReason(guard.reason, "store-guard"),
+    outcome: "refused",
   });
-  const outcome = codexOutcome(receipt);
-  let codexReceipt: CodexQueueProof | undefined;
-  const { queueId, receiptSha256, status } = receipt;
-  if (receiptSha256 !== undefined) {
-    const binding = { receiptSha256, recipient, textSha256: sha256Hex(text) };
-    if (status === "accepted" && queueId !== undefined) {
-      codexReceipt = { ...binding, queueId, status };
-    } else if (status === "rejected" || status === "unsupported") {
-      codexReceipt = { ...binding, status };
-    }
+  let guard = local();
+  if (guard.status !== "clear") {
+    return refused(guard);
   }
-  return {
-    ...(codexReceipt === undefined ? {} : { codexReceipt }),
-    blocker: safeWakeBlocker(refused?.blocker, crew),
-    detail:
-      outcome === "accepted"
-        ? null
-        : safeWakeReason(
-            refused?.reason ?? receipt.diagnostic?.category,
-            `transport-${receipt.status}`,
-          ),
-    outcome,
-  };
+  let client: RpcClient;
+  try {
+    client = await connectCodex(context, 15_000);
+  } catch (error) {
+    const detail = error instanceof RpcError ? error.diagnostic.category : "transport-unavailable";
+    return { blocker: null, detail, outcome: "failed" };
+  }
+  try {
+    try {
+      const input = await inputUnavailable(client, recipient);
+      guard =
+        input === null
+          ? await noticeQueueGuard(client, recipient)
+          : { reason: input.category, status: "blocked" };
+    } catch (error) {
+      const reason = error instanceof RpcError ? error.diagnostic.category : "unknown";
+      guard = { reason, status: "blocked" };
+    }
+    if (guard.status === "clear") {
+      guard = local();
+    }
+    if (guard.status !== "clear") {
+      return refused(guard);
+    }
+    attempt.sending = true;
+    const sent = await queueAdd(client, { recipient, requestId: wake.id, text });
+    return { blocker: null, detail: sent.detail, outcome: sent.outcome };
+  } finally {
+    client.close();
+  }
 };
 
 /** The wake of each harness but Mistral, whose sessions `checkStoreGuard` refuses. */
@@ -680,7 +633,6 @@ async function wakeOnce(
       kind: "wake.completed",
       payload: {
         blocker: blockerPayload(safeWakeBlocker(delivery.blocker, crew)),
-        ...(delivery.codexReceipt === undefined ? {} : { codexReceipt: delivery.codexReceipt }),
         crew,
         detail: delivery.detail,
         outcome: delivery.outcome,
@@ -691,17 +643,6 @@ async function wakeOnce(
       ? reportWakeFailures(store, context.layout, crew)
       : null;
   });
-  if (target.harness === "codex") {
-    try {
-      removeCompletedCodexReceipt(
-        codexReceiptDirectory(context.layout),
-        wake,
-        store.event(`wake.completed:${wake}`),
-      );
-    } catch {
-      // A receipt left behind is redundant; store prune removes it.
-    }
-  }
   await wakeCoordinator(context, reported);
   return {
     status: delivery.outcome,

@@ -240,16 +240,16 @@ Besides tracked files, Coordination Kit leaves these in a checkout:
 - `.worktrees/<work-id>/` at each app's checkout root, an item's worker worktree. A `.worktrees/`
   pattern in `.gitignore` ignores them.
 
-| Location                                                     | Git     | Content                                                                             |
-| ------------------------------------------------------------ | ------- | ----------------------------------------------------------------------------------- |
-| `coordination-kit.json`, `package.json`, `package-lock.json` | Tracked | Apps and crews, and the kit pin for npm installs.                                   |
-| `<app path>/docs/work/`                                      | Tracked | Work files and decision lines.                                                      |
-| `registry.json`, `registry.lock`                             | Ignored | Sessions.                                                                           |
-| `coordination/`                                              | Ignored | The [journal](store.md) and its writer lock.                                        |
-| `wake/`, `channel/`                                          | Ignored | [Wake files](messages.md#wake-files), Codex wake receipts and channel status files. |
-| `workspace-wakes-paused.json`, `work-sync-*.json`            | Ignored | The [wake pause](commands.md#wake-pause) marker and work sync cursors.              |
-| `init.lock`, `workspace-wakes.lock`, `work-sync.lock`        | Ignored | Locks of `init`, the wake pause and `work sync`.                                    |
-| `artifacts/`                                                 | Ignored | Evidence files crews may cite; Coordination Kit neither writes nor reads them.      |
+| Location                                                     | Git     | Content                                                                        |
+| ------------------------------------------------------------ | ------- | ------------------------------------------------------------------------------ |
+| `coordination-kit.json`, `package.json`, `package-lock.json` | Tracked | Apps and crews, and the kit pin for npm installs.                              |
+| `<app path>/docs/work/`                                      | Tracked | Work files and decision lines.                                                 |
+| `registry.json`, `registry.lock`                             | Ignored | Sessions.                                                                      |
+| `coordination/`                                              | Ignored | The [journal](store.md) and its writer lock.                                   |
+| `wake/`, `channel/`                                          | Ignored | [Wake files](messages.md#wake-files) and channel status files.                 |
+| `workspace-wakes-paused.json`, `work-sync-*.json`            | Ignored | The [wake pause](commands.md#wake-pause) marker and work sync cursors.         |
+| `init.lock`, `workspace-wakes.lock`, `work-sync.lock`        | Ignored | Locks of `init`, the wake pause and `work sync`.                               |
+| `artifacts/`                                                 | Ignored | Evidence files crews may cite; Coordination Kit neither writes nor reads them. |
 
 [AI review](#review) keeps its reports and lock outside the state directory, in each app
 checkout's Git common directory under `coordination-kit/ai-work-review/`, one directory per work

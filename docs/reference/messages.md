@@ -164,8 +164,8 @@ A caller without a CLI path names the installed `coordination-kit` command.
 Coordination Kit notice: run `node /srv/ws/node_modules/@andornaut/coordination-kit/dist/cli.js --root /srv/ws msg inbox`, act on requests within your authority and ask the user only for their decisions.
 ```
 
-A Codex claim records the command with the format, and its receipt binds the exact bytes, so an
-open claim still verifies after the CLI path or root changes.
+A Codex claim records the command with the format, and its queue add sends those exact bytes, so
+an open claim still reads after the CLI path or root changes.
 
 The send reports its attempt as `wake.status`: `accepted`, `refused`, `failed` or `ambiguous`;
 `coalesced` when an outstanding wake to the session already covers the message's sender; or `none`

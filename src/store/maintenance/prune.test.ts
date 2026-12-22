@@ -66,7 +66,6 @@ describe("store prune", () => {
     expect(result).toMatchObject({
       events: { after: result.head.seq, before: total },
       schema: 1,
-      wakeReceipts: { kept: 0, locks: 0, receipts: 0 },
     });
     reader.refresh();
     const kept = reader.events();

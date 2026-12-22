@@ -101,8 +101,7 @@ needs it, keep the small durable evidence that verifies the result, then let the
 exact payload. The owner stays responsible until that release.
 
 Before removing a crew's or a worker's resource, such as a worktree, branch or scratch folder, check
-`ck crew list`, `ck work show ID` and wake receipts for a
-consumer. Close or continue each linked message as
+`ck crew list` and `ck work show ID` for a consumer. Close or continue each linked message as
 [read and close messages](../reference/messages.md#read-and-close-messages) describes.
 
 ### After release

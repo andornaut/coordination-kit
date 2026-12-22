@@ -11,8 +11,8 @@ backups and pruning.
 The journal is authoritative. Each root keeps one journal at `.coordination-kit/coordination/` in
 its primary checkout, whether it configures one app or many. Read-only commands leave a fresh
 checkout untouched. The first write creates the journal and refuses with `state-not-ignored`
-unless Git ignores `.coordination-kit/coordination/`. Wake files, wake server files
-and Codex receipts are in the [state directory](configuration.md#state). Projections are rebuilt
+unless Git ignores `.coordination-kit/coordination/`. Wake files and wake server files are in the
+[state directory](configuration.md#state). Projections are rebuilt
 in memory from committed events whenever the store opens. Events keep the names they recorded.
 Projections and event reads map former app IDs, crew keys and session names through each later
 `name.renamed` event that [app rename and crew rename](commands.md#app-rename-and-crew-rename)
@@ -202,10 +202,10 @@ the last attempted, else `none`. One adapter per harness delivers the wake:
   file's digest, differs), the wake is `refused` with `wake-server-stale` and the wake file is not
   advanced, except in the first minute after an install for a server that
   [replaces itself](messages.md#replacement-after-an-install).
-- Codex: one control-socket `thread/queue/add`, with a receipt at `wake/codex/<wake-id>.json`
-  in the state directory. Definitive outcomes also keep a compact proof in the journal. Once the
-  completion is stored, the wake removes its receipt and the receipt's `.lock`: nothing sends that
-  wake again, and a later read of it uses the journal proof. An `ambiguous` wake keeps both.
+- Codex: one control-socket `thread/queue/add` of the claimed notice, whose outcome the
+  completion records: `accepted` when the response echoes the request, `failed` when Codex refuses
+  it, and `ambiguous` when no response comes or it echoes another request. Nothing sends that wake
+  again; a repeated wake costs the session one inbox check.
 
 A wake is attempted only when the crew has `sent` messages the chosen session may take and that
 session has no outstanding wake that covers them. A session's wake is outstanding from its claim
@@ -257,8 +257,6 @@ wake is deferred and messages are still unread, the result reports their count a
 
 `msg show ID` reports a message's wake evidence: reason codes and safe references, never native
 payloads.
-[`store prune`](commands.md#store-prune) removes leftover Codex receipts and
-locks once their completions are stored.
 
 ### Wake failure reports
 

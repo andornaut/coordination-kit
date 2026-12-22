@@ -1219,15 +1219,11 @@ coordination-kit store prune
 ```
 
 The one command that shrinks the store. Under the writer lock it writes the events that still carry
-live state into a fresh journal, swaps it in with a rename and deletes the old one, and removes the
-Codex wake receipts a stored completion makes redundant. See
+live state into a fresh journal, swaps it in with a rename and deletes the old one. See
 [prune the store](../guides/operations.md#prune-the-store) for what stays.
 
-- The output is `{schema: 1, events: {before, after}, head, wakeReceipts}`. `head` is the new
-  journal's last `{seq, hash}`.
-- `wakeReceipts: {receipts, locks, kept}` counts the Codex wake receipts and locks under
-  `wake/codex/` that the prune removed, and the wakes whose files stay (no stored completion, an
-  `ambiguous` outcome or bytes that do not match the journal proof).
+- The output is `{schema: 1, events: {before, after}, head}`. `head` is the new journal's last
+  `{seq, hash}`.
 
 A store open in another process reads the new journal on its next read. An interrupted prune leaves
 the old or the new journal whole, and the next command finishes or discards the swap.

@@ -153,9 +153,7 @@ export const SPECS = {
     forms: [[]],
     group: "store",
     options: STORE_PRUNE_OPTIONS,
-    summary:
-      "replace the journal with the events of open records and remove redundant Codex wake " +
-      "receipts",
+    summary: "replace the journal with the events of open records",
   },
   "question open": {
     forms: [

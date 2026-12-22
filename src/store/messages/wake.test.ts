@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { runningServer, writeTranscript } from "../../adapters/claude/testFixture.ts";
-import { codexQueueTransport } from "../../adapters/codex/queue.ts";
 import { NativeTimeout, RpcError } from "../../adapters/codex/rpc.ts";
 import { wakeFilePath, wakeText } from "../../adapters/shared/wakeFile.ts";
 import { writeWakeServerStatus } from "../../adapters/shared/wakeServer.ts";
@@ -24,7 +23,6 @@ import * as questions from "../decisions/questions.ts";
 import { cancelQuestion, openQuestion, releaseHold, setHold } from "../decisions/questions.ts";
 import { type RunState, sessionStates } from "../sessions/running.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture, TECH, withStore } from "../testStore.ts";
-import { codexWakeProof } from "./codexWakeProof.ts";
 import { sendMessage, takeInbox } from "./messages.ts";
 import { keyedMessageId, storeInbox, storePeekMessage, storeSend } from "./service.ts";
 import { takeAll } from "./testInbox.ts";
@@ -502,22 +500,14 @@ describe("Codex wakes", () => {
       textFormat: "action-v5",
     });
     const completion = store.event(`wake.completed:${accepted.wake}`);
-    const receiptPath = join(storeRoot(layout), "wake", "codex", `${accepted.wake}.json`);
-    expect(codexWakeProof(completion)).toEqual({
-      queueId: `queue-${accepted.wake}`,
-      receiptSha256: expect.stringMatching(/^[0-9a-f]{64}$/),
-      recipient: ART,
-      status: "accepted",
-      textSha256: sha256Hex(notice),
+    expect(completion?.payload).toEqual({
+      blocker: null,
+      crew: ART_CREW,
+      detail: null,
+      outcome: "accepted",
+      wake: accepted.wake,
     });
-    // The stored completion makes the receipt and its lock redundant.
-    expect(existsSync(receiptPath)).toBe(false);
-    expect(existsSync(`${receiptPath}.lock`)).toBe(false);
-    expect(JSON.stringify(completion)).not.toContain(SECRET_BODY.trim());
-    expect(codexWakeProof({ ...completion!, key: `wake.completed:${uuid(99)}` })).toBeUndefined();
-    expect(
-      codexWakeProof({ ...completion!, payload: { ...completion!.payload, outcome: "failed" } }),
-    ).toBeUndefined();
+    expect(existsSync(join(storeRoot(layout), "wake", "codex"))).toBe(false);
     expect(await send(ART_CREW)).toMatchObject({ status: "coalesced" });
     expect(codex.adds()).toHaveLength(1);
     expect(codex.adds()[0]?.input).toEqual([
@@ -534,7 +524,7 @@ describe("Codex wakes", () => {
     ).not.toBeNull();
   });
 
-  it("replays the exact durable Codex proof after the CLI path and root change", async () => {
+  it("replays a completion with the Codex receipt of an earlier release", async () => {
     const format = "action-v5";
     const expected = CURRENT_NOTICE;
     const { layout, store } = await setup();
@@ -591,26 +581,6 @@ describe("Codex wakes", () => {
         claimedCodexWakeText({ ...claim, payload: { ...claim.payload, inbox: null } }),
       ).toThrow("wake-claim-unavailable");
       const codex = fakeCodex(ART);
-      const transport = codexQueueTransport({
-        connect: () => Promise.resolve(codex.client),
-        readTerminalProof: (requestId) =>
-          codexWakeProof(restored.event(`wake.completed:${requestId}`)),
-      });
-      const path = join(storeRoot(layout), "wake", "codex", `${id}.json`);
-      const request = { recipient: ART, requestId: id };
-      expect(await transport.send(path, { ...request, text })).toMatchObject({
-        queueId: "stored-queue",
-        receiptSha256,
-        status: "accepted",
-      });
-      expect(
-        await transport.send(path, {
-          ...request,
-          text: `${expected} extra`,
-        }),
-      ).toMatchObject({
-        status: "ambiguous",
-      });
       const later = uuid(51);
       sendMessage(restored, SENDER, {
         id: later,
@@ -634,7 +604,6 @@ describe("Codex wakes", () => {
       });
       // Only the running check reaches Codex.
       expect(codex.calls.map(({ method }) => method)).toEqual(["thread/loaded/list"]);
-      expect(existsSync(path)).toBe(false);
     } finally {
       restored.close();
     }
@@ -679,35 +648,6 @@ describe("Codex wakes", () => {
     expect(store.index.rows("messages").map(({ state }) => state)).toEqual(["sent"]);
   });
 
-  it("recognizes a queued wake that arrives after the first clear queue read", async () => {
-    const text = CURRENT_NOTICE;
-    const codex = fakeCodex(ART);
-    const entry = {
-      clientUserMessageId: "earlier",
-      id: "queue-earlier",
-      input: [
-        {
-          text,
-          type: "text",
-        },
-      ],
-    };
-    const call = codex.client.call.bind(codex.client);
-    let reads = 0;
-    codex.client.call = (method, params) =>
-      method === "thread/queue/list"
-        ? Promise.resolve({ data: reads++ === 0 ? [] : [entry] })
-        : call(method, params);
-    const { send, store } = await setup({ connect: () => Promise.resolve(codex.client) });
-    expect(await send(ART_CREW)).toMatchObject({ status: "refused" });
-    expect(messageWake(store, uuid(1), ART_CREW, "sent")).toMatchObject({
-      nextAction: "take-at-safe-boundary",
-      outcome: "refused",
-      reason: "native-notice-already-queued",
-    });
-    expect(codex.adds()).toHaveLength(0);
-  });
-
   it("does not coalesce edited notices", async () => {
     const codex = fakeCodex(ART);
     const call = codex.client.call.bind(codex.client);
@@ -749,11 +689,7 @@ describe("Codex wakes", () => {
     });
     const { send, store } = await setup({ connect: () => Promise.resolve(codex.client) });
     const classified = await send(ART_CREW);
-    expect(classified).toMatchObject({ status: "failed" });
-    expect(codexWakeProof(store.event(`wake.completed:${classified.wake}`))).toMatchObject({
-      recipient: ART,
-      status: "rejected",
-    });
+    expect(classified).toMatchObject({ reason: "rpc-refusal", status: "failed" });
     expect(
       outstandingWake(store, ART_CREW, { conversation: ART, session: ART_SESSION }),
     ).toBeNull();
@@ -761,20 +697,18 @@ describe("Codex wakes", () => {
     expect(codex.adds()).toHaveLength(2);
   });
 
-  it("keeps an ambiguous native send outside terminal proof", async () => {
+  it("records a queue add without an answer as ambiguous, never as accepted", async () => {
     const codex = fakeCodex(ART, () => {
       throw new NativeTimeout("unknown outcome");
     });
-    const { layout, send, store } = await setup({ connect: () => Promise.resolve(codex.client) });
+    const { send, store } = await setup({ connect: () => Promise.resolve(codex.client) });
     const { status, wake } = await send(ART_CREW);
     expect(status).toBe("ambiguous");
-    const completion = store.event(`wake.completed:${wake}`);
-    expect(completion?.payload).not.toHaveProperty("codexReceipt");
-    expect(codexWakeProof(completion)).toBeUndefined();
-    // An unknown outcome keeps its receipt for reconciliation.
-    const receiptPath = join(storeRoot(layout), "wake", "codex", `${wake}.json`);
-    expect(existsSync(receiptPath)).toBe(true);
-    expect(existsSync(`${receiptPath}.lock`)).toBe(true);
+    expect(store.event(`wake.completed:${wake}`)?.payload).toMatchObject({
+      detail: "transport-unavailable",
+      outcome: "ambiguous",
+    });
+    expect(codex.adds()).toHaveLength(1);
   });
 
   it("logs an error raised before the queue request as failed with its cause, and retries", async () => {

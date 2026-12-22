@@ -8,7 +8,7 @@ const DIAGNOSTIC_METHODS = [
   "turn/start",
   "turn/steer",
 ] as const;
-const STAGES = ["local", "connection", "question-guard", "native-send", "receipt"] as const;
+const STAGES = ["local", "connection", "question-guard", "native-send"] as const;
 const CATEGORIES = [
   "owner-unavailable",
   "decision-clearance",
