@@ -85,7 +85,7 @@ const INBOX = {
   options: INBOX_OPTIONS,
   summary:
     "take the messages offered to your session and list them with their bodies beside your " +
-    "crew's other open messages; --peek records nothing",
+    "crew's other open messages, closing those for information only; --peek records nothing",
   text: "default",
 } as const satisfies GroupedSpec;
 /** Commands by their words: a noun group and its verb. */
@@ -100,15 +100,17 @@ export const SPECS = {
   },
   "msg send": {
     forms: [
-      ["to", "default-crew?", "from?", "key?", "body-file", "link?"],
-      ["to", "default-crew?", "from?", "key?", "body", "link?"],
-      ["session", "from?", "key?", "body", "link?"],
+      ["to", "default-crew?", "from?", "key?", "body-file", "link?", "fyi?"],
+      ["to", "default-crew?", "from?", "key?", "body", "link?", "fyi?"],
+      ["session", "from?", "key?", "body-file", "link?", "fyi?"],
+      ["session", "from?", "key?", "body", "link?", "fyi?"],
     ],
     group: "msg",
     options: MSG_SEND_OPTIONS,
     summary:
       "store a message from your crew, the operator or --from to a crew, an item or one session, " +
-      "then attempt its wake; exit 3 is a permanent refusal",
+      "then attempt its wake; --fyi marks it as information only, which wakes nobody and closes " +
+      "when read; exit 3 is a permanent refusal",
     values: { session: "NAME", to: "ADDRESS|APP:WORK_ID" },
   },
   "msg inbox": INBOX,

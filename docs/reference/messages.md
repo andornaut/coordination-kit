@@ -39,6 +39,15 @@ and for the watchdog.
 A body is valid UTF-8, nonempty, at most 1 MiB and matches no
 [secret shape](store.md#message-lifecycle).
 
+### Messages for information only
+
+`msg send --fyi` sends a message that needs no action, such as a completed delivery. It goes to any
+addressee and takes the other options of a send. It wakes nobody and does not count as waiting: not
+for a wake, a start announcement, a wake failure report, `crew join` or the `unread` of `status`.
+The next `msg inbox` shows it, marked, and closes it in the same transaction; `--peek` does not
+close it. Until then it is an open message, which `app retire` reports. A Coordination Kit before
+`--fyi` that shares the store treats it as an ordinary message, to be closed with `msg close`.
+
 ### Message keys
 
 `--key KEY` makes a send safe to retry. A key is 1 to 256 characters from `A-Z`, `a-z`, `0-9` and
@@ -47,8 +56,8 @@ A body is valid UTF-8, nonempty, at most 1 MiB and matches no
 `--session`. So:
 
 - the same sender, key and addressee again returns the stored message with `duplicate: true` and
-  exit 0 without storing it again. The first write wins: a different body or links on a retry are
-  ignored. While the message is untaken and no recorded wake attempt of it still stands, by the
+  exit 0 without storing it again. The first write wins: a different body, links or `--fyi` on a
+  retry are ignored. While the message is untaken and no recorded wake attempt of it still stands, by the
   same rule as an [outstanding wake](store.md#wakes) (refused before it had a target, or to the
   conversation its session has now), such as after a send that exited 1 before recording its wake,
   the retry

@@ -237,7 +237,8 @@ coordination-kit status [ADDRESS] [--format json|text]
 ```
 
 Read-only report of what needs attention in every configured app, or in one app (`APP`) or crew
-(`APP/CREW`): pending questions, unread messages with their wake evidence, active holds, stale
+(`APP/CREW`): pending questions, unread messages with their wake evidence (without those
+[for information only](messages.md#messages-for-information-only)), active holds, stale
 wake servers and whether workspace wakes are paused. It reads the store and the configuration once, runs no Git command and uses no
 network. An absent store reports `absent`. [work list](#work-list) lists the work items and
 [work show](#work-show) prints one.
@@ -309,7 +310,7 @@ the session start and prints its orientation:
 ```
 
 - `joined` is false when the membership already existed. `counts.inbox` counts the crew's open
-  messages that wait for this session. `next` names the next command: `msg inbox` with such
+  messages that wait for this session, without those for information only. `next` names the next command: `msg inbox` with such
   messages, else `question list` with pending questions, else `work show ITEM` for the
   session's first item, else null.
 - `items` are the open items the session has. `lost` are those another session, named in
@@ -670,9 +671,10 @@ installs as a plugin (`pi-roam`), inside the installed package. A package withou
 ### msg send
 
 ```text
-coordination-kit msg send --to ADDRESS|APP:WORK_ID [--default-crew] [--from ADDRESS] [--key KEY] --body-file FILE [--link KIND:ID ...]
-coordination-kit msg send --to ADDRESS|APP:WORK_ID [--default-crew] [--from ADDRESS] [--key KEY] --body TEXT [--link KIND:ID ...]
-coordination-kit msg send --session NAME [--from ADDRESS] [--key KEY] --body TEXT [--link KIND:ID ...]
+coordination-kit msg send --to ADDRESS|APP:WORK_ID [--default-crew] [--from ADDRESS] [--key KEY] --body-file FILE [--link KIND:ID ...] [--fyi]
+coordination-kit msg send --to ADDRESS|APP:WORK_ID [--default-crew] [--from ADDRESS] [--key KEY] --body TEXT [--link KIND:ID ...] [--fyi]
+coordination-kit msg send --session NAME [--from ADDRESS] [--key KEY] --body-file FILE [--link KIND:ID ...] [--fyi]
+coordination-kit msg send --session NAME [--from ADDRESS] [--key KEY] --body TEXT [--link KIND:ID ...] [--fyi]
 ```
 
 Stores a message for a crew, an item or one session, then attempts its
@@ -686,7 +688,8 @@ a plain shell, or the address
 or registered: a configured app's address must name one of its crews, and any other well-formed
 address except a reserved `coordination-kit` one is a declared sender label. `--key` makes a
 retry the same message. `--body-file` is read relative to the working directory and must be UTF-8.
-`--link` values are `KIND:ID`, such as `work:ck-0017`; the kind ends at the first `:`. Prints
+`--link` values are `KIND:ID`, such as `work:ck-0017`; the kind ends at the first `:`.
+`--fyi` marks a message [for information only](messages.md#messages-for-information-only). Prints
 `{schema, message, duplicate, wake}`, and exits 0 for a stored message or a duplicate. See
 [send a message](messages.md#send-a-message) for keys, attribution and the refusal codes.
 
@@ -697,7 +700,8 @@ coordination-kit msg inbox [--peek]
 ```
 
 Takes the messages offered to the calling session in one transaction, including those a session
-that no longer runs or has left had taken, clears a wake that went to it and starts a new wake
+that no longer runs or has left had taken, closes those
+[for information only](messages.md#messages-for-information-only), clears a wake that went to it and starts a new wake
 failure streak for the crew. `--peek` prints the same listing and takes nothing, so it works
 while the crew is held.
 
@@ -726,8 +730,9 @@ links.
 
 `--format json` prints `{schema, crew, session, count, messages, others, next}`: `messages` are the
 session's messages with their bodies, `others` the crew's other open messages without bodies, each
-with `takenBy`, the session that has it, or null. `next` is `msg close ID` for the first message,
-preceded by the count when there are several, else null.
+with `takenBy`, the session that has it, or null. A message for information only has
+`fyi: true`. `next` is `msg close ID` for the first other message, preceded by their count when there
+are several, else null.
 
 ### msg show
 

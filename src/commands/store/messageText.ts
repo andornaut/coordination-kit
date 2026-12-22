@@ -21,12 +21,14 @@ function indented(body: string): string[] {
     });
 }
 
-function messageLines(message: MessageView, title: string): string[] {
+function messageLines(message: MessageView, position: string): string[] {
   const linked = message.links.filter(({ kind }) => kind === "work").map(({ ref }) => ref);
   const work = [...new Set([...(message.item === null ? [] : [message.item]), ...linked])];
   return [
     "",
-    title,
+    `Message ${position}${message.fyi ? ", for information only" : ""}${
+      message.state === "closed" ? ", closed" : ""
+    }`,
     `ID: ${message.id}`,
     `From: ${message.from} (${message.senderVerification})`,
     `Sent: ${message.createdAt}`,
@@ -37,34 +39,35 @@ function messageLines(message: MessageView, title: string): string[] {
 }
 
 /** The command that follows the listing: taking what `--peek` left, else closing what is handled. */
-function nextLine(messages: readonly MessageView[]): string {
+function nextLines(messages: readonly MessageView[]): string[] {
   if (messages.some(({ state }) => state === "sent")) {
-    return "Next: msg inbox, to take the messages";
+    return ["", "Next: msg inbox, to take the messages"];
   }
-  return `Next, once handled: msg close ${messages.length === 1 ? messages[0]!.id : "ID [ID...]"}`;
+  const handle = messages.filter(({ fyi }) => !fyi);
+  return handle.length === 0
+    ? []
+    : ["", `Next, once handled: msg close ${handle.length === 1 ? handle[0]!.id : "ID [ID...]"}`];
 }
 
 export function inboxText({ crew, messages, others, session }: InboxOutput): string {
   const count = messages.length;
   const lines = [
     `${count === 0 ? "No" : count} message${count === 1 ? "" : "s"} for ${session} of ${crew}`,
-    ...messages.flatMap((message, at) => messageLines(message, `Message ${at + 1} of ${count}`)),
+    ...messages.flatMap((message, at) => messageLines(message, `${at + 1} of ${count}`)),
   ];
   if (others.length > 0) {
     lines.push("", "Other open messages of the crew:");
-    for (const { from, id, session, takenBy } of others) {
+    for (const { from, fyi, id, session, takenBy } of others) {
       const holder =
         takenBy !== null
           ? `taken by ${takenBy}`
           : session !== null
             ? `for ${session}`
             : "not taken";
-      lines.push(`${id} from ${from}, ${holder}`);
+      lines.push(`${id} from ${from}, ${holder}${fyi ? ", for information only" : ""}`);
     }
   }
-  if (count > 0) {
-    lines.push("", nextLine(messages));
-  }
+  lines.push(...nextLines(messages));
   return `${lines.join("\n")}\n`;
 }
 

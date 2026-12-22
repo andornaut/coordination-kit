@@ -6,7 +6,7 @@ import { sessionNamed } from "../../registry/crews.ts";
 import { addressedCrews } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
-import { messageRows } from "../messages/messages.ts";
+import { waitingRows } from "../messages/messages.ts";
 import { wakeContext, wakeRecipient, type WakeStatus } from "../messages/wake.ts";
 import { identifyCaller, identifySession } from "../sessions/identity.ts";
 import { ensure, type WorkItem, type WorkRef } from "../types.ts";
@@ -78,7 +78,7 @@ export async function wakeOwner(
 ): Promise<OwnerWake> {
   const wake = await wakeRecipient(wakeContext(context, store), crew);
   const deferred = wake.status !== "accepted" && wake.status !== "none";
-  const count = deferred ? messageRows(store, crew, ["sent"]).length : 0;
+  const count = deferred ? waitingRows(store, crew, ["sent"]).length : 0;
   return {
     ...(count > 0 ? { inboxPending: { command: "msg inbox" as const, count } } : {}),
     status: wake.status,

@@ -10,7 +10,7 @@ import { loadLayout } from "../../core/configuration/layout.ts";
 import { TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { Store, storePath } from "../../store/db.ts";
 import { sha256 } from "../../store/eventCodec.ts";
-import { keyedMessageId } from "../../store/messages/service.ts";
+import { keyedMessageId, storeWaiting } from "../../store/messages/service.ts";
 import {
   ART,
   COORDINATOR,
@@ -472,6 +472,63 @@ describe("store message commands", () => {
     expect(await tech("msg", "inbox")).toMatchObject(empty);
   });
 
+  it("stores a message for information only without a wake and closes it as msg inbox takes it", async () => {
+    const { base, layout, root } = storeFixture();
+    await runningServer(layout, "archie-tech");
+    const coordinator = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
+    const tech = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
+    const operator = cli(root, base, {});
+    const send = ["msg", "send", "--fyi", "--key", "review", "--to", TECH_CREW, "--body", "Done."];
+    const link = ["--link", "work:ck-0017"];
+    for (const duplicate of [false, true]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await coordinator(...send, ...link)).json).toMatchObject({
+        duplicate,
+        message: { fyi: true, id: ID, state: "sent" },
+        wake: { status: "none" },
+      });
+    }
+    // No rule counts it as waiting: a wake, the start announcement, crew join or status.
+    expect((await operator("wake", "resume")).code).toBe(EXIT_OK);
+    const waiting = () =>
+      storeWaiting({ ...TEST_CONTEXT, layout }, { crew: TECH_CREW, name: "archie-tech" });
+    expect(await waiting()).toBe(false);
+    expect((await tech("crew", "join")).json).toMatchObject({ counts: { inbox: 0 }, next: null });
+    expect((await operator("status")).json).toMatchObject({ unread: [] });
+    withStore(layout, (store) => expect(store.index.rows("wakes")).toEqual([]));
+
+    const session = ["--session", "archie-tech", "--body", "Yours."];
+    expect((await operator("msg", "send", "--fyi", ...session)).json).toMatchObject({
+      message: { fyi: true, session: "archie-tech" },
+      wake: { status: "none" },
+    });
+    expect(
+      (await coordinator("msg", "send", "--to", TECH_CREW, "--body", "Act.")).json,
+    ).toMatchObject({
+      wake: { status: "accepted" },
+    });
+    expect(await waiting()).toBe(true);
+    const peek = await tech("msg", "inbox", "--peek");
+    expect(peek.out).toContain(`\nMessage 1 of 3, for information only\nID: ${ID}\n`);
+    const inbox = await tech("msg", "inbox");
+    expect(inbox.out).toContain(`\nMessage 1 of 3, for information only, closed\nID: ${ID}\n`);
+    expect(inbox.out).toContain("\nMessage 2 of 3, for information only, closed\n");
+    expect(inbox.out).toMatch(
+      /\nMessage 3 of 3\nID: (\S+)\n[^]*\nNext, once handled: msg close \1\n$/u,
+    );
+    expect((await tech("msg", "inbox", "--format=json")).json).toMatchObject({
+      count: 1,
+      messages: [{ body: "Act.", fyi: false }],
+    });
+    withStore(layout, (store) => {
+      const [taken, ...closed] = store.events({ kinds: ["msg.taken", "msg.closed"] });
+      expect(taken?.payload.messages).toHaveLength(3);
+      expect(closed.map(({ payload }) => payload.id)).toContain(ID);
+      expect(closed).toHaveLength(2);
+      expect(store.rebuild()).toEqual(store.verify());
+    });
+  });
+
   it("atomically supersedes exact messages with shared evidence and supports safe retries", async () => {
     const { base, layout, root } = storeFixture();
     Store.forLayout(TEST_CONTEXT, layout).close();
@@ -752,7 +809,7 @@ describe("store message commands", () => {
     expect(help.out).not.toContain("msg transfer");
     expect((await command("msg", "send", "--help")).out).toContain(
       "msg send --to ADDRESS|APP:WORK_ID [--default-crew] [--from ADDRESS] [--key KEY] " +
-        "--body-file FILE [--link KIND:ID ...]",
+        "--body-file FILE [--link KIND:ID ...] [--fyi]",
     );
     expect(help.out).toContain("msg inbox [--peek]");
     expect(help.out).toContain("msg history [ADDRESS]");

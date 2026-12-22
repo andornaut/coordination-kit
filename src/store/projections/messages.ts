@@ -17,6 +17,7 @@ function sent(index: ProjectionIndex, event: StoredEvent): void {
     created_at: text(p, "createdAt"),
     evidence: "[]",
     from_crew: text(p, "from"),
+    fyi: p.fyi === true ? 1 : 0,
     id,
     item: text(p, "item"),
     links: json(p, "links"),

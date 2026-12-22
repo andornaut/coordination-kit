@@ -302,7 +302,7 @@ export async function storeJoin(
 /**
  * The crew's counts, the session's items, those it lost since its last start and the next command,
  * as `crew join` prints them. Read before the join records the new start; the inbox count is what
- * `msg inbox` would take for the session among `members`.
+ * `msg inbox` would leave the session among `members` to handle.
  */
 function orientation(store: Store, actor: SessionActor, members: CrewState) {
   const { crew, session } = actor;
@@ -310,7 +310,7 @@ function orientation(store: Store, actor: SessionActor, members: CrewState) {
     holds: store.index
       .rows("holds")
       .filter((hold) => hold.state === "active" && holdsCrew(hold, crew)).length,
-    inbox: takeInbox(store, actor, members, true).messages.length,
+    inbox: takeInbox(store, actor, members, true).messages.filter(({ fyi }) => !fyi).length,
     questions: store.index
       .rows("questions")
       .filter((question) => question.crew === crew && question.state === "pending").length,

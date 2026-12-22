@@ -42,7 +42,7 @@ import {
   type WakeGuard,
   type WakeOutcome,
 } from "../types.ts";
-import { crewRunState, type CrewState, messageRows, offeredIds } from "./messages.ts";
+import { crewRunState, type CrewState, offeredIds, waitingRows } from "./messages.ts";
 import { reportWakeFailures } from "./recovery.ts";
 import { OPEN_MESSAGE_STATES } from "./states.ts";
 import { isCurrentWorkAction } from "./workActions.ts";
@@ -253,7 +253,7 @@ const SYSTEM: Actor = { conversation: null, crew: null };
  * that session may take: not sent to another session alone.
  */
 function untakenIds(store: Store, crew: string, session: string | null): string[] {
-  return messageRows(store, crew, ["sent"])
+  return waitingRows(store, crew, ["sent"])
     .filter(
       (row) =>
         isCurrentWorkAction(store, row) &&
@@ -464,7 +464,7 @@ export async function wakeRecipient(
   const { store } = context;
   store.refresh();
   // A message taken by a session that stopped is offered again, so open messages call for a probe.
-  const open = messageRows(store, crew, OPEN_MESSAGE_STATES).some(
+  const open = waitingRows(store, crew, OPEN_MESSAGE_STATES).some(
     (row) => session === undefined || row.session == null || row.session === session,
   );
   if (!open) {

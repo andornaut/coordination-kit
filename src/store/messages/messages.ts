@@ -71,6 +71,7 @@ function rowView(store: Reader, row: Row, includeBody: boolean): MessageView {
     evidence: parse<string[]>(row.evidence ?? "[]"),
     from: row.from_crew as string,
     fromConversation: conversation,
+    fyi: row.fyi === 1,
     id: row.id as string,
     item: nullable("item"),
     links: parse<MessageLink[]>(row.links),
@@ -106,6 +107,15 @@ export function messageRows(
     .sort((a, b) => Number(a.sent_seq) - Number(b.sent_seq));
 }
 
+/** The crew's message rows that wait for a read: all but those for information only. */
+export function waitingRows(
+  store: Pick<Store, "index">,
+  crew: string | null,
+  states: readonly MessageState[],
+): Row[] {
+  return messageRows(store, crew, states).filter((row) => row.fyi !== 1);
+}
+
 export interface SendInput {
   readonly id: string;
   /** The crew's address. */
@@ -116,6 +126,8 @@ export interface SendInput {
   readonly session?: string;
   /** The `APP:WORK_ID` item of the crew it is for. */
   readonly item?: string;
+  /** For information only. */
+  readonly fyi?: boolean;
 }
 
 export interface SendResult {
@@ -126,8 +138,8 @@ export interface SendResult {
 
 /**
  * Commit the message from `actor.crew`. The same ID again from the same sender to the same crew,
- * session and item returns the stored message, whatever the new body and links (the first write
- * wins); any other reuse is `id-conflict`. Bodies matching a secret shape are refused with
+ * session and item returns the stored message, whatever the new body, links and `fyi` (the first
+ * write wins); any other reuse is `id-conflict`. Bodies matching a secret shape are refused with
  * `secret-shaped-body`.
  */
 export function sendMessage(store: Store, actor: Actor, input: SendInput): SendResult {
@@ -166,6 +178,7 @@ export function sendMessage(store: Store, actor: Actor, input: SendInput): SendR
         to: input.to,
         ...(input.session === undefined ? {} : { session: input.session }),
         ...(input.item === undefined ? {} : { item: input.item }),
+        ...(input.fyi === true ? { fyi: true } : {}),
       },
     });
     return { duplicate: false, message: rowView(store, messageRow(store, input.id)!, false) };
@@ -234,7 +247,7 @@ function offered(
   return addressee !== undefined && offerTarget(sessions, state, addressee) === caller;
 }
 
-/** The open messages of `crew` offered to `session` that it has not taken: its next read takes them. */
+/** The waiting messages of `crew` offered to `session` that it has not taken: its next read takes them. */
 export function offeredIds(
   store: Reader,
   crew: string,
@@ -243,7 +256,7 @@ export function offeredIds(
 ): string[] {
   const sessions = members.sessions();
   const state = crewRunState(members, sessions);
-  return messageRows(store, crew, OPEN_MESSAGE_STATES)
+  return waitingRows(store, crew, OPEN_MESSAGE_STATES)
     .filter((row) => row.taken_by !== session && offered(store, row, session, sessions, state))
     .map(({ id }) => id as string);
 }
@@ -266,8 +279,8 @@ export interface InboxResult {
 
 /**
  * Take the messages offered to the calling session in one event, which also clears a wake that
- * went to it, and list them with their bodies beside the crew's other open messages. With `peek`
- * nothing is recorded.
+ * went to it, close those for information only, and list them all with their bodies beside the
+ * crew's other open messages. With `peek` nothing is recorded.
  */
 export function takeInbox(
   store: Store,
@@ -291,6 +304,10 @@ export function takeInbox(
         kind: "msg.taken",
         payload: { crew, messages: taking, session },
       });
+    }
+    for (const row of peek ? [] : mine.filter(({ fyi }) => fyi === 1)) {
+      const id = row.id as string;
+      appendClose(store, actor, row, { evidence: [], id, supersededBy: null, work: null });
     }
     const ids = new Set(mine.map((row) => row.id));
     const current = (row: Row) => (peek ? row : messageRow(store, row.id as string)!);

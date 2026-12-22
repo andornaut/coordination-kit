@@ -118,6 +118,8 @@ export interface MessageView {
   readonly session: string | null;
   /** The `APP:WORK_ID` item it was sent to, else null. */
   readonly item: string | null;
+  /** For information only: it never waits, and the session that reads it closes it. */
+  readonly fyi: boolean;
   readonly state: MessageState;
   readonly createdAt: string;
   /** The session that has the message, while it is taken. */

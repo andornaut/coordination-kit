@@ -78,6 +78,7 @@ type SendRequest = Addressee & {
   readonly key?: string;
   readonly body: string;
   readonly links?: readonly MessageLink[];
+  readonly fyi?: boolean;
 };
 
 interface SendOutput {
@@ -117,7 +118,8 @@ function addressed(context: StoreServiceContext, crews: Registry, request: Addre
 /**
  * Commit the message, then attempt its wakes. A repeated key from the same sender to the
  * same addressee returns the stored message without storing it again; it attempts a wake only
- * while the message is untaken and no wake covers it for the crew's current sessions.
+ * while the message is untaken and no wake covers it for the crew's current sessions. A message
+ * for information only attempts none.
  */
 export async function storeSend(
   context: StoreServiceContext,
@@ -136,13 +138,14 @@ export async function storeSend(
     const id = request.key === undefined ? randomUUID() : keyedMessageId(actor.crew!, request.key);
     const sent = sendMessage(store, actor, {
       body: request.body,
+      fyi: request.fyi === true,
       id,
       links: request.links ?? [],
       ...target,
     });
     const ports = wakeContext(context, store);
     const attempt =
-      !sent.duplicate || retryWakeNeeded(ports, target.to, id)
+      !sent.message.fyi && (!sent.duplicate || retryWakeNeeded(ports, target.to, id))
         ? (await wakeRecipient(ports, target.to, target.session)).status
         : undefined;
     const message = messageStatus(store, id);
@@ -175,8 +178,8 @@ export interface InboxOutput {
 }
 
 /**
- * Take the messages offered to the calling session and list them beside the crew's other open
- * messages. With `peek` nothing is recorded.
+ * Take the messages offered to the calling session, closing those for information only, and list
+ * them beside the crew's other open messages. With `peek` nothing is recorded.
  */
 export async function storeInbox(
   context: StoreServiceContext,
@@ -187,16 +190,17 @@ export async function storeInbox(
   const crew = await crewState(context, crews, actor.crew, actor.session);
   return withStore(context, (store) => {
     const inbox = takeInbox(store, actor, crew, options.peek === true);
-    const [first] = inbox.messages;
+    const handle = inbox.messages.filter(({ fyi }) => !fyi);
+    const [first] = handle;
     return {
       count: inbox.messages.length,
       ...inbox,
       next:
         first === undefined
           ? null
-          : inbox.messages.length === 1
+          : handle.length === 1
             ? `msg close ${first.id}`
-            : `${inbox.messages.length} messages; msg close ${first.id}`,
+            : `${handle.length} messages; msg close ${first.id}`,
       schema: 1 as const,
     };
   });

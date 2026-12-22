@@ -2,7 +2,7 @@ import type { Store } from "../db.ts";
 import type { ProjectionRow } from "../projectionIndex.ts";
 import { safeWakeBlocker, safeWakeReason } from "../projections/messageWake.ts";
 import type { MessageState, MessageWakeView, UnreadMessage } from "../types.ts";
-import { messageRow, messageRows } from "./messages.ts";
+import { messageRow, waitingRows } from "./messages.ts";
 
 type Reader = Pick<Store, "index">;
 
@@ -138,7 +138,7 @@ export function staleServers(store: Reader): StaleServer[] {
 }
 
 export function unreadMessages(store: Reader, crew: string | null): UnreadMessage[] {
-  const unread = messageRows(store, crew, ["sent"]);
+  const unread = waitingRows(store, crew, ["sent"]);
   const ids = new Set(unread.map(({ id }) => id));
   const latest = new Map<string, ProjectionRow>();
   for (const row of store.index.rows("message_wakes")) {

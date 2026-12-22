@@ -113,7 +113,7 @@ nothing, `msg.closed` events with a `transfer`, which the projection ignores, an
 
 Projections, rebuilt from the events:
 
-- `messages`: one row per message: sender, crew, the session or item it was sent to, body and
+- `messages`: one row per message: sender, crew, the session or item it was sent to, whether it is for information only (`fyi`), body and
   `body_sha256`, links, state (`sent`, `taken` or `closed`), the
   session that took it, take and close times, work ID, successor and evidence.
 - `wake_state`, `wake_failures`, `wakes` and `message_wakes`: per session, the wake it has not
@@ -132,7 +132,8 @@ Projections, rebuilt from the events:
    or not. See [send a message](messages.md#send-a-message).
 2. It then attempts its [wakes](#wakes). The wake outcome never changes the message.
 3. A session's `msg inbox` takes the messages offered to it in one `msg.taken` event, which also
-   clears a wake that went to that session. A read with nothing new writes nothing.
+   clears a wake that went to that session, and closes those sent with `--fyi` with one `msg.closed`
+   each in the same transaction. A read with nothing new writes nothing.
 4. The message stays open until a session of the crew closes it with `msg close`.
 5. `crew leave` records `session.left`: the open messages sent to that session alone close, the
    messages it had taken return to `sent`, and its pending questions pass

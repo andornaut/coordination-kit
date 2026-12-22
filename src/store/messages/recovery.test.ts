@@ -85,6 +85,8 @@ describe("wake recovery", () => {
   it("reports a crew once after three failed or unexpectedly refused wakes, and a pull resets the streak", async () => {
     const { layout, reports, send, store } = await setup();
     breakWakeFile(layout, TECH_SESSION);
+    // A message for information only is no unread message of the report.
+    sendMessage(store, SENDER, { body: "FYI.", fyi: true, id: uuid(99), to: TECH_CREW });
     const failed = [await send(TECH_CREW), await send(TECH_CREW)];
     expect(reports()).toEqual([]);
     // A wake refused for a reason outside the recipient's own state counts toward the same streak:
@@ -134,7 +136,7 @@ describe("wake recovery", () => {
     expect(reports()).toHaveLength(1);
 
     takeAll(store, TECH_ACTOR);
-    const epoch = store.head().seq;
+    const epoch = store.events({ kinds: ["msg.taken"] }).at(-1)!.seq;
     await send(TECH_CREW);
     await send(TECH_CREW);
     expect(reports()).toHaveLength(1);

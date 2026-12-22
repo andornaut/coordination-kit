@@ -39,6 +39,7 @@ export const MSG_SEND_OPTIONS = {
   "body-file": { type: "string" },
   "default-crew": { type: "boolean" },
   from: { type: "string" },
+  fyi: { type: "boolean" },
   key: { type: "string" },
   link: { multiple: true, type: "string" },
   session: { type: "string" },
@@ -122,6 +123,7 @@ function sendRequest(args: readonly string[]) {
     body,
     file,
     send: {
+      fyi: values.fyi === true,
       links: links(values),
       ...(from === undefined ? {} : { from: wellFormedAddress(from) }),
       ...(key === undefined ? {} : { key }),
