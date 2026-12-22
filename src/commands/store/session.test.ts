@@ -511,18 +511,17 @@ describe("the first command after /clear", () => {
     },
   );
 
-  it("returns the session's newest message to it before its first inbox read", async () => {
-    const { cleared, coordinator, kit, read, transcript } = clearSetup();
-    const sent = await coordinator("msg", "send", "--session", KIT, "--body", "Start.");
-    expect(sent.code, sent.err).toBe(EXIT_OK);
-    const { id } = (sent.json as { message: { id: string } }).message;
-    await kit("msg", "inbox");
-    expect((await kit("msg", "close", id)).code).toBe(EXIT_OK);
-    transcript(KIT_CLAUDE);
-    const first = await cleared("msg", "inbox");
-    expect(first.json).toMatchObject({ messages: [{ body: "Start.", id, state: "taken" }] });
-    await cleared("msg", "inbox");
-    expect(read((store) => store.events({ kinds: ["msg.returned"] }).length)).toBe(1);
+  it("follows several clears without a command between them", async () => {
+    const MIDDLE = "00000000-0000-4000-8000-0000000000d9";
+    const { cleared, layout, transcript } = clearSetup();
+    transcript(KIT_CLAUDE, "project-a", "clear", MIDDLE);
+    transcript(MIDDLE);
+    const first = await cleared("crew", "join");
+    expect(first.json).toMatchObject({ cleared: { from: KIT_CLAUDE }, session: { name: KIT } });
+    expect(sessionNamed(readRegistry(layout), KIT)).toMatchObject({
+      clearedFrom: [KIT_CLAUDE, MIDDLE],
+      conversation: CLEARED,
+    });
   });
 
   it.each<{ name: string; prepare: (setup: ClearSetup) => void }>([

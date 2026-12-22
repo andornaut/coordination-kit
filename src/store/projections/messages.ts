@@ -120,24 +120,6 @@ function left(index: ProjectionIndex, event: StoredEvent): void {
   settleWake(index, crew, session);
 }
 
-/** A message sent to one session alone returns to `sent` after that session's conversation changed. */
-function returned(index: ProjectionIndex, event: StoredEvent): void {
-  const id = text(event.payload, "message")!;
-  const row = index.get("messages", [id]);
-  if (row !== undefined) {
-    updateMessage(index, event, id, row, {
-      closed_at: null,
-      evidence: "[]",
-      state: "sent",
-      superseded_by: null,
-      taken_at: null,
-      taken_by: null,
-      work: null,
-    });
-    setPending(index, row.to_crew as string);
-  }
-}
-
 const RECENT_FAILURES = 20;
 
 /**
@@ -248,7 +230,6 @@ function wakeCompleted(index: ProjectionIndex, event: StoredEvent): void {
 export const MESSAGES_PROJECTION: Projection = {
   apply: {
     "msg.closed": closed,
-    "msg.returned": returned,
     "msg.sent": sent,
     "msg.taken": taken,
     "session.left": left,

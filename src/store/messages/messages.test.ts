@@ -12,7 +12,6 @@ import {
   closeMessage,
   messageStatus,
   messageWithBody,
-  returnSessionMessage,
   sendMessage,
   takeInbox,
   transferMessage,
@@ -466,39 +465,6 @@ describe("message lifecycle", () => {
     store.close();
   });
 
-  it("returns a session's newest message to it alone to sent once per conversation change", () => {
-    const store = open();
-    const NEWEST = "00000000-0000-4000-8000-000000000103";
-    for (const id of [ID, NEWEST]) {
-      sendMessage(store, COORDINATOR, { body: "Start.", id, session: "tech-2", to: TECH.crew });
-    }
-    send(store, OTHER);
-    takeAll(store, TECH, "tech-2");
-    for (const id of [ID, NEWEST]) {
-      closeMessage(store, TECH, id, { evidence: ["commit:abc123"] });
-    }
-    const returns = () => store.events({ kinds: ["msg.returned"] }).length;
-    returnSessionMessage(store, "tech-2", "00000000-0000-4000-8000-0000000000c1");
-    returnSessionMessage(store, "tech-2", "00000000-0000-4000-8000-0000000000c1");
-    expect(returns()).toBe(1);
-    expect(messageStatus(store, NEWEST)).toMatchObject({ state: "sent", takenBy: null });
-    expect(store.index.get("messages", [NEWEST])).toMatchObject({
-      closed_at: null,
-      evidence: "[]",
-    });
-    expect(messageStatus(store, ID).state).toBe("closed");
-    expect(messageStatus(store, OTHER).state).toBe("taken");
-    expect(store.index.get("wake_state", [TECH.crew])?.pending).toBe(1);
-    // The returned message closes again.
-    closeMessage(store, TECH, NEWEST, { evidence: ["commit:abc124"] });
-    expect(messageStatus(store, NEWEST).state).toBe("closed");
-    // A later change returns it again; a session with no message of its own records nothing.
-    returnSessionMessage(store, "tech-2", "00000000-0000-4000-8000-0000000000c2");
-    returnSessionMessage(store, "tech", "00000000-0000-4000-8000-0000000000c3");
-    expect(returns()).toBe(2);
-    store.close();
-  });
-
   it("lets any session of the crew close its messages, taken or not", () => {
     const store = open();
     send(store);
@@ -524,8 +490,7 @@ describe("message lifecycle", () => {
   it("refuses a close whose key is already used", () => {
     const store = open();
     send(store);
-    const { seq } = store.head();
-    store.append({ actor: TECH, key: `msg.closed:${ID}:${seq}`, kind: "test.other", payload: {} });
+    store.append({ actor: TECH, key: `msg.closed:${ID}`, kind: "test.other", payload: {} });
     expect(() => closeMessage(store, TECH, ID)).toThrow("message-close-conflict");
     expect(messageStatus(store, ID).state).toBe("sent");
   });

@@ -276,14 +276,14 @@ function recipientRow(store: Store, actor: Actor, id: string): Row {
 }
 
 /**
- * Close the open message `row`, keyed by its open cycle since `msg.returned` can reopen a closed
- * message. A key already used leaves the message open: `message-close-conflict`, not success.
+ * Close the open message `row`. A key already used leaves the message open:
+ * `message-close-conflict`, not success.
  */
 function appendClose(store: Store, actor: Actor, row: Row, payload: JsonObject): WriteResult {
   const id = row.id as string;
   store.append({
     actor,
-    key: `msg.closed:${id}:${String(row.updated_seq)}`,
+    key: `msg.closed:${id}`,
     kind: "msg.closed",
     payload,
   });
@@ -583,27 +583,4 @@ export function messageHistory(
       kind: event.kind,
       seq: event.seq,
     }));
-}
-
-/**
- * After `session`'s conversation changes to `conversation`, by /clear or `session rebind`, return
- * the newest message sent to that session alone to `sent`, closed or not, so the new conversation
- * takes it with its first `msg inbox`. Once per change: the event is keyed by the new conversation.
- */
-export function returnSessionMessage(store: Store, session: string, conversation: string): void {
-  const key = `msg.returned:${session}:${conversation}`;
-  store.transaction(() => {
-    const newest = store.index
-      .rows("messages")
-      .filter((row) => row.session === session && row.recipients == null)
-      .sort((a, b) => Number(b.sent_seq) - Number(a.sent_seq))[0];
-    if (newest !== undefined && store.event(key) === undefined) {
-      store.append({
-        actor: { conversation: null, crew: null },
-        key,
-        kind: "msg.returned",
-        payload: { conversation, message: newest.id as string, session },
-      });
-    }
-  });
 }

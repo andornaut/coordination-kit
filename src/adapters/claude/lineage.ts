@@ -120,3 +120,29 @@ export function clearPredecessor(projectsDir: string, sessionId: string): string
     ? predecessorAt(transcriptPath(projectsDir, sessionId), sessionId)
     : null;
 }
+
+/**
+ * The conversations `sessionId` was cleared from, oldest first, back to the first that `known`
+ * accepts: several /clears without a command between them. At most `depth` steps; a cycle or a
+ * break in the proof is null.
+ */
+export function clearChain(
+  projectsDir: string,
+  sessionId: string,
+  known: (conversation: string) => boolean,
+  depth: number,
+): string[] | null {
+  const chain: string[] = [];
+  for (let id = sessionId; chain.length < depth;) {
+    const from = clearPredecessor(projectsDir, id);
+    if (from === null || from === sessionId || chain.includes(from)) {
+      return null;
+    }
+    chain.unshift(from);
+    if (known(from)) {
+      return chain;
+    }
+    id = from;
+  }
+  return null;
+}

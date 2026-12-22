@@ -1,4 +1,5 @@
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 
 import { describe, expect, it, vi } from "vitest";
@@ -69,12 +70,11 @@ describe("wake serve options", () => {
       (line) => JSON.parse(line) as { result: { instructions?: string } },
     );
     expect(ping).toEqual({ id: 1, jsonrpc: "2.0", result: {} });
-    // The instructions survive /clear, so they name the exact command and when to run it.
+    // The instructions survive /clear, so they name the exact command.
     expect(initialize!.result.instructions).toBe(
       "Each event of this channel is a Coordination Kit wake: run " +
-        `\`coordination-kit --root ${fixture.layout.root} msg inbox\`. A conversation without ` +
-        "Coordination Kit instructions runs it first. Taking a message records delivery, not " +
-        "handling.",
+        `\`coordination-kit --root ${fixture.layout.root} msg inbox\`. Taking a message records ` +
+        "delivery, not handling.",
     );
   });
 
@@ -249,6 +249,36 @@ describe("wake serve session", () => {
     } finally {
       await served.stop();
     }
+  });
+
+  it("finds its session through two clears that no command recorded yet", async () => {
+    const LATER = "00000000-0000-4000-8000-0000000000f2";
+    const fixture = claudeFixture();
+    const projects = join(fixture.base, "claude", "projects", "p");
+    mkdirSync(projects, { recursive: true });
+    for (const [id, from] of [
+      [LATER, NEXT],
+      [NEXT, RECIPIENT],
+    ] as const) {
+      const header = {
+        sessionId: id,
+        sessions: [{ id: from, type: "claude_code_session", via: "clear" }],
+        type: "derived-from",
+      };
+      writeFileSync(join(projects, `${id}.jsonl`), `${JSON.stringify(header)}\n`);
+    }
+    const { input, lines, poll, write } = feed();
+    const env = { CLAUDE_CODE_SESSION_ID: LATER, CLAUDE_CONFIG_DIR: join(fixture.base, "claude") };
+    const done = wakeServe({ ...io(LATER), env }, fixture.layout.root, ["--poll", "1h"], {
+      input,
+      now: () => 0,
+      write,
+    });
+    writeWakeFile(fixture.layout, { count: 1, session: SESSION });
+    await poll();
+    expect(lines).toHaveLength(1);
+    input.end();
+    expect(await done).toBe(EXIT_OK);
   });
 
   it("serves nothing until a session has the launch conversation, then finds it", async () => {

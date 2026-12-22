@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { claudeProjectsDir, clearPredecessor } from "./lineage.ts";
+import { claudeProjectsDir, clearChain, clearPredecessor } from "./lineage.ts";
 
 const OLD = "00000000-0000-4000-8000-0000000000a1";
 const NEW = "00000000-0000-4000-8000-0000000000a2";
@@ -76,6 +76,30 @@ describe("clearPredecessor", () => {
     mkdirSync(join(dir, "project-b"));
     writeFileSync(join(dir, "project-b", `${NEW}.jsonl`), JSON.stringify(derived(NEW, clear)));
     expect(clearPredecessor(dir, NEW)).toBeNull();
+  });
+});
+
+describe("clearChain", () => {
+  const MID = "00000000-0000-4000-8000-0000000000a3";
+  /** NEW cleared from MID, MID from `from`. */
+  function chain(from: string): string {
+    const dir = projects([derived(NEW, { ...clear, id: MID }), user]);
+    writeFileSync(
+      join(dir, "project-a", `${MID}.jsonl`),
+      JSON.stringify(derived(MID, { ...clear, id: from })),
+    );
+    return dir;
+  }
+
+  it("follows several clears back to a known conversation, oldest first", () => {
+    expect(clearChain(chain(OLD), NEW, (id) => id === OLD, 16)).toEqual([OLD, MID]);
+    expect(clearChain(chain(OLD), NEW, (id) => id === MID, 16)).toEqual([MID]);
+  });
+
+  it("stops at the depth, a cycle and a conversation nobody knows", () => {
+    expect(clearChain(chain(OLD), NEW, (id) => id === OLD, 1)).toBeNull();
+    expect(clearChain(chain(NEW), NEW, () => false, 16)).toBeNull();
+    expect(clearChain(chain(OLD), NEW, () => false, 16)).toBeNull();
   });
 });
 

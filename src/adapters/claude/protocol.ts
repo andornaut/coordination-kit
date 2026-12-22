@@ -35,9 +35,8 @@ export function initializeResult(params: unknown, inbox: string): Record<string,
   return {
     capabilities: { experimental: { "claude/channel": {} } },
     instructions:
-      `Each event of this channel is a Coordination Kit wake: run \`${inbox}\`. A conversation ` +
-      "without Coordination Kit instructions runs it first. Taking a message records delivery, " +
-      "not handling.",
+      `Each event of this channel is a Coordination Kit wake: run \`${inbox}\`. Taking a message ` +
+      "records delivery, not handling.",
     protocolVersion,
     serverInfo: { name: SERVER_NAME, version: "1" },
   };

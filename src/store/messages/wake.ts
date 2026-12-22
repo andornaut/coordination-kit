@@ -70,7 +70,7 @@ import {
 } from "../types.ts";
 import { codexReceiptDirectory, removeCompletedCodexReceipt } from "./codexReceipts.ts";
 import { codexWakeProof } from "./codexWakeProof.ts";
-import { messageRows, returnSessionMessage } from "./messages.ts";
+import { messageRows } from "./messages.ts";
 import { reportWakeFailures } from "./recovery.ts";
 import { coalescedMessages } from "./wakeEvidence.ts";
 import { isCurrentWorkAction } from "./workActions.ts";
@@ -647,7 +647,6 @@ function applyThreadCheck(
     if (!updated) {
       return blocked(WORKSPACE_WAKE_PAUSED);
     }
-    returnSessionMessage(store, initial.session, conversation);
     return { ...current, conversation, revision: updated.revision };
   } catch (error) {
     return blocked(

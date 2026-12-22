@@ -1,14 +1,13 @@
 import { existsSync } from "node:fs";
 
-import { claudeProjectsDir, clearPredecessor } from "../adapters/claude/lineage.ts";
+import { claudeProjectsDir, clearChain } from "../adapters/claude/lineage.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { JsonFileError } from "../core/files/durable.ts";
 import { CONVERSATION_ID_PATTERN } from "../core/validate.ts";
 import { sessionWithConversation, setLineage } from "../registry/crews.ts";
-import type { Registry } from "../registry/schema.ts";
+import { LINEAGE_DEPTH, type Registry } from "../registry/schema.ts";
 import { readRegistry, RevisionConflict, updateRegistry } from "../registry/store.ts";
 import { MEMORY, READ_ONLY_CLOCK, Store, type StoreContext } from "./db.ts";
-import { returnSessionMessage } from "./messages/messages.ts";
 import type { WakePorts } from "./messages/wake.ts";
 import type { Renames } from "./renames.ts";
 import { StoreError } from "./types.ts";
@@ -52,10 +51,10 @@ function readValid(layout: Layout): Registry {
  * `registry-invalid` and a session of a crew the configuration no longer declares
  * `registry-crew-unconfigured`; a file that cannot be read is the transient `registry-unavailable`.
  *
- * When the caller is a Claude conversation no session has, and its transcript proves it was cleared
- * from a session's conversation, that session moves to the new conversation first, so the first
- * command after /clear, whichever it is, acts as the session. `cleared` names the conversation it
- * moved from.
+ * When the caller is a Claude conversation no session has, and its transcripts prove it was cleared,
+ * in one or more steps, from a session's conversation, that session moves to the new conversation
+ * first, so the first command after /clear, whichever it is, acts as the session. `cleared` names
+ * the conversation it moved from.
  */
 export function registry(
   context: Pick<StoreServiceContext, "clock" | "env" | "layout">,
@@ -67,22 +66,15 @@ export function registry(
       return current;
     }
     try {
-      // The returned message is recorded first, so a crash before the registry write repeats it.
-      const store = Store.forLayout(context, context.layout);
-      try {
-        returnSessionMessage(store, moved.name, moved.conversation);
-      } finally {
-        store.close();
-      }
       const next = updateRegistry(context.clock, context.layout, current.revision, (draft) => {
         const record = draft.sessions.find(({ name }) => name === moved.name)!;
         record.conversation = moved.conversation;
         const earlier = (record.clearedFrom ?? []).filter(
-          (id) => id !== moved.from && id !== moved.conversation,
+          (id) => !moved.chain.includes(id) && id !== moved.conversation,
         );
-        setLineage(record, "clearedFrom", [...earlier, moved.from]);
+        setLineage(record, "clearedFrom", [...earlier, ...moved.chain]);
       });
-      return { ...next, cleared: { from: moved.from } };
+      return { ...next, cleared: { from: moved.chain[0]! } };
     } catch (error) {
       if (!(error instanceof RevisionConflict) || attempt > 0) {
         throw error instanceof RevisionConflict ? new StoreError("registry-conflict") : error;
@@ -92,8 +84,9 @@ export function registry(
 }
 
 /**
- * The Claude session the calling conversation was cleared from, with that new conversation, when
- * no session has the calling conversation and its transcript proves the /clear.
+ * The Claude session the calling conversation was cleared from, with that new conversation and
+ * the conversations between them, when no session has the calling conversation and the transcripts
+ * prove each /clear.
  */
 function clearedSession(env: NodeJS.ProcessEnv, current: Registry) {
   const conversation = env.CLAUDE_CODE_SESSION_ID;
@@ -106,11 +99,14 @@ function clearedSession(env: NodeJS.ProcessEnv, current: Registry) {
   ) {
     return undefined;
   }
-  const from = clearPredecessor(projects, conversation);
-  const record = from === null ? undefined : sessionWithConversation(current, "claude", from);
-  return record === undefined || from === null
-    ? undefined
-    : { conversation, from, name: record.name };
+  const session = (id: string) => sessionWithConversation(current, "claude", id);
+  const chain = clearChain(
+    projects,
+    conversation,
+    (id) => session(id) !== undefined,
+    LINEAGE_DEPTH,
+  );
+  return chain === null ? undefined : { chain, conversation, name: session(chain[0]!)!.name };
 }
 
 /**

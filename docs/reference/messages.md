@@ -221,14 +221,14 @@ to the session's MCP configuration, as in the
 
 The server identifies itself as `coordination-kit`; Claude Code labels the channel by its key in
 the MCP configuration. Its MCP instructions, which survive `/clear`, say that each event is a wake,
-name the same command as the [notice](#wake-notices) and tell a conversation without Coordination
-Kit instructions to run it first. A session reads its MCP configuration only at launch, and `/mcp` reconnect
-restarts the same command. The command names no kit version, and a running server
+and name the same command as the [notice](#wake-notices). A session reads its MCP configuration
+only at launch, and `/mcp` reconnect restarts the same command. The command names no kit version, and a running server
 [replaces itself](#replacement-after-an-install) after an upgrade.
 
 The server takes its identity from the session: the Claude session whose conversation, or a
 conversation in its [clear chain](registry.md#clear-chain), is the launching
-`CLAUDE_CODE_SESSION_ID`. A process without a Claude session is refused with `session-required`.
+`CLAUDE_CODE_SESSION_ID`, else the session the launch ID's transcripts prove it was
+[cleared from](store.md#rebind-after-clear) before a command recorded it. A process without a Claude session is refused with `session-required`.
 Claude keeps a server's environment for the life of the session, so after a `/clear` the server
 still holds the launch ID, which the session's next command moves to its clear chain. The server
 finds its session again at every poll, so a session recorded after the server started, a new

@@ -101,7 +101,7 @@ Coordination Kit writes these kinds:
 
 | Family    | Kinds                                                                                                                                   |
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Messages  | `msg.sent`, `msg.taken`, `msg.closed`, `msg.returned`                                                                                   |
+| Messages  | `msg.sent`, `msg.taken`, `msg.closed`                                                                                                   |
 | Wakes     | `wake.claimed`, `wake.completed`, `wake.refused`, `wake.coalesced`                                                                      |
 | Questions | `question.opened`, `question.answer-recorded`, `question.answer-work`, `question.answered`, `question.projection`, `question.cancelled` |
 | Holds     | `hold.set`, `hold.released`                                                                                                             |
@@ -140,16 +140,11 @@ Projections, rebuilt from the events:
 5. `crew leave` records `session.left`: the open messages sent to that session alone close, it
    leaves each broadcast, the messages it had taken return to `sent`, and its pending questions pass
    to the lead.
-6. When a session's conversation changes, by `/clear` or `session rebind`, `msg.returned` returns the
-   newest message sent to that session alone to `sent`, closed or not, once per new conversation and
-   before the command that recorded the change reads the inbox. A launcher sends its startup
-   instructions that way, so the new conversation gets them from its first `msg inbox`.
 
 `msg inbox --peek`, `msg show` and `msg history` read without recording anything; see
 [read and close messages](messages.md#read-and-close-messages). A send with a
 [key](messages.md#message-keys) gets a derived ID, so a retry returns the stored message. Repeating
-an identical close is a no-op; any other change to a closed message is `already-closed`. Each close
-is keyed by the message's open cycle, so a message `msg.returned` reopened closes again; a close
+an identical close is a no-op; any other change to a closed message is `already-closed`. A close
 whose key is already used leaves the message open and is `message-close-conflict`.
 
 `msg send` refuses a body over 1 MiB (`body-too-large`) and a body that matches a secret shape
@@ -431,10 +426,12 @@ session has records it on a session when every condition holds:
 - The transcript header (records before the first `user` or `assistant` record, within 64 KiB)
   holds exactly one `derived-from` record for the caller whose single `sessions` entry has `type`
   `claude_code_session`, `via` `clear` and a valid `id`. Fork and resume lineage do not count.
-- That `id` is the conversation of a Claude session.
+- That `id` is the conversation of a Claude session, or its transcript proves the same of it, and so
+  on back to a session's conversation: several `/clear`s without a command between them, at most
+  16 steps and without a cycle.
 
 The command writes the new conversation under the registry revision it read, appends the replaced
-ID to the session's [clear chain](registry.md#clear-chain) and continues as that session. A
+IDs, oldest first, to the session's [clear chain](registry.md#clear-chain) and continues as that session. A
 changed revision is retried once, then `registry-conflict`. When the command is `crew join`, the
 output adds `cleared` with the old ID.
 

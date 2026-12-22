@@ -15,9 +15,7 @@ import {
   openQuestion,
   setHold,
 } from "../../store/decisions/questions.ts";
-import { closeMessage, sendMessage } from "../../store/messages/messages.ts";
-import { takeAll } from "../../store/messages/testInbox.ts";
-import { ART, COORDINATOR, GAME, storeFixture, TECH, TECH_CODEX } from "../../store/testStore.ts";
+import { ART, GAME, storeFixture, TECH, TECH_CODEX } from "../../store/testStore.ts";
 import { takeAs } from "../../store/work-records/testWork.ts";
 import { readWorkRecord } from "../../store/work-records/work.ts";
 
@@ -31,7 +29,6 @@ const CREW = `${GAME}/art`;
 const SESSION = "archie-art";
 const NEW = "00000000-0000-4000-8000-0000000000e1";
 const NEXT = "00000000-0000-4000-8000-0000000000e2";
-const MESSAGE = "00000000-0000-4000-8000-0000000000e3";
 const REF = { repository: GAME, id: "ar-0001" };
 const PROJECT = "00000000-0000-4000-8000-000000000071";
 const OTHER_PROJECT = "00000000-0000-4000-8000-000000000072";
@@ -120,13 +117,6 @@ describe("session rebind", () => {
       });
       setHold(store, actor, { id: "h-reset", reason: "Pause", scope: "crew" });
       takeAs(store, actor, { ref: REF, owner: CREW, parent: null });
-      sendMessage(
-        store,
-        { conversation: COORDINATOR, crew: "game-coordinator" },
-        { body: "Start.", id: MESSAGE, session: SESSION, to: CREW },
-      );
-      takeAll(store, actor, SESSION);
-      closeMessage(store, actor, MESSAGE);
     });
     const before = read((store) => ({
       questions: listQuestions(store, { crew: CREW }),
@@ -188,11 +178,7 @@ describe("session rebind", () => {
       sessions: [{ codexResetFrom: [ART], name: SESSION }],
     });
     expect((await run(["msg", "inbox"], { CODEX_THREAD_ID: ART })).err).toContain("caller-unbound");
-    // The reset conversation takes the session's newest message again, once.
-    expect((await run(["msg", "inbox"], { CODEX_THREAD_ID: NEW })).json).toMatchObject({
-      messages: [{ id: MESSAGE, state: "taken" }],
-    });
-    expect(read((store) => store.events({ kinds: ["msg.returned"] }).length)).toBe(1);
+    expect((await run(["msg", "inbox"], { CODEX_THREAD_ID: NEW })).code).toBe(0);
     native({ id: NEXT }, { data: [NEXT], nextCursor: null });
     expect((await rebind(NEW, NEXT, { CODEX_THREAD_ID: NEW })).code).toBe(0);
     expect(session().codexResetFrom).toEqual([ART, NEW]);
@@ -250,18 +236,6 @@ describe("session rebind", () => {
 
   it("repairs an interrupted session receipt only for the exact registry predecessor", async () => {
     const { layout, read, rebind } = setup();
-    read((store) => {
-      sendMessage(
-        store,
-        { conversation: COORDINATOR, crew: "game-coordinator" },
-        {
-          body: "Start.",
-          id: MESSAGE,
-          session: SESSION,
-          to: CREW,
-        },
-      );
-    });
     updateRegistry(TEST_CLOCK, layout, readRegistry(layout).revision, (draft) => {
       const record = draft.sessions.find(({ name }) => name === SESSION)!;
       record.conversation = NEW;
@@ -272,7 +246,6 @@ describe("session rebind", () => {
     expect(read((store) => store.event(`session.started:rebind:${NEW}`))).toMatchObject({
       payload: { replaced: ART, conversation: NEW },
     });
-    expect(read((store) => store.events({ kinds: ["msg.returned"] }).length)).toBe(1);
     expect(connectControl).not.toHaveBeenCalled();
   });
 

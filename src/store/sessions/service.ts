@@ -38,7 +38,7 @@ import { refusing } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
 import { holdsCrew } from "../decisions/questions.ts";
-import { type CrewState, returnSessionMessage, takeInbox } from "../messages/messages.ts";
+import { type CrewState, takeInbox } from "../messages/messages.ts";
 import { wakeContext, wakeRecipient } from "../messages/wake.ts";
 import { ReasonedStoreError, StoreError } from "../types.ts";
 import { sessionWork } from "../work-records/work.ts";
@@ -315,9 +315,6 @@ export async function storeJoin(
   if (moved !== undefined) {
     refuseOtherCrew(moved, target);
     prepare(moved.crew);
-    await withStore(context, (store) =>
-      returnSessionMessage(store, moved.name, session.conversation),
-    );
     const next = moveConversation(context, crews, moved.name, session.conversation);
     return startSession(context, next, moved.name, request, {
       cleared: { from: moved.conversation },
@@ -595,8 +592,6 @@ export async function storeSessionRebind(
       if (!check()) {
         return undefined;
       }
-      // A rebind that stopped after its registry write still returns the session's message.
-      returnSessionMessage(store, name, to);
       const prior = store.event(`session.started:${key}`);
       if (prior !== undefined) {
         return prior.seq;
@@ -634,7 +629,6 @@ export async function storeSessionRebind(
     return store.transaction(() => {
       check();
       const event = start();
-      returnSessionMessage(store, name, to);
       const next = writeRegistry(context, crews, (draft) => {
         const target = draft.sessions.find((session) => session.name === name)!;
         target.conversation = to;

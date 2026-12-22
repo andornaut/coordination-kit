@@ -40,7 +40,8 @@ Configuration and events name crews, never conversation IDs. Only these write th
 - [`crew join`](commands.md#crew-join) adds a session, or with `--harness` and `--conversation`
   adds one for a launcher.
 - The first command of a Claude conversation whose transcript proves its `/clear` from a session's
-  conversation moves that session to it and appends the old ID to `clearedFrom`.
+  conversation, directly or through several `/clear`s, moves that session to it and appends the old IDs
+  to `clearedFrom`.
 - A Mistral `clear` start moves the session its previous marker names.
 - [`session rebind`](commands.md#session-rebind) moves a Codex session after a proven reset.
 - [`crew leave`](commands.md#crew-leave) removes a session.
