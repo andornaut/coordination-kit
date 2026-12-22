@@ -8,7 +8,8 @@ import { quote } from "./shell-quote.ts";
 import type { CrewList, Env, Ports, Session, SessionEntry, SessionSettings } from "./types.ts";
 
 export type RoamRequest =
-  | { op: "create"; project: string; folder: string; name: string }
+  /** PROJECT-FOLDER is that of a project that the request makes, FOLDER that of the session. */
+  | { op: "create"; project: string; projectFolder: string; folder: string; name: string }
   | { op: "list"; sessions: string[] }
   | { op: "name"; session: string; name: string }
   | { op: "archive" | "restore"; session: string };

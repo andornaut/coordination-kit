@@ -195,9 +195,12 @@ session's commands its identity and delivers wakes. The socket creates, lists,
 names, archives and restores sessions. Its replies name the workspace root of the
 plugin, and Workspace Kit refuses a server of another one.
 
-- `start` creates a session in the Pi Roam project named after the app, made when
-  it is missing, with the checkout as its directory, and then joins it to the
-  crew. A session that cannot join is archived.
+- `start` creates a session with the checkout as its directory, and then joins it
+  to the crew. A session that cannot join is archived.
+- The sessions of apps with one crew share one Pi Roam project, named after the
+  app at the root, else after the root's directory. An app with several crews has
+  a project of its own name. `start` makes a missing project. An existing session
+  stays in its project, and the user can move it to another.
 - A session is live while the server has it and it is not archived. Its worker
   can be idle or stopped, because Pi Roam starts it on the next message.
 - `stop` waits for the turn and archives the session, which ends its worker and
@@ -289,7 +292,7 @@ session's group and corrects it. `start`, `status` and
 | Claude  | The Git repository of the directory in which it registered Remote Control     | Disconnect and reconnect Remote Control in the launch directory, through the session's pane                       |
 | Codex   | The conversation's native directory, which `crew list` gives as its app needs | Set the directory through the control socket while no turn runs (state `idle` or `systemError`), and read it back |
 | Pi      | None, reported as `unsupported`                                               | None                                                                                                              |
-| Pi Roam | The project of the app, reported as `unsupported`                             | None                                                                                                              |
+| Pi Roam | The [project](#pi-roam-sessions) that has it, reported as `unsupported`       | None                                                                                                              |
 | Vibe    | None, reported as `unsupported`                                               | None                                                                                                              |
 
 Claude shows a registration only in its pane, as the session URL in

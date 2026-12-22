@@ -202,7 +202,7 @@ const GROUPINGS: Record<Harness, HarnessGrouping> = {
   codex,
   mistral: ungrouped("Vibe has no session groups"),
   pi: ungrouped("Pi has no session groups"),
-  "pi-roam": ungrouped("Pi Roam keeps the session in the project of its app"),
+  "pi-roam": ungrouped("Pi Roam keeps the session in the project that has it"),
 };
 
 export const groupingFor = (harness: Harness): HarnessGrouping => GROUPINGS[harness];

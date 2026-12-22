@@ -31,6 +31,7 @@ import { classifyPane, PROMPT_REASONS, showsDialog, trustSelection } from "./pan
 import { piRoam, type RoamRequest, startPiRoam } from "./pi-roam.ts";
 import { settlePi } from "./pi-start.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
+import { sessionGroup } from "./session-group.ts";
 import {
   CODEX_NOT_IDLE,
   type GroupingContext,
@@ -407,9 +408,15 @@ async function addSession(
     conversation = await (ports.codexThreadStart ?? startCodexThread)(socket, codexNativeCwd, base);
   }
   if (harness === "pi-roam") {
-    const { app, base, cwd: folder } = crewEntry(crewList, crew);
+    const entry = crewEntry(crewList, crew);
     const ask = (request: RoamRequest) => piRoam(ports, crewList, settings, request);
-    const { session } = ask({ op: "create", project: app, folder, name: base });
+    const { session } = ask({
+      op: "create",
+      project: sessionGroup(crewList, entry),
+      projectFolder: entry.codexNativeCwd,
+      folder: entry.cwd,
+      name: entry.base,
+    });
     conversation = String(session);
     try {
       return joinCrew(ports, crewList.root, { conversation, crew, harness }).name;

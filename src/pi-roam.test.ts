@@ -18,7 +18,7 @@ const ROAM = ["--harness", "pi-roam"];
 const world = (t: TestContext, settings = {}) =>
   workspace(t, (dir) => [crew("ada", { cwd: join(dir, "ada") })], settings);
 
-test("start creates a Pi Roam session in the app's project, without tmux, and keeps it", async (t) => {
+test("start creates a Pi Roam session without tmux, and keeps it", async (t) => {
   const { clients, roam, root, run, sent, state } = world(t);
   const first = await run(start, ...ROAM);
   assert.equal(first.code, 0, JSON.stringify(first.report.problems));
@@ -30,6 +30,7 @@ test("start creates a Pi Roam session in the app's project, without tmux, and ke
   assert.deepEqual(roam.asked[0], {
     op: "create",
     project: "ada",
+    projectFolder: join(root, "ada"),
     folder: join(root, "ada"),
     name: "ada",
   });
@@ -41,6 +42,29 @@ test("start creates a Pi Roam session in the app's project, without tmux, and ke
   assert.deepEqual(
     [...roam.sessions.values()].map((entry) => entry.name),
     ["ada", "ada-2"],
+  );
+});
+
+test("the sessions of single-crew apps share the workspace's project", async (t) => {
+  const { roam, root, run } = workspace(t, (dir) => [
+    crew("ada", { cwd: join(dir, "ada"), codexNativeCwd: dir }),
+    crew("bob/art", { cwd: join(dir, "bob") }),
+    crew("bob/tech", { cwd: join(dir, "bob") }),
+    crew("hub", { cwd: dir }),
+  ]);
+  const { code, report } = await run(start, ...ROAM);
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  const bob = join(root, "bob");
+  assert.deepEqual(
+    roam.asked.flatMap((asked) =>
+      asked.op === "create" ? [[asked.name, asked.project, asked.projectFolder, asked.folder]] : [],
+    ),
+    [
+      ["ada", "hub", root, join(root, "ada")],
+      ["bob-art", "bob", bob, bob],
+      ["bob-tech", "bob", bob, bob],
+      ["hub", "hub", root, root],
+    ],
   );
 });
 
