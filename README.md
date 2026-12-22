@@ -59,7 +59,7 @@ needs a Git remote.
    ```
 
 4. In the agent session that works on the project, run `npx --no-install coordination-kit crew join APP`. `init` prints the
-   app's name as `app`. Commit the `.agents/skills` and `.claude/skills` it adds.
+   app's name as `app`.
 
 [Getting started](docs/guides/getting-started.md) covers several crews, shared workspaces and the first work item.
 

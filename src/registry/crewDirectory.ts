@@ -7,7 +7,7 @@ import { splitCrewKey } from "../core/address.ts";
 import type { WorkspaceConfig } from "../core/configuration/config.ts";
 
 /**
- * Where a crew works and `crew join` syncs its skills: its app's directory, absolute under `root`.
+ * Where a crew works: its app's directory, absolute under `root`.
  */
 export function crewWorkingDirectory(
   root: string,
