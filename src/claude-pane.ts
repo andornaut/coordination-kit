@@ -158,9 +158,9 @@ export interface PanePorts {
 const POLL_MS = 500;
 /** How long typed text may take to show in the prompt. */
 const TYPED_TIMEOUT_MS = 10000;
-/** How often a trust dialog is answered, and how long it then has to close. */
-const TRUST_ANSWERS = 5;
-const ANSWERED_TIMEOUT_MS = 2000;
+/** The most keys that one trust dialog gets, and how long each may take to show its effect. */
+const TRUST_KEYS = 10;
+const TRUST_KEY_TIMEOUT_MS = 2000;
 
 /** One session's pane. OBSERVE plans the session again from tmux and the process table. */
 export class ClaudePane {
@@ -296,34 +296,21 @@ export class ClaudePane {
     if (!(await trust.allows(directory))) {
       throw trust.refusal(directory);
     }
-    const press = (selected: "no" | "yes", key: "Down" | "Enter") => {
-      if (
-        this.directory() === null ||
-        this.trustSelection(directory) !== selected ||
-        !this.#send(key)
-      ) {
-        throw new StepFailed("The directory-trust prompt changed and was not answered");
-      }
-    };
-    // Claude draws the dialog again, and can lose the answer, when another session saves its trust.
-    for (let answers = 0; answers < TRUST_ANSWERS; answers++) {
-      if (this.trustSelection(directory) === "no") {
-        press("no", "Down");
-        // eslint-disable-next-line no-await-in-loop
-        await this.until(TYPED_TIMEOUT_MS, () =>
-          this.trustSelection(directory) === "yes" ? true : null,
-        );
-      }
-      press("yes", "Enter");
-      // eslint-disable-next-line no-await-in-loop
-      const gone = await this.until(ANSWERED_TIMEOUT_MS, () =>
-        this.trustSelection(directory) === null ? true : null,
-      );
-      if (gone) {
+    // Claude draws the dialog again, and can lose a key, when another session saves its trust.
+    for (let keys = 0; keys < TRUST_KEYS; keys++) {
+      const selected = this.trustSelection(directory);
+      if (selected === null) {
         return;
       }
+      if (this.directory() === null || !this.#send(selected === "yes" ? "Enter" : "Down")) {
+        break;
+      }
+      // eslint-disable-next-line no-await-in-loop
+      await this.until(TRUST_KEY_TIMEOUT_MS, () =>
+        this.trustSelection(directory) === selected ? null : true,
+      );
     }
-    throw new StepFailed(PROMPT_REASONS.trust);
+    throw new StepFailed("The directory-trust prompt was not answered");
   }
 
   /** See sendKeys. */

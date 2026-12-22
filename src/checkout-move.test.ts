@@ -91,8 +91,8 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
     untrusted: [] as string[],
     /** The trust dialog that shows. */
     question: null as { name: "move" | "trust"; directory: string; yes: boolean } | null,
-    /** How many answers the dialog loses, because Claude draws it again. */
-    lost: 0,
+    /** The keys that the dialog loses, because Claude draws it again. */
+    lost: [] as string[],
     /** Whether Down changes the highlighted option. */
     selects: true,
   };
@@ -203,17 +203,17 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
   };
   const answer = (key: string) => {
     const { directory, name, yes } = world.question!;
+    if (key === world.lost[0]) {
+      world.lost.shift();
+      world.question!.yes = false;
+      return;
+    }
     if (key === "Down") {
       world.question!.yes = world.selects;
       return;
     }
     assert.equal(key, "Enter");
     assert.ok(yes, "Enter was sent while the declining option was highlighted");
-    if (world.lost > 0) {
-      world.lost--;
-      world.question!.yes = false;
-      return;
-    }
     world.question = null;
     world.untrusted = world.untrusted.filter((path) => path !== directory);
     if (name === "move") {
@@ -583,16 +583,18 @@ test("a terminal asks one question for every directory, and only a yes answers t
   }
 });
 
-test("a trust dialog that loses its answer is answered again", async (t) => {
+test("a trust dialog that loses a key gets it again", async (t) => {
   for (const untrusted of ["root", "cwd"] as const) {
     const world = workspace(t, { moves: true });
     const { cwd, root, run, typed } = world;
     world.world.untrusted = [{ cwd, root }[untrusted]];
-    world.world.lost = 1;
+    world.world.lost = ["Down", "Enter"];
     // eslint-disable-next-line no-await-in-loop
     const { code, report } = await run(start, "app", "--trust", root, "--trust", cwd);
     assert.equal(code, 0, JSON.stringify(report.problems));
-    assert.equal(typed().filter((key) => key === "Down").length, 2);
+    const first = typed().indexOf("Down");
+    const keys = typed().slice(first, first + 5);
+    assert.deepEqual(keys, ["Down", "Down", "Enter", "Down", "Enter"]);
   }
 });
 
@@ -602,12 +604,13 @@ test("no Enter goes to a trust dialog for another directory, or with the other o
   world.untrusted = [root];
   world.selects = false;
   const stuck = await run(start, ...agreed);
-  assert.match(stuck.report.problems[0].message, /prompt changed and was not answered$/);
-  assert.deepEqual(typed(), ["Down"]);
+  assert.match(stuck.report.problems[0].message, /directory-trust prompt was not answered$/);
+  const keys = typed();
+  assert.deepEqual([...new Set(keys)], ["Down"]);
   world.question!.directory = `${root}/other`;
   const other = await run(start, ...agreed);
   assert.match(other.report.problems[0].message, /Directory-trust prompt is waiting for the user$/);
-  assert.deepEqual(typed(), ["Down"]);
+  assert.deepEqual(typed(), keys);
 });
 
 test("only start answers a trust dialog, and the others name it", async (t) => {
