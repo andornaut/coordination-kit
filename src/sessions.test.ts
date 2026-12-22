@@ -682,7 +682,7 @@ test("orientation reports sender verification independently of its wake outcome"
   const id = orientationId(session, instructions);
   const receipt = (senderVerification: string) => ({
     message: { state: "sent", senderVerification },
-    wake: { status: "guarded" },
+    wake: { status: "refused" },
   });
   const ports: Ports = {
     ck: (root, args) => {
@@ -705,7 +705,7 @@ test("orientation reports sender verification independently of its wake outcome"
     id,
     state: "sent",
     senderVerification: "unverified",
-    wake: "guarded",
+    wake: "refused",
     handling: "unverified",
   });
 });
@@ -732,7 +732,7 @@ test("Mistral startup orientation reports manual collection after an exact pendi
     state: "sent",
     senderVerification: "verified",
   };
-  const result = (message: unknown, wake = "guarded") =>
+  const result = (message: unknown, wake = "refused") =>
     queueOrientation(
       { ck: () => ({ status: 0, stdout: JSON.stringify({ message, wake: { status: wake } }) }) },
       "/workspace",
@@ -741,7 +741,7 @@ test("Mistral startup orientation reports manual collection after an exact pendi
     );
   const sent = result(receipt);
   assert.equal(sent.state, "sent");
-  assert.equal(sent.wake, "guarded");
+  assert.equal(sent.wake, "refused");
   assert.equal(sent.id, messageId);
   assert.equal(sent.senderVerification, "verified");
   assert.match(sent.nextAction ?? "", /msg inbox from the verified Mistral session/);

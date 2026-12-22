@@ -157,7 +157,7 @@ export function queueOrientation(
 ): Orientation {
   const id = orientationId(session, instructions);
   try {
-    // msg send stores the instructions before attempting the guarded wake.
+    // msg send stores the instructions before attempting the wake.
     const sent = ckJson(ports, root, [
       "msg",
       "send",
