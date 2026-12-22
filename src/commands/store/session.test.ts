@@ -3,18 +3,26 @@ import { dirname, join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { runningServer } from "../../adapters/claude/testFixture.ts";
+import { runningServer, writeTranscript } from "../../adapters/claude/testFixture.ts";
 import { wakeFilePath, wakeServerPath } from "../../adapters/claude/wakeFile.ts";
-import { main } from "../../cli.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
-import { makeFixture, TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
+import { makeFixture, TEST_CLOCK } from "../../core/testFixtures.ts";
 import { sessionNamed } from "../../registry/crews.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { Store } from "../../store/db.ts";
 import { messageStatus } from "../../store/messages/messages.ts";
-import { ART, COORDINATOR, GAME, storeFixture, TECH, TECH_CODEX } from "../../store/testStore.ts";
+import {
+  ART,
+  COORDINATOR,
+  GAME,
+  storeFixture,
+  TECH,
+  TECH_CODEX,
+  withStore,
+} from "../../store/testStore.ts";
 import type { Actor } from "../../store/types.ts";
+import { cliAt } from "../../testCli.ts";
 
 const KIT = "art-kit";
 const KIT_CLAUDE = "00000000-0000-4000-8000-0000000000c7";
@@ -25,24 +33,6 @@ const STRANGER = "00000000-0000-4000-8000-0000000000e9";
 const FRESH_CODEX = "00000000-0000-4000-8000-0000000000ea";
 const CLEARED = "00000000-0000-4000-8000-0000000000f1";
 const CLEARED_AGAIN = "00000000-0000-4000-8000-0000000000f2";
-
-function cli(root: string, cwd: string, env: NodeJS.ProcessEnv) {
-  return async (...argv: string[]) => {
-    let out = "";
-    let err = "";
-    const code = await main(
-      { cwd, env, err: (text) => (err += text), out: (text) => (out += text) },
-      ["--root", root, ...argv],
-    );
-    let json: Record<string, unknown> | null = null;
-    try {
-      json = JSON.parse(out) as Record<string, unknown>;
-    } catch {
-      // Usage text is not JSON.
-    }
-    return { code, err, json, out };
-  };
-}
 
 /** The store fixture plus the kit crew's sessions: art-kit on Claude, then art-kit-2 on Codex. */
 function setup() {
@@ -56,24 +46,17 @@ function setup() {
     mkdirSync(resolve(fixture.root, path), { recursive: true });
   }
   const claude = (id: string) =>
-    cli(fixture.root, fixture.base, { CLAUDE_CODE_SESSION_ID: id, PATH: process.env.PATH });
+    cliAt(fixture.root, fixture.base, { CLAUDE_CODE_SESSION_ID: id, PATH: process.env.PATH });
   const codex = (id: string) =>
-    cli(fixture.root, fixture.base, { CODEX_THREAD_ID: id, PATH: process.env.PATH });
-  const read = <T>(body: (store: Store) => T): T => {
-    const store = Store.forLayout(TEST_CONTEXT, fixture.layout);
-    try {
-      return body(store);
-    } finally {
-      store.close();
-    }
-  };
+    cliAt(fixture.root, fixture.base, { CODEX_THREAD_ID: id, PATH: process.env.PATH });
+  const read = <T>(body: (store: Store) => T): T => withStore(fixture.layout, body);
   return {
     ...fixture,
     claude,
     codex,
     coordinator: claude(COORDINATOR),
     kit: claude(KIT_CLAUDE),
-    operator: cli(fixture.root, fixture.base, { PATH: process.env.PATH }),
+    operator: cliAt(fixture.root, fixture.base, { PATH: process.env.PATH }),
     read,
     stranger: claude(STRANGER),
     tech: claude(TECH),
@@ -229,7 +212,7 @@ describe("crew join", () => {
   it("writes the first registry when a workspace has none", async () => {
     const { root } = makeFixture();
     const env = { CODEX_THREAD_ID: FRESH_CODEX, PATH: process.env.PATH };
-    const joined = await cli(root, root, env)("crew", "join", "game-coordinator");
+    const joined = await cliAt(root, root, env)("crew", "join", "game-coordinator");
     expect(joined.code, joined.err).toBe(EXIT_OK);
     expect(readRegistry(loadLayout(root))).toMatchObject({
       revision: 1,
@@ -289,7 +272,7 @@ describe("crew join", () => {
     expect((await stranger("crew", "join", KIT, "--mistral-hook", "--default-crew")).code).toBe(
       EXIT_USAGE,
     );
-    const both = cli(root, base, {
+    const both = cliAt(root, base, {
       CLAUDE_CODE_SESSION_ID: KIT_CLAUDE,
       CODEX_THREAD_ID: TECH_CODEX,
     });
@@ -439,9 +422,8 @@ describe("crew leave", () => {
     expect((await kit("crew", "leave")).code).toBe(EXIT_OK);
     // TECH has a conversation and no wake server: it is assumed to run, and can be removed.
     const config = join(base, "claude");
-    mkdirSync(join(config, "projects", "fixture"), { recursive: true });
-    writeFileSync(join(config, "projects", "fixture", `${TECH}.jsonl`), "{}\n");
-    const assumed = cli(root, base, { CLAUDE_CONFIG_DIR: config, PATH: process.env.PATH });
+    writeTranscript(join(config, "projects", "fixture"), TECH);
+    const assumed = cliAt(root, base, { CLAUDE_CONFIG_DIR: config, PATH: process.env.PATH });
     expect((await assumed("crew", "leave", "archie-tech")).code).toBe(EXIT_OK);
   });
 
@@ -472,29 +454,18 @@ function clearSetup() {
   const env = { CLAUDE_CODE_SESSION_ID: CLEARED, CLAUDE_CONFIG_DIR: config };
   return {
     ...fixture,
-    cleared: cli(fixture.root, fixture.base, { ...env, PATH: process.env.PATH }),
+    cleared: cliAt(fixture.root, fixture.base, { ...env, PATH: process.env.PATH }),
     env,
     /** A Claude caller `id` with the fixture's config directory. */
     claudeAt: (id: string) =>
-      cli(fixture.root, fixture.base, {
+      cliAt(fixture.root, fixture.base, {
         ...env,
         CLAUDE_CODE_SESSION_ID: id,
         PATH: process.env.PATH,
       }),
     /** Write the transcript of `session`, CLEARED by default, in `project`, derived from `from`. */
     transcript(from: string | string[], project = "project-a", via = "clear", session = CLEARED) {
-      const dir = join(config, "projects", project);
-      mkdirSync(dir, { recursive: true });
-      const header = {
-        sessionId: session,
-        sessions: [from].flat().map((id) => ({ id, type: "claude_code_session", via })),
-        type: "derived-from",
-        v: 1,
-      };
-      writeFileSync(
-        join(dir, `${session}.jsonl`),
-        `${JSON.stringify(header)}\n${JSON.stringify({ type: "user" })}\n`,
-      );
+      writeTranscript(join(config, "projects", project), session, [from].flat(), via);
     },
   };
 }
@@ -571,7 +542,7 @@ describe("the first command after /clear", () => {
 
   it("records each proven /clear in order", async () => {
     const { base, claudeAt, cleared, layout, root, transcript } = clearSetup();
-    const operator = cli(root, base, {
+    const operator = cliAt(root, base, {
       CODEX_CONTROL_SOCKET: "/run/fixture/codex.sock",
       PATH: process.env.PATH,
     });
@@ -613,7 +584,7 @@ describe("the first command after /clear", () => {
 
 describe("Claude sessions launched at the root", () => {
   const atRoot = ({ base, root }: ClearSetup, id: string) =>
-    cli(root, root, {
+    cliAt(root, root, {
       CLAUDE_CODE_SESSION_ID: id,
       CLAUDE_CONFIG_DIR: join(base, "claude-config"),
       PATH: process.env.PATH,
@@ -687,7 +658,7 @@ describe("Codex child threads", () => {
     rollout(home, "2024/06/10", GRANDCHILD, CHILD);
     const before = readRegistry(layout);
     for (const thread of [CHILD, GRANDCHILD]) {
-      const child = cli(root, base, {
+      const child = cliAt(root, base, {
         CODEX_HOME: home,
         CODEX_THREAD_ID: thread,
         PATH: process.env.PATH,
@@ -706,7 +677,7 @@ describe("Codex child threads", () => {
       );
     }
     expect(readRegistry(layout)).toEqual(before);
-    const orphan = cli(root, base, {
+    const orphan = cliAt(root, base, {
       CODEX_HOME: join(base, "elsewhere"),
       CODEX_THREAD_ID: CHILD,
       PATH: process.env.PATH,

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { workspaces } from "../lib/cases.ts";
-import { KIT_ROOT } from "../lib/workspace.ts";
+import { KIT_ROOT, type Workspace } from "../lib/workspace.ts";
 
 const FIRST = "00000000-0000-4000-8000-0000000000e1";
 const SECOND = "00000000-0000-4000-8000-0000000000e2";
@@ -111,6 +111,36 @@ const { once } = require("node:events");
 })().catch(error => { console.error(error); process.exitCode = 1; });
 `;
 
+/**
+ * Run `script` with the CLI, the workspace's root and checkout, its tech crew, the three hook IDs
+ * and `extra`; returns the report it prints.
+ */
+function runFixture(ws: Workspace, script: string, ...extra: string[]) {
+  const result = spawnSync(
+    process.execPath,
+    [
+      "-e",
+      script,
+      join(KIT_ROOT, "dist", "cli.js"),
+      ws.coordinator,
+      ws.repo,
+      `${ws.game}/tech`,
+      FIRST,
+      SECOND,
+      THIRD,
+      ...extra,
+    ],
+    {
+      cwd: ws.repo,
+      env: { HOME: ws.home, PATH: process.env.PATH },
+      encoding: "utf8",
+      timeout: 60_000,
+    },
+  );
+  expect(result.status, result.stderr).toBe(0);
+  return JSON.parse(result.stdout);
+}
+
 /** The Mistral live session of the crew's first session in a `crew list` result. */
 function mistralSession(list: { json: { crews: Record<string, unknown>[] } }, crew: string) {
   const found = list.json.crews.find(({ address }) => address === crew) as {
@@ -124,28 +154,7 @@ describe("Mistral native hook wire", () => {
   it("joins on startup, fences inactive and stale evidence, and moves on an exact same-process clear", () => {
     const ws = workspace();
     const crew = `${ws.game}/tech`;
-    const result = spawnSync(
-      process.execPath,
-      [
-        "-e",
-        fixture,
-        join(KIT_ROOT, "dist", "cli.js"),
-        ws.coordinator,
-        ws.repo,
-        crew,
-        FIRST,
-        SECOND,
-        THIRD,
-      ],
-      {
-        cwd: ws.repo,
-        env: { HOME: ws.home, PATH: process.env.PATH },
-        encoding: "utf8",
-        timeout: 60_000,
-      },
-    );
-    expect(result.status, result.stderr).toBe(0);
-    const report = JSON.parse(result.stdout);
+    const report = runFixture(ws, fixture);
     expect(report.before.err).toContain("caller-unbound");
     expect(report.start).toMatchObject({
       code: 0,
@@ -210,29 +219,7 @@ describe("Mistral native hook wire", () => {
   it("refuses duplicate live UUIDs for both callers and permits retry after the ambiguity clears", () => {
     const ws = workspace();
     const crew = `${ws.game}/tech`;
-    const result = spawnSync(
-      process.execPath,
-      [
-        "-e",
-        duplicateFixture,
-        join(KIT_ROOT, "dist", "cli.js"),
-        ws.coordinator,
-        ws.repo,
-        crew,
-        FIRST,
-        SECOND,
-        THIRD,
-        duplicateChild,
-      ],
-      {
-        cwd: ws.repo,
-        env: { HOME: ws.home, PATH: process.env.PATH },
-        encoding: "utf8",
-        timeout: 60_000,
-      },
-    );
-    expect(result.status, result.stderr).toBe(0);
-    const report = JSON.parse(result.stdout);
+    const report = runFixture(ws, duplicateFixture, duplicateChild);
     expect(report.first.code).toBe(0);
     expect(report.duplicate.reply.err).toContain("caller-unbound");
     expect(report.duplicate.marker).toBeNull();

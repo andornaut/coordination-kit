@@ -5,16 +5,15 @@ import { describe, expect, it, vi } from "vitest";
 
 import { runningServer } from "../adapters/claude/testFixture.ts";
 import { wakeFilePath } from "../adapters/claude/wakeFile.ts";
-import { main } from "../cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import * as lock from "../core/files/lock.ts";
-import { TEST_CONTEXT } from "../core/testFixtures.ts";
 import { readRegistry } from "../registry/store.ts";
 import { registerSessions } from "../registry/testRegistry.ts";
 import { Store } from "../store/db.ts";
-import { COORDINATOR, GAME, storeFixture, TECH } from "../store/testStore.ts";
+import { COORDINATOR, GAME, storeFixture, TECH, withStore } from "../store/testStore.ts";
 import type { Actor } from "../store/types.ts";
+import { cliAt } from "../testCli.ts";
 
 const OLD = "game-coordinator";
 const NEW = "games-workspace";
@@ -22,21 +21,7 @@ const OLD_TECH = `${GAME}/tech`;
 const NEW_TECH = `${GAME}/eng`;
 
 function cli(root: string, env: NodeJS.ProcessEnv) {
-  return async (...argv: string[]) => {
-    let out = "";
-    let err = "";
-    const code = await main(
-      { cwd: root, env, err: (text) => (err += text), out: (text) => (out += text) },
-      ["--root", root, ...argv],
-    );
-    let json: Record<string, unknown> | null = null;
-    try {
-      json = JSON.parse(out) as Record<string, unknown>;
-    } catch {
-      // Usage text is not JSON.
-    }
-    return { code, err, json };
-  };
+  return cliAt(root, root, env);
 }
 
 /** `app rename`, or `crew rename` when the first name is APP/CREW. */
@@ -59,22 +44,14 @@ function setup() {
     operator: cli(fixture.root, env({})),
     tech: cli(fixture.root, env({ CLAUDE_CODE_SESSION_ID: TECH })),
     append(actor: Actor, events: readonly { kind: string; key: string; payload: object }[]) {
-      const store = Store.forLayout(TEST_CONTEXT, loadLayout(fixture.root));
-      try {
+      withStore(loadLayout(fixture.root), (store) => {
         for (const event of events) {
           store.append({ ...event, actor, payload: { ...event.payload } });
         }
-      } finally {
-        store.close();
-      }
+      });
     },
     read<T>(body: (store: Store) => T): T {
-      const store = Store.forLayout(TEST_CONTEXT, loadLayout(fixture.root));
-      try {
-        return body(store);
-      } finally {
-        store.close();
-      }
+      return withStore(loadLayout(fixture.root), body);
     },
   };
 }

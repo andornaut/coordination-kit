@@ -16,13 +16,14 @@ import { describe, expect, it } from "vitest";
 import { main } from "../cli.ts";
 import { OPERATOR } from "../core/address.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
-import { TEST_CONTEXT } from "../core/testFixtures.ts";
 import { registerSessions } from "../registry/testRegistry.ts";
 import { MEMORY, Store } from "../store/db.ts";
 import { canonicalJson } from "../store/eventCodec.ts";
 import { RENAME_KIND, renameEventKey } from "../store/renames.ts";
+import { withStore } from "../store/testStore.ts";
 import { takeAs } from "../store/work-records/testWork.ts";
 import { blockWork, readyWork, unblockWork } from "../store/work-records/work.ts";
+import { runCli } from "../testCli.ts";
 import { localItems, validate } from "../work/journal.ts";
 import { cursorPath } from "../work/sync.ts";
 import {
@@ -51,25 +52,13 @@ async function fixture(workSync: boolean) {
     git(scratch, "clone", bare, cwd);
     git(cwd, "config", "user.name", "Test");
     git(cwd, "config", "user.email", "test@example.test");
-    async function invoke(...args: string[]) {
-      let err = "",
-        out = "";
-      const code = await main(
-        {
-          cwd,
-          // The operator: a plain shell with no session.
-          env: { ...process.env, CLAUDE_CODE_SESSION_ID: undefined, CODEX_THREAD_ID: undefined },
-          err: (s) => {
-            err += s;
-          },
-          out: (s) => {
-            out += s;
-          },
-        },
+    // The operator: a plain shell with no session.
+    const invoke = (...args: string[]) =>
+      runCli(
+        cwd,
+        { ...process.env, CLAUDE_CODE_SESSION_ID: undefined, CODEX_THREAD_ID: undefined },
         args,
       );
-      return { code, err, out };
-    }
     async function ok(...args: string[]) {
       const result = await invoke(...args);
       expect(result.err).toBe("");
@@ -78,12 +67,9 @@ async function fixture(workSync: boolean) {
     }
     /** Record work events in this clone's store, without the sync a work command runs. */
     const record = (write: (store: Store) => void) => {
-      const store = Store.forLayout(TEST_CONTEXT, loadLayout(cwd));
-      try {
+      withStore(loadLayout(cwd), (store) => {
         write(store);
-      } finally {
-        store.close();
-      }
+      });
     };
     const ref = (id: string) => ({ id, repository: "sample" });
     return {

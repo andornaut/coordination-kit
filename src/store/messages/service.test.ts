@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { TEST_CONTEXT } from "../../core/testFixtures.ts";
-import { Store } from "../db.ts";
-import { storeFixture } from "../testStore.ts";
+import { storeFixture, withStore } from "../testStore.ts";
 import { keyedMessageId, storeClose } from "./service.ts";
 
 describe("keyedMessageId", () => {
@@ -34,12 +33,7 @@ describe("storeClose", () => {
     const { layout } = storeFixture();
     const context = { ...TEST_CONTEXT, layout };
     const head = () => {
-      const store = Store.forLayout(TEST_CONTEXT, layout);
-      try {
-        return store.head().seq;
-      } finally {
-        store.close();
-      }
+      return withStore(layout, (store) => store.head().seq);
     };
     const before = head();
     await expect(storeClose(context, FIRST, input, additional)).rejects.toMatchObject({

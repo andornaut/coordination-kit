@@ -1,0 +1,41 @@
+// The in-process CLI runner of the command tests.
+import { main } from "./cli.ts";
+
+/** One run's exit code and output. */
+export interface CliRun {
+  readonly code: number;
+  readonly err: string;
+  readonly out: string;
+  /** The output as JSON, or null when it is not JSON, such as help and usage text. */
+  readonly json: Record<string, unknown> | null;
+}
+
+/** Run `argv` in process from `cwd` with `env`. */
+export async function runCli(
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  argv: readonly string[],
+): Promise<CliRun> {
+  let out = "";
+  let err = "";
+  const code = await main(
+    { cwd, env, err: (text) => (err += text), out: (text) => (out += text) },
+    argv,
+  );
+  let json: Record<string, unknown> | null = null;
+  try {
+    json = JSON.parse(out) as Record<string, unknown>;
+  } catch {
+    // Not JSON.
+  }
+  return { code, err, json, out };
+}
+
+/** A runner of commands under `--root root`, from `cwd` with `env`. */
+export function cliAt(
+  root: string,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+): (...argv: string[]) => Promise<CliRun> {
+  return (...argv) => runCli(cwd, env, ["--root", root, ...argv]);
+}

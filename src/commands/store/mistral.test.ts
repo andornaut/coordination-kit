@@ -3,7 +3,6 @@ import { existsSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
 import { wakeFilePath } from "../../adapters/claude/wakeFile.ts";
-import { main } from "../../cli.ts";
 import { TEST_CONTEXT, TEST_HOST } from "../../core/testFixtures.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { Store } from "../../store/db.ts";
@@ -11,7 +10,9 @@ import { openQuestion, recordQuestionAnswer } from "../../store/decisions/questi
 import { sendMessage } from "../../store/messages/messages.ts";
 import { takeAll } from "../../store/messages/testInbox.ts";
 import { wakeRecipient, wakeState } from "../../store/messages/wake.ts";
-import { COORDINATOR, GAME, storeFixture, TECH_CODEX } from "../../store/testStore.ts";
+import { COORDINATOR, GAME, storeFixture, TECH_CODEX, withStore } from "../../store/testStore.ts";
+import { cliAt } from "../../testCli.ts";
+import type { CrewListEntry } from "../crewList.ts";
 
 const CREW = `${GAME}/tech`;
 const VIBE = "00000000-0000-4000-8000-0000000000e1";
@@ -27,28 +28,11 @@ function setup() {
       harness: "mistral",
     });
   });
-  const run = async (args: string[], env: NodeJS.ProcessEnv = {}) => {
-    let out = "";
-    let err = "";
-    const code = await main(
-      {
-        cwd: fixture.root,
-        env: { HOME: fixture.base, PATH: process.env.PATH, ...env },
-        out: (line) => (out += line),
-        err: (line) => (err += line),
-      },
-      ["--root", fixture.root, ...args],
+  const run = (args: string[], env: NodeJS.ProcessEnv = {}) =>
+    cliAt(fixture.root, fixture.root, { HOME: fixture.base, PATH: process.env.PATH, ...env })(
+      ...args,
     );
-    return { code, err, json: out ? JSON.parse(out) : null };
-  };
-  const read = <T>(fn: (store: Store) => T): T => {
-    const store = Store.forLayout(TEST_CONTEXT, fixture.layout);
-    try {
-      return fn(store);
-    } finally {
-      store.close();
-    }
-  };
+  const read = <T>(fn: (store: Store) => T): T => withStore(fixture.layout, fn);
   return { ...fixture, read, run };
 }
 
@@ -56,7 +40,7 @@ describe("Mistral harness core", () => {
   it("lists a registered Mistral ID but cannot verify it or attribute an unidentified Vibe caller", async () => {
     const { layout, read, run } = setup();
     const before = readRegistry(layout);
-    const { crews } = (await run(["crew", "list"])).json;
+    const { crews } = (await run(["crew", "list"])).json as { crews: CrewListEntry[] };
     expect(crews.find(({ address }: { address: string }) => address === CREW)).toMatchObject({
       sessions: [{ conversation: VIBE, harness: "mistral", mistralSession: null }],
     });

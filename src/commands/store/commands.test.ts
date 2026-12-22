@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { runningServer } from "../../adapters/claude/testFixture.ts";
-import { main } from "../../cli.ts";
 import { OPERATOR } from "../../core/address.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
@@ -12,33 +11,22 @@ import { TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { Store, storePath } from "../../store/db.ts";
 import { sha256 } from "../../store/eventCodec.ts";
 import { keyedMessageId } from "../../store/messages/service.ts";
-import { ART, COORDINATOR, GAMEPLAY, storeFixture, TECH } from "../../store/testStore.ts";
+import {
+  ART,
+  COORDINATOR,
+  GAMEPLAY,
+  storeFixture,
+  TECH,
+  withStore,
+} from "../../store/testStore.ts";
+import { cliAt } from "../../testCli.ts";
 
 const TECH_CREW = "archies-dog-walks/tech";
 const ART_CREW = "archies-dog-walks/art";
 const ID = keyedMessageId("game-coordinator", "review");
 
 function cli(root: string, cwd: string, env: NodeJS.ProcessEnv) {
-  return async (...argv: string[]) => {
-    let out = "";
-    let err = "";
-    const code = await main(
-      {
-        cwd,
-        env: { HOME: "/home/fixture", ...env },
-        err: (text) => (err += text),
-        out: (text) => (out += text),
-      },
-      ["--root", root, ...argv],
-    );
-    let json: Record<string, unknown> | null = null;
-    try {
-      json = JSON.parse(out) as Record<string, unknown>;
-    } catch {
-      // Help and usage text are not JSON.
-    }
-    return { code, err, json, out };
-  };
+  return cliAt(root, cwd, { HOME: "/home/fixture", ...env });
 }
 
 describe("msg send", () => {
@@ -144,8 +132,7 @@ describe("msg send", () => {
     expect(await shell("msg", "history", "nobody/runner")).toMatchObject({
       json: { events: [{ actor: { crew: "nobody/runner" }, kind: "msg.sent" }] },
     });
-    const store = Store.forLayout(TEST_CONTEXT, layout);
-    try {
+    withStore(layout, (store) => {
       expect(store.events({ kinds: ["msg.sent"] }).map(({ actor }) => actor)).toEqual([
         { conversation: null, crew: OPERATOR },
         { conversation: TECH, crew: TECH_CREW },
@@ -156,9 +143,7 @@ describe("msg send", () => {
         { conversation: null, crew: "nobody/runner" },
       ]);
       expect(store.rebuild()).toEqual(store.verify());
-    } finally {
-      store.close();
-    }
+    });
   });
 
   it("prints a permanent refusal as one JSON line with exit 3 and usage errors with exit 2", async () => {
@@ -571,13 +556,10 @@ describe("store message commands", () => {
       code: EXIT_REFUSED,
       err: expect.stringContaining("message-question-mismatch"),
     });
-    const replay = Store.forLayout(TEST_CONTEXT, layout);
-    try {
+    withStore(layout, (replay) => {
       expect(replay.rebuild()).toEqual(replay.verify());
       expect(replay.event("question.opened:q-review")?.payload.message).toEqual(message);
-    } finally {
-      replay.close();
-    }
+    });
     expect((await recipient("question", "list", "--state", "answered")).json).toMatchObject({
       questions: [
         {
@@ -644,15 +626,12 @@ describe("store message commands", () => {
       json: { message: { state: "closed" } },
     });
     expect((await tech("msg", "inbox", "--peek")).json).toMatchObject({ count: 0, next: null });
-    const store = Store.forLayout(TEST_CONTEXT, layout);
-    try {
+    withStore(layout, (store) => {
       expect(store.events({ kinds: ["msg.closed"] }).map(({ actor }) => actor)).toEqual([
         { conversation: null, crew: OPERATOR },
       ]);
       expect(store.rebuild()).toEqual(store.verify());
-    } finally {
-      store.close();
-    }
+    });
   });
 
   it("reads exact bodies with any identity without recording delivery", async () => {

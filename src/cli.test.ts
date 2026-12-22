@@ -12,14 +12,10 @@ import { VERSION } from "./core/cli/version.ts";
 import { loadLayout } from "./core/configuration/layout.ts";
 import { coordinatorConfig, makeFixture } from "./core/testFixtures.ts";
 import { fixtureSessions, registerSessions } from "./registry/testRegistry.ts";
+import { runCli } from "./testCli.ts";
 
 async function dispatch(...argv: string[]): Promise<{ code: number; out: string; err: string }> {
-  let out = "";
-  let err = "";
-  const code = await main(
-    { cwd: "/nonexistent", env: {}, err: (text) => (err += text), out: (text) => (out += text) },
-    argv,
-  );
+  const { code, err, out } = await runCli("/nonexistent", {}, argv);
   return { code, err, out };
 }
 

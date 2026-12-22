@@ -8,62 +8,30 @@ import * as wakeFiles from "../adapters/claude/wakeFile.ts";
 import { wakeFilePath, wakeServerPath, writeWakeFile } from "../adapters/claude/wakeFile.ts";
 import { wakeServerLive, writeWakeServerStatus } from "../adapters/claude/wakeServer.ts";
 import type { RpcClient } from "../adapters/codex/rpc.ts";
-import { main } from "../cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import * as durable from "../core/files/durable.ts";
-import { TEST_CLOCK, TEST_CONTEXT, TEST_NOW } from "../core/testFixtures.ts";
+import { TEST_CLOCK, TEST_NOW } from "../core/testFixtures.ts";
 import * as registryStore from "../registry/store.ts";
 import { readRegistry } from "../registry/store.ts";
-import { Store } from "../store/db.ts";
 import * as retirements from "../store/retirements.ts";
 import { RETIRE_KIND } from "../store/retirements.ts";
-import { ART, GAME, GAMEPLAY, storeFixture, TECH } from "../store/testStore.ts";
+import { ART, GAME, GAMEPLAY, storeFixture, TECH, withStore } from "../store/testStore.ts";
 import { DetailedStoreError } from "../store/types.ts";
+import { cliAt } from "../testCli.ts";
 import { commit, CREWS, GAME as SAMPLE, git, IDS, KIT, liveFixture } from "../work/testLive.ts";
 import { retireApp } from "./retire.ts";
 
-type Run = (...argv: string[]) => Promise<{
-  code: number;
-  err: string;
-  json: Record<string, unknown> | null;
-  out: string;
-}>;
-
-function cli(root: string, session?: string): Run {
-  const env = {
+function cli(root: string, session?: string) {
+  return cliAt(root, root, {
     HOME: "/home/fixture",
     PATH: process.env.PATH,
     ...(session === undefined ? {} : { CLAUDE_CODE_SESSION_ID: session }),
-  };
-  return async (...argv) => {
-    let out = "";
-    let err = "";
-    const code = await main(
-      { cwd: root, env, err: (text) => (err += text), out: (text) => (out += text) },
-      ["--root", root, ...argv],
-    );
-    let json: Record<string, unknown> | null = null;
-    try {
-      json = JSON.parse(out) as Record<string, unknown>;
-    } catch {
-      // Not JSON.
-    }
-    return { code, err, json, out };
-  };
-}
-
-function withStore<T>(root: string, body: (store: Store) => T): T {
-  const store = Store.forLayout(TEST_CONTEXT, loadLayout(root));
-  try {
-    return body(store);
-  } finally {
-    store.close();
-  }
+  });
 }
 
 function append(root: string, events: readonly { kind: string; key: string; payload: object }[]) {
-  withStore(root, (store) => {
+  withStore(loadLayout(root), (store) => {
     for (const event of events) {
       store.append({
         ...event,
@@ -91,7 +59,7 @@ function work(repository: string, id: string, owner: string, finished: boolean) 
 const TECH_SESSION = "sample-tech";
 
 const retiredEvents = (root: string) =>
-  withStore(root, (store) => store.events({ kinds: [RETIRE_KIND] }));
+  withStore(loadLayout(root), (store) => store.events({ kinds: [RETIRE_KIND] }));
 
 /** A sleeping Node process run as `node SCRIPT wake serve`, killed when the test ends. */
 function server(directory: string) {
@@ -440,7 +408,7 @@ describe("app retire blockers", () => {
     await block(fixture);
     const before = {
       config: readFileSync(layout.configFile, "utf8"),
-      head: withStore(root, (store) => store.head()),
+      head: withStore(loadLayout(root), (store) => store.head()),
       registry: readRegistry(layout).revision,
     };
     const refused = await cli(root)("app", "retire", GAME);
@@ -452,7 +420,7 @@ describe("app retire blockers", () => {
     expect(line.blockers[0]!.settle).toContain(settle);
     expect({
       config: readFileSync(layout.configFile, "utf8"),
-      head: withStore(root, (store) => store.head()),
+      head: withStore(loadLayout(root), (store) => store.head()),
       registry: readRegistry(layout).revision,
     }).toEqual(before);
     expect(existsSync(join(layout.varDir, "retire"))).toBe(false);

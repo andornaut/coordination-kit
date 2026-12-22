@@ -1,13 +1,13 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { claudeFixture, RECIPIENT } from "../../adapters/claude/testFixture.ts";
+import { claudeFixture, RECIPIENT, writeTranscript } from "../../adapters/claude/testFixture.ts";
 import {
   wakeFilePath,
   wakeServerPath,
@@ -258,14 +258,7 @@ describe("wake serve session", () => {
   it("finds its session through two clears that no command recorded yet", async () => {
     const LATER = "00000000-0000-4000-8000-0000000000f2";
     const fixture = claudeFixture();
-    const projects = join(fixture.base, "claude", "projects", "p");
-    mkdirSync(projects, { recursive: true });
-    const header = {
-      sessionId: LATER,
-      sessions: [NEXT, RECIPIENT].map((id) => ({ id, type: "claude_code_session", via: "clear" })),
-      type: "derived-from",
-    };
-    writeFileSync(join(projects, `${LATER}.jsonl`), `${JSON.stringify(header)}\n`);
+    writeTranscript(join(fixture.base, "claude", "projects", "p"), LATER, [NEXT, RECIPIENT]);
     const { input, lines, poll, write } = feed();
     const env = { CLAUDE_CODE_SESSION_ID: LATER, CLAUDE_CONFIG_DIR: join(fixture.base, "claude") };
     const done = wakeServe({ ...io(LATER), env }, fixture.layout.root, ["--poll", "1h"], {

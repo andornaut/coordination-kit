@@ -4,8 +4,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { connectControl } from "../../adapters/codex/rpc.ts";
-import { main } from "../../cli.ts";
-import { TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
+import { TEST_CLOCK } from "../../core/testFixtures.ts";
 import { sessionNamed } from "../../registry/crews.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { Store } from "../../store/db.ts";
@@ -15,9 +14,11 @@ import {
   openQuestion,
   setHold,
 } from "../../store/decisions/questions.ts";
-import { ART, GAME, storeFixture, TECH, TECH_CODEX } from "../../store/testStore.ts";
+import { ART, GAME, storeFixture, TECH, TECH_CODEX, withStore } from "../../store/testStore.ts";
 import { takeAs } from "../../store/work-records/testWork.ts";
 import { readWorkRecord } from "../../store/work-records/work.ts";
+import { cliAt } from "../../testCli.ts";
+import type { CrewListEntry } from "../crewList.ts";
 
 vi.mock("../../adapters/codex/rpc.ts", async (original) => ({
   ...(await original<typeof import("../../adapters/codex/rpc.ts")>()),
@@ -76,30 +77,15 @@ function setup(crew = CREW) {
     vi.mocked(connectControl).mockResolvedValueOnce({ call, close });
     return { call, close };
   }
-  const run = async (args: string[], env: NodeJS.ProcessEnv = {}) => {
-    let out = "";
-    let err = "";
-    const code = await main(
-      {
-        cwd: fixture.root,
-        env: { CODEX_CONTROL_SOCKET: "/fixture/control.sock", PATH: process.env.PATH, ...env },
-        out: (line) => (out += line),
-        err: (line) => (err += line),
-      },
-      ["--root", fixture.root, ...args],
-    );
-    return { code, err, json: out ? JSON.parse(out) : null };
-  };
+  const run = (args: string[], env: NodeJS.ProcessEnv = {}) =>
+    cliAt(fixture.root, fixture.root, {
+      CODEX_CONTROL_SOCKET: "/fixture/control.sock",
+      PATH: process.env.PATH,
+      ...env,
+    })(...args);
   const rebind = (from = ART, to = NEW, env: NodeJS.ProcessEnv = {}) =>
     run(["session", "rebind", name, "--from", from, "--to", to], env);
-  const read = <T>(fn: (store: Store) => T): T => {
-    const store = Store.forLayout(TEST_CONTEXT, fixture.layout);
-    try {
-      return fn(store);
-    } finally {
-      store.close();
-    }
-  };
+  const read = <T>(fn: (store: Store) => T): T => withStore(fixture.layout, fn);
   const session = () => sessionNamed(readRegistry(fixture.layout), name)!;
   return { ...fixture, native, read, rebind, run, session };
 }
@@ -165,7 +151,7 @@ describe("session rebind", () => {
       session: SESSION,
       bound: false,
       duplicate: true,
-      seq: result.json.seq,
+      seq: result.json!.seq,
     });
     expect(await rebind(NEXT, NEW)).toMatchObject({
       code: 3,
@@ -173,7 +159,7 @@ describe("session rebind", () => {
     });
     expect(readRegistry(layout)).toEqual(after);
     expect(connectControl).toHaveBeenCalledTimes(1);
-    const listed = (await run(["crew", "list"])).json.crews;
+    const listed = ((await run(["crew", "list"])).json as { crews: CrewListEntry[] }).crews;
     expect(listed.find(({ address }: { address: string }) => address === CREW)).toMatchObject({
       sessions: [{ codexResetFrom: [ART], name: SESSION }],
     });
@@ -284,7 +270,7 @@ describe("session rebind", () => {
     native({ cwd: root }, undefined, { cwd: root, projectId: PROJECT });
     expect((await rebind()).code).toBe(0);
     expect(session().conversation).toBe(NEW);
-    const listed = (await run(["crew", "list"])).json.crews;
+    const listed = ((await run(["crew", "list"])).json as { crews: CrewListEntry[] }).crews;
     expect(listed.find(({ address }: { address: string }) => address === "game-kit")).toMatchObject(
       {
         codexNativeCwd: root,

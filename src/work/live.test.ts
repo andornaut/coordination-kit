@@ -22,7 +22,7 @@ import {
 } from "../store/decisions/questions.ts";
 import { takeAll } from "../store/messages/testInbox.ts";
 import { OPERATOR_ACTOR } from "../store/sessions/identity.ts";
-import { fakeCodex } from "../store/testStore.ts";
+import { fakeCodex, withStore } from "../store/testStore.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
 import { listApps } from "./apps.ts";
 import {
@@ -193,12 +193,7 @@ describe("work verbs on work-file items", () => {
     const blocked = { owner: CREWS.tech, reason: "Private blocker details" };
     const work = { kind: "work", ref: `${KIT}:sk-0001` };
     const collect = () => {
-      const store = Store.forLayout(TEST_CONTEXT, layout);
-      try {
-        return takeAll(store, recipient, "sample-tech").messages;
-      } finally {
-        store.close();
-      }
+      return withStore(layout, (store) => takeAll(store, recipient, "sample-tech").messages);
     };
     const wakeCount = () =>
       existsSync(wakePath) ? JSON.parse(readFileSync(wakePath, "utf8")).seq : 0;
@@ -284,17 +279,14 @@ describe("work verbs on work-file items", () => {
     expect(await refusal(() => workTake(live(fixture, IDS.tech), sg("sg-0002")))).toBe("not-owner");
     expect((await workTake(live(fixture, IDS.art), sg("sg-0002"))).owner).toBe(CREWS.art);
     expect((await workTake(live(fixture, IDS.art), sg("sg-0003"))).owner).toBe(CREWS.art);
-    const store = Store.forLayout(TEST_CONTEXT, loadLayout(fixture.root));
-    try {
+    withStore(loadLayout(fixture.root), (store) => {
       expect(store.events({ kinds: ["work.started"] }).map(({ actor }) => actor)).toEqual([
         OPERATOR_ACTOR,
         { conversation: IDS.tech, crew: CREWS.tech },
         { conversation: IDS.art, crew: CREWS.art },
         { conversation: IDS.art, crew: CREWS.art },
       ]);
-    } finally {
-      store.close();
-    }
+    });
   });
 
   it("assigns an item to one session at a time and keeps who had it", async () => {
@@ -527,20 +519,7 @@ describe("work verbs on work-file items", () => {
 
   it("requires an exact AI review of the caller's checkout before ready", async () => {
     const fixture = kitFixture(codexKit);
-    commit(fixture.kit, "Enable review on main", {
-      "SKILL.md": "Trusted criteria",
-      "coordination-kit.json": JSON.stringify({
-        review: [
-          {
-            type: "ai",
-            blockOnFail: true,
-            runByDefault: true,
-            reviewers: [{ model: { codex: "test-model" }, name: "reviewer", skill: "SKILL.md" }],
-            maxRounds: 1,
-          },
-        ],
-      }),
-    });
+    commit(fixture.kit, "Enable review on main", REVIEW_POLICY);
     const candidate = candidateWorktree(fixture, fixture.kit);
     const cwd = join(candidate, "docs");
     const kit = live(fixture, undefined, cwd);

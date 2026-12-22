@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
-import { Store } from "../db.ts";
+import { TEST_CLOCK } from "../../core/testFixtures.ts";
 import { safeWakeBlocker } from "../projections/messageWake.ts";
-import { ART, COORDINATOR, fakeCodex, storeFixture } from "../testStore.ts";
+import { ART, COORDINATOR, fakeCodex, storeFixture, withStore } from "../testStore.ts";
 import { keyedMessageId, storeClose, storeInbox, storePeekMessage, storeSend } from "./service.ts";
 
 const ART_CREW = "archies-dog-walks/art";
@@ -120,14 +119,11 @@ describe("per-message wake status", () => {
       expect((await storeSend(sender, { ...request, key })).duplicate).toBe(true);
     }
     expect(codex.adds()).toHaveLength(1);
-    const store = Store.forLayout(TEST_CONTEXT, layout);
-    try {
+    withStore(layout, (store) => {
       // An ambiguous wake never counts toward the failed-wake streak.
       expect(store.index.get("wake_failures", [ART_CREW])).toBeUndefined();
       store.rebuild();
-    } finally {
-      store.close();
-    }
+    });
     expect((await storePeekMessage(sender, FIRST)).wake).toEqual(ambiguous.wake.evidence);
     expect((await storePeekMessage(sender, SECOND)).wake).toEqual(coalesced.wake.evidence);
   });

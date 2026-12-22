@@ -5,7 +5,6 @@ import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { main } from "../cli.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { CLAUDE_COORDINATOR, CLAUDE_TECH, CODEX_TECH, TEST_CONTEXT } from "../core/testFixtures.ts";
@@ -14,6 +13,7 @@ import { Store } from "../store/db.ts";
 import { openQuestion, setHold } from "../store/decisions/questions.ts";
 import { sendMessage } from "../store/messages/messages.ts";
 import { StoreError } from "../store/types.ts";
+import { cliAt } from "../testCli.ts";
 import { collectStatus, type StatusReport, StatusUsageError } from "./collect.ts";
 import { storeUnavailableReason } from "./sources.ts";
 
@@ -101,12 +101,7 @@ function run(root: string, address: string | null = null): StatusReport {
 }
 
 async function cli(root: string, ...args: string[]) {
-  let out = "";
-  let err = "";
-  const code = await main(
-    { cwd: "/nonexistent", env: {}, err: (text) => (err += text), out: (text) => (out += text) },
-    ["--root", root, "status", ...args],
-  );
+  const { code, err, out } = await cliAt(root, "/nonexistent", {})("status", ...args);
   return { code, err, out };
 }
 

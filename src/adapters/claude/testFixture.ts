@@ -30,6 +30,30 @@ export function claudeFixture(): ClaudeFixture {
 }
 
 /**
+ * Write the Claude transcript of `session` in the project directory `project`: a `derived-from`
+ * header listing the conversations `from`, each left `via`, and one user line; without `from`, an
+ * empty record.
+ */
+export function writeTranscript(
+  project: string,
+  session: string,
+  from: readonly string[] = [],
+  via = "clear",
+): void {
+  mkdirSync(project, { recursive: true });
+  const header = {
+    sessionId: session,
+    sessions: from.map((id) => ({ id, type: "claude_code_session", via })),
+    type: "derived-from",
+    v: 1,
+  };
+  writeFileSync(
+    join(project, `${session}.jsonl`),
+    from.length === 0 ? "{}\n" : `${JSON.stringify(header)}\n${JSON.stringify({ type: "user" })}\n`,
+  );
+}
+
+/**
  * Record a running wake server for the registered `session`: a sleeping `node ENTRY wake serve`
  * process, killed when the test ends. ENTRY, a script in the root by default, is written as the
  * sleeping script. `status` overrides the recorded fields.

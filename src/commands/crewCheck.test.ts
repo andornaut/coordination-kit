@@ -1,9 +1,10 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { join } from "node:path";
 
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { writeTranscript } from "../adapters/claude/testFixture.ts";
 import { connectControl, type RpcClient } from "../adapters/codex/rpc.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import {
@@ -48,10 +49,8 @@ function registry(sessions: readonly SessionInput[]): Registry {
 /** A home whose Claude projects hold a transcript for each given conversation. */
 function home(...conversations: string[]): string {
   const directory = scratchDirectory("crew-check-home-");
-  const projects = join(directory, ".claude", "projects", "fixture");
-  mkdirSync(projects, { recursive: true });
   for (const conversation of conversations) {
-    writeFileSync(join(projects, `${conversation}.jsonl`), "{}\n");
+    writeTranscript(join(directory, ".claude", "projects", "fixture"), conversation);
   }
   return directory;
 }

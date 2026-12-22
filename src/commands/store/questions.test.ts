@@ -1,13 +1,10 @@
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { runningServer } from "../../adapters/claude/testFixture.ts";
 import { wakeFilePath } from "../../adapters/claude/wakeFile.ts";
-import { main } from "../../cli.ts";
 import { OPERATOR } from "../../core/address.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
@@ -16,7 +13,9 @@ import { registerSessions } from "../../registry/testRegistry.ts";
 import { Store } from "../../store/db.ts";
 import { dependentQuestions } from "../../store/decisions/codexQuestions.ts";
 import { holdGuard } from "../../store/decisions/questions.ts";
-import { ART, COORDINATOR, GAME, storeFixture, TECH } from "../../store/testStore.ts";
+import { ART, COORDINATOR, GAME, storeFixture, TECH, withStore } from "../../store/testStore.ts";
+import { cliAt } from "../../testCli.ts";
+import { git } from "../../work/testLive.ts";
 
 const TECH_CREW = "archies-dog-walks/tech";
 const ART_CREW = "archies-dog-walks/art";
@@ -44,23 +43,6 @@ None yet.
 Pending.
 `;
 
-function git(cwd: string, ...args: string[]): string {
-  return execFileSync("git", args, {
-    cwd,
-    encoding: "utf8",
-    env: {
-      GIT_AUTHOR_EMAIL: "fixture@example.invalid",
-      GIT_AUTHOR_NAME: "Fixture",
-      GIT_COMMITTER_EMAIL: "fixture@example.invalid",
-      GIT_COMMITTER_NAME: "Fixture",
-      GIT_CONFIG_GLOBAL: "/dev/null",
-      GIT_CONFIG_NOSYSTEM: "1",
-      HOME: tmpdir(),
-      PATH: process.env.PATH,
-    },
-  }).trim();
-}
-
 /** The game repository on `main` with one work file, and the tech crew's worktree on `tech`. */
 function gameRepository(base: string): string {
   const repo = join(base, "archies-dog-walks");
@@ -72,24 +54,6 @@ function gameRepository(base: string): string {
   git(repo, "commit", "-q", "-m", "Approve ag-0001");
   git(repo, "worktree", "add", "-q", "-b", "tech", ".worktrees/tech", "main");
   return repo;
-}
-
-function cli(root: string, cwd: string, env: NodeJS.ProcessEnv) {
-  return async (...argv: string[]) => {
-    let out = "";
-    let err = "";
-    const code = await main(
-      { cwd, env, err: (text) => (err += text), out: (text) => (out += text) },
-      ["--root", root, ...argv],
-    );
-    let json: Record<string, unknown> | null = null;
-    try {
-      json = JSON.parse(out) as Record<string, unknown>;
-    } catch {
-      // Usage text is not JSON.
-    }
-    return { code, err, json, out };
-  };
 }
 
 function pendingHint(id: string, crew = TECH_CREW): string {
@@ -111,11 +75,11 @@ function setup() {
   const env = (id: string) => ({ CLAUDE_CODE_SESSION_ID: id, PATH: process.env.PATH });
   return {
     ...fixture,
-    art: cli(fixture.root, fixture.base, { CODEX_THREAD_ID: ART, PATH: process.env.PATH }),
-    coordinator: cli(fixture.root, fixture.base, env(COORDINATOR)),
-    reader: cli(fixture.root, fixture.base, { PATH: process.env.PATH }),
-    stranger: cli(fixture.root, fixture.base, env(OTHER)),
-    tech: cli(fixture.root, fixture.base, env(TECH)),
+    art: cliAt(fixture.root, fixture.base, { CODEX_THREAD_ID: ART, PATH: process.env.PATH }),
+    coordinator: cliAt(fixture.root, fixture.base, env(COORDINATOR)),
+    reader: cliAt(fixture.root, fixture.base, { PATH: process.env.PATH }),
+    stranger: cliAt(fixture.root, fixture.base, env(OTHER)),
+    tech: cliAt(fixture.root, fixture.base, env(TECH)),
   };
 }
 
@@ -326,7 +290,7 @@ describe("question commands", () => {
     const opened = await Promise.all(["q-answer", "q-cancel"].map(open));
     expect(opened.map(({ code }) => code)).toEqual([EXIT_OK, EXIT_OK]);
     registerSessions(layout, [{ conversation: ROTATED, crew: ART_CREW }]);
-    const moved = cli(root, base, { CLAUDE_CODE_SESSION_ID: ROTATED, PATH: process.env.PATH });
+    const moved = cliAt(root, base, { CLAUDE_CODE_SESSION_ID: ROTATED, PATH: process.env.PATH });
     const verbs: readonly (readonly string[])[] = [
       ["answer", "q-answer", "--work", `${GAME}:ag-0001`, "--text", "Yes."],
       ["cancel", "q-cancel", "--reason", "Not needed."],
@@ -831,8 +795,7 @@ describe("hold commands", () => {
     expect((await set(tech, "nobody")).err).toBe('{"error":"address-unknown"}\n');
     expect((await set(tech, "nobody:ag-0001")).err).toBe('{"error":"app-unknown"}\n');
     expect((await set(tech, `${GAME}:bad`)).err).toBe('{"error":"invalid-scope"}\n');
-    const store = Store.forLayout(TEST_CONTEXT, layout);
-    try {
+    withStore(layout, (store) => {
       expect(store.event("hold.set:h-work")?.actor).toEqual({
         conversation: TECH,
         crew: TECH_CREW,
@@ -842,9 +805,7 @@ describe("hold commands", () => {
         crew: OPERATOR,
       });
       expect(store.rebuild()).toEqual(store.verify());
-    } finally {
-      store.close();
-    }
+    });
     expect((await reader("hold", "list", ART_CREW)).json).toMatchObject({
       holds: [
         { scope: `app:${GAME}` },
@@ -914,13 +875,10 @@ describe("app holds", () => {
       holds: [{ id: "h-app" }],
     });
     expect((await reader("hold", "list", GAME)).json).toMatchObject({ holds: [{ id: "h-app" }] });
-    const store = Store.forLayout(TEST_CONTEXT, layout);
-    try {
+    withStore(layout, (store) => {
       expect(holdGuard(store, `${GAME}/sound`)).toMatchObject({ reason: "recipient-hold-active" });
       expect(holdGuard(store, "game-coordinator")).toEqual({ status: "clear" });
-    } finally {
-      store.close();
-    }
+    });
     const released = await coordinator("hold", "release", "h-app");
     expect((released.json?.wakes as { crew: string }[]).map(({ crew }) => crew)).toEqual(
       layout.config.apps[GAME]!.crews,

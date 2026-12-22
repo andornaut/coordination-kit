@@ -1,8 +1,9 @@
 // Scratch coordinator trees with a registry for the store tests. Synthetic IDs only.
 import type { RpcClient } from "../adapters/codex/rpc.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
-import { makeFixture } from "../core/testFixtures.ts";
+import { makeFixture, TEST_CONTEXT } from "../core/testFixtures.ts";
 import { registerSessions, type SessionInput } from "../registry/testRegistry.ts";
+import { Store } from "./db.ts";
 
 export const COORDINATOR = "00000000-0000-4000-8000-0000000000c1";
 export const TECH = "00000000-0000-4000-8000-0000000000c2";
@@ -90,4 +91,14 @@ export function fakeCodex(
     calls,
     client,
   };
+}
+
+/** Run `body` on the store of `layout`, opened with the test context, and close it after. */
+export function withStore<T>(layout: Layout, body: (store: Store) => T): T {
+  const store = Store.forLayout(TEST_CONTEXT, layout);
+  try {
+    return body(store);
+  } finally {
+    store.close();
+  }
 }

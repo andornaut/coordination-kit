@@ -2,19 +2,14 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { main } from "../cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { makeFixture } from "../core/testFixtures.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
+import { cliAt } from "../testCli.ts";
 import { classify, incompleteFailure, isoInstant, Usage, verbFamily } from "./args.ts";
 
 async function run(env: NodeJS.ProcessEnv, root: string, ...argv: string[]) {
-  let out = "";
-  let err = "";
-  const code = await main(
-    { cwd: "/nonexistent", env, err: (text) => (err += text), out: (text) => (out += text) },
-    ["--root", root, ...argv],
-  );
+  const { code, err, out } = await cliAt(root, "/nonexistent", env)(...argv);
   return { code, err, out };
 }
 

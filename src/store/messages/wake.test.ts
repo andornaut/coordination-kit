@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { runningServer } from "../../adapters/claude/testFixture.ts";
+import { runningServer, writeTranscript } from "../../adapters/claude/testFixture.ts";
 import { wakeFilePath, wakeText } from "../../adapters/claude/wakeFile.ts";
 import { writeWakeServerStatus } from "../../adapters/claude/wakeServer.ts";
 import { codexQueueTransport } from "../../adapters/codex/queue.ts";
@@ -21,7 +21,7 @@ import { collectStatus } from "../../status/collect.ts";
 import { Store, storeRoot } from "../db.ts";
 import { cancelQuestion, openQuestion, setHold } from "../decisions/questions.ts";
 import { sessionStates } from "../sessions/running.ts";
-import { ART, COORDINATOR, fakeCodex, storeFixture, TECH } from "../testStore.ts";
+import { ART, COORDINATOR, fakeCodex, storeFixture, TECH, withStore } from "../testStore.ts";
 import { codexWakeProof } from "./codexWakeProof.ts";
 import { sendMessage, takeInbox } from "./messages.ts";
 import { keyedMessageId, storeInbox, storePeekMessage, storeSend } from "./service.ts";
@@ -231,8 +231,7 @@ describe("wake targets", () => {
     }
     // Claude has the lead's conversation, so without a wake server it is assumed to run.
     const config = join(fixture.base, "claude");
-    mkdirSync(join(config, "projects", "p"), { recursive: true });
-    writeFileSync(join(config, "projects", "p", `${TECH}.jsonl`), "{}\n");
+    writeTranscript(join(config, "projects", "p"), TECH);
     const store = Store.forLayout(TEST_CONTEXT, fixture.layout);
     onTestFinished(() => store.close());
     const context = { env: { CLAUDE_CONFIG_DIR: config }, layout: fixture.layout, store };
@@ -884,13 +883,10 @@ describe("keyed send retries", () => {
       duplicate: true,
       wake: { status: "coalesced" },
     });
-    const store = Store.forLayout(TEST_CONTEXT, layout);
-    try {
+    withStore(layout, (store) => {
       expect(store.index.rows("wakes").map(({ crew, outcome }) => ({ outcome, crew }))).toEqual([
         { outcome: "accepted", crew: TECH_CREW },
       ]);
-    } finally {
-      store.close();
-    }
+    });
   });
 });
