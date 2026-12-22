@@ -1,10 +1,10 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { runningServer, writeTranscript } from "../../adapters/claude/testFixture.ts";
-import { wakeFilePath, wakeServerPath } from "../../adapters/claude/wakeFile.ts";
+import { sessionWakeFiles, wakeFilePath, wakeServerPath } from "../../adapters/claude/wakeFile.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
 import { makeFixture, TEST_CLOCK } from "../../core/testFixtures.ts";
@@ -339,7 +339,13 @@ describe("crew join for another session", () => {
 describe("crew leave", () => {
   it("removes the session and its wake files, and the next session leads", async () => {
     const { claude, kit, layout } = setup();
-    for (const path of [wakeFilePath(layout, KIT), wakeServerPath(layout, KIT)]) {
+    const files = sessionWakeFiles(layout, KIT);
+    expect(files).toEqual([
+      wakeServerPath(layout, KIT),
+      wakeFilePath(layout, KIT),
+      wakeFilePath(layout, KIT).replace(/\.json$/u, ".lock"),
+    ]);
+    for (const path of files) {
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, "{}\n");
     }
@@ -348,15 +354,7 @@ describe("crew leave", () => {
       json: { crew: KIT, lead: "art-kit-2", schema: 1, session: KIT },
     });
     expect(sessionNamed(readRegistry(layout), KIT)).toBeUndefined();
-    expect(
-      [wakeFilePath(layout, KIT), wakeServerPath(layout, KIT)].map((path) => {
-        try {
-          return readFileSync(path, "utf8");
-        } catch {
-          return null;
-        }
-      }),
-    ).toEqual([null, null]);
+    expect(files.filter((path) => existsSync(path))).toEqual([]);
     expect((await kit("crew", "join")).err).toBe('{"error":"caller-unbound"}\n');
     // Joining again takes the freed name behind the new lead.
     expect((await claude(KIT_CLAUDE)("crew", "join", KIT)).json).toMatchObject({

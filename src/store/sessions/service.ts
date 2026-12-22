@@ -403,9 +403,9 @@ export async function storeRecordJoin(
   return startSession(context, next, name, request, { joined: true });
 }
 
-/** Remove a session's wake file and wake server file. */
+/** Remove a session's wake files. */
 function removeWakeFiles(context: StoreServiceContext, name: string): void {
-  for (const path of sessionWakeFiles(context.layout, name, false)) {
+  for (const path of sessionWakeFiles(context.layout, name)) {
     rmSync(path, { force: true });
   }
 }

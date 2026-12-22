@@ -42,13 +42,13 @@ function wakeLockPath(layout: Layout, session: string): string {
   return wakePath(layout, session, ".lock");
 }
 
-/**
- * The wake files of `session`: its wake server's status, its wake file and, with `lock`, that
- * file's lock.
- */
-export function sessionWakeFiles(layout: Layout, session: string, lock = true): string[] {
-  const files = [wakeServerPath(layout, session), wakeFilePath(layout, session)];
-  return lock ? [...files, wakeLockPath(layout, session)] : files;
+/** The wake files of `session`: its wake server's status, its wake file and that file's lock. */
+export function sessionWakeFiles(layout: Layout, session: string): string[] {
+  return [
+    wakeServerPath(layout, session),
+    wakeFilePath(layout, session),
+    wakeLockPath(layout, session),
+  ];
 }
 
 function positive(value: unknown): value is number {

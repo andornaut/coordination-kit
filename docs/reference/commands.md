@@ -348,7 +348,7 @@ conversation blocks identity until the ambiguity clears.
 coordination-kit crew leave [SESSION]
 ```
 
-Removes the calling session, or the named one, from its crew and removes its wake files. The store
+Removes the calling session, or the named one, from its crew and removes its wake file, wake server file and wake lock. The store
 records the leave: the open messages sent to that session alone close,
 the messages it had taken return to `sent` and wake a running session of the crew, its items have no
 session, and its pending questions pass to the lead. Prints
@@ -486,8 +486,8 @@ Renames an app, or one crew of an app, everywhere in one step:
 
 - `coordination-kit.json`: the app key, or the crew in `crews` and `defaultCrew`.
 - The registry: each session's crew, and the name of each session of a crew whose session base
-  changes, keeping its number: `bob-2` becomes `robert-2`. The renamed sessions' wake files are
-  removed.
+  changes, keeping its number: `bob-2` becomes `robert-2`. The renamed sessions' wake files,
+  wake server files and wake locks are removed.
 - The store: a `name.renamed` event in the journal with the renamed sessions. Events keep the names
   they recorded and read under the new ones: messages, questions, holds, sessions, work records,
   their owners and assignees, and `OLD:WORK_ID` references in hold targets and links.

@@ -1,10 +1,10 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
 import { runningServer } from "../adapters/claude/testFixture.ts";
-import { wakeFilePath } from "../adapters/claude/wakeFile.ts";
+import { sessionWakeFiles } from "../adapters/claude/wakeFile.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import * as lock from "../core/files/lock.ts";
@@ -158,7 +158,10 @@ describe("app rename and crew rename", () => {
       },
     ]);
     mkdirSync(join(layout.varDir, "wake"), { recursive: true });
-    writeFileSync(wakeFilePath(layout, "archie-tech"), "{}\n");
+    const files = sessionWakeFiles(layout, "archie-tech");
+    for (const path of files) {
+      writeFileSync(path, "{}\n");
+    }
 
     const renamed = await operator(...rename(OLD_TECH, NEW_TECH));
     expect(renamed.code, renamed.err).toBe(EXIT_OK);
@@ -179,7 +182,7 @@ describe("app rename and crew rename", () => {
     expect(
       readRegistry(loadLayout(root)).sessions.find(({ crew }) => crew === NEW_TECH),
     ).toMatchObject({ conversation: TECH, name: "archie-eng" });
-    expect(() => readFileSync(wakeFilePath(layout, "archie-tech"))).toThrow();
+    expect(files.filter((path) => existsSync(path))).toEqual([]);
 
     const joined = await tech("crew", "join");
     expect(joined.json).toMatchObject({

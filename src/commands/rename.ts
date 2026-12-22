@@ -305,7 +305,7 @@ export async function renameIdentity(
         );
         writeOwnerEdits(edits);
         for (const { from: name } of sessions) {
-          for (const path of sessionWakeFiles(layout, name, false)) {
+          for (const path of sessionWakeFiles(layout, name)) {
             rmSync(path, { force: true });
           }
         }
