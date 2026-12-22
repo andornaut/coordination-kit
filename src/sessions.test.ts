@@ -45,6 +45,9 @@ function workspace(test: TestContext) {
   return { root, coordinationDir, stateDir: join(root, ".workspace-kit") };
 }
 
+/** For the tests that start many CLI processes, which a busy CI runner slows. */
+const CLI_TIMEOUT_MS = 30000;
+
 test("--version prints the package version, and --json adds the CLI digest", () => {
   const cli = fileURLToPath(new URL("./bin.ts", import.meta.url));
   const run = (...args: string[]) =>
@@ -61,38 +64,46 @@ test("--version prints the package version, and --json adds the CLI digest", () 
   });
 });
 
-test("usage errors print the message and a help hint on stderr and exit 2", () => {
-  const cli = fileURLToPath(new URL("./bin.ts", import.meta.url));
-  for (const [args, message, command] of [
-    [["bogus"], "Unknown command: bogus"],
-    [["--bogus"], "Unknown option --bogus"],
-    [["--root", "/nonexistent"], "Missing COMMAND"],
-    [["start", "--bogus", "example"], "Unknown option --bogus for start", "start"],
-    [["--format", "text", "status"], "Unsupported --format text: only json is supported", "status"],
-    [["check", "--format=yaml"], "Unsupported --format yaml: only json is supported", "check"],
-    [["start"], "start needs ADDRESS..., --all or --handoff ID", "start"],
-    [["stop"], "stop needs ADDRESS... or --all", "stop"],
-    [
-      ["project-check", "--project", "00000000-0000-4000-8000-000000000010"],
-      "project-check needs ADDRESS...",
-      "project-check",
-    ],
-    [["project-assign", "example"], "project-assign needs --project UUID", "project-assign"],
-    [["stop", "example", "--all"], "ADDRESS and --all cannot be combined", "stop"],
-    [["status", "--all"], "Unknown option --all for status", "status"],
-    [["help", "bogus"], "Unknown command: bogus"],
-    [["help", "start", "stop"], "help takes at most one COMMAND", "help"],
-    [["--version", "--root", "/x"], "Unknown option --root for --version"],
-  ] as [string[], string, string?][]) {
-    const result = spawnSync(process.execPath, [cli, ...args], { encoding: "utf8" });
-    assert.equal(result.status, 2, args.join(" "));
-    assert.equal(result.stdout, "");
-    const help = command ? `${command} --help` : "--help";
-    assert.equal(result.stderr, `workspace-kit: ${message}\nHint: run workspace-kit ${help}\n`);
-  }
-});
+test(
+  "usage errors print the message and a help hint on stderr and exit 2",
+  { timeout: CLI_TIMEOUT_MS },
+  () => {
+    const cli = fileURLToPath(new URL("./bin.ts", import.meta.url));
+    for (const [args, message, command] of [
+      [["bogus"], "Unknown command: bogus"],
+      [["--bogus"], "Unknown option --bogus"],
+      [["--root", "/nonexistent"], "Missing COMMAND"],
+      [["start", "--bogus", "example"], "Unknown option --bogus for start", "start"],
+      [
+        ["--format", "text", "status"],
+        "Unsupported --format text: only json is supported",
+        "status",
+      ],
+      [["check", "--format=yaml"], "Unsupported --format yaml: only json is supported", "check"],
+      [["start"], "start needs ADDRESS..., --all or --handoff ID", "start"],
+      [["stop"], "stop needs ADDRESS... or --all", "stop"],
+      [
+        ["project-check", "--project", "00000000-0000-4000-8000-000000000010"],
+        "project-check needs ADDRESS...",
+        "project-check",
+      ],
+      [["project-assign", "example"], "project-assign needs --project UUID", "project-assign"],
+      [["stop", "example", "--all"], "ADDRESS and --all cannot be combined", "stop"],
+      [["status", "--all"], "Unknown option --all for status", "status"],
+      [["help", "bogus"], "Unknown command: bogus"],
+      [["help", "start", "stop"], "help takes at most one COMMAND", "help"],
+      [["--version", "--root", "/x"], "Unknown option --root for --version"],
+    ] as [string[], string, string?][]) {
+      const result = spawnSync(process.execPath, [cli, ...args], { encoding: "utf8" });
+      assert.equal(result.status, 2, args.join(" "));
+      assert.equal(result.stdout, "");
+      const help = command ? `${command} --help` : "--help";
+      assert.equal(result.stderr, `workspace-kit: ${message}\nHint: run workspace-kit ${help}\n`);
+    }
+  },
+);
 
-test("help COMMAND prints the help that COMMAND --help prints", () => {
+test("help COMMAND prints the help that COMMAND --help prints", { timeout: CLI_TIMEOUT_MS }, () => {
   const cli = fileURLToPath(new URL("./bin.ts", import.meta.url));
   const run = (...args: string[]) => {
     const result = spawnSync(process.execPath, [cli, ...args], { encoding: "utf8" });
@@ -125,33 +136,37 @@ test("help COMMAND prints the help that COMMAND --help prints", () => {
   assert.equal(run("help", "--help"), run("help", "help"));
 });
 
-test("the CLI takes --root anywhere, then COORDINATION_KIT_ROOT, and exits 3 without workspace-kit.json", (t) => {
-  const cli = fileURLToPath(new URL("./bin.ts", import.meta.url));
-  const fromEnv = realpathSync(workspace(t).root);
-  const fromFlag = realpathSync(workspace(t).root);
-  for (const command of ["check", "status", "start", "stop"]) {
-    // start and stop select every role with --all.
-    const all = ["start", "stop"].includes(command) ? ["--all"] : [];
-    for (const [args, expected] of [
-      [[command], fromEnv],
-      [[command, "--root", fromFlag], fromFlag],
-      [["--root", fromFlag, command], fromFlag],
-      [[`--root=${fromFlag}`, "--format", "json", command], fromFlag],
-      [[command, "--format=json"], fromEnv],
-    ] as [string[], string][]) {
-      const result = spawnSync(process.execPath, [cli, ...args, ...all], {
-        cwd: tmpdir(),
-        encoding: "utf8",
-        env: { ...process.env, COORDINATION_KIT_ROOT: fromEnv },
-      });
-      assert.equal(result.status, 3, `${command} exits 3`);
-      assert.deepEqual(JSON.parse(result.stderr), {
-        error: "config-missing",
-        path: join(expected, "workspace-kit.json"),
-      });
+test(
+  "the CLI takes --root anywhere, then COORDINATION_KIT_ROOT, and exits 3 without workspace-kit.json",
+  { timeout: CLI_TIMEOUT_MS },
+  (t) => {
+    const cli = fileURLToPath(new URL("./bin.ts", import.meta.url));
+    const fromEnv = realpathSync(workspace(t).root);
+    const fromFlag = realpathSync(workspace(t).root);
+    for (const command of ["check", "status", "start", "stop"]) {
+      // start and stop select every role with --all.
+      const all = ["start", "stop"].includes(command) ? ["--all"] : [];
+      for (const [args, expected] of [
+        [[command], fromEnv],
+        [[command, "--root", fromFlag], fromFlag],
+        [["--root", fromFlag, command], fromFlag],
+        [[`--root=${fromFlag}`, "--format", "json", command], fromFlag],
+        [[command, "--format=json"], fromEnv],
+      ] as [string[], string][]) {
+        const result = spawnSync(process.execPath, [cli, ...args, ...all], {
+          cwd: tmpdir(),
+          encoding: "utf8",
+          env: { ...process.env, COORDINATION_KIT_ROOT: fromEnv },
+        });
+        assert.equal(result.status, 3, `${command} exits 3`);
+        assert.deepEqual(JSON.parse(result.stderr), {
+          error: "config-missing",
+          path: join(expected, "workspace-kit.json"),
+        });
+      }
     }
-  }
-});
+  },
+);
 
 test("the CLI refuses an unknown ADDRESS with exit 3", (t) => {
   const cli = fileURLToPath(new URL("./bin.ts", import.meta.url));
