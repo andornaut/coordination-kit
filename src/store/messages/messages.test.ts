@@ -410,6 +410,9 @@ describe("message lifecycle", () => {
     ).others;
     expect(other.map(({ id, takenBy }) => [id, takenBy])).toEqual([[ID, "tech-2"]]);
     expect(other[0]).not.toHaveProperty("body");
+    // A holder the caller's snapshot lacks may run, so it keeps what it took.
+    const snapshot = { running: new Map([["tech", true]]), sessions: ["tech"] };
+    expect(takeInbox(store, as("tech"), snapshot).messages).toEqual([]);
     expect(
       ids("tech", [
         ["tech", true],
@@ -486,6 +489,9 @@ describe("message lifecycle", () => {
     expect(messageStatus(store, ID).state).toBe("closed");
     expect(messageStatus(store, OTHER).state).toBe("taken");
     expect(store.index.get("wake_state", [TECH.crew])?.pending).toBe(1);
+    // The returned message closes again.
+    closeMessage(store, TECH, NEWEST, { evidence: ["commit:abc124"] });
+    expect(messageStatus(store, NEWEST).state).toBe("closed");
     // A later change returns it again; a session with no message of its own records nothing.
     returnSessionMessage(store, "tech-2", "00000000-0000-4000-8000-0000000000c2");
     returnSessionMessage(store, "tech", "00000000-0000-4000-8000-0000000000c3");
@@ -513,6 +519,15 @@ describe("message lifecycle", () => {
     ).toBe(true);
     expect(store.head()).toEqual(head);
     expect(() => closeMessage(store, TECH, ID, { work: "ck-0018" })).toThrow("already-closed");
+  });
+
+  it("refuses a close whose key is already used", () => {
+    const store = open();
+    send(store);
+    const { seq } = store.head();
+    store.append({ actor: TECH, key: `msg.closed:${ID}:${seq}`, kind: "test.other", payload: {} });
+    expect(() => closeMessage(store, TECH, ID)).toThrow("message-close-conflict");
+    expect(messageStatus(store, ID).state).toBe("sent");
   });
 
   it("supersedes only with an existing other message", () => {

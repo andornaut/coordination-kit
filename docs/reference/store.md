@@ -148,7 +148,9 @@ Projections, rebuilt from the events:
 `msg inbox --peek`, `msg show` and `msg history` read without recording anything; see
 [read and close messages](messages.md#read-and-close-messages). A send with a
 [key](messages.md#message-keys) gets a derived ID, so a retry returns the stored message. Repeating
-an identical close is a no-op; any other change to a closed message is `already-closed`.
+an identical close is a no-op; any other change to a closed message is `already-closed`. Each close
+is keyed by the message's open cycle, so a message `msg.returned` reopened closes again; a close
+whose key is already used leaves the message open and is `message-close-conflict`.
 
 `msg send` refuses a body over 1 MiB (`body-too-large`) and a body that matches a secret shape
 (`secret-shaped-body`). The shapes favour recall over precision; rephrase a refused body that holds

@@ -177,9 +177,12 @@ export interface CrewState {
   readonly running: ReadonlyMap<string, boolean | null>;
 }
 
-/** Whether `name` is a session of the crew that runs, or may run. */
+/**
+ * Whether session `name` runs, or may run. A session the caller's snapshot of the crew lacks may
+ * run: it joined after the snapshot was read.
+ */
 function mayRun(crew: CrewState, name: string | null): boolean {
-  return name !== null && crew.sessions.includes(name) && crew.running.get(name) !== false;
+  return name !== null && crew.running.get(name) !== false;
 }
 
 /**
@@ -272,6 +275,23 @@ function recipientRow(store: Store, actor: Actor, id: string): Row {
   return row;
 }
 
+/**
+ * Close the open message `row`, keyed by its open cycle since `msg.returned` can reopen a closed
+ * message. A key already used leaves the message open: `message-close-conflict`, not success.
+ */
+function appendClose(store: Store, actor: Actor, row: Row, payload: JsonObject): WriteResult {
+  const id = row.id as string;
+  store.append({
+    actor,
+    key: `msg.closed:${id}:${String(row.updated_seq)}`,
+    kind: "msg.closed",
+    payload,
+  });
+  const closed = messageRow(store, id)!;
+  ensure(closed.state === "closed", "message-close-conflict");
+  return { duplicate: false, message: rowView(store, closed, false) };
+}
+
 export interface CloseInput {
   readonly question?: string;
   readonly work?: string;
@@ -338,8 +358,7 @@ export function closeMessage(
         "invalid-superseded-by",
       );
     }
-    store.append({ actor, key: `msg.closed:${id}`, kind: "msg.closed", payload });
-    return { duplicate: false, message: rowView(store, messageRow(store, id)!, false) };
+    return appendClose(store, actor, row, payload);
   });
 }
 
@@ -447,19 +466,13 @@ export function transferMessage(
     }
     const transfer = { ...target, owner };
     const successor = input.kind === "message" ? input.ref : null;
-    store.append({
-      actor,
-      key: `msg.closed:${id}`,
-      kind: "msg.closed",
-      payload: {
-        evidence,
-        id,
-        supersededBy: successor,
-        transfer,
-        work: input.kind === "work" ? input.ref : null,
-      },
+    return appendClose(store, actor, row, {
+      evidence,
+      id,
+      supersededBy: successor,
+      transfer,
+      work: input.kind === "work" ? input.ref : null,
     });
-    return { duplicate: false, message: rowView(store, messageRow(store, id)!, false) };
   });
 }
 
