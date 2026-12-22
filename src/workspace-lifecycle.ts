@@ -12,10 +12,17 @@ export function workspaceWakeControl(root: string, ports: Ports): WakeControl {
   return wakeControl(ports, root);
 }
 
+/** How long a command waits for the lock. A Codex title hook holds it for a moment. */
+export const LIFECYCLE_WAIT_SECONDS = 10;
+
 // Keep the whole start/stop operation outside the narrower session resume lock.
 export function withWorkspaceLifecycle<T>(
   { stateDir }: Pick<Layout, "stateDir">,
   operation: () => Promise<T>,
 ): Promise<T> {
-  return resumeLock(resolve(stateDir, "workspace-lifecycle.lock"), operation);
+  return resumeLock(
+    resolve(stateDir, "workspace-lifecycle.lock"),
+    operation,
+    LIFECYCLE_WAIT_SECONDS,
+  );
 }

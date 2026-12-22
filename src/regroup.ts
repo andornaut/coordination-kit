@@ -24,6 +24,7 @@ import {
 } from "./session-grouping.ts";
 import { instructMoved, isUnsent, resumeLock, unsentProblem, workOf } from "./sessions.ts";
 import type { Group, Harness, Orientation, Ports, Regrouped, Request, Session } from "./types.ts";
+import { LIFECYCLE_WAIT_SECONDS } from "./workspace-lifecycle.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 /** How long a scheduled regroup waits for its session to be idle. */
@@ -225,7 +226,9 @@ export async function runRegroup(ports: Ports, request: Request): Promise<number
           regroup.runWhenIdle(name).catch((error: unknown) => regroup.fail(name, error)),
         ),
       )
-    : await regroup.locked(0, () => pooled(regroup.names, (name) => regroup.run(name, true)));
+    : await regroup.locked(LIFECYCLE_WAIT_SECONDS, () =>
+        pooled(regroup.names, (name) => regroup.run(name, true)),
+      );
   const problems = regroupProblems(results);
   (ports.output ?? console.log)(
     JSON.stringify({ schema: 3, sessions: results, problems, warnings: [] }, null, 2),
