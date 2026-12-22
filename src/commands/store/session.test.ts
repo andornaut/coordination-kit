@@ -11,6 +11,7 @@ import { makeFixture, TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.t
 import { sessionNamed } from "../../registry/crews.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { Store } from "../../store/db.ts";
+import { messageStatus } from "../../store/messages/messages.ts";
 import { ART, COORDINATOR, GAME, storeFixture, TECH, TECH_CODEX } from "../../store/testStore.ts";
 import type { Actor } from "../../store/types.ts";
 
@@ -341,6 +342,22 @@ describe("crew leave", () => {
       joined: true,
       session: { lead: false, name: KIT },
     });
+  });
+
+  it("returns what the session had taken and wakes the crew for it", async () => {
+    const { kit, operator, read } = setup();
+    const sent = await operator("msg", "send", "--to", KIT, "--body", "Review.");
+    const { id } = (sent.json as { message: { id: string } }).message;
+    expect((await kit("msg", "inbox")).json).toMatchObject({ messages: [{ id, takenBy: KIT }] });
+    const wakes = () =>
+      read((store) => store.events({ kinds: ["wake.claimed", "wake.guarded"] }).length);
+    const before = wakes();
+    await operator("crew", "leave", KIT);
+    expect(read((store) => messageStatus(store, id))).toMatchObject({
+      state: "sent",
+      takenBy: null,
+    });
+    expect(wakes()).toBe(before + 1);
   });
 
   it("lets the operator or the root app remove another session", async () => {
