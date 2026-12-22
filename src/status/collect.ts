@@ -351,25 +351,17 @@ function selectScope<T extends ScopeApp>(
 
 type ScopeApp = Pick<App, "id" | "crews" | "renames">;
 
-/** Which apps, crews and store records the address selects. */
-interface Scope<T extends ScopeApp> {
+/** Which store records the address selects. */
+interface Scope {
   /** Whether no address narrows the report. */
   readonly all: boolean;
-  readonly selected: { readonly apps: ReadonlySet<T>; readonly crew: string | null };
-  /** The app owning a crew, else the root app for a crew that belongs to no app. */
-  readonly appOfCrew: (crew: string) => T | undefined;
-  readonly appInScope: (crew: string) => T | undefined;
+  /** Whether the crew is selected; a crew of no app belongs to the root app, if there is one. */
   readonly inScope: (crew: string) => boolean;
-  /** The app with this ID or former ID. */
-  readonly named: (name: string) => T | undefined;
+  /** Whether the app with this ID or former ID is selected. */
   readonly nameInScope: (name: string) => boolean;
 }
 
-function scopeOf<T extends ScopeApp>(
-  layout: Layout,
-  apps: readonly T[],
-  address: string | null,
-): Scope<T> {
+function scopeOf(layout: Layout, apps: readonly ScopeApp[], address: string | null): Scope {
   const selected = selectScope(layout, apps, address);
   // Requests and records whose owner belongs to no app read as the root app's, if there is one.
   const rootId = rootApp(layout);
@@ -393,12 +385,12 @@ function scopeOf<T extends ScopeApp>(
     const app = named(name);
     return app !== undefined && selected.apps.has(app);
   };
-  return { all: address === null, appInScope, appOfCrew, inScope, nameInScope, named, selected };
+  return { all: address === null, inScope, nameInScope };
 }
 
 /** The pending questions, unread messages and active holds the scope selects. */
 function storeViews(
-  scope: Scope<ScopeApp>,
+  scope: Scope,
   storeWork: StoreWorkSnapshot,
   configured: ReadonlySet<string>,
 ): Pick<StatusReport, "activeHolds" | "pendingQuestions" | "staleServers" | "unread"> {
@@ -462,10 +454,9 @@ export function collectStatus(
 /** True when the store or any selected app could not be read. */
 export function incomplete(report: {
   readonly store: WorkInventory["store"];
-  readonly apps?: readonly AppStatus[];
+  readonly apps: readonly AppStatus[];
 }): boolean {
   return (
-    report.store.status === "unavailable" ||
-    (report.apps?.some((app) => app.status === "unavailable") ?? false)
+    report.store.status === "unavailable" || report.apps.some((app) => app.status === "unavailable")
   );
 }

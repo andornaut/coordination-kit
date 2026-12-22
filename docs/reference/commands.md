@@ -214,9 +214,8 @@ checkout the app's files were read from, null when the checkout cannot be read. 
 `subject` is its app ID and its `path` is relative to that app. The work-file rules and their
 codes are in [work files](work-files.md#check). Local links and anchors in the documentation must
 resolve (`broken-link`, `broken-anchor`); an app checkout or committed documentation that cannot
-be read is `app-unavailable` or `docs-unavailable`. `warnings` lists each deprecated configuration key as
-`{code: "config-deprecated", message, path: "coordination-kit.json"}`; a warning does not fail the
-check. An app other than the root
+be read is `app-unavailable` or `docs-unavailable`. `warnings` is an empty list: no configuration
+key is deprecated. An app other than the root
 that has its own `coordination-kit.json` is an `app-root-conflict` problem; see
 [one root per app](configuration.md#one-root-per-app). Each crew the app declares in `crews` needs
 its own [instructions](configuration.md#instructions): when its file or the root directory is

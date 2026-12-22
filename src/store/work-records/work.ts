@@ -63,8 +63,6 @@ export interface WorkRecord extends WorkRef {
   readonly assignee: Assignee | null;
   /** The sessions that had the item before, oldest first. */
   readonly previous: readonly (Assignee & { readonly droppedAt: string })[];
-  /** The session the current assignee took the item from while it was assigned; else null. */
-  readonly takenFrom: string | null;
   readonly updatedAt: string;
 }
 
@@ -132,9 +130,10 @@ function workKey(repository: string, id: string): string {
   return `${repository}\n${id}`;
 }
 
-function relatedWork(index: ProjectionIndex) {
+/** Each item's children, by `workKey` of the parent, in repository and ID order. */
+function childrenByParent(index: ProjectionIndex): Map<string, Row[]> {
   const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-  const children = Map.groupBy(
+  return Map.groupBy(
     index
       .rows("work")
       .filter(({ parent_id, parent_repository }) => parent_repository != null && parent_id != null)
@@ -145,7 +144,6 @@ function relatedWork(index: ProjectionIndex) {
       ),
     (row) => workKey(row.parent_repository as string, row.parent_id as string),
   );
-  return { children };
 }
 
 /** The record of one work item from a verified store index. */
@@ -154,14 +152,14 @@ export function readWorkRecord(store: Reader, ref: WorkRef): WorkRecord | null {
   if (row === undefined) {
     return null;
   }
-  return workView(store, row, ref, relatedWork(store.index));
+  return workView(store, row, ref, childrenByParent(store.index));
 }
 
 function workView(
   store: Reader,
   row: Row,
   ref: WorkRef,
-  related: ReturnType<typeof relatedWork>,
+  children: ReadonlyMap<string, readonly Row[]>,
 ): WorkRecord {
   const key = workKey(ref.repository, ref.id);
   const parentRepository = nullable(row, "parent_repository");
@@ -180,7 +178,7 @@ function workView(
             takenAt: row.taken_at as string,
           },
     block: row.block == null ? null : (JSON.parse(row.block as string) as WorkBlock),
-    children: (related.children.get(key) ?? []).map((child) => ({
+    children: (children.get(key) ?? []).map((child) => ({
       id: child.id as string,
       repository: child.repository as string,
     })),
@@ -199,7 +197,6 @@ function workView(
     startedAt: nullable(row, "started_at"),
     state: row.state as WorkState,
     successors: finish?.successors ?? [],
-    takenFrom: nullable(row, "taken_from"),
     updatedAt: row.updated_at as string,
   };
 }
@@ -207,10 +204,10 @@ function workView(
 /** Every work record in the store, keyed `repository\nid`. */
 export function readWorkRecords(store: Reader): Map<string, WorkRecord> {
   const records = new Map<string, WorkRecord>();
-  const related = relatedWork(store.index);
+  const children = childrenByParent(store.index);
   for (const row of store.index.rows("work")) {
     const ref = { id: row.id as string, repository: row.repository as string };
-    records.set(workKey(ref.repository, ref.id), workView(store, row, ref, related));
+    records.set(workKey(ref.repository, ref.id), workView(store, row, ref, children));
   }
   return records;
 }

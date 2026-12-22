@@ -1,6 +1,6 @@
 // Work records, with the session each item is assigned to and the sessions that had it before.
 import { payloadText as text } from "../eventCodec.ts";
-import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
+import type { Cell, ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
 import type { JsonObject, Projection, StoredEvent } from "../types.ts";
 
 export const WORK_KINDS = [
@@ -13,10 +13,17 @@ export const WORK_KINDS = [
   "work.finished",
 ] as const;
 
-function touch(index: ProjectionIndex, event: StoredEvent, changes: ProjectionRow = {}): void {
-  const repository = text(event.payload, "repository");
-  const id = text(event.payload, "id");
-  const key = [repository, id];
+/**
+ * Apply `changes` to the item the event's payload names, or the one `key` names, at the event, and
+ * derive its state.
+ */
+function touch(
+  index: ProjectionIndex,
+  event: StoredEvent,
+  changes: ProjectionRow = {},
+  key: readonly Cell[] = [text(event.payload, "repository"), text(event.payload, "id")],
+): void {
+  const [repository = null, id = null] = key;
   const row: ProjectionRow = {
     assignee: null,
     assignee_conversation: null,
@@ -136,12 +143,7 @@ const dropped = (index: ProjectionIndex, event: StoredEvent): void => {
 const left = (index: ProjectionIndex, event: StoredEvent): void => {
   const session = text(event.payload, "session");
   for (const row of index.rows("work").filter(({ assignee }) => assignee === session)) {
-    index.put("work", [row.repository!, row.id!], {
-      ...row,
-      ...released(row, event),
-      updated_at: event.at,
-      updated_seq: event.seq,
-    });
+    touch(index, event, released(row, event), [row.repository!, row.id!]);
   }
 };
 

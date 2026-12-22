@@ -20,7 +20,7 @@ import {
   storeTransfer,
 } from "../../store/messages/service.ts";
 import { type MessageLink, StoreError } from "../../store/types.ts";
-import { openWorkTarget, openWorkTransferTarget } from "../../work/live.ts";
+import { openWorkTarget } from "../../work/live.ts";
 import {
   errorMessage,
   fail,
@@ -216,7 +216,13 @@ function continueMessage(
   const acceptance = text(values, "acceptance");
   return storeTransfer(
     context,
-    (work) => openWorkTransferTarget(systemGit(context.env), context.layout, work),
+    (work) =>
+      openWorkTarget(
+        systemGit(context.env),
+        context.layout,
+        work,
+        "message-transfer-target-not-live",
+      ),
     id,
     {
       ...(acceptance === undefined ? {} : { acceptance }),

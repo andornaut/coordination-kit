@@ -39,24 +39,13 @@ export interface WorkspaceConfig {
   readonly apps: Readonly<Record<string, AppEntry>>;
   /** The directory, relative to the root, holding instructions for each app without its own. */
   readonly instructionsRoot?: string;
-  /** Deprecated keys the file still has, each still accepted; omitted when none. */
-  readonly deprecated?: readonly DeprecatedKey[];
   /** Review stages: at most one AI review. */
   readonly review?: readonly ReviewStage[];
-}
-
-/** A deprecated key of the configuration file: its JSON pointer and the change that replaces it. */
-export interface DeprecatedKey {
-  readonly pointer: string;
-  readonly message: string;
 }
 
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]*$/;
 const MAX_NAME_LENGTH = 32;
 const MAX_SHORT_LENGTH = 8;
-
-/** Keys Coordination Kit still accepts, with the change that replaces each. */
-const DEPRECATED: Readonly<Record<string, string>> = {};
 
 function checkSlug(issues: Issues, at: string, what: string, value: unknown): value is string {
   if (typeof value !== "string") {
@@ -165,13 +154,13 @@ function checkShorts(issues: Issues, apps: Readonly<Record<string, AppEntry>>): 
 }
 
 /**
- * Validate coordination-kit.json and return it with each app's crews as stored crew keys and the
- * deprecated keys it has. Every problem is reported with its JSON pointer.
+ * Validate coordination-kit.json and return it with each app's crews as stored crew keys. Every
+ * problem is reported with its JSON pointer.
  */
 export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): WorkspaceConfig {
   const issues = new Issues();
   const shape = {
-    optional: ["instructionsRoot", "review", ...Object.keys(DEPRECATED)],
+    optional: ["instructionsRoot", "review"],
     required: ["schema", "apps"],
   };
   const apps: Record<string, AppEntry> = {};
@@ -199,14 +188,8 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
   }
   issues.throwIfAny(configFile);
   const config = value as Json;
-  const deprecated = [
-    ...Object.entries(DEPRECATED)
-      .filter(([key]) => Object.hasOwn(config, key))
-      .map(([key, message]) => ({ message, pointer: `/${key}` })),
-  ];
   return {
     apps,
-    ...(deprecated.length === 0 ? {} : { deprecated }),
     ...(config.instructionsRoot === undefined
       ? {}
       : { instructionsRoot: config.instructionsRoot as string }),

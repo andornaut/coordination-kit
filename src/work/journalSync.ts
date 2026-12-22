@@ -11,6 +11,7 @@ import { canonicalJson } from "../store/eventCodec.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
 import { workFileFieldFindings } from "../workfiles/check.ts";
 import { parseFrontMatter } from "../workfiles/files.ts";
+import { workOwner } from "../workfiles/owner.ts";
 import { type App, appCheckout, appRemote } from "./apps.ts";
 import type { WorkContext } from "./context.ts";
 import {
@@ -23,7 +24,7 @@ import {
   validate,
   validItems,
 } from "./journal.ts";
-import { canonicalOwner, readMainWorkFile } from "./live.ts";
+import { readMainWorkFile } from "./live.ts";
 import { cursorPath, journalBranch, reconcile, type Resolution, transport } from "./sync.ts";
 
 /**
@@ -155,7 +156,7 @@ function matchesWorkFile(context: WorkContext, app: App, item: Item, invalid: In
     invalid.push(...findings.map(({ code, message }) => ({ code, id: item.id, message })));
     return false;
   }
-  const owner = canonicalOwner(app, file);
+  const owner = workOwner(app, file.fields);
   const finish = item.entries.find((e) => e.kind === "work.finished");
   const disposition = finish ? (finish.data.status ?? "done") : null;
   const mismatch = (message: string) => {

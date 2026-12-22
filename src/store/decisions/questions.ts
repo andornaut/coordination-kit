@@ -794,13 +794,12 @@ export function cancelQuestion(
 export function listQuestions(
   store: Reader,
   filter: {
-    readonly crew?: string;
     readonly crews?: readonly string[];
     readonly states?: readonly QuestionState[];
   } = {},
 ): QuestionView[] {
   const states = filter.states ?? QUESTION_STATES;
-  const crews = filter.crew === undefined ? filter.crews : [filter.crew];
+  const { crews } = filter;
   return store.index
     .rows("questions")
     .filter(
@@ -1011,11 +1010,15 @@ export function holdGuard(store: Store, crew: string): GuardResult {
 }
 
 /**
- * The `work take` and `work show` hold port: active holds that cover the item. A `work:` hold
+ * The active holds that cover the item, for `work take` and `work show`. A `work:` hold
  * covers it by ID and app, a crew hold when it holds the item's
  * owner, and an app hold when it names the item's app or the repository it is stored under.
  */
-export const storeHolds: HoldLookup = (store, ref, cover) => {
+export function storeHolds(
+  store: Pick<Store, "index" | "events">,
+  ref: WorkRef,
+  cover?: HoldCover,
+): readonly CoveringHold[] {
   return store.index
     .rows("holds")
     .filter((row) => row.state === "active")
@@ -1043,7 +1046,7 @@ export const storeHolds: HoldLookup = (store, ref, cover) => {
     }))
     .sort((a, b) => a.seq - b.seq)
     .map(({ hold }): CoveringHold => hold);
-};
+}
 
 /** An open hold that covers a work item, as `work take` sees it. */
 export interface CoveringHold {
@@ -1058,10 +1061,3 @@ export interface HoldCover {
   /** The item's app ID, or null outside an app. */
   readonly appId: string | null;
 }
-
-/** The hold seam of `work take` and `work show`; the default is `storeHolds`. */
-export type HoldLookup = (
-  store: Pick<Store, "index" | "events">,
-  ref: WorkRef,
-  cover?: HoldCover,
-) => readonly CoveringHold[];

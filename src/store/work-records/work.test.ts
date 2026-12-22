@@ -143,7 +143,6 @@ describe("work assignment", () => {
     expect(at("sk-0001")).toMatchObject({
       assignee: { session: OTHER.name },
       previous: [{ conversation: SESSION.conversation, session: SESSION.name }],
-      takenFrom: SESSION.name,
     });
     expect(store.events({ kinds: ["work.started"] })).toHaveLength(2);
     expect(sessionWork(store, SESSION.name)).toEqual({
@@ -162,7 +161,6 @@ describe("work assignment", () => {
       assignee: null,
       previous: [{ session: SESSION.name }, { session: OTHER.name }],
       state: "started",
-      takenFrom: null,
     });
     expect(dropWork(store, ACTOR, { ref: ref("sk-0001") }).duplicate).toBe(true);
     expect(sessionWork(store, OTHER.name)).toEqual({ items: ["sample-kit:sk-0002"], lost: [] });

@@ -119,7 +119,7 @@ describe("session rebind", () => {
       takeAs(store, actor, { ref: REF, owner: CREW, parent: null });
     });
     const before = read((store) => ({
-      questions: listQuestions(store, { crew: CREW }),
+      questions: listQuestions(store, { crews: [CREW] }),
       holds: listHolds(store),
       work: readWorkRecord(store, REF),
     }));
@@ -152,7 +152,7 @@ describe("session rebind", () => {
     });
     expect(
       read((store) => ({
-        questions: listQuestions(store, { crew: CREW }),
+        questions: listQuestions(store, { crews: [CREW] }),
         holds: listHolds(store),
         work: readWorkRecord(store, REF),
       })),

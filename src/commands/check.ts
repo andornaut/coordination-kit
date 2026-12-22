@@ -5,8 +5,7 @@
 // app other than the root with its own coordination-kit.json is a
 // finding: an app belongs to exactly one root. So is a crew the app declares in `crews` without
 // its instructions file, or whose file is also an app's instructions. So is a checkout without
-// exactly one Git remote, and one whose remote has no HEAD ref. Each deprecated key of the
-// configuration is a warning, which does not fail the check.
+// exactly one Git remote, and one whose remote has no HEAD ref.
 // Prints one JSON object; exits 0 when there is no problem, else 1 after printing it.
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { hostname } from "node:os";
@@ -274,13 +273,7 @@ export const check: Handler = (io, root, args) => {
       subject: app,
     })),
   );
-  // A deprecated configuration key: accepted and removed in the next major release.
-  const warnings: Problem[] = (layout.config.deprecated ?? []).map(({ message, pointer }) => ({
-    code: "config-deprecated",
-    message: `${pointer.slice(1)} ${message}`,
-    path: CONFIG_FILE_NAME,
-  }));
   const ok = problems.length === 0;
-  io.out(jsonLine({ apps: checked.map(({ report }) => report), ok, problems, warnings }));
+  io.out(jsonLine({ apps: checked.map(({ report }) => report), ok, problems, warnings: [] }));
   return ok ? EXIT_OK : EXIT_INVALID;
 };

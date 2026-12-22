@@ -199,13 +199,6 @@ function wakeAttempt(index: ProjectionIndex, event: StoredEvent): void {
   }
 }
 
-function clearWake(index: ProjectionIndex, crew: string, expected?: string | null): void {
-  const row = index.get("wake_state", [crew]);
-  if (row !== undefined && (expected === undefined || row.outstanding === expected)) {
-    index.put("wake_state", [crew], { ...row, outstanding: null });
-  }
-}
-
 function wakeCompleted(index: ProjectionIndex, event: StoredEvent): void {
   const p = event.payload;
   const id = text(p, "wake")!;
@@ -222,7 +215,10 @@ function wakeCompleted(index: ProjectionIndex, event: StoredEvent): void {
   // one wake. Accepted and ambiguous wakes coalesce later sends until the recipient pulls.
   if (p.outcome === "refused" || p.outcome === "failed") {
     const crew = text(p, "crew")!;
-    clearWake(index, crew, id);
+    const state = index.get("wake_state", [crew]);
+    if (state?.outstanding === id) {
+      index.put("wake_state", [crew], { ...state, outstanding: null });
+    }
     wakeFailed(index, crew, id, p.outcome === "refused" ? text(p, "detail") : undefined);
   }
 }

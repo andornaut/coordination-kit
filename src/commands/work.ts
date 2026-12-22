@@ -12,6 +12,7 @@ import {
   CLOSED,
   collectInventory,
   incomplete,
+  type InventoryItem,
   statusStoreFailure,
   type WorkInventory,
 } from "../status/collect.ts";
@@ -121,22 +122,19 @@ export function workContext(io: Io, root: string): WorkContext {
 
 const work = verbFamily(workContext);
 
-/** A verb over a work-file item; `positionals` counts the item ID and any arguments after it. */
+/** A verb over the work-file item its one positional names. */
 function verb(
   command: string,
   options: Options,
-  action: (context: WorkContext, values: Values, item: ItemRef, rest: readonly string[]) => unknown,
-  positionals = 1,
+  action: (context: WorkContext, values: Values, item: ItemRef) => unknown,
   outcome?: (result: unknown) => Outcome,
 ) {
   return work(
     command,
     options,
-    async (context, values, [id, ...rest]) => {
-      const item = resolveItem(context.git, context.apps, context.cwd, id!);
-      return action(context, values, item, rest);
-    },
-    positionals,
+    async (context, values, [id]) =>
+      action(context, values, resolveItem(context.git, context.apps, context.cwd, id!)),
+    1,
     outcome,
   );
 }
@@ -157,7 +155,6 @@ function transition<Result extends object>(
     command,
     options,
     async (context, values, item) => withSync(context, item, await action(context, values, item)),
-    1,
     (result) => syncOutcome(result as Result & Synced, outcome),
   );
 }
@@ -281,7 +278,6 @@ export const workReview = verb(
         : null,
     };
   },
-  1,
   (result) => {
     const { reports, status } = result as {
       status: string;
@@ -331,22 +327,8 @@ export const workHistory = verb("work history", WORK_ITEM_OPTIONS, (context, _va
   workHistoryOf(context, item),
 );
 
-interface Listed {
-  readonly app: string;
-  readonly id: string;
-  readonly title: string | null;
-  readonly owner: string | null;
-  /** The work file's status advanced by the store record. */
-  readonly milestone: string;
-  readonly blocked: boolean;
-  /** When a closed item closed; null for open items and unknown times. */
-  readonly closedAt: string | null;
-  /** The released commit of a done item; null otherwise. */
-  readonly commit: string | null;
+interface Listed extends InventoryItem {
   readonly closed: boolean;
-  readonly userOriginated: boolean;
-  readonly assignee: string | null;
-  readonly started: boolean;
 }
 
 function listed(context: WorkContext): {

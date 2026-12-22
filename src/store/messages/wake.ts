@@ -62,8 +62,6 @@ import { isCurrentWorkAction } from "./workActions.ts";
  */
 export type StoreWakeGuard = (store: Store, crew: string, session: string | null) => WakeGuard;
 
-/** A guard that passes every recipient, for callers that check questions and holds themselves. */
-
 export interface WakePorts {
   /** The Codex control connection; defaults to the resolved control socket. */
   readonly connect?: () => Promise<RpcClient>;
@@ -82,13 +80,7 @@ export interface WakeContext {
 
 /** The wake context of a store service context and its open store. */
 export function wakeContext(context: Omit<WakeContext, "store">, store: Store): WakeContext {
-  return {
-    ...(context.entry === undefined ? {} : { entry: context.entry }),
-    env: context.env,
-    layout: context.layout,
-    store,
-    ...(context.ports === undefined ? {} : { ports: context.ports }),
-  };
+  return { ...context, store };
 }
 
 export type WakeStatus = WakeOutcome | "coalesced" | "none";
@@ -472,11 +464,10 @@ const codexWake: WakeAdapter = async (context, crew, target, wake, attempt) => {
   };
 };
 
-const ADAPTERS: Readonly<Record<Harness, WakeAdapter>> = {
+/** The wake of each harness but Mistral, whose sessions `checkStoreGuard` refuses. */
+const ADAPTERS: Readonly<Record<Exclude<Harness, "mistral">, WakeAdapter>> = {
   claude: claudeWake,
   codex: codexWake,
-  mistral: () =>
-    Promise.resolve({ blocker: null, detail: MANUAL_INBOX_REQUIRED, outcome: "refused" }),
 };
 
 /**
@@ -648,7 +639,13 @@ export async function wakeRecipient(
   let delivery: Delivery;
   try {
     const attempted = await withWorkspaceWake(context.layout, () =>
-      ADAPTERS[target.harness](context, crew, target, { count: claim.count, id: wake }, attempt),
+      ADAPTERS[target.harness as keyof typeof ADAPTERS](
+        context,
+        crew,
+        target,
+        { count: claim.count, id: wake },
+        attempt,
+      ),
     );
     delivery = attempted ?? { blocker: null, detail: WORKSPACE_WAKE_PAUSED, outcome: "refused" };
   } catch (error) {

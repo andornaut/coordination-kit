@@ -167,7 +167,7 @@ describe("work verbs on work-file items", () => {
     const native = fakeCodex(IDS.tech);
     const kit = {
       ...live(fixture, IDS.kit, fixture.kit),
-      wakePorts: { connect: async () => native.client },
+      ports: { connect: async () => native.client },
     };
     const item = itemOf(kit, KIT, "sk-0001");
     await workTake(kit, item, { parent: `${GAME}:sg-0001` });

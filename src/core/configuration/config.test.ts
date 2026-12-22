@@ -36,7 +36,6 @@ describe("validateConfig", () => {
       short: "delivery",
       workSync: false,
     });
-    expect(config).not.toHaveProperty("deprecated");
     expect(config).not.toHaveProperty("instructionsRoot");
     expect(validateConfig({ ...GAMES, instructionsRoot: "docs/crews" }).instructionsRoot).toBe(
       "docs/crews",

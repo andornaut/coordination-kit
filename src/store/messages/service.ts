@@ -60,12 +60,7 @@ export function keyedMessageId(sender: string, key: string): string {
  * `from` it is the sender that address names (see `senderAddress`), carrying the session's native
  * ID only when the session is that crew.
  */
-function senderActor(
-  context: StoreServiceContext,
-  crews: Registry,
-  store: Store,
-  from?: string,
-): Actor {
+function senderActor(context: StoreServiceContext, crews: Registry, from?: string): Actor {
   if (from === undefined) {
     return identifyCaller(crews, context.env, context.layout);
   }
@@ -169,7 +164,7 @@ export async function storeSend(
     throw new StoreError("invalid-key");
   }
   return withStore(context, async (store) => {
-    const actor = senderActor(context, crews, store, request.from);
+    const actor = senderActor(context, crews, request.from);
     const id = request.key === undefined ? randomUUID() : keyedMessageId(actor.crew!, request.key);
     const sent = sendMessage(store, actor, {
       body: request.body,

@@ -7,10 +7,10 @@ import { join, relative, resolve } from "node:path";
 import { type MistralSessionView, mistralSessionView } from "../adapters/mistral/session.ts";
 import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import { parseAddress, splitCrewKey } from "../core/address.ts";
-import { EXIT_OK, type Handler, jsonLine } from "../core/cli/io.ts";
+import type { Handler } from "../core/cli/io.ts";
 import { crewKeys } from "../core/configuration/config.ts";
 import { appInstructions, crewInstructions } from "../core/configuration/instructions.ts";
-import { type Layout, loadLayout } from "../core/configuration/layout.ts";
+import type { Layout } from "../core/configuration/layout.ts";
 import {
   setWorkspaceWakePaused,
   workspaceWakePaused,
@@ -27,6 +27,7 @@ import { readRegistry } from "../registry/store.ts";
 import { ReasonedStoreError } from "../store/types.ts";
 import { listApps } from "../work/apps.ts";
 import { fail, parseOptions, usage } from "./args.ts";
+import { storeVerb } from "./store/context.ts";
 
 export const CREW_LIST_OPTIONS = {} as const;
 export const WAKE_OPTIONS = {} as const;
@@ -178,38 +179,18 @@ export function crewFailure(command: string, io: Parameters<Handler>[0], error: 
   return fail(io, error, (error) => usage(io, command, {}, error));
 }
 
-export const crewListCommand: Handler = (io, root, args) => {
-  try {
-    parseOptions(CREW_LIST_OPTIONS, args);
-  } catch (error) {
-    return usage(io, "crew list", {}, error);
-  }
-  try {
-    const layout = loadLayout(root);
-    io.out(jsonLine(crewList(layout, readRegistry(layout), io.env)));
-    return EXIT_OK;
-  } catch (error) {
-    return crewFailure("crew list", io, error);
-  }
-};
+export const crewListCommand: Handler = storeVerb(
+  "crew list",
+  CREW_LIST_OPTIONS,
+  ({ env, layout }) => crewList(layout, readRegistry(layout), env),
+);
 
-function wakeCommand(command: string, paused: boolean): Handler {
-  return async (io, root, args) => {
-    try {
-      parseOptions(WAKE_OPTIONS, args);
-    } catch (error) {
-      return usage(io, command, {}, error);
-    }
-    try {
-      const layout = loadLayout(root);
-      await setWorkspaceWakePaused(layout, paused);
-      io.out(jsonLine({ paused: workspaceWakePaused(layout) }));
-      return EXIT_OK;
-    } catch (error) {
-      return crewFailure(command, io, error);
-    }
-  };
-}
+export const wakePause: Handler = storeVerb("wake pause", WAKE_OPTIONS, async ({ layout }) => {
+  await setWorkspaceWakePaused(layout, true);
+  return { paused: workspaceWakePaused(layout) };
+});
 
-export const wakePause = wakeCommand("wake pause", true);
-export const wakeResume = wakeCommand("wake resume", false);
+export const wakeResume: Handler = storeVerb("wake resume", WAKE_OPTIONS, async ({ layout }) => {
+  await setWorkspaceWakePaused(layout, false);
+  return { paused: workspaceWakePaused(layout) };
+});
