@@ -2,7 +2,8 @@
 // records the rename in the store's journal, renames the registry's crew keys and the sessions of
 // each crew whose session base changes, and rewrites the work files whose `owner` names it. Store
 // history recorded under a former name, session names included, reads under the new one. The
-// operator or a session of a renamed crew may rename, while none of the renamed sessions runs.
+// operator or a session of the app that has the crew may rename, while none of the renamed sessions
+// runs.
 import { existsSync, lstatSync, readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -226,16 +227,22 @@ function recordRename(store: Store, actor: Actor, step: RenameStep): void {
   });
 }
 
-/** Only the operator or a session bound to a renamed crew may rename. */
+/**
+ * Only the operator or a session of the app that has the crew may rename, for an app and a crew
+ * alike: a session of the app under its former or its new name.
+ */
 function authorize(
   context: StoreServiceContext,
   registry: Registry | undefined,
   step: Plan,
 ): Actor {
   const actor = callerIn(registry, context.env, context.layout);
+  const apps = new Set(
+    step.crews.flatMap(({ from, to }) => [from, to].map((key) => parseAddress(key).app)),
+  );
   authorizeCaller(
     actor,
-    (crew) => step.crews.some((move) => move.from === crew || move.to === crew),
+    (crew) => apps.has(parseAddress(crew).app),
     "rename-not-authorized",
     step.app,
   );

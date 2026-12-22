@@ -258,8 +258,13 @@ describe("app rename and crew rename", () => {
     expect(readFileSync(configFile, "utf8")).toBe(config);
   });
 
-  it("refuses a session of another app", async () => {
+  it("lets a session of the app rename any crew of it, and refuses a session of another app", async () => {
     const { tech } = setup();
+    const sibling = await tech(...rename(`${GAME}/gameplay`, `${GAME}/play`));
+    expect(sibling.code, sibling.err).toBe(EXIT_OK);
+    expect(sibling.json).toMatchObject({
+      crews: [{ from: `${GAME}/gameplay`, to: `${GAME}/play` }],
+    });
     const foreign = await tech(...rename("art-kit", "paint-kit"));
     expect(foreign).toMatchObject({
       code: EXIT_REFUSED,
