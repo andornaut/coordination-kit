@@ -1,9 +1,10 @@
-// The server facet: the wake relay. Workspace Kit's private socket, for creating, naming,
-// prompting, listing and archiving sessions, goes in socket.ts and is served from here.
+// The server facet: the wake relay, and Workspace Kit's private socket.
 import { defineFacet } from "@earendil-works/pi-roam/v1";
 
-import { serveRelay } from "./relay.ts";
+import { packageFolder, rootOf, serveRelay } from "./relay.ts";
+import { serveSocket } from "./socket.ts";
 
 export default defineFacet((host) => {
   serveRelay(host);
+  serveSocket(host, () => rootOf(packageFolder()));
 });

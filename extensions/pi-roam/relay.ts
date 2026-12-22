@@ -26,6 +26,12 @@ import { coordinationKitPlugin } from "./plugin.ts";
 const POLL_MS = 5_000;
 const SEND_TRIES = 5;
 
+/**
+ * This package's folder. Pi Roam uses the plugin's folder in place and gives no import.meta.url: the
+ * package is two folders up from this plugin's manifest.
+ */
+export const packageFolder = (): string => resolve(dirname(pluginFile("plugin.json")), "..", "..");
+
 /** The root that holds the package's node_modules, when it has a configuration; else null. */
 export function rootOf(pkg: string): string | null {
   const modules = resolve(pkg, "..", "..");
@@ -70,9 +76,7 @@ function piRoamSessions(cli: string, root: string, ctx: Context): Promise<Set<st
 
 /** Relay the wakes of the root's pi-roam sessions while the server is live. */
 export function serveRelay(host: FacetHost<PiRoamPrincipal>): void {
-  // Pi Roam uses the plugin's folder in place and gives no import.meta.url: the package is two
-  // folders up from this plugin's manifest.
-  const pkg = resolve(dirname(pluginFile("plugin.json")), "..", "..");
+  const pkg = packageFolder();
   const cli = join(pkg, "dist", "cli.js");
   contribute(host, coordinationKitPlugin.id("relay"), (self) => {
     const runtime = self.registry(ServerRuntime);
