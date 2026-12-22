@@ -130,9 +130,11 @@ A Pi session receives wakes through the extension that
 [`harness extension pi`](../reference/commands.md#harness-extension) names, loaded with
 `pi --extension PATH`. A Pi Roam server receives them through the plugin folder that
 `harness extension pi-roam` names, installed in place from the root's `node_modules` with
-`pi-roam plugin install FOLDER --yes`. One Roam server serves one root: run a second workspace's
-sessions on its own server with `pi-roam --pi NAME`; see
-[Pi wake relay](../reference/messages.md#pi-wake-relay).
+`pi-roam plugin install FOLDER --yes`. With the package installed outside the root, start the
+server with `COORDINATION_KIT_PI_ROAM_ROOT` set to the root's absolute path. After a new package
+version or a change of that variable, run `pi-roam restart` in a shell with the variable as
+intended. One Roam server serves one root: run a second workspace's sessions on its own server
+with `pi-roam --pi NAME`; see [Pi wake relay](../reference/messages.md#pi-wake-relay).
 
 In a new agent session started by hand, join the session to its crew once with
 [`crew join`](../reference/commands.md#crew-join) and the crew's address: `APP/CREW`,

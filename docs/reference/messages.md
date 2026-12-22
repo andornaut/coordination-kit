@@ -326,19 +326,23 @@ follow-up when a turn runs, and ends the relay by closing its stdin, also by end
   fork, a resume and a new Pi process start no move: the forked conversation is no session until it
   joins. Pi gives each bash command `PI_SESSION_ID`, the current conversation.
 - Pi Roam: the plugin at `harness extension pi-roam` runs in the Pi Roam server. Its worker part
-  gives each bash command `PI_ROAM_SESSION_ID`, the Roam session ID. Its server part takes the root
-  from its own folder, `ROOT/node_modules/@andornaut/coordination-kit/extensions/pi-roam`, and
-  relays nothing, reporting it once, when that root has no `coordination-kit.json`. Every 5 seconds
-  it reads [`crew list`](commands.md#crew-list), one run at a time, and keeps one relay per
-  `pi-roam` session of the root that exists on the server and is not archived. A session that
-  leaves the registry, is archived or is removed loses its relay, so it counts as stopped: its
-  wakes are refused and [`crew leave`](commands.md#crew-leave) works. Its relay starts again when
-  it is restored. A session whose worker only ended after idling keeps its relay. A session whose
-  name or join time changes, by a rename or by a leave and a join, gets a new relay. Each wake goes
-  to the session with the request ID `SESSION:SEQ:START`, START being the time in milliseconds at
-  which its relay started: a retry is placed once, and a new relay places the wake it announces
-  again while messages wait, as after a restore or a server restart. A start without a wake file
-  announces seq 0, so a session's first message, sent before its relay ran, has
+  gives each bash command `PI_ROAM_SESSION_ID`, the Roam session ID. Its server part serves the
+  root that a nonempty `COORDINATION_KIT_PI_ROAM_ROOT` in the server's environment names, an
+  absolute path, and without it the root that holds the package, from the plugin's folder
+  `ROOT/node_modules/@andornaut/coordination-kit/extensions/pi-roam`. It relays nothing, reporting
+  the reason once, when the variable's value is not absolute or holds no `coordination-kit.json`,
+  with no fallback to the package's root, or, without the variable, when that root has none.
+  Commands ignore the variable, so one in a session's bash tool finds its root as any command does.
+  Every 5 seconds it reads [`crew list`](commands.md#crew-list), one run at a time, and keeps one
+  relay per `pi-roam` session of the root that exists on the server and is not archived. A
+  session that leaves the registry, is archived or is removed loses its relay, so it counts as
+  stopped: its wakes are refused and [`crew leave`](commands.md#crew-leave) works. Its relay starts
+  again when it is restored. A session whose worker only ended after idling keeps its relay. A
+  session whose name or join time changes, by a rename or by a leave and a join, gets a new relay.
+  Each wake goes to the session with the request ID `SESSION:SEQ:START`, START being the time in
+  milliseconds at which its relay started: a retry is placed once, and a new relay places the wake
+  it announces again while messages wait, as after a restore or a server restart. A start without a
+  wake file announces seq 0, so a session's first message, sent before its relay ran, has
   `SESSION:0:START`. A try to place a wake fails when Pi Roam refuses it or does not answer in 30
   seconds. After five failed tries the plugin reports it and ends that relay, and the next poll
   after a delay starts it again: 30 seconds, doubling with each failure in a row up to 10 minutes.
@@ -350,6 +354,11 @@ follow-up when a turn runs, and ends the relay by closing its stdin, also by end
   plugins under `NAME`.
   `pi-roam plugin install FOLDER --yes` installs the folder in place, and the installation lasts
   over server restarts and `pi-roam plugin off` and `on`.
+- After a new package in the same folder or a change of the variable, run `pi-roam restart`, with
+  `--pi NAME` for a named server, in a shell with the variable as intended: the server takes the
+  environment of that shell, and `pi-roam apply` and `pi-roam plugin update` keep the running
+  plugin code. Other commands use a changed `dist/cli.js` at once, but each relay keeps the
+  `harness wakes` process it started with until that restart.
 - The plugin also serves a private socket for Workspace Kit, an interface for Workspace Kit only:
   `<server data folder>/coordination-kit.sock`, mode `0600`. A connection sends one JSON line and
   gets one back, `{"ok": true, "root", ...}` with the root or null, or `{"ok": false, "error"}`.

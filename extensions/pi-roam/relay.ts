@@ -1,11 +1,10 @@
 // The wake relay: while the server is live it reads `crew list` from the Coordination Kit root
 // every few seconds, keeps one `harness wakes --harness pi-roam` child per pi-roam session there
 // that exists on this server and is not archived, and puts each wake in front of the session. The
-// package lies in ROOT/node_modules, so the plugin's folder gives both the CLI and the root; the
-// children end with their closed input, also when the server is killed.
+// plugin's folder gives the CLI, and `resolveRoot` the root; the children end with their closed
+// input, also when the server is killed.
 import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 import {
@@ -23,6 +22,7 @@ import { ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 
 import { coordinationKitPlugin } from "./plugin.ts";
+import { resolveRoot } from "./root.ts";
 
 const POLL_MS = 5_000;
 const SEND_TRIES = 5;
@@ -37,15 +37,6 @@ const RETRY_MAX_MS = 10 * 60_000;
  * the package is two folders up from this plugin's manifest.
  */
 export const packageFolder = (): string => resolve(dirname(pluginFile("plugin.json")), "..", "..");
-
-/** The root that holds the package's node_modules, when it has a configuration; else null. */
-export function rootOf(pkg: string): string | null {
-  const modules = resolve(pkg, "..", "..");
-  const root = dirname(modules);
-  return basename(modules) === "node_modules" && existsSync(join(root, "coordination-kit.json"))
-    ? root
-    : null;
-}
 
 /**
  * The root's pi-roam sessions by conversation, each with its name and join time, which change when
@@ -96,15 +87,16 @@ export function serveRelay(host: FacetHost<PiRoamPrincipal>): void {
   contribute(host, coordinationKitPlugin.id("relay"), (self) => {
     const runtime = self.registry(ServerRuntime);
     self.onLive(async (ctx) => {
-      const root = rootOf(pkg);
-      if (root === null) {
+      const found = resolveRoot(pkg, process.env);
+      if (!("root" in found)) {
         reportError(
-          "andornaut.coordination-kit: the plugin lies in no Coordination Kit root's node_modules, so no wake is relayed",
-          new Error(`no coordination-kit.json beside the node_modules that holds ${pkg}`),
+          "andornaut.coordination-kit: no Coordination Kit root, so no wake is relayed",
+          new Error(found.reason),
           ctx,
         );
         return;
       }
+      const { root } = found;
       /** Those of `sessions` that exist here and are not archived; null when unknown. */
       const present = async (sessions: Iterable<string>): Promise<Set<string> | null> => {
         const ids = [...sessions];

@@ -21,6 +21,7 @@
     "extensions/pi-roam/plugin.json",
     "extensions/pi-roam/plugin.ts",
     "extensions/pi-roam/relay.ts",
+    "extensions/pi-roam/root.ts",
     "extensions/pi-roam/server.ts",
     "extensions/pi-roam/socket.ts",
     "extensions/pi-roam/worker.ts",
