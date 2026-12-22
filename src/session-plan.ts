@@ -186,6 +186,7 @@ const INTERNAL_FIELDS = new Set([
   "frontendPid",
   "frontendStartTime",
   "missingMarkers",
+  "owner",
   "problemCode",
   "remoteRequested",
   "requestedMode",
@@ -471,6 +472,9 @@ function planSession(
       : blocked("The dead pane does not belong to this session");
   };
   const result = outcome();
+  const named = processes.filter((found) => found.harness === harness && own(found.conversation));
+  const [owner] = named;
+  const ownerPane = panes.find(({ frontends }) => frontends.some(({ pid }) => pid === owner?.pid));
   const verified = result.state === "live" || result.problemCode !== undefined;
   return {
     ...session,
@@ -494,6 +498,15 @@ function planSession(
         }
       : {}),
     ...(pane ? { pane: pane.pane } : {}),
+    ...(!unreadable && named.length === 1 && owner?.pid !== undefined && owner.startTime
+      ? {
+          owner: {
+            pid: owner.pid,
+            startTime: owner.startTime,
+            ...(ownerPane ? { pane: ownerPane.pane } : {}),
+          },
+        }
+      : {}),
     ...(result.state === "dead" && pane && !pane.dead ? { shell: true } : {}),
     marker: marker(name, harness, conversation),
   };

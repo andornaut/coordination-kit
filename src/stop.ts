@@ -54,12 +54,15 @@ interface Shown {
 }
 
 function show({ ports }: GroupingContext, { harness, pane }: Session): Shown {
+  if (!pane) {
+    return { busy: false, draft: false, dialog: false };
+  }
   try {
     if (harness === "claude") {
-      const { busy, obstacle, typed } = viewPane(ports.tmux, String(pane), CHANNEL_SERVER);
+      const { busy, obstacle, typed } = viewPane(ports.tmux, pane, CHANNEL_SERVER);
       return { busy, draft: Boolean(typed), dialog: obstacle !== null };
     }
-    const text = ports.tmux(["capture-pane", "-p", "-t", String(pane)]);
+    const text = ports.tmux(["capture-pane", "-p", "-t", pane]);
     return { busy: /\besc to interrupt\b/i.test(text), draft: false, dialog: false };
   } catch {
     return { busy: false, draft: false, dialog: false };
@@ -84,6 +87,17 @@ function press({ ports }: GroupingContext, { harness, pane }: Session, key: stri
   } catch {
     // The signals follow.
   }
+}
+
+/** SESSION with its owner as the frontend to end, when its pane does not verify one. */
+function target(session: Session): Session {
+  const { owner } = session;
+  if (session.frontendPid !== undefined || !owner) {
+    return session;
+  }
+  const found = { ...session, frontendPid: owner.pid, frontendStartTime: owner.startTime };
+  delete found.pane;
+  return owner.pane ? { ...found, pane: owner.pane } : found;
 }
 
 class Stopper {
@@ -179,7 +193,8 @@ class Stopper {
     return this.#until(timeoutMs, () => !this.#frontend(session));
   }
 
-  async #stop(session: Session, label: Pick<Session, "crew" | "harness" | "name">) {
+  async #stop(planned: Session, label: Pick<Session, "crew" | "harness" | "name">) {
+    const session = target(planned);
     const blocked = (reason: string): StopResult => ({ ...label, state: "blocked", reason });
     if (session.state === "missing" || session.state === "dead") {
       return { ...label, state: "stopped", action: "already-stopped" } satisfies StopResult;
@@ -199,13 +214,14 @@ class Stopper {
     });
     const { dialog, draft } = shown!;
     const { conversation } = frontend;
-    const endedBy = (await this.#exit(session, idle && !draft && !dialog))
-      ? "exit"
-      : (await this.#signal(session, conversation, "SIGTERM", STEP_MS))
-        ? "sigterm"
-        : (await this.#signal(session, conversation, "SIGKILL", KILL_MS))
-          ? "sigkill"
-          : null;
+    const endedBy =
+      session.pane && (await this.#exit(session, idle && !draft && !dialog))
+        ? "exit"
+        : (await this.#signal(session, conversation, "SIGTERM", STEP_MS))
+          ? "sigterm"
+          : (await this.#signal(session, conversation, "SIGKILL", KILL_MS))
+            ? "sigkill"
+            : null;
     if (endedBy === null) {
       return blocked(`Process ${frontend.pid} did not end after SIGKILL`);
     }

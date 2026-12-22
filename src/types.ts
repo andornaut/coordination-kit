@@ -210,6 +210,11 @@ export interface Session {
   frontendStartTime?: string | undefined;
   /** The directory of that process. */
   frontendCwd?: string;
+  /**
+   * The only process whose own command line names a conversation of the session, whatever its pane,
+   * directory or screen shows. It is enough to end the session, and not to type in it.
+   */
+  owner?: { pid: number; startTime: string; pane?: string };
   shell?: boolean;
   marker?: string;
   create?: boolean;
@@ -362,12 +367,9 @@ export interface Ports {
   /** This process, whose ancestors show which session runs the command. */
   pid?: number;
   /** Create a Codex conversation; see startCodexThread. */
-  codexThreadStart?: (
-    socket: string,
-    cwd: string,
-    name: string,
-    trusted: boolean,
-  ) => Promise<string>;
+  codexThreadStart?: (socket: string, cwd: string, name: string) => Promise<string>;
+  /** Whether Codex trusts a directory; see readTrust. */
+  codexTrust?: (socket: string, directory: string, grant: boolean) => Promise<boolean>;
   /** Ask the user a question at the terminal. Undefined when there is none. */
   ask?: ((question: string) => Promise<string>) | undefined;
   /** Interrupt the running turn of a Codex conversation; see interruptCodexTurn. */

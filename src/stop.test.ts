@@ -7,6 +7,7 @@ import { main as start } from "./start.ts";
 import { main as stop } from "./stop.ts";
 import { crew } from "./testing/coordination-kit.ts";
 import { type Client, codes, id, SOCKET, workspace } from "./testing/workspace.ts";
+import type { ProcessInfo } from "./types.ts";
 
 /** Two Claude sessions and one Codex session that run in one checkout. */
 async function running(t: TestContext, settings: Record<string, unknown> = {}) {
@@ -181,14 +182,53 @@ test("stopping a Codex session interrupts the turn that its app server still run
   assert.deepEqual(codes(failed.report), ["codex-turn-not-interrupted"]);
 });
 
-test("a session that cannot be verified is reported and gets no key or signal", async (t) => {
-  const { client, run, signals } = await running(t);
-  client("ada").process.cwd = "/elsewhere";
-  const { code, report } = await run(stop, "ada");
-  assert.equal(code, 1);
-  assert.deepEqual(codes(report), ["session-blocked"]);
-  assert.match(report.problems[0].message, /identity is ambiguous/);
-  assert.deepEqual([client("ada").received, signals], [[], []]);
+test("the process alone identifies a session to stop, whatever its pane shows", async (t) => {
+  const { client, run, signals, tmuxCalls } = await running(t);
+  const [first, second, codex] = [client("ada"), client("ada-2"), client("ada-3")];
+  // The client asks a question before it opens the conversation.
+  codex.process.threadTitleConfigured = true;
+  codex.pane.title = "codex";
+  codex.dialog = "Folder access\nTrust this folder?\n› 1. Trust and continue";
+  Object.assign(codex.pane, { window: "other", name: "other" });
+  first.process.cwd = "/elsewhere";
+  second.pane.frontends = [];
+  const { code, report } = await run(stop, "--crew", "ada");
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.deepEqual(
+    report.sessions.map(({ endedBy }: any) => endedBy),
+    // No pane is known for the second one, so it gets no keys.
+    ["exit", "sigterm", "exit"],
+  );
+  assert.deepEqual(second.received, ["SIGTERM"]);
+  assert.ok(!tmuxCalls.flat().includes("undefined"));
+  assert.deepEqual(signals, [[second.process.pid, "SIGTERM"]]);
+});
+
+test("a session with several or unreadable processes gets no key or signal", async (t) => {
+  for (const change of [
+    (process: ProcessInfo, all: ProcessInfo[]) => {
+      all.push({ ...process, pid: 999 });
+    },
+    (process: ProcessInfo) => {
+      process.unreadable = "working directory";
+    },
+    (process: ProcessInfo) => {
+      process.unreadable = "command line";
+      delete process.conversation;
+    },
+  ]) {
+    // eslint-disable-next-line no-await-in-loop
+    const { client, ports, run, signals } = await running(t);
+    const { processes } = ports;
+    const extra: ProcessInfo[] = [];
+    change(client("ada").process, extra);
+    ports.processes = () => [...processes!(), ...extra];
+    // eslint-disable-next-line no-await-in-loop
+    const { code, report } = await run(stop, "ada");
+    assert.equal(code, 1);
+    assert.deepEqual(codes(report), ["session-blocked"]);
+    assert.deepEqual([client("ada").received, signals], [[], []]);
+  }
 });
 
 test("a session that never reached its checkout stops too", async (t) => {
