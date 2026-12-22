@@ -7,14 +7,9 @@ import { fileURLToPath } from "node:url";
 import { test, type TestContext, vi } from "vitest";
 
 import { parseCommand, workspaceRoot } from "./command-line.ts";
-import { resolveRequest } from "./coordination-cli.ts";
 import { cliCommand, installedMessaging } from "./installed-kits.ts";
 import type { Refusal } from "./refusal.ts";
-import {
-  handoffLaunchPrompt,
-  operatorMessageId,
-  queueOrientation,
-} from "./session-instructions.ts";
+import { operatorMessageId, queueOrientation } from "./session-instructions.ts";
 import { inspectPanes, processes } from "./session-observation.ts";
 import { marker, quote } from "./session-plan.ts";
 import {
@@ -47,7 +42,7 @@ import type {
 const launch = async (ports: Ports, args: string[]) => {
   const request = parseCommand(["start", ...args]);
   const root = workspaceRoot(ports.env ?? process.env, request);
-  const sessions = await launchSessions(ports, resolveRequest(ports, root, request));
+  const sessions = await launchSessions(ports, { ...request, root });
   ports.output?.(JSON.stringify({ sessions }));
 };
 
@@ -317,7 +312,7 @@ test("a lock failure tells contention from a missing or failing flock", () => {
 test("a new window takes its alphabetical place and existing windows stay put", () => {
   const launchInto = (windows: string) => {
     const calls: string[][] = [];
-    launchSession({ ...session(), name: "coordinator" }, "/managed/socket", null, (args) => {
+    launchSession({ ...session(), name: "coordinator" }, "/managed/socket", (args) => {
       calls.push(args);
       if (args[0] === "list-sessions") {
         return "codex-fixture";
@@ -341,143 +336,6 @@ test("a new window takes its alphabetical place and existing windows stay put", 
   // After the last window when every name sorts before it.
   assert.deepEqual(launchInto("@1\talpha\n@3\tbravo"), ["-a", "-t", "@3"]);
   assert.deepEqual(launchInto(""), ["-t", "codex-fixture:"]);
-});
-
-test("--new is limited to launching Claude sessions", async (t) => {
-  await assert.rejects(main({}, ["check", "--new"]), /Unknown option --new for check/);
-  const { ck, root, state } = startupFixture(t, { bare: true });
-  await assert.rejects(
-    launch(
-      {
-        ck,
-        processes: () => [],
-        panes: () => [],
-        tmux: () => assert.fail("rejected --new touched tmux"),
-      },
-      ["--new", "--root", root, "coordinator"],
-    ),
-    /only Claude/,
-  );
-  state.roles[0]!.harness = "claude";
-  state.handoffs = { "ho-1": { state: "preparing", to: "claude", roles: ["coordinator"] } };
-  const kit = join(root, "node_modules/@andornaut/coordination-kit");
-  mkdirSync(join(kit, "dist"), { recursive: true });
-  writeFileSync(
-    join(kit, "package.json"),
-    readFileSync(
-      new URL("../node_modules/@andornaut/coordination-kit/package.json", import.meta.url),
-    ),
-  );
-  writeFileSync(join(kit, "dist", "cli.js"), "", { flag: "wx" });
-  const launches: any[] = [];
-  let report: any;
-  const ports: Ports = {
-    ck,
-    processes: () => [],
-    panes: () => [],
-    tmux: (args) => {
-      if (args[0] === "new-session") {
-        launches.push(args.at(-1));
-      }
-      return args[0] === "new-session" ? "%1" : "";
-    },
-    output: (text) => (report = JSON.parse(text)),
-    startupWait: async () => {},
-  };
-  // Without --handoff, --new creates the registered conversation.
-  await launch(ports, ["--new", "--root", root, "coordinator"]);
-  assert.equal(launches.length, 1);
-  assert.match(launches[0], new RegExp(`'--session-id' '${target}'`));
-  assert.doesNotMatch(launches[0], /'--resume'/);
-  assert.equal(Object.hasOwn(report.sessions[0], "registered"), false);
-  assert.equal(report.sessions[0].initialPrompt, undefined);
-  assert.doesNotMatch(launches[0], /Prepare handoff/);
-  // With --handoff, a role with a registered Claude conversation still gets a fresh one.
-  await launch(ports, ["--new", "--handoff", "ho-1", "--root", root, "coordinator"]);
-  const [session] = report.sessions;
-  assert.notEqual(session.id, target);
-  assert.equal(session.registered, false);
-  assert.equal(launches.length, 2);
-  assert.match(launches[1], new RegExp(`'--session-id' '${session.id}'`));
-  assert.doesNotMatch(launches[1], /'--resume'/);
-  assert.match(readFileSync(session.instructions.path, "utf8"), /\nNot registered yet: first run /);
-});
-
-test("--handoff --new launches a fresh Claude handoff target that joins first", async (t) => {
-  const { ck, root, state } = startupFixture(t);
-  // The coordinator is registered on Codex only; Claude is the handoff target.
-  state.roles[0]!.conversations = { codex: id, claude: null, mistral: null };
-  state.handoffs = {
-    "ho-1": { state: "preparing", to: "claude", roles: ["coordinator"] },
-    "ho-2": { state: "sent", to: "codex", roles: ["coordinator"] },
-  };
-  const launches: string[] = [];
-  let report: any;
-  const ports: Ports = {
-    ck,
-    processes: () => [],
-    panes: () => [],
-    tmux: (args) => {
-      if (args[0] === "new-session") {
-        launches.push(String(args.at(-1)));
-      }
-      return args[0] === "new-session" ? "%1" : "";
-    },
-    output: (text) => (report = JSON.parse(text)),
-  };
-  const held = ["--handoff", "ho-1", "--root", root, "coordinator"];
-  await assert.rejects(
-    launch({ ...ports, tmux: () => assert.fail("unchanged refusal touched tmux") }, held),
-    /coordinator: no registered claude conversation/,
-  );
-  await launch(ports, ["--new", ...held]);
-  const [session] = report.sessions;
-  assert.match(session.id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-  assert.equal(session.registered, false);
-  assert.equal(launches.length, 1);
-  assert.match(launches[0]!, new RegExp(`'--session-id' '${session.id}'`));
-  assert.doesNotMatch(launches[0]!, /'--resume'/);
-  const instructions = readFileSync(session.instructions.path, "utf8");
-  const ckCommand = `node '${join(root, "node_modules/@andornaut/coordination-kit/dist/cli.js")}' --root '${root}'`;
-  assert.ok(
-    instructions.includes(
-      `\nNot registered yet: first run ${ckCommand} role join coordinator and keep the handoff hold.\n`,
-    ),
-  );
-  assert.ok(instructions.includes(`\nCLI: ${ckCommand}\n`));
-  assert.equal(session.orientation.state, "not-sent");
-  assert.equal(session.initialPrompt, "requested");
-  const prompt = handoffLaunchPrompt(root, session, "ho-1", session.instructions);
-  assert.ok(launches[0]!.endsWith(quote(prompt)), "one exact quoted positional prompt");
-  assert.match(prompt, /role join coordinator from this target session/);
-  assert.ok(prompt.includes(session.instructions.path));
-  assert.ok(prompt.includes(root));
-  assert.match(prompt, /handoff show ho-1/);
-  assert.match(prompt, /skill's deterministic coordinating target selection/);
-  assert.match(prompt, /Collect the inbox and resume approved role work only after completion/);
-
-  // A Codex target cannot be created, and --new needs --handoff.
-  state.roles[0]!.conversations = { codex: null, claude: target, mistral: null };
-  await assert.rejects(
-    launch(ports, ["--new", "--handoff", "ho-2", "--root", root, "coordinator"]),
-    (error: Error) =>
-      error.message.endsWith(
-        "cannot create a Codex thread. Launch Codex in the role's tmux window " +
-          `and run ${ckCommand} role join coordinator there`,
-      ),
-  );
-  // A registered Codex target is refused too: --new creates only Claude and Mistral conversations.
-  state.roles[0]!.conversations = { codex: id, claude: target, mistral: null };
-  await assert.rejects(
-    launch(ports, ["--new", "--handoff", "ho-2", "--root", root, "coordinator"]),
-    /--new creates only Claude and Mistral conversations/,
-  );
-  state.roles[0]!.harness = "claude";
-  state.roles[0]!.conversations = { codex: id, claude: null, mistral: null };
-  await assert.rejects(
-    launch(ports, ["--new", "--root", root, "coordinator"]),
-    /coordinator: no registered claude conversation$/,
-  );
 });
 
 test("a launch refuses a role whose working directory is missing", async (t) => {
@@ -545,7 +403,7 @@ test("dead resume uses new quoted command and exact markers, never kill or send-
     pane: "%1",
     cwd: "/repo/it's here",
   };
-  launchSession(current, "/managed/socket", "original+marker/path", (args) => {
+  launchSession(current, "/managed/socket", (args) => {
     calls.push(args);
     return "";
   });
@@ -556,15 +414,11 @@ test("dead resume uses new quoted command and exact markers, never kill or send-
     calls.some((args) => args[0] === "kill-pane" || args[0] === "send-keys"),
     false,
   );
-  assert.equal(
-    calls.find((args) => args.includes("@session-handoff-marker")).at(-1),
-    "original+marker/path",
-  );
 });
 
 test("a missing session joins its existing tmux session", () => {
   const calls: any[] = [];
-  const result = launchSession(session(), "/managed/socket", null, (args) => {
+  const result = launchSession(session(), "/managed/socket", (args) => {
     calls.push(args);
     return args[0] === "list-sessions" ? "codex-fixture" : args[0] === "new-window" ? "%2" : "";
   });
@@ -661,51 +515,6 @@ test("status accepts only exact runtime ownership and preserves live panes", asy
       assert.ok(codes.includes("remote-configuration-mismatch"), name);
     }
   }
-  // Handoff preparation inspects the handoff's sessions as they would launch on its target
-  // harness. Without ADDRESS, status selects the handoff's roles.
-  state.handoffs = { "ho-1": { state: "preparing", to: "claude", roles: ["coordinator"] } };
-  let report: any;
-  const inspect: Ports = {
-    ck,
-    processes: () => [],
-    panes: () => [],
-    output: (text) => (report = JSON.parse(text)),
-  };
-  for (const args of [
-    ["status", ...selection, "--handoff", "ho-1"],
-    ["status", "--root", root, "--handoff", "ho-1"],
-  ]) {
-    // eslint-disable-next-line no-await-in-loop
-    assert.equal(await main(inspect, args), 0);
-    assert.deepEqual(
-      report.sessions.map((entry: Session) => entry.role),
-      ["coordinator"],
-    );
-    assert.equal(report.sessions[0].harness, "claude");
-    assert.equal(report.sessions[0].id, target);
-    assert.equal(report.sessions[0].tmuxSession, "claude-fixture");
-    assert.equal(report.sessions[0].state, "missing");
-  }
-  // An ADDRESS outside the handoff, a missing handoff and a closed one are refused.
-  await assert.rejects(
-    main(inspect, ["status", "--root", root, "--handoff", "ho-1", "reporting"]),
-    (error: Refusal) =>
-      error.code === "address-not-in-handoff" &&
-      error.detail.address === "reporting" &&
-      error.detail.handoff === "ho-1",
-  );
-  await assert.rejects(
-    main(inspect, ["status", "--root", root, "--handoff", "ho-9"]),
-    (error: Refusal) => error.code === "handoff-missing" && error.detail.handoff === "ho-9",
-  );
-  state.handoffs["ho-1"]!.state = "completed";
-  await assert.rejects(
-    main(inspect, ["status", "--root", root, "--handoff", "ho-1"]),
-    (error: Refusal) =>
-      error.code === "handoff-closed" &&
-      error.detail.state === "completed" &&
-      /preparing or sent/.test(error.detail.reason ?? ""),
-  );
 });
 
 test("read-only status defaults to every role and reports an unbound role", async (t) => {
@@ -733,7 +542,7 @@ test("read-only status defaults to every role and reports an unbound role", asyn
   assert.match(art.reason, /no registered claude conversation/);
   await assert.rejects(
     main(ports, ["instructions", "--root", root]),
-    /instructions needs ADDRESS\.\.\. or --handoff ID/,
+    /instructions needs ADDRESS\.\.\.$/,
   );
 });
 
@@ -788,9 +597,6 @@ test("instructions CLI writes orientation only and never launches or messages", 
   writeFileSync(join(root, "docs/roles/reviewer.md"), document);
   state.appInstructions = { reporting: join(root, "docs/roles/reporting.md") };
   state.roles[1]!.instructions = join(root, "docs/roles/reviewer.md");
-  state.handoffs = {
-    "ho-1": { state: "preparing", to: "claude", roles: ["coordinator", "reporting/reviewer"] },
-  };
   let output: any;
   await main(
     {
@@ -802,7 +608,7 @@ test("instructions CLI writes orientation only and never launches or messages", 
         output = JSON.parse(text);
       },
     },
-    ["instructions", "--root", root, "--handoff", "ho-1"],
+    ["instructions", "--root", root, "coordinator", "reporting"],
   );
   assert.equal(output.schema, 3);
   assert.deepEqual(
@@ -814,7 +620,7 @@ test("instructions CLI writes orientation only and never launches or messages", 
   assert.equal(Object.hasOwn(output.sessions[1], "worktree"), false);
   const read = (session: Session) => readFileSync(session.instructions!.path, "utf8");
   const [coordinator, reviewer] = output.sessions.map(read);
-  assert.match(coordinator, /^Role coordinator on claude,/m);
+  assert.match(coordinator, /^Role coordinator on codex,/m);
   const command = cliCommand(installedMessaging(root).cli!, root);
   const dir = dirname(root);
   const expected = [
@@ -823,7 +629,6 @@ test("instructions CLI writes orientation only and never launches or messages", 
     `CLI: ${command}`,
     "State: git worktree list, work list and status reporting/reviewer.",
     `Working directory: ${dir}/reporting`,
-    "Keep the handoff hold.",
     "",
     "## App instructions: docs/roles/reporting.md",
     "",
@@ -836,17 +641,9 @@ test("instructions CLI writes orientation only and never launches or messages", 
   assert.doesNotMatch(coordinator, /instructions:/);
 });
 
-for (const mode of [
-  "normal",
-  "delayed",
-  "held",
-  "unverified",
-  "wrong-pane",
-  "changed-during-wait",
-]) {
+for (const mode of ["normal", "delayed", "unverified", "wrong-pane", "changed-during-wait"]) {
   test(`resume startup boundary: ${mode}`, async (t) => {
     const { ck, root, state } = startupFixture(t);
-    state.handoffs = { "ho-1": { state: "preparing", to: "codex", roles: ["coordinator"] } };
     let launched = false;
     let output: any;
     let waits = 0;
@@ -892,7 +689,7 @@ for (const mode of [
         output = JSON.parse(text);
       },
     };
-    const args = ["--root", root, "coordinator", ...(mode === "held" ? ["--handoff", "ho-1"] : [])];
+    const args = ["--root", root, "coordinator"];
     await launch(ports, args);
     const sent = calls.filter((args) => args.includes("msg"));
     const shouldSend = mode === "normal" || mode === "delayed";
@@ -901,43 +698,11 @@ for (const mode of [
     assert.equal(waits, { delayed: 2, unverified: 8, "changed-during-wait": 1 }[mode] ?? 0);
     const created = calls.find((args) => args.includes("new-session"));
     if (created) {
-      const selected = output.sessions[0];
-      const held = mode === "held";
-      assert.equal(created.at(-1).includes("session-instructions"), held);
-      assert.equal(selected.initialPrompt, held ? "requested" : undefined);
-      if (held) {
-        assert.ok(
-          created
-            .at(-1)
-            .endsWith(quote(handoffLaunchPrompt(root, selected, "ho-1", selected.instructions))),
-        );
-      }
+      assert.ok(!created.at(-1).includes("session-instructions"));
       assert.equal(created[created.indexOf("-n") + 1], "coordinator");
     }
   });
 }
-
-test("an existing live handoff target is preserved without another initial prompt or inbox send", async (t) => {
-  const { ck, root, state } = startupFixture(t);
-  state.roles[0]!.harness = "claude";
-  state.handoffs = { "ho-1": { state: "preparing", to: "codex", roles: ["coordinator"] } };
-  const native = { ...frontend, cwd: root };
-  const current = { ...pane, frontends: [native] };
-  let output: any;
-  await launch(
-    {
-      ck: sendingKit(ck, () => assert.fail("held target was messaged")),
-      processes: () => [native],
-      panes: () => [current],
-      tmux: () => assert.fail("existing target was touched"),
-      output: (text) => (output = JSON.parse(text)),
-    },
-    ["--root", root, "coordinator", "--handoff", "ho-1"],
-  );
-  assert.equal(output.sessions[0].action, "preserved");
-  assert.equal(output.sessions[0].initialPrompt, undefined);
-  assert.equal(output.sessions[0].orientation.state, "not-sent");
-});
 
 test("delayed frontend visibility requires explicit guarded orientation completion", async (t) => {
   const { ck, root } = startupFixture(t);
@@ -1176,25 +941,6 @@ test("status reports a live frontend outside the configured mode and preserves i
 
 test("send flag cannot add messaging to other commands", async () => {
   await assert.rejects(main({}, ["check", "--send"]), /Unknown option --send for check/);
-  await assert.rejects(
-    main({}, ["instructions", "coordinator", "--send", "--handoff", "ho-1"]),
-    /cannot be combined/,
-  );
-});
-
-test("--handoff is accepted only by status, instructions and start, and needs an ID", async () => {
-  for (const command of ["check", "stop"]) {
-    // eslint-disable-next-line no-await-in-loop
-    await assert.rejects(
-      main({}, [command, "--handoff", "ho-1"]),
-      new RegExp(`Unknown option --handoff for ${command}`),
-    );
-  }
-  await assert.rejects(main({}, ["instructions", "--handoff="]), /--handoff needs an ID/);
-  await assert.rejects(
-    main({}, ["start", "--all", "--handoff", "ho-1"]),
-    /--all and --handoff cannot be combined/,
-  );
 });
 
 test("help comes from the command table without inspecting the workspace", async () => {
@@ -1210,11 +956,10 @@ test("help comes from the command table without inspecting the workspace", async
   await main(ports, ["instructions", "-h", "--root", "/nonexistent-coordinator"]);
   assert.match(output, /Usage: workspace-kit instructions ADDRESS\.\.\. \[options\]/);
   assert.match(output, /--send/);
-  assert.match(output, /--handoff ID/);
-  assert.doesNotMatch(output, /--new|--all/);
+  assert.doesNotMatch(output, /--all/);
   await main(ports, ["check", "--help"]);
   assert.match(output, /Usage: workspace-kit check \[ADDRESS\.\.\.\] \[options\]/);
-  assert.doesNotMatch(output, /--send|--new|--handoff|--all/);
+  assert.doesNotMatch(output, /--send|--all/);
   assert.match(output, /--root DIR/);
 });
 
@@ -1244,76 +989,6 @@ test("Vibe native frontend candidate carries the Linux process start ticks", (t)
       startTime: "98765",
     },
   ]);
-});
-
-test("fresh Vibe handoff accepts only the auto-joined exact target revision", async (t) => {
-  const { ck, root, state } = startupFixture(t);
-  state.handoffs = { "ho-1": { state: "preparing", to: "mistral", roles: ["coordinator"] } };
-  const revision = state.revision;
-  let currentPane: Pane | undefined;
-  let currentFrontend: ProcessInfo | undefined;
-  let report: any;
-  await launch(
-    {
-      ck,
-      processes: () => (currentFrontend ? [currentFrontend] : []),
-      panes: () => (currentPane ? [currentPane] : []),
-      tmux: (args) => {
-        if (args[0] !== "new-session") {
-          return "";
-        }
-        const command = args.at(-1)!;
-        const targetId = /'--session-id' '([^']+)'/.exec(command)?.[1];
-        assert.ok(targetId);
-        assert.match(command, /WORKSPACE_KIT_MISTRAL_ROLE=coordinator/);
-        assert.match(command, /COORDINATION_KIT_ROOT=/);
-        assert.match(command, /'-u' 'VIBE_SESSION'/);
-        assert.match(command, /@session-role/);
-        assert.match(command, /session_start hook joins the target/);
-        assert.match(command, /Prepare handoff ho-1 as target role coordinator/);
-        state.roles[0]!.conversations.mistral = targetId;
-        state.roles[0]!.mistralSession = {
-          nativeId: targetId,
-          cwd: root,
-          pid: 42,
-          startTime: "1234",
-        };
-        state.revision++;
-        currentFrontend = {
-          harness: "mistral",
-          id: targetId,
-          pid: 42,
-          startTime: "1234",
-          cwd: root,
-          mode: "auto",
-        };
-        currentPane = {
-          pane: "%1",
-          session: "mistral-fixture",
-          name: "coordinator",
-          role: "coordinator",
-          harness: "mistral",
-          id: targetId,
-          marker: marker(revision, "coordinator", "mistral", targetId),
-          frontends: [currentFrontend],
-        };
-        return "%1";
-      },
-      startupWait: async () => {},
-      output: (text) => (report = JSON.parse(text)),
-    },
-    ["--new", "--handoff", "ho-1", "--root", root, "coordinator"],
-  );
-  const result = report.sessions[0];
-  assert.equal(result.registered, true);
-  assert.equal(result.observedState, "live");
-  assert.equal(result.orientation.state, "not-sent");
-  assert.equal(result.initialPrompt, "requested");
-  const prompt = handoffLaunchPrompt(root, result, "ho-1", result.instructions);
-  assert.match(prompt, /session_start hook joins the target/);
-  assert.doesNotMatch(prompt, /role join coordinator/);
-  assert.equal(state.roles[0]!.harness, "codex");
-  assert.equal(result.id, state.roles[0]!.conversations.mistral);
 });
 
 test("actual tmux inventory format preserves an empty final pane title", (t) => {

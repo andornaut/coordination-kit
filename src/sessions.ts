@@ -1,15 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import {
-  checkoutProblem,
-  hooksDisabled,
-  remoteOriginProblems,
-  writeLaunchSettings,
-} from "./claude-launch.ts";
+import { checkoutProblem, remoteOriginProblems, writeLaunchSettings } from "./claude-launch.ts";
 import { CHANNEL_SERVER } from "./claude-pane.ts";
 import { installCodexPaneHook, setCodexThreadShort } from "./codex-pane.ts";
 import {
@@ -23,20 +17,16 @@ import {
 import {
   countCoordination,
   errorMessage,
-  exactFreshTargetBinding,
-  pendingQuestionRoles,
   readCoordinationStore,
   readRoleList,
-  resolveRequest,
   roleCheck,
   roleCheckBlock,
-  roleEntry,
   selectedRoles,
   staleChannelProblems,
   workspaceLayout,
 } from "./coordination-cli.ts";
 import { deliveryDiagnostics } from "./delivery-runner.ts";
-import { namePrompt, stopFrontend } from "./frontend-stop.ts";
+import { namePrompt } from "./frontend-stop.ts";
 import { installedMessaging } from "./installed-kits.ts";
 import { frontendFile, writePrivate } from "./private-file.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
@@ -47,12 +37,7 @@ import {
   inspectGroup,
   readLastRegroup,
 } from "./session-grouping.ts";
-import {
-  handoffLaunchPrompt,
-  orientationId,
-  queueOrientation,
-  startupInstructions,
-} from "./session-instructions.ts";
+import { orientationId, queueOrientation, startupInstructions } from "./session-instructions.ts";
 import { inspectPanes, missingTmuxServer, processes, runTmux } from "./session-observation.ts";
 import {
   launchArgs,
@@ -69,7 +54,6 @@ import type {
   Pane,
   Ports,
   Request,
-  ResolvedRequest,
   RoleCheckResult,
   RoleList,
   Session,
@@ -194,22 +178,17 @@ export function roleChannel<S extends Pick<Session, "harness" | "id" | "launchCw
   return { ...session, channelConfig: path, channelServer: server };
 }
 
-function paneMarkers(session: Session, handoffMarker?: string | null) {
+function paneMarkers(session: Session) {
   return {
     "session-role": session.role,
     "session-harness": session.harness,
     "agent-thread-id": session.id,
     "session-marker": session.marker,
-    ...(handoffMarker ? { "session-handoff-marker": handoffMarker } : {}),
   };
 }
 
-export function markPane(
-  session: Session,
-  handoffMarker?: string | null,
-  tmux: Tmux = runTmux,
-): void {
-  for (const [key, value] of Object.entries(paneMarkers(session, handoffMarker))) {
+export function markPane(session: Session, tmux: Tmux = runTmux): void {
+  for (const [key, value] of Object.entries(paneMarkers(session))) {
     tmux(["set-option", "-p", "-t", String(session.pane), `@${key}`, String(value)]);
   }
 }
@@ -258,14 +237,12 @@ function prepareCodexPaneHook(
 export function launchSession(
   session: Session,
   socket: string | null,
-  handoffMarker?: string | null,
   tmux: Tmux = runTmux,
   root?: string,
-  initialPrompt?: string,
 ): Session {
   if (session.state === "live") {
     if (session.missingMarkers) {
-      markPane(session, handoffMarker, tmux);
+      markPane(session, tmux);
     }
     const hookReason =
       root && session.harness === "codex" && session.threadTitleConfigured && session.pane
@@ -296,15 +273,13 @@ export function launchSession(
           `WORKSPACE_KIT_MISTRAL_ROLE=${session.role}`,
         ]
       : [`CODEX_CONTROL_SOCKET=${socket}`];
-  const launch = ["env", ...launchEnv, ...launchArgs(session, socket, initialPrompt)]
-    .map(quote)
-    .join(" ");
+  const launch = ["env", ...launchEnv, ...launchArgs(session, socket)].map(quote).join(" ");
   // Preserve early trust/authentication exits for inspection without answering dialogs.
   // Vibe's session_start hook may run before the launcher gets its pane ID. Mark its scope
   // in the pane shell before exec so the native hook can verify the actual owner.
   const beforeLaunch =
     session.harness === "mistral"
-      ? Object.entries(paneMarkers(session, handoffMarker)).map(
+      ? Object.entries(paneMarkers(session)).map(
           ([key, value]) =>
             `tmux set-option -p -t "$TMUX_PANE" ${quote(`@${key}`)} ${quote(value)}`,
         )
@@ -353,7 +328,7 @@ export function launchSession(
       command,
     ]);
   }
-  markPane({ ...session, pane }, handoffMarker, tmux);
+  markPane({ ...session, pane }, tmux);
   const hookReason =
     root && session.harness === "codex" ? prepareCodexPaneHook(root, pane, tmux, true) : undefined;
   tmux(["set-option", "-w", "-t", pane, "automatic-rename", "off"]);
@@ -362,7 +337,6 @@ export function launchSession(
     ...session,
     pane,
     ...(hookReason ? { hookReason } : {}),
-    ...(initialPrompt === undefined ? {} : { initialPrompt: "requested" }),
     action: "launch-requested",
   };
 }
@@ -389,7 +363,7 @@ export async function main(
 /** Run a parsed `status` or `instructions` and return its exit code. */
 export async function runSessionCommand(ports: Ports, request: Request): Promise<number> {
   const root = workspaceRoot(ports.env ?? process.env, request);
-  const sessions = await runSessions(ports, resolveRequest(ports, root, request));
+  const sessions = await runSessions(ports, { ...request, root });
   const unsent = sessions.some((session) =>
     ["not-sent", "unavailable"].includes(session.orientation?.state ?? ""),
   );
@@ -399,7 +373,7 @@ export async function runSessionCommand(ports: Ports, request: Request): Promise
 /**
  * Run `status` or `instructions` for a parsed request, print its report and return its sessions.
  */
-export async function runSessions(ports: Ports, request: ResolvedRequest): Promise<Session[]> {
+export async function runSessions(ports: Ports, request: Request): Promise<Session[]> {
   if (request.command !== "status" && request.command !== "instructions") {
     throw new Error(`Run workspace-kit ${request.command} through its own entry point`);
   }
@@ -414,7 +388,7 @@ export async function runSessions(ports: Ports, request: ResolvedRequest): Promi
  */
 export async function launchSessions(
   ports: Ports,
-  request: ResolvedRequest,
+  request: Request,
   expectedRevision?: number,
 ): Promise<Session[]> {
   return (await sessionReport(ports, request, "launch", expectedRevision)).sessions;
@@ -430,14 +404,13 @@ export async function sendInstructions(
   role: string,
   expectedRevision: number,
 ): Promise<Orientation | undefined> {
-  const request: ResolvedRequest = {
+  const request: Request = {
     command: "instructions",
     addresses: [role],
     all: false,
     root,
-    handoff: null,
+    help: false,
     send: true,
-    newConversation: false,
   };
   const { sessions } = await sessionReport(ports, request, "instructions", expectedRevision);
   return sessions[0]?.orientation;
@@ -499,10 +472,9 @@ export class LaunchRefused extends Error {
   }
 }
 
-/** A problem for each of SESSIONS whose group is not verified. HELD is for handoff targets. */
+/** A problem for each of SESSIONS whose group is not verified. */
 export function unverifiedGroupProblems(
   sessions: Pick<Session, "group" | "regroup" | "role">[],
-  held = false,
 ): Problem[] {
   return sessions
     .filter(({ group }) => group?.state === "unverified")
@@ -512,7 +484,7 @@ export function unverifiedGroupProblems(
         `${role}: the session's group in its app is not verified: ${String(group?.reason)}. ${
           regroup?.action === "scheduled"
             ? "A regroup is scheduled for when the session is idle"
-            : `Run workspace-kit regroup ${role}${held ? " once the handoff completes" : ""}`
+            : `Run workspace-kit regroup ${role}`
         }`,
         role,
       ),
@@ -533,12 +505,11 @@ function unreadablePanes(sessions: Session[], failure: string): Session[] {
 
 async function sessionReport(
   ports: Ports,
-  request: ResolvedRequest,
+  request: Request,
   command: SessionMode,
   expectedRevision?: number,
 ): Promise<{ report: Record<string, unknown>; sessions: Session[] }> {
-  const { addresses, handoff } = request;
-  if (!addresses.length && !handoff && command !== "status") {
+  if (!request.addresses.length && command !== "status") {
     throw new Error("Select at least one ADDRESS");
   }
   const root = workspaceRoot(ports.env ?? process.env, request);
@@ -547,77 +518,19 @@ async function sessionReport(
   const layout = workspaceLayout(roleList);
   const socketPath = roleList.codexControlSocket;
   const roles = selectedRoles(roleList, request);
-  // A handoff target is held: its startup instructions keep the handoff hold and nothing is sent
-  // to it.
-  const relaunch = handoff?.state === "completed";
-  const held = handoff !== null && !relaunch;
-  if (
-    relaunch &&
-    roles.some((role) => {
-      const entry = roleEntry(roleList, role);
-      return entry.harness !== "codex" || entry.conversations.codex !== handoff.targets?.[role];
-    })
-  ) {
-    throw new Error("Completed handoff no longer matches the registered Codex targets");
-  }
-  // Each Claude or Mistral handoff target gets a fresh conversation ID; Coordination Kit
-  // registers it when that session runs role join.
-  const create = command === "launch" && request.newConversation && held;
-  const fresh: Record<string, string> = {};
-  for (const role of create ? roles : []) {
-    const entry = roleEntry(roleList, role);
-    if ((handoff?.to ?? entry.harness) !== "codex") {
-      fresh[role] = randomUUID();
-    }
-  }
   const env = ports.env ?? process.env;
-  // Hooks deliver the prompt of a held target that launches outside its checkout.
-  const withoutHooks = roles.filter((role) => {
-    const entry = roleEntry(roleList, role);
-    if (!held || handoff.to !== "claude" || entry.claudeLaunchCwd === entry.cwd) {
-      return false;
-    }
-    try {
-      return hooksDisabled(root, entry.cwd, env);
-    } catch {
-      // checkoutProblem reports the invalid settings.
-      return false;
-    }
-  });
   const options = {
     roles,
-    create,
-    fresh,
     // Coordination Kit's role check reports unbound roles; status lists them.
     includeUnbound: command === "status",
-    harness: handoff?.to,
     settings,
-    requireNamedPane: relaunch,
-    hooksDisabled: new Set(withoutHooks),
   };
   if (expectedRevision !== undefined && roleList.revision !== expectedRevision) {
     throw new Error("Registry changed; re-plan");
   }
-  let acceptedRoleList = roleList;
   const exactRoleList = () => {
     const current = readRoleList(ports, root);
-    if (current.revision === acceptedRoleList.revision) {
-      return current;
-    }
-    const role = roles.length === 1 ? roles[0] : undefined;
-    const freshId = role ? fresh[role] : undefined;
-    if (
-      held &&
-      create &&
-      (handoff?.to === "claude" || handoff?.to === "mistral") &&
-      role &&
-      freshId &&
-      exactFreshTargetBinding(acceptedRoleList, current, role, handoff.to, freshId)
-    ) {
-      acceptedRoleList = current;
-      return current;
-    }
-    return null;
+    return current.revision === roleList.revision ? current : null;
   };
   // status reports a failed tmux inspection instead of failing; see unreadablePanes.
   const inspection: { failure?: string } = {};
@@ -654,13 +567,10 @@ async function sessionReport(
     inspection.failure === undefined
       ? planned.map((session) => namePrompt(ports.tmux ?? runTmux, session))
       : unreadablePanes(planned, inspection.failure);
-  if (request.newConversation && sessions.some((session) => session.harness === "codex")) {
-    throw new Error("--new creates only Claude and Mistral conversations");
-  }
   if (command === "instructions") {
     sessions = sessions.map((session) => ({
       ...session,
-      instructions: session.id ? startupInstructions(layout, roleList, session, held, true) : null,
+      instructions: session.id ? startupInstructions(layout, roleList, session, true) : null,
     }));
   }
   const warnings: Problem[] = [];
@@ -676,7 +586,7 @@ async function sessionReport(
   // Whether status read every source it reports for the selected roles.
   let complete = inspection.failure === undefined || sessions.every((s) => s.state === "unbound");
   for (const session of sessions) {
-    if (!relaunch && session.state === "live" && !remoteMatches(settings, session)) {
+    if (session.state === "live" && !remoteMatches(settings, session)) {
       problems.push(
         problem(
           "remote-configuration-mismatch",
@@ -685,7 +595,7 @@ async function sessionReport(
         ),
       );
     }
-    if (!relaunch && session.state === "live" && !modeMatches(settings, session)) {
+    if (session.state === "live" && !modeMatches(settings, session)) {
       problems.push(
         problem(
           "mode-mismatch",
@@ -713,9 +623,7 @@ async function sessionReport(
     } catch (error) {
       problems.push(problem("wake-channel-invalid", errorMessage(error), session.role));
     }
-    const found = session.launchCwd
-      ? checkoutProblem(session.role, session.cwd, env, held ? root : undefined)
-      : null;
+    const found = session.launchCwd ? checkoutProblem(session.role, session.cwd, env) : null;
     if (found) {
       problems.push(found);
     }
@@ -766,12 +674,10 @@ async function sessionReport(
       }
       const fresh = observeSession(session.role);
       const eligible =
-        !held &&
         problems.length === 0 &&
         fresh?.state === "live" &&
         remoteMatches(settings, fresh) &&
         modeMatches(settings, fresh) &&
-        fresh.harness === fresh.effectiveHarness &&
         fresh.id === session.id;
       sessions[index] = {
         ...session,
@@ -782,24 +688,16 @@ async function sessionReport(
             : {
                 id: orientationId(session, instructions),
                 state: "not-sent",
-                reason: held
-                  ? "HOLD preparation is artifact-only"
-                  : "Fresh exact live effective owner, matching remote configuration " +
-                    "and launch mode, and unchanged registry required",
+                reason:
+                  "Fresh exact live session, matching remote configuration and launch mode, " +
+                  "and unchanged registry required",
               },
       };
     }
   }
   if (command === "launch") {
     if (problems.length) {
-      throw new LaunchRefused(
-        problems.map(({ message }) => message).join("; ") +
-          (relaunch
-            ? "; if a hand-started frontend cannot be verified, exit it normally and remove " +
-              "its idle unmarked pane before retrying"
-            : ""),
-        problems,
-      );
+      throw new LaunchRefused(problems.map(({ message }) => message).join("; "), problems);
     }
     const lockPath = resolve(layout.stateDir, "session-resume.lock");
     const tmux = ports.tmux ?? runTmux;
@@ -809,67 +707,27 @@ async function sessionReport(
         if (!fresh) {
           throw new Error("Registry changed; re-plan");
         }
-        if (
-          relaunch &&
-          fresh.state === "live" &&
-          (!remoteMatches(settings, fresh) || !modeMatches(settings, fresh))
-        ) {
-          const previous = fresh;
-          const pending = (ports.pendingRoles ?? pendingQuestionRoles)(ports, root);
-          // eslint-disable-next-line no-await-in-loop
-          const stopped = await stopFrontend(
-            previous,
-            (session) => observeSession(session.role, session),
-            ports,
-            pending,
-          );
-          if (stopped.state !== "stopped") {
-            throw new Error(
-              stopped.reason ?? `${fresh.role}: relaunch could not stop the exact frontend`,
-            );
-          }
-          fresh = observeSession(session.role, previous);
-          if (!fresh || !["missing", "dead"].includes(fresh.state ?? "")) {
-            throw new Error(`${session.role}: stopped frontend could not be verified for relaunch`);
-          }
-        }
-        const instructions = startupInstructions(layout, roleList, fresh, held, true);
-        const initialPrompt =
-          held && handoff && fresh.state !== "live"
-            ? handoffLaunchPrompt(root, fresh, handoff.id, instructions)
-            : undefined;
+        const instructions = startupInstructions(layout, roleList, fresh, true);
         if (fresh.state !== "live") {
-          fresh = writeLaunchSettings(layout, roleChannel(layout, true, fresh), env, initialPrompt);
+          fresh = writeLaunchSettings(layout, roleChannel(layout, true, fresh), env);
         }
-        const result = launchSession(
-          request.newConversation ? { ...fresh, create: true } : fresh,
-          socketPath,
-          held ? handoff?.id : null,
-          tmux,
-          root,
-          fresh.launchCwd ? undefined : initialPrompt,
-        );
+        const result = launchSession(fresh, socketPath, tmux, root);
         const observe = () => observeSession(session.role);
         // Start confirms a client prompt of these sessions, verifies their group, moves them to
         // their checkout and then sends the instructions; see reachCheckouts.
         const moving =
           result.action === "launch-requested" &&
           (fresh.launchCwd !== undefined || fresh.remoteControl === true);
-        const started = result.action === "launch-requested" && !held && !moving;
-        const waitForVibeTarget =
-          held && result.action === "launch-requested" && fresh.harness === "mistral";
-        const observed =
-          started || waitForVibeTarget
-            ? // eslint-disable-next-line no-await-in-loop
-              await observeStartup(result, observe, ports.startupWait)
-            : observe();
-        const nativeCwd = acceptedRoleList.roles[session.role]?.codexNativeCwd;
+        const started = result.action === "launch-requested" && !moving;
+        const observed = started
+          ? // eslint-disable-next-line no-await-in-loop
+            await observeStartup(result, observe, ports.startupWait)
+          : observe();
+        const nativeCwd = roleList.roles[session.role]?.codexNativeCwd;
         const grouping: Pick<Session, "groupingStatus" | "groupingReason"> = {};
         if (
-          !held &&
           observed?.state === "live" &&
           observed.harness === "codex" &&
-          observed.effectiveHarness === "codex" &&
           observed.id &&
           observed.pane === result.pane &&
           nativeCwd &&
@@ -895,7 +753,6 @@ async function sessionReport(
           observed.pane === result.pane &&
           observed.id === fresh.id &&
           observed.harness === fresh.harness &&
-          observed.harness === observed.effectiveHarness &&
           remoteMatches(settings, observed) &&
           modeMatches(settings, observed) &&
           exactRoleList()
@@ -903,13 +760,11 @@ async function sessionReport(
             : {
                 id: orientationId(fresh, instructions),
                 state: "not-sent",
-                reason: held
-                  ? "Handoff startup instructions are stored; inbox orientation stays held"
-                  : moving
-                    ? "The session was not ready in its checkout"
-                    : started
-                      ? "Fresh frontend or unchanged binding could not be verified"
-                      : "Existing owner preserved",
+                reason: moving
+                  ? "The session was not ready in its checkout"
+                  : started
+                    ? "Fresh frontend or unchanged binding could not be verified"
+                    : "Existing owner preserved",
                 ...(started
                   ? {
                       nextAction:
@@ -921,15 +776,7 @@ async function sessionReport(
               };
         sessions[index] = {
           ...result,
-          ...(initialPrompt === undefined ? {} : { initialPrompt: "requested" as const }),
           ...grouping,
-          ...(held &&
-          create &&
-          (fresh.harness === "claude" || fresh.harness === "mistral") &&
-          result.id &&
-          acceptedRoleList.roles[session.role]?.conversations[fresh.harness] === result.id
-            ? { registered: true }
-            : {}),
           instructions,
           orientation,
           ...(observed?.state === "live"

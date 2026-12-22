@@ -193,7 +193,6 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
                   pane: paneId,
                   marker: marker(current.roles.revision, current.role.address, "codex", id),
                 },
-                null,
                 tmux,
               );
             }

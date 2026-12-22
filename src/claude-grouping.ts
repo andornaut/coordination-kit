@@ -394,7 +394,7 @@ export async function applyClaude(context: GroupingContext, session: Session): P
     }
     const reason =
       `${errorMessage(error)}. The session is in ${at ?? "an unverified directory"}. ` +
-      `To finish, run ${context.finish ?? `workspace-kit regroup ${role}`} once it is idle`;
+      `To finish, run workspace-kit regroup ${role} once it is idle`;
     const now = context.observe(role);
     return {
       action: "failed",

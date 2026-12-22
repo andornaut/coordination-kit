@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-import { CONVERSATION_ID, errorMessage, isHarness } from "./coordination-cli.ts";
+import { CONVERSATION_ID, errorMessage } from "./coordination-cli.ts";
 import type { Request } from "./types.ts";
 
 // One table defines every command, its options and its help text.
@@ -55,32 +55,14 @@ export const options: Record<string, OptionSpec> = {
     value: "ID",
     description: "Exact native Codex project UUID.",
   },
-  harness: {
-    type: "string",
-    value: "HARNESS",
-    description: "Target harness: claude, codex or mistral.",
-  },
   pane: {
     type: "string",
     value: "%ID",
     description: "Exact tmux pane ID of the managed Codex frontend.",
   },
-  handoff: {
-    type: "string",
-    value: "ID",
-    description:
-      "Select the target sessions of this preparing or sent Coordination Kit handoff, on its " +
-      "target harness. Without ADDRESS, select all of its roles.",
-  },
   send: {
     type: "boolean",
     description: "Send the startup instructions after verifying the exact live session.",
-  },
-  new: {
-    type: "boolean",
-    description:
-      "Create each Claude or Mistral conversation with its registered ID instead of resuming it. " +
-      "With --handoff, each Claude or Mistral target gets a fresh ID instead.",
   },
   "when-idle": {
     type: "boolean",
@@ -121,14 +103,13 @@ export const commands: Record<string, CommandSpec> = {
   },
   status: {
     addresses: "optional",
-    options: ["handoff"],
+    options: [],
     title: "Report sessions, role checks, wakes and the delivery runner.",
     description:
       "Read-only and runtime only. Report each selected session's tmux pane and " +
       "conversation, coordination-kit role check, the workspace wake pause, each role's " +
       "pending questions, active holds and unread messages, and delivery-kit status for " +
-      "the runner. Print one JSON report and exit 0. Without ADDRESS, report every role. " +
-      "--handoff reports the handoff's target sessions as start --handoff would launch them.",
+      "the runner. Print one JSON report and exit 0. Without ADDRESS, report every role.",
   },
   pick: {
     addresses: "optional",
@@ -142,29 +123,24 @@ export const commands: Record<string, CommandSpec> = {
   },
   instructions: {
     addresses: "required",
-    options: ["send", "handoff"],
+    options: ["send"],
     title: "Write the startup instructions of each selected role.",
     description:
       "Write each role's startup instructions under the state directory and print the JSON " +
       "report. --send also sends them to a verified live session, and exits 1 when it " +
       "reports an orientation as not-sent or unavailable. Any problem in the report stops " +
-      "every send. --handoff writes the held startup instructions of each handoff target " +
-      "instead and sends none.",
+      "every send.",
   },
   start: {
     addresses: "all",
-    options: ["all", "handoff", "new"],
+    options: ["all"],
     title: "Launch sessions and start the managed delivery runner.",
     description:
       "Keep live sessions, launch missing or exited sessions in their app checkouts, " +
       "send each launched session its startup instructions and name each Codex thread " +
       "after its session. --all selects every role, starts the workspace's Delivery Kit " +
       "runner if this workspace manages it and is missing, and resumes workspace wakes " +
-      "after verifying them all. With ADDRESS, leave the runner and wakes alone. " +
-      "--handoff prepares held handoff targets: it skips the role check, sends no startup " +
-      "instructions, marks each launched pane with the handoff ID and leaves the runner " +
-      "and wakes alone. For completed Codex handoffs, relaunch only exact accepted targets " +
-      "whose frontend needs the configured launch mode or remote socket.",
+      "after verifying them all. With ADDRESS, leave the runner and wakes alone.",
   },
   regroup: {
     addresses: "all",
@@ -194,15 +170,6 @@ export const commands: Record<string, CommandSpec> = {
       "Assign only the explicitly selected effective Codex roles to the exact project ID. " +
       "Requires a compatible Coordination Kit release and revalidates the registry before " +
       "each assignment. Print verified native membership. No session launch or checkout change.",
-  },
-  "handoff-open": {
-    addresses: "required",
-    options: ["harness"],
-    title: "Open a handoff for an explicitly authorized target pull.",
-    description:
-      "Internal handoff workflow command. Resolve the selected addresses to exact registered " +
-      "roles and open a Coordination Kit handoff using the workspace operator context. " +
-      "Print the Coordination Kit receipt. Requires explicit ADDRESS and --harness.",
   },
   rebind: {
     addresses: "optional",
@@ -247,9 +214,6 @@ function synopsis(command: string): string {
   }
   if (command === "rebind") {
     return "rebind --pane %ID";
-  }
-  if (command === "handoff-open") {
-    return "handoff-open --harness HARNESS ADDRESS...";
   }
   if (command === "project-check" || command === "project-assign") {
     return `${command} --project ID ADDRESS...`;
@@ -433,11 +397,8 @@ function parseRequest(command: string, args: string[]): Request {
     addresses: [...new Set(positionals)],
     all: values.all === true,
     root: text(values.root),
-    handoff: text(values.handoff),
     send: values.send === true,
-    newConversation: values.new === true,
     ...(typeof values.pane === "string" ? { pane: values.pane } : {}),
-    ...(isHarness(values.harness) ? { harness: values.harness } : {}),
     ...(values["when-idle"] === true ? { whenIdle: true } : {}),
     ...(typeof values.project === "string" ? { project: values.project } : {}),
   };
@@ -450,37 +411,20 @@ function parseRequest(command: string, args: string[]): Request {
   ) {
     throw usage("rebind needs --pane %ID and no ADDRESS");
   }
-  if (command === "handoff-open" && !request.harness) {
-    throw usage("handoff-open needs --harness claude, codex or mistral");
-  }
   if (
     (command === "project-check" || command === "project-assign") &&
     (!request.project || !CONVERSATION_ID.test(request.project))
   ) {
     throw usage(`${command} needs --project UUID`);
   }
-  if (values.handoff === "") {
-    throw usage("--handoff needs an ID");
-  }
-  const handoff = request.handoff !== undefined;
   if (request.all && positionals.length) {
     throw usage("ADDRESS and --all cannot be combined");
   }
-  if (request.all && handoff) {
-    throw usage("--all and --handoff cannot be combined");
+  if (addresses === "all" && !positionals.length && !request.all) {
+    throw usage(`${command} needs ADDRESS... or --all`);
   }
-  if (addresses === "all" && !positionals.length && !request.all && !handoff) {
-    const handoffOption = spec(command).options.includes("handoff")
-      ? ", --all or --handoff ID"
-      : "";
-    throw usage(`${command} needs ADDRESS...${handoffOption || " or --all"}`);
-  }
-  if (addresses === "required" && !positionals.length && !handoff) {
-    const handoffOption = spec(command).options.includes("handoff") ? " or --handoff ID" : "";
-    throw usage(`${command} needs ADDRESS...${handoffOption}`);
-  }
-  if (request.send && handoff) {
-    throw usage("--send and --handoff cannot be combined");
+  if (addresses === "required" && !positionals.length) {
+    throw usage(`${command} needs ADDRESS...`);
   }
   return request;
 }

@@ -22,7 +22,7 @@ import {
   type FixtureState,
   roleEntry,
 } from "./testing/coordination-kit.ts";
-import type { Env, Handoff, Ports, ResolvedRequest, Session, Tmux } from "./types.ts";
+import type { Env, Ports, Request, Session, Tmux } from "./types.ts";
 
 const root = "/workspace";
 const notify = ["games-workspace"];
@@ -183,7 +183,6 @@ test(
             }
             assert.equal(request.command, "start");
             assert.equal(request.root, workspace.root);
-            assert.equal(request.handoff, null);
             return [
               {
                 role,
@@ -221,7 +220,7 @@ test(
 );
 
 test("start takes positional addresses without duplicates", () => {
-  assert.deepEqual(parseCommand(["start", "a", "b", "a", "--new"]).addresses, ["a", "b"]);
+  assert.deepEqual(parseCommand(["start", "a", "b", "a"]).addresses, ["a", "b"]);
 });
 
 const claudeId = "12345678-1234-1234-1234-123456789abc";
@@ -277,8 +276,7 @@ const dialog = (option = "❯ 1. I am using this for local development") =>
   ].join("\n");
 
 test("addresses select roles, an app selects all of its roles, unknown ones fail", () => {
-  const select = (addresses: string[], handoff: Handoff | null = null) =>
-    selectedRoles(roleList, { addresses, handoff });
+  const select = (addresses: string[]) => selectedRoles(roleList, { addresses });
   assert.deepEqual(select([]), ["coordinator", "reporting/operator", "reporting/reviewer"]);
   assert.deepEqual(select(["reporting/operator", "reporting/operator"]), ["reporting/operator"]);
   assert.deepEqual(select(["coordinator"]), ["coordinator"]);
@@ -287,17 +285,6 @@ test("addresses select roles, an app selects all of its roles, unknown ones fail
     "reporting/reviewer",
   ]);
   assert.throws(() => select(["nope"]), /Unknown ADDRESS nope/);
-  // A handoff selects its roles, and ADDRESS must stay inside them.
-  const handoff: Handoff = {
-    id: "ho-1",
-    state: "preparing",
-    to: "codex",
-    roles: ["reporting/operator", "reporting/reviewer"],
-  };
-  assert.deepEqual(select([], handoff), ["reporting/operator", "reporting/reviewer"]);
-  assert.deepEqual(select(["reporting/operator"], handoff), ["reporting/operator"]);
-  assert.deepEqual(select(["reporting"], handoff), ["reporting/operator", "reporting/reviewer"]);
-  assert.throws(() => select(["coordinator"], handoff), /coordinator is not in handoff ho-1/);
 });
 
 const channel = "fixture-monitor";
@@ -356,97 +343,6 @@ test("channel confirmation sends one Enter and never answers other prompts", asy
   assert.equal(byRole.a?.result, "channel prompt confirmed");
   assert.match(String(byRole.b?.blocked), /Directory-trust/);
   assert.match(String(byRole.c?.blocked), /not observed/);
-});
-
-test("handoff preparation launches the target harness without runners or wakes", async (t) => {
-  const requests: ResolvedRequest[] = [];
-  const ports = workspacePorts(t, {
-    ...roleState,
-    handoffs: {
-      "ho-1": { state: "preparing", to: "claude", roles: ["reporting/reviewer"] },
-    },
-  });
-  const result = await main(
-    {
-      ...ports,
-      readFile: () => JSON.stringify({ schema: 6, delivery: { managed: true } }),
-      dk: () => assert.fail("held preparation contacted a runner"),
-      launchSessions: async (_ports, request) => {
-        requests.push(request);
-        return [{ role: request.addresses[0], state: "live" }] as Session[];
-      },
-      output: () => {},
-    },
-    ["--root", ports.root, "--handoff", "ho-1", "--new"],
-  );
-  assert.equal(result, 0);
-  assert.equal(requests.length > 0, true);
-  assert.deepEqual(
-    requests.map((request) => request.addresses),
-    [["reporting/reviewer"]],
-  );
-  for (const request of requests) {
-    assert.deepEqual(request.handoff, {
-      id: "ho-1",
-      state: "preparing",
-      to: "claude",
-      roles: ["reporting/reviewer"],
-    });
-    assert.equal(request.newConversation, true);
-  }
-  assert.equal(
-    ports.ck.calls.some(({ args }) => args[1] === "resume"),
-    false,
-  );
-  assert.equal(
-    ports.ck.calls.some(({ args }) => args.join(" ").startsWith("role check")),
-    false,
-    "handoff preparation skips the role check",
-  );
-});
-
-test("start reports the fresh conversation of an unregistered handoff target", async (t) => {
-  const ports = workspacePorts(t, {
-    ...roleState,
-    handoffs: { "ho-1": { state: "sent", to: "claude", roles: ["coordinator"] } },
-  });
-  const conversation = "0f0e0d0c-0b0a-4908-8706-050403020100";
-  // No pane, so start does not wait for a channel prompt.
-  const output: string[] = [];
-  const result = await main(
-    {
-      ...ports,
-      readFile: () => JSON.stringify({ schema: 6 }),
-      launchSessions: async (_ports, request) => {
-        return [
-          {
-            role: request.addresses[0],
-            harness: "claude",
-            id: conversation,
-            registered: false,
-            state: "missing",
-            observedState: "unverified",
-            action: "launch-requested",
-            initialPrompt: "requested",
-          },
-        ] as Session[];
-      },
-      output: (text) => output.push(text),
-    },
-    ["--root", ports.root, "--handoff", "ho-1", "--new", "coordinator"],
-  );
-  assert.equal(result, 0);
-  assert.deepEqual(JSON.parse(output[0]!).sessions, [
-    {
-      role: "coordinator",
-      harness: "claude",
-      state: "unverified",
-      action: "launch-requested",
-      initialPrompt: "requested",
-      conversation,
-      registered: false,
-    },
-  ]);
 });
 
 test("start launches only roles whose role check passes, one check per role", async (t) => {
@@ -513,7 +409,7 @@ test("an unscoped start skips unbound roles and a selected one is blocked", asyn
   const ports = {
     ...workspacePorts(t, state),
     readFile: () => JSON.stringify({ schema: 6 }),
-    launchSessions: async (_ports: Ports, request: ResolvedRequest) => {
+    launchSessions: async (_ports: Ports, request: Request) => {
       launched.push(request.addresses[0]);
       if (request.addresses[0] === "unbound") {
         throw new Error("unbound: no registered codex conversation");
@@ -606,46 +502,6 @@ test("start passes the role list revision on and a scoped start leaves the runne
   );
 });
 
-test("start syncs the managed skills first and a failed sync launches nothing", async (t) => {
-  const ports = workspacePorts(t, roleState);
-  const output: string[] = [];
-  let launches = 0;
-  const run = () =>
-    main(
-      {
-        ...ports,
-        readFile: () => JSON.stringify({ schema: 6 }),
-        launchSessions: async (_ports, request) => {
-          launches += 1;
-          return [{ role: request.addresses[0], state: "live" }] as Session[];
-        },
-        output: (text) => output.push(text),
-      },
-      ["--root", ports.root, "coordinator"],
-    );
-  const report = (index: number) => JSON.parse(output[index]!) as Record<string, unknown>;
-  const skill = join(ports.root, ".agents/skills/workspace-handoff/SKILL.md");
-  assert.equal(await run(), 0);
-  assert.deepEqual(report(0).skillSync, { updated: ["workspace-handoff"] });
-  assert.ok(existsSync(skill));
-  assert.equal(await run(), 0);
-  assert.deepEqual(report(1).skillSync, { updated: [] });
-
-  rmSync(skill);
-  mkdirSync(skill);
-  assert.equal(await run(), 1);
-  assert.equal(launches, 2);
-  assert.deepEqual(report(2), {
-    schema: 2,
-    sessions: [],
-    runner: null,
-    wakes: { paused: false, resumed: false },
-    skillSync: null,
-    problems: [{ code: "skills-install-failed", message: `${skill} is not a regular file` }],
-    warnings: [],
-  });
-});
-
 test("start names each Codex thread it launches or keeps, and a failure only adds a problem", async (t) => {
   const socket = "/run/codex/control.sock";
   const state = { ...roleState, codexControlSocket: socket };
@@ -655,7 +511,7 @@ test("start names each Codex thread it launches or keeps, and a failure only add
   const ports = {
     ...workspacePorts(t, state),
     readFile: () => JSON.stringify({ schema: 6 }),
-    launchSessions: async (_ports: Ports, request: ResolvedRequest) => {
+    launchSessions: async (_ports: Ports, request: Request) => {
       const role = String(request.addresses[0]);
       const codex = role === "reporting/reviewer";
       return [
@@ -752,7 +608,6 @@ test("an occupied title hook reports a problem and keeps every exact live fronte
         launchSession(
           session,
           state.codexControlSocket,
-          null,
           (args) => {
             writes.push(args);
             if (first && args[0] === "show-options" && args.at(-1) === "pane-title-changed[1000]") {
@@ -788,62 +643,6 @@ test("an occupied title hook reports a problem and keeps every exact live fronte
   assert.ok(writes.some((args) => args[0] === "set-hook" && args[3] === "%2"));
 });
 
-for (const harness of ["claude", "mistral"] as const) {
-  test(`${harness} handoff startup carries the exact fresh target revision to the next selected role`, async (t) => {
-    const state: FixtureState = {
-      revision: 10,
-      roles: [
-        roleEntry("first", { harness: "codex", conversations: { codex: codexId } }),
-        roleEntry("second", { harness: "codex", conversations: { codex: codexId } }),
-      ],
-      handoffs: { "ho-1": { state: "preparing", to: harness, roles: ["first", "second"] } },
-    };
-    const workspace = workspacePorts(t, state);
-    const revisions: number[] = [];
-    const output: string[] = [];
-    const targets = [
-      "12345678-1234-1234-1234-123456789abc",
-      "98765432-1234-1234-1234-123456789abc",
-    ];
-    const code = await main(
-      {
-        ...workspace,
-        readFile: () => JSON.stringify({ schema: 6 }),
-        launchSessions: async (_ports, request, revision) => {
-          revisions.push(revision!);
-          const role = request.addresses[0]!;
-          const fresh = targets[revisions.length - 1]!;
-          const entry = state.roles!.find((r) => r.address === role)!;
-          entry.conversations[harness] = fresh;
-          if (harness === "claude") {
-            entry.clearedFrom = [];
-          }
-          workspace.ck.state.revision = workspace.ck.state.revision! + 1;
-          return [
-            {
-              role,
-              harness,
-              id: fresh,
-              registered: true,
-              state: "live",
-              action: "launch-requested",
-            },
-          ] as Session[];
-        },
-        output: (text) => output.push(text),
-        dk: () => assert.fail("handoff touched runner"),
-      },
-      ["--root", workspace.root, "--handoff", "ho-1", "--new"],
-    );
-    assert.equal(code, 0);
-    assert.deepEqual(revisions, [10, 11]);
-    assert.deepEqual(
-      JSON.parse(output[0]!).sessions.map((session: { registered: boolean }) => session.registered),
-      [true, true],
-    );
-  });
-}
-
 test("an inactive bound Vibe session reaches the exact resume planner with its revision", async (t) => {
   const conversation = "12345678-1234-1234-1234-123456789abc";
   const workspace = workspacePorts(t, {
@@ -863,7 +662,7 @@ test("an inactive bound Vibe session reaches the exact resume planner with its r
     message: "Conversation existence unknown",
     subject: "vibe",
   };
-  const requests: { request: ResolvedRequest; revision: number | undefined }[] = [];
+  const requests: { request: Request; revision: number | undefined }[] = [];
   const output: string[] = [];
   const instructions = { path: "/fixture", hash: "hash" };
   const orientation = {

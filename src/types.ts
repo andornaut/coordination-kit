@@ -163,14 +163,11 @@ export interface Orientation {
 export interface Session {
   role: string;
   appId?: string | null;
-  effectiveHarness?: Harness;
   harness: Harness;
   id: string | null;
   cwd: string;
   /** Claude only: the directory the session launches in before it moves to `cwd`, when it differs. */
   launchCwd?: string;
-  /** Why a held Claude handoff target launches in its checkout instead of its launch directory. */
-  launchReason?: string;
   tmuxSession?: string;
   /** The tmux window name. */
   name?: string;
@@ -205,15 +202,11 @@ export interface Session {
   shell?: boolean;
   marker?: string;
   create?: boolean;
-  /** False for a fresh handoff target that Coordination Kit has not registered yet. */
-  registered?: boolean;
   channelConfig?: string;
   channelServer?: string;
   /** The `--settings` file of a session with a `launchCwd`. */
   settingsFile?: string;
   action?: string;
-  /** The delivery of the handoff prompt was requested on a held target launch. */
-  initialPrompt?: "requested";
   instructions?: StartupInstructions | null;
   orientation?: Orientation;
   observedState?: string;
@@ -254,35 +247,13 @@ export interface Request {
   /** start and stop: every registered role, instead of ADDRESS. */
   all: boolean;
   root: string | undefined;
-  /** The ID of the Coordination Kit handoff whose target sessions the command prepares. */
-  handoff: string | undefined;
   send: boolean;
-  newConversation: boolean;
   pane?: string;
   /** project-check and project-assign: the exact native Codex project ID. */
   project?: string;
   /** regroup: wait until each session is idle. */
   whenIdle?: boolean;
-  /** handoff-open: the explicit target harness. */
-  harness?: Harness;
 }
-
-/** A Coordination Kit handoff: its ID, state, target harness and roles. */
-export interface Handoff {
-  id: string;
-  state: "preparing" | "sent" | "completed";
-  to: Harness;
-  roles: string[];
-  /** Exact accepted conversation IDs, present for completed Codex handoffs. */
-  targets?: Record<string, string>;
-}
-
-/**
- * A request with its handoff read from Coordination Kit. With a handoff, the sessions are its
- * held targets until completion, with no runner or wake change. A completed Codex handoff
- * permits relaunch of its exact accepted targets.
- */
-export type ResolvedRequest = Omit<Request, "handoff" | "help"> & { handoff: Handoff | null };
 
 /** The fields Workspace Kit reads from `coordination-kit role check`. */
 export interface RoleCheckReport {
@@ -357,7 +328,7 @@ export interface Ports {
   /** Launch the sessions `start` selected; see launchSessions. */
   launchSessions?: (
     ports: Ports,
-    request: ResolvedRequest,
+    request: Request,
     expectedRevision?: number,
   ) => Promise<Session[]>;
 }

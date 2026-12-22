@@ -7,14 +7,11 @@ import {
   ckJson,
   coordinationCheck,
   countCoordination,
-  exactFreshTargetBinding,
   normaliseCoordinationStatus,
-  normaliseHandoff,
   normaliseQuestionList,
   normaliseRoleList,
   pendingQuestionRoles,
   readCoordinationStore,
-  readHandoff,
   readRoleList,
   roleCheck,
   roleCheckBlock,
@@ -605,103 +602,6 @@ test("coordination check returns its report on exit 0 or 1 and an error otherwis
   );
 });
 
-test("handoff show yields an open handoff's target harness and roles, and refuses others", () => {
-  const ids: Record<string, string> = {
-    "handoff-show-completed": "ho-2",
-    "handoff-show-cancelled": "ho-3",
-    "handoff-show-missing": "ho-9",
-  };
-  const show = (name: string) =>
-    readHandoff({ ck: () => captured[name]! }, "/workspace", ids[name] ?? "ho-1");
-  for (const state of ["preparing", "sent"]) {
-    assert.deepEqual(show(`handoff-show-${state}`), {
-      id: "ho-1",
-      state,
-      to: "codex",
-      roles: ["ada/art", "ada/tech"],
-    });
-  }
-  for (const [name, handoff, state] of [
-    ["handoff-show-completed", "ho-2", "completed"],
-    ["handoff-show-cancelled", "ho-3", "cancelled"],
-  ]) {
-    assert.throws(
-      () => show(name!),
-      (error: Refusal) =>
-        error.code === "handoff-closed" &&
-        error.detail.handoff === handoff &&
-        error.detail.state === state,
-    );
-  }
-  assert.throws(
-    () => show("handoff-show-missing"),
-    (error: Refusal) => error.code === "handoff-missing" && error.detail.handoff === "ho-9",
-  );
-  // The refusal is the last line on stderr.
-  assert.throws(
-    () =>
-      readHandoff(
-        {
-          ck: () => ({
-            status: 3,
-            stderr: 'coordination-kit: note\n{"error":"handoff-missing"}\n',
-          }),
-        },
-        "/",
-        "ho-9",
-      ),
-    (error: Refusal) => error.code === "handoff-missing",
-  );
-  // Another handoff's record, or unexpected output, is not read as the requested one.
-  assert.throws(
-    () => normaliseHandoff(capturedJson("handoff-show-sent"), "ho-2"),
-    /Unexpected coordination-kit handoff show output/,
-  );
-  assert.throws(
-    () =>
-      readHandoff({ ck: () => ({ status: 2, stderr: "coordination-kit: usage\n" }) }, "/", "ho-1"),
-    /coordination-kit handoff show failed: coordination-kit: usage/,
-  );
-});
-
-test("completed Codex handoff accepts the recorded target from Coordination Kit 24.0.0", () => {
-  const fixture = JSON.parse(
-    readFileSync(new URL("./testing/coordination-kit-24.0.0.json", import.meta.url), "utf8"),
-  ) as Record<string, ProcessResult>;
-  const handoff = readHandoff(
-    { ck: () => fixture["handoff-show-completed"]! },
-    "/scratch/ws",
-    "ho-1",
-    true,
-  );
-  const roles = readRoleList(
-    {
-      ck: () => ({
-        status: 0,
-        stdout: JSON.stringify(currentRoleListFixture(JSON.parse(fixture["role-list"]!.stdout!))),
-      }),
-    },
-    "/scratch/ws",
-  );
-  assert.deepEqual(handoff, {
-    id: "ho-1",
-    state: "completed",
-    to: "codex",
-    roles: ["workspace-kit"],
-    targets: { "workspace-kit": id },
-  });
-  assert.equal(
-    roles.roles["workspace-kit"]?.conversations.codex,
-    handoff.targets?.["workspace-kit"],
-  );
-  assert.equal(roles.roles["workspace-kit"]?.harness, handoff.to);
-  assert.equal(roles.roles["workspace-kit"]?.short, "ws-kit");
-  assert.throws(
-    () => normaliseHandoff(capturedJson("handoff-show-completed"), "ho-2", true),
-    (error: Refusal) => error.code === "handoff-closed",
-  );
-});
-
 test("role list requires the current Mistral binding and native proof fields", () => {
   const raw = output();
   const role = raw.roles[0]!;
@@ -766,44 +666,6 @@ test("real Coordination Kit 24.2.0 role list records exact Vibe proof across han
     assert.equal(stage.roles.coordinator!.conversations.mistral, null);
     assert.equal(stage.roles.coordinator!.mistralSession, null);
   }
-});
-
-test("only the exact fresh Vibe target binding permits one revision change", () => {
-  const before = normaliseRoleList(output());
-  const after = structuredClone(before);
-  after.revision++;
-  after.roles["games-workspace"]!.conversations.mistral = id;
-  after.roles["games-workspace"]!.mistralSession = {
-    nativeId: id,
-    cwd: "/games",
-    pid: 1,
-    startTime: "100",
-  };
-  assert.equal(exactFreshTargetBinding(before, after, "games-workspace", "mistral", id), true);
-  after.roles["ada/tech"]!.cwd = "/unexpected";
-  assert.equal(exactFreshTargetBinding(before, after, "games-workspace", "mistral", id), false);
-  after.roles["ada/tech"]!.cwd = before.roles["ada/tech"]!.cwd;
-  after.revision++;
-  assert.equal(exactFreshTargetBinding(before, after, "games-workspace", "mistral", id), false);
-});
-
-test("fresh Claude target join clears only its prior Claude lineage and changes one revision", () => {
-  const before = normaliseRoleList(output());
-  const role = before.roles["games-workspace"]!;
-  role.harness = "codex";
-  role.clearedFrom = [id];
-  const fresh = "98765432-1234-1234-1234-123456789abc";
-  const after = structuredClone(before);
-  after.revision++;
-  after.roles[role.address]!.conversations.claude = fresh;
-  after.roles[role.address]!.clearedFrom = [];
-  assert.equal(exactFreshTargetBinding(before, after, role.address, "claude", fresh), true);
-  // An unrelated role or an unexpected lineage change still fences the next launch.
-  after.roles["ada/tech"]!.clearedFrom = [id];
-  assert.equal(exactFreshTargetBinding(before, after, role.address, "claude", fresh), false);
-  after.roles["ada/tech"]!.clearedFrom = [];
-  after.roles[role.address]!.clearedFrom = [id];
-  assert.equal(exactFreshTargetBinding(before, after, role.address, "claude", fresh), false);
 });
 
 test("only the exact inactive Mistral binding can pass the resume guard", () => {

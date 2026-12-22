@@ -26,7 +26,6 @@
     "docs/design/README.md",
     "docs/design/architecture.md",
     "docs/design/work-tracking.md",
-    "skills",
     "SOURCE_COMMIT"
   ],
   "scripts": {

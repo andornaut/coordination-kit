@@ -107,12 +107,8 @@ function inspectPackage(root: string): void {
     if (docs.some((file) => file.startsWith("docs/work/"))) {
       throw new Error("package must not list docs/work");
     }
-    if (!manifest.files.includes("skills")) {
-      throw new Error("package must list skills");
-    }
     const shipped = files(pkg);
-    const skills = files(join(root, "skills")).map((file) => `skills/${file}`);
-    const expected = [...docs, ...skills, "LICENSE", "dist/cli.js", "package.json"].sort();
+    const expected = [...docs, "LICENSE", "dist/cli.js", "package.json"].sort();
     if (JSON.stringify(shipped) !== JSON.stringify(expected)) {
       throw new Error(`package files differ: ${shipped.join(", ")}`);
     }

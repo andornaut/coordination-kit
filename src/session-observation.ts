@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 
 import { isHarness } from "./coordination-cli.ts";
-import { identity, plan, type PlanOptions } from "./session-plan.ts";
+import { identity, plan } from "./session-plan.ts";
 import type {
   Pane,
   Ports,
@@ -173,7 +173,6 @@ export function observeRegisteredSessions(
   settings: SessionSettings,
   ports: Ports = {},
   previousSession?: Session,
-  target: Pick<PlanOptions, "fresh" | "harness"> = {},
 ): Session[] {
   const roles = Object.keys(roleList.roles);
   if (!roles.length) {
@@ -188,7 +187,6 @@ export function observeRegisteredSessions(
       includeUnbound: true,
       settings,
       previousSession,
-      ...target,
     },
     panes,
     all,

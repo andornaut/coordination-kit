@@ -195,7 +195,7 @@ test("requires an exact registered role while preserving the existing pane bindi
   assert.equal(session.marker, marker(roleList.revision, "ops", "codex", String(id)));
   assert.equal(session.role, "ops");
   const calls: string[][] = [];
-  markPane(session, undefined, (args) => {
+  markPane(session, (args) => {
     calls.push(args);
     return "";
   });
@@ -403,7 +403,7 @@ test("a Claude session on a cleared conversation is the role's session", () => {
   assert.equal(live.id, current);
   assert.equal(live.missingMarkers, true);
   const repairs: string[][] = [];
-  assert.equal(launchSession(live, socket, null, tmux(repairs)).action, "markers-repaired");
+  assert.equal(launchSession(live, socket, tmux(repairs)).action, "markers-repaired");
   assert.deepEqual(
     repairs.find((args) => args.includes("@agent-thread-id")),
     ["set-option", "-p", "-t", "%3", "@agent-thread-id", current],
@@ -417,12 +417,12 @@ test("a Claude session on a cleared conversation is the role's session", () => {
   const dead = select([pane(cleared, [])]);
   assert.equal(dead.state, "dead");
   const relaunch: string[][] = [];
-  launchSession(dead, socket, null, tmux(relaunch));
+  launchSession(dead, socket, tmux(relaunch));
   assert.equal(relaunch[0]![0], "respawn-pane");
   assert.match(relaunch[0]!.at(-1)!, new RegExp(`'--resume' '${current}'`));
   assert.ok(!relaunch[0]!.at(-1)!.includes(cleared));
 
-  // Any other ID still blocks, and a fresh ID does not take the cleared ones.
+  // Any other ID still blocks.
   assert.match(
     String(select([pane(other, [frontend(other)])], [frontend(other)]).reason),
     /Live pane identity is ambiguous/,
@@ -433,13 +433,6 @@ test("a Claude session on a cleared conversation is the role's session", () => {
     /Dead session lacks exact/,
   );
   assert.equal(select([{ ...pane(cleared, []), dead: true, shell: false }]).state, "dead");
-  const fresh = plan(
-    bindings,
-    { ...options, fresh: { maintainer: other } },
-    [pane(cleared, [])],
-    [],
-  )[0]!;
-  assert.equal(fresh.state, "blocked");
 });
 
 test("launches each harness in its mode, with explicit Claude features", () => {
@@ -499,36 +492,6 @@ test("launches each harness in its mode, with explicit Claude features", () => {
       "server:coordination",
     ],
   );
-});
-
-test("handoff launch prompt is one final positional argument on every supported target", () => {
-  const target = {
-    role: "ops",
-    id: "12345678-1234-1234-1234-123456789abc",
-    cwd: "/fixture/it's here",
-    mode: "auto" as const,
-  };
-  const initial = "Prepare ho-1 from the target's exact instructions";
-  for (const [harness, create] of [
-    ["claude", false],
-    ["claude", true],
-    ["codex", false],
-    ["mistral", false],
-    ["mistral", true],
-  ] as const) {
-    const plan = {
-      ...target,
-      harness,
-      create,
-      ...(harness === "claude"
-        ? { channelServer: "coordination-kit", channelConfig: "/fixture/channel.json" }
-        : {}),
-    };
-    const withoutPrompt = launchArgs(plan, socket);
-    const withPrompt = launchArgs(plan, socket, initial);
-    assert.deepEqual(withPrompt, [...withoutPrompt, "--", initial]);
-    assert.deepEqual(identity(socket, withPrompt), identity(socket, withoutPrompt));
-  }
 });
 
 test("identity reads the launch mode from the frontend command line", () => {
@@ -594,7 +557,6 @@ test("Claude launches with its session name as the local and Remote Control titl
   assert.equal(claude.tmuxSession, "claude-ops");
   assert.equal(claude.name, "ada-maintainer");
   assert.equal(claude.title, "ada-maintainer");
-  assert.equal(claude.effectiveHarness, "claude");
   assert.deepEqual(launchArgs(claude, socket), [
     ...localArgs,
     "--remote-control",
@@ -630,14 +592,14 @@ test("Claude launches with its session name as the local and Remote Control titl
   const live = select(settings, [pane], [frontend])[0]!;
   assert.equal(live.state, "live");
   assert.equal(
-    launchSession(live, socket, undefined, () => assert.fail("tmux was called")).action,
+    launchSession(live, socket, () => assert.fail("tmux was called")).action,
     "preserved",
   );
   const [inactive] = select(settings, [{ ...pane, dead: true, frontends: [] }]);
   assert.deepEqual(inactive, { ...claude, state: "dead", pane: "%8" });
 });
 
-test("a role has the same name in both harnesses and across a handoff", () => {
+test("a role has the same name in both harnesses", () => {
   const bindings = structuredClone(roleList);
   const ops = bindings.roles.ops!;
   const conversations = { ...ops.conversations, claude: "20000000-0000-4000-8000-000000000001" };
@@ -670,19 +632,17 @@ test("a role has the same name in both harnesses and across a handoff", () => {
     [single, "faramir"],
     [tech, "ada-tech"],
   ] as const) {
-    for (const effective of ["claude", "codex"] as const) {
-      bindings.roles[app.address] = { ...app, harness: effective };
-      for (const harness of ["claude", "codex"] as const) {
-        const [session] = plan(
-          bindings,
-          { roles: [app.address], harness, settings: workspaceDefaults },
-          [],
-          [],
-        );
-        assert.equal(session?.harness, harness);
-        assert.equal(session?.title, name, `${effective} to ${harness}`);
-        assert.equal(session?.name, name);
-      }
+    for (const harness of ["claude", "codex"] as const) {
+      bindings.roles[app.address] = { ...app, harness };
+      const [session] = plan(
+        bindings,
+        { roles: [app.address], settings: workspaceDefaults },
+        [],
+        [],
+      );
+      assert.equal(session?.harness, harness);
+      assert.equal(session?.title, name);
+      assert.equal(session?.name, name);
     }
   }
 });

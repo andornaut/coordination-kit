@@ -3,7 +3,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { relative, resolve } from "node:path";
 
 import { ckJson, errorMessage, isObject, roleEntry } from "./coordination-cli.ts";
-import { cliCommand, coordinationCommand, installedMessaging } from "./installed-kits.ts";
+import { cliCommand, installedMessaging } from "./installed-kits.ts";
 import type {
   Layout,
   Orientation,
@@ -38,14 +38,13 @@ function instructionsSection(root: string, kind: "App" | "Role", path: string | 
 /**
  * Write or locate a role's startup instructions. They carry only live facts: the role, harness,
  * conversation, registry revision, Coordination Kit command, the sources of its state, working
- * directory and the hold or role join instruction. The app instructions and then the role
+ * directory. The app instructions and then the role
  * instructions follow verbatim, each when Coordination Kit reports it.
  */
 export function startupInstructions(
   layout: Layout,
   roleList: RoleList,
   session: Session,
-  held: boolean,
   write = false,
 ): StartupInstructions {
   const { root, stateDir } = layout;
@@ -58,16 +57,6 @@ export function startupInstructions(
   const appInstructions = roleList.apps[app]?.instructions ?? null;
   const facts = [
     "Startup orientation. Follow the registered scope; keep pending questions, WIP and holds.",
-    // A fresh handoff target joins its role before anything else.
-    ...(session.registered === false
-      ? session.harness === "mistral"
-        ? [
-            "Fresh Vibe handoff target. Its session_start hook joins the role. Keep the handoff hold.",
-          ]
-        : [
-            `Not registered yet: first run ${command} role join ${session.role} and keep the handoff hold.`,
-          ]
-      : []),
     `Role ${session.role} on ${session.harness}, conversation ${session.id}, ` +
       `registry revision ${roleList.revision}.`,
     `CLI: ${command}`,
@@ -80,12 +69,8 @@ export function startupInstructions(
         ]
       : []),
     ...(session.harness === "mistral"
-      ? [
-          `${held ? "After handoff completion, collect" : "Collect"} pending messages manually ` +
-            `with ${command} msg inbox.`,
-        ]
+      ? [`Collect pending messages manually with ${command} msg inbox.`]
       : []),
-    ...(held ? ["Keep the handoff hold."] : []),
     "",
   ].join("\n");
   const text =
@@ -99,33 +84,6 @@ export function startupInstructions(
     writeInstructions([stateDir, instructionsDir], path, text);
   }
   return { path, hash };
-}
-
-/** One initial user prompt for a newly launched held target. The inbox remains held. */
-export function handoffLaunchPrompt(
-  root: string,
-  session: Session,
-  handoff: string,
-  instructions: StartupInstructions,
-): string {
-  const ck = coordinationCommand(root);
-  return [
-    `Prepare handoff ${handoff} as target role ${session.role}, conversation ${session.id}, ` +
-      `in workspace ${JSON.stringify(root)}.`,
-    `Read the startup instructions at ${JSON.stringify(instructions.path)} and the workspace-handoff skill.`,
-    `Check ${ck} handoff show ${handoff} before proceeding and verify this role and target harness.`,
-    session.harness === "mistral"
-      ? "Your Vibe session_start hook joins the target. Verify its recorded native conversation."
-      : `Run ${ck} role join ${session.role} from this target session.`,
-    "Read the handoff again and verify this exact target conversation is recorded.",
-    "Keep the handoff hold, pending questions, independent holds and work in progress.",
-    "Follow the target steps of the workspace-handoff skill within the authorized handoff scope. " +
-      "A source note is optional; recover readiness only at a verified safe boundary. " +
-      "Use the skill's deterministic coordinating target selection. Only that target drives " +
-      "send and completion after all selected roles are ready. " +
-      "Other targets prepare their own role and await completion. " +
-      "Collect the inbox and resume approved role work only after completion.",
-  ].join(" ");
 }
 
 function writeInstructions(directories: string[], path: string, text: string): void {

@@ -54,8 +54,6 @@ export interface FixtureState {
   /** Each listed app's instructions file by app ID; an app without an entry has none. */
   appInstructions?: Record<string, string | null>;
   questions?: unknown[];
-  /** Each handoff `handoff show ID` prints, by ID; another ID is refused as handoff-missing. */
-  handoffs?: Record<string, FixtureHandoff>;
   paused?: boolean;
   /** Problems `check` reports; it exits 1 when there are any. */
   problems?: unknown[];
@@ -73,39 +71,6 @@ export interface FixtureState {
     staleChannels?: unknown[];
   };
   [field: string]: unknown;
-}
-
-export interface FixtureHandoff {
-  state: string;
-  to: string;
-  roles: string[];
-  targets?: Record<string, string>;
-}
-
-/** `handoff show ID` output as Coordination Kit 23 prints it, with fixed times. */
-export function handoffShow(id: string, { roles, state, targets, to }: FixtureHandoff): unknown {
-  const from = to === "claude" ? "codex" : "claude";
-  const at = "2026-12-18T05:32:30.091Z";
-  return {
-    schema: 1,
-    handoff: {
-      from,
-      id,
-      openedAt: at,
-      roles: roles.map((role) => ({
-        from,
-        hold: `handoff-${id}-${role.replaceAll("/", "-")}`,
-        readyAt: null,
-        role,
-        ...(targets ? { target: targets[role] } : {}),
-      })),
-      scope: roles,
-      state,
-      to,
-      updatedAt: at,
-    },
-    holds: [],
-  };
 }
 
 export type FixturePort = CkPort & {
@@ -184,13 +149,6 @@ export function coordinationKit(state: FixtureState): FixturePort {
         complete: (coordination.store as { status?: unknown }).status !== "unavailable",
         wakes: { paused: Boolean(state.paused) },
       };
-    } else if (command === "handoff show") {
-      const id = args[2] ?? "";
-      const handoff = state.handoffs?.[id];
-      if (!handoff) {
-        return { status: 3, stdout: "", stderr: '{"error":"handoff-missing"}\n' };
-      }
-      reply = handoffShow(id, handoff);
     } else if (command === "question list") {
       reply = { schema: 1, questions: state.questions ?? [] };
     } else if (command === "wake pause" || command === "wake resume") {

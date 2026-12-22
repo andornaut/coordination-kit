@@ -3,19 +3,17 @@ import { isAbsolute, resolve } from "node:path";
 
 import { type InstalledCli, installedMessaging } from "./installed-kits.ts";
 import { normaliseProblems, type Problem, problem } from "./problems.ts";
-import { AddressNotInHandoff, HandoffClosed, Refusal, UnknownAddress } from "./refusal.ts";
+import { UnknownAddress } from "./refusal.ts";
 import type {
   AppEntry,
   CkPort,
   Env,
-  Handoff,
   Harness,
   Layout,
   MistralSessionProof,
   Ports,
   ProcessResult,
   Request,
-  ResolvedRequest,
   RoleCheckReport,
   RoleCheckResult,
   RoleEntry,
@@ -93,33 +91,9 @@ export function processFailure(result: ProcessResult, fallback = `exit ${result.
   return result.stderr?.trim() || result.error?.message || fallback;
 }
 
-export function ckJson(
-  ports: Ports,
-  root: string,
-  args: string[],
-  preserveRefusal = false,
-): unknown {
+export function ckJson(ports: Ports, root: string, args: string[]): unknown {
   const command = `coordination-kit ${args.slice(0, 2).join(" ")}`;
   const result = runCk(ports, root, args);
-  if (preserveRefusal && result.status === 3 && !result.error) {
-    // The refusal is the last line on stderr.
-    let refusal: unknown;
-    try {
-      refusal = JSON.parse((result.stderr ?? "").trim().split("\n").at(-1) ?? "");
-    } catch {
-      refusal = null;
-    }
-    if (isObject(refusal) && text(refusal.error)) {
-      const { error, ...details } = refusal;
-      throw new Refusal(
-        error,
-        `${command} refused`,
-        Object.fromEntries(
-          Object.entries(details).filter((entry): entry is [string, string] => text(entry[1])),
-        ),
-      );
-    }
-  }
   if (result.error || result.status !== 0) {
     throw new Error(`${command} failed: ${processFailure(result)}`);
   }
@@ -325,44 +299,6 @@ export function readRoleList(ports: Ports, root: string): RoleList {
   return roleList;
 }
 
-/** Only an exact fresh Claude or Mistral target join may advance the nested launch revision. */
-export function exactFreshTargetBinding(
-  before: RoleList,
-  after: RoleList,
-  role: string,
-  harness: "claude" | "mistral",
-  id: string,
-): boolean {
-  const previous = before.roles[role];
-  const current = after.roles[role];
-  if (
-    !previous ||
-    !current ||
-    previous.harness === harness ||
-    previous.conversations[harness] === id ||
-    current.conversations[harness] !== id ||
-    after.revision !== before.revision + 1
-  ) {
-    return false;
-  }
-  // Native proof is dynamic and independent of the registry revision.
-  const comparable = (list: RoleList) => {
-    const copy = structuredClone(list);
-    for (const entry of Object.values(copy.roles)) {
-      entry.mistralSession = null;
-    }
-    return copy;
-  };
-  const expected = comparable(before);
-  expected.revision = after.revision;
-  expected.roles[role]!.conversations[harness] = id;
-  // Coordination Kit clears the previous Claude conversation's reset lineage on a new target.
-  if (harness === "claude") {
-    expected.roles[role]!.clearedFrom = [];
-  }
-  return JSON.stringify(expected) === JSON.stringify(comparable(after));
-}
-
 /**
  * Workspace paths, all taken from the role list. Each kit keeps its state in
  * `<root>/.<kit>/`, so Workspace Kit's is `<root>/.workspace-kit`.
@@ -405,142 +341,13 @@ export function resolveAddresses(roleList: RoleList, addresses: string[]): strin
   return [...roles].sort();
 }
 
-/**
- * Normalise `handoff show ID` output (Coordination Kit 23):
- *
- *   {"schema": 1, "handoff": {"id", "state", "from", "to", "scope": [ADDRESS...],
- *    "roles": [{"role": ADDRESS, "from", "hold", "readyAt"}], "openedAt", "updatedAt"},
- *    "holds": [...]}
- *
- * `state` is preparing, sent, completed or cancelled. Returns the handoff's ID, state, target
- * harness and role addresses. Only start may opt into a completed Codex handoff, requiring its
- * accepted target conversations. Other closed states are refused.
- */
-export function normaliseHandoff(raw: unknown, id: string, completed = false): Handoff {
-  const handoff = isObject(raw) && raw.schema === 1 ? raw.handoff : undefined;
-  if (
-    !isObject(handoff) ||
-    handoff.id !== id ||
-    !text(handoff.state) ||
-    !isHarness(handoff.to) ||
-    !Array.isArray(handoff.roles) ||
-    !(handoff.roles as unknown[]).every((entry) => isObject(entry) && text(entry.role))
-  ) {
-    throw new Error("Unexpected coordination-kit handoff show output");
-  }
-  if (completed && handoff.state === "completed" && handoff.to === "codex") {
-    const targets = Object.fromEntries(
-      (handoff.roles as { role: string; target?: unknown }[]).map(({ role, target }) => [
-        role,
-        target,
-      ]),
-    );
-    if (
-      Object.keys(targets).length === 0 ||
-      Object.keys(targets).length !== handoff.roles.length ||
-      !Object.values(targets).every(
-        (target): target is string => typeof target === "string" && CONVERSATION_ID.test(target),
-      )
-    ) {
-      throw new Refusal("handoff-target-unverified", `Handoff ${id} has no exact accepted target`, {
-        handoff: id,
-      });
-    }
-    return {
-      id,
-      state: "completed",
-      to: "codex",
-      roles: Object.keys(targets),
-      targets: targets as Record<string, string>,
-    };
-  }
-  if (handoff.state !== "preparing" && handoff.state !== "sent") {
-    throw new HandoffClosed(id, handoff.state);
-  }
-  return {
-    id,
-    state: handoff.state,
-    to: handoff.to,
-    roles: (handoff.roles as { role: string }[]).map(({ role }) => role),
-  };
-}
-
-/**
- * Read the handoff ID with `handoff show ID`. Coordination Kit's refusal, such as
- * handoff-missing, is Workspace Kit's refusal with the handoff ID.
- */
-export function readHandoff(ports: Ports, root: string, id: string, completed = false): Handoff {
-  const result = runCk(ports, root, ["handoff", "show", id]);
-  if (result.status === 3 && !result.error) {
-    // The refusal is the last line on stderr.
-    let refusal: unknown;
-    try {
-      refusal = JSON.parse((result.stderr ?? "").trim().split("\n").at(-1) ?? "");
-    } catch {
-      refusal = null;
-    }
-    if (isObject(refusal) && text(refusal.error)) {
-      throw new Refusal(refusal.error, `coordination-kit refused handoff ${id}`, { handoff: id });
-    }
-  }
-  if (result.error || result.status !== 0) {
-    throw new Error(`coordination-kit handoff show failed: ${processFailure(result)}`);
-  }
-  let output: unknown;
-  try {
-    output = JSON.parse(result.stdout ?? "");
-  } catch {
-    throw new Error("coordination-kit handoff show printed invalid JSON");
-  }
-  return normaliseHandoff(output, id, completed);
-}
-
-/**
- * The roles a command with --handoff selects: the handoff's roles, or ADDRESS, each of whose
- * roles must be in the handoff.
- */
-export function handoffRoles(roleList: RoleList, handoff: Handoff, addresses: string[]): string[] {
-  if (!addresses.length) {
-    return resolveAddresses(roleList, handoff.roles);
-  }
-  for (const address of addresses) {
-    const outside = resolveAddresses(roleList, [address]).some(
-      (role) => !handoff.roles.includes(role),
-    );
-    if (outside) {
-      throw new AddressNotInHandoff(address, handoff.id);
-    }
-  }
-  return resolveAddresses(roleList, addresses);
-}
-
-/** REQUEST with its --handoff read from Coordination Kit, or no handoff. */
-export function resolveRequest(ports: Ports, root: string, request: Request): ResolvedRequest {
-  const { addresses, all, command, newConversation, send } = request;
-  return {
-    command,
-    addresses,
-    all,
-    root: request.root,
-    send,
-    newConversation,
-    handoff:
-      request.handoff === undefined
-        ? null
-        : readHandoff(ports, root, request.handoff, command === "start" && !newConversation),
-  };
-}
-
-/** The roles a request selects: its handoff's, its ADDRESS, or every registered role. */
+/** The roles a request selects: its ADDRESS, or every registered role. */
 export function selectedRoles(
   roleList: RoleList,
-  request: Pick<ResolvedRequest, "addresses" | "handoff">,
+  { addresses }: Pick<Request, "addresses">,
 ): string[] {
-  if (request.handoff) {
-    return handoffRoles(roleList, request.handoff, request.addresses);
-  }
-  return request.addresses.length
-    ? resolveAddresses(roleList, request.addresses)
+  return addresses.length
+    ? resolveAddresses(roleList, addresses)
     : Object.keys(roleList.roles).sort();
 }
 

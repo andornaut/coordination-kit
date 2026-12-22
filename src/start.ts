@@ -15,9 +15,7 @@ import { codexThreadName } from "./codex-thread-name.ts";
 import { EXIT_OK, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
 import {
   errorMessage,
-  exactFreshTargetBinding,
   readRoleList,
-  resolveRequest,
   roleCheckBlock,
   roleEntry,
   selectedRoles,
@@ -34,21 +32,8 @@ import {
   workspaceDk,
 } from "./delivery-runner.ts";
 import { classifyPane, PROMPT_REASONS } from "./frontend-stop.ts";
-import {
-  finishTarget,
-  type HeldResult,
-  strandedTarget,
-  undeliveredProblems,
-} from "./held-target.ts";
-import { BUNDLED_SKILLS, type SkillSync, startSkillSync } from "./managed-skills.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
-import {
-  CODEX_NOT_IDLE,
-  groupingFor,
-  groupingPorts,
-  recordRegroup,
-  scheduleRegroup,
-} from "./session-grouping.ts";
+import { CODEX_NOT_IDLE, groupingFor, recordRegroup, scheduleRegroup } from "./session-grouping.ts";
 import { observeRegisteredSessions, runTmux } from "./session-observation.ts";
 import { modeMatches, remoteMatches, reportedSession } from "./session-plan.ts";
 import {
@@ -72,7 +57,6 @@ import type {
   Ports,
   Regrouped,
   Request,
-  ResolvedRequest,
   RoleList,
   Session,
   StartupInstructions,
@@ -178,7 +162,6 @@ export interface RoleResult {
   problemCode?: ProblemCode | undefined;
   /** The directory a Claude session launched in before moving to its checkout. */
   launchCwd?: string;
-  launchReason?: string;
   /** The group of a launched Claude session. */
   group?: Group;
   /** A turn kept the session from being regrouped. */
@@ -186,8 +169,6 @@ export interface RoleResult {
   regroup?: LastRegroup;
   roleCheck?: unknown;
   prompt?: string | undefined;
-  conversation?: string | null;
-  registered?: boolean;
   /** The Codex thread name outcome: `set`, `unchanged` or `failed` with `nameReason`. */
   nameStatus?: NameStatus | "failed";
   nameReason?: string;
@@ -196,8 +177,6 @@ export interface RoleResult {
   groupingReason?: string;
   instructions?: StartupInstructions | null;
   orientation?: Orientation;
-  initialPrompt?: "requested";
-  handoffPrompt?: HeldResult["handoffPrompt"] | undefined;
 }
 
 /** The actions after which a session runs: launched, kept, or kept with repaired markers. */
@@ -230,27 +209,25 @@ async function nameThread(
   }
 }
 
-type LaunchOptions = Pick<ResolvedRequest, "handoff" | "newConversation">;
-
-// Launch one role's session in its working directory with every start port. Without a handoff,
-// Coordination Kit's role check must pass or confirm an exact saved Vibe binding.
+// Launch one role's session in its working directory with every start port. Coordination Kit's role
+// check must pass or confirm an exact saved Vibe binding.
 export async function launchRole(
   ports: Ports & { launchSessions: NonNullable<Ports["launchSessions"]> },
   roleList: RoleList,
-  options: LaunchOptions,
   role: string,
 ): Promise<RoleResult> {
   const { revision, root } = roleList;
-  if (!options.handoff || options.handoff.state === "completed") {
-    const entry = roleEntry(roleList, role);
-    const mistralResume =
-      !options.handoff && entry.harness === "mistral" && entry.conversations.mistral
-        ? { revision, conversation: entry.conversations.mistral }
-        : undefined;
-    const block = roleCheckBlock(ports, root, role, mistralResume);
-    if (block) {
-      return { role, state: "blocked", ...block };
-    }
+  const { conversations, harness } = roleEntry(roleList, role);
+  const block = roleCheckBlock(
+    ports,
+    root,
+    role,
+    harness === "mistral" && conversations.mistral
+      ? { revision, conversation: conversations.mistral }
+      : undefined,
+  );
+  if (block) {
+    return { role, state: "blocked", ...block };
   }
   let session: Session | undefined;
   try {
@@ -261,9 +238,8 @@ export async function launchRole(
         addresses: [role],
         all: false,
         root,
-        handoff: options.handoff,
+        help: false,
         send: false,
-        newConversation: options.newConversation,
       },
       revision,
     );
@@ -290,25 +266,19 @@ export async function launchRole(
     ...(state !== "live" && session.reason ? { reason: session.reason } : {}),
     ...(state === "blocked" && !session.reason ? { reason: UNEXPLAINED } : {}),
     ...(session.launchCwd ? { launchCwd: session.launchCwd } : {}),
-    ...(session.launchReason ? { launchReason: session.launchReason } : {}),
     ...((session.launchCwd || session.remoteControl) &&
     session.action === "launch-requested" &&
-    session.orientation &&
-    !options.handoff
+    session.orientation
       ? { orientation: session.orientation }
       : {}),
     ...(session.hookReason ? { hookReason: session.hookReason } : {}),
     ...(session.groupingStatus ? { groupingStatus: session.groupingStatus } : {}),
     ...(session.groupingReason ? { groupingReason: session.groupingReason } : {}),
-    ...(session.initialPrompt ? { initialPrompt: session.initialPrompt } : {}),
     ...(session.harness === "mistral"
       ? {
           ...(session.instructions !== undefined ? { instructions: session.instructions } : {}),
           ...(session.orientation ? { orientation: session.orientation } : {}),
         }
-      : {}),
-    ...(session.registered !== undefined
-      ? { conversation: session.id, registered: session.registered }
       : {}),
     ...(await nameThread(
       ports.codexThreadName ?? codexThreadName,
@@ -352,16 +322,15 @@ export function reconcileRunner(ports: RunnerPorts, root: string, notify: string
 }
 
 /**
- * The JSON report of start and stop: {schema, sessions, runner, wakes, problems, warnings}, and
- * for start the managed skill sync as skillSync. The runner is null when the command left the
- * workspace's Delivery Kit runner alone, and wakes is null when stop left the wake pause alone.
+ * The JSON report of start and stop: {schema, sessions, runner, wakes, problems, warnings}. The
+ * runner is null when the command left the workspace's Delivery Kit runner alone, and wakes is null
+ * when stop left the wake pause alone.
  */
 export function formatReport(
   sessions: unknown[],
   runner: RunnerResult | null,
   wakes: Json | null,
   problems: Problem[],
-  skillSync?: SkillSync | null,
 ): string {
   return JSON.stringify(
     {
@@ -369,7 +338,6 @@ export function formatReport(
       sessions: sessions.map(reportedSession),
       runner,
       wakes,
-      ...(skillSync === undefined ? {} : { skillSync }),
       problems,
       warnings: [],
     },
@@ -441,23 +409,16 @@ export const MOVE_TIMEOUT_MS =
 /**
  * Verify the group of each launched session, move it to its checkout, and then send it its startup
  * instructions. The group is the repository of the directory in which the session registers, so it
- * comes before the move. Sessions proceed independently. FRESH is whether the launch created the
- * conversations.
- *
- * A held target of HANDOFF gets no instructions: its launch settings deliver its prompt. A session
- * that does not arrive is blocked and preserved. One whose group is not verified still moves.
+ * comes before the move. Sessions proceed independently. A session that does not arrive is blocked
+ * and preserved. One whose group is not verified still moves.
  */
 export function reachCheckouts(
   ports: PanePorts & Ports,
   roleList: RoleList,
   settings: WorkspaceSettings,
   roles: RoleResult[],
-  handoff: ResolvedRequest["handoff"],
-  fresh: boolean,
 ): Promise<RoleResult[]> {
-  return Promise.all(
-    roles.map((role) => reachCheckout(ports, roleList, settings, role, handoff, fresh)),
-  );
+  return Promise.all(roles.map((role) => reachCheckout(ports, roleList, settings, role)));
 }
 
 async function reachCheckout(
@@ -465,18 +426,10 @@ async function reachCheckout(
   roleList: RoleList,
   settings: WorkspaceSettings,
   role: RoleResult,
-  handoff: ResolvedRequest["handoff"],
-  fresh: boolean,
 ): Promise<RoleResult> {
   const { cwd } = roleEntry(roleList, role.role);
-  const target = handoff
-    ? {
-        harness: handoff.to,
-        fresh: role.conversation ? { [role.role]: role.conversation } : {},
-      }
-    : {};
   const observe = () =>
-    observeRegisteredSessions(roleList, settings, ports, undefined, target).find(
+    observeRegisteredSessions(roleList, settings, ports).find(
       (session) => session.role === role.role,
     );
   const pane = new ClaudePane(ports, String(role.pane), CHANNEL_SERVER, observe);
@@ -496,7 +449,7 @@ async function reachCheckout(
       observe,
       current: () => roleList,
     };
-    established = await groupingFor("claude").establish(context, session, fresh);
+    established = await groupingFor("claude").establish(context, session, false);
     await moveSession(pane, cwd, READY_TIMEOUT_MS, false);
   } catch (error) {
     const exited = error instanceof FrontendExited;
@@ -527,9 +480,6 @@ async function reachCheckout(
     ...(established.busy ? { busy: true } : {}),
     state: "live",
   };
-  if (handoff) {
-    return moved;
-  }
   const orientation = await instructMoved(ports, roleList, role.role, role.orientation);
   return { ...moved, orientation };
 }
@@ -610,11 +560,10 @@ export async function runStart(overrides: Ports, options: Request): Promise<numb
   const root = workspaceRoot(ports.env, options);
   const workspaceSettings = readWorkspaceSettings(root, ports.readFile);
   const roleList = readRoleList(ports, root);
-  const request = resolveRequest(ports, root, options);
   const layout = workspaceLayout(roleList);
   const wake = workspaceWakeControl(root, ports);
   return withWorkspaceLifecycle(layout, () =>
-    startWorkspace(ports, root, layout, request, wake, roleList, workspaceSettings),
+    startWorkspace(ports, root, layout, options, wake, roleList, workspaceSettings),
   );
 }
 
@@ -622,7 +571,7 @@ async function startWorkspace(
   ports: StartPorts,
   root: string,
   layout: Layout,
-  options: ResolvedRequest,
+  options: Request,
   wake: WakeControl,
   roleList: RoleList,
   settings: WorkspaceSettings,
@@ -631,80 +580,17 @@ async function startWorkspace(
   const roles = selectedRoles(roleList, options);
   assertNotifyAddresses(roleList, deliveryNotify);
   const wakesWerePaused = wake.paused?.() === true;
-  // A failed skill sync launches nothing.
-  const synced = startSkillSync(BUNDLED_SKILLS, roleList.root);
-  if (synced.problem) {
-    const wakes = { paused: wakesWerePaused, resumed: false };
-    ports.output(formatReport([], null, wakes, [synced.problem], null));
-    return 1;
-  }
-  // Only start --all manages the runner and resumes wakes; --all excludes --handoff.
+  // Only start --all manages the runner and resumes wakes.
   const manageRunner = deliveryManaged && options.all;
   const roleResults: RoleResult[] = [];
-  const pendingFreshTargets: RoleResult[] = [];
-  let confirmedRoleList = roleList;
-  const refreshFreshTargets = () => {
-    if (!pendingFreshTargets.length) {
-      return;
-    }
-    let current: RoleList;
-    try {
-      current = readRoleList(ports, root);
-    } catch {
-      return;
-    }
-    if (current.revision === confirmedRoleList.revision) {
-      return;
-    }
-    const exact = pendingFreshTargets.find(
-      (result) =>
-        (result.harness === "claude" || result.harness === "mistral") &&
-        typeof result.conversation === "string" &&
-        exactFreshTargetBinding(
-          confirmedRoleList,
-          current,
-          result.role,
-          result.harness,
-          result.conversation,
-        ),
-    );
-    if (exact) {
-      confirmedRoleList = current;
-      exact.registered = true;
-      pendingFreshTargets.splice(pendingFreshTargets.indexOf(exact), 1);
-    }
-  };
-  const held = options.handoff?.state === "completed" ? null : options.handoff;
-  const stranded: NonNullable<ReturnType<typeof strandedTarget>>[] = [];
   for (const role of roles) {
-    refreshFreshTargets();
-    // Such a target is finished rather than launched. --new asks for another one instead.
-    const target =
-      held?.to === "claude" && !options.newConversation
-        ? strandedTarget(ports, confirmedRoleList, settings, held, role)
-        : null;
-    if (target) {
-      stranded.push(target);
-      roleResults.push({ role, harness: "claude", state: "blocked" });
-      continue;
-    }
-    const entry = roleEntry(confirmedRoleList, role);
-    const harness = options.handoff?.to ?? entry.harness;
+    const { conversations, harness } = roleEntry(roleList, role);
     // start --all skips roles that Coordination Kit has not bound.
-    if (options.all && entry.conversations[harness] === null) {
+    if (options.all && conversations[harness] === null) {
       roleResults.push({ role, harness, state: "unbound", action: "none" });
     } else {
       // eslint-disable-next-line no-await-in-loop
-      const result = await launchRole(ports, confirmedRoleList, options, role);
-      roleResults.push(result);
-      if (
-        options.newConversation &&
-        (options.handoff?.to === "claude" || options.handoff?.to === "mistral") &&
-        result.conversation
-      ) {
-        pendingFreshTargets.push(result);
-        refreshFreshTargets();
-      }
+      roleResults.push(await launchRole(ports, roleList, role));
     }
   }
   const channel = CHANNEL_SERVER;
@@ -718,7 +604,7 @@ async function startWorkspace(
   const prompted = mergePrompts(roleResults, prompts);
   const moved = await reachCheckouts(
     ports,
-    confirmedRoleList,
+    roleList,
     settings,
     prompted.filter(
       (result) =>
@@ -726,38 +612,20 @@ async function startWorkspace(
         result.action === "launch-requested" &&
         result.prompt !== undefined,
     ),
-    options.handoff,
-    options.newConversation,
   );
-  const finished: RoleResult[] = held
-    ? await Promise.all(
-        stranded.map((target) =>
-          finishTarget(
-            { ...ports, ...groupingPorts(ports) },
-            confirmedRoleList,
-            settings,
-            held,
-            target,
-          ),
-        ),
-      )
-    : [];
   const settled = prompted.map(
-    (result) =>
-      [...moved, ...finished].find((candidate) => candidate.role === result.role) ?? result,
+    (result) => moved.find((candidate) => candidate.role === result.role) ?? result,
   );
   const runnerPorts: RunnerPorts = {
     dk: ports.dk ?? workspaceDk(root),
     env: ports.env,
   };
   const runner = manageRunner ? reconcileRunner(runnerPorts, root, deliveryNotify) : null;
-  // Last, because a scheduled regroup waits only a bounded time for the locks of start. A held
-  // handoff target is not its role's session yet.
-  const report = held ? settled : scheduleBusy(ports, confirmedRoleList, settled);
+  // Last, because a scheduled regroup waits only a bounded time for the locks of start.
+  const report = scheduleBusy(ports, roleList, settled);
   const problems = [
     ...blockedProblems(report, runner),
     ...unsentProblems(report),
-    ...undeliveredProblems(held, report),
     ...unverifiedGroupProblems(
       // A Codex conversation that is not idle at its launch keeps its earlier directory.
       report.map((result) => {
@@ -767,7 +635,6 @@ async function startWorkspace(
           : result.group;
         return { role, ...(group ? { group } : {}), ...(regroup ? { regroup } : {}) };
       }),
-      held !== null,
     ),
     ...threadNameProblems(report),
     ...report
@@ -790,7 +657,7 @@ async function startWorkspace(
       ),
   ];
   const finish = (wakes: Json, code: number) => {
-    ports.output(formatReport(report, runner, wakes, problems, synced.skillSync));
+    ports.output(formatReport(report, runner, wakes, problems));
     return code;
   };
   const blocked = report.some((r) => r.state === "blocked") || runner?.action === "blocked";

@@ -70,7 +70,6 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
   configure(false);
   const state = {
     revision: 1,
-    handoffs: {},
     roles: [
       roleEntry("app", {
         harness: "claude",
@@ -314,84 +313,6 @@ test("a role whose launch directory is its checkout launches there without a mov
   assert.equal(launch![launch!.indexOf("-c") + 1], cwd);
   assert.doesNotMatch(launch!.at(-1)!, /\/cd |--settings|'--'/);
   assert.equal(sent.length, 1);
-});
-
-/** Hand the role from Codex to Claude; TARGET is its registered Claude conversation. */
-function handoff({ state }: ReturnType<typeof workspace>, target: string | null) {
-  state.roles[0]!.harness = "codex";
-  state.roles[0]!.conversations = { claude: target, codex: fresh, mistral: null };
-  state.handoffs = { "ho-1": { state: "preparing", to: "claude", roles: ["app"] } };
-}
-
-test("a held handoff target launches in the root and gets its prompt from its launch settings", async (t) => {
-  const fixture = workspace(t, { moves: true });
-  const { cwd, launches, root, run, sent, state, typed } = fixture;
-  handoff(fixture, id);
-  const { code, report } = await run(start, "--handoff", "ho-1");
-  assert.equal(code, 0, JSON.stringify(report.problems));
-  const [session] = report.sessions;
-  assert.equal(session.state, "live");
-  assert.equal(session.launchCwd, root);
-  assert.equal(session.initialPrompt, "requested");
-  assert.equal(session.orientation, undefined);
-  assert.deepEqual(sent, []);
-  const [launch] = launches();
-  assert.equal(launch![launch!.indexOf("-c") + 1], root);
-  assert.deepEqual(typed(), [`/cd ${cwd}`, "Enter"]);
-  assert.doesNotMatch(launch!.at(-1)!, /\/cd |'--'|Prepare handoff/);
-  const files = join(root, ".workspace-kit/session-frontends");
-  const settings = () => readFileSync(join(files, `${id}.settings.json`), "utf8");
-  assert.match(readFileSync(join(files, `${id}.prompt.txt`), "utf8"), /^Prepare handoff ho-1 /);
-  assert.match(settings(), /asyncRewake/);
-  // After completion the same conversation starts as an ordinary role session.
-  state.handoffs = {};
-  state.roles[0]!.harness = "claude";
-  fixture.exit();
-  assert.equal((await run(start, "app")).code, 0);
-  assert.equal(launches().length, 2);
-  assert.doesNotMatch(settings(), /asyncRewake/);
-  assert.equal(existsSync(join(files, `${id}.prompt.txt`)), false);
-  assert.equal(sent.length, 1);
-});
-
-test("a fresh held target is verified by its new conversation, and reported when it does not move", async (t) => {
-  for (const moves of [true, false]) {
-    const fixture = workspace(t, { moves });
-    handoff(fixture, null);
-    // eslint-disable-next-line no-await-in-loop
-    const { code, report } = await fixture.run(start, "--handoff", "ho-1", "--new");
-    const [session] = report.sessions;
-    assert.equal(session.registered, false);
-    assert.equal(session.initialPrompt, "requested");
-    assert.equal(session.state, moves ? "live" : "blocked");
-    assert.equal(code, moves ? 0 : 1);
-    assert.deepEqual(
-      report.problems.map((found: any) => found.code),
-      moves ? [] : ["checkout-not-reached"],
-    );
-    assert.deepEqual(fixture.sent, []);
-  }
-});
-
-test("a held target launches in its checkout when settings disable hooks", async (t) => {
-  const fixture = workspace(t);
-  const { cwd, launches, root, run, sent } = fixture;
-  handoff(fixture, id);
-  mkdirSync(join(root, ".claude"));
-  writeFileSync(join(root, ".claude/settings.json"), "{");
-  const refused = await run(start, "--handoff", "ho-1");
-  assert.equal(refused.report.problems[0].code, "checkout-settings-invalid");
-  assert.deepEqual(launches(), []);
-  writeFileSync(join(root, ".claude/settings.json"), JSON.stringify({ disableAllHooks: true }));
-  const { code, report } = await run(start, "--handoff", "ho-1");
-  assert.equal(code, 0);
-  assert.match(report.sessions[0].launchReason, /settings disable the hooks/);
-  assert.equal(report.sessions[0].launchCwd, undefined);
-  const [launch] = launches();
-  assert.equal(launch![launch!.indexOf("-c") + 1], cwd);
-  assert.match(launch!.at(-1)!, /'--' 'Prepare handoff ho-1 /);
-  assert.doesNotMatch(launch!.at(-1)!, /\/cd |--settings/);
-  assert.deepEqual(sent, []);
 });
 
 test("an unusable checkout path or settings file refuses the launch with its own code", async (t) => {

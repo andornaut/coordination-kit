@@ -35,15 +35,7 @@ import {
 import { main as sessions, roleChannel } from "./sessions.ts";
 import { main as start } from "./start.ts";
 import { coordinationKit, type FixtureState, roleEntry } from "./testing/coordination-kit.ts";
-import type {
-  Harness,
-  Layout,
-  Pane,
-  Ports,
-  ProcessInfo,
-  ResolvedRequest,
-  Session,
-} from "./types.ts";
+import type { Harness, Layout, Pane, Ports, ProcessInfo, Request, Session } from "./types.ts";
 import { ConfigMissing } from "./workspace-settings.ts";
 
 function workspace(test: TestContext) {
@@ -88,7 +80,7 @@ test(
         "status",
       ],
       [["check", "--format=yaml"], "Unsupported --format yaml: only json is supported", "check"],
-      [["start"], "start needs ADDRESS..., --all or --handoff ID", "start"],
+      [["start"], "start needs ADDRESS... or --all", "start"],
       [["stop"], "stop needs ADDRESS... or --all", "stop"],
       [
         ["project-check", "--project", "00000000-0000-4000-8000-000000000010"],
@@ -771,7 +763,7 @@ test("start passes the registered role key to the nested session command", async
     {
       ck: coordinationKit(roles),
       readFile: () => JSON.stringify({ schema: 6 }),
-      launchSessions: async (_ports: Ports, request: ResolvedRequest, revision?: number) => {
+      launchSessions: async (_ports: Ports, request: Request, revision?: number) => {
         assert.equal(revision, roles.revision);
         calls.push([request.command, ...request.addresses, request.root]);
         return [{ role: request.addresses[0], state: "live" }] as Session[];
@@ -787,154 +779,9 @@ test("start passes the registered role key to the nested session command", async
     sessions: [{ role: "workspace-coordinator", state: "live" }],
     runner: null,
     wakes: { paused: false, resumed: false },
-    skillSync: { updated: ["workspace-handoff"] },
     problems: [],
     warnings: [],
   });
-});
-
-test("completed Codex handoff relaunches its exact target once and preserves a correct frontend", async (t) => {
-  const layout = workspace(t);
-  const { root } = layout;
-  const id = "12345678-1234-1234-1234-123456789abc";
-  installMessagingFixture(layout, "24.6.0");
-  writeFileSync(
-    join(root, "workspace-kit.json"),
-    JSON.stringify({ schema: 6, tmuxSessionSuffix: "fixture" }),
-  );
-  const state: FixtureState = {
-    revision: 4,
-    roles: [roleEntry("operator", { cwd: root, conversations: { codex: id } })],
-    handoffs: {
-      "ho-1": { state: "completed", to: "codex", roles: ["operator"], targets: { operator: id } },
-    },
-    codexControlSocket: "/tmp/control.sock",
-  };
-  const frontend: ProcessInfo = {
-    pid: 42,
-    harness: "codex",
-    id,
-    cwd: root,
-    remoteRequested: false,
-    mode: "auto",
-  };
-  const pane: Pane = {
-    pane: "%1",
-    session: "codex-fixture",
-    name: "operator",
-    frontends: [frontend],
-  };
-  let live = true;
-  const calls: string[][] = [];
-  const output: string[] = [];
-  const ports: Ports = {
-    ck: coordinationKit(state),
-    processes: () => (live ? [frontend] : []),
-    panes: () => [{ ...pane, frontends: live ? [frontend] : [], shell: !live }],
-    tmux: (args) => {
-      calls.push(args);
-      if (args[0] === "if-shell") {
-        live = false;
-      }
-      if (args[0] === "respawn-pane") {
-        live = true;
-        frontend.remoteRequested = true;
-      }
-      return "";
-    },
-    wakePaused: () => false,
-    sleep: async () => {},
-    startupWait: async () => {},
-    codexThreadName: async () => "unchanged",
-    output: (value) => output.push(value),
-    dk: () => assert.fail("completed handoff leaves delivery alone"),
-    setWakePaused: () => assert.fail("completed handoff leaves wake control alone"),
-  };
-  const args = ["--root", root, "--handoff", "ho-1"];
-  frontend.id = undefined;
-  assert.equal(await start(ports, args), 1);
-  assert.match(output.at(-1)!, /Live pane identity is ambiguous/);
-  Object.assign(frontend, { id });
-  pane.name = "unrelated";
-  assert.equal(await start(ports, args), 1);
-  assert.match(output.at(-1)!, /outside its named pane/);
-  pane.name = "operator";
-  state.questions = [{ id: "q-operator-1", role: "operator", state: "pending" }];
-  assert.equal(await start(ports, args), 1);
-  assert.match(output.at(-1)!, /pending prompt/);
-  assert.equal(calls.filter(([cmd]) => cmd === "if-shell").length, 0);
-  state.questions = [];
-  assert.equal(await start(ports, args), 0);
-  const respawns = calls.filter(([cmd]) => cmd === "respawn-pane");
-  assert.equal(respawns.length, 1);
-  assert.match(respawns[0]!.at(-1)!, new RegExp(id));
-  assert.equal(respawns[0]![3], "%1");
-  assert.equal(respawns[0]![5], root);
-  assert.equal(await start(ports, args), 0);
-  assert.equal(calls.filter(([cmd]) => cmd === "respawn-pane").length, 1);
-  state.roles![0]!.conversations.codex = "87654321-1234-1234-1234-123456789abc";
-  assert.equal(await start(ports, args), 1);
-  assert.match(output.at(-1)!, /no longer matches/);
-  delete state.handoffs!["ho-1"]!.targets;
-  await assert.rejects(start(ports, args), /no exact accepted target/);
-});
-
-test("a first Codex handoff target of a single-role app gets its plain name and workspace group", async (t) => {
-  const layout = workspace(t);
-  const { root } = layout;
-  const id = "12345678-1234-1234-1234-123456789abc";
-  const cwd = join(root, "faramir");
-  mkdirSync(cwd);
-  installMessagingFixture(layout, "24.6.0");
-  writeFileSync(
-    join(root, "workspace-kit.json"),
-    JSON.stringify({ schema: 6, tmuxSessionSuffix: "fixture" }),
-  );
-  const frontend: ProcessInfo = {
-    pid: 42,
-    harness: "codex",
-    id,
-    cwd,
-    remoteRequested: true,
-    mode: "auto",
-  };
-  const named: string[] = [];
-  const grouped: unknown[] = [];
-  const ports: Ports = {
-    ck: coordinationKit({
-      revision: 4,
-      roles: [
-        roleEntry("faramir", {
-          cwd,
-          codexNativeCwd: root,
-          claudeLaunchCwd: root,
-          conversations: { codex: id },
-        }),
-      ],
-      handoffs: {
-        "ho-1": { state: "completed", to: "codex", roles: ["faramir"], targets: { faramir: id } },
-      },
-      codexControlSocket: "/tmp/control.sock",
-    }),
-    processes: () => [frontend],
-    panes: () => [{ pane: "%1", session: "codex-fixture", name: "faramir", frontends: [frontend] }],
-    tmux: () => "",
-    wakePaused: () => false,
-    sleep: async () => {},
-    startupWait: async () => {},
-    codexThreadName: async (_socket, _id, name) => {
-      named.push(name);
-      return "set";
-    },
-    codexThreadGrouping: async (_socket, target) => {
-      grouped.push(target);
-      return "set";
-    },
-    output: () => {},
-  };
-  assert.equal(await start(ports, ["--root", root, "--handoff", "ho-1"]), 0);
-  assert.deepEqual(named, ["faramir"]);
-  assert.deepEqual(grouped, [{ threadId: id, cwd, nativeCwd: root }]);
 });
 
 test("Mistral startup orientation reports manual collection after an exact pending store receipt", () => {

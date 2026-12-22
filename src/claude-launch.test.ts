@@ -22,8 +22,6 @@ import {
   checkoutProblem,
   checkoutSettings,
   hasGitSegment,
-  hooksDisabled,
-  promptHook,
   writeLaunchSettings,
 } from "./claude-launch.ts";
 import { MOVE_TIMEOUT_MS } from "./start.ts";
@@ -211,57 +209,6 @@ test("only a whole .git path segment of an origin URL counts", () => {
   }
 });
 
-test("each launch replaces or removes the prompt of an earlier one", (t) => {
-  const { cwd, dir, env, project } = checkout(t);
-  project(sessionStart({ hooks: [command("own")] }));
-  const layout = { stateDir: join(dir, "state") };
-  const session = { harness: "claude" as const, id: "conversation", cwd, launchCwd: dir };
-  const promptFile = join(dir, "state/session-frontends/conversation.prompt.txt");
-  const settingsFile = join(dir, "state/session-frontends/conversation.settings.json");
-  const groups = () => passed(JSON.parse(readFileSync(settingsFile, "utf8")));
-  const prepare = () => {
-    writeLaunchSettings(layout, session, env, "Prepare");
-    assert.equal(readFileSync(promptFile, "utf8"), "Prepare");
-    assert.equal(statSync(promptFile).mode & 0o777, 0o600);
-    assert.equal(groups().length, 2);
-    assert.deepEqual(groups()[1], promptHook(cwd, promptFile));
-    assert.doesNotMatch(readFileSync(settingsFile, "utf8"), /Prepare/);
-  };
-  prepare();
-  // The same conversation started without a handoff.
-  writeLaunchSettings(layout, session, env);
-  assert.equal(existsSync(promptFile), false);
-  assert.equal(groups().length, 1);
-  assert.doesNotMatch(readFileSync(settingsFile, "utf8"), /asyncRewake/);
-  prepare();
-  // The same conversation launched in its checkout.
-  const inCheckout = { harness: "claude" as const, id: "conversation", cwd };
-  assert.equal(writeLaunchSettings(layout, inCheckout, env).settingsFile, undefined);
-  assert.equal(existsSync(promptFile), false);
-  assert.equal(existsSync(settingsFile), false);
-});
-
-test("hooks count as disabled when any settings file of the launch says so", (t) => {
-  const { cwd, dir, env, local, project, user } = checkout(t);
-  const root = join(dir, "root");
-  mkdirSync(join(root, ".claude"), { recursive: true });
-  const atRoot = (name: string) => (value: unknown) =>
-    writeFileSync(join(root, ".claude", name), JSON.stringify(value));
-  assert.equal(hooksDisabled(root, cwd, env), false);
-  for (const write of [
-    user,
-    project,
-    local,
-    atRoot("settings.json"),
-    atRoot("settings.local.json"),
-  ]) {
-    write({ disableAllHooks: true });
-    assert.equal(hooksDisabled(root, cwd, env), true);
-    write({ disableAllHooks: false });
-    assert.equal(hooksDisabled(root, cwd, env), false);
-  }
-});
-
 // Stands in for Claude: runs a hook as `sh -c`, then runs BODY and prints the hook's outcome.
 const host = (body: string) => `
   const child = require("node:child_process").spawn("sh", ["-c", process.argv[1]]);
@@ -272,61 +219,3 @@ const host = (body: string) => `
     process.exit();
   });
   ${body}`;
-
-test("the prompt hook delivers the exact prompt once, after the session's process moves", (t) => {
-  const { cwd, dir } = checkout(t);
-  const marker = join(dir, "executed");
-  const prompt = `Prepare 'ho-1' "$HOME" \`touch ${marker}\` $(touch ${marker}) %s \\n end`;
-  const promptFile = join(dir, "it's a $(prompt)");
-  const run = (body: string, wait: number) =>
-    JSON.parse(
-      spawnSync(
-        process.execPath,
-        ["-e", host(body), String(promptHook(cwd, promptFile, wait).hooks[0]!.command)],
-        { cwd: dir, encoding: "utf8" },
-      ).stdout,
-    );
-  const move = `setTimeout(() => process.chdir(${JSON.stringify(cwd)}), 500);`;
-  writeFileSync(promptFile, prompt);
-  // A session that never moves gets nothing.
-  assert.deepEqual(run("", 2), { code: 0, stderr: "" });
-  assert.equal(existsSync(promptFile), true);
-  assert.deepEqual(run(move, 10), { code: 2, stderr: `${prompt}\n` });
-  assert.equal(existsSync(promptFile), false);
-  assert.equal(existsSync(marker), false);
-  // Another session start in the same process finds no prompt.
-  assert.deepEqual(run(move, 10), { code: 0, stderr: "" });
-});
-
-test("the prompt hook ends without delivery when the session's process exits", async (t) => {
-  const { cwd, dir } = checkout(t);
-  const promptFile = join(dir, "prompt");
-  const result = join(dir, "result");
-  writeFileSync(promptFile, "Prepare");
-  const hook = String(promptHook(cwd, promptFile, 60).hooks[0]!.command);
-  const parent = spawn(
-    process.execPath,
-    [
-      "-e",
-      `require("node:child_process").spawn("sh", ["-c", process.argv[1]], { stdio: "ignore" });
-       setTimeout(() => process.exit(), 500);`,
-      `(${hook}\n)\necho "$?" > '${result}.tmp' && mv '${result}.tmp' '${result}'`,
-    ],
-    { cwd: dir, stdio: "ignore" },
-  );
-  await once(parent, "exit");
-  for (let checks = 0; checks < 40 && !existsSync(result); checks++) {
-    // eslint-disable-next-line no-await-in-loop
-    await delay(100);
-  }
-  assert.equal(readFileSync(result, "utf8"), "0\n");
-  assert.equal(existsSync(promptFile), true);
-});
-
-test("the prompt hook outlasts both waits of start, and its timeout outlasts the hook", () => {
-  const [hook] = promptHook("/app", "/prompt").hooks;
-  const wait = Number(/-lt (\d+)/.exec(String(hook!.command))?.[1]);
-  assert.ok(wait * 1000 > 60000 + MOVE_TIMEOUT_MS);
-  assert.ok(Number(hook!.timeout) > wait);
-  assert.equal(hook!.asyncRewake, true);
-});

@@ -3,7 +3,6 @@ import { resolve } from "node:path";
 
 import { codexTitleMatches } from "./codex-title.ts";
 import { resolveAddresses, roleEntry } from "./coordination-cli.ts";
-import { coordinationCommand } from "./installed-kits.ts";
 import type {
   Harness,
   LaunchMode,
@@ -148,8 +147,7 @@ export function launchArgs(
 
   const { cwd, launchCwd } = session;
   if (launchCwd !== undefined) {
-    // A prompt would run in the launch directory. Text follows the move: through the inbox, or for a
-    // held handoff target through its launch settings.
+    // A prompt would run in the launch directory, so text follows the move.
     const reason =
       initialPrompt === undefined
         ? checkoutPathReason(cwd)
@@ -341,23 +339,11 @@ export function isSessionConversation(
   );
 }
 
-const HOOKS_DISABLED_REASON =
-  "Launches in its checkout: Claude settings disable the hooks that deliver a handoff prompt " +
-  "after a launch from the workspace root";
-
 export interface PlanOptions {
   roles?: string[];
-  /** The target harness of a --handoff; each role's registered harness without one. */
-  harness?: Harness | undefined;
   includeUnbound?: boolean;
-  /** --handoff --new: create conversations, with a fresh ID per Claude target. */
-  create?: boolean;
-  fresh?: Record<string, string>;
   settings: SessionSettings;
   previousSession?: Session | undefined;
-  requireNamedPane?: boolean;
-  /** Held Claude handoff targets that launch in their checkout because settings disable hooks. */
-  hooksDisabled?: ReadonlySet<string>;
 }
 
 export function plan(
@@ -375,15 +361,11 @@ export function plan(
   const targets = new Set<string>();
   return roles.map((role): Session => {
     const record = roleEntry(roleList, role);
-    const effective = record.harness;
-    const harness = options.harness ?? effective;
-    // A fresh ID replaces the registered conversation.
-    const freshId = options.fresh?.[role];
-    const id = freshId ?? record.conversations[harness];
+    const { harness } = record;
+    const id = record.conversations[harness];
     const { cwd } = record;
     const moves = harness === "claude" && record.claudeLaunchCwd !== cwd;
-    const hooksOff = options.hooksDisabled?.has(role) === true;
-    const launchCwd = moves && !hooksOff ? record.claudeLaunchCwd : undefined;
+    const launchCwd = moves ? record.claudeLaunchCwd : undefined;
     const appId = appForRole(record);
     const tmuxSession = `${harness}-${tmuxSessionSuffix}`;
     const name = sessionName(record);
@@ -398,27 +380,19 @@ export function plan(
     const session: Session = {
       role,
       appId,
-      effectiveHarness: effective,
       harness,
       id: id ?? null,
       cwd,
       ...(launchCwd === undefined ? {} : { launchCwd }),
-      ...(moves && hooksOff ? { launchReason: HOOKS_DISABLED_REASON } : {}),
       tmuxSession,
       name,
       title: name,
-      ...(freshId ? { registered: false as const } : {}),
       ...(remoteControl ? { remoteControl: true, remoteControlTitle: name } : {}),
       mode,
     };
     // Coordination Kit owns bindings: an unbound role has no session to inspect.
     if (!id) {
-      const reason =
-        options.create && harness === "codex"
-          ? "no registered codex conversation, and Workspace Kit cannot create a Codex thread. " +
-            "Launch Codex in the role's tmux window and run " +
-            `${coordinationCommand(roleList.root)} role join ${role} there`
-          : `no registered ${harness} conversation`;
+      const reason = `no registered ${harness} conversation`;
       if (!options.includeUnbound) {
         throw new Error(`${role}: ${reason}`);
       }
@@ -519,12 +493,6 @@ export function plan(
     if (unreadableOwner) {
       state = "blocked";
       reason = `Cannot read ${unreadableOwner.unreadable} for possible owner PID ${unreadableOwner.pid}`;
-    } else if (
-      options.requireNamedPane &&
-      relevant.some((p) => p.session !== tmuxSession || p.name !== name)
-    ) {
-      state = "blocked";
-      reason = "Exact owner is outside its named pane; preserve it";
     } else if (relevant.length > 1 || owners.length > 1) {
       state = "blocked";
       reason = "Multiple candidate panes or frontend processes";
