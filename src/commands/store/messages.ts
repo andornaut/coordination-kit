@@ -1,6 +1,6 @@
-// The `msg` verbs. Identity comes from the session binding: `msg inbox` needs a session, and a
-// plain shell writes as the operator. `msg send` alone names its sender
-// explicitly with `--from`; a duplicate send exits 0 like a stored one.
+// The `msg` verbs. Identity comes from the calling session: `msg inbox` needs one, and a plain
+// shell writes as the operator. `msg send` alone names its sender explicitly with `--from`; a
+// duplicate send exits 0 like a stored one.
 import { isUtf8 } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -10,24 +10,23 @@ import { EXIT_OK, type Handler, jsonLine } from "../../core/cli/io.ts";
 import { systemGit } from "../../core/git.ts";
 import { historyRoles } from "../../store/addresses.ts";
 import {
+  type Addressee,
   MESSAGE_KEY,
   storeClose,
   storeHistory,
   storeInbox,
-  storePeek,
   storePeekMessage,
   storeSend,
   storeTransfer,
 } from "../../store/messages/service.ts";
 import { type MessageLink, StoreError } from "../../store/types.ts";
-import { openWorkTransferTarget } from "../../work/live.ts";
+import { openWorkTarget, openWorkTransferTarget } from "../../work/live.ts";
 import {
   errorMessage,
   fail,
   isoInstant,
   parseOptions,
   refuseBlankValues,
-  required,
   text,
   Usage,
   usage,
@@ -38,10 +37,12 @@ import { storeContext, storeVerb, workReference } from "./context.ts";
 export const MSG_SEND_OPTIONS = {
   body: { type: "string" },
   "body-file": { type: "string" },
-  "default-role": { type: "boolean" },
+  broadcast: { type: "string" },
+  "default-crew": { type: "boolean" },
   from: { type: "string" },
   key: { type: "string" },
   link: { multiple: true, type: "string" },
+  session: { type: "string" },
   to: { type: "string" },
 } as const;
 
@@ -62,7 +63,7 @@ export const MSG_HISTORY_OPTIONS = {
   since: { type: "string" },
 } as const;
 
-export const INBOX_OPTIONS = { all: { type: "boolean" }, peek: { type: "boolean" } } as const;
+export const INBOX_OPTIONS = { peek: { type: "boolean" } } as const;
 
 export const MSG_SHOW_OPTIONS = {} as const;
 
@@ -102,22 +103,52 @@ function sendRequest(args: readonly string[]) {
     throw new Usage("--key takes 1 to 256 letters, digits, '.', '_', ':' or '-'");
   }
   const from = text(values, "from");
-  const to = wellFormedAddress(required(values, "to"));
-  const defaultRole = values["default-role"] === true;
-  if (defaultRole && parseAddress(to).role !== null) {
-    throw new Usage("--default-role needs --to APP", "option-value");
+  const given = (["to", "broadcast", "session"] as const).filter(
+    (name) => values[name] !== undefined,
+  );
+  if (given.length !== 1) {
+    throw new Usage("give exactly one of --to, --broadcast or --session", {
+      kind: "missing",
+      name: "to",
+    });
   }
+  const to = text(values, "to");
+  const defaultRole = values["default-crew"] === true;
+  if (defaultRole && (to === undefined || to.includes(":") || parseAddress(to).role !== null)) {
+    throw new Usage("--default-crew needs --to APP", "option-value");
+  }
+  const session = text(values, "session");
+  const broadcast = text(values, "broadcast");
+  const target: Addressee =
+    session !== undefined
+      ? { session }
+      : broadcast !== undefined
+        ? { broadcast: wellFormedAddress(broadcast) }
+        : {
+            to: to!.includes(":") ? to! : wellFormedAddress(to!),
+            ...(defaultRole ? { defaultRole } : {}),
+          };
   return {
     body,
     file,
     send: {
       links: links(values),
-      to,
-      ...(defaultRole ? { defaultRole } : {}),
       ...(from === undefined ? {} : { from: wellFormedAddress(from) }),
       ...(key === undefined ? {} : { key }),
     },
+    target,
   };
+}
+
+/** `--to APP:WORK_ID` addresses the open item's crew. */
+function addressee(context: ReturnType<typeof storeContext>, send: Addressee): Addressee {
+  if (!("to" in send) || !send.to.includes(":")) {
+    return send;
+  }
+  const item = workReference(context, send.to);
+  const [repository, id] = item.split(":") as [string, string];
+  const { owner } = openWorkTarget(systemGit(context.env), context.layout, { id, repository });
+  return { crew: owner, item };
 }
 
 export const msgSend: Handler = async (io, root, args) => {
@@ -145,7 +176,11 @@ export const msgSend: Handler = async (io, root, args) => {
       }
       text = bytes.toString("utf8");
     }
-    const result = await storeSend(context, { ...request.send, body: text! });
+    const result = await storeSend(context, {
+      ...request.send,
+      ...addressee(context, request.target),
+      body: text!,
+    });
     io.out(jsonLine(result));
     return EXIT_OK;
   } catch (error) {
@@ -250,11 +285,10 @@ export const msgHistory: Handler = storeVerb(
   },
 );
 
-/** `msg inbox [--all] [--peek]`: `--peek` lists the same messages and records nothing. */
-export const inbox: Handler = storeVerb("msg inbox", INBOX_OPTIONS, (context, values) => {
-  const selection = { all: values.all === true };
-  return values.peek === true ? storePeek(context, selection) : storeInbox(context, selection);
-});
+/** `msg inbox [--peek]`: `--peek` lists the same messages and records nothing. */
+export const inbox: Handler = storeVerb("msg inbox", INBOX_OPTIONS, (context, values) =>
+  storeInbox(context, { peek: values.peek === true }),
+);
 
 /** `msg show ID`: one message with its body and wake diagnostics, recording nothing. */
 export const msgShow: Handler = storeVerb(

@@ -143,18 +143,32 @@ export const ABANDONED_CLAIM_MS = 10 * 60_000;
 export const SESSION_NOT_RUNNING = "session-not-running";
 
 /**
- * The session a wake for `role` goes to: its lead when that runs, else the longest-joined session
- * that runs, or may run when the Codex control socket cannot tell. With none, the messages wait.
- * While a local guard holds the crew's wakes, the lead stands in unchecked: the guard refuses it.
+ * Which session of the crew a wake is for: `session` alone, else `prefer` (an item's assignee or a
+ * question's asker) first, then the crew in joining order.
  */
-async function chooseTarget(context: WakeContext, role: string): Promise<Choice> {
+export interface WakeAim {
+  readonly session?: string;
+  readonly prefer?: string | null;
+}
+
+/**
+ * The session a wake for `role` goes to: the first of the aimed sessions that runs, or may run when
+ * the Codex control socket cannot tell. With none, the messages wait. While a local guard holds the
+ * crew's wakes, the first stands in unchecked: the guard refuses it.
+ */
+async function chooseTarget(context: WakeContext, role: string, aim: WakeAim): Promise<Choice> {
   let registry;
   try {
     registry = readRegistry(context.layout);
   } catch (error) {
     return { harness: null, reason: registryWakeReason(error) };
   }
-  const sessions = crewSessions(registry, role);
+  const crew = crewSessions(registry, role);
+  const first = aim.session ?? aim.prefer;
+  const sessions = [
+    ...crew.filter(({ name }) => name === first),
+    ...(aim.session === undefined ? crew.filter(({ name }) => name !== first) : []),
+  ];
   const running =
     sessions.length > 0 && localGuard(context, role).status !== "clear"
       ? new Map([[sessions[0]!.name, true]])
@@ -255,13 +269,21 @@ function checkStoreGuard(context: WakeContext, role: string, harness: Harness): 
 
 const SYSTEM: Actor = { nativeId: null, role: null };
 
-/** Unread originals, less generated work notices whose work moved on. */
-function actionableUnread(store: Store, role: string | null) {
-  return messageRows(store, role, ["sent"]).filter((row) => isCurrentWorkAction(store, row));
-}
-
-function undeliveredIds(store: Store, role: string): string[] {
-  return actionableUnread(store, role).map(({ id }) => id as string);
+/**
+ * Untaken messages, less generated work notices whose work moved on. With `session`, only those
+ * that session may take: not sent to another session alone, and broadcasts it has not taken.
+ */
+function untakenIds(store: Store, role: string, session: string | null): string[] {
+  return messageRows(store, role, ["sent"])
+    .filter(
+      (row) =>
+        isCurrentWorkAction(store, row) &&
+        (session === null ||
+          ((row.session == null || row.session === session) &&
+            (row.recipients == null ||
+              (JSON.parse(row.recipients as string) as string[]).includes(session)))),
+    )
+    .map(({ id }) => id as string);
 }
 
 /** One recipient's wake state: pending since a send, and the outstanding wake if any. */
@@ -491,7 +513,7 @@ async function checkStandaloneBinding(
   const { layout, store } = context;
   store.refresh();
   const { outstanding, pending: needed } = wakeState(store, role);
-  const pending = undeliveredIds(store, role);
+  const pending = untakenIds(store, role, initial.session);
   if (!needed || !pending.length) {
     return { reason: "recipient-wake-changed" };
   }
@@ -651,21 +673,32 @@ export function retryWakeNeeded(context: WakeContext, role: string, id: string):
  * when no messages need a wake, when a prior wake for the same session remains outstanding and
  * covers every sender of the later originals, or when a guard refuses the operation.
  */
-export async function wakeRecipient(context: WakeContext, role: string): Promise<WakeResult> {
+export async function wakeRecipient(
+  context: WakeContext,
+  role: string,
+  aim: WakeAim = {},
+): Promise<WakeResult> {
   const { store } = context;
   const wake = randomUUID();
   store.refresh();
-  if (!wakeState(store, role).pending || undeliveredIds(store, role).length === 0) {
+  if (
+    !wakeState(store, role).pending ||
+    untakenIds(store, role, aim.session ?? null).length === 0
+  ) {
     return { status: "none" };
   }
-  const chosen = await chooseTarget(context, role);
+  const chosen = await chooseTarget(context, role, aim);
   const check =
     projectApp(context.layout) !== null && chosen.harness === "codex" && "session" in chosen
       ? await checkStandaloneBinding(context, role, chosen)
       : undefined;
   const claim = store.transaction<(WakeResult & { reported?: string | null }) | WakeClaim>(() => {
     const state = wakeState(store, role);
-    const messages = undeliveredIds(store, role);
+    const messages = untakenIds(
+      store,
+      role,
+      "session" in chosen ? chosen.session : (aim.session ?? null),
+    );
     const count = messages.length;
     if (!state.pending || count === 0) {
       return { status: "none" };

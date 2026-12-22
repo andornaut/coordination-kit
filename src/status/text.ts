@@ -35,8 +35,8 @@ export function renderText(report: StatusReport): string {
     out,
     "Recorded pending questions",
     fromStore(
-      report.pendingQuestions.flatMap(({ codex, id, options, role, title, work }) => [
-        `- ${id} (${role}${work === null ? "" : `, ${work}`}) ${inline(title)}`,
+      report.pendingQuestions.flatMap(({ codex, crew, id, options, title, work }) => [
+        `- ${id} (${crew}${work === null ? "" : `, ${work}`}) ${inline(title)}`,
         ...(codex === undefined
           ? []
           : [
@@ -66,8 +66,8 @@ export function renderText(report: StatusReport): string {
     "Active holds",
     fromStore(
       report.activeHolds.map(
-        ({ id, reason, role, scope }) =>
-          `- ${id} (${role ?? "owner unknown"}, ${scope}) ${inline(reason)}`,
+        ({ crew, id, reason, scope }) =>
+          `- ${id} (${crew ?? "owner unknown"}, ${scope}) ${inline(reason)}`,
       ),
     ),
   );

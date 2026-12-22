@@ -19,10 +19,21 @@ const opened = (index: ProjectionIndex, event: StoredEvent): void => {
     options: p.options == null ? null : JSON.stringify(p.options),
     reason: null,
     role: text(p, "role"),
+    session: text(p, "session"),
     state: "pending",
     title: text(p, "title"),
     work: text(p, "work"),
   });
+};
+
+/** A session left its crew: its pending questions pass to the lead, or to no session. */
+const left = (index: ProjectionIndex, event: StoredEvent): void => {
+  const session = text(event.payload, "session");
+  for (const row of index.rows("questions")) {
+    if (row.state === "pending" && row.session === session) {
+      updateRow(index, "questions", [row.id!], { session: text(event.payload, "lead") });
+    }
+  }
 };
 
 const answered = (index: ProjectionIndex, event: StoredEvent): void => {
@@ -89,6 +100,7 @@ export const QUESTIONS_PROJECTION: Projection = {
     "question.answered": answered,
     "question.cancelled": cancelled,
     "question.opened": opened,
+    "session.left": left,
   },
   tables: ["questions", "decisions", "holds"],
 };

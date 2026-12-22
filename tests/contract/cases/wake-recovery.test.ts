@@ -65,7 +65,7 @@ describe("wake recovery", () => {
     ]);
     const inbox = (await run(ws, COORDINATOR, ["msg", "inbox"])) as { messages: InboxMessage[] };
     expect(inbox.messages).toMatchObject([
-      { from: "coordination-kit/watchdog", senderVerification: "verified", state: "delivered" },
+      { from: "coordination-kit/watchdog", senderVerification: "verified", state: "taken" },
     ]);
     expect(inbox.messages[0]!.body).toContain(`Wakes for ${tech} keep failing`);
     const { id } = sent[1]!.message as { id: string };

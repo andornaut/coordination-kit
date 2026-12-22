@@ -8,7 +8,8 @@ import { TEST_CONTEXT, TEST_HOST } from "../../core/testFixtures.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { Store } from "../../store/db.ts";
 import { openQuestion, recordQuestionAnswer } from "../../store/decisions/questions.ts";
-import { readInbox, sendMessage } from "../../store/messages/messages.ts";
+import { sendMessage } from "../../store/messages/messages.ts";
+import { takeAll } from "../../store/messages/testInbox.ts";
 import { wakeRecipient, wakeState } from "../../store/messages/wake.ts";
 import { COORDINATOR, GAME, storeFixture, TECH_CODEX } from "../../store/testStore.ts";
 
@@ -97,7 +98,7 @@ describe("Mistral harness core", () => {
       expect(existsSync(wakeFilePath(layout, "archie-tech"))).toBe(false);
       expect(store.index.get("wake_failures", [ROLE])).toBeUndefined();
       expect(wakeState(store, ROLE)).toEqual({ pending: true, outstanding: null });
-      expect(readInbox(store, ACTOR, {}).messages).toHaveLength(3);
+      expect(takeAll(store, ACTOR).messages).toHaveLength(3);
       expect(wakeState(store, ROLE).pending).toBe(false);
     } finally {
       store.close();
@@ -114,7 +115,7 @@ describe("Mistral harness core", () => {
       expect(
         recordQuestionAnswer(TEST_HOST, store, ACTOR, "q-mistral", { by: "user", text: "Yes" })
           .question,
-      ).toMatchObject({ state: "answered", role: ROLE });
+      ).toMatchObject({ crew: ROLE, state: "answered" });
     });
   });
 });

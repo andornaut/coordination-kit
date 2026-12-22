@@ -52,8 +52,8 @@ describe("questions", () => {
     const own = openQuestion(store, COORDINATOR_ACTOR, { title: "Policy wording" });
     const explicit = openQuestion(store, TECH_ACTOR, { id: "q-custom-1", title: "Explicit" });
     expect(first.question).toMatchObject({
+      crew: TECH_ROLE,
       id: "q-archies-dog-walks-tech-1",
-      role: TECH_ROLE,
       state: "pending",
     });
     expect(second.question.id).toBe("q-archies-dog-walks-tech-2");
@@ -185,8 +185,8 @@ describe("holds", () => {
     const store = memory();
     expect(
       setHold(store, TECH_ACTOR, { id: "h-1", reason: "Waiting on art", scope: AG_WORK }),
-    ).toMatchObject({ duplicate: false, hold: { role: TECH_ROLE, state: "active" } });
-    setHold(store, TECH_ACTOR, { id: "h-2", reason: "Paused", scope: "role" });
+    ).toMatchObject({ duplicate: false, hold: { crew: TECH_ROLE, state: "active" } });
+    setHold(store, TECH_ACTOR, { id: "h-2", reason: "Paused", scope: "crew" });
     setHold(store, COORDINATOR_ACTOR, {
       id: "h-3",
       reason: "Cutover",
@@ -233,7 +233,7 @@ describe("wake guard", () => {
     cancelQuestion(store, TECH_ACTOR, "q-a", "Answered in the plan");
     setHold(store, TECH_ACTOR, { id: "h-work", reason: "Scoped", scope: AG_WORK });
     expect(questionHoldGuard(store, TECH_ROLE)).toEqual({ status: "clear" });
-    setHold(store, TECH_ACTOR, { id: "h-role", reason: "Paused", scope: "role" });
+    setHold(store, TECH_ACTOR, { id: "h-role", reason: "Paused", scope: "crew" });
     expect(questionHoldGuard(store, TECH_ROLE)).toEqual({
       blocker: { id: "h-role", kind: "hold", owner: TECH_ROLE },
       reason: "recipient-hold-active",

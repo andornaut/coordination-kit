@@ -12,8 +12,9 @@ import { Store } from "../db.ts";
 import { openQuestion, releaseHold, setHold } from "../decisions/questions.ts";
 import { COORDINATOR, GAME, storeFixture, TECH } from "../testStore.ts";
 import type { WakeGuard } from "../types.ts";
-import { messageRows, messageStatus, readInbox, sendMessage } from "./messages.ts";
+import { messageRows, messageStatus, sendMessage } from "./messages.ts";
 import { wakeFailureReportId, workspaceCoordinator } from "./recovery.ts";
+import { takeAll } from "./testInbox.ts";
 import { type WakePorts, wakeRecipient, wakeState } from "./wake.ts";
 
 const SENDER = { nativeId: COORDINATOR, role: "game-coordinator" };
@@ -130,7 +131,7 @@ describe("wake recovery", () => {
     await send(TECH_ROLE);
     expect(reports()).toHaveLength(1);
 
-    readInbox(store, TECH_ACTOR);
+    takeAll(store, TECH_ACTOR);
     const epoch = store.head().seq;
     await send(TECH_ROLE);
     await send(TECH_ROLE);
@@ -151,7 +152,7 @@ describe("wake recovery", () => {
     await setWorkspaceWakePaused(layout, true);
     await guarded("workspace-wake-paused");
     await setWorkspaceWakePaused(layout, false);
-    setHold(store, TECH_ACTOR, { id: "tech-held", reason: "Paused.", scope: "role" });
+    setHold(store, TECH_ACTOR, { id: "tech-held", reason: "Paused.", scope: "crew" });
     await guarded("recipient-hold-active");
     releaseHold(store, TECH_ACTOR, "tech-held");
     setHold(store, SENDER, { id: "app-held", reason: "Paused.", scope: "app:archies-dog-walks" });

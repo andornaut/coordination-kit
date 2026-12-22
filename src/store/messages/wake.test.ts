@@ -22,8 +22,9 @@ import { Store, storeRoot } from "../db.ts";
 import { openQuestion, setHold } from "../decisions/questions.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture, TECH } from "../testStore.ts";
 import { codexWakeProof } from "./codexWakeProof.ts";
-import { readInbox, sendMessage } from "./messages.ts";
-import { keyedMessageId, storePeek, storePeekMessage, storeSend } from "./service.ts";
+import { sendMessage } from "./messages.ts";
+import { keyedMessageId, storeInbox, storePeekMessage, storeSend } from "./service.ts";
+import { takeAll } from "./testInbox.ts";
 import {
   ABANDONED_CLAIM_MS,
   claimedCodexWakeText,
@@ -135,7 +136,7 @@ describe("wakes behind an accepted wake", () => {
       reason: "prior-wake-outstanding",
     });
     expect(await send(TECH_ROLE)).toEqual({ status: "coalesced", wake: second.wake });
-    readInbox(store, { nativeId: TECH, role: TECH_ROLE });
+    takeAll(store, { nativeId: TECH, role: TECH_ROLE }, "archie-tech");
     expect(wakeState(store, TECH_ROLE)).toEqual({ outstanding: null, pending: false });
     expect(await send(TECH_ROLE)).toMatchObject({ status: "accepted" });
     expect(wakes().map(({ outcome }) => outcome)).toEqual(["accepted", "accepted", "accepted"]);
@@ -220,7 +221,7 @@ describe("Claude wakes", () => {
     expect(readFileSync(path, "utf8")).not.toContain("Private body");
     expect(await send(TECH_ROLE)).toMatchObject({ status: "coalesced" });
     expect(onDisk(path)).toEqual({ count: 1, schema: 2, seq: 1, session: TECH_SESSION });
-    readInbox(store, { nativeId: TECH, role: TECH_ROLE });
+    takeAll(store, { nativeId: TECH, role: TECH_ROLE }, "archie-tech");
     expect(wakeState(store, TECH_ROLE)).toEqual({ outstanding: null, pending: false });
     expect(await send(TECH_ROLE)).toMatchObject({ status: "accepted" });
     expect(onDisk(path)).toEqual({ count: 1, schema: 2, seq: 2, session: TECH_SESSION });
@@ -279,7 +280,7 @@ describe("Codex wakes", () => {
     expect(connect).not.toHaveBeenCalled();
     expect(codex.calls).toEqual([]);
     const recipient = { clock: TEST_CLOCK, env: { CODEX_THREAD_ID: ART }, layout };
-    expect(await storePeek(recipient)).toMatchObject({
+    expect(await storeInbox(recipient, { peek: true })).toMatchObject({
       count: 1,
       messages: [{ id, state: "sent" }],
     });
@@ -635,7 +636,7 @@ describe("Codex wakes", () => {
           {
             id: "art-held",
             reason: "User paused.",
-            scope: "role",
+            scope: "crew",
           },
         );
         writer.close();

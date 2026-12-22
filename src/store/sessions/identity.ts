@@ -8,11 +8,11 @@ import {
   mistralSession,
   type MistralSessionView,
 } from "../../adapters/mistral/session.ts";
-import { OPERATOR, WATCHDOG } from "../../core/address.ts";
-import type { Layout } from "../../core/configuration/layout.ts";
+import { OPERATOR, parseAddress, WATCHDOG } from "../../core/address.ts";
+import { type Layout, rootApp } from "../../core/configuration/layout.ts";
 import { sessionWithConversation } from "../../registry/crews.ts";
 import type { Harness, Registry } from "../../registry/schema.ts";
-import { type Actor, StoreError } from "../types.ts";
+import { type Actor, ReasonedStoreError, StoreError } from "../types.ts";
 
 /** The environment variable each harness sets to the running conversation's native ID. */
 const NATIVE_ID_VARIABLES: Readonly<Partial<Record<Harness, string>>> = {
@@ -156,4 +156,22 @@ export function identifySession(
 /** True for the operator: a caller without a session. */
 export function isOperator(actor: Actor): boolean {
   return actor.role === OPERATOR && actor.nativeId === null && actor.worker === undefined;
+}
+
+/**
+ * Refuse a caller that may not act on another session: only the operator or a session of the app
+ * at `.` may. Any other caller is refused with `crew-not-authorized`.
+ */
+export function rootCaller(layout: Layout, actor: Actor): void {
+  const root = rootApp(layout);
+  if (
+    isOperator(actor) ||
+    (root !== null && actor.role !== null && parseAddress(actor.role).app === root)
+  ) {
+    return;
+  }
+  throw new ReasonedStoreError(
+    "crew-not-authorized",
+    root === null ? "run as the operator" : `run as the operator or a session of ${root}`,
+  );
 }

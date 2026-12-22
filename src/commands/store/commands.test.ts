@@ -111,19 +111,19 @@ describe("msg send", () => {
     expect(await tech("msg", "send", "--from", ART_ROLE, "--key", "c", ...body)).toMatchObject({
       json: { message: { from: ART_ROLE, senderVerification: "declared" } },
     });
-    // An app with several roles needs APP/ROLE, or --default-role for its default role.
+    // An app with several roles needs APP/ROLE, or --default-crew for its default crew.
     expect(await shell("msg", "send", "--to", "archies-dog-walks", "--body", "x")).toMatchObject({
       code: EXIT_REFUSED,
       err:
         '{"error":"role-ambiguous","reason":"address one role as archies-dog-walks/ROLE or use ' +
-        '--default-role"}\n',
+        '--default-crew"}\n',
     });
-    const toDefault = ["msg", "send", "--default-role", "--to", "archies-dog-walks"];
+    const toDefault = ["msg", "send", "--default-crew", "--to", "archies-dog-walks"];
     expect(await shell(...toDefault, "--body", "x")).toMatchObject({
       json: { message: { to: TECH_ROLE } },
     });
     expect(
-      (await shell("msg", "send", "--default-role", "--to", TECH_ROLE, "--body", "x")).code,
+      (await shell("msg", "send", "--default-crew", "--to", TECH_ROLE, "--body", "x")).code,
     ).toBe(EXIT_USAGE);
     // Any other well-formed address is a declared sender, configured or registered or not.
     for (const from of ["art-kit", "nobody", "nobody/runner"]) {
@@ -258,7 +258,7 @@ describe("store message commands", () => {
       json: {
         duplicate: false,
         message: {
-          state: "handled",
+          state: "closed",
           transfer: { kind: "question", owner: TECH_ROLE, ref: question },
         },
       },
@@ -289,7 +289,7 @@ describe("store message commands", () => {
     const id = keyedMessageId(TECH_ROLE, "transfer");
     expect(original).toMatchObject({
       code: EXIT_OK,
-      json: { message: { deliveredAt: null, id, state: "sent" }, wake: { status: "failed" } },
+      json: { message: { id, state: "sent" }, wake: { status: "failed" } },
     });
     expect(await coordinator("msg", "inbox", "--peek")).toMatchObject({
       code: EXIT_OK,
@@ -305,7 +305,7 @@ describe("store message commands", () => {
       wake: { outcome: "failed" },
     });
     expect((await art("msg", "inbox")).json).toMatchObject({
-      messages: [{ body: "Private transfer details.", id, state: "delivered" }],
+      messages: [{ body: "Private transfer details.", id, state: "taken" }],
     });
   });
 
@@ -380,11 +380,18 @@ describe("store message commands", () => {
         { body: "Exact body.\n\n", id: ID, state: "sent" },
         { body: "Inline.", id: generatedId, state: "sent" },
       ],
-      role: TECH_ROLE,
+      crew: TECH_ROLE,
     });
     const inbox = await tech("msg", "inbox");
     expect(inbox.code, inbox.err).toBe(EXIT_OK);
-    expect(inbox.json).toMatchObject({ count: 2, role: TECH_ROLE, schema: 1 });
+    expect(inbox.json).toMatchObject({
+      count: 2,
+      crew: TECH_ROLE,
+      next: `2 messages; msg close ${ID}`,
+      others: [],
+      schema: 1,
+      session: "archie-tech",
+    });
     expect((inbox.json?.messages as { body: string }[])[0]?.body).toBe("Exact body.\n\n");
 
     const closed = await tech(
@@ -403,13 +410,13 @@ describe("store message commands", () => {
       duplicate: false,
       message: {
         evidence: ["commit:abc", "commit:def"],
-        state: "handled",
+        state: "closed",
         work: "archies-dog-walks:ck-0017",
       },
     });
 
     expect((await coordinator("msg", "show", ID)).json).toMatchObject({
-      message: { body: "Exact body.\n\n", id: ID, state: "handled" },
+      message: { body: "Exact body.\n\n", id: ID, state: "closed" },
       schema: 1,
       wake: { outcome: "accepted" },
     });
@@ -417,7 +424,7 @@ describe("store message commands", () => {
     expect((history.json?.events as { kind: string }[]).map((event) => event.kind)).toEqual([
       "msg.sent",
       "msg.sent",
-      "inbox.read",
+      "msg.taken",
       "msg.closed",
     ]);
     expect((await tech("msg", "history", ART_ROLE)).json).toEqual({ events: [], schema: 1 });
@@ -481,7 +488,7 @@ describe("store message commands", () => {
         duplicate: false,
         message: {
           id,
-          state: "superseded",
+          state: "closed",
           supersededBy: successor,
           evidence: ["decision:batch-approval"],
         },
@@ -520,7 +527,7 @@ describe("store message commands", () => {
     ];
     expect(await recipient(...prompt)).toMatchObject({
       code: EXIT_REFUSED,
-      err: expect.stringContaining("message-collect-required"),
+      err: expect.stringContaining("message-not-taken"),
     });
     expect(await art(...prompt)).toMatchObject({
       code: EXIT_REFUSED,
@@ -528,7 +535,7 @@ describe("store message commands", () => {
     });
     expect(await recipient("msg", "inbox")).toMatchObject({
       code: EXIT_OK,
-      json: { messages: [{ body: "Original.", from: "game-coordinator", state: "delivered" }] },
+      json: { messages: [{ body: "Original.", from: "game-coordinator", state: "taken" }] },
     });
     const message = { id: ID, bodySha256: sha256("Original.") };
     expect(await recipient(...prompt)).toMatchObject({
@@ -579,12 +586,12 @@ describe("store message commands", () => {
     });
     expect(await recipient(...close)).toMatchObject({
       code: EXIT_OK,
-      json: { duplicate: false, message: { state: "handled", evidence: ["question:q-original"] } },
+      json: { duplicate: false, message: { state: "closed", evidence: ["question:q-original"] } },
     });
     expect(await recipient(...close)).toMatchObject({ code: EXIT_OK, json: { duplicate: true } });
     expect(await recipient(...prompt)).toMatchObject({ code: EXIT_OK, json: { duplicate: true } });
     expect(await recipient("msg", "inbox")).toMatchObject({
-      json: { messages: [{ id: other, body: "x", state: "delivered" }] },
+      json: { messages: [{ id: other, body: "x", state: "taken" }] },
     });
     const peek = await cli(root, base, {})("msg", "show", ID);
     expect(peek.json).toMatchObject({ message: { body: "Original." } });
@@ -623,17 +630,15 @@ describe("store message commands", () => {
       err: '{"error":"not-recipient"}\n',
     });
     expect((await tech("msg", "inbox")).json).toMatchObject({
-      messages: [{ id, state: "delivered" }],
-      role: TECH_ROLE,
+      crew: TECH_ROLE,
+      messages: [{ id, state: "taken" }],
+      next: `msg close ${id}`,
     });
     expect(await shell("msg", "close", id)).toMatchObject({
       code: EXIT_OK,
-      json: { message: { state: "handled" } },
+      json: { message: { state: "closed" } },
     });
-    expect((await tech("msg", "inbox", "--peek")).json).toMatchObject({ count: 0 });
-    expect((await tech("msg", "inbox", "--peek", "--all")).json).toMatchObject({
-      messages: [{ id, state: "handled" }],
-    });
+    expect((await tech("msg", "inbox", "--peek")).json).toMatchObject({ count: 0, next: null });
     const store = Store.forLayout(TEST_CONTEXT, layout);
     try {
       expect(store.events({ kinds: ["msg.closed"] }).map(({ actor }) => actor)).toEqual([
@@ -661,7 +666,7 @@ describe("store message commands", () => {
       // eslint-disable-next-line no-await-in-loop
       expect(await run("msg", "show", id)).toMatchObject({
         code: EXIT_OK,
-        json: { message: { body: original, deliveredAt: null, id, state: "sent" }, schema: 1 },
+        json: { message: { body: original, id, state: "sent" }, schema: 1 },
       });
     }
     const unknown = `${id.slice(0, -1)}${id.endsWith("0") ? "1" : "0"}`;
@@ -725,10 +730,10 @@ describe("store message commands", () => {
     expect(help.out).not.toContain("msg peek");
     expect(help.out).not.toContain("msg transfer");
     expect((await command("msg", "send", "--help")).out).toContain(
-      "msg send --to ADDRESS [--default-role] [--from ADDRESS] [--key KEY] --body-file FILE " +
-        "[--link KIND:ID ...]",
+      "msg send --to ADDRESS|APP:WORK_ID [--default-crew] [--from ADDRESS] [--key KEY] " +
+        "--body-file FILE [--link KIND:ID ...]",
     );
-    expect(help.out).toContain("msg inbox [--all] [--peek]");
+    expect(help.out).toContain("msg inbox [--peek]");
     expect(help.out).toContain("msg history [ADDRESS]");
     const store = await command("store", "--help");
     expect(store.out).toContain("store rebuild");

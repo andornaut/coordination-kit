@@ -5,14 +5,15 @@
 // the CLI resolves it from the session binding first, and these functions refuse any other owner's
 // record unless the caller is the operator.
 import { SLUG_PATTERN, splitRoleKey } from "../../core/address.ts";
-import { WORK_ID } from "../../core/ids.ts";
+import { isCanonicalUuid, WORK_ID } from "../../core/ids.ts";
 import { privateText } from "../../core/privateText.ts";
 import type { Harness } from "../../registry/schema.ts";
 import type { Store } from "../db.ts";
-import { collectedMessage } from "../messages/collection.ts";
+import { sha256 } from "../eventCodec.ts";
+import { isOpenMessageState } from "../messages/states.ts";
 import type { Cell, ProjectionRow } from "../projectionIndex.ts";
 import { secretShape } from "../secrets.ts";
-import { isOperator } from "../sessions/identity.ts";
+import { isOperator, type SessionActor } from "../sessions/identity.ts";
 import {
   type Actor,
   type CodexQuestionInput,
@@ -35,11 +36,11 @@ export const HOLD_STATES: readonly HoldState[] = ["active", "released"];
 
 export interface HoldView {
   readonly id: string;
-  /** The owner. */
-  readonly role: string | null;
+  /** The owning crew. */
+  readonly crew: string | null;
   /**
-   * `role` (the owner itself), `role:<ROLE>` (another role), `app:<APP>` (every role of the app),
-   * or `work:<APP>:<WORK_ID>`.
+   * `crew` (the owner itself), `crew:<ADDRESS>` (another crew), `app:<APP>` (every crew of the
+   * app), or `work:<APP>:<WORK_ID>`.
    */
   readonly scope: string;
   readonly reason: string;
@@ -70,7 +71,9 @@ export interface QuestionOption {
 export interface QuestionView {
   readonly message?: { readonly id: string; readonly bodySha256: string };
   readonly id: string;
-  readonly role: string;
+  readonly crew: string;
+  /** The session that asked, or the lead it passed to when that session left; else null. */
+  readonly session: string | null;
   readonly title: string;
   readonly work: string | null;
   readonly options: readonly QuestionOption[] | null;
@@ -262,12 +265,13 @@ function questionView(store: Reader, row: Row): QuestionView {
     ...(answer === undefined ? {} : { answer }),
     closedAt: nullable("closed_at"),
     ...(codex === undefined ? {} : { codex }),
+    crew: row.role as string,
     decision: nullable("decision"),
     id: row.id as string,
     openedAt: row.opened_at as string,
     options: parseOptions(row.options),
     reason: nullable("reason"),
-    role: row.role as string,
+    session: nullable("session"),
     state: row.state as QuestionState,
     title: row.title as string,
     work: nullable("work"),
@@ -380,17 +384,33 @@ export function openQuestion(
         ...(dependsOn === undefined ? {} : { dependsOn: dependsOn.map((ref) => ({ ...ref })) }),
         ...(input.message === undefined
           ? {}
-          : { message: collectedMessage(store, role, input.message) }),
+          : { message: takenMessage(store, role, input.message) }),
         ...(input.harness === undefined ? {} : { harness: input.harness }),
         id,
         options: options as unknown as Json,
         role,
+        ...("session" in actor ? { session: (actor as SessionActor).session } : {}),
         title,
         work: input.work ?? null,
       },
     });
     return { duplicate: false, question: questionView(store, questionRow(store, id)!) };
   });
+}
+
+/** The ID and body digest of an open message the crew has taken, for a question that cites it. */
+function takenMessage(store: Store, role: string, id: string) {
+  ensure(isCanonicalUuid(id), "invalid-id");
+  const row = store.index.get("messages", [id]);
+  ensure(row !== undefined, "missing");
+  ensure(row.to_role === role, "not-recipient");
+  ensure(isOpenMessageState(row.state), "already-closed");
+  ensure(row.taken_seq != null, "message-not-taken");
+  ensure(
+    typeof row.body === "string" && row.body_sha256 === sha256(row.body),
+    "message-body-mismatch",
+  );
+  return { bodySha256: row.body_sha256, id };
 }
 
 /** The role that owns a question, or null when there is none. */
@@ -793,14 +813,14 @@ export function listQuestions(
 }
 
 /**
- * Validate a hold scope: `role` (the owner itself), `role:<ROLE>`, `app:<APP>` or
+ * Validate a hold scope: `crew` (the owner itself), `crew:<ADDRESS>`, `app:<APP>` or
  * `work:<APP>:<WORK_ID>`.
  */
 export function holdScope(scope: string): string {
   const [kind, ref, id, ...rest] = scope.split(":");
   ensure(
     rest.length === 0 &&
-      ((kind === "role" && id === undefined && (ref === undefined || ROLE.test(ref))) ||
+      ((kind === "crew" && id === undefined && (ref === undefined || ROLE.test(ref))) ||
         (kind === "work" &&
           ref !== undefined &&
           id !== undefined &&
@@ -812,13 +832,13 @@ export function holdScope(scope: string): string {
   return scope;
 }
 
-/** The role a role hold holds: its owner for `role`, the named role for `role:<ROLE>`. */
+/** The crew a crew hold holds: its owner for `crew`, the named crew for `crew:<ADDRESS>`. */
 function heldRole(row: ProjectionRow): string | null {
   const scope = row.scope as string;
-  if (scope === "role") {
+  if (scope === "crew") {
     return (row.role as string | null) ?? null;
   }
-  return scope.startsWith("role:") ? scope.slice("role:".length) : null;
+  return scope.startsWith("crew:") ? scope.slice("crew:".length) : null;
 }
 
 /** The app an app hold holds, or null for any other hold. */
@@ -841,10 +861,10 @@ function holdRow(store: Reader, id: string): Row | undefined {
 
 function holdView(row: Row): HoldView {
   return {
+    crew: (row.role as string | null) ?? null,
     id: row.id as string,
     reason: row.reason as string,
     releasedAt: (row.released_at as string | null) ?? null,
-    role: (row.role as string | null) ?? null,
     scope: row.scope as string,
     setAt: row.set_at as string,
     state: row.state as HoldState,
@@ -1000,7 +1020,7 @@ export const storeHolds: HoldLookup = (store, ref, cover) => {
     .filter((row) => row.state === "active")
     .filter((row) => {
       const scope = row.scope as string;
-      if (scope === "role" || scope.startsWith("role:")) {
+      if (scope === "crew" || scope.startsWith("crew:")) {
         return cover?.owner != null && heldRole(row) === cover.owner;
       }
       if (scope.startsWith("app:")) {

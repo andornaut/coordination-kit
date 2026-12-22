@@ -11,7 +11,7 @@ const WORK: ReadonlySet<string> = new Set(WORK_KINDS);
 
 /**
  * Whether a recorded event still carries live state, judged by its view under current names. Open
- * messages keep their original and collection, an outstanding wake its events, a role its latest
+ * messages keep their send and takes, an outstanding wake its events, a role its latest
  * session and an open work item its records. A finished work item keeps only its finish, which
  * closes it whatever its work file says. Closed messages, settled wakes and earlier sessions go.
  * Every other kind stays: questions, decisions and holds number their IDs from the
@@ -25,11 +25,11 @@ export function liveEvent(store: Store): (event: StoredEvent) => boolean {
   const sessions = new Set(index.rows("sessions").map((row) => row.seq));
   return ({ seq }) => {
     const { kind, payload } = store.eventAt(seq)!;
-    if (kind === "msg.sent" || kind === "msg.collected") {
+    if (kind === "msg.sent") {
       return open(payload.id);
     }
-    if (kind === "inbox.read") {
-      return Array.isArray(payload.delivered) && payload.delivered.some(open);
+    if (kind === "msg.taken") {
+      return Array.isArray(payload.messages) && payload.messages.some(open);
     }
     if (kind === "msg.closed") {
       return false;

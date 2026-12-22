@@ -132,6 +132,16 @@ export function openWorkTransferTarget(
   layout: Layout,
   ref: WorkRef,
 ): { owner: string; ref: WorkRef } {
+  return openWorkTarget(git, layout, ref, "message-transfer-target-not-live");
+}
+
+/** The crew that owns an open work item; a missing or closed item refuses with `code`. */
+export function openWorkTarget(
+  git: GitRunner,
+  layout: Layout,
+  ref: WorkRef,
+  code = "work-not-open",
+): { owner: string; ref: WorkRef } {
   let app: App;
   try {
     app = appNamed(listApps(git, layout), ref.repository);
@@ -141,7 +151,7 @@ export function openWorkTransferTarget(
   appCheckout(app);
   const file = readMainWorkFile(git, app, ref.id);
   if (file === null || !isOpen(file.status)) {
-    throw new StoreError("message-transfer-target-not-live");
+    throw new StoreError(code);
   }
   const owner = canonicalOwner(app, file);
   if (owner === null) {

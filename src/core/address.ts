@@ -1,6 +1,6 @@
 // Apps, roles and the one address shape that names them: `APP` (every role of the app) or
 // `APP/ROLE` (one role). A single-recipient command (`msg send --to`, `role join`) takes `APP` only
-// for a single-role app, or with `--default-role` for the app's default role. A single-role app's one
+// for a single-role app, or with `--default-crew` for the app's default role. A single-role app's one
 // role is addressed, and stored, as `APP`. App IDs and role names are slugs.
 
 /** An app ID or role name: lowercase letters, digits, dashes and underscores, at most 64. */
@@ -164,12 +164,12 @@ export function resolveRecipient(
   const { app, role } = parseAddress(address);
   if (options.defaultRole === true) {
     if (role !== null) {
-      throw new AddressError(`--default-role needs APP, not ${address}`);
+      throw new AddressError(`--default-crew needs APP, not ${address}`);
     }
     return apps[app]!.defaultRole;
   }
   if (roles.length !== 1) {
-    throw new AddressError(`address one role as ${app}/ROLE or use --default-role`, "ambiguous");
+    throw new AddressError(`address one role as ${app}/ROLE or use --default-crew`, "ambiguous");
   }
   return roles[0]!;
 }

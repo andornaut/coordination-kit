@@ -344,6 +344,6 @@ export function mistralSessionEnd(layout: Layout, role: string, raw: unknown) {
     if (retired) {
       writeMarker(layout, { ...marker, active: false });
     }
-    return { conversation: raw.session_id, retired, role, schema: 1 as const };
+    return { conversation: raw.session_id, crew: role, retired, schema: 1 as const };
   });
 }

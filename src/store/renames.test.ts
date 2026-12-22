@@ -66,8 +66,8 @@ describe("renameEvent", () => {
     );
     expect(hold.payload.scope).toBe("work:games-workspace:gc-1");
     expect(
-      renameEvent(renames, event("hold.policy-set", "k", { scope: "role:dogs/tech" })).payload,
-    ).toEqual({ scope: "role:dogs/eng" });
+      renameEvent(renames, event("hold.policy-set", "k", { scope: "crew:dogs/tech" })).payload,
+    ).toEqual({ scope: "crew:dogs/eng" });
     const answer = renameEvent(
       renames,
       event("question.answered", "k2", { by: "user", role: "game-coordinator" }),
@@ -109,7 +109,7 @@ describe("recorded renames", () => {
     actor,
     key: `hold.set:${id}`,
     kind: "hold.set",
-    payload: { id, reason: "Paused", role, scope: `role:${role}` },
+    payload: { id, reason: "Paused", role, scope: `crew:${role}` },
   });
   const renamed = (from: string, to: string) => ({
     actor,

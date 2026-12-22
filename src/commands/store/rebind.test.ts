@@ -114,7 +114,7 @@ describe("session rebind", () => {
         codex: { thread: ART },
         harness: "codex",
       });
-      setHold(store, actor, { id: "h-reset", reason: "Pause", scope: "role" });
+      setHold(store, actor, { id: "h-reset", reason: "Pause", scope: "crew" });
       startWork(store, actor, { ref: REF, owner: ROLE, parent: null });
     });
     const before = read((store) => ({

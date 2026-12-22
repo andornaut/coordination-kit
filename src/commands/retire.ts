@@ -191,9 +191,9 @@ function storeBlockers(store: Store, plan: Pick<Plan, "app" | "roles">): Blocker
   const { app, roles } = plan;
   const blockers: Blocker[] = [];
   for (const hold of listHolds(store, { states: ["active"] })) {
-    const row = { role: hold.role, scope: hold.scope };
+    const row = { role: hold.crew, scope: hold.scope };
     if (
-      (hold.role !== null && roles.includes(hold.role)) ||
+      (hold.crew !== null && roles.includes(hold.crew)) ||
       roles.some((role) => holdsRole(row, role)) ||
       hold.scope === `app:${app}` ||
       hold.scope.startsWith(`work:${app}:`)

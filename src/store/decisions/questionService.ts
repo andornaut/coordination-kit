@@ -88,11 +88,15 @@ export interface HoldOutput {
   readonly duplicate: boolean;
 }
 
-/** One guarded wake for `role`, which wakes only when it is wake-pending with undelivered messages. */
+/**
+ * One guarded wake for `role`, which wakes only when it is wake-pending with untaken messages,
+ * aimed first at `prefer`: the session that asked an answered question.
+ */
 export async function wakeOwner(
   context: StoreServiceContext,
   store: Store,
   role: string,
+  prefer: string | null = null,
 ): Promise<OwnerWake> {
   const wake = await wakeRecipient(
     {
@@ -102,6 +106,7 @@ export async function wakeOwner(
       ...(context.ports === undefined ? {} : { ports: context.ports }),
     },
     role,
+    { prefer },
   );
   const deferred = wake.status !== "accepted" && wake.status !== "none";
   const count = deferred ? messageRows(store, role, ["sent"]).length : 0;
@@ -308,13 +313,16 @@ export function storeQuestionAnswer(
       const kept = keepAnswerInStore(store, actor, id);
       result = { duplicate: result.duplicate && kept.duplicate, question: kept.question };
     }
-    const owner = result.question.role;
+    const owner = result.question.crew;
     const answerWork = result.question.answer!.work;
     const projected =
       answerWork === null || result.question.answer!.projection.status === "store-only"
         ? skippedProjection(result)
         : projectAnswer(store, actor, result, () => context.workFile(owner, answerWork));
-    return { ...projected, wake: await wakeOwner(context, store, owner) };
+    return {
+      ...projected,
+      wake: await wakeOwner(context, store, owner, result.question.session),
+    };
   });
 }
 
@@ -326,7 +334,7 @@ export async function storePendingQuestionOwner(
   return withStore(
     context,
     (store) =>
-      listQuestions(store, { states: ["pending"] }).find((row) => row.id === id)?.role ?? null,
+      listQuestions(store, { states: ["pending"] }).find((row) => row.id === id)?.crew ?? null,
     { existingOnly: true },
   );
 }
@@ -343,7 +351,7 @@ export async function storeQuestionCancel(
     return {
       ...result,
       schema: 1 as const,
-      wake: await wakeOwner(context, store, result.question.role),
+      wake: await wakeOwner(context, store, result.question.crew, result.question.session),
     };
   });
 }
@@ -386,7 +394,7 @@ function holdTargetScope(context: StoreServiceContext, owner: string, target: st
     if (splitRoleKey(target).role === null) {
       return `app:${target}`;
     }
-    return role === owner ? "role" : `role:${role!}`;
+    return role === owner ? "crew" : `crew:${role!}`;
   }
   const app = target.slice(0, at);
   ensure(Object.hasOwn(context.layout.config.apps, app), "address-unknown");

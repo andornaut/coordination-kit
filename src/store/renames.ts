@@ -122,7 +122,7 @@ const ROLE_FIELDS = new Set([
 const APP_FIELDS = new Set(["app", "game", "pairedRepository", "repository"]);
 
 /** Fields whose string value is a work reference, `APP:WORK_ID`. */
-const WORK_FIELDS = new Set(["dependsOn", "parent", "work"]);
+const WORK_FIELDS = new Set(["dependsOn", "item", "parent", "work"]);
 
 /** Arrays of role keys, or of objects with a `role`. */
 const ROLE_LISTS = new Set(["claudeRoles", "roles"]);
@@ -138,7 +138,7 @@ function workRefs(renames: Renames, value: string): string {
     .join(",");
 }
 
-/** A hold scope: `role:ROLE`, `app:APP` or `work:` references. */
+/** A hold scope: `crew:ADDRESS`, `app:APP` or `work:` references. */
 function scope(renames: Renames, value: string): string {
   const at = value.indexOf(":");
   const kind = value.slice(0, at);
@@ -146,8 +146,8 @@ function scope(renames: Renames, value: string): string {
   if (at < 0) {
     return value;
   }
-  if (kind === "role") {
-    return `role:${renames.role(rest)}`;
+  if (kind === "crew") {
+    return `crew:${renames.role(rest)}`;
   }
   if (kind === "app") {
     return `app:${renames.app(rest)}`;

@@ -9,7 +9,8 @@ import {
   releaseHold,
   setHold,
 } from "../decisions/questions.ts";
-import { closeMessage, readInbox, sendMessage } from "../messages/messages.ts";
+import { closeMessage, sendMessage } from "../messages/messages.ts";
+import { takeAll } from "../messages/testInbox.ts";
 import { recordSession } from "../sessions/sessions.ts";
 import { GAME, storeFixture, TECH } from "../testStore.ts";
 import { finishWork, readWorkRecords, startWork } from "../work-records/work.ts";
@@ -24,7 +25,7 @@ function populate(store: Store): void {
   for (const n of [1, 2, 3]) {
     sendMessage(store, COORDINATOR, { body: `Message ${n}.`, id: id(n), to: TECH_ACTOR.role });
   }
-  readInbox(store, TECH_ACTOR);
+  takeAll(store, TECH_ACTOR);
   closeMessage(store, TECH_ACTOR, id(1));
   sendMessage(store, COORDINATOR, { body: "Unread.", id: id(4), to: TECH_ACTOR.role });
   for (const work of ["adw-0001", "adw-0002"]) {
@@ -40,7 +41,7 @@ function populate(store: Store): void {
     });
   }
   openQuestion(store, TECH_ACTOR, { title: "Which palette?" });
-  setHold(store, TECH_ACTOR, { reason: "Paused", scope: "role" });
+  setHold(store, TECH_ACTOR, { reason: "Paused", scope: "crew" });
   releaseHold(store, TECH_ACTOR, `h-${GAME}-tech-1`);
 }
 
@@ -69,7 +70,7 @@ describe("store prune", () => {
     expect(kept.map(({ kind }) => kind)).toEqual([
       "msg.sent",
       "msg.sent",
-      "inbox.read",
+      "msg.taken",
       "msg.sent",
       "work.started",
       "work.finished",

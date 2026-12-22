@@ -81,12 +81,12 @@ interface GroupedSpec extends CommandSpec {
     | "wake";
 }
 const INBOX = {
-  forms: [["all?", "peek?"]],
+  forms: [["peek?"]],
   group: "msg",
   options: INBOX_OPTIONS,
   summary:
-    "collect your session role's open messages with their bodies and record delivery; " +
-    "--peek records nothing",
+    "take the messages offered to your session and list them with their bodies beside your " +
+    "crew's other open messages; --peek records nothing",
 } as const satisfies GroupedSpec;
 /** Commands by their words: a noun group and its verb. */
 /* eslint-disable sort-keys -- Specification order is the public command help order. */
@@ -100,14 +100,17 @@ export const SPECS = {
   },
   "msg send": {
     forms: [
-      ["to", "default-role?", "from?", "key?", "body-file", "link?"],
-      ["to", "default-role?", "from?", "key?", "body", "link?"],
+      ["to", "default-crew?", "from?", "key?", "body-file", "link?"],
+      ["to", "default-crew?", "from?", "key?", "body", "link?"],
+      ["broadcast", "from?", "key?", "body", "link?"],
+      ["session", "from?", "key?", "body", "link?"],
     ],
     group: "msg",
     options: MSG_SEND_OPTIONS,
     summary:
-      "store a message from your session role, the operator or --from, then attempt one guarded " +
-      "wake; exit 3 is a permanent refusal",
+      "store a message from your crew, the operator or --from to a crew, an item, every session of " +
+      "a crew or one session, then attempt its guarded wakes; exit 3 is a permanent refusal",
+    values: { broadcast: "CREW", session: "NAME", to: "ADDRESS|APP:WORK_ID" },
   },
   "msg inbox": INBOX,
   "msg show": {

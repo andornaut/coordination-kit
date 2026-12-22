@@ -11,10 +11,11 @@ import {
   closeMessage,
   messageStatus,
   messageWithBody,
-  readInbox,
   sendMessage,
+  takeInbox,
   transferMessage,
 } from "./messages.ts";
+import { takeAll } from "./testInbox.ts";
 
 const COORDINATOR = { nativeId: "00000000-0000-4000-8000-00000000000a", role: "game-coordinator" };
 const TECH = { nativeId: "00000000-0000-4000-8000-00000000000b", role: "archies-dog-walks/tech" };
@@ -40,7 +41,7 @@ function send(store: Store, id = ID, body = "Please review.\n") {
   });
 }
 
-it("transfers a collected original to live work with addressed acceptance", () => {
+it("transfers a taken message to live work with addressed acceptance", () => {
   const store = open();
   const recipient = { nativeId: null, role: TECH.role };
   const owner = { nativeId: null, role: ART.role };
@@ -61,12 +62,12 @@ it("transfers a collected original to live work with addressed acceptance", () =
     },
   );
   expect(() => transferMessage(store, recipient, authority, ID, target)).toThrow(
-    "message-collect-required",
+    "message-not-taken",
   );
-  readInbox(store, recipient);
-  expect(messageStatus(store, ID).state).toBe("delivered");
+  takeAll(store, recipient);
+  expect(messageStatus(store, ID).state).toBe("taken");
   startWork(store, owner, { owner: ART.role, parent: null, ref });
-  readInbox(store, recipient);
+  takeAll(store, recipient);
   expect(() => transferMessage(store, recipient, authority, ID, target)).toThrow(
     "message-transfer-acceptance-required",
   );
@@ -86,18 +87,18 @@ it("transfers a collected original to live work with addressed acceptance", () =
   expect(() => transferMessage(store, recipient, authority, ID, accepted)).toThrow(
     "message-transfer-acceptance-required",
   );
-  readInbox(store, recipient);
+  takeAll(store, recipient);
   const head = store.head().seq;
   expect(transferMessage(store, recipient, authority, ID, accepted)).toMatchObject({
     duplicate: false,
     message: {
-      state: "handled",
+      state: "closed",
       transfer: { acceptance: OTHER, kind: "work", owner: ART.role, ref: target.ref },
     },
   });
   expect(store.head().seq).toBe(head + 1);
   expect(transferMessage(store, recipient, authority, ID, accepted).duplicate).toBe(true);
-  expect(transferMessage(store, recipient, authority, ID, accepted).message.state).toBe("handled");
+  expect(transferMessage(store, recipient, authority, ID, accepted).message.state).toBe("closed");
   expect(() => transferMessage(store, recipient, authority, ID, target)).toThrow("already-closed");
   const reopened = Store.fromEvents(clock(), store.events());
   try {
@@ -126,7 +127,7 @@ it("transfers to live work whoever started it, and refuses finished work", () =>
     for (const [n, [work, starter]] of starters.entries()) {
       const id = `00000000-0000-4000-8000-00000000011${n}`;
       sendMessage(store, COORDINATOR, { body: "Track this.", id, to: TECH.role });
-      readInbox(store, TECH);
+      takeAll(store, TECH);
       const ref = { id: work, repository: "archies-dog-walks" };
       const target = {
         evidence: ["evidence:tracked"],
@@ -135,13 +136,13 @@ it("transfers to live work whoever started it, and refuses finished work", () =>
       };
       startWork(store, starter, { owner: TECH.role, parent: null, ref });
       expect(transferMessage(store, TECH, authority, id, target).message).toMatchObject({
-        state: "handled",
+        state: "closed",
         transfer: { kind: "work", owner: TECH.role, ref: target.ref },
       });
     }
     const ref = { id: "adw-0032", repository: "archies-dog-walks" };
     sendMessage(store, COORDINATOR, { body: "Too late.", id: OTHER, to: TECH.role });
-    readInbox(store, TECH);
+    takeAll(store, TECH);
     startWork(store, operator, { owner: TECH.role, parent: null, ref });
     finishWork(store, operator, { owner: TECH.role, ref });
     expect(() =>
@@ -156,7 +157,7 @@ it("transfers to live work whoever started it, and refuses finished work", () =>
   }
 });
 
-it("transfers a collected declared original to a live declared successor", () => {
+it("transfers a taken declared message to a live declared successor", () => {
   const store = open();
   try {
     const sender = { nativeId: null, role: COORDINATOR.role };
@@ -167,7 +168,7 @@ it("transfers a collected declared original to a live declared successor", () =>
       links: [{ kind: "reply", ref: ID }],
       to: TECH.role,
     });
-    readInbox(store, TECH);
+    takeAll(store, TECH);
     const authority = { registeredRoles: new Set([TECH.role]), workOwner: () => TECH.role };
     expect(
       transferMessage(store, TECH, authority, ID, {
@@ -177,7 +178,7 @@ it("transfers a collected declared original to a live declared successor", () =>
       }),
     ).toMatchObject({
       duplicate: false,
-      message: { senderVerification: "declared", state: "superseded", supersededBy: OTHER },
+      message: { senderVerification: "declared", state: "closed", supersededBy: OTHER },
     });
   } finally {
     store.close();
@@ -188,9 +189,9 @@ it("allows routine closure while a linked question remains pending", () => {
   const store = open();
   try {
     send(store);
-    readInbox(store, TECH);
+    takeAll(store, TECH);
     openQuestion(store, TECH, { id: "q-pending", message: ID, title: "Which follow-up?" });
-    expect(closeMessage(store, TECH, ID).message.state).toBe("handled");
+    expect(closeMessage(store, TECH, ID).message.state).toBe("closed");
     expect(store.index.get("questions", ["q-pending"])?.state).toBe("pending");
   } finally {
     store.close();
@@ -202,7 +203,7 @@ it("transfers to an exact pending question without changing the decision", () =>
   try {
     const recipient = { nativeId: null, role: TECH.role };
     send(store);
-    readInbox(store, recipient);
+    takeAll(store, recipient);
     const question = "q-transfer-pending";
     openQuestion(store, recipient, { id: question, title: "Which policy applies?" });
     const authority = { registeredRoles: new Set([TECH.role]), workOwner: () => TECH.role };
@@ -212,7 +213,7 @@ it("transfers to an exact pending question without changing the decision", () =>
         kind: "question",
         ref: question,
       }).message,
-    ).toMatchObject({ state: "handled", transfer: { ref: question } });
+    ).toMatchObject({ state: "closed", transfer: { ref: question } });
     expect(store.index.get("questions", [question])?.state).toBe("pending");
   } finally {
     store.close();
@@ -330,18 +331,24 @@ describe("secret-shaped bodies", () => {
 });
 
 describe("message lifecycle", () => {
-  it("delivers on the recipient's own read once, and clears its wake state", () => {
+  it("takes once on the session's own read, lists it again, and clears the wake to it", () => {
     const store = open();
     send(store);
     send(store, OTHER, "Second.\n");
-    expect(readInbox(store, COORDINATOR).messages).toEqual([]);
-    const first = readInbox(store, TECH);
+    store.append({
+      actor: COORDINATOR,
+      key: "wake.claimed:fixture",
+      kind: "wake.claimed",
+      payload: { count: 2, harness: "codex", role: TECH.role, session: "tech", wake: "fixture" },
+    });
+    const first = takeAll(store, TECH, "tech");
     expect(first.messages.map((message) => [message.id, message.state, message.body])).toEqual([
-      [ID, "delivered", "Please review.\n"],
-      [OTHER, "delivered", "Second.\n"],
+      [ID, "taken", "Please review.\n"],
+      [OTHER, "taken", "Second.\n"],
     ]);
+    expect(first.messages[0]).toMatchObject({ takenBy: "tech" });
     const events = store.events().length;
-    expect(readInbox(store, TECH)).toEqual(first);
+    expect(takeAll(store, TECH, "tech")).toEqual(first);
     expect(store.events()).toHaveLength(events);
     expect(store.index.get("wake_state", [TECH.role])).toMatchObject({
       outstanding: null,
@@ -349,54 +356,118 @@ describe("message lifecycle", () => {
     });
   });
 
-  it("lets only the recipient close its messages", () => {
+  it("offers a crew's message to its lead, else to the longest-joined session that runs", () => {
+    const store = open();
+    send(store);
+    const crew = (running: [string, boolean | null][]) => ({
+      running: new Map(running),
+      sessions: ["tech", "tech-2", "tech-3"],
+    });
+    const as = (session: string) => ({ ...TECH, session });
+    const ids = (session: string, running: [string, boolean | null][]) =>
+      takeInbox(store, as(session), crew(running)).messages.map(({ id }) => id);
+    expect(
+      ids("tech-2", [
+        ["tech", true],
+        ["tech-2", true],
+      ]),
+    ).toEqual([]);
+    expect(
+      ids("tech-3", [
+        ["tech", false],
+        ["tech-2", null],
+        ["tech-3", true],
+      ]),
+    ).toEqual([]);
+    expect(
+      ids("tech-2", [
+        ["tech", false],
+        ["tech-2", true],
+      ]),
+    ).toEqual([ID]);
+    // A session that runs keeps what it took; one that stopped lets the next take it.
+    expect(
+      ids("tech", [
+        ["tech", true],
+        ["tech-2", true],
+      ]),
+    ).toEqual([]);
+    const other = takeInbox(
+      store,
+      as("tech"),
+      crew([
+        ["tech", true],
+        ["tech-2", true],
+      ]),
+    ).others;
+    expect(other.map(({ id, takenBy }) => [id, takenBy])).toEqual([[ID, "tech-2"]]);
+    expect(other[0]).not.toHaveProperty("body");
+    expect(
+      ids("tech", [
+        ["tech", true],
+        ["tech-2", false],
+      ]),
+    ).toEqual([ID]);
+    expect(messageStatus(store, ID).takenBy).toBe("tech");
+    store.close();
+  });
+
+  it("offers a message to one session only to it, and a broadcast to each recipient once", () => {
+    const store = open();
+    const crew = { running: new Map([["tech", true]]), sessions: ["tech", "tech-2"] };
+    sendMessage(store, COORDINATOR, { body: "You.", id: ID, session: "tech-2", to: TECH.role });
+    sendMessage(store, COORDINATOR, {
+      body: "All.",
+      broadcast: ["tech", "tech-2"],
+      id: OTHER,
+      to: TECH.role,
+    });
+    const take = (session: string) =>
+      takeInbox(store, { ...TECH, session }, crew).messages.map(({ id }) => id);
+    expect(take("tech")).toEqual([OTHER]);
+    expect(take("tech")).toEqual([]);
+    expect(messageStatus(store, OTHER)).toMatchObject({ broadcast: true, state: "sent" });
+    expect(take("tech-2")).toEqual([ID, OTHER]);
+    expect(messageStatus(store, OTHER).state).toBe("closed");
+    expect(messageStatus(store, ID)).toMatchObject({ session: "tech-2", state: "taken" });
+    store.close();
+  });
+
+  it("closes, returns or passes on what a session that left had", () => {
+    const store = open();
+    sendMessage(store, COORDINATOR, { body: "You.", id: ID, session: "tech-2", to: TECH.role });
+    send(store, OTHER);
+    takeAll(store, TECH, "tech-2");
+    openQuestion(store, { ...TECH, session: "tech-2" } as typeof TECH, {
+      id: "q-left",
+      title: "?",
+    });
+    store.append({
+      actor: TECH,
+      key: "session.left:fixture",
+      kind: "session.left",
+      payload: { lead: "tech", role: TECH.role, session: "tech-2" },
+    });
+    expect(messageStatus(store, ID).state).toBe("closed");
+    expect(messageStatus(store, OTHER)).toMatchObject({ state: "sent", takenBy: null });
+    expect(store.index.get("questions", ["q-left"])?.session).toBe("tech");
+    expect(store.index.get("wake_state", [TECH.role])?.pending).toBe(1);
+    store.close();
+  });
+
+  it("lets any session of the crew close its messages, taken or not", () => {
     const store = open();
     send(store);
     expect(() => closeMessage(store, COORDINATOR, ID)).toThrow("not-recipient");
     expect(() => closeMessage(store, ART, ID)).toThrow("not-recipient");
     expect(() => closeMessage(store, TECH, OTHER)).toThrow("missing");
-    expect(messageStatus(store, ID).state).toBe("sent");
-  });
-
-  it("collects only the exact original when closing and repeats its disposition as a no-op", () => {
-    const store = open();
-    send(store);
-    send(store, OTHER);
-    store.append({
-      actor: COORDINATOR,
-      key: "wake.claimed:fixture",
-      kind: "wake.claimed",
-      payload: {
-        conversation: TECH.nativeId,
-        count: 2,
-        harness: "codex",
-        role: TECH.role,
-        wake: "fixture-wake",
-      },
-    });
     const closed = closeMessage(store, TECH, ID, {
       evidence: ["commit:abc123", "commit:abc123"],
       work: "ck-0017",
     });
-    expect(closed.duplicate).toBe(false);
-    expect(closed.message).toMatchObject({
-      evidence: ["commit:abc123"],
-      state: "handled",
-      supersededBy: null,
-      work: "ck-0017",
-    });
-    expect(closed.message.deliveredAt).not.toBeNull();
-    expect(closed.message.closedAt).not.toBeNull();
-    expect(messageStatus(store, OTHER)).toMatchObject({ deliveredAt: null, state: "sent" });
-    expect(store.index.get("wake_state", [TECH.role])).toMatchObject({
-      outstanding: "fixture-wake",
-      pending: 1,
-    });
-    const receipt = store.events().at(-2);
-    expect(receipt).toMatchObject({
-      actor: TECH,
-      kind: "msg.collected",
-      payload: { id: ID, role: TECH.role },
+    expect(closed).toMatchObject({
+      duplicate: false,
+      message: { evidence: ["commit:abc123"], state: "closed", takenAt: null, work: "ck-0017" },
     });
     const head = store.head();
     expect(
@@ -404,34 +475,6 @@ describe("message lifecycle", () => {
     ).toBe(true);
     expect(store.head()).toEqual(head);
     expect(() => closeMessage(store, TECH, ID, { work: "ck-0018" })).toThrow("already-closed");
-    expect(store.events().filter((event) => event.kind === "msg.closed")).toHaveLength(1);
-  });
-
-  it("requires a fresh native collection after a local inbox read", () => {
-    const store = open();
-    send(store);
-    readInbox(store, { nativeId: null, role: TECH.role });
-    expect(() => closeMessage(store, { ...TECH, worker: "helper" }, ID)).toThrow(
-      "message-collect-required",
-    );
-    closeMessage(store, TECH, ID);
-    expect(store.event(`msg.collected:${ID}`)).toMatchObject({
-      actor: TECH,
-      kind: "msg.collected",
-    });
-    store.close();
-  });
-
-  it("recollects a worker-attributed read without changing the delivery state", () => {
-    const store = open();
-    send(store);
-    const worker = { ...TECH, worker: "fixture-worker" };
-    readInbox(store, worker);
-    expect(() => closeMessage(store, worker, ID)).toThrow("message-collect-required");
-    expect(readInbox(store, TECH).messages[0]).toMatchObject({ state: "delivered" });
-    expect(messageStatus(store, ID)).toMatchObject({ state: "delivered" });
-    expect(closeMessage(store, worker, ID).message.state).toBe("handled");
-    store.close();
   });
 
   it("supersedes only with an existing other message", () => {
@@ -445,29 +488,8 @@ describe("message lifecycle", () => {
     );
     send(store, OTHER, "Newer.\n");
     expect(closeMessage(store, TECH, ID, { supersededBy: OTHER }).message).toMatchObject({
-      state: "superseded",
+      state: "closed",
       supersededBy: OTHER,
     });
-  });
-});
-
-describe("inbox and peek bodies", () => {
-  const SECOND = { ...TECH, nativeId: "00000000-0000-4000-8000-00000000000d" };
-
-  it("prints every open message with its body on each read, whoever collected it", () => {
-    const store = open();
-    send(store);
-    const bodies = (actor: typeof TECH | typeof SECOND | { nativeId: null; role: string }) =>
-      readInbox(store, actor).messages.map(({ body, id }) => [id, body]);
-    expect(bodies(TECH)).toEqual([[ID, "Please review.\n"]]);
-    expect(bodies(TECH)).toEqual([[ID, "Please review.\n"]]);
-    expect(bodies(SECOND)).toEqual([[ID, "Please review.\n"]]);
-    expect(bodies({ nativeId: null, role: TECH.role })).toEqual([[ID, "Please review.\n"]]);
-    closeMessage(store, TECH, ID);
-    expect(readInbox(store, TECH).messages).toEqual([]);
-    expect(readInbox(store, SECOND, { all: true }).messages).toEqual([
-      expect.objectContaining({ body: "Please review.\n", id: ID, state: "handled" }),
-    ]);
-    store.close();
   });
 });

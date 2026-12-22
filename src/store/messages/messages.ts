@@ -1,14 +1,14 @@
-// Message lifecycle over the store: sent, delivered on the recipient's own read, then handled or
-// superseded by the recipient or the operator. Every function trusts its `actor`; the CLI
-// resolves it from the session binding, an explicit sender, or the operator. Native wakes are
-// separate and never change message state.
+// Messages over the store: sent to a crew, an item, one session or every session of a crew, taken
+// by the session that reads it with `msg inbox`, then closed by any session of the crew or the
+// operator. Every function trusts its `actor`; the CLI resolves it from the calling session, an
+// explicit sender, or the operator. Wakes are separate and never change message state.
 import { isCanonicalUuid } from "../../core/ids.ts";
 import type { Store } from "../db.ts";
 import { RECORD_ID, requireMessageAnswer } from "../decisions/questions.ts";
 import { canonicalJson, normalizeLinks, REF, sha256 } from "../eventCodec.ts";
 import type { Cell, ProjectionRow } from "../projectionIndex.ts";
 import { secretShape } from "../secrets.ts";
-import { isOperator, systemSender } from "../sessions/identity.ts";
+import { isOperator, type SessionActor, systemSender } from "../sessions/identity.ts";
 import {
   type Actor,
   ensure,
@@ -23,8 +23,7 @@ import {
   type WorkRef,
 } from "../types.ts";
 import { checkRef } from "../work-records/work.ts";
-import { collectionEvent } from "./collection.ts";
-import { isClosedMessageState, isOpenMessageState, OPEN_MESSAGE_STATES } from "./states.ts";
+import { isOpenMessageState, OPEN_MESSAGE_STATES } from "./states.ts";
 
 export const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -59,17 +58,21 @@ function rowView(store: Reader, row: Row, includeBody: boolean): MessageView {
   const nullable = (key: string) => (row[key] as string | null) ?? null;
   return {
     bodySha256: row.body_sha256 as string,
+    broadcast: row.recipients != null,
     closedAt: nullable("closed_at"),
     createdAt: row.created_at as string,
-    deliveredAt: nullable("delivered_at"),
     evidence: parse<string[]>(row.evidence ?? "[]"),
     from: row.from_role as string,
     fromConversation: conversation,
     id: row.id as string,
+    item: nullable("item"),
     links: parse<MessageLink[]>(row.links),
     senderVerification: verified ? "verified" : "declared",
+    session: nullable("session"),
     state: row.state as MessageState,
     supersededBy: nullable("superseded_by"),
+    takenAt: nullable("taken_at"),
+    takenBy: nullable("taken_by"),
     to: row.to_role as string,
     ...(row.transfer == null ? {} : { transfer: parse<MessageTransfer>(row.transfer) }),
     work: nullable("work"),
@@ -99,9 +102,16 @@ export function messageRows(
 
 export interface SendInput {
   readonly id: string;
+  /** The crew's address. */
   readonly to: string;
   readonly body: string;
   readonly links?: readonly MessageLink[];
+  /** The one session of the crew it is for. */
+  readonly session?: string;
+  /** The `APP:WORK_ID` item of the crew it is for. */
+  readonly item?: string;
+  /** The sessions of the crew that each take a broadcast. */
+  readonly broadcast?: readonly string[];
 }
 
 export interface SendResult {
@@ -111,9 +121,9 @@ export interface SendResult {
 }
 
 /**
- * Commit the original from `actor.role`. The same ID again from the same sender to the same
- * recipient returns the stored original, whatever the new body and links (the first write wins);
- * any other reuse is `id-conflict`. Bodies matching a secret shape are refused with
+ * Commit the message from `actor.role`. The same ID again from the same sender to the same crew,
+ * session and item returns the stored message, whatever the new body and links (the first write
+ * wins); any other reuse is `id-conflict`. Bodies matching a secret shape are refused with
  * `secret-shaped-body`.
  */
 export function sendMessage(store: Store, actor: Actor, input: SendInput): SendResult {
@@ -123,7 +133,14 @@ export function sendMessage(store: Store, actor: Actor, input: SendInput): SendR
   return store.transaction(() => {
     const existing = messageRow(store, input.id);
     if (existing !== undefined) {
-      ensure(existing.from_role === actor.role && existing.to_role === input.to, "id-conflict");
+      ensure(
+        existing.from_role === actor.role &&
+          existing.to_role === input.to &&
+          (existing.session ?? null) === (input.session ?? null) &&
+          (existing.item ?? null) === (input.item ?? null) &&
+          (existing.recipients != null) === (input.broadcast !== undefined),
+        "id-conflict",
+      );
       return { duplicate: true, message: rowView(store, existing, false) };
     }
     ensure(typeof input.body === "string" && input.body !== "", "empty-body");
@@ -144,84 +161,108 @@ export function sendMessage(store: Store, actor: Actor, input: SendInput): SendR
         id: input.id,
         links: links as unknown as Json,
         to: input.to,
+        ...(input.session === undefined ? {} : { session: input.session }),
+        ...(input.item === undefined ? {} : { item: input.item }),
+        ...(input.broadcast === undefined ? {} : { broadcast: [...input.broadcast] }),
       },
     });
     return { duplicate: false, message: rowView(store, messageRow(store, input.id)!, false) };
   });
 }
 
-export interface InboxResult {
-  readonly role: string;
-  readonly messages: readonly MessageView[];
+/** The crew's sessions in joining order, and whether each runs: true, false or null if unknown. */
+export interface CrewState {
+  readonly sessions: readonly string[];
+  readonly running: ReadonlyMap<string, boolean | null>;
+}
+
+/** Whether `name` is a session of the crew that runs, or may run. */
+function mayRun(crew: CrewState, name: string | null): boolean {
+  return name !== null && crew.sessions.includes(name) && crew.running.get(name) !== false;
 }
 
 /**
- * The caller's open messages (all of its messages with `all`), each with its body. Undelivered
- * ones become `delivered` in one event, which also clears the caller's pending and outstanding
- * wake. A native conversation also collects delivered originals no native conversation has
- * collected yet. The output depends only on the listed messages, never on earlier reads.
+ * Whether the open message is offered to `caller`. A broadcast is offered to each recipient that
+ * has not taken it, a message to one session to that session. Any other message stays with the
+ * session that took it while that session may run. Else it is offered to its addressee, the item's
+ * assignee or else the lead, and when the addressee does not run, to the longest-joined session
+ * that may run.
  */
-export function readInbox(
+function offered(store: Reader, row: Row, caller: string, crew: CrewState): boolean {
+  if (row.recipients != null) {
+    return parse<string[]>(row.recipients).includes(caller);
+  }
+  if (row.session != null) {
+    return row.session === caller;
+  }
+  const holder = (row.taken_by as string | null) ?? null;
+  if (holder === caller || mayRun(crew, holder)) {
+    return holder === caller;
+  }
+  const addressee =
+    (row.item == null ? null : itemAssignee(store, row.item as string)) ?? crew.sessions[0];
+  if (addressee === caller || mayRun(crew, addressee ?? null)) {
+    return addressee === caller;
+  }
+  return crew.sessions.find((name) => name === caller || mayRun(crew, name)) === caller;
+}
+
+/** The session an `APP:WORK_ID` item is assigned to, or null. */
+export function itemAssignee(store: Pick<Store, "index">, item: string): string | null {
+  const at = item.indexOf(":");
+  const row = store.index.get("work", [item.slice(0, at), item.slice(at + 1)]);
+  return (row?.assignee as string | null | undefined) ?? null;
+}
+
+export interface InboxResult {
+  readonly crew: string;
+  readonly session: string;
+  /** The messages the caller has, with their bodies. */
+  readonly messages: readonly MessageView[];
+  /** The crew's other open messages, without their bodies. */
+  readonly others: readonly MessageView[];
+}
+
+/**
+ * Take the messages offered to the calling session in one event, which also clears a wake that
+ * went to it, and list them with their bodies beside the crew's other open messages. With `peek`
+ * nothing is recorded.
+ */
+export function takeInbox(
   store: Store,
-  actor: Actor,
-  options: { readonly all?: boolean } = {},
+  actor: SessionActor,
+  crew: CrewState,
+  peek = false,
 ): InboxResult {
-  const role = actor.role;
-  ensure(role !== null && ROLE.test(role), "invalid-actor");
+  const { role, session } = actor;
   return store.transaction(() => {
-    const rows = messageRows(store, role, options.all === true ? undefined : OPEN_MESSAGE_STATES);
-    const undelivered = rows.filter((row) => row.state === "sent").map((row) => row.id as string);
-    const collected = rows
-      .filter(
-        (row) =>
-          row.state === "delivered" &&
-          isCanonicalUuid(actor.nativeId) &&
-          actor.worker === undefined &&
-          !collectedBy(store, row, role),
-      )
-      .map((row) => row.id as string);
+    const open = messageRows(store, role, OPEN_MESSAGE_STATES);
+    const mine = open.filter((row) => offered(store, row, session, crew));
+    const taking = mine.filter((row) => row.taken_by !== session).map((row) => row.id as string);
     const wake = store.index.get("wake_state", [role]);
-    let at: string | null = null;
-    if (
-      undelivered.length > 0 ||
-      collected.length > 0 ||
-      Number(wake?.pending ?? 0) === 1 ||
-      wake?.outstanding != null
-    ) {
-      at = store.now();
+    const woken =
+      wake?.outstanding != null &&
+      store.index.get("wakes", [wake.outstanding])?.session === session;
+    if (!peek && (taking.length > 0 || woken)) {
       store.append({
         actor,
-        at,
-        key: `inbox.read:${role}:${store.head().seq}`,
-        kind: "inbox.read",
-        payload: { delivered: [...undelivered, ...collected], role },
+        key: `msg.taken:${session}:${store.head().seq}`,
+        kind: "msg.taken",
+        payload: { messages: taking, role, session },
       });
     }
-    const messages = rows.map((row) =>
-      rowView(
-        store,
-        row.state === "sent" && at !== null
-          ? { ...row, delivered_at: at, state: "delivered" }
-          : row,
-        true,
-      ),
-    );
-    return { messages, role };
+    const ids = new Set(mine.map((row) => row.id));
+    const current = (row: Row) => (peek ? row : messageRow(store, row.id as string)!);
+    return {
+      crew: role,
+      messages: mine.map((row) => rowView(store, current(row), true)),
+      others: open.filter((row) => !ids.has(row.id)).map((row) => rowView(store, row, false)),
+      session,
+    };
   });
 }
 
-/** The role's messages with bodies, as `readInbox` lists them, recording nothing. */
-export function peekInbox(
-  store: Reader,
-  role: string,
-  options: { readonly all?: boolean } = {},
-): InboxResult {
-  ensure(ROLE.test(role), "invalid-actor");
-  const rows = messageRows(store, role, options.all === true ? undefined : OPEN_MESSAGE_STATES);
-  return { messages: rows.map((row) => rowView(store, row, true)), role };
-}
-
-/** The message addressed to the caller; the operator may act on any recipient's message. */
+/** A message to the caller's crew; the operator may act on any crew's message. */
 function recipientRow(store: Store, actor: Actor, id: string): Row {
   ensure(isCanonicalUuid(id), "invalid-id");
   const row = messageRow(store, id);
@@ -252,8 +293,8 @@ function evidenceRefs(input: readonly string[]): string[] {
 }
 
 /**
- * Atomically collect and close: `superseded` with `supersededBy`, else `handled`.
- * Repeating the same close is a no-op; any other change to a closed message is `already-closed`.
+ * Close a message, taken or not. Repeating the same close is a no-op; any other change to a closed
+ * message is `already-closed`.
  */
 export function closeMessage(
   store: Store,
@@ -266,7 +307,6 @@ export function closeMessage(
     ...(input.question === undefined ? [] : [`question:${input.question}`]),
   ]);
   ensure(input.work === undefined || REF.test(input.work), "invalid-work");
-  const state: MessageState = input.supersededBy === undefined ? "handled" : "superseded";
   return store.transaction(() => {
     const row = recipientRow(store, actor, id);
     if (input.question !== undefined) {
@@ -278,14 +318,12 @@ export function closeMessage(
     const payload: JsonObject = {
       evidence,
       id,
-      state,
       supersededBy: input.supersededBy ?? null,
       work: input.work ?? null,
     };
-    if (isClosedMessageState(row.state)) {
+    if (row.state === "closed") {
       ensure(
         row.transfer == null &&
-          row.state === state &&
           ((row.work as string | null) ?? null) === payload.work &&
           ((row.superseded_by as string | null) ?? null) === payload.supersededBy &&
           canonicalJson(parse(row.evidence ?? "[]")) === canonicalJson(evidence),
@@ -299,7 +337,6 @@ export function closeMessage(
         "invalid-superseded-by",
       );
     }
-    collectOriginal(store, actor, row);
     store.append({ actor, key: `msg.closed:${id}`, kind: "msg.closed", payload });
     return { duplicate: false, message: rowView(store, messageRow(store, id)!, false) };
   });
@@ -373,7 +410,7 @@ function transferOwner(
   return owner;
 }
 
-/** Atomically close a collected original with its live destination and owner acceptance. */
+/** Atomically close a taken message with its live destination and owner acceptance. */
 export function transferMessage(
   store: Store,
   actor: Actor,
@@ -400,7 +437,7 @@ export function transferMessage(
       return { duplicate: true, message: rowView(store, row, false) };
     }
     const recipient = row.to_role as string;
-    ensure(collectionEvent(store, row, recipient), "message-collect-required");
+    ensure(row.taken_seq != null, "message-not-taken");
     const owner = transferOwner(store, authority, id, input);
     if (owner !== recipient) {
       verifyTransferAcceptance(store, recipient, owner, row, target);
@@ -416,7 +453,6 @@ export function transferMessage(
       payload: {
         evidence,
         id,
-        state: successor === null ? "handled" : "superseded",
         supersededBy: successor,
         transfer,
         work: input.kind === "work" ? input.ref : null,
@@ -424,46 +460,6 @@ export function transferMessage(
     });
     return { duplicate: false, message: rowView(store, messageRow(store, id)!, false) };
   });
-}
-
-function collectedBy(store: Store, row: Row, role: string, allowLocal = false): boolean {
-  const event = collectionEvent(store, row, role);
-  if (event === undefined || event.actor.worker !== undefined) {
-    return false;
-  }
-  if (allowLocal && event.kind === "inbox.read" && event.actor.nativeId === null) {
-    return true;
-  }
-  return (
-    (event.kind === "inbox.read" || event.key === `msg.collected:${row.id!}`) &&
-    isCanonicalUuid(event.actor.nativeId)
-  );
-}
-
-/** Collect only this addressed original in the disposition's transaction. */
-function collectOriginal(store: Store, actor: Actor, row: Row): boolean {
-  const role = row.to_role as string;
-  const local = actor.nativeId === null && actor.worker === undefined;
-  // Only a local disposition can reuse a local inbox read as its collection.
-  if (collectedBy(store, row, role, local)) {
-    return false;
-  }
-  ensure(
-    local || (isCanonicalUuid(actor.nativeId) && actor.worker === undefined),
-    "message-collect-required",
-  );
-  const key = local ? `msg.collected-local:${row.id!}` : `msg.collected:${row.id!}`;
-  if (local && store.event(key) !== undefined) {
-    return false;
-  }
-  const { duplicate } = store.append({
-    actor,
-    key,
-    kind: "msg.collected",
-    payload: { id: row.id!, role },
-  });
-  ensure(!duplicate, "message-collect-required");
-  return true;
 }
 
 function verifyTransferAcceptance(
@@ -481,7 +477,7 @@ function verifyTransferAcceptance(
       row.from_role === owner &&
       row.to_role === recipient &&
       Number(row.sent_seq) > Number(original.sent_seq) &&
-      collectionEvent(store, row, recipient),
+      row.taken_seq != null,
     "message-transfer-acceptance-required",
   );
   const event = store.eventAt(Number(row.sent_seq));
@@ -517,7 +513,7 @@ export function messageWithBody(store: Reader, id: string): MessageView {
   return rowView(store, row, true);
 }
 
-export const MESSAGE_KINDS = ["msg.sent", "inbox.read", "msg.closed", "msg.collected"];
+export const MESSAGE_KINDS = ["msg.sent", "msg.taken", "msg.closed"];
 
 export interface HistoryEntry {
   readonly seq: number;

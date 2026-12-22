@@ -89,7 +89,7 @@ function buildFixture(): string {
     {
       id: "exact-hold",
       reason: "Waiting for a check",
-      scope: "role",
+      scope: "crew",
     },
   );
   store.close();
@@ -150,7 +150,7 @@ describe("status", () => {
     expect(tech.unread).toMatchObject([
       { id: UNREAD, to: TECH_ROLE, wake: { outcome: "unknown" } },
     ]);
-    expect(tech.activeHolds).toMatchObject([{ id: "exact-hold", scope: "role" }]);
+    expect(tech.activeHolds).toMatchObject([{ id: "exact-hold", scope: "crew" }]);
     const kit = run(fixture, KIT);
     expect([kit.pendingQuestions, kit.unread, kit.activeHolds]).toEqual([[], [], []]);
     expect(() => run(fixture, "nowhere")).toThrow("unknown app: nowhere");

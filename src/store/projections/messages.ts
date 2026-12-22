@@ -1,5 +1,4 @@
-// Messages, the per-role wake state and the wake attempts.
-import { isCanonicalUuid } from "../../core/ids.ts";
+// Messages, the per-crew wake state and the wake attempts.
 import { payloadJson as json, payloadText as text } from "../eventCodec.ts";
 import { isOpenMessageState } from "../messages/states.ts";
 import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
@@ -20,15 +19,19 @@ function sent(index: ProjectionIndex, event: StoredEvent): void {
     body_sha256: text(p, "bodySha256"),
     closed_at: null,
     created_at: text(p, "createdAt"),
-    delivered_at: null,
     evidence: "[]",
     from_role: text(p, "from"),
     id,
-    intent: text(p, "intent"),
+    item: text(p, "item"),
     links: json(p, "links"),
+    recipients: p.broadcast === undefined ? null : json(p, "broadcast"),
     sent_seq: event.seq,
+    session: text(p, "session"),
     state: "sent",
     superseded_by: null,
+    taken_at: null,
+    taken_by: null,
+    taken_seq: null,
     to_role: to,
     updated_at: event.at,
     updated_seq: event.seq,
@@ -52,24 +55,69 @@ function updateMessage(
   });
 }
 
-function collect(index: ProjectionIndex, event: StoredEvent, id: string, role: string): void {
-  const row = index.get("messages", [id]);
-  if (row?.to_role === role && isOpenMessageState(row.state)) {
-    updateMessage(index, event, id, row, {
-      collected_seq: event.seq,
-      delivered_at: row.state === "sent" ? event.at : (row.delivered_at ?? event.at),
-      state: "delivered",
-    });
-  }
+/** A broadcast without `session` among its recipients, closed once none is left. */
+function withoutRecipient(event: StoredEvent, row: ProjectionRow, session: string): ProjectionRow {
+  const recipients = (JSON.parse(row.recipients as string) as string[]).filter(
+    (name) => name !== session,
+  );
+  return {
+    recipients: JSON.stringify(recipients),
+    ...(recipients.length === 0 ? { closed_at: event.at, state: "closed" } : {}),
+  };
 }
 
-function inboxRead(index: ProjectionIndex, event: StoredEvent): void {
+/** Clear the crew's pending flag once nothing waits, and a wake that went to `session`. */
+function settleWake(index: ProjectionIndex, role: string, session: string | null): void {
+  const row = index.get("wake_state", [role]);
+  const outstanding = (row?.outstanding as string | null | undefined) ?? null;
+  const woken = outstanding !== null && index.get("wakes", [outstanding])?.session === session;
+  const waiting = index.rows("messages").some((m) => m.to_role === role && m.state === "sent");
+  index.put("wake_state", [role], {
+    outstanding: woken ? null : outstanding,
+    pending: waiting ? 1 : 0,
+    role,
+  });
+}
+
+function taken(index: ProjectionIndex, event: StoredEvent): void {
   const role = text(event.payload, "role")!;
-  for (const id of (event.payload.delivered as readonly string[] | undefined) ?? []) {
-    collect(index, event, id, role);
+  const session = text(event.payload, "session")!;
+  for (const id of (event.payload.messages as readonly string[] | undefined) ?? []) {
+    const row = index.get("messages", [id]);
+    if (row?.to_role === role && isOpenMessageState(row.state)) {
+      updateMessage(index, event, id, row, {
+        taken_seq: event.seq,
+        ...(row.recipients == null
+          ? { state: "taken", taken_at: event.at, taken_by: session }
+          : withoutRecipient(event, row, session)),
+      });
+    }
   }
-  index.put("wake_state", [role], { outstanding: null, pending: 0, role });
+  settleWake(index, role, session);
   index.put("wake_failures", [role], { count: 0, read_seq: event.seq, role, wakes: "[]" });
+}
+
+/**
+ * A session left its crew: messages sent to it alone close, it leaves each broadcast, and what it
+ * had taken returns to `sent`.
+ */
+function left(index: ProjectionIndex, event: StoredEvent): void {
+  const role = text(event.payload, "role")!;
+  const session = text(event.payload, "session")!;
+  for (const row of index.rows("messages")) {
+    if (row.to_role !== role || !isOpenMessageState(row.state)) {
+      continue;
+    }
+    const id = row.id as string;
+    if (row.session === session) {
+      updateMessage(index, event, id, row, { closed_at: event.at, state: "closed" });
+    } else if (row.recipients != null) {
+      updateMessage(index, event, id, row, withoutRecipient(event, row, session));
+    } else if (row.taken_by === session) {
+      updateMessage(index, event, id, row, { state: "sent", taken_at: null, taken_by: null });
+    }
+  }
+  settleWake(index, role, session);
 }
 
 const RECENT_FAILURES = 20;
@@ -107,26 +155,6 @@ function wakeFailed(
   });
 }
 
-function collected(index: ProjectionIndex, event: StoredEvent): void {
-  const id = text(event.payload, "id");
-  const role = text(event.payload, "role");
-  const native = event.key === `msg.collected:${id}` && isCanonicalUuid(event.actor.nativeId);
-  const local = event.key === `msg.collected-local:${id}` && event.actor.nativeId === null;
-  if (
-    id === null ||
-    role === null ||
-    (!native && !local) ||
-    event.actor.role !== role ||
-    event.actor.worker !== undefined
-  ) {
-    return;
-  }
-  collect(index, event, id, role);
-  if (!index.rows("messages").some((row) => row.to_role === role && row.state === "sent")) {
-    index.put("wake_state", [role], { outstanding: null, pending: 0, role });
-  }
-}
-
 function closed(index: ProjectionIndex, event: StoredEvent): void {
   const p = event.payload;
   const id = text(p, "id")!;
@@ -136,9 +164,8 @@ function closed(index: ProjectionIndex, event: StoredEvent): void {
   }
   updateMessage(index, event, id, row, {
     closed_at: event.at,
-    delivered_at: row.delivered_at ?? event.at,
     evidence: json(p, "evidence"),
-    state: text(p, "state"),
+    state: "closed",
     superseded_by: text(p, "supersededBy"),
     ...(p.transfer === undefined ? {} : { transfer: json(p, "transfer") }),
     work: text(p, "work"),
@@ -202,10 +229,10 @@ function wakeCompleted(index: ProjectionIndex, event: StoredEvent): void {
 
 export const MESSAGES_PROJECTION: Projection = {
   apply: {
-    "inbox.read": inboxRead,
     "msg.closed": closed,
-    "msg.collected": collected,
     "msg.sent": sent,
+    "msg.taken": taken,
+    "session.left": left,
     "wake.claimed": wakeAttempt,
     "wake.completed": wakeCompleted,
     "wake.guarded": wakeAttempt,

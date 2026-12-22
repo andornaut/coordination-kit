@@ -37,8 +37,13 @@ async function run(ws: Workspace, env: Record<string, string>, words: string[]) 
   return JSON.parse(result.stdout) as Record<string, unknown>;
 }
 
-/** The lifecycle as one recipient sees it, with role, IDs and times replaced by placeholders. */
-async function lifecycle(ws: Workspace, role: string, recipient: Record<string, string>) {
+/** The lifecycle as one recipient sees it, with crew, session, IDs and times as placeholders. */
+async function lifecycle(
+  ws: Workspace,
+  role: string,
+  session: string,
+  recipient: Record<string, string>,
+) {
   const sender = { CLAUDE_CODE_SESSION_ID: COORDINATOR };
   const key = `review-${role.replace("/", "-")}`;
   const send = [
@@ -72,6 +77,7 @@ async function lifecycle(ws: Workspace, role: string, recipient: Record<string, 
   return JSON.parse(
     JSON.stringify(outputs)
       .replaceAll(role, "ROLE")
+      .replaceAll(`"${session}"`, '"SESSION"')
       .replaceAll(id, "ID")
       .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g, "AT")
       .replace(/"wake":"[0-9a-f-]{36}"/g, '"wake":"WAKE-ID"')
@@ -102,22 +108,26 @@ describe("store messages", () => {
     ws.env.CODEX_CONTROL_SOCKET = socket.path;
     const server = await Channel.serve(ws, TECH, "fixture-tech");
     try {
-      const claude = await lifecycle(ws, `${ws.game}/tech`, { CLAUDE_CODE_SESSION_ID: TECH });
-      const codex = await lifecycle(ws, `${ws.game}/art`, { CODEX_THREAD_ID: ART });
+      const claude = await lifecycle(ws, `${ws.game}/tech`, "fixture-tech", {
+        CLAUDE_CODE_SESSION_ID: TECH,
+      });
+      const codex = await lifecycle(ws, `${ws.game}/art`, "fixture-art", {
+        CODEX_THREAD_ID: ART,
+      });
       expect(codex).toEqual(claude);
       expect(claude).toMatchObject([
         { duplicate: false, message: { state: "sent" }, wake: { status: "accepted" } },
         { duplicate: true, wake: { status: "coalesced" } },
         { count: 1, messages: [{ body: BODY, state: "sent" }] },
-        { count: 1, messages: [{ body: BODY, state: "delivered" }] },
-        { count: 1, messages: [{ body: BODY, state: "delivered" }] },
-        { message: { body: BODY, id: "ID", state: "delivered" }, wake: { outcome: "accepted" } },
+        { count: 1, messages: [{ body: BODY, state: "taken", takenBy: "SESSION" }] },
+        { count: 1, messages: [{ body: BODY, state: "taken" }] },
+        { message: { body: BODY, id: "ID", state: "taken" }, wake: { outcome: "accepted" } },
         {
           duplicate: false,
-          message: { evidence: ["commit:abc123"], state: "handled", work: `${ws.game}:ck-0017` },
+          message: { evidence: ["commit:abc123"], state: "closed", work: `${ws.game}:ck-0017` },
         },
         { duplicate: true },
-        { message: { state: "handled" } },
+        { message: { state: "closed" } },
         {},
       ]);
 
@@ -177,7 +187,7 @@ describe("store messages", () => {
       "delivery-kit",
       "--to",
       ws.game,
-      "--default-role",
+      "--default-crew",
       "--key",
       "run-1",
       "--body-file",
@@ -191,8 +201,8 @@ describe("store messages", () => {
     const { id } = first.message as { id: string };
     expect(await ok(session, ["msg", "inbox", "--peek"])).toMatchObject({
       count: 1,
+      crew: ws.game,
       messages: [{ body: BODY, from: "delivery-kit", id }],
-      role: ws.game,
     });
     expect(await ok({}, send)).toMatchObject({ duplicate: true, message: { id } });
   });

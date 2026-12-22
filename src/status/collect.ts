@@ -403,14 +403,14 @@ function storeViews(
       return nameInScope(id);
     }
     return (
-      (hold.role !== null && inScope(hold.role)) ||
-      (kind === "role" && id !== undefined && inScope(id))
+      (hold.crew !== null && inScope(hold.crew)) ||
+      (kind === "crew" && id !== undefined && inScope(id))
     );
   });
   return {
     activeHolds,
     pendingQuestions: storeWork.questions.filter(
-      ({ role, state }) => state === "pending" && inScope(role),
+      ({ crew, state }) => state === "pending" && inScope(crew),
     ),
     // A crew no longer configured has no wake server to restart.
     staleServers: storeWork.staleServers.filter(

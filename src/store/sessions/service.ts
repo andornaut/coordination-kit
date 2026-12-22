@@ -14,8 +14,7 @@ import {
   withMistralStart,
 } from "../../adapters/mistral/session.ts";
 import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
-import { parseAddress, resolveRecipient } from "../../core/address.ts";
-import { rootApp } from "../../core/configuration/layout.ts";
+import { resolveRecipient } from "../../core/address.ts";
 import { isIgnored, systemGit } from "../../core/git.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import {
@@ -39,8 +38,16 @@ import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
 import { holdsRole } from "../decisions/questions.ts";
 import { isOpenMessageState } from "../messages/states.ts";
-import { type Actor, ReasonedStoreError, StoreError } from "../types.ts";
-import { identifyCaller, isOperator, type SessionActor, sessionOf } from "./identity.ts";
+import { wakeRecipient } from "../messages/wake.ts";
+import type { ProjectionRow } from "../projectionIndex.ts";
+import { ReasonedStoreError, StoreError } from "../types.ts";
+import {
+  identifyCaller,
+  isOperator,
+  rootCaller,
+  type SessionActor,
+  sessionOf,
+} from "./identity.ts";
 import { recordSession } from "./sessions.ts";
 
 /** A session as `crew join` prints it. */
@@ -321,14 +328,30 @@ export async function storeJoin(
 }
 
 /** The crew's counts, the session's items and the next command, as `crew join` prints them. */
-function orientation(store: Store, crew: string) {
+/**
+ * Whether an open message of the crew waits for `session`, without a running check: one taken by it,
+ * else one nobody has taken that is not sent to another session alone or a broadcast it took.
+ */
+function waitsFor(row: ProjectionRow, session: string): boolean {
+  if (row.recipients != null) {
+    return (JSON.parse(row.recipients as string) as string[]).includes(session);
+  }
+  return row.taken_by === session || (row.state === "sent" && (row.session ?? session) === session);
+}
+
+function orientation(store: Store, crew: string, session: string) {
   const counts = {
     holds: store.index
       .rows("holds")
       .filter((hold) => hold.state === "active" && holdsRole(hold, crew)).length,
     inbox: store.index
       .rows("messages")
-      .filter((message) => message.to_role === crew && isOpenMessageState(message.state)).length,
+      .filter(
+        (message) =>
+          message.to_role === crew &&
+          isOpenMessageState(message.state) &&
+          waitsFor(message, session),
+      ).length,
     questions: store.index
       .rows("questions")
       .filter((question) => question.role === crew && question.state === "pending").length,
@@ -381,27 +404,9 @@ function startSession(
       joined: change.joined,
       schema: 1 as const,
       session: sessionView(roles, record),
-      ...orientation(store, record.crew),
+      ...orientation(store, record.crew, name),
     };
   });
-}
-
-/**
- * The caller of a command that may act on another session: the operator or a session of the app
- * at `.`. Any other caller is refused with `crew-not-authorized`.
- */
-function rootCaller(context: StoreServiceContext, roles: Registry, actor: Actor): void {
-  const root = rootApp(context.layout);
-  if (
-    isOperator(actor) ||
-    (root !== null && actor.role !== null && parseAddress(actor.role).app === root)
-  ) {
-    return;
-  }
-  throw new ReasonedStoreError(
-    "crew-not-authorized",
-    root === null ? "run as the operator" : `run as the operator or a session of ${root}`,
-  );
 }
 
 /**
@@ -431,7 +436,7 @@ export async function storeRecordJoin(
     defaultRole: request.defaultRole === true,
   });
   const roles = registry(context);
-  rootCaller(context, roles, identifyCaller(roles, context.env, context.layout));
+  rootCaller(context.layout, identifyCaller(roles, context.env, context.layout));
   const existing = sessionWithConversation(roles, harness, conversation);
   refuseOtherCrew(existing, crew);
   if (existing !== undefined) {
@@ -450,12 +455,14 @@ function removeWakeFiles(context: StoreServiceContext, name: string): void {
 
 /**
  * `crew leave [SESSION]`: remove the calling session, or the named one. A session may name itself;
- * naming another needs the operator or a session of the app at `.`.
+ * naming another needs the operator or a session of the app at `.`. The store records the leave,
+ * which closes the messages sent to that session alone, returns what it had taken and passes its
+ * pending questions to the lead; a running session of the crew is woken for the returned messages.
  */
-export function storeLeave(
+export async function storeLeave(
   context: StoreServiceContext,
   request: { readonly name?: string },
-): LeaveOutput {
+): Promise<LeaveOutput> {
   const roles = registry(context);
   const actor = identifyCaller(roles, context.env, context.layout);
   let name = request.name;
@@ -465,7 +472,7 @@ export function storeLeave(
     }
     name = (actor as SessionActor).session;
   } else if (isOperator(actor) || (actor as SessionActor).session !== name) {
-    rootCaller(context, roles, actor);
+    rootCaller(context.layout, actor);
   }
   const record = sessionNamed(roles, name);
   if (record === undefined) {
@@ -475,12 +482,25 @@ export function storeLeave(
     draft.sessions = draft.sessions.filter((session) => session.name !== name);
   });
   removeWakeFiles(context, name);
-  return {
-    crew: record.crew,
-    lead: crewLead(next, record.crew)?.name ?? null,
-    schema: 1,
-    session: name,
-  };
+  const lead = crewLead(next, record.crew)?.name ?? null;
+  await withStore(context, async (store) => {
+    store.append({
+      actor,
+      key: `session.left:${name}:${store.head().seq}`,
+      kind: "session.left",
+      payload: { lead, role: record.crew, session: name },
+    });
+    await wakeRecipient(
+      {
+        env: context.env,
+        layout: context.layout,
+        store,
+        ...(context.ports === undefined ? {} : { ports: context.ports }),
+      },
+      record.crew,
+    );
+  });
+  return { crew: record.crew, lead, schema: 1, session: name };
 }
 
 /**

@@ -149,7 +149,7 @@ describe("app rename and crew rename", () => {
       {
         key: "hold.set:t-1",
         kind: "hold.set",
-        payload: { id: "t-1", reason: "Wait", role: OLD, scope: `role:${OLD_TECH}` },
+        payload: { id: "t-1", reason: "Wait", role: OLD, scope: `crew:${OLD_TECH}` },
       },
     ]);
     expect((await operator("msg", "send", "--to", OLD_TECH, "--body", "Go.")).code).toBe(EXIT_OK);
@@ -176,7 +176,7 @@ describe("app rename and crew rename", () => {
     const joined = await tech("crew", "join");
     expect(joined.json).toMatchObject({ counts: { inbox: 1 }, crew: NEW_TECH });
     read((store) => {
-      expect(store.index.get("holds", ["t-1"])?.scope).toBe(`role:${NEW_TECH}`);
+      expect(store.index.get("holds", ["t-1"])?.scope).toBe(`crew:${NEW_TECH}`);
       expect(store.index.rows("messages").map((row) => row.to_role)).toEqual([NEW_TECH]);
     });
     // The former role address resolves to nothing.

@@ -66,7 +66,7 @@ describe("addresses", () => {
     expect(() => resolveRecipient(APPS, "dogs")).toThrow(
       expect.objectContaining({
         kind: "ambiguous",
-        message: "address one role as dogs/ROLE or use --default-role",
+        message: "address one role as dogs/ROLE or use --default-crew",
       }),
     );
     expect(() => resolveRecipient(APPS, "dogs/art", { defaultRole: true })).toThrow(

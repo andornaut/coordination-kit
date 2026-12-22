@@ -93,7 +93,7 @@ describe("crew join", () => {
       {
         key: "hold.set:k-1",
         kind: "hold.set",
-        payload: { id: "k-1", reason: "Paused", role: KIT, scope: "role" },
+        payload: { id: "k-1", reason: "Paused", role: KIT, scope: "crew" },
       },
     ]);
     await kit("question", "open", "--title", "Ship it?");

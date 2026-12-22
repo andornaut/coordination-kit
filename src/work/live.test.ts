@@ -20,7 +20,7 @@ import {
   releaseHold,
   setHold,
 } from "../store/decisions/questions.ts";
-import { readInbox } from "../store/messages/messages.ts";
+import { takeAll } from "../store/messages/testInbox.ts";
 import { OPERATOR_ACTOR } from "../store/sessions/identity.ts";
 import { fakeCodex } from "../store/testStore.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
@@ -195,7 +195,7 @@ describe("work verbs on work-file items", () => {
     const collect = () => {
       const store = Store.forLayout(TEST_CONTEXT, layout);
       try {
-        return readInbox(store, recipient).messages;
+        return takeAll(store, recipient, "sample-tech").messages;
       } finally {
         store.close();
       }
@@ -353,7 +353,7 @@ describe("work verbs on work-file items", () => {
     const kitActor = { nativeId: IDS.kit, role: KIT };
     const holdIds = () => workShow(kit, sk).holds.map((hold) => hold.id);
     setHold(store, coordinator, { id: "h-work", reason: "Waiting", scope: `work:${KIT}:sk-0001` });
-    setHold(store, kitActor, { id: "h-role", reason: "Paused", scope: "role" });
+    setHold(store, kitActor, { id: "h-role", reason: "Paused", scope: "crew" });
     setHold(store, coordinator, { id: "h-app", reason: "Cutover", scope: `app:${GAME}` });
     setHold(store, coordinator, { id: "h-other", reason: "Other", scope: `work:${KIT}:sk-0002` });
     expect(holdIds()).toEqual(["h-work", "h-role"]);
@@ -1086,7 +1086,7 @@ describe("apps sharing one checkout", () => {
       "al-0001",
     );
     expect(opened.exit, opened.err).toBe(EXIT_OK);
-    expect(JSON.parse(opened.out).question).toMatchObject({ role: "alpha", work: "al-0001" });
+    expect(JSON.parse(opened.out).question).toMatchObject({ crew: "alpha", work: "al-0001" });
     expect(
       await run(
         inAlpha,

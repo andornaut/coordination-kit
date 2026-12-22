@@ -94,7 +94,7 @@ function evidence(store: Reader, to: string, state: MessageState, row?: WakeRow)
         (storedOutcome === null || storedOutcome === "ambiguous"))
         ? "reconcile-without-resending"
         : "collect-at-safe-boundary";
-  } else if (state === "delivered") {
+  } else if (state === "taken") {
     nextAction = "reconcile-original";
   }
   return { blocker, nextAction, outcome, reason, wake };
@@ -162,9 +162,10 @@ export function unreadMessages(store: Reader, role: string | null): UnreadMessag
       latest.set(id, row);
     }
   }
-  return unread.map(({ from_role, id, to_role }) => ({
+  return unread.map(({ from_role, id, session, to_role }) => ({
     from: from_role as string,
     id: id as string,
+    session: (session as string | null) ?? null,
     to: to_role as string,
     wake: evidence(store, to_role as string, "sent", withAttempt(store, latest.get(id as string))),
   }));

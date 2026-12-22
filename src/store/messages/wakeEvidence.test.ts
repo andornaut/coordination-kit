@@ -4,14 +4,7 @@ import { TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { Store } from "../db.ts";
 import { safeWakeBlocker } from "../projections/messageWake.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture } from "../testStore.ts";
-import {
-  keyedMessageId,
-  storeClose,
-  storeInbox,
-  storePeek,
-  storePeekMessage,
-  storeSend,
-} from "./service.ts";
+import { keyedMessageId, storeClose, storeInbox, storePeekMessage, storeSend } from "./service.ts";
 
 const ART_ROLE = "archies-dog-walks/art";
 const TECH_ROLE = "archies-dog-walks/tech";
@@ -67,25 +60,25 @@ describe("per-original wake status", () => {
     expect(codex.adds()).toHaveLength(0);
 
     await storeSend(sender, { body: "Unrelated recipient.", key: "independent", to: TECH_ROLE });
-    const passive = await storePeek(recipient);
+    const passive = await storeInbox(recipient, { peek: true });
     expect(passive).toMatchObject({
       count: 1,
+      crew: ART_ROLE,
       messages: [{ body: request.body, id: FIRST, state: "sent", to: ART_ROLE }],
-      role: ART_ROLE,
     });
     expect((await storePeekMessage(sender, FIRST)).wake).toMatchObject(result.wake.evidence);
     expect((await storePeekMessage(sender, FIRST)).message).toMatchObject({
-      deliveredAt: null,
       state: "sent",
+      takenAt: null,
     });
-    expect(await storePeek(recipient)).toEqual(passive);
+    expect(await storeInbox(recipient, { peek: true })).toEqual(passive);
 
     const collected = await storeInbox(recipient, {});
     expect(collected).toMatchObject({
-      messages: [{ body: request.body, id: FIRST, state: "delivered" }],
+      messages: [{ body: request.body, id: FIRST, state: "taken" }],
     });
     expect(await storeInbox(recipient, {})).toEqual(collected);
-    expect(await storePeek(recipient)).toEqual(collected);
+    expect(await storeInbox(recipient, { peek: true })).toEqual(collected);
     expect((await storePeekMessage(sender, FIRST)).wake).toMatchObject({
       nextAction: "reconcile-original",
       outcome: "guarded",
@@ -93,7 +86,7 @@ describe("per-original wake status", () => {
     });
     await storeClose(recipient, FIRST, {});
     expect(await storePeekMessage(sender, FIRST)).toMatchObject({
-      message: { state: "handled" },
+      message: { state: "closed" },
       wake: { nextAction: "none" },
     });
     expect((await storePeekMessage(sender, INDEPENDENT)).message.state).toBe("sent");

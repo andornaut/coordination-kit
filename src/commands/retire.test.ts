@@ -32,6 +32,7 @@ type Run = (...argv: string[]) => Promise<{
 
 function cli(root: string, session?: string): Run {
   const env = {
+    HOME: "/home/fixture",
     PATH: process.env.PATH,
     ...(session === undefined ? {} : { CLAUDE_CODE_SESSION_ID: session }),
   };
@@ -464,7 +465,7 @@ describe("app retire blockers", () => {
       {
         key: "hold.set:t-1",
         kind: "hold.set",
-        payload: { id: "t-1", reason: "Wait", role: TECH_ROLE, scope: "role" },
+        payload: { id: "t-1", reason: "Wait", role: TECH_ROLE, scope: "crew" },
       },
     ]);
     const refused = await cli(root)("app", "retire", GAME);

@@ -23,7 +23,7 @@ it("refuses an async transaction body on a journal and commits none of its event
             id: "a-1",
             reason: "Paused",
             role: actor.role,
-            scope: "role:game-coordinator",
+            scope: "crew:game-coordinator",
           },
         });
         pending = Promise.resolve();

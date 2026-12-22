@@ -1,20 +1,23 @@
-// Store the original before attempting a wake. The sender is the session's binding, the operator
-// at a plain shell, or an explicitly named `--from` sender, which need not be configured or
-// registered; recipients act through their binding.
+// Store the message before attempting a wake. The sender is the calling session's crew, the
+// operator at a plain shell, or an explicitly named `--from` sender, which need not be configured
+// or registered; recipients act as their session.
 import { randomUUID } from "node:crypto";
 
 import { roleKeys } from "../../core/configuration/config.ts";
 import { isCanonicalUuid, NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
+import { crewSessions, sessionNamed } from "../../registry/crews.ts";
 import type { Registry } from "../../registry/schema.ts";
-import { registeredRecipient, senderAddress } from "../addresses.ts";
+import { registeredRecipient, registeredRole, senderAddress } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
-import { identifyCaller, identifySession, sessionOf } from "../sessions/identity.ts";
+import { identifyCaller, identifySession, rootCaller } from "../sessions/identity.ts";
+import { runningSessions } from "../sessions/running.ts";
 import {
   type Actor,
   type MessageLink,
   type MessageView,
   type MessageWakeView,
+  ReasonedStoreError,
   StoreError,
   type WorkRef,
 } from "../types.ts";
@@ -22,17 +25,17 @@ import {
   type CloseInput,
   closeMessage,
   type HistoryEntry,
+  itemAssignee,
   messageHistory,
   messageStatus,
   messageWithBody,
-  peekInbox,
-  readInbox,
   sendMessage,
+  takeInbox,
   type TransferInput,
   transferMessage,
   type WriteResult,
 } from "./messages.ts";
-import { retryWakeNeeded, wakeRecipient, type WakeStatus } from "./wake.ts";
+import { retryWakeNeeded, type WakeAim, wakeRecipient, type WakeStatus } from "./wake.ts";
 import { firstMessageWake, messageWake } from "./wakeEvidence.ts";
 
 /** A send key: what makes a retried send the same message. */
@@ -72,15 +75,19 @@ function senderActor(
   return caller?.role === role && caller.nativeId !== null ? caller : { nativeId: null, role };
 }
 
-interface SendRequest {
-  readonly to: string;
-  /** Resolve `--to APP` to the app's default role. */
-  readonly defaultRole?: boolean;
+/** Exactly one addressee: a crew, an item of a crew, one session, or every session of a crew. */
+export type Addressee =
+  | { readonly to: string; readonly defaultRole?: boolean }
+  | { readonly crew: string; readonly item: string }
+  | { readonly session: string }
+  | { readonly broadcast: string };
+
+type SendRequest = Addressee & {
   readonly from?: string;
   readonly key?: string;
   readonly body: string;
   readonly links?: readonly MessageLink[];
-}
+};
 
 interface SendOutput {
   readonly schema: 1;
@@ -89,20 +96,64 @@ interface SendOutput {
   readonly wake: { readonly status: WakeStatus; readonly evidence: MessageWakeView };
 }
 
+interface Addressed {
+  readonly to: string;
+  readonly session?: string;
+  readonly item?: string;
+  readonly broadcast?: readonly string[];
+}
+
+/** The crew and the stored addressee fields of a send. */
+function addressed(context: StoreServiceContext, roles: Registry, request: Addressee): Addressed {
+  const { layout } = context;
+  if ("session" in request) {
+    rootCaller(layout, identifyCaller(roles, context.env, layout));
+    const record = sessionNamed(roles, request.session);
+    if (record === undefined) {
+      throw new ReasonedStoreError("session-unknown", request.session);
+    }
+    return { session: record.name, to: record.crew };
+  }
+  if ("broadcast" in request) {
+    const to = registeredRole(layout, request.broadcast, "recipient-unregistered");
+    const broadcast = crewSessions(roles, to).map(({ name }) => name);
+    if (broadcast.length === 0) {
+      throw new ReasonedStoreError("crew-empty", to);
+    }
+    return { broadcast, to };
+  }
+  if ("item" in request) {
+    return { item: request.item, to: request.crew };
+  }
+  return {
+    to: registeredRecipient(layout, request.to, "recipient-unregistered", {
+      defaultRole: request.defaultRole === true,
+    }),
+  };
+}
+
+/** The wakes a message needs: one per broadcast recipient, else one aimed at its addressee. */
+function wakeAims(store: Store, target: Addressed): WakeAim[] {
+  if (target.broadcast !== undefined) {
+    return target.broadcast.map((session) => ({ session }));
+  }
+  if (target.session !== undefined) {
+    return [{ session: target.session }];
+  }
+  return [target.item === undefined ? {} : { prefer: itemAssignee(store, target.item) }];
+}
+
 /**
- * Commit the original, then attempt one guarded recipient wake. A repeated key from the same
- * sender to the same recipient returns the stored original without storing it again; it attempts
- * the wake only while the original is unread and no wake covers it for the recipient's current
- * binding.
+ * Commit the message, then attempt its guarded wakes. A repeated key from the same sender to the
+ * same addressee returns the stored message without storing it again; it attempts a wake only
+ * while the message is untaken and no wake covers it for the crew's current sessions.
  */
 export async function storeSend(
   context: StoreServiceContext,
   request: SendRequest,
 ): Promise<SendOutput> {
   const roles = registry(context);
-  const to = registeredRecipient(context.layout, request.to, "recipient-unregistered", {
-    defaultRole: request.defaultRole === true,
-  });
+  const target = addressed(context, roles, request);
   if (request.from !== undefined) {
     senderAddress(context.layout, request.from, "sender-invalid");
   }
@@ -116,7 +167,7 @@ export async function storeSend(
       body: request.body,
       id,
       links: request.links ?? [],
-      to,
+      ...target,
     });
     const ports = {
       env: context.env,
@@ -124,10 +175,15 @@ export async function storeSend(
       store,
       ...(context.ports === undefined ? {} : { ports: context.ports }),
     };
-    const attempt =
-      !sent.duplicate || retryWakeNeeded(ports, to, id)
-        ? await wakeRecipient(ports, to)
-        : undefined;
+    let attempt: WakeStatus | undefined;
+    if (!sent.duplicate || retryWakeNeeded(ports, target.to, id)) {
+      for (const aim of wakeAims(store, target)) {
+        // Each broadcast recipient is woken in turn; the first accepted wake is reported.
+        // eslint-disable-next-line no-await-in-loop
+        const { status } = await wakeRecipient(ports, target.to, aim);
+        attempt = attempt === "accepted" ? attempt : status;
+      }
+    }
     const message = messageStatus(store, id);
     const evidence = messageWake(store, id, message.to, message.state);
     const previous: WakeStatus =
@@ -142,55 +198,51 @@ export async function storeSend(
       duplicate: sent.duplicate,
       message,
       schema: 1,
-      wake: { evidence, status: attempt?.status ?? previous },
+      wake: { evidence, status: attempt ?? previous },
     };
   });
 }
 
 interface InboxOutput {
   readonly schema: 1;
-  readonly role: string;
+  readonly crew: string;
+  readonly session: string;
   readonly count: number;
   readonly messages: readonly MessageView[];
+  readonly others: readonly MessageView[];
+  readonly next: string | null;
 }
 
-/** The session role's open messages (all of them with `all`), recording delivery. */
+/**
+ * Take the messages offered to the calling session and list them beside the crew's other open
+ * messages. With `peek` nothing is recorded.
+ */
 export async function storeInbox(
   context: StoreServiceContext,
-  selection: { readonly all?: boolean },
-): Promise<InboxOutput> {
-  const actor = identifySession(registry(context), context.env, context.layout);
-  return withStore(context, (store) =>
-    store.transaction(() => {
-      const inbox = readInbox(store, actor, selection);
-      return {
-        count: inbox.messages.length,
-        messages: inbox.messages,
-        role: inbox.role,
-        schema: 1,
-      };
-    }),
-  );
-}
-
-/** The session role's messages as `msg inbox` lists them, recording nothing. */
-export async function storePeek(
-  context: StoreServiceContext,
-  selection: { readonly all?: boolean } = {},
+  options: { readonly peek?: boolean } = {},
 ): Promise<InboxOutput> {
   const roles = registry(context);
-  if (sessionOf(context.env, context.layout) === null) {
-    throw new StoreError("session-required");
-  }
-  return withStore(
-    context,
-    (store) => {
-      const role = identifyCaller(roles, context.env, context.layout).role!;
-      const { messages } = peekInbox(store, role, selection);
-      return { count: messages.length, messages, role, schema: 1 as const };
-    },
-    { existingOnly: true },
-  );
+  const actor = identifySession(roles, context.env, context.layout);
+  const sessions = crewSessions(roles, actor.role);
+  const running = await runningSessions(context, sessions);
+  // The caller runs this command.
+  running.set(actor.session, true);
+  const crew = { running, sessions: sessions.map(({ name }) => name) };
+  return withStore(context, (store) => {
+    const inbox = takeInbox(store, actor, crew, options.peek === true);
+    const [first] = inbox.messages;
+    return {
+      count: inbox.messages.length,
+      ...inbox,
+      next:
+        first === undefined
+          ? null
+          : inbox.messages.length === 1
+            ? `msg close ${first.id}`
+            : `${inbox.messages.length} messages; msg close ${first.id}`,
+      schema: 1 as const,
+    };
+  });
 }
 
 /**

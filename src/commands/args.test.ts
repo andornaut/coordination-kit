@@ -38,7 +38,7 @@ describe("the verb wrapper", () => {
 
   it("refuses a repeated boolean flag before the verb runs", async () => {
     const { root } = makeFixture();
-    const flag = "--all";
+    const flag = "--peek";
     expect(await run({}, root, "msg", "inbox", flag, flag)).toEqual({
       code: EXIT_USAGE,
       err:
@@ -77,9 +77,9 @@ describe("the verb wrapper", () => {
 
   it("names a required registered option without rendering supplied values", async () => {
     const { root } = makeFixture();
-    expect(await run({}, root, "msg", "send", "--body", "DO_NOT_PRINT")).toEqual({
+    expect(await run({}, root, "question", "open", "--work", "DO_NOT_PRINT")).toEqual({
       code: EXIT_USAGE,
-      err: "coordination-kit: --to is required\nHint: run coordination-kit msg send --help\n",
+      err: "coordination-kit: --title is required\nHint: run coordination-kit question open --help\n",
       out: "",
     });
   });

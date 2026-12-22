@@ -96,7 +96,7 @@ export interface StoredEvent {
   readonly hash: string;
 }
 
-export type MessageState = "sent" | "delivered" | "handled" | "superseded";
+export type MessageState = "sent" | "taken" | "closed";
 
 export interface MessageLink {
   readonly kind: string;
@@ -119,10 +119,19 @@ export interface MessageView {
    * `declared` sender and for Coordination Kit itself.
    */
   readonly fromConversation: string | null;
+  /** The crew's address. */
   readonly to: string;
+  /** The one session it was sent to, else null. */
+  readonly session: string | null;
+  /** The `APP:WORK_ID` item it was sent to, else null. */
+  readonly item: string | null;
+  /** Whether it is a notice every session of the crew takes on its own. */
+  readonly broadcast: boolean;
   readonly state: MessageState;
   readonly createdAt: string;
-  readonly deliveredAt: string | null;
+  /** The session that has the message, while it is taken. */
+  readonly takenBy: string | null;
+  readonly takenAt: string | null;
   readonly closedAt: string | null;
   readonly bodySha256: string;
   /**
@@ -182,5 +191,6 @@ export interface UnreadMessage {
   readonly id: string;
   readonly from: string;
   readonly to: string;
+  readonly session: string | null;
   readonly wake: MessageWakeView;
 }

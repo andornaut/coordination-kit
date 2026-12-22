@@ -147,8 +147,8 @@ describe("question commands", () => {
     expect(opened.json).toMatchObject({
       question: {
         codex: { thread: ART },
+        crew: ART_ROLE,
         dependsOn: [{ id: "ag-0001", repository: GAME }],
-        role: ART_ROLE,
         state: "pending",
       },
     });
@@ -160,7 +160,7 @@ describe("question commands", () => {
       pending.close();
     }
     expect((await reader("question", "answer", id, "--text", "Proceed")).json).toMatchObject({
-      question: { role: ART_ROLE, state: "answered" },
+      question: { crew: ART_ROLE, state: "answered" },
     });
     const store = Store.readLayout(TEST_CONTEXT, layout)!;
     try {
@@ -196,7 +196,7 @@ describe("question commands", () => {
     expect(opened.code, opened.err).toBe(EXIT_OK);
     expect(opened.json).toMatchObject({
       duplicate: false,
-      question: { id: "q-archies-dog-walks-tech-1", role: TECH_ROLE, state: "pending" },
+      question: { crew: TECH_ROLE, id: "q-archies-dog-walks-tech-1", state: "pending" },
       schema: 1,
     });
     const id = "q-archies-dog-walks-tech-1";
@@ -288,9 +288,10 @@ describe("question commands", () => {
     const id = "q-claude";
     const title = "Choose the palette.\nWhich option should ship?";
     const question = {
+      crew: TECH_ROLE,
       id,
       options: [{ label: "Warm" }, { label: "Cool" }],
-      role: TECH_ROLE,
+      session: "archie-tech",
       state: "pending",
       title,
     };
@@ -812,20 +813,20 @@ describe("hold commands", () => {
       run("hold", "set", ...args, "--reason", "Pause");
     expect((await set(tech, TECH_ROLE)).json).toMatchObject({
       duplicate: false,
-      hold: { id: "h-archies-dog-walks-tech-1", role: TECH_ROLE, scope: "role", state: "active" },
+      hold: { crew: TECH_ROLE, id: "h-archies-dog-walks-tech-1", scope: "crew", state: "active" },
     });
     // An app address holds every role of the app.
     expect((await set(tech, GAME)).json).toMatchObject({
       hold: { id: "h-archies-dog-walks-tech-2", scope: `app:${GAME}` },
     });
     expect((await set(tech, ART_ROLE)).json).toMatchObject({
-      hold: { role: TECH_ROLE, scope: `role:${ART_ROLE}` },
+      hold: { crew: TECH_ROLE, scope: `crew:${ART_ROLE}` },
     });
     expect((await set(tech, "h-work", `${GAME}:ag-0001`)).json).toMatchObject({
-      hold: { id: "h-work", role: TECH_ROLE, scope: `work:${GAME}:ag-0001` },
+      hold: { crew: TECH_ROLE, id: "h-work", scope: `work:${GAME}:ag-0001` },
     });
     expect((await set(reader, ART_ROLE)).json).toMatchObject({
-      hold: { id: "h-coordination-kit-operator-1", role: OPERATOR, scope: `role:${ART_ROLE}` },
+      hold: { crew: OPERATOR, id: "h-coordination-kit-operator-1", scope: `crew:${ART_ROLE}` },
     });
     expect((await set(tech, "nobody")).err).toBe('{"error":"address-unknown"}\n');
     expect((await set(tech, "nobody:ag-0001")).err).toBe('{"error":"app-unknown"}\n');
@@ -844,7 +845,7 @@ describe("hold commands", () => {
     expect((await reader("hold", "list", ART_ROLE)).json).toMatchObject({
       holds: [
         { scope: `app:${GAME}` },
-        { scope: `role:${ART_ROLE}` },
+        { scope: `crew:${ART_ROLE}` },
         { id: "h-coordination-kit-operator-1" },
       ],
     });
@@ -899,7 +900,7 @@ describe("app holds", () => {
     await runningServer(layout, TECH_SESSION);
     expect(
       (await coordinator("hold", "set", "h-app", GAME, "--reason", "Cutover")).json,
-    ).toMatchObject({ hold: { id: "h-app", role: "game-coordinator", scope: `app:${GAME}` } });
+    ).toMatchObject({ hold: { crew: "game-coordinator", id: "h-app", scope: `app:${GAME}` } });
     const sent = await reader("msg", "send", "--to", TECH_ROLE, "--body", "Queued.");
     expect(sent.json).toMatchObject({ wake: { status: "guarded" } });
     const id = (sent.json?.message as { id: string }).id;

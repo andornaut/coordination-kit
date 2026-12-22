@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 import { clockAt, TEST_CLOCK, TEST_CONTEXT } from "../core/testFixtures.ts";
 import { Store } from "./db.ts";
 import { canonicalJson, eventHash } from "./eventCodec.ts";
-import { closeMessage, readInbox, sendMessage } from "./messages/messages.ts";
+import { closeMessage, sendMessage } from "./messages/messages.ts";
+import { takeAll } from "./messages/testInbox.ts";
 import { storeFixture } from "./testStore.ts";
 import { GENESIS } from "./types.ts";
 
@@ -37,7 +38,7 @@ function populate(store: Store): void {
       to: RECIPIENT.role,
     });
   }
-  readInbox(store, RECIPIENT);
+  takeAll(store, RECIPIENT);
   closeMessage(store, RECIPIENT, uuid(1), { evidence: ["commit:abc123"], work: "ck-0017" });
   closeMessage(store, RECIPIENT, uuid(2), { supersededBy: uuid(1) });
 }

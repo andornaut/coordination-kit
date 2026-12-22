@@ -55,7 +55,7 @@ function setup(unloaded?: "null" | "missing") {
   const before = readRegistry(layout);
   const store = Store.forLayout(TEST_CONTEXT, layout);
   onTestFinished(() => store.close());
-  setHold(store, sender, { id: "independent", scope: "role", reason: "review" });
+  setHold(store, sender, { id: "independent", scope: "crew", reason: "review" });
   const send = (id: string) => sendMessage(store, sender, { to: role, id, body: "private" });
   send("00000000-0000-4000-8000-000000000001");
   const native = fakeCodex(TECH_CODEX);
@@ -255,7 +255,7 @@ describe("standalone Codex wake recovery", () => {
       case "hold-race":
         state.onList = () => {
           state.onList = () => {};
-          setHold(store, { role, nativeId: TECH }, { id: "pause", scope: "role", reason: "hold" });
+          setHold(store, { role, nativeId: TECH }, { id: "pause", scope: "crew", reason: "hold" });
         };
         break;
       case "send-race":
@@ -289,7 +289,7 @@ describe("standalone Codex wake recovery", () => {
         state.live = [thread(COORDINATOR)];
         break;
       case "held":
-        setHold(store, { role, nativeId: TECH }, { id: "pause", scope: "role", reason: "hold" });
+        setHold(store, { role, nativeId: TECH }, { id: "pause", scope: "crew", reason: "hold" });
         break;
     }
     expect(await wake()).toMatchObject({ status: "guarded", reason });
