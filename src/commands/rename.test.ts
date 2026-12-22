@@ -47,7 +47,11 @@ function rename(...names: string[]): string[] {
 function setup() {
   const fixture = storeFixture();
   const configFile = join(fixture.root, "coordination-kit.json");
-  const env = (variables: NodeJS.ProcessEnv) => ({ ...variables, PATH: process.env.PATH });
+  const env = (variables: NodeJS.ProcessEnv) => ({
+    ...variables,
+    HOME: "/home/fixture",
+    PATH: process.env.PATH,
+  });
   return {
     ...fixture,
     configFile,

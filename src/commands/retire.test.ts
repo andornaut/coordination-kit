@@ -488,7 +488,12 @@ describe("app retire blockers", () => {
     });
     const retire = (connect: () => Promise<RpcClient>) =>
       retireApp(
-        { clock: TEST_CLOCK, env: { PATH: process.env.PATH }, layout, ports: { connect } },
+        {
+          clock: TEST_CLOCK,
+          env: { HOME: "/home/fixture", PATH: process.env.PATH },
+          layout,
+          ports: { connect },
+        },
         GAME,
       );
     const blockers = async (connect: () => Promise<RpcClient>) => {

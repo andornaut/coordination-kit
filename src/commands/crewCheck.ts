@@ -1,7 +1,6 @@
 // `crew check [CREW...]`: read-only facts per session, for operators and Workspace Kit. It needs no
 // session and sends nothing: whether each session's harness has its conversation, whether the
 // session runs and which items it has. A session that does not run is not a problem.
-import { claudeProjectsDir, transcriptPath } from "../adapters/claude/lineage.ts";
 import type { RpcClient } from "../adapters/codex/rpc.ts";
 import { mistralSessionView } from "../adapters/mistral/session.ts";
 import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
@@ -14,7 +13,7 @@ import { crewSessions } from "../registry/crews.ts";
 import type { Harness, Registry, SessionRecord } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
 import { Store } from "../store/db.ts";
-import { codexClient, runningSessions } from "../store/sessions/running.ts";
+import { claudeExists, codexClient, runningSessions } from "../store/sessions/running.ts";
 import { sessionWork } from "../store/work-records/work.ts";
 import { usage } from "./args.ts";
 import { crewAddresses, crewFailure } from "./crewList.ts";
@@ -51,11 +50,6 @@ export interface CrewCheck {
   readonly problems: readonly CrewProblem[];
   readonly warnings: readonly CrewProblem[];
   readonly sessions: readonly CrewCheckSession[];
-}
-
-function claudeExists(env: NodeJS.ProcessEnv, conversation: string): boolean | null {
-  const projects = claudeProjectsDir(env);
-  return projects === null ? null : transcriptPath(projects, conversation) !== null;
 }
 
 async function codexExists(client: RpcClient, conversation: string): Promise<boolean | null> {

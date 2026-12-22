@@ -250,6 +250,18 @@ describe("session rebind", () => {
 
   it("repairs an interrupted session receipt only for the exact registry predecessor", async () => {
     const { layout, read, rebind } = setup();
+    read((store) => {
+      sendMessage(
+        store,
+        { conversation: COORDINATOR, crew: "game-coordinator" },
+        {
+          body: "Start.",
+          id: MESSAGE,
+          session: SESSION,
+          to: CREW,
+        },
+      );
+    });
     updateRegistry(TEST_CLOCK, layout, readRegistry(layout).revision, (draft) => {
       const record = draft.sessions.find(({ name }) => name === SESSION)!;
       record.conversation = NEW;
@@ -260,6 +272,7 @@ describe("session rebind", () => {
     expect(read((store) => store.event(`session.started:rebind:${NEW}`))).toMatchObject({
       payload: { replaced: ART, conversation: NEW },
     });
+    expect(read((store) => store.events({ kinds: ["msg.returned"] }).length)).toBe(1);
     expect(connectControl).not.toHaveBeenCalled();
   });
 

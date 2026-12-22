@@ -20,6 +20,7 @@ import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import { codexNativeDirectory, crewWorkingDirectory } from "../../registry/crewDirectory.ts";
 import {
   crewLead,
+  crewSessions,
   nextSessionName,
   sessionNamed,
   sessionWithConversation,
@@ -37,10 +38,8 @@ import { refusing } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
 import { holdsCrew } from "../decisions/questions.ts";
-import { returnSessionMessage } from "../messages/messages.ts";
-import { isOpenMessageState } from "../messages/states.ts";
+import { type CrewState, returnSessionMessage, takeInbox } from "../messages/messages.ts";
 import { wakeContext, wakeRecipient } from "../messages/wake.ts";
-import type { ProjectionRow } from "../projectionIndex.ts";
 import { ReasonedStoreError, StoreError } from "../types.ts";
 import { sessionWork } from "../work-records/work.ts";
 import {
@@ -50,6 +49,7 @@ import {
   type SessionActor,
   sessionOf,
 } from "./identity.ts";
+import { knownRunning, runningSessions } from "./running.ts";
 import { recordSession } from "./sessions.ts";
 
 /** A session as `crew join` prints it. */
@@ -333,33 +333,17 @@ export async function storeJoin(
 }
 
 /**
- * Whether an open message of the crew waits for `session`, without a running check: one taken by it,
- * else one nobody has taken that is not sent to another session alone or a broadcast it took.
- */
-function waitsFor(row: ProjectionRow, session: string): boolean {
-  if (row.recipients != null) {
-    return (JSON.parse(row.recipients as string) as string[]).includes(session);
-  }
-  return row.taken_by === session || (row.state === "sent" && (row.session ?? session) === session);
-}
-
-/**
  * The crew's counts, the session's items, those it lost since its last start and the next command,
- * as `crew join` prints them. Read before the join records the new start.
+ * as `crew join` prints them. Read before the join records the new start; the inbox count is what
+ * `msg inbox` would take for the session among `members`.
  */
-function orientation(store: Store, crew: string, session: string) {
+function orientation(store: Store, actor: SessionActor, members: CrewState) {
+  const { crew, session } = actor;
   const counts = {
     holds: store.index
       .rows("holds")
       .filter((hold) => hold.state === "active" && holdsCrew(hold, crew)).length,
-    inbox: store.index
-      .rows("messages")
-      .filter(
-        (message) =>
-          message.to_crew === crew &&
-          isOpenMessageState(message.state) &&
-          waitsFor(message, session),
-      ).length,
+    inbox: takeInbox(store, actor, members, true).messages.length,
     questions: store.index
       .rows("questions")
       .filter((question) => question.crew === crew && question.state === "pending").length,
@@ -377,7 +361,7 @@ function orientation(store: Store, crew: string, session: string) {
 }
 
 /** Record a `session.started` event for the named session and print its orientation. */
-function startSession(
+async function startSession(
   context: StoreServiceContext,
   current: Registry,
   name: string,
@@ -394,8 +378,14 @@ function startSession(
         })
       : current;
   const record = sessionNamed(crews, name)!;
+  const sessions = crewSessions(crews, record.crew);
+  const running = await runningSessions(context, sessions);
+  // The session starts with this join.
+  running.set(name, true);
+  const members = { running, sessions: sessions.map((session) => session.name) };
+  const actor = { conversation: record.conversation, crew: record.crew, session: name };
   return withStore(context, (store) => {
-    const oriented = orientation(store, record.crew, name);
+    const oriented = orientation(store, actor, members);
     recordSession(
       store,
       { conversation: record.conversation, crew: record.crew },
@@ -487,18 +477,28 @@ export async function storeLeave(
   if (record === undefined) {
     throw new ReasonedStoreError("session-unknown", name);
   }
-  const next = writeRegistry(context, crews, (draft) => {
-    draft.sessions = draft.sessions.filter((session) => session.name !== name);
-  });
-  removeWakeFiles(context, name);
-  const lead = crewLead(next, record.crew)?.name ?? null;
+  if (
+    (isOperator(actor) || (actor as SessionActor).session !== name) &&
+    (await knownRunning(context, record))
+  ) {
+    throw new ReasonedStoreError("session-running", name);
+  }
+  const lead =
+    crews.sessions.find((session) => session.crew === record.crew && session.name !== name)?.name ??
+    null;
+  // The store records the leave before the registry frees the name, so a repeat after a crash
+  // finishes it and no join takes the name with the session's messages and items.
   await withStore(context, async (store) => {
     store.append({
       actor,
-      key: `session.left:${name}:${store.head().seq}`,
+      key: `session.left:${name}:${record.joinedAt}`,
       kind: "session.left",
       payload: { crew: record.crew, lead, session: name },
     });
+    writeRegistry(context, crews, (draft) => {
+      draft.sessions = draft.sessions.filter((session) => session.name !== name);
+    });
+    removeWakeFiles(context, name);
     await wakeRecipient(wakeContext(context, store), record.crew);
   });
   return { crew: record.crew, lead, schema: 1, session: name };
@@ -595,6 +595,8 @@ export async function storeSessionRebind(
       if (!check()) {
         return undefined;
       }
+      // A rebind that stopped after its registry write still returns the session's message.
+      returnSessionMessage(store, name, to);
       const prior = store.event(`session.started:${key}`);
       if (prior !== undefined) {
         return prior.seq;

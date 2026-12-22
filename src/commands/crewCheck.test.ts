@@ -117,7 +117,8 @@ describe("crew check", () => {
           items: [],
           lost: [],
           name: "archie-tech",
-          running: false,
+          // A session without a wake server runs while its conversation exists.
+          running: true,
           socket: null,
         },
       ],

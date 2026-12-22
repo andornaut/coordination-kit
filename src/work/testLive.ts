@@ -181,6 +181,7 @@ function prefixed(files: Record<string, string> | undefined): Record<string, str
  */
 export function live(fixture: LiveFixture, conversation?: string, cwd = fixture.root): WorkContext {
   const env: NodeJS.ProcessEnv = {
+    HOME: "/home/fixture",
     PATH: process.env.PATH,
     ...(conversation === undefined ? {} : { CLAUDE_CODE_SESSION_ID: conversation }),
   };
@@ -201,6 +202,7 @@ export function liveIo(
     cwd,
     env: {
       COORDINATION_KIT_ROOT: fixture.root,
+      HOME: "/home/fixture",
       PATH: process.env.PATH,
       ...(conversation === undefined ? {} : { CLAUDE_CODE_SESSION_ID: conversation }),
     },

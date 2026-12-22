@@ -281,8 +281,11 @@ longest-joined session; no field stores it. Stopping a session does not remove i
 start resumes the conversation.
 
 A session runs when its wake server's process lives (Claude), the Codex control socket lists its
-thread as loaded (Codex) or its live marker exists (Mistral). The kit checks this only when it is
-needed: to choose a wake target, in `msg inbox`, in `app retire` and in the commands that show it.
+thread as loaded (Codex) or its live marker exists (Mistral). A Claude session without a wake server
+file, as in a standalone project without one, is assumed to run while its conversation exists. It is
+unknown whether a Codex session runs while the control socket does not answer. The kit checks this
+only when it is needed: to choose a wake target, in `msg inbox`, in `app retire` and in the commands
+that show it.
 
 ### crew join
 
@@ -348,8 +351,9 @@ the messages it had taken return to `sent` and wake a running session of the cre
 session, and its pending questions pass to the lead. Prints
 `{schema: 1, session, crew, lead}`, where `lead` is the crew's lead afterwards or null. A session
 may name itself; naming another needs the operator or a session of the app at `.`
-(`crew-not-authorized`). The operator must name a session (`session-required`); an unknown name is
-`session-unknown`.
+(`crew-not-authorized`), and another session known to run, not only assumed to, is
+`session-running`. The operator must name a session (`session-required`); an unknown name is
+`session-unknown`. A leave that stopped part way finishes when repeated.
 
 ### session end
 

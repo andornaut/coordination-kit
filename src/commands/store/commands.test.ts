@@ -23,7 +23,12 @@ function cli(root: string, cwd: string, env: NodeJS.ProcessEnv) {
     let out = "";
     let err = "";
     const code = await main(
-      { cwd, env, err: (text) => (err += text), out: (text) => (out += text) },
+      {
+        cwd,
+        env: { HOME: "/home/fixture", ...env },
+        err: (text) => (err += text),
+        out: (text) => (out += text),
+      },
       ["--root", root, ...argv],
     );
     let json: Record<string, unknown> | null = null;

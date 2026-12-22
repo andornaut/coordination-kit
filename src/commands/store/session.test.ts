@@ -3,6 +3,7 @@ import { dirname, join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { runningServer } from "../../adapters/claude/testFixture.ts";
 import { wakeFilePath, wakeServerPath } from "../../adapters/claude/wakeFile.ts";
 import { main } from "../../cli.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
@@ -139,6 +140,17 @@ describe("crew join", () => {
     const second = await kit("crew", "join", KIT);
     expect(second.code, second.err).toBe(EXIT_OK);
     expect(starts()).toHaveLength(2);
+  });
+
+  it("counts only the messages the joining session would take", async () => {
+    const { codex, coordinator, layout } = setup();
+    await coordinator("msg", "send", "--to", KIT, "--body", "Hello.");
+    // The lead runs, so the crew's message is not the second session's.
+    await runningServer(layout, KIT);
+    expect((await codex(KIT_CODEX)("crew", "join")).json).toMatchObject({
+      counts: { inbox: 0 },
+      next: null,
+    });
   });
 
   it("prints the session's items and those taken from it since its start, once", async () => {
@@ -384,6 +396,36 @@ describe("crew leave", () => {
       takenBy: null,
     });
     expect(wakes()).toBe(before + 1);
+  });
+
+  it("finishes a leave that stopped after recording it", async () => {
+    const { append, layout, operator, read } = setup();
+    const { joinedAt } = sessionNamed(readRegistry(layout), KIT)!;
+    append({ conversation: null, crew: null }, [
+      {
+        key: `session.left:${KIT}:${joinedAt}`,
+        kind: "session.left",
+        payload: { crew: KIT, lead: "art-kit-2", session: KIT },
+      },
+    ]);
+    expect((await operator("crew", "leave", KIT)).json).toMatchObject({ session: KIT });
+    expect(sessionNamed(readRegistry(layout), KIT)).toBeUndefined();
+    expect(read((store) => store.events({ kinds: ["session.left"] }).length)).toBe(1);
+  });
+
+  it("refuses to remove another session known to run, not one only assumed to run", async () => {
+    const { base, kit, layout, operator, root } = setup();
+    await runningServer(layout, KIT);
+    expect((await operator("crew", "leave", KIT)).err).toBe(
+      '{"error":"session-running","reason":"art-kit"}\n',
+    );
+    expect((await kit("crew", "leave")).code).toBe(EXIT_OK);
+    // TECH has a conversation and no wake server: it is assumed to run, and can be removed.
+    const config = join(base, "claude");
+    mkdirSync(join(config, "projects", "fixture"), { recursive: true });
+    writeFileSync(join(config, "projects", "fixture", `${TECH}.jsonl`), "{}\n");
+    const assumed = cli(root, base, { CLAUDE_CONFIG_DIR: config, PATH: process.env.PATH });
+    expect((await assumed("crew", "leave", "archie-tech")).code).toBe(EXIT_OK);
   });
 
   it("lets the operator or the root app remove another session", async () => {
