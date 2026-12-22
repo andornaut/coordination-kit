@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
@@ -87,6 +87,27 @@ describe("WakeWatcher", () => {
     writeWakeFile(layout, { ...WAKE, count: 5 });
     expect(watcher.poll()).toEqual({ count: 5, session: "game-coordinator", seq: 3 });
     expect(watcher.poll()).toBeUndefined();
+  });
+
+  it("announces no old wake again when its file was absent for a moment", () => {
+    const { layout } = claudeFixture();
+    const path = wakeFilePath(layout, SESSION);
+    const watcher = new WakeWatcher(() => path);
+    writeWakeFile(layout, WAKE);
+    writeWakeFile(layout, WAKE);
+    expect(watcher.poll()).toMatchObject({ seq: 2 });
+    const contents = readFileSync(path, "utf8");
+    rmSync(path);
+    expect(watcher.poll()).toBeUndefined();
+    writeFileSync(path, contents);
+    expect(watcher.poll()).toBeUndefined();
+    writeWakeFile(layout, WAKE);
+    expect(watcher.poll()).toMatchObject({ seq: 3 });
+    // A new session's file, after a leave and a join, starts again at seq 1.
+    rmSync(path);
+    watcher.restart();
+    writeWakeFile(layout, WAKE);
+    expect(watcher.poll()).toMatchObject({ seq: 1 });
   });
 
   it("announces a wake present at startup once and never announces a lower seq", () => {

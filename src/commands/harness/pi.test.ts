@@ -20,7 +20,7 @@ import { registerSessions } from "../../registry/testRegistry.ts";
 import { sendMessage } from "../../store/messages/messages.ts";
 import { storeInbox } from "../../store/messages/service.ts";
 import { OPERATOR_ACTOR } from "../../store/sessions/identity.ts";
-import { storeFrontendRebind } from "../../store/sessions/service.ts";
+import { storeFrontendRebind, storeJoin, storeLeave } from "../../store/sessions/service.ts";
 import { withStore } from "../../store/testStore.ts";
 import { storeContext } from "../store/context.ts";
 import { harnessExtension, harnessWakes } from "./pi.ts";
@@ -162,6 +162,32 @@ describe("harness wakes", () => {
       },
     );
     expect(second.lines.map((line) => JSON.parse(line) as unknown)).toMatchObject([{ seq: 2 }]);
+  });
+
+  it("reads as running and prints the next wake once after the session leaves and joins", async () => {
+    const layout = piFixture();
+    queue(layout);
+    const context = storeContext(io(undefined, { PI_SESSION_ID: FIRST }), layout.root);
+    const { lines } = await relay(
+      layout,
+      ["--harness", "pi", "--conversation", FIRST],
+      async (lines) => {
+        await vi.waitFor(() => expect(lines).toHaveLength(1));
+        await storeLeave(context, {});
+        await storeJoin(context, { address: CREW, version: "0.0.0" });
+        // The new session's wake file starts at seq 1 again, below the seq already printed.
+        expect(writeWakeFile(layout, { count: 1, session: SESSION })).toBe(1);
+        await vi.waitFor(() => expect(lines).toHaveLength(2));
+        await vi.waitFor(() =>
+          expect(readWakeServerStatus(layout, SESSION)?.pid).toBe(process.pid),
+        );
+        await setTimeout(200);
+      },
+    );
+    expect(lines.map((line) => JSON.parse(line) as unknown)).toMatchObject([
+      { seq: 1 },
+      { seq: 1 },
+    ]);
   });
 
   it("records no frontend for a Pi Roam session", async () => {

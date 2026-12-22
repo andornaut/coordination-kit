@@ -167,6 +167,11 @@ export class WakeWatcher {
     return this.#seen;
   }
 
+  /** Watch a new wake file of the session, which starts at seq 1: every seq of it is new. */
+  restart(): void {
+    this.#seen = 0;
+  }
+
   poll(announce: (wake: Wake) => boolean = () => true): Wake | undefined {
     let wake: ReturnType<typeof readWakeFile>;
     try {

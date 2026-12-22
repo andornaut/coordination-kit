@@ -107,7 +107,19 @@ export function watchSession(io: Io, root: string, options: WatchOptions): Sessi
     const layout = loadLayout(root);
     const session = options.find(readRegistry(layout), known);
     if (session === undefined) {
+      // A leave removed the status file; a later join writes it again.
+      reported = undefined;
       throw new Error(`no session has the conversation ${known}`);
+    }
+    // A leave and a join, also between two polls, or a rename make a new session record with a new
+    // wake file and status file: its first wake is seq 1. The first call, from the watcher's
+    // constructor, has no earlier session.
+    if (
+      current !== undefined &&
+      (current.name !== session.name || current.joinedAt !== session.joinedAt)
+    ) {
+      reported = undefined;
+      watcher.restart();
     }
     current = session;
     known = session.conversation;
@@ -132,7 +144,7 @@ export function watchSession(io: Io, root: string, options: WatchOptions): Sessi
     inherited?.session !== undefined && inherited.session === current?.name
       ? inherited.seen
       : undefined;
-  const wake = new WakeWatcher(locate, seen ?? undefined, () =>
+  const watcher = new WakeWatcher(locate, seen ?? undefined, () =>
     storeWaiting(storeContext(io, root), current!),
   );
   return {
@@ -145,12 +157,12 @@ export function watchSession(io: Io, root: string, options: WatchOptions): Sessi
               replaceProcess(io.env, {
                 conversation: known,
                 initialized,
-                seen: wake.seen ?? null,
+                seen: watcher.seen ?? null,
                 ...(current === undefined ? {} : { session: current.name }),
               });
             }
           },
         }),
-    wake,
+    wake: watcher,
   };
 }

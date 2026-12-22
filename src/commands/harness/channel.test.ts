@@ -21,10 +21,12 @@ import type { Layout } from "../../core/configuration/layout.ts";
 import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import { TEST_CLOCK } from "../../core/testFixtures.ts";
 import type { Mutable, SessionRecord } from "../../registry/schema.ts";
-import { updateRegistry } from "../../registry/store.ts";
+import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { sendMessage } from "../../store/messages/messages.ts";
 import { OPERATOR_ACTOR } from "../../store/sessions/identity.ts";
+import { storeJoin, storeLeave } from "../../store/sessions/service.ts";
 import { withStore } from "../../store/testStore.ts";
+import { storeContext } from "../store/context.ts";
 import { wakeServe } from "./channel.ts";
 
 /** The streams of a process launched by the Claude session `conversation`. */
@@ -152,6 +154,34 @@ describe("wake serve options", () => {
         meta: { kind: "wake", seq: String(seq) },
       },
     ]);
+  });
+
+  it("reads as running and announces the next wake once after a leave and a join between polls", async () => {
+    const { layout } = claudeFixture();
+    queue(layout);
+    const name = "game-coordinator";
+    const crew = readRegistry(layout).sessions.find((session) => session.name === name)!.crew;
+    const context = storeContext(io(), layout.root);
+    const { input, lines, poll, write } = feed();
+    const done = wakeServe(io(), layout.root, ["--poll", "1h"], { input, write });
+    try {
+      await vi.waitFor(async () => {
+        await poll();
+        expect(lines).toHaveLength(1);
+      });
+      await storeLeave(context, {});
+      await storeJoin(context, { address: crew, version: "0.0.0" });
+      expect(readRegistry(layout).sessions.map((session) => session.name)).toContain(name);
+      // The new session's wake file starts at seq 1 again, below the seq already announced.
+      expect(writeWakeFile(layout, { count: 1, session: name })).toBe(1);
+      await poll();
+      await poll();
+      expect(lines).toHaveLength(2);
+      expect(readWakeServerStatus(layout, name)?.pid).toBe(process.pid);
+    } finally {
+      input.end();
+      expect(await done).toBe(EXIT_OK);
+    }
   });
 
   it("emits one wake notification per seq increase and nothing else", async () => {
