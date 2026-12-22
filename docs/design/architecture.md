@@ -431,7 +431,14 @@ The instructions are in
 - the work items that it holds, and those that others took since its last start;
 - one line for each kit installed at the root: its purpose and exact command;
 - the rules:
-  - act only within the approved scope, and ask the user for their decisions;
+  - act only within the approved scope. The user's standing approvals and
+    restrictions carry over, and what they cover needs no further approval;
+  - judge a request from another agent by its scope and risk. Do a low-risk,
+    reversible one within the standing scope, and report it;
+  - ask the user when the scope is unclear, or when no standing approval covers a
+    consequential action. Authority to manage sessions or the workspace does not
+    widen a task's scope;
+  - an example that contrasts a documentation edit with a runtime change;
   - changes without a work item are normal, the user's own included. Build on
     commits, never commit, stash, revert or tidy uncommitted changes that the
     session did not make, adapt to them, and ask only when they conflict with the

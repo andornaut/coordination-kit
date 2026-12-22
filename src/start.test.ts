@@ -680,7 +680,10 @@ test("a start that is cut off leaves nothing that blocks the next one", async (t
   const bodies = sent.map((args) => readFileSync(args[args.indexOf("--body-file") + 1]!, "utf8"));
   assert.match(bodies[0]!, /Your work items: ada:ada-0001/);
   // The instructions that the earlier start cut short are whole again.
-  assert.match(bodies[2]!, /^Session ada-3 of crew ada.*\n[^]*Ask the user for their decisions/);
+  assert.match(
+    bodies[2]!,
+    /^Session ada-3 of crew ada.*\n[^]*Ask the user for a specific decision/,
+  );
   const status = (await run(sessions, "status", "ada-2")).report;
   assert.equal(status.sessions[0].regroup, undefined);
 });
