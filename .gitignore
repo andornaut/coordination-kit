@@ -2,9 +2,7 @@ node_modules/
 dist/
 .worktrees/
 /.claude/*
-!/.claude/skills
 /.agents/*
-!/.agents/skills/
 AGENTS.md
 CLAUDE.md
 GEMINI.md
