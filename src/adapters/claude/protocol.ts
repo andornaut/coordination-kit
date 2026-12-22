@@ -23,7 +23,8 @@ export function wakeNotification(text: string, seq: number): ChannelNotification
   };
 }
 
-export function initializeResult(params: unknown): Record<string, unknown> {
+/** The handshake result; `inbox` is the exact `msg inbox` command each wake names. */
+export function initializeResult(params: unknown, inbox: string): Record<string, unknown> {
   const requested =
     typeof params === "object" && params !== null
       ? (params as Record<string, unknown>).protocolVersion
@@ -34,8 +35,9 @@ export function initializeResult(params: unknown): Record<string, unknown> {
   return {
     capabilities: { experimental: { "claude/channel": {} } },
     instructions:
-      "Each channel event is a wake: run coordination-kit msg inbox. " +
-      "Taking records delivery, not handling.",
+      `Each event of this channel is a Coordination Kit wake: run \`${inbox}\`. A conversation ` +
+      "without Coordination Kit instructions runs it first. Taking a message records delivery, " +
+      "not handling.",
     protocolVersion,
     serverInfo: { name: SERVER_NAME, version: "1" },
   };

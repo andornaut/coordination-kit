@@ -5,9 +5,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { claudeFixture, RECIPIENT } from "../../adapters/claude/testFixture.ts";
 import {
-  WAKE_TEXT,
   wakeFilePath,
   wakeServerPath,
+  wakeText,
   writeWakeFile,
 } from "../../adapters/claude/wakeFile.ts";
 import { readWakeServerStatus } from "../../adapters/claude/wakeServer.ts";
@@ -62,11 +62,20 @@ describe("wake serve options", () => {
       write: (line) => void lines.push(line),
     });
     input.write(`${JSON.stringify({ id: 1, jsonrpc: "2.0", method: "ping" })}\n`);
+    input.write(`${JSON.stringify({ id: 2, jsonrpc: "2.0", method: "initialize" })}\n`);
     input.end();
     expect(await done).toBe(EXIT_OK);
-    expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([
-      { id: 1, jsonrpc: "2.0", result: {} },
-    ]);
+    const [ping, initialize] = lines.map(
+      (line) => JSON.parse(line) as { result: { instructions?: string } },
+    );
+    expect(ping).toEqual({ id: 1, jsonrpc: "2.0", result: {} });
+    // The instructions survive /clear, so they name the exact command and when to run it.
+    expect(initialize!.result.instructions).toBe(
+      "Each event of this channel is a Coordination Kit wake: run " +
+        `\`coordination-kit --root ${fixture.layout.root} msg inbox\`. A conversation without ` +
+        "Coordination Kit instructions runs it first. Taking a message records delivery, not " +
+        "handling.",
+    );
   });
 
   it("refuses a plain shell, a Codex session and a noncanonical conversation", async () => {
@@ -116,7 +125,10 @@ describe("wake serve options", () => {
       expect(await restarted.done).toBe(EXIT_OK);
     }
     expect(lines.map((line) => JSON.parse(line).params)).toEqual([
-      { content: WAKE_TEXT, meta: { kind: "wake", seq: String(seq) } },
+      {
+        content: wakeText(`coordination-kit --root ${layout.root} msg inbox`),
+        meta: { kind: "wake", seq: String(seq) },
+      },
     ]);
   });
 
@@ -145,7 +157,7 @@ describe("wake serve options", () => {
       input.end();
       expect(await done).toBe(EXIT_OK);
     }
-    const content = WAKE_TEXT;
+    const content = wakeText(`coordination-kit --root ${fixture.layout.root} msg inbox`);
     expect(lines.map((line) => JSON.parse(line).params)).toEqual([
       {
         content,

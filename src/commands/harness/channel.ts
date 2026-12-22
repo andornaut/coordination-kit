@@ -14,6 +14,7 @@ import {
 } from "../../adapters/claude/replacement.ts";
 import { wakeFilePath, WakeWatcher } from "../../adapters/claude/wakeFile.ts";
 import { writeWakeServerStatus } from "../../adapters/claude/wakeServer.ts";
+import { command } from "../../core/cli/command.ts";
 import type { Io } from "../../core/cli/io.ts";
 import { cliIdentity, SOURCE_DIGEST } from "../../core/cli/version.ts";
 import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
@@ -151,6 +152,7 @@ export async function wakeServe(
   const wake = new WakeWatcher(locate, seen ?? undefined);
   return serve(
     {
+      inbox: command(io.entry, root, "msg inbox"),
       initialized: inherited?.initialized ?? false,
       pollMs: pollSeconds * 1000,
       publishWake: (publish) =>

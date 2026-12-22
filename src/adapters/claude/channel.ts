@@ -2,7 +2,7 @@
 // the MCP handshake and, after `notifications/initialized`, emits one notification per increase of
 // the conversation's wake file seq. A wake carries no payload: the recipient pulls its messages.
 import { initializeResult, wakeNotification } from "./protocol.ts";
-import { WAKE_TEXT, type WakeWatcher } from "./wakeFile.ts";
+import { wakeText, type WakeWatcher } from "./wakeFile.ts";
 
 /** Writes one complete line synchronously; throws when the channel output is unusable. */
 export type LineWriter = (line: string) => void;
@@ -16,14 +16,14 @@ interface Message {
 }
 
 /** Answer requests; returns true once the client reports initialization. */
-function handle(write: LineWriter, message: Message): boolean {
+function handle(write: LineWriter, inbox: string, message: Message): boolean {
   if (!Object.hasOwn(message, "id")) {
     return message.method === "notifications/initialized";
   }
   const { id, method, params } = message;
   let reply: Json;
   if (method === "initialize") {
-    reply = { id, jsonrpc: "2.0", result: initializeResult(params) };
+    reply = { id, jsonrpc: "2.0", result: initializeResult(params, inbox) };
   } else if (method === "ping") {
     reply = { id, jsonrpc: "2.0", result: {} };
   } else {
@@ -34,6 +34,8 @@ function handle(write: LineWriter, message: Message): boolean {
 }
 
 interface ServeOptions {
+  /** The exact `msg inbox` command the handshake and each wake name. */
+  readonly inbox: string;
   readonly pollMs: number;
   /** The selected owner keeps custody through every protocol boundary, including idle polls. */
   readonly custody?: { check(): void; ready(): void; notify(write: LineWriter): void };
@@ -88,7 +90,8 @@ export function serve(
           return;
         }
         options.wake?.poll((wake) => {
-          const publish = () => write(`${JSON.stringify(wakeNotification(WAKE_TEXT, wake.seq))}\n`);
+          const publish = () =>
+            write(`${JSON.stringify(wakeNotification(wakeText(options.inbox), wake.seq))}\n`);
           if (options.publishWake !== undefined) {
             return options.publishWake(publish);
           }
@@ -125,7 +128,7 @@ export function serve(
           try {
             const request = message as Message;
             options.custody?.check();
-            const ready = handle(write, request);
+            const ready = handle(write, options.inbox, request);
             if (options.custody) {
               if (request.method === "initialize" && Object.hasOwn(request, "id")) {
                 negotiated = true;

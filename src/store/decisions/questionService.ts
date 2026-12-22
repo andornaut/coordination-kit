@@ -11,7 +11,7 @@ import { addressedCrews } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
 import { messageRows } from "../messages/messages.ts";
-import { wakeRecipient, type WakeStatus } from "../messages/wake.ts";
+import { wakeContext, wakeRecipient, type WakeStatus } from "../messages/wake.ts";
 import { identifyCaller, identifySession } from "../sessions/identity.ts";
 import { type Actor, ensure, StoreError, type WorkItem, type WorkRef } from "../types.ts";
 import {
@@ -98,16 +98,7 @@ export async function wakeOwner(
   crew: string,
   prefer: string | null = null,
 ): Promise<OwnerWake> {
-  const wake = await wakeRecipient(
-    {
-      env: context.env,
-      layout: context.layout,
-      store,
-      ...(context.ports === undefined ? {} : { ports: context.ports }),
-    },
-    crew,
-    { prefer },
-  );
+  const wake = await wakeRecipient(wakeContext(context, store), crew, { prefer });
   const deferred = wake.status !== "accepted" && wake.status !== "none";
   const count = deferred ? messageRows(store, crew, ["sent"]).length : 0;
   return {

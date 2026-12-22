@@ -7,7 +7,12 @@ import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 
-import { WAKE_TEXT, WAKE_TEXT_FORMAT, writeWakeFile } from "../../adapters/claude/wakeFile.ts";
+import {
+  isWakeText,
+  WAKE_TEXT_FORMAT,
+  wakeText,
+  writeWakeFile,
+} from "../../adapters/claude/wakeFile.ts";
 import { wakeServerStale } from "../../adapters/claude/wakeServer.ts";
 import {
   queueEntries,
@@ -33,6 +38,7 @@ import {
   ControlSocketPathError,
   resolveCodexControlSocket,
 } from "../../adapters/shared/endpoints.ts";
+import { command } from "../../core/cli/command.ts";
 import { type Layout, projectApp } from "../../core/configuration/layout.ts";
 import { withWorkspaceWake, workspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import { JsonFileError } from "../../core/files/durable.ts";
@@ -85,10 +91,23 @@ export interface WakePorts {
 }
 
 export interface WakeContext {
+  /** The running CLI entry the Codex notice names; absent for in-process callers. */
+  readonly entry?: string;
   readonly layout: Layout;
   readonly env: NodeJS.ProcessEnv;
   readonly store: Store;
   readonly ports?: WakePorts;
+}
+
+/** The wake context of a store service context and its open store. */
+export function wakeContext(context: Omit<WakeContext, "store">, store: Store): WakeContext {
+  return {
+    ...(context.entry === undefined ? {} : { entry: context.entry }),
+    env: context.env,
+    layout: context.layout,
+    store,
+    ...(context.ports === undefined ? {} : { ports: context.ports }),
+  };
 }
 
 export type WakeStatus = WakeOutcome | "coalesced" | "none";
@@ -363,23 +382,24 @@ export function claimedCodexWakeText(event: StoredEvent | undefined): string {
   ) {
     throw new StoreError("wake-claim-unavailable");
   }
-  const { crew, harness, textFormat, wake } = event.payload;
+  const { crew, harness, inbox, textFormat, wake } = event.payload;
   if (
     harness !== "codex" ||
     !isCanonicalUuid(wake) ||
     event.key !== `wake.claimed:${wake}` ||
     typeof crew !== "string" ||
     !CREW.test(crew) ||
-    textFormat !== WAKE_TEXT_FORMAT
+    textFormat !== WAKE_TEXT_FORMAT ||
+    typeof inbox !== "string"
   ) {
     throw new StoreError("wake-claim-unavailable");
   }
-  return WAKE_TEXT;
+  return wakeText(inbox);
 }
 
 function queuedWake(entry: QueueEntry): boolean {
   return entry.input.some(
-    (item) => isRecord(item) && item.type === "text" && item.text === WAKE_TEXT,
+    (item) => isRecord(item) && item.type === "text" && isWakeText(item.text),
   );
 }
 
@@ -792,7 +812,12 @@ export async function wakeRecipient(
         harness: target.harness,
         messages,
         session: target.session,
-        ...(target.harness === "codex" ? { textFormat: WAKE_TEXT_FORMAT } : {}),
+        ...(target.harness === "codex"
+          ? {
+              inbox: command(context.entry, context.layout.root, "msg inbox"),
+              textFormat: WAKE_TEXT_FORMAT,
+            }
+          : {}),
         wake,
       },
     });

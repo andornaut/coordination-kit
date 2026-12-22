@@ -8,6 +8,8 @@ import type { App } from "./apps.ts";
 import type { CiClock } from "./ci.ts";
 
 export interface WorkContext extends StoreContext {
+  /** The running CLI entry a Codex wake notice names; absent for in-process callers. */
+  readonly entry?: string;
   /** Local Git reads; fetches and pushes use a network-capable runner. */
   readonly git: GitRunner;
   readonly layout: Layout;

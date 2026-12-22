@@ -16,6 +16,7 @@ export function storeContext(
   return {
     clock: systemClock,
     cwd: io.cwd,
+    ...(io.entry === undefined ? {} : { entry: io.entry }),
     env: io.env,
     layout: loadLayout(root),
   };

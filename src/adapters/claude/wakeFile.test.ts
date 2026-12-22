@@ -3,8 +3,16 @@ import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { command } from "../../core/cli/command.ts";
 import { claudeFixture } from "./testFixture.ts";
-import { WAKE_TEXT, wakeFilePath, wakeServerPath, WakeWatcher, writeWakeFile } from "./wakeFile.ts";
+import {
+  isWakeText,
+  wakeFilePath,
+  wakeServerPath,
+  wakeText,
+  WakeWatcher,
+  writeWakeFile,
+} from "./wakeFile.ts";
 
 const WAKE = { count: 2, session: "game-coordinator" };
 const SESSION = WAKE.session;
@@ -31,11 +39,15 @@ describe("wake files", () => {
       seq: 2,
       session: "game-coordinator",
     });
-    // The notice names no session: the inbox identifies the caller.
-    expect(WAKE_TEXT).toBe(
-      "Coordination Kit notice: run `coordination-kit msg inbox`, act on requests within your " +
-        "authority and ask the user only for their decisions.",
+    // The notice names the exact command, quoted for a shell, and no session: the inbox
+    // identifies the caller.
+    const notice = wakeText(command("/opt/my kit/cli.js", "/srv/ws", "msg inbox"));
+    expect(notice).toBe(
+      "Coordination Kit notice: run `node '/opt/my kit/cli.js' --root /srv/ws msg inbox`, act on " +
+        "requests within your authority and ask the user only for their decisions.",
     );
+    expect(isWakeText(notice)).toBe(true);
+    expect(isWakeText(notice.replace("msg inbox", "msg send"))).toBe(false);
   });
 
   it("refuses an invalid wake and a torn file whose seq is unknown", () => {

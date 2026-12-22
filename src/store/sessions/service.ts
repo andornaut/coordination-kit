@@ -38,7 +38,7 @@ import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
 import { holdsCrew } from "../decisions/questions.ts";
 import { isOpenMessageState } from "../messages/states.ts";
-import { wakeRecipient } from "../messages/wake.ts";
+import { wakeContext, wakeRecipient } from "../messages/wake.ts";
 import type { ProjectionRow } from "../projectionIndex.ts";
 import { ReasonedStoreError, StoreError } from "../types.ts";
 import { sessionWork } from "../work-records/work.ts";
@@ -495,15 +495,7 @@ export async function storeLeave(
       kind: "session.left",
       payload: { crew: record.crew, lead, session: name },
     });
-    await wakeRecipient(
-      {
-        env: context.env,
-        layout: context.layout,
-        store,
-        ...(context.ports === undefined ? {} : { ports: context.ports }),
-      },
-      record.crew,
-    );
+    await wakeRecipient(wakeContext(context, store), record.crew);
   });
   return { crew: record.crew, lead, schema: 1, session: name };
 }

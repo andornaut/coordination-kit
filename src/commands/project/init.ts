@@ -1,6 +1,7 @@
 import { appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
+import { command } from "../../core/cli/command.ts";
 import { EXIT_OK, type Handler, jsonLine } from "../../core/cli/io.ts";
 import { crewInstructionsPath, declaredCrew } from "../../core/configuration/instructions.ts";
 import {
@@ -19,7 +20,7 @@ import { ValidationError } from "../../core/validate.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
 import { fail, parseOptions, text, Usage, usage, type Values } from "../args.ts";
-import { command, INSTRUCTIONS, managedSection, newlineOf, withSection } from "./instructions.ts";
+import { INSTRUCTIONS, managedSection, newlineOf, withSection } from "./instructions.ts";
 
 export const INIT_OPTIONS = {
   app: { type: "string" },

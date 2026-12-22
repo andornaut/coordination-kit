@@ -13,6 +13,8 @@ import type { Renames } from "./renames.ts";
 import { StoreError } from "./types.ts";
 
 export interface StoreServiceContext extends StoreContext {
+  /** The running CLI entry a Codex wake notice names; absent for in-process callers. */
+  readonly entry?: string;
   readonly layout: Layout;
   readonly ports?: WakePorts;
 }

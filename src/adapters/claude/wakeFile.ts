@@ -100,13 +100,26 @@ export function writeWakeFile(
 }
 
 /**
- * The fixed notice of every wake. A Codex claim records `textFormat`, and its receipt binds these
- * exact bytes.
+ * The notice of every wake, naming `inbox`, the exact `msg inbox` command. A Codex claim records
+ * `textFormat` and `inbox`, and its receipt binds these exact bytes.
  */
-export const WAKE_TEXT_FORMAT = "action-v4";
-export const WAKE_TEXT =
-  "Coordination Kit notice: run `coordination-kit msg inbox`, act on requests within your " +
-  "authority and ask the user only for their decisions.";
+export const WAKE_TEXT_FORMAT = "action-v5";
+const NOTICE_START = "Coordination Kit notice: run `";
+const NOTICE_END =
+  "`, act on requests within your authority and ask the user only for their decisions.";
+
+export function wakeText(inbox: string): string {
+  return `${NOTICE_START}${inbox}${NOTICE_END}`;
+}
+
+/** Whether `text` is a wake notice of the current format, whatever its command. */
+export function isWakeText(text: unknown): boolean {
+  if (typeof text !== "string" || !text.startsWith(NOTICE_START) || !text.endsWith(NOTICE_END)) {
+    return false;
+  }
+  const inbox = text.slice(NOTICE_START.length, -NOTICE_END.length);
+  return !inbox.includes("`") && inbox.endsWith(" msg inbox");
+}
 
 /**
  * Polls one wake file and yields each seq increase once. A wake present when the channel starts

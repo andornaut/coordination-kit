@@ -431,6 +431,7 @@ export async function wakeWorkNotice(
   }
   const service = {
     clock: context.clock,
+    ...(context.entry === undefined ? {} : { entry: context.entry }),
     env: context.env,
     layout: context.layout,
     ...(context.wakePorts === undefined ? {} : { ports: context.wakePorts }),

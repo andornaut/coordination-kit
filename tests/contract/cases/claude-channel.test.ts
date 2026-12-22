@@ -39,8 +39,8 @@ describe("wake serve server", () => {
     await channel.waitFor(() => channel.channel().length === 1);
     expect(channel.channel()[0]!.params).toEqual({
       content:
-        "Coordination Kit notice: run `coordination-kit msg inbox`, act on requests within " +
-        "your authority and ask the user only for their decisions.",
+        `Coordination Kit notice: run \`node ${CLI} --root ${ws.coordinator} msg inbox\`, act on ` +
+        "requests within your authority and ask the user only for their decisions.",
       meta: { kind: "wake", seq: "1" },
     });
     expect((await channel.close()).code).toBe(0);

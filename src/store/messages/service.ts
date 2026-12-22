@@ -35,7 +35,13 @@ import {
   transferMessage,
   type WriteResult,
 } from "./messages.ts";
-import { retryWakeNeeded, type WakeAim, wakeRecipient, type WakeStatus } from "./wake.ts";
+import {
+  retryWakeNeeded,
+  type WakeAim,
+  wakeContext,
+  wakeRecipient,
+  type WakeStatus,
+} from "./wake.ts";
 import { firstMessageWake, messageWake } from "./wakeEvidence.ts";
 
 /** A send key: what makes a retried send the same message. */
@@ -171,12 +177,7 @@ export async function storeSend(
       links: request.links ?? [],
       ...target,
     });
-    const ports = {
-      env: context.env,
-      layout: context.layout,
-      store,
-      ...(context.ports === undefined ? {} : { ports: context.ports }),
-    };
+    const ports = wakeContext(context, store);
     let attempt: WakeStatus | undefined;
     if (!sent.duplicate || retryWakeNeeded(ports, target.to, id)) {
       for (const aim of wakeAims(store, target)) {

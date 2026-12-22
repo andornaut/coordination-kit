@@ -4,9 +4,10 @@ The store, not the native transport, holds every message. `msg send` commits the
 anything native happens, so a lost or refused wake never loses a message, and the recipient pulls
 its inbox rather than receiving a payload.
 
-- **Wakes carry no payload.** A wake is a fixed notice that tells the recipient to read its
-  inbox, act within its existing authority and prompt only for a required user decision. It grants
-  no authority and never changes message state, so wake acceptance is evidence of transport only.
+- **Wakes carry no payload.** A wake is a notice that tells the recipient to run the exact command
+  that reads its inbox, act within its existing authority and prompt only for a required user
+  decision. It grants no authority and never changes message state, so wake acceptance is evidence
+  of transport only.
 - **One wake path per harness, keyed by crew.** A Claude crew's wake file is announced by the wake
   channel its session launched, so a wake follows a `/clear` rebind without a new configuration.
   A Codex crew gets one queue add on its current conversation.

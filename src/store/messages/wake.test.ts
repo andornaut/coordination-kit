@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { runningServer } from "../../adapters/claude/testFixture.ts";
-import { wakeFilePath } from "../../adapters/claude/wakeFile.ts";
+import { wakeFilePath, wakeText } from "../../adapters/claude/wakeFile.ts";
 import { writeWakeServerStatus } from "../../adapters/claude/wakeServer.ts";
 import { codexQueueTransport } from "../../adapters/codex/queue.ts";
 import { NativeTimeout, RpcError } from "../../adapters/codex/rpc.ts";
@@ -38,9 +38,10 @@ const SENDER = { conversation: "00000000-0000-4000-8000-0000000000c1", crew: "ga
 const TECH_CREW = "archies-dog-walks/tech";
 const ART_CREW = "archies-dog-walks/art";
 const TECH_SESSION = "archie-tech";
-const CURRENT_NOTICE =
-  "Coordination Kit notice: run `coordination-kit msg inbox`, act on requests within your " +
-  "authority and ask the user only for their decisions.";
+const ENTRY = "/opt/ck/cli.js";
+/** A notice an earlier claim recorded, under another CLI path and root. */
+const CLAIMED_INBOX = "node /old/cli.js --root /old/ws msg inbox";
+const CURRENT_NOTICE = wakeText(CLAIMED_INBOX);
 const SECRET_BODY = "Private body that must never reach a native transport.\n";
 
 it("wakes a Codex session of a single-crew app in the shared Codex directory", async () => {
@@ -89,7 +90,7 @@ async function setup(ports: WakePorts = {}, clock: Clock = TEST_CLOCK) {
   const send = async (to: string) => {
     n++;
     sendMessage(store, SENDER, { body: SECRET_BODY, id: uuid(n), to });
-    return wakeRecipient({ env: {}, layout: fixture.layout, ports, store }, to);
+    return wakeRecipient({ entry: ENTRY, env: {}, layout: fixture.layout, ports, store }, to);
   };
   const wakes = () =>
     [...store.index.rows("wakes")]
@@ -329,10 +330,13 @@ describe("Codex wakes", () => {
     const accepted = await send(ART_CREW);
     expect(accepted).toMatchObject({ status: "accepted" });
     const claim = store.event(`wake.claimed:${accepted.wake}`);
+    const inbox = `node ${ENTRY} --root ${layout.root} msg inbox`;
+    const notice = wakeText(inbox);
     expect(claim?.payload).toMatchObject({
       count: 1,
+      inbox,
       messages: [uuid(1)],
-      textFormat: "action-v4",
+      textFormat: "action-v5",
     });
     const completion = store.event(`wake.completed:${accepted.wake}`);
     const receiptPath = join(storeRoot(layout), "wake", "codex", `${accepted.wake}.json`);
@@ -341,7 +345,7 @@ describe("Codex wakes", () => {
       receiptSha256: expect.stringMatching(/^[0-9a-f]{64}$/),
       recipient: ART,
       status: "accepted",
-      textSha256: sha256Hex(CURRENT_NOTICE),
+      textSha256: sha256Hex(notice),
     });
     // The stored completion makes the receipt and its lock redundant.
     expect(existsSync(receiptPath)).toBe(false);
@@ -355,7 +359,7 @@ describe("Codex wakes", () => {
     expect(codex.adds()).toHaveLength(1);
     expect(codex.adds()[0]?.input).toEqual([
       {
-        text: CURRENT_NOTICE,
+        text: notice,
         text_elements: [],
         type: "text",
       },
@@ -365,8 +369,8 @@ describe("Codex wakes", () => {
     expect(wakeState(store, ART_CREW).outstanding).not.toBeNull();
   });
 
-  it("replays the exact durable Codex proof", async () => {
-    const format = "action-v4";
+  it("replays the exact durable Codex proof after the CLI path and root change", async () => {
+    const format = "action-v5";
     const expected = CURRENT_NOTICE;
     const { layout, store } = await setup();
     const id = uuid(50);
@@ -380,6 +384,7 @@ describe("Codex wakes", () => {
         count: 1,
         harness: "codex",
         crew: ART_CREW,
+        inbox: CLAIMED_INBOX,
         textFormat: format,
         wake: id,
       },
@@ -415,6 +420,9 @@ describe("Codex wakes", () => {
       expect(claimedCodexWakeText(recounted)).toBe(expected);
       expect(() =>
         claimedCodexWakeText({ ...claim, payload: { ...claim.payload, textFormat: "unknown" } }),
+      ).toThrow("wake-claim-unavailable");
+      expect(() =>
+        claimedCodexWakeText({ ...claim, payload: { ...claim.payload, inbox: null } }),
       ).toThrow("wake-claim-unavailable");
       const codex = fakeCodex(ART);
       const transport = codexQueueTransport({

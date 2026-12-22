@@ -158,12 +158,16 @@ broadcast. A wake outcome never changes message state. A wake goes to one runnin
 crew: the addressed session alone for `--session` and each broadcast recipient, else the item's
 assignee or the lead first; see [wakes](store.md#wakes). A wake for a Claude session writes its [wake file](#wake-files), which its
 [wake server](#wake-channel) announces. A wake for a Codex session adds one input to the
-conversation's queue through the Codex control socket. Both carry the same fixed notice, text
-format `action-v4`:
+conversation's queue through the Codex control socket. Both carry the same notice, text format
+`action-v5`, which names the exact command: `node`, the CLI path and `--root`, quoted for a shell.
+A caller without a CLI path names the installed `coordination-kit` command.
 
 ```text
-Coordination Kit notice: run `coordination-kit msg inbox`, act on requests within your authority and ask the user only for their decisions.
+Coordination Kit notice: run `node /srv/ws/node_modules/@andornaut/coordination-kit/dist/cli.js --root /srv/ws msg inbox`, act on requests within your authority and ask the user only for their decisions.
 ```
+
+A Codex claim records the command with the format, and its receipt binds the exact bytes, so an
+open claim still verifies after the CLI path or root changes.
 
 The send reports its attempt as `wake.status`: `accepted`, `refused`, `failed` or `ambiguous`;
 `coalesced` when an outstanding wake already covers the message's sender; or `none` when no wake
@@ -216,7 +220,9 @@ to the session's MCP configuration, as in the
 ```
 
 The server identifies itself as `coordination-kit`; Claude Code labels the channel by its key in
-the MCP configuration. A session reads its MCP configuration only at launch, and `/mcp` reconnect
+the MCP configuration. Its MCP instructions, which survive `/clear`, say that each event is a wake,
+name the same command as the [notice](#wake-notices) and tell a conversation without Coordination
+Kit instructions to run it first. A session reads its MCP configuration only at launch, and `/mcp` reconnect
 restarts the same command. The command names no kit version, and a running server
 [replaces itself](#replacement-after-an-install) after an upgrade.
 

@@ -3,6 +3,7 @@
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
+import { command } from "../../core/cli/command.ts";
 import {
   type Layout,
   type ProjectSettings,
@@ -16,17 +17,6 @@ export const INSTRUCTIONS = "AGENTS.md";
 const INSTRUCTIONS_BEGIN = "<!-- BEGIN coordination-kit: standalone -->";
 const INSTRUCTIONS_END = "<!-- END coordination-kit: standalone -->";
 const FARAMIR_MARKER = /^<!-- (?:BEGIN|END) faramir:/;
-
-/** A word the shell reads back unchanged: as is when it is plain, else single-quoted. */
-function shellWord(word: string): string {
-  return /^[\w@%+=:,./-]+$/u.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
-}
-
-/** The invoked entry with the absolute root, or the installed command for in-process callers. */
-export function command(entry: string | undefined, repo: string, args: string): string {
-  const cli = entry === undefined ? "coordination-kit" : `node ${shellWord(entry)}`;
-  return `${cli} --root ${shellWord(repo)} ${args}`;
-}
 
 function projectInstructions(
   entry: string | undefined,

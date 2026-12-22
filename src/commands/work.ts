@@ -112,6 +112,7 @@ export function workContext(io: Io, root: string): WorkContext {
     apps: listApps(git, layout, journalRenames(io.env, layout)),
     clock: systemClock,
     cwd: io.cwd,
+    ...(io.entry === undefined ? {} : { entry: io.entry }),
     env: io.env,
     git,
     layout,
