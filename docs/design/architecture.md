@@ -51,12 +51,11 @@ app ID, such as `workspace-kit`.
 
 The session name names the role's tmux window in `claude-SUFFIX`,
 `codex-SUFFIX` or `mistral-SUFFIX`, with the suffix from
-[`tmuxSessionSuffix`](../reference/configuration.md#tmuxsessionsuffix). Codex also uses the window
-name for the thread. The Claude launch and Remote Control title is the same name for a single-role
-app, so a handoff keeps it, and `APP / ROLE` for a role of an app with several.
+[`tmuxSessionSuffix`](../reference/configuration.md#tmuxsessionsuffix). The window name
+is also the Codex thread name and the Claude launch and Remote Control title, so a handoff keeps it.
 
 With the suffix `games`, the role `ada-the-navigator/tech` runs in the
-window `ada-tech` of `claude-games` with the title `ada-the-navigator / tech`.
+window `ada-tech` of `claude-games` with the title `ada-tech`.
 The single-role app `workspace-kit` runs in the window `workspace-kit` with the title
 `workspace-kit`. Workspace Kit keeps verified live sessions in their panes.
 

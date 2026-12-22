@@ -174,10 +174,7 @@ export interface Session {
   tmuxSession?: string;
   /** The tmux window name. */
   name?: string;
-  /**
-   * The Claude launch title or the Codex thread name. Both are the tmux window
-   * name, except that Claude uses the app and role in an app with several roles.
-   */
+  /** The Claude launch title or the Codex thread name: the tmux window name. */
   title?: string;
   /** Claude only: launch with `--remote-control`. Codex sessions omit it. */
   remoteControl?: boolean;

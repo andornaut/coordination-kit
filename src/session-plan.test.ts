@@ -637,10 +637,11 @@ test("Claude launches with its session name as the local and Remote Control titl
   assert.deepEqual(inactive, { ...claude, state: "dead", pane: "%8" });
 });
 
-test("a single-role app has the same name in both harnesses and across a handoff", () => {
+test("a role has the same name in both harnesses and across a handoff", () => {
   const bindings = structuredClone(roleList);
   const ops = bindings.roles.ops!;
-  const app = {
+  const conversations = { ...ops.conversations, claude: "20000000-0000-4000-8000-000000000001" };
+  const single = {
     ...ops,
     address: "faramir",
     app: "faramir",
@@ -649,39 +650,41 @@ test("a single-role app has the same name in both harnesses and across a handoff
     cwd: "/fixture/faramir",
     codexNativeCwd: root,
     claudeLaunchCwd: root,
-    conversations: { ...ops.conversations, claude: "20000000-0000-4000-8000-000000000001" },
+    conversations,
   };
-  for (const effective of ["claude", "codex"] as const) {
-    bindings.roles.faramir = { ...app, harness: effective };
-    for (const harness of ["claude", "codex"] as const) {
-      const [session] = plan(
-        bindings,
-        { roles: ["faramir"], harness, settings: workspaceDefaults },
-        [],
-        [],
-      );
-      assert.equal(session?.harness, harness);
-      assert.equal(session?.title, "faramir", `${effective} to ${harness}`);
-      assert.equal(session?.name, "faramir");
+  const multi = {
+    ...single,
+    app: "ada-the-navigator",
+    short: "ada",
+    cwd: "/fixture/ada",
+    codexNativeCwd: "/fixture/ada",
+    claudeLaunchCwd: "/fixture/ada",
+  };
+  const tech = { ...multi, address: "ada-the-navigator/tech", role: "tech" };
+  bindings.roles["ada-the-navigator/art"] = {
+    ...multi,
+    address: "ada-the-navigator/art",
+    role: "art",
+  };
+  for (const [app, name] of [
+    [single, "faramir"],
+    [tech, "ada-tech"],
+  ] as const) {
+    for (const effective of ["claude", "codex"] as const) {
+      bindings.roles[app.address] = { ...app, harness: effective };
+      for (const harness of ["claude", "codex"] as const) {
+        const [session] = plan(
+          bindings,
+          { roles: [app.address], harness, settings: workspaceDefaults },
+          [],
+          [],
+        );
+        assert.equal(session?.harness, harness);
+        assert.equal(session?.title, name, `${effective} to ${harness}`);
+        assert.equal(session?.name, name);
+      }
     }
   }
-});
-
-test("a Claude role in a multi-role app uses the app and role in its display title", () => {
-  const bindings = structuredClone(roleList);
-  const maintainer = bindings.roles.maintainer!;
-  maintainer.harness = "claude";
-  maintainer.conversations.claude = "20000000-0000-4000-8000-000000000001";
-  bindings.roles["first/reviewer"] = {
-    ...maintainer,
-    address: "first/reviewer",
-    role: "reviewer",
-  };
-  const [session] = plan(bindings, { roles: ["maintainer"], settings: workspaceDefaults }, [], []);
-  assert.equal(session?.title, "first / maintainer");
-  assert.equal(session?.name, "ada-maintainer");
-  assert.equal(session?.cwd, "/fixture/project-a");
-  assert.equal(session?.id, maintainer.conversations.claude);
 });
 
 test("Vibe launch uses its native ID and supported approval mode without Remote Control", () => {
