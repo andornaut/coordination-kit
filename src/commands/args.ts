@@ -18,7 +18,7 @@ import {
 } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
 import type { Clock } from "../core/clock.ts";
-import { ConfigInvalid, ConfigMissing, UnknownApp } from "../core/configuration/layout.ts";
+import { ConfigInvalid, ConfigMissing } from "../core/configuration/layout.ts";
 import { RegistryCrewUnconfigured, RegistryInvalid, RevisionConflict } from "../registry/store.ts";
 import { StatusUsageError } from "../status/collect.ts";
 import { DetailedStoreError, type JsonObject, reasonLine, StoreError } from "../store/types.ts";
@@ -348,9 +348,6 @@ function refusalOf(
   }
   if (error instanceof RegistryInvalid) {
     return { code: "registry-invalid", reason: reasonLine(error.issues.join("; ")) };
-  }
-  if (error instanceof UnknownApp) {
-    return { code: "app-unknown" };
   }
   if (error instanceof RegistryCrewUnconfigured) {
     return REASON.test(error.key)

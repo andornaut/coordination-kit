@@ -6,7 +6,6 @@ import { normalize, resolve } from "node:path";
 import { JsonFileError, JsonSyntaxError, readJson } from "../files/durable.ts";
 import { INVALID_JSON, ValidationError } from "../validate.ts";
 import {
-  type AppEntry,
   CONFIG_FILE_NAME,
   STATE_DIR_NAME,
   validateConfig,
@@ -32,14 +31,6 @@ export interface Layout {
   readonly varDir: string;
   readonly registryFile: string;
   readonly registryLock: string;
-}
-
-/** An app's directories. */
-export interface AppLayout {
-  readonly appId: string;
-  readonly name: string;
-  /** Absolute app directory. */
-  readonly repo: string;
 }
 
 export function loadLayout(workspaceRoot: string): Layout {
@@ -120,22 +111,4 @@ export function projectSettings(layout: Pick<Layout, "config">): ProjectSettings
   return id === null
     ? undefined
     : { ...layout.config, project: { crews: layout.config.apps[id]!.crews, id } };
-}
-
-export class UnknownApp extends Error {
-  readonly appId: string;
-
-  constructor(appId: string) {
-    super(`unknown app: ${appId}`);
-    this.name = "UnknownApp";
-    this.appId = appId;
-  }
-}
-
-export function appLayout(layout: Layout, appId: string): AppLayout {
-  if (!Object.hasOwn(layout.config.apps, appId)) {
-    throw new UnknownApp(appId);
-  }
-  const entry: AppEntry = layout.config.apps[appId]!;
-  return { appId, name: entry.name, repo: resolve(layout.root, entry.path) };
 }

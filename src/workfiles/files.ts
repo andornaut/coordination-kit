@@ -3,9 +3,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 
-import { WORK_ID_SOURCE } from "../core/ids.ts";
-
-export const WORK_PATH = new RegExp(`^docs/work/(${WORK_ID_SOURCE})\\.md$`);
 export const WORK_DIR = join("docs", "work");
 /** The convention document in docs/work/, which is not a work item. */
 export const CONVENTION_FILE = "README.md";

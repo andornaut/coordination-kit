@@ -6,13 +6,11 @@ import { describe, expect, it } from "vitest";
 import { makeFixture, writeFixtureJson } from "../testFixtures.ts";
 import {
   appCrewKeys,
-  appLayout,
   crewKeys,
   loadLayout,
   projectApp,
   projectSettings,
   rootApp,
-  UnknownApp,
 } from "./layout.ts";
 
 const appConfig = {
@@ -31,7 +29,7 @@ const appConfig = {
 
 describe("layout", () => {
   it("uses canonical paths", () => {
-    const { base, root } = makeFixture();
+    const { root } = makeFixture();
     const configFile = join(root, "coordination-kit.json");
     const state = join(root, ".coordination-kit");
     writeFixtureJson(configFile, appConfig);
@@ -42,12 +40,6 @@ describe("layout", () => {
       registryFile: join(state, "registry.json"),
       varDir: state,
     });
-    expect(appLayout(layout, "dashboard")).toEqual({
-      appId: "dashboard",
-      name: "Dashboard",
-      repo: join(base, "dashboard"),
-    });
-    expect(() => appLayout(layout, "constructor")).toThrow(UnknownApp);
     expect(crewKeys(layout.config)).toEqual([
       "coordinator",
       "dashboard/operator",
@@ -77,7 +69,6 @@ describe("layout", () => {
     const layout = loadLayout(root);
     expect(projectApp(layout)).toBe("dashboard");
     expect(projectSettings(layout)?.project).toEqual({ id: "dashboard", crews: ["dashboard"] });
-    expect(appLayout(layout, "dashboard").repo).toBe(root);
   });
 
   it("finds the root app by its normalized path", () => {

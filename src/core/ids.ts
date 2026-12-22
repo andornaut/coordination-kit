@@ -7,8 +7,6 @@ export const NAMESPACE_URL = "6ba7b811-9dad-11d1-80b4-00c04fd430c8";
 
 /** A UUID in the canonical lowercase form native receipts, routes and the registry compare. */
 export const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/** A full lowercase SHA-1 Git commit ID: 40 hex characters. */
-export const SHA_PATTERN = /^[0-9a-f]{40}$/;
 /** A full lowercase Git object ID in either object format: 40 (SHA-1) or 64 (SHA-256) hex characters. */
 export const GIT_OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 /** A lowercase SHA-256 digest: 64 hex characters. */
