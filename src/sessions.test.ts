@@ -220,7 +220,7 @@ test("only Claude sessions get a wake server, which needs the installed CLI", (t
 
 test("messaging discovers stable Coordination Kit CLIs in the declared peer range", (t) => {
   const layout = workspace(t);
-  for (const version of ["27.0.0", "27.7.2"]) {
+  for (const version of ["28.0.0", "28.7.2", "31.0.0"]) {
     const cli = installKit(layout.root, "coordination-kit", version);
     assert.deepEqual(installedMessaging(layout.root), {
       status: "available",
@@ -228,12 +228,18 @@ test("messaging discovers stable Coordination Kit CLIs in the declared peer rang
       version,
     });
   }
-  for (const version of ["26.0.0", "27.0.0-rc.1", "28.0.0", "027.0.0", "27"]) {
+  for (const version of ["27.2.0", "28.0.0-rc.1", "028.0.0", "28"]) {
     installKit(layout.root, "coordination-kit", version);
     const messaging = installedMessaging(layout.root);
     assert.equal(messaging.status, "missing");
-    assert.match(String(messaging.reason), /stable peer range >=27\.0\.0 <28\.0\.0/);
+    assert.match(String(messaging.reason), /stable peer range >=28\.0\.0, interface 1/);
   }
+  installKit(layout.root, "coordination-kit", "29.0.0", 2);
+  assert.equal(installedMessaging(layout.root).status, "missing");
+  assert.deepEqual(
+    kitProblems(kitVersions(layout.root)).filter(({ code }) => code === "kit-interface").length,
+    1,
+  );
   // The lookup applies the whole peer range, not only its major versions.
   const floor = { ...coordinationCli, range: ">=24.4.0 <25.0.0" };
   for (const [version, status] of [
@@ -339,21 +345,21 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.equal(report.schema, 3);
   assert.deepEqual(report.warnings, []);
   assert.equal(report.ok, false);
-  assert.equal(report.kits.installed.coordinationKit, "27.0.0");
+  assert.equal(report.kits.installed.coordinationKit, "28.0.0");
   assert.equal(report.kits.installed.deliveryKit, null);
   assert.equal(report.kits.installed.workspaceKit, "0.5.1");
 
-  for (const version of ["26.0.0", "28.0.0"]) {
+  for (const version of ["27.0.0", "29.0.0"]) {
     installKit(root, "delivery-kit", version);
     check(ports, args);
     assert.deepEqual(report.problems, [
       {
         code: "kit-peer-range",
-        message: `Workspace Delivery Kit ${version} is outside the peer range >=27.0.0 <28.0.0`,
+        message: `Workspace Delivery Kit ${version} is outside the peer range >=28.0.0 <29.0.0`,
       },
     ]);
   }
-  installKit(root, "delivery-kit", "27.0.0");
+  installKit(root, "delivery-kit", "28.0.0");
   dkCalls.length = 0;
   assert.equal(check(ports, args), 0);
   assert.deepEqual(dkCalls, [["check", "--root", root]]);

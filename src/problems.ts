@@ -10,6 +10,7 @@ export type ProblemCode =
   | "crew-list-unavailable"
   | "kit-missing"
   | "kit-unreadable"
+  | "kit-interface"
   | "kit-peer-range"
   | "notify-address-unknown"
   | "coordination-check-failed"

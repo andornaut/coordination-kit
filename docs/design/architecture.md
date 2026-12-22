@@ -575,12 +575,15 @@ Ignore the state folders in Git. Configuration stays tracked:
 
 ## Compatibility
 
-Package peers are Coordination Kit `>=27.0.0 <28.0.0` and Delivery Kit
-`>=27.0.0 <28.0.0`. Workspace Kit finds each kit's CLI through the `bin` entry
+Package peers are Coordination Kit `>=28.0.0` and Delivery Kit `>=28.0.0 <29.0.0`.
+Coordination Kit's `package.json` states its interface number in
+`coordinationKitInterface`. It changes only when a command, output field or exit
+code that Workspace Kit uses changes incompatibly, so the range has no upper end.
+Workspace Kit needs interface 1. Workspace Kit finds each kit's CLI through the `bin` entry
 of the package installed at the workspace root. It runs Coordination Kit only
-inside the peer range, so commands and startup instructions fail with a
+inside the peer range and with that interface, so commands and startup instructions fail with a
 missing or out-of-range install. `check` reports a kit that is missing at the workspace
-root, outside its peer range or unreadable; see
+root, outside its peer range, of another interface or unreadable; see
 [check](../reference/commands.md#check). Commands that run an unreadable kit,
 `status` included, fail or report it with that reason. Qualify the exact
 package set before changing it; see

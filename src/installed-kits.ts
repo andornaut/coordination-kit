@@ -10,9 +10,16 @@ const coordinationKit = "@andornaut/coordination-kit";
 const deliveryKit = "@andornaut/delivery-kit";
 const coordinationPeer = workspacePackage.peerDependencies[coordinationKit];
 
+/**
+ * The interface of Coordination Kit that this version reads: its commands, output and exit codes. Its
+ * package states the number, which changes when they change incompatibly.
+ */
+const COORDINATION_INTERFACE = 1;
+
 interface InstalledPackage {
   name: string;
   version: string;
+  coordinationKitInterface?: unknown;
   bin?: Record<string, unknown>;
 }
 
@@ -65,6 +72,8 @@ export interface KitVersions {
   launcherVersion: string;
   /** Each kit's installed version, `null` when it is missing or unreadable. */
   installed: Record<KitKey, string | null>;
+  /** The interface number of the installed Coordination Kit, `null` when it states none. */
+  coordinationInterface: number | null;
   /** `PATH: REASON` for each kit whose package.json exists but cannot be read. */
   unreadable: Partial<Record<KitKey, string>>;
   peerRanges: { coordinationKit: string; deliveryKit: string };
@@ -77,6 +86,7 @@ export function kitVersions(root: string): KitVersions {
     workspaceKit: null,
   };
   const unreadable: KitVersions["unreadable"] = {};
+  let coordinationInterface: number | null = null;
   for (const [kit, name] of [
     ["coordinationKit", coordinationKit],
     ["deliveryKit", deliveryKit],
@@ -85,6 +95,10 @@ export function kitVersions(root: string): KitVersions {
     const read = readInstalledPackage(root, name);
     if (read.status === "available") {
       installed[kit] = read.pkg.version;
+      if (kit === "coordinationKit") {
+        const stated = read.pkg.coordinationKitInterface;
+        coordinationInterface = typeof stated === "number" ? stated : null;
+      }
     } else if (read.status === "unreadable") {
       unreadable[kit] = read.reason;
     }
@@ -92,6 +106,7 @@ export function kitVersions(root: string): KitVersions {
   return {
     launcherVersion: workspacePackage.version,
     installed,
+    coordinationInterface,
     unreadable,
     peerRanges: {
       coordinationKit: coordinationPeer,
@@ -113,9 +128,9 @@ function compareVersions(left: number[], right: number[]): number {
   return 0;
 }
 
-/** Whether a stable version lies in a `>=A.B.C <D.E.F` peer range. */
+/** Whether a stable version lies in a `>=A.B.C` or `>=A.B.C <D.E.F` peer range. */
 export function inPeerRange(range: string, version: string): boolean {
-  const bounds = /^>=(\d+\.\d+\.\d+) <(\d+\.\d+\.\d+)$/.exec(range);
+  const bounds = /^>=(\d+\.\d+\.\d+)(?: <(\d+\.\d+\.\d+))?$/.exec(range);
   const parsed = stable.exec(version);
   if (!bounds || !parsed) {
     return false;
@@ -124,7 +139,7 @@ export function inPeerRange(range: string, version: string): boolean {
   const current = parsed.slice(1).map(Number);
   return (
     compareVersions(current, numbers(bounds[1] ?? "")) >= 0 &&
-    compareVersions(current, numbers(bounds[2] ?? "")) < 0
+    (bounds[2] === undefined || compareVersions(current, numbers(bounds[2])) < 0)
   );
 }
 
@@ -161,6 +176,14 @@ export function kitProblems(kits: KitVersions): Problem[] {
           `Workspace ${label} ${version} is outside the peer range ${range}`,
         ),
       );
+    } else if (kit === "coordinationKit" && kits.coordinationInterface !== COORDINATION_INTERFACE) {
+      problems.push(
+        problem(
+          "kit-interface",
+          `Workspace ${label} ${version} has interface ${kits.coordinationInterface ?? "unknown"}, and ` +
+            `Workspace Kit ${kits.launcherVersion} needs ${COORDINATION_INTERFACE}. Install versions that match`,
+        ),
+      );
     }
   }
   return problems;
@@ -184,6 +207,8 @@ export interface KitCli {
   label: string;
   /** The peer range the installed version must satisfy, when Workspace Kit enforces one. */
   range?: string;
+  /** The interface number that the installed package must state, when Workspace Kit enforces one. */
+  interface?: number;
 }
 
 export const coordinationCli: KitCli = {
@@ -191,6 +216,7 @@ export const coordinationCli: KitCli = {
   bin: "coordination-kit",
   label: "Coordination Kit",
   range: coordinationPeer,
+  interface: COORDINATION_INTERFACE,
 };
 
 // `check` reports a Delivery Kit outside its peer range; runner calls do not enforce it.
@@ -218,6 +244,7 @@ export function installedCli(root: string, kit: KitCli): InstalledCli {
     const bin = pkg.bin?.[kit.bin];
     if (
       (kit.range !== undefined && !inPeerRange(kit.range, pkg.version)) ||
+      (kit.interface !== undefined && pkg.coordinationKitInterface !== kit.interface) ||
       typeof bin !== "string" ||
       !bin ||
       isAbsolute(bin)
@@ -235,7 +262,8 @@ export function installedCli(root: string, kit: KitCli): InstalledCli {
       reason:
         kit.range === undefined
           ? `Workspace ${kit.label} CLI missing or invalid in ${directory}`
-          : `Workspace ${kit.label} CLI missing or incompatible (stable peer range ${kit.range})`,
+          : `Workspace ${kit.label} CLI missing or incompatible ` +
+            `(stable peer range ${kit.range}, interface ${kit.interface})`,
     };
   }
 }
