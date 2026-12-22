@@ -24,6 +24,7 @@ import { runRegroup } from "./regroup.ts";
 import { runSessionCommand } from "./sessions.ts";
 import { runStart } from "./start.ts";
 import { runStop } from "./stop.ts";
+import { runWakeFilter, WAKE_FILTER } from "./wake-filter.ts";
 
 /**
  * Print the version, or with json `{schema: 1, version, distSha256}`, where distSha256 is the
@@ -46,6 +47,9 @@ function printVersion(json: boolean, entry: string): number {
  */
 export async function main(args: string[], entry: string): Promise<number> {
   try {
+    if (args[0] === WAKE_FILTER) {
+      return await runWakeFilter(args.slice(1));
+    }
     const invocation = parseCommandLine(args);
     if (invocation.kind === "help") {
       console.log(helpText(invocation.command));

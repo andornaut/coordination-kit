@@ -281,7 +281,7 @@ test("Claude channel refuses a symlink config without changing its target", (t) 
         harness: "claude",
         id: target,
       }),
-    /exact owned match/,
+    /not an owned regular file/,
   );
   assert.equal(readFileSync(original, "utf8"), "private fixture");
 });

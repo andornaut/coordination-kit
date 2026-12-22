@@ -323,6 +323,22 @@ The channel takes its role from the Claude session that starts it. Workspace
 Kit writes the launch configuration under `.workspace-kit/`. The channel
 survives the move to the [checkout](#claude-launch-directory).
 
+`wake serve` announces an outstanding wake when it starts. For a session that
+launches in the root, the configuration therefore runs it behind a filter,
+`workspace-kit wake-filter`, an internal command. The filter holds channel
+notifications while the session's process directory is the root or
+[`.workspace-kit/group`](#session-groups), and releases them in order once it is
+anywhere else, so no wake starts a turn with the root's instructions and
+permissions. Every other line passes at once. The filter ends with the server,
+its input or the session. A session that stays in the root, or that its user
+moves there, gets its wakes when it leaves. A session that launches in its
+checkout runs `wake serve` directly.
+
+Claude keeps the configuration that it started with. A session launched by
+Workspace Kit 2.8 or earlier has no filter until its next restart, so a wake
+during a `regroup` can start a turn in `.workspace-kit/group`, where the root's
+instructions are excluded.
+
 `stop --all` pauses automatic wakes with
 `coordination-kit wake pause`, which wake publishers and Claude channels of
 the same workspace observe. A verified `start --all` resumes them. Selected-role
@@ -422,7 +438,7 @@ imports no Coordination Kit modules and reads none of its files.
 | `status --format json`          | The wake pause in `status` and `start --all`, and each selected role's pending questions, active holds, unread messages and stale wake channel in `status`                                                                                |
 | `handoff show ID`               | For `--handoff ID`, the handoff's state, target harness and roles                                                                                                                                                                         |
 | `msg send --key KEY`            | Startup instructions for launched sessions and `instructions --send`, keyed so a retry returns the stored original                                                                                                                        |
-| `wake serve`                    | The MCP channel server in each Claude frontend's launch configuration                                                                                                                                                                     |
+| `wake serve`                    | The MCP channel server in each Claude frontend's launch configuration, behind the [filter](#wakes) when it launches in the root                                                                                                           |
 
 `start`, `stop`, `status` and `instructions` read `role list` again before each
 change and refuse when its revision has changed.

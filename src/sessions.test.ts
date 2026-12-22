@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -665,8 +673,37 @@ test("the wake channel runs the exact installed CLI for the workspace root", (t)
     },
   });
   assert.deepEqual(roleChannel(layout, false, session), ready);
-  writeFileSync(String(ready.channelConfig), "{}");
-  assert.throws(() => roleChannel(layout, true, session), /not an exact owned match/);
+  // A launch replaces the configuration of an earlier release, and a report leaves it.
+  const path = String(ready.channelConfig);
+  const direct = readFileSync(path, "utf8");
+  const moving = { ...session, launchCwd: layout.root };
+  roleChannel(layout, false, moving);
+  assert.equal(readFileSync(path, "utf8"), direct);
+  roleChannel(layout, true, moving);
+  assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), {
+    mcpServers: {
+      [server]: {
+        command: process.execPath,
+        args: [
+          join(layout.root, "node_modules/@andornaut/workspace-kit/dist/cli.js"),
+          "wake-filter",
+          layout.root,
+          process.execPath,
+          cli,
+          "--root",
+          layout.root,
+          "wake",
+          "serve",
+        ],
+      },
+    },
+  });
+  assert.equal(statSync(path).mode & 0o777, 0o600);
+  roleChannel(layout, true, session);
+  assert.equal(readFileSync(path, "utf8"), direct);
+  rmSync(path);
+  mkdirSync(path);
+  assert.throws(() => roleChannel(layout, true, session), /not an owned regular file/);
 });
 
 test("orientation reports sender verification independently of its wake outcome", (t) => {

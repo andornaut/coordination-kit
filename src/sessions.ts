@@ -1,14 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import {
-  closeSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -46,6 +38,7 @@ import {
 import { deliveryDiagnostics } from "./delivery-runner.ts";
 import { namePrompt, stopFrontend } from "./frontend-stop.ts";
 import { installedMessaging } from "./installed-kits.ts";
+import { frontendFile, writePrivate } from "./private-file.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
 import {
   type GroupingContext,
@@ -84,6 +77,7 @@ import type {
   StartupInstructions,
   Tmux,
 } from "./types.ts";
+import { wakeFilterArgs } from "./wake-filter.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 // flock --nonblock exits 1 when another descriptor holds the lock.
@@ -157,10 +151,11 @@ async function observeStartup(
 
 /**
  * The launch configuration of a Claude frontend's wake channel, which runs
- * `coordination-kit wake serve`. The channel takes its role from the Claude
- * session that starts it. Codex sessions have none.
+ * `coordination-kit wake serve`, behind the wake filter when the session launches outside its
+ * checkout. The channel takes its role from the Claude session that starts it. Codex sessions have
+ * none. With WRITE it replaces an earlier configuration.
  */
-export function roleChannel<S extends Pick<Session, "harness" | "id">>(
+export function roleChannel<S extends Pick<Session, "harness" | "id" | "launchCwd">>(
   { root, stateDir }: Pick<Layout, "root" | "stateDir">,
   write: boolean,
   session: S,
@@ -173,32 +168,28 @@ export function roleChannel<S extends Pick<Session, "harness" | "id">>(
   if (messaging.cli === undefined) {
     throw new Error(messaging.reason);
   }
-  const frontendsDir = resolve(stateDir, "session-frontends");
-  const path = resolve(frontendsDir, `${session.id}.mcp.json`);
+  const serve = [messaging.cli, "--root", root, "wake", "serve"];
+  const path = frontendFile(stateDir, String(session.id), "mcp.json");
   const content = `${JSON.stringify(
     {
       mcpServers: {
         [server]: {
           command: process.execPath,
-          args: [messaging.cli, "--root", root, "wake", "serve"],
+          args: session.launchCwd
+            ? wakeFilterArgs(root, session.launchCwd, [process.execPath, ...serve])
+            : serve,
         },
       },
     },
     null,
     2,
   )}\n`;
-  if (existsSync(path)) {
-    const stat = lstatSync(path);
-    if (
-      !stat.isFile() ||
-      stat.uid !== process.getuid?.() ||
-      readFileSync(path, "utf8") !== content
-    ) {
-      throw new Error("Claude role channel configuration is not an exact owned match");
-    }
-  } else if (write) {
-    mkdirSync(frontendsDir, { recursive: true });
-    writeFileSync(path, content, { flag: "wx", mode: 0o600 });
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (stat && (!stat.isFile() || stat.uid !== process.getuid?.())) {
+    throw new Error("Claude role channel configuration is not an owned regular file");
+  }
+  if (write && !(stat && readFileSync(path, "utf8") === content)) {
+    writePrivate(path, content);
   }
   return { ...session, channelConfig: path, channelServer: server };
 }
