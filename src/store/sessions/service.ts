@@ -37,6 +37,7 @@ import { refusing } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
 import { holdsCrew } from "../decisions/questions.ts";
+import { returnSessionMessage } from "../messages/messages.ts";
 import { isOpenMessageState } from "../messages/states.ts";
 import { wakeContext, wakeRecipient } from "../messages/wake.ts";
 import type { ProjectionRow } from "../projectionIndex.ts";
@@ -314,6 +315,9 @@ export async function storeJoin(
   if (moved !== undefined) {
     refuseOtherCrew(moved, target);
     prepare(moved.crew);
+    await withStore(context, (store) =>
+      returnSessionMessage(store, moved.name, session.conversation),
+    );
     const next = moveConversation(context, crews, moved.name, session.conversation);
     return startSession(context, next, moved.name, request, {
       cleared: { from: moved.conversation },
@@ -628,6 +632,7 @@ export async function storeSessionRebind(
     return store.transaction(() => {
       check();
       const event = start();
+      returnSessionMessage(store, name, to);
       const next = writeRegistry(context, crews, (draft) => {
         const target = draft.sessions.find((session) => session.name === name)!;
         target.conversation = to;

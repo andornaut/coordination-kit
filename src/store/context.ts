@@ -8,6 +8,7 @@ import { sessionWithConversation, setLineage } from "../registry/crews.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry, RevisionConflict, updateRegistry } from "../registry/store.ts";
 import { MEMORY, READ_ONLY_CLOCK, Store, type StoreContext } from "./db.ts";
+import { returnSessionMessage } from "./messages/messages.ts";
 import type { WakePorts } from "./messages/wake.ts";
 import type { Renames } from "./renames.ts";
 import { StoreError } from "./types.ts";
@@ -66,6 +67,13 @@ export function registry(
       return current;
     }
     try {
+      // The returned message is recorded first, so a crash before the registry write repeats it.
+      const store = Store.forLayout(context, context.layout);
+      try {
+        returnSessionMessage(store, moved.name, moved.conversation);
+      } finally {
+        store.close();
+      }
       const next = updateRegistry(context.clock, context.layout, current.revision, (draft) => {
         const record = draft.sessions.find(({ name }) => name === moved.name)!;
         record.conversation = moved.conversation;

@@ -571,3 +571,26 @@ export function messageHistory(
       seq: event.seq,
     }));
 }
+
+/**
+ * After `session`'s conversation changes to `conversation`, by /clear or `session rebind`, return
+ * the newest message sent to that session alone to `sent`, closed or not, so the new conversation
+ * takes it with its first `msg inbox`. Once per change: the event is keyed by the new conversation.
+ */
+export function returnSessionMessage(store: Store, session: string, conversation: string): void {
+  const key = `msg.returned:${session}:${conversation}`;
+  store.transaction(() => {
+    const newest = store.index
+      .rows("messages")
+      .filter((row) => row.session === session && row.recipients == null)
+      .sort((a, b) => Number(b.sent_seq) - Number(a.sent_seq))[0];
+    if (newest !== undefined && store.event(key) === undefined) {
+      store.append({
+        actor: { conversation: null, crew: null },
+        key,
+        kind: "msg.returned",
+        payload: { conversation, message: newest.id as string, session },
+      });
+    }
+  });
+}

@@ -101,7 +101,7 @@ Coordination Kit writes these kinds:
 
 | Family    | Kinds                                                                                                                                   |
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Messages  | `msg.sent`, `msg.taken`, `msg.closed`                                                                                                   |
+| Messages  | `msg.sent`, `msg.taken`, `msg.closed`, `msg.returned`                                                                                   |
 | Wakes     | `wake.claimed`, `wake.completed`, `wake.refused`, `wake.coalesced`                                                                      |
 | Questions | `question.opened`, `question.answer-recorded`, `question.answer-work`, `question.answered`, `question.projection`, `question.cancelled` |
 | Holds     | `hold.set`, `hold.released`                                                                                                             |
@@ -140,6 +140,10 @@ Projections, rebuilt from the events:
 5. `crew leave` records `session.left`: the open messages sent to that session alone close, it
    leaves each broadcast, the messages it had taken return to `sent`, and its pending questions pass
    to the lead.
+6. When a session's conversation changes, by `/clear` or `session rebind`, `msg.returned` returns the
+   newest message sent to that session alone to `sent`, closed or not, once per new conversation and
+   before the command that recorded the change reads the inbox. A launcher sends its startup
+   instructions that way, so the new conversation gets them from its first `msg inbox`.
 
 `msg inbox --peek`, `msg show` and `msg history` read without recording anything; see
 [read and close messages](messages.md#read-and-close-messages). A send with a

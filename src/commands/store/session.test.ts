@@ -469,6 +469,20 @@ describe("the first command after /clear", () => {
     },
   );
 
+  it("returns the session's newest message to it before its first inbox read", async () => {
+    const { cleared, coordinator, kit, read, transcript } = clearSetup();
+    const sent = await coordinator("msg", "send", "--session", KIT, "--body", "Start.");
+    expect(sent.code, sent.err).toBe(EXIT_OK);
+    const { id } = (sent.json as { message: { id: string } }).message;
+    await kit("msg", "inbox");
+    expect((await kit("msg", "close", id)).code).toBe(EXIT_OK);
+    transcript(KIT_CLAUDE);
+    const first = await cleared("msg", "inbox");
+    expect(first.json).toMatchObject({ messages: [{ body: "Start.", id, state: "taken" }] });
+    await cleared("msg", "inbox");
+    expect(read((store) => store.events({ kinds: ["msg.returned"] }).length)).toBe(1);
+  });
+
   it.each<{ name: string; prepare: (setup: ClearSetup) => void }>([
     { name: "a missing transcript", prepare: () => {} },
     {
