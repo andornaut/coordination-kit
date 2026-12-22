@@ -295,7 +295,7 @@ export const SPECS = {
     forms: [[]],
     group: "wake",
     options: WAKE_OPTIONS,
-    summary: "resume workspace wakes",
+    summary: "resume workspace wakes and wake the sessions that have messages waiting",
   },
   "wake serve": {
     forms: [["poll?"]],

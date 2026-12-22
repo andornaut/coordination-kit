@@ -29,7 +29,7 @@ schema 3.
 
 | Key                | Required | Value                                                                                                     |
 | ------------------ | -------- | --------------------------------------------------------------------------------------------------------- |
-| `schema`           | Yes      | `2`.                                                                                                      |
+| `schema`           | Yes      | `3`.                                                                                                      |
 | `apps`             | Yes      | At least one app; see [apps and crews](#apps-and-crews).                                                  |
 | `instructionsRoot` | No       | The directory holding app and crew instructions, default `docs/crews`; see [instructions](#instructions). |
 | `review`           | No       | The AI review stage for work items; see [review](#review).                                                |

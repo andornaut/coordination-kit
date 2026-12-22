@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { runningServer } from "../adapters/claude/testFixture.ts";
+import { wakeFilePath } from "../adapters/shared/wakeFile.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import {
@@ -16,6 +18,8 @@ import {
   writeFixtureJson,
 } from "../core/testFixtures.ts";
 import { fixtureSessions, registerSessions } from "../registry/testRegistry.ts";
+import { sendMessage } from "../store/messages/messages.ts";
+import { COORDINATOR, storeFixture, withStore } from "../store/testStore.ts";
 import { crewCheckCommand } from "./crewCheck.ts";
 import { crewListCommand, wakePause, wakeResume } from "./crewList.ts";
 import { status } from "./status.ts";
@@ -309,9 +313,38 @@ describe("wake", () => {
     expect(await run(wakeResume, root)).toEqual({
       code: 0,
       err: "",
-      json: { paused: false, schema: 1 },
+      json: { paused: false, schema: 1, wakes: [] },
     });
     expect(await paused()).toEqual({ paused: false });
     expect((await run(wakePause, root, "--extra")).code).toBe(2);
+  });
+
+  it("wakes the sessions that have messages waiting when wakes resume", async () => {
+    const { layout, root } = storeFixture();
+    await runningServer(layout, "archie-tech");
+    expect((await run(wakePause, root)).json).toMatchObject({ paused: true });
+    // A message sent while wakes pause waits with no wake.
+    withStore(layout, (store) =>
+      sendMessage(
+        store,
+        { conversation: COORDINATOR, crew: "game-coordinator" },
+        {
+          body: "Resume.",
+          id: "00000000-0000-4000-8000-000000000001",
+          to: "archies-dog-walks/tech",
+        },
+      ),
+    );
+    expect(existsSync(wakeFilePath(layout, "archie-tech"))).toBe(false);
+    expect(await run(wakeResume, root)).toEqual({
+      code: 0,
+      err: "",
+      json: {
+        paused: false,
+        schema: 1,
+        wakes: [{ crew: "archies-dog-walks/tech", status: "accepted" }],
+      },
+    });
+    expect(existsSync(wakeFilePath(layout, "archie-tech"))).toBe(true);
   });
 });

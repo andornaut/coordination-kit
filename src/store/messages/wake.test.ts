@@ -888,11 +888,28 @@ describe("Codex wakes", () => {
       [],
       "refused",
     ],
+    ...(["interrupted", "failed", "inProgress"] as const).map(
+      (turn) =>
+        [
+          `accepts an idle thread whose latest turn is ${turn}`,
+          { type: "idle" },
+          true,
+          [turn],
+          "accepted",
+        ] as const,
+    ),
     [
-      "refuses an idle thread whose latest turn runs",
-      { type: "idle" },
+      "accepts an active thread whose latest turn runs",
+      { activeFlags: [], type: "active" },
       true,
       ["inProgress"],
+      "accepted",
+    ],
+    [
+      "refuses an active thread whose latest turn ended",
+      { activeFlags: [], type: "active" },
+      true,
+      ["completed"],
       "refused",
     ],
     ["refuses a thread without the direct-input flag", { type: "idle" }, undefined, [], "refused"],

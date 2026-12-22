@@ -1,5 +1,5 @@
 // `crew list` and `wake pause|resume`: read-only crew and session launch facts, and pausing or
-// resuming workspace wakes, as JSON for Workspace Kit and operators. Neither needs a session.
+// resuming workspace wakes, as JSON for Workspace Kit and operators. None needs a session.
 // `status` reports whether wakes are paused.
 import { existsSync, realpathSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
@@ -25,6 +25,9 @@ import {
 import { crewSessions, sessionBase } from "../registry/crews.ts";
 import type { Harness, Registry, SessionRecord } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
+import { withStore } from "../store/context.ts";
+import { Store } from "../store/db.ts";
+import { wakeOwner } from "../store/decisions/questionService.ts";
 import { ReasonedStoreError } from "../store/types.ts";
 import { listApps } from "../work/apps.ts";
 import { fail, parseOptions, usage } from "./args.ts";
@@ -204,7 +207,27 @@ export const wakePause: Handler = storeVerb("wake pause", WAKE_OPTIONS, async ({
   return { paused: workspaceWakePaused(layout) };
 });
 
-export const wakeResume: Handler = storeVerb("wake resume", WAKE_OPTIONS, async ({ layout }) => {
+/** Resume workspace wakes, then wake each crew's sessions that have messages waiting. */
+export const wakeResume: Handler = storeVerb("wake resume", WAKE_OPTIONS, async (context) => {
+  const { layout } = context;
   await setWorkspaceWakePaused(layout, false);
-  return { paused: workspaceWakePaused(layout) };
+  const paused = workspaceWakePaused(layout);
+  // Without a store no message waits.
+  const store = Store.readLayout(context, layout);
+  store?.close();
+  const wakes =
+    paused || store === null
+      ? []
+      : await withStore(context, async (store) => {
+          const woken = [];
+          for (const crew of crewKeys(layout.config).sort()) {
+            // eslint-disable-next-line no-await-in-loop
+            const wake = await wakeOwner(context, store, crew);
+            if (wake.status !== "none") {
+              woken.push({ crew, ...wake });
+            }
+          }
+          return woken;
+        });
+  return { paused, wakes };
 });

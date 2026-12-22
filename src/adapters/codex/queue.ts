@@ -118,9 +118,9 @@ function refusedInput(category: "input-unavailable" | "state-unavailable"): Deli
 }
 
 /**
- * Null when the recipient accepts a wake now: it takes direct input, waits on no question or
- * approval, and its latest turn is completed while idle or in progress while active, or it is idle
- * with no turn yet. Otherwise the refusal diagnostic.
+ * Null when the recipient accepts a wake now: it takes direct input and is idle, whatever the
+ * status of its latest turn, or active with its latest turn in progress and waiting on no question
+ * or approval. Otherwise the refusal diagnostic.
  */
 export async function inputUnavailable(
   client: RpcClient,
@@ -145,8 +145,11 @@ async function threadInputUnavailable(
     return refusedInput("input-unavailable");
   }
   const status = isRecord(thread.status) ? thread.status : {};
+  if (status.type === "idle") {
+    return null;
+  }
   const flags = status.activeFlags;
-  if (status.type === "active" && !(Array.isArray(flags) && flags.length === 0)) {
+  if (status.type !== "active" || !(Array.isArray(flags) && flags.length === 0)) {
     return refusedInput("state-unavailable");
   }
   const listed = await client.call("thread/turns/list", {
@@ -162,12 +165,9 @@ async function threadInputUnavailable(
   if (latest !== undefined && (!isRecord(latest) || typeof latest.id !== "string")) {
     throw new Error("native turn shape unknown");
   }
-  // A new thread has no turn yet: idle, it accepts a wake.
-  const ready = isRecord(latest)
-    ? (status.type === "active" && latest.status === "inProgress") ||
-      (status.type === "idle" && latest.status === "completed")
-    : status.type === "idle";
-  return ready ? null : refusedInput("state-unavailable");
+  return isRecord(latest) && latest.status === "inProgress"
+    ? null
+    : refusedInput("state-unavailable");
 }
 
 function result(

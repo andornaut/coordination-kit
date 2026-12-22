@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import { validateConfig } from "./config.ts";
@@ -18,6 +20,15 @@ const GAMES = {
 };
 
 describe("validateConfig", () => {
+  it("accepts the schema the configuration reference names", () => {
+    const reference = readFileSync(
+      new URL("../../../docs/reference/configuration.md", import.meta.url),
+      "utf8",
+    );
+    const [, schema] = /^\| `schema` +\| Yes +\| `(\d+)`\. /mu.exec(reference) ?? [];
+    expect(() => validateConfig({ ...GAMES, schema: Number(schema) })).not.toThrow();
+  });
+
   it("stores each app's crews as crew keys", () => {
     const config = validateConfig(GAMES);
     expect(config.apps.dogs).toEqual({
