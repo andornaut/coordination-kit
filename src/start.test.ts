@@ -718,6 +718,25 @@ test("Codex launches only where it trusts both directories or the user agrees", 
   assert.equal(state.crews[0]!.sessions.length, 1);
 });
 
+test("a Codex start needs the app server first, and one that does not start creates nothing", async (t) => {
+  const { clients, ports, run, state } = workspace(t, (dir) => [crew("ada", { cwd: dir })]);
+  ports.codexServerStart = () => {
+    throw new Error("The Codex app server did not start: no binary");
+  };
+  await assert.rejects(run(start, "ada", ...CODEX), /app server did not start: no binary$/);
+  assert.deepEqual([clients.length, state.crews[0]!.sessions.length], [0, 0]);
+  let started = false;
+  ports.codexServerStart = () => {
+    started = true;
+  };
+  ports.codexTrust = async () => {
+    assert.ok(started);
+    return true;
+  };
+  assert.equal((await run(start, "ada", ...CODEX)).code, 0);
+  assert.equal(clients.length, 1);
+});
+
 test("sessions renamed while they were stopped start in their panes, under their new names", async (t) => {
   const { client, clients, launches, ports, run, state } = workspace(t, (dir) => [
     crew("ada", { cwd: dir }, { conversation: id(1) }),

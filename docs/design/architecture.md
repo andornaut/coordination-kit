@@ -354,6 +354,7 @@ earlier process left behind blocks it:
 | A lock file                                             | A lock is held by a process, not by its file.                           |
 | A launch or instructions file cut short                 | Each launch writes it again.                                            |
 | The registration record of an ended process             | It counts only for the process with its PID and start time.             |
+| A Codex app server that no longer runs                  | `start --harness codex` runs `codex app-server daemon start` first.     |
 | A scheduled `regroup`                                   | The launch removes its record and verifies the group itself.            |
 
 ## Startup instructions

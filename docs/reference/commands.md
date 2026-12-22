@@ -352,7 +352,8 @@ resumes their conversations, and [creates](../design/architecture.md#new-convers
 sessions until the crew has at least `--count` of that harness. Running sessions
 and those of other harnesses are left alone, so repeating it changes nothing. It
 is the command after a reboot, a crash or a power loss, and the one that brings a
-second harness into running crews.
+second harness into running crews. With `--harness codex` it first starts the
+Codex app server unless that runs.
 
 Without `CREW` it selects every crew, also starts the workspace's Delivery Kit
 runner when the workspace [manages it](../design/architecture.md#runner-lifecycle)

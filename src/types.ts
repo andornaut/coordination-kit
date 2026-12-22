@@ -364,6 +364,8 @@ export interface Ports {
   ) => Promise<{ directory: string; idle: boolean }>;
   /** This process, whose ancestors show which session runs the command. */
   pid?: number;
+  /** Start the Codex app server unless it runs; see startCodexServer. */
+  codexServerStart?: (env: Env) => void;
   /** Create a Codex conversation; see startCodexThread. */
   codexThreadStart?: (socket: string, cwd: string, name: string) => Promise<string>;
   /** Whether Codex trusts a directory; see readTrust. */

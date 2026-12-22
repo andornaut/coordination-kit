@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { arriveIn, establishClaude, moveSession, openPane } from "./claude-grouping.ts";
 import { FrontendExited, type PanePorts, StepFailed } from "./claude-pane.ts";
-import { codexTrust, startCodexThread } from "./codex-thread.ts";
+import { codexTrust, startCodexServer, startCodexThread } from "./codex-thread.ts";
 import { codexThreadName } from "./codex-thread-name.ts";
 import { EXIT_OK, EXIT_PROBLEMS, workspaceRoot } from "./command-line.ts";
 import {
@@ -669,6 +669,7 @@ export async function runStart(ports: Ports, request: Request): Promise<number> 
     });
     const trust = new Trust("ask" in ports ? ports.ask : terminalQuestion(), request, directories);
     if (harness === "codex") {
+      (ports.codexServerStart ?? startCodexServer)(env);
       trust.narrow(await untrustedByCodex(ports, before, [...new Set(directories)]));
     }
     const wakesWerePaused = wake.paused?.() === true;

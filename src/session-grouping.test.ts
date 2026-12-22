@@ -118,6 +118,7 @@ function workspace(t: TestContext, names = ["app"], directory = "workspace") {
   };
   let report: any;
   const ports: Ports = {
+    codexServerStart: () => {},
     codexTrust: async () => true,
     env: { HOME: join(dir, "home") },
     ck: coordinationKit(state),
