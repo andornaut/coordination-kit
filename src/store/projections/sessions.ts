@@ -9,7 +9,6 @@ const sessionStarted = (index: ProjectionIndex, event: StoredEvent): void => {
   index.put("sessions", [session], {
     conversation: text(p, "conversation"),
     crew: text(p, "crew"),
-    cwd: text(p, "cwd"),
     harness: text(p, "harness"),
     seq: event.seq,
     session,

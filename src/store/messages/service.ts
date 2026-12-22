@@ -165,8 +165,8 @@ export async function storeSend(
   if (request.from !== undefined) {
     senderAddress(context.layout, request.from, "sender-invalid");
   }
-  if (request.key !== undefined) {
-    keyedMessageId("", request.key);
+  if (request.key !== undefined && !MESSAGE_KEY.test(request.key)) {
+    throw new StoreError("invalid-key");
   }
   return withStore(context, async (store) => {
     const actor = senderActor(context, crews, store, request.from);
