@@ -8,6 +8,7 @@ import {
   coordinationCheck,
   countCoordination,
   exactFreshTargetBinding,
+  launchDirectory,
   normaliseCoordinationStatus,
   normaliseHandoff,
   normaliseQuestionList,
@@ -321,6 +322,23 @@ test("an unavailable or unexpected Coordination Kit status leaves the store unkn
   const store = (reply: ProcessResult) => readCoordinationStore({ ck: () => reply }, "/workspace");
   assert.equal(store(captured["status-journal-corrupt"]!).paused, false);
   assert.equal(store({ status: 1, stderr: "coordination-kit: journal-busy\n" }).paused, null);
+});
+
+test("a Claude launch directory is optional and is the checkout or a single-role app's root", () => {
+  const [kit, tech] = output().roles as FixtureRole[];
+  const read = (...roles: unknown[]) => normaliseRoleList(output({ roles })).roles;
+  const launch = (...roles: unknown[]) => launchDirectory(Object.values(read(...roles)).at(-1)!);
+  assert.equal(launch(tech), "/ada");
+  assert.equal(launch({ ...tech, claudeLaunchCwd: "/ada" }), "/ada");
+  assert.equal(launch({ ...tech, claudeLaunchCwd: "/games" }), "/games");
+  for (const claudeLaunchCwd of ["/other", "", ".", null, 1]) {
+    assert.throws(() => read(kit, { ...tech, claudeLaunchCwd }), /ada\/tech/);
+  }
+  assert.throws(
+    () =>
+      read({ ...tech, claudeLaunchCwd: "/games" }, { ...tech, address: "ada/art", role: "art" }),
+    /ada\/tech: shared Claude directory requires a single-role app/,
+  );
 });
 
 test("role list output that breaks the contract is refused", () => {

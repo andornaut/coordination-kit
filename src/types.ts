@@ -55,6 +55,8 @@ export interface RoleEntry {
   cwd: string;
   /** The native Codex conversation directory allowed by the Coordination Kit adapter. */
   codexNativeCwd?: string;
+  /** Where a Claude session of the role launches: the root or `cwd`. Absent means `cwd`. */
+  claudeLaunchCwd?: string;
   /**
    * The absolute path of the declared role's own role instructions, `null` when the file is
    * missing or the app declares no roles.
