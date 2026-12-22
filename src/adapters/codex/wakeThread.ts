@@ -77,29 +77,29 @@ export async function standaloneWakeThread(
 ): Promise<{ conversation: string } | { reason: string }> {
   // An ordinary wake only probes direct input. A refused read can trigger a lookup,
   // but only a complete inventory may establish an archived identity.
-  const original = await readRecipient(client, current).catch((error: unknown) => {
+  const known = await readRecipient(client, current).catch((error: unknown) => {
     if (!(error instanceof RpcError)) {
       throw error;
     }
     return null;
   });
-  if (original !== null) {
-    if (!isRootRecipient(original, current)) {
+  if (known !== null) {
+    if (!isRootRecipient(known, current)) {
       return { reason: "codex-recipient-unverified" };
     }
-    if (original.canAcceptDirectInput === true) {
+    if (known.canAcceptDirectInput === true) {
       return { conversation: current };
     }
     // An unloaded thread can omit the input flag or return null. This permits
     // the archive lookup only. The replacement must still explicitly accept input.
     const unloaded =
-      original.canAcceptDirectInput == null &&
-      isRecord(original.status) &&
-      original.status.type === "notLoaded";
+      known.canAcceptDirectInput == null &&
+      isRecord(known.status) &&
+      known.status.type === "notLoaded";
     if (
-      (!unloaded && original.canAcceptDirectInput !== false) ||
-      original.cwd !== cwd ||
-      (original.projectId != null && !isCanonicalUuid(original.projectId))
+      (!unloaded && known.canAcceptDirectInput !== false) ||
+      known.cwd !== cwd ||
+      (known.projectId != null && !isCanonicalUuid(known.projectId))
     ) {
       return { reason: "codex-recipient-unverified" };
     }
@@ -112,12 +112,12 @@ export async function standaloneWakeThread(
   const predecessor = archived.get(current);
   if (
     predecessor === undefined ||
-    (original !== null && (original.projectId ?? null) !== predecessor.project)
+    (known !== null && (known.projectId ?? null) !== predecessor.project)
   ) {
     return { reason: "codex-archive-unverified" };
   }
   const { name, project } = predecessor;
-  if (!name?.trim() || (original?.name !== undefined && original.name !== name)) {
+  if (!name?.trim() || (known?.name !== undefined && known.name !== name)) {
     return { reason: "codex-archive-title-unverified" };
   }
   const matches = [...live].filter(

@@ -123,7 +123,7 @@ function lockAndWrite<T>(layout: Layout, options: UpdateOptions, write: () => T)
       }
     }
   }
-  function guardedWrite() {
+  function lockedWrite() {
     removeStaleTemps(layout.registryFile);
     return write();
   }
@@ -131,9 +131,9 @@ function lockAndWrite<T>(layout: Layout, options: UpdateOptions, write: () => T)
     if (options.held.path !== layout.registryLock) {
       throw new LockError(options.held.path, `is not ${layout.registryLock}`);
     }
-    return guardedWrite();
+    return lockedWrite();
   }
-  return withLock(layout.registryLock, guardedWrite, {
+  return withLock(layout.registryLock, lockedWrite, {
     timeoutSeconds: options.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS,
   });
 }

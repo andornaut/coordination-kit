@@ -108,8 +108,8 @@ describe("Store", () => {
     populate(store);
     const before = messages(store);
     const wakes = store.index.rows("wake_state");
-    const original = store.index.get("messages", [uuid(1)])!;
-    store.index.put("messages", [uuid(1)], { ...original, body: "lost" });
+    const row = store.index.get("messages", [uuid(1)])!;
+    store.index.put("messages", [uuid(1)], { ...row, body: "lost" });
     for (const wake of wakes) {
       store.index.remove("wake_state", [wake.crew!]);
     }
