@@ -140,7 +140,8 @@ within the checkout is supported.
 
 4. Run `workspace-kit start --harness pi-roam`.
 
-After an update of Coordination Kit, run `pi-roam apply --pi SERVER`.
+After an update of Coordination Kit, run `pi-roam restart --pi SERVER`. `pi-roam apply`
+keeps the old plugin code.
 
 ## Rename the workspace root
 
