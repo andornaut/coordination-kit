@@ -1,18 +1,14 @@
 import { basename } from "node:path";
 
-import type { RoleEntry, RoleList } from "./types.ts";
+import type { CrewEntry, CrewList } from "./types.ts";
 
-export function sessionGroup(roleList: RoleList, record: RoleEntry): string {
-  const singleRole = record.codexNativeCwd
-    ? record.codexNativeCwd === roleList.root
-    : !Object.values(roleList.roles).some(
-        (entry) => entry.app === record.app && entry.address !== record.address,
-      );
-  if (!singleRole) {
-    return record.app;
+/** The heading of CREW's sessions: the workspace for the crew of a single-crew app, else its app. */
+export function sessionGroup({ crews, root }: CrewList, crew: CrewEntry): string {
+  if (crew.codexNativeCwd !== root) {
+    return crew.app;
   }
   return (
-    Object.values(roleList.roles).find((entry) => entry.cwd === roleList.root)?.app ??
-    basename(roleList.root).replaceAll(/[^A-Za-z0-9_-]/g, "-")
+    Object.values(crews).find(({ cwd }) => cwd === root)?.app ??
+    basename(root).replaceAll(/[^A-Za-z0-9_-]/g, "-")
   );
 }

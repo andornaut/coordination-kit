@@ -2,15 +2,15 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 
 import { codexTitleMatches } from "./codex-title.ts";
-import { resolveAddresses, roleEntry } from "./coordination-cli.ts";
+import { sessionEntry } from "./coordination-cli.ts";
 import type {
+  CrewList,
   Harness,
   LaunchMode,
   Pane,
   ProcessInfo,
-  RoleEntry,
-  RoleList,
   Session,
+  SessionEntry,
   SessionSettings,
   SessionState,
 } from "./types.ts";
@@ -23,46 +23,32 @@ export const verification =
 export const TMUX_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
 export const TMUX_NAME_RULE = "use letters, digits, hyphens or underscores";
 
-function tmuxName(value: unknown, label: string): string {
-  if (typeof value !== "string" || !TMUX_NAME.test(value)) {
-    throw new Error(`Invalid ${label}: ${TMUX_NAME_RULE}`);
-  }
-  return value;
-}
-
-/** The app of a named role, or null for a single-role app (kits, the workspace role). */
-export function appForRole(entry: RoleEntry): string | null {
-  return entry.role === null ? null : entry.app;
-}
-
-/**
- * The name of a role's session, which names its tmux window. A role of an app with named roles is
- * `<short>-<role>`, and the role of a single-role app is the app ID.
- */
-export function sessionName(entry: RoleEntry): string {
-  return tmuxName(
-    entry.role === null ? entry.app : `${entry.short}-${entry.role}`,
-    `session name for ${entry.address}`,
-  );
-}
-
-export function marker(revision: number, role: string, harness: string, id: string): string {
-  return `sessions-r${revision}-${createHash("sha256")
-    .update(JSON.stringify([role, harness, id]))
+/** The marker of a pane that Workspace Kit launched for this session and conversation. */
+export function marker(name: string, harness: string, conversation: string): string {
+  return `session-${createHash("sha256")
+    .update(JSON.stringify([name, harness, conversation]))
     .digest("hex")
     .slice(0, 20)}`;
 }
 
-/** Existing markers include the registry revision at which they were written. */
-export function managedCodexMarker(pane: Pane, role: string, ids: ReadonlySet<string>): boolean {
-  const revision = /^sessions-r(\d+)-[0-9a-f]{20}$/.exec(pane.marker ?? "")?.[1];
+/**
+ * Whether Workspace Kit launched PANE for the session NAME. The marker can name another of its
+ * CONVERSATIONS than the pane does, when a change of the markers was cut off.
+ */
+export function managedPane(
+  pane: Pane,
+  name: string,
+  harness: Harness,
+  conversations: ReadonlySet<string>,
+): boolean {
   return (
-    revision !== undefined &&
-    pane.role === role &&
-    pane.harness === "codex" &&
-    typeof pane.id === "string" &&
-    ids.has(pane.id) &&
-    [...ids].some((id) => pane.marker === marker(Number(revision), role, "codex", id))
+    pane.window === name &&
+    pane.name === name &&
+    pane.harness === harness &&
+    typeof pane.conversation === "string" &&
+    [pane.conversation, ...conversations].some(
+      (conversation) => pane.marker === marker(name, harness, conversation),
+    )
   );
 }
 
@@ -92,7 +78,7 @@ export function checkoutPathReason(cwd: string): string | null {
 
 // The harnesses start without --add-dir: an added directory in another repository raises a Claude
 // directory-trust prompt, and Codex resume rejects the flag.
-export type LaunchTarget = Pick<Session, "cwd" | "harness" | "id" | "mode" | "role"> &
+export type LaunchTarget = Pick<Session, "conversation" | "cwd" | "harness" | "mode" | "name"> &
   Partial<Session>;
 
 /** The command-line option that requests each launch mode, per harness. */
@@ -107,13 +93,7 @@ const MODE_ARGS: Record<Harness, Record<LaunchMode, string[]>> = {
 
 export const CODEX_TITLE_CONFIG = 'tui.terminal_title=["thread-title","thread-id"]';
 
-export function launchArgs(
-  session: LaunchTarget,
-  socket: string | null,
-  initialPrompt?: string,
-): string[] {
-  // The separator keeps the prompt out of Claude's variadic channel options.
-  const prompt = initialPrompt === undefined ? [] : ["--", initialPrompt];
+export function launchArgs(session: LaunchTarget, socket: string | null): string[] {
   if (session.harness === "codex") {
     // identity expects `resume` right after the global options, so the mode option follows it.
     return [
@@ -126,47 +106,37 @@ export function launchArgs(
       `unix://${socket}`,
       "-C",
       session.cwd,
-      session.id ?? "",
-      ...prompt,
+      session.conversation,
     ];
   }
   if (session.harness === "mistral") {
     return [
       "vibe",
       session.create ? "--session-id" : "--resume",
-      session.id ?? "",
+      session.conversation,
       ...MODE_ARGS.mistral[session.mode],
       "--workdir",
       session.cwd,
-      ...prompt,
     ];
   }
   if (session.harness !== "claude") {
     throw new Error("Invalid harness");
   }
 
-  const { cwd, launchCwd } = session;
-  if (launchCwd !== undefined) {
-    // A prompt would run in the launch directory, so text follows the move.
-    const reason =
-      initialPrompt === undefined
-        ? checkoutPathReason(cwd)
-        : "a session that moves to its checkout takes no launch prompt";
-    if (reason) {
-      throw new Error(`${session.role}: ${reason}`);
-    }
+  const reason = session.launchCwd === undefined ? null : checkoutPathReason(session.cwd);
+  if (reason) {
+    throw new Error(`${session.name}: ${reason}`);
   }
-  const title = session.title ?? session.role;
   const args = [
     "claude",
     session.create ? "--session-id" : "--resume",
-    session.id ?? "",
+    session.conversation,
     "--name",
-    title,
+    session.name,
     ...MODE_ARGS.claude[session.mode],
   ];
   if (session.remoteControl) {
-    args.push("--remote-control", title);
+    args.push("--remote-control", session.name);
   }
   if (session.settingsFile) {
     args.push("--settings", session.settingsFile);
@@ -179,10 +149,10 @@ export function launchArgs(
       "--mcp-config",
       session.channelConfig,
       "--dangerously-load-development-channels",
-      `server:${tmuxName(session.channelServer, "Claude channel server name")}`,
+      `server:${session.channelServer}`,
     );
   }
-  return [...args, ...prompt];
+  return args;
 }
 
 /**
@@ -214,11 +184,13 @@ const INTERNAL_FIELDS = new Set([
   "busy",
   "frontendCwd",
   "frontendPid",
+  "frontendStartTime",
   "missingMarkers",
   "problemCode",
   "remoteRequested",
   "requestedMode",
   "threadTitleConfigured",
+  "work",
 ]);
 
 /** A session as reports show it: without the internal fields. */
@@ -231,7 +203,7 @@ export function reportedSession(session: unknown): unknown {
 
 export interface FrontendIdentity {
   harness: Harness;
-  id: string | undefined;
+  conversation: string | undefined;
   remoteRequested: boolean;
   mode: LaunchMode | null;
   threadTitleConfigured?: true;
@@ -263,7 +235,7 @@ export function identity(socket: string | null, argv: string[]): FrontendIdentit
     return index >= 0
       ? {
           harness: "claude",
-          id: argv[index + 1],
+          conversation: argv[index + 1],
           remoteRequested: argv.includes("--remote-control"),
           mode: requestedMode(
             argv.includes("--dangerously-skip-permissions") ||
@@ -283,7 +255,7 @@ export function identity(socket: string | null, argv: string[]): FrontendIdentit
     const approval = optionValue(argv, "--approval-policy");
     return {
       harness: "mistral",
-      id,
+      conversation: id,
       remoteRequested: false,
       mode: requestedMode(approval === "auto-approve", approval === "smart-approve"),
     };
@@ -302,7 +274,7 @@ export function identity(socket: string | null, argv: string[]): FrontendIdentit
     return ids.length === 1
       ? {
           harness: "codex",
-          id: ids[0],
+          conversation: ids[0],
           ...(argv.filter((arg) => arg.startsWith("tui.terminal_title=")).length === 1 &&
           argv.includes(CODEX_TITLE_CONFIG)
             ? { threadTitleConfigured: true as const }
@@ -319,264 +291,206 @@ export function identity(socket: string | null, argv: string[]): FrontendIdentit
 }
 
 /**
- * Whether CANDIDATE names the conversation of a role's session on HARNESS, whose ID is ID: it is
- * ID, or, when ID is the role's registered Claude conversation, a conversation the binding was
- * cleared from with `/clear`. A cleared Claude session keeps the old ID in its command line and
- * pane markers.
+ * The conversations that name ENTRY's session in a command line, a pane marker or a Codex title: the
+ * current one and those it was cleared or reset from, which a running frontend keeps showing.
  */
-export function isSessionConversation(
-  record: RoleEntry,
-  harness: Harness,
-  id: string,
-  candidate: string | null | undefined,
-): boolean {
-  return (
-    candidate === id ||
-    (harness === "claude" &&
-      id === record.conversations.claude &&
-      typeof candidate === "string" &&
-      record.clearedFrom.includes(candidate))
-  );
-}
+export const conversationsOf = ({
+  clearedFrom,
+  codexResetFrom,
+  conversation,
+}: SessionEntry): Set<string> => new Set([conversation, ...clearedFrom, ...codexResetFrom]);
 
 export interface PlanOptions {
-  roles?: string[];
-  includeUnbound?: boolean;
+  names: string[];
   settings: SessionSettings;
-  previousSession?: Session | undefined;
+  /** The session as it was observed live before its exit. Its pane stays its own. */
+  previous?: Session | undefined;
 }
 
+/**
+ * Plan each of the sessions NAMES from PANES and PROCESSES. A session is identified by its
+ * conversation and its name, never by its directory, which it shares with the others of its crew.
+ */
 export function plan(
-  roleList: RoleList,
-  options: PlanOptions,
+  crewList: CrewList,
+  { names, previous, settings }: PlanOptions,
   panes: Pane[],
   processes: ProcessInfo[],
 ): Session[] {
-  if (!options.roles?.length) {
-    throw new Error("Select at least one ADDRESS");
-  }
-  const { settings } = options;
-  const { tmuxSessionSuffix } = settings;
-  const roles = resolveAddresses(roleList, options.roles);
-  const targets = new Set<string>();
-  return roles.map((role): Session => {
-    const record = roleEntry(roleList, role);
-    const { harness } = record;
-    const id = record.conversations[harness];
-    const { cwd } = record;
-    const moves = harness === "claude" && record.claudeLaunchCwd !== cwd;
-    const launchCwd = moves ? record.claudeLaunchCwd : undefined;
-    const appId = appForRole(record);
-    const tmuxSession = `${harness}-${tmuxSessionSuffix}`;
-    const name = sessionName(record);
+  return names.map((name) =>
+    planSession(sessionEntry(crewList, name), settings, previous, panes, processes),
+  );
+}
+
+function planSession(
+  entry: SessionEntry,
+  settings: SessionSettings,
+  previous: Session | undefined,
+  panes: Pane[],
+  processes: ProcessInfo[],
+): Session {
+  const { claudeLaunchCwd, conversation, crew, cwd, harness, lead, mistralSession, name } = entry;
+  const launchCwd = harness === "claude" && claudeLaunchCwd !== cwd ? claudeLaunchCwd : undefined;
+  const tmuxSession = `${harness}-${settings.tmuxSessionSuffix}`;
+  const session: Session = {
+    name,
+    crew,
+    lead,
+    harness,
+    conversation,
+    cwd,
+    ...(launchCwd === undefined ? {} : { launchCwd }),
+    tmuxSession,
     // Remote Control is a Claude launch option. Codex attaches to the control socket instead.
-    const remoteControl = harness === "claude" && settings.claude.remoteControl;
-    const { mode } = settings[harness];
-    const target = `${tmuxSession}:${name}`;
-    if (targets.has(target)) {
-      throw new Error(`Duplicate launch target ${target}`);
-    }
-    targets.add(target);
-    const session: Session = {
-      role,
-      appId,
-      harness,
-      id: id ?? null,
-      cwd,
-      ...(launchCwd === undefined ? {} : { launchCwd }),
-      tmuxSession,
-      name,
-      title: name,
-      ...(remoteControl ? { remoteControl: true, remoteControlTitle: name } : {}),
-      mode,
-    };
-    // Coordination Kit owns bindings: an unbound role has no session to inspect.
-    if (!id) {
-      const reason = `no registered ${harness} conversation`;
-      if (!options.includeUnbound) {
-        throw new Error(`${role}: ${reason}`);
-      }
-      return { ...session, state: "unbound", reason };
-    }
-    const own = (candidate: string | null | undefined) =>
-      isSessionConversation(record, harness, id, candidate);
-    const oldCodex = (candidate: string | null | undefined) =>
-      harness === "codex" &&
-      id === record.conversations.codex &&
-      typeof candidate === "string" &&
-      (record.codexResetFrom ?? []).includes(candidate);
-    const managedMistral = (pane: Pane): boolean => {
-      const revision = /^sessions-r(\d+)-[0-9a-f]{20}$/.exec(pane.marker ?? "")?.[1];
-      return (
-        harness === "mistral" &&
-        pane.session === tmuxSession &&
-        pane.name === name &&
-        pane.role === role &&
-        pane.harness === "mistral" &&
-        typeof pane.id === "string" &&
-        revision !== undefined &&
-        pane.marker === marker(Number(revision), role, "mistral", pane.id)
+    ...(harness === "claude" && settings.claude.remoteControl ? { remoteControl: true } : {}),
+    mode: settings[harness].mode,
+  };
+  const lineage = conversationsOf(entry);
+  const own = (candidate: string | null | undefined): boolean =>
+    typeof candidate === "string" && lineage.has(candidate);
+  const inWindow = (pane: Pane) => pane.tmuxSession === tmuxSession && pane.window === name;
+  const managed = (pane: Pane) => inWindow(pane) && managedPane(pane, name, harness, lineage);
+  // The Vibe hook proves the frontend of the current conversation, whatever its command line says.
+  const proven = (pane: Pane, frontend: ProcessInfo): boolean =>
+    harness === "mistral" &&
+    managed(pane) &&
+    frontend.harness === "mistral" &&
+    mistralSession?.nativeId === conversation &&
+    mistralSession.cwd === cwd &&
+    mistralSession.pid === frontend.pid &&
+    mistralSession.startTime === frontend.startTime;
+  // Without a current proof, an old Vibe conversation in the session's own pane blocks a relaunch.
+  const marked = new Set(
+    harness === "mistral" ? panes.filter(managed).map((pane) => pane.conversation) : [],
+  );
+  const ownFrontend = (frontend: ProcessInfo): boolean =>
+    frontend.harness === harness &&
+    (own(frontend.conversation) ||
+      (frontend.conversation !== undefined && marked.has(frontend.conversation)) ||
+      panes.some((pane) => proven(pane, frontend)));
+  const isPrevious = (pane: Pane) =>
+    previous?.state === "live" && previous.name === name && previous.pane === pane.pane;
+  const candidates = panes.filter(
+    (pane) =>
+      own(pane.conversation) ||
+      isPrevious(pane) ||
+      inWindow(pane) ||
+      (pane.tmuxSession === tmuxSession && pane.name === name && pane.harness === harness) ||
+      pane.frontends.some(ownFrontend),
+  );
+  const owners = processes.filter(ownFrontend);
+  const live = candidates.filter((pane) => !pane.dead);
+  const [pane] = candidates;
+  const [first] = live;
+  const [frontend] = first?.frontends ?? [];
+  // The frontend of this pane has exited, so the pane can launch the session again.
+  const reusable = (exited: Pane): boolean =>
+    (exited.name === name && exited.harness === harness && own(exited.conversation)) ||
+    // The process of a dead pane in the session's own window has nothing left to preserve.
+    (exited.dead === true && inWindow(exited)) ||
+    (isPrevious(exited) &&
+      (!exited.name || exited.name === name) &&
+      (!exited.harness || exited.harness === harness) &&
+      (!exited.conversation || own(exited.conversation)));
+  /** Whether the one frontend of the live pane is verified in DIRECTORY. */
+  const runsIn = (directory: string): boolean =>
+    first?.frontends.length === 1 &&
+    frontend !== undefined &&
+    ownFrontend(frontend) &&
+    frontend.cwd === directory &&
+    (harness !== "mistral" || proven(first, frontend)) &&
+    (harness !== "codex" || codexTitled(first, frontend)) &&
+    (!first.conversation || own(first.conversation) || proven(first, frontend)) &&
+    (!first.name || first.name === name) &&
+    (!first.harness || first.harness === harness);
+  /** Whether the title shows the current conversation. An earlier one needs the exact markers. */
+  const codexTitled = (titled: Pane, shown: ProcessInfo): boolean => {
+    const current = shown.conversation === conversation;
+    return shown.threadTitleConfigured
+      ? codexTitleMatches(titled.title, conversation) &&
+          (current || (managed(titled) && shown.remoteRequested === true))
+      : current;
+  };
+  // A frontend whose conversation cannot be read could be this session unless another pane has it.
+  const unreadable = processes.find(
+    (process) =>
+      process.unreadable &&
+      process.harness === harness &&
+      (own(process.conversation) ||
+        (!process.conversation &&
+          (first?.frontends.some(({ pid }) => pid === process.pid) ||
+            (!owners.length && process.cwd === cwd)))),
+  );
+  const outcome = (): {
+    state: SessionState;
+    reason?: string;
+    problemCode?: "checkout-not-reached";
+  } => {
+    const blocked = (reason: string) => ({ state: "blocked" as const, reason });
+    if (unreadable) {
+      return blocked(
+        `Cannot read ${unreadable.unreadable} for possible owner PID ${unreadable.pid}`,
       );
-    };
-    const mistralMatches = (pane: Pane, frontend: ProcessInfo): boolean => {
-      const proof = record.mistralSession;
-      return (
-        harness === "mistral" &&
-        proof !== null &&
-        managedMistral(pane) &&
-        proof.nativeId === id &&
-        proof.cwd === cwd &&
-        frontend.harness === "mistral" &&
-        frontend.cwd === cwd &&
-        proof.pid === frontend.pid &&
-        /^\d+$/.test(proof.startTime) &&
-        proof.startTime === frontend.startTime
-      );
-    };
-    // Retain possible old argv owners from an exact managed Vibe marker. Without a current
-    // native proof they block an unsafe relaunch rather than becoming verified live sessions.
-    const mistralMarkerIds = new Set(panes.filter(managedMistral).map((pane) => pane.id));
-    const sameConversation = (frontend: ProcessInfo) =>
-      frontend.harness === harness &&
-      (own(frontend.id) ||
-        oldCodex(frontend.id) ||
-        (harness === "mistral" &&
-          (mistralMarkerIds.has(frontend.id) ||
-            panes.some((pane) => mistralMatches(pane, frontend)))));
-    const markedCodex = (pane: Pane) =>
-      harness === "codex" &&
-      typeof pane.id === "string" &&
-      (own(pane.id) || oldCodex(pane.id)) &&
-      pane.session === tmuxSession &&
-      pane.name === name &&
-      managedCodexMarker(pane, role, new Set([id, ...(record.codexResetFrom ?? [])]));
-    const previous = options.previousSession;
-    const isPreviousPane = (pane: Pane) =>
-      previous?.state === "live" &&
-      previous.role === role &&
-      previous.harness === harness &&
-      own(previous.id) &&
-      previous.pane === pane.pane;
-    const relevant = panes.filter(
-      (p) =>
-        own(p.id) ||
-        oldCodex(p.id) ||
-        isPreviousPane(p) ||
-        (p.session === tmuxSession &&
-          ((p.role === role && p.harness === harness) || p.name === name)) ||
-        p.frontends.some(sameConversation),
-    );
-    const owners = processes.filter(sameConversation);
-    const verifiedShell = (pane: Pane) =>
-      (pane.role === role && pane.harness === harness && own(pane.id)) ||
-      markedCodex(pane) ||
-      (pane.dead === true && managedMistral(pane)) ||
-      (isPreviousPane(pane) &&
-        (!pane.role || pane.role === role) &&
-        (!pane.harness || pane.harness === harness) &&
-        (!pane.id || own(pane.id)));
-    let state: SessionState = "missing";
-    let reason;
-    let problemCode: Session["problemCode"];
-    const live = relevant.filter((p) => !p.dead);
-    const [first] = live;
-    const unreadableOwner = processes.find(
-      (p) =>
-        p.unreadable &&
-        p.harness === harness &&
-        (own(p.id) ||
-          (harness === "mistral" && mistralMarkerIds.has(p.id)) ||
-          (!p.id &&
-            (p.cwd === cwd ||
-              live.some((pane) => pane.frontends.some((frontend) => frontend.pid === p.pid))))),
-    );
-    if (unreadableOwner) {
-      state = "blocked";
-      reason = `Cannot read ${unreadableOwner.unreadable} for possible owner PID ${unreadableOwner.pid}`;
-    } else if (relevant.length > 1 || owners.length > 1) {
-      state = "blocked";
-      reason = "Multiple candidate panes or frontend processes";
-    } else if (
-      first &&
-      first.shell &&
-      !first.frontends.length &&
-      owners.length === 0 &&
-      verifiedShell(first)
-    ) {
-      // An exact session whose frontend exited back to its shell is relaunchable.
-      state = "dead";
-    } else if (first) {
-      const matches = (directory: string) => (frontend: ProcessInfo) =>
-        sameConversation(frontend) &&
-        frontend.cwd === directory &&
-        (harness !== "mistral" || mistralMatches(first, frontend)) &&
-        (harness !== "codex" ||
-          (!frontend.threadTitleConfigured && !oldCodex(frontend.id)) ||
-          (frontend.threadTitleConfigured &&
-            codexTitleMatches(first.title, id) &&
-            (!oldCodex(frontend.id) || (markedCodex(first) && frontend.remoteRequested === true))));
-      const runsIn = (directory: string) =>
-        first.frontends.filter(matches(directory)).length === 1 &&
-        first.frontends.every(matches(directory)) &&
-        (!first.id ||
-          own(first.id) ||
-          markedCodex(first) ||
-          first.frontends.some((frontend) => mistralMatches(first, frontend))) &&
-        (!first.role || first.role === role) &&
-        (!first.harness || first.harness === harness);
-      state = runsIn(cwd) ? "live" : "blocked";
-      if (state === "blocked" && launchCwd !== undefined && runsIn(launchCwd)) {
-        problemCode = "checkout-not-reached";
-        reason = `Frontend is in its launch directory ${launchCwd}, not its checkout ${cwd}; preserve it`;
-      } else if (
-        state === "blocked" &&
-        launchCwd !== undefined &&
-        runsIn(groupDirectory(launchCwd))
-      ) {
-        problemCode = "checkout-not-reached";
-        reason = `Frontend is in ${groupDirectory(launchCwd)}, not its checkout ${cwd}; preserve it`;
-      } else if (state === "blocked") {
-        reason =
-          harness === "mistral"
-            ? "Vibe native session identity is unverified; preserve it"
-            : "Live pane identity is ambiguous; preserve it";
-      }
-    } else if (owners.length) {
-      state = "blocked";
-      reason = "Frontend exists outside a verified live pane";
-    } else if (relevant[0]) {
-      state = verifiedShell(relevant[0]) ? "dead" : "blocked";
-      if (state === "blocked") {
-        reason = "Dead session lacks exact role, harness and conversation markers";
-      }
     }
-    const pane = relevant[0];
-    return {
-      ...session,
-      state,
-      ...(reason ? { reason } : {}),
-      ...(problemCode ? { problemCode } : {}),
-      ...((state === "live" || problemCode) && first?.frontends[0]?.pid !== undefined
-        ? {
-            frontendPid: first.frontends[0].pid,
-            frontendCwd: String(first.frontends[0].cwd),
-            remoteRequested: first.frontends[0].remoteRequested === true,
-          }
-        : {}),
-      ...(state === "live" && first
-        ? {
-            remoteRequested: first.frontends[0]?.remoteRequested === true,
-            requestedMode: first.frontends[0]?.mode ?? null,
-            ...(first.frontends[0]?.threadTitleConfigured
-              ? { threadTitleConfigured: true as const }
-              : {}),
-            // Markers that name a cleared conversation are repaired to the current one.
-            missingMarkers: first.role !== role || !first.harness || first.id !== id,
-          }
-        : {}),
-      ...(pane ? { pane: pane.pane } : {}),
-      ...(state === "dead" && pane && !pane.dead ? { shell: true } : {}),
-      marker: marker(roleList.revision, role, harness, id),
-    };
-  });
+    if (candidates.length > 1 || owners.length > 1) {
+      return blocked("Multiple candidate panes or frontend processes");
+    }
+    if (first) {
+      if (first.shell && !frontend && !owners.length && reusable(first)) {
+        return { state: "dead" };
+      }
+      if (runsIn(cwd)) {
+        return { state: "live" };
+      }
+      const stranded =
+        launchCwd === undefined ? undefined : [launchCwd, groupDirectory(launchCwd)].find(runsIn);
+      if (stranded !== undefined) {
+        return {
+          ...blocked(`Frontend is in ${stranded}, not its checkout ${cwd}; preserve it`),
+          problemCode: "checkout-not-reached",
+        };
+      }
+      return blocked(
+        harness === "mistral"
+          ? "Vibe native session identity is unverified; preserve it"
+          : "Live pane identity is ambiguous; preserve it",
+      );
+    }
+    if (owners.length) {
+      return blocked("Frontend exists outside a verified live pane");
+    }
+    if (!pane) {
+      return { state: "missing" };
+    }
+    return reusable(pane)
+      ? { state: "dead" }
+      : blocked("The dead pane is not in the window of this session");
+  };
+  const result = outcome();
+  const verified = result.state === "live" || result.problemCode !== undefined;
+  return {
+    ...session,
+    ...result,
+    ...(verified && frontend?.pid !== undefined
+      ? {
+          frontendPid: frontend.pid,
+          frontendStartTime: frontend.startTime,
+          frontendCwd: String(frontend.cwd),
+          remoteRequested: frontend.remoteRequested === true,
+        }
+      : {}),
+    ...(result.state === "live" && first
+      ? {
+          remoteRequested: frontend?.remoteRequested === true,
+          requestedMode: frontend?.mode ?? null,
+          ...(frontend?.threadTitleConfigured ? { threadTitleConfigured: true as const } : {}),
+          // Markers that name an earlier conversation are repaired to the current one.
+          missingMarkers:
+            first.name !== name || !first.harness || first.conversation !== conversation,
+        }
+      : {}),
+    ...(pane ? { pane: pane.pane } : {}),
+    ...(result.state === "dead" && pane && !pane.dead ? { shell: true } : {}),
+    marker: marker(name, harness, conversation),
+  };
 }

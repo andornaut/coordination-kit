@@ -1,10 +1,10 @@
 // Drive one live Claude session through its tmux pane. Every step waits for an exact screen state,
 // and keys go only to the verified process.
 import { errorMessage } from "./coordination-cli.ts";
-import { classifyPane, PROMPT_REASONS } from "./frontend-stop.ts";
+import { classifyPane, PROMPT_REASONS } from "./pane-prompt.ts";
 import type { Session, Sleep, Tmux } from "./types.ts";
 
-/** The MCP server name of the wake channel in each Claude frontend. */
+/** The MCP server name of the wake server in each Claude frontend. */
 export const CHANNEL_SERVER = "coordination-kit";
 
 /** One captured character with the attributes that tell a draft from Claude's own text. */
@@ -139,9 +139,9 @@ export interface PanePorts {
 
 const POLL_MS = 500;
 /** How long typed text may take to show in the prompt. */
-export const TYPED_TIMEOUT_MS = 10000;
+const TYPED_TIMEOUT_MS = 10000;
 
-/** One session's pane. OBSERVE plans the role's session again from tmux and the process table. */
+/** One session's pane. OBSERVE plans the session again from tmux and the process table. */
 export class ClaudePane {
   readonly #ports: PanePorts;
   readonly #pane: string;

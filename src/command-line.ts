@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-import { CONVERSATION_ID, errorMessage } from "./coordination-cli.ts";
+import { CONVERSATION_ID, errorMessage, isHarness } from "./coordination-cli.ts";
 import type { Request } from "./types.ts";
 
 // One table defines every command, its options and its help text.
@@ -40,10 +40,14 @@ interface OptionSpec {
   description: string;
 }
 
-type AddressMode = "optional" | "required" | "all";
+/**
+ * What a command acts on: sessions, by default every one (`optional`) or only as selected
+ * (`required`), `crews`, or the session in a `pane`.
+ */
+type SelectionMode = "optional" | "required" | "crews" | "pane";
 
 interface CommandSpec {
-  addresses: AddressMode;
+  selects: SelectionMode;
   options: string[];
   title: string;
   description: string;
@@ -68,9 +72,28 @@ export const options: Record<string, OptionSpec> = {
     type: "boolean",
     description: "Wait up to 10 minutes until each session is idle, then regroup it.",
   },
+  now: {
+    type: "boolean",
+    description: "Interrupt a running turn at once instead of waiting for its end.",
+  },
+  count: {
+    type: "string",
+    value: "N",
+    description: "The least number of sessions of the harness in each crew. Defaults to 1.",
+  },
+  harness: {
+    type: "string",
+    value: "HARNESS",
+    description: "claude, codex or mistral. Except in start, it limits the selection.",
+  },
+  crew: {
+    type: "string",
+    value: "CREW",
+    description: "Select the sessions of one crew instead of NAME.",
+  },
   all: {
     type: "boolean",
-    description: "Select every registered role instead of ADDRESS.",
+    description: "Select every session instead of NAME.",
   },
   root: {
     type: "string",
@@ -90,61 +113,73 @@ const GLOBAL_OPTIONS = ["root", "format", "help"];
 
 export const commands: Record<string, CommandSpec> = {
   check: {
-    addresses: "optional",
-    options: [],
+    selects: "optional",
+    options: ["crew", "harness", "all"],
     title: "Check the workspace configuration and kit installs.",
     description:
       "Read-only and configuration only. Validate workspace-kit.json, the kits installed at " +
-      "the workspace root and their peer ranges, the roles' session names and working " +
-      "directories and the notify addresses, and run coordination-kit check and " +
-      "delivery-kit check. Read no runtime state. Print one JSON report and exit 1 if it " +
-      "lists problems. ADDRESS limits the session name and working directory checks to " +
-      "those roles.",
+      "the workspace root and their peer ranges, the crews' working directories and the " +
+      "notify addresses, and run coordination-kit check and delivery-kit check. Read no " +
+      "runtime state. Print one JSON report and exit 1 if it lists problems. A selection " +
+      "limits the working directory checks to the crews of those sessions.",
   },
   status: {
-    addresses: "optional",
-    options: [],
-    title: "Report sessions, role checks, wakes and the delivery runner.",
+    selects: "optional",
+    options: ["crew", "harness", "all"],
+    title: "Report sessions, crews, wakes and the delivery runner.",
     description:
-      "Read-only and runtime only. Report each selected session's tmux pane and " +
-      "conversation, coordination-kit role check, the workspace wake pause, each role's " +
+      "Read-only and runtime only. Report each selected session's tmux pane, conversation " +
+      "and group, coordination-kit crew check, the workspace wake pause, each crew's " +
       "pending questions, active holds and unread messages, and delivery-kit status for " +
-      "the runner. Print one JSON report and exit 0. Without ADDRESS, report every role.",
+      "the runner. Print one JSON report and exit 0. Without a selection, report every " +
+      "session.",
   },
   pick: {
-    addresses: "optional",
-    options: [],
+    selects: "optional",
+    options: ["crew", "harness", "all"],
     title: "Switch to an existing workspace session in tmux.",
     description:
-      "From an attached tmux terminal, choose a verified live session. Single-role apps " +
-      "appear under the workspace and multi-role apps under their app. Without ADDRESS, " +
-      "show every registered role, including roles with no selectable pane. Press Enter " +
-      "without a number to cancel. The picker does not start or change any agent session.",
+      "From an attached tmux terminal, choose a verified live session. The crew of a " +
+      "single-crew app appears under the workspace and the others under their app. Without " +
+      "a selection, show every session, including those with no selectable pane. Press " +
+      "Enter without a number to cancel. The picker does not start or change any session.",
   },
   instructions: {
-    addresses: "required",
-    options: ["send"],
-    title: "Write the startup instructions of each selected role.",
+    selects: "required",
+    options: ["send", "crew", "harness", "all"],
+    title: "Write the startup instructions of each selected session.",
     description:
-      "Write each role's startup instructions under the state directory and print the JSON " +
-      "report. --send also sends them to a verified live session, and exits 1 when it " +
-      "reports an orientation as not-sent or unavailable. Any problem in the report stops " +
-      "every send.",
+      "Write each session's startup instructions under the state directory and print the " +
+      "JSON report. --send also sends them to each verified live session, and exits 1 when " +
+      "it reports an orientation as not-sent or unavailable.",
   },
   start: {
-    addresses: "all",
-    options: ["all"],
-    title: "Launch sessions and start the managed delivery runner.",
+    selects: "crews",
+    options: ["harness", "count"],
+    title: "Start the sessions of a harness in each crew.",
     description:
-      "Keep live sessions, launch missing or exited sessions in their app checkouts, " +
-      "send each launched session its startup instructions and name each Codex thread " +
-      "after its session. --all selects every role, starts the workspace's Delivery Kit " +
-      "runner if this workspace manages it and is missing, and resumes workspace wakes " +
-      "after verifying them all. With ADDRESS, leave the runner and wakes alone.",
+      "In each CREW, by default every crew, launch the harness's sessions that do not run " +
+      "and resume their conversations, and create sessions until the crew has --count of " +
+      "that harness. Running sessions and those of other harnesses are left alone, so " +
+      "repeating it changes nothing. It is also the recovery after a crash. Each launched " +
+      "session gets its startup instructions. Without CREW, also start the workspace's " +
+      "Delivery Kit runner if this workspace manages it, and resume workspace wakes.",
+  },
+  stop: {
+    selects: "required",
+    options: ["crew", "harness", "all", "now"],
+    title: "End sessions within a bounded time.",
+    description:
+      "Wait for a running turn to end, for at most stopTimeoutSeconds of workspace-kit.json, " +
+      "then interrupt it and exit the client, and end a client that does not exit with " +
+      "SIGTERM and then SIGKILL. Drafts, open dialogs and pending questions do not delay it. " +
+      "The sessions stay in their crews, and the next start resumes their conversations. " +
+      "--all also pauses workspace wakes and stops the workspace's Delivery Kit runner if " +
+      "this workspace manages it.",
   },
   regroup: {
-    addresses: "all",
-    options: ["all", "when-idle"],
+    selects: "required",
+    options: ["crew", "harness", "all", "when-idle"],
     title: "Put live sessions under their group in the native app.",
     description:
       "Correct the group of each selected live Claude or Codex session without a launch, stop " +
@@ -154,45 +189,43 @@ export const commands: Record<string, CommandSpec> = {
       "Exits 1 when a session is skipped or fails.",
   },
   "project-check": {
-    addresses: "required",
-    options: ["project"],
-    title: "Check native Codex project membership for selected roles.",
+    selects: "required",
+    options: ["project", "crew", "all"],
+    title: "Check the native project of Codex sessions.",
     description:
-      "Read-only. Verify each selected effective Codex role's exact registered thread " +
-      "and checkout on the workspace control socket. Print a report and exit 1 if a thread " +
-      "is outside the explicitly named project.",
+      "Read-only. Verify the exact conversation and checkout of each selected Codex session " +
+      "on the workspace control socket. Print a report and exit 1 if one is outside the " +
+      "explicitly named project.",
   },
   "project-assign": {
-    addresses: "required",
-    options: ["project"],
-    title: "Assign the selected exact Codex threads to a native project.",
+    selects: "required",
+    options: ["project", "crew", "all"],
+    title: "Assign Codex sessions to a native project.",
     description:
-      "Assign only the explicitly selected effective Codex roles to the exact project ID. " +
-      "Requires a compatible Coordination Kit release and revalidates the registry before " +
-      "each assignment. Print verified native membership. No session launch or checkout change.",
+      "Assign the conversations of the selected Codex sessions to the exact project ID, and " +
+      "check each session again before its assignment. Print verified native membership. No " +
+      "session launch or checkout change.",
   },
   rebind: {
-    addresses: "optional",
+    selects: "pane",
     options: ["pane"],
     title: "Observe an exact managed Codex pane after a native thread change.",
     description:
       "Reconcile the pane with Coordination Kit when Codex starts an unnamed thread, " +
       "and refresh its verified short thread ID. Installed as a pane-local title event handler.",
   },
-  stop: {
-    addresses: "all",
-    options: ["all"],
-    title: "Pause wakes, stop the delivery runner and exit sessions.",
-    description:
-      "--all pauses workspace wakes, stops the workspace's Delivery Kit runner " +
-      "once every app is idle if this workspace manages it, and exits every registered session. " +
-      "With ADDRESS, exit only those sessions and leave wakes and the runner alone. " +
-      "Sessions with a pending prompt stay open.",
-  },
 };
 
-const ADDRESS =
-  "A registered app (all its roles) or APP/ROLE address, as coordination-kit role list prints them.";
+const NAME: [string, string] = [
+  "  NAME    ",
+  "A session name, as coordination-kit crew list prints it.",
+];
+const ARGUMENTS: Record<SelectionMode, [string, string] | null> = {
+  optional: NAME,
+  required: NAME,
+  crews: ["  CREW    ", "A crew address, as coordination-kit crew list prints it."],
+  pane: null,
+};
 
 /** What a command line asks for: help, the version or a command. */
 export type Invocation =
@@ -212,17 +245,16 @@ function synopsis(command: string): string {
   if (command === "help") {
     return "help [COMMAND]";
   }
-  if (command === "rebind") {
-    return "rebind --pane %ID";
-  }
-  if (command === "project-check" || command === "project-assign") {
-    return `${command} --project ID ADDRESS...`;
-  }
-  return {
-    optional: `${command} [ADDRESS...]`,
-    required: `${command} ADDRESS...`,
-    all: `${command} ADDRESS...|--all`,
-  }[spec(command).addresses];
+  const { options: names, selects } = spec(command);
+  const project = names.includes("project") ? " --project ID" : "";
+  const harness = names.includes("harness") ? "|--harness H" : "";
+  const selection = {
+    pane: "--pane %ID",
+    crews: "[CREW...] --harness HARNESS",
+    optional: `[NAME...|--crew C${harness}]`,
+    required: `NAME...|--crew C${harness}|--all`,
+  }[selects];
+  return `${command}${project} ${selection}`;
 }
 
 // Wrap text to 80 columns, indenting continuation lines.
@@ -256,12 +288,11 @@ const HELP_TITLE = "Show the help of COMMAND, or this help.";
 export function helpText(command?: string): string {
   if (command === undefined) {
     return [
-      "Usage: workspace-kit COMMAND [ADDRESS...] [options]",
+      "Usage: workspace-kit COMMAND [ARGUMENT...] [options]",
       "",
       "Commands:",
       ...[...Object.keys(commands), "help"].map(
-        (name) =>
-          `  ${synopsis(name).padEnd(23)} ${name === "help" ? HELP_TITLE : spec(name).title}`,
+        (name) => `  ${name.padEnd(23)} ${name === "help" ? HELP_TITLE : spec(name).title}`,
       ),
       "",
       "Options, accepted before or after COMMAND:",
@@ -281,13 +312,14 @@ export function helpText(command?: string): string {
       ...GLOBAL_OPTIONS.map(optionLine),
     ].join("\n");
   }
-  const { description, options: names } = spec(command);
+  const { description, options: names, selects } = spec(command);
+  const argument = ARGUMENTS[selects];
   return [
     `Usage: workspace-kit ${synopsis(command)} [options]`,
     "",
     wrap(description, 0),
     "",
-    ...(command === "rebind" ? [] : ["Arguments:", wrap(ADDRESS, 11, "  ADDRESS "), ""]),
+    ...(argument ? ["Arguments:", wrap(argument[1], 11, argument[0]), ""] : []),
     "Options:",
     ...[...names, ...GLOBAL_OPTIONS].map(optionLine),
   ].join("\n");
@@ -384,53 +416,66 @@ function parseRequest(command: string, args: string[]): Request {
   if (!Object.hasOwn(commands, command)) {
     throw new UsageError(`Unknown command: ${command}`);
   }
-  const { addresses } = spec(command);
+  const { options: names, selects } = spec(command);
   const usage = (problem: string) => new UsageError(problem, command);
-  const { positionals, values } = parseOptions(
-    command,
-    [...spec(command).options, ...GLOBAL_OPTIONS],
-    args,
-  );
+  const { positionals, values } = parseOptions(command, [...names, ...GLOBAL_OPTIONS], args);
+  const given = [...new Set(positionals)];
+  const [count = "1", crew, harness, pane, project] = [
+    values.count,
+    values.crew,
+    values.harness,
+    values.pane,
+    values.project,
+  ].map(text);
+  const all = values.all === true;
+  if (harness !== undefined && !isHarness(harness)) {
+    throw usage(`Unknown harness ${harness}: use claude, codex or mistral`);
+  }
+  if (!/^[1-9]\d?$/.test(count)) {
+    throw usage("--count must be a whole number from 1 to 99");
+  }
   const request: Request = {
     command,
     help: values.help === true,
-    addresses: [...new Set(positionals)],
-    all: values.all === true,
+    names: selects === "crews" ? [] : given,
+    crews: selects === "crews" ? given : [],
+    all,
     root: text(values.root),
     send: values.send === true,
-    ...(typeof values.pane === "string" ? { pane: values.pane } : {}),
-    ...(values["when-idle"] === true ? { whenIdle: true } : {}),
-    ...(typeof values.project === "string" ? { project: values.project } : {}),
+    now: values.now === true,
+    whenIdle: values["when-idle"] === true,
+    count: Number(count),
+    ...(crew === undefined ? {} : { crew }),
+    ...(harness === undefined ? {} : { harness }),
+    ...(pane === undefined ? {} : { pane }),
+    ...(project === undefined ? {} : { project }),
   };
   if (request.help) {
     return request;
   }
-  if (
-    command === "rebind" &&
-    (!request.pane || !/^%\d+$/.test(request.pane) || positionals.length)
-  ) {
-    throw usage("rebind needs --pane %ID and no ADDRESS");
+  if (selects === "pane" && (!/^%\d+$/.test(pane ?? "") || given.length)) {
+    throw usage(`${command} needs --pane %ID and no argument`);
   }
-  if (
-    (command === "project-check" || command === "project-assign") &&
-    (!request.project || !CONVERSATION_ID.test(request.project))
-  ) {
+  if (names.includes("project") && !CONVERSATION_ID.test(project ?? "")) {
     throw usage(`${command} needs --project UUID`);
   }
-  if (request.all && positionals.length) {
-    throw usage("ADDRESS and --all cannot be combined");
+  if (selects === "crews" && harness === undefined) {
+    throw usage(`${command} needs --harness claude, codex or mistral`);
   }
-  if (addresses === "all" && !positionals.length && !request.all) {
-    throw usage(`${command} needs ADDRESS... or --all`);
-  }
-  if (addresses === "required" && !positionals.length) {
-    throw usage(`${command} needs ADDRESS...`);
+  if (selects === "optional" || selects === "required") {
+    const filtered = crew !== undefined || harness !== undefined;
+    if ([given.length > 0, filtered, all].filter(Boolean).length > 1) {
+      throw usage("Select sessions by NAME, by --crew and --harness, or with --all");
+    }
+    if (selects === "required" && !given.length && !filtered && !all) {
+      throw usage(`${command} needs a selection: ${synopsis(command)}`);
+    }
   }
   return request;
 }
 
 /**
- * Parse a whole command line: `[options] COMMAND [ADDRESS...] [options]`, `help [COMMAND]`,
+ * Parse a whole command line: `[options] COMMAND [ARGUMENT...] [options]`, `help [COMMAND]`,
  * `--version [--json]` or `--help`. The options --root, --format and --help may come before or
  * after COMMAND. No arguments ask for the top-level help.
  */

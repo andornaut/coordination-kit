@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { test, type TestContext } from "vitest";
@@ -23,6 +23,7 @@ import {
   deliveryCli,
   installedCli,
   installedMessaging,
+  kitCommands,
   kitProblems,
   kitVersions,
 } from "./installed-kits.ts";
@@ -32,10 +33,10 @@ import {
   orientationKey,
   queueOrientation,
 } from "./session-instructions.ts";
-import { main as sessions, roleChannel } from "./sessions.ts";
-import { main as start } from "./start.ts";
-import { coordinationKit, type FixtureState, roleEntry } from "./testing/coordination-kit.ts";
-import type { Harness, Layout, Pane, Ports, ProcessInfo, Request, Session } from "./types.ts";
+import { main as sessions, wakeServer } from "./sessions.ts";
+import { coordinationKit, crew, type FixtureState } from "./testing/coordination-kit.ts";
+import { installKit } from "./testing/installed-kit.ts";
+import type { Harness, Ports } from "./types.ts";
 import { ConfigMissing } from "./workspace-settings.ts";
 
 function workspace(test: TestContext) {
@@ -44,6 +45,8 @@ function workspace(test: TestContext) {
   const coordinationDir = join(root, ".coordination-kit");
   return { root, coordinationDir, stateDir: join(root, ".workspace-kit") };
 }
+
+const ID = "12345678-1234-1234-1234-123456789abc";
 
 /** For the tests that start many CLI processes, which a busy CI runner slows. */
 const CLI_TIMEOUT_MS = 30000;
@@ -80,16 +83,30 @@ test(
         "status",
       ],
       [["check", "--format=yaml"], "Unsupported --format yaml: only json is supported", "check"],
-      [["start"], "start needs ADDRESS... or --all", "start"],
-      [["stop"], "stop needs ADDRESS... or --all", "stop"],
+      [["start", "app"], "start needs --harness claude, codex or mistral", "start"],
+      [["start", "--harness", "claude", "--all"], "Unknown option --all for start", "start"],
+      [
+        ["start", "--harness", "claude", "--count", "0"],
+        "--count must be a whole number from 1 to 99",
+        "start",
+      ],
+      [["stop"], "stop needs a selection: stop NAME...|--crew C|--harness H|--all", "stop"],
+      [
+        ["stop", "--harness", "gemini"],
+        "Unknown harness gemini: use claude, codex or mistral",
+        "stop",
+      ],
       [
         ["project-check", "--project", "00000000-0000-4000-8000-000000000010"],
-        "project-check needs ADDRESS...",
+        "project-check needs a selection: project-check --project ID NAME...|--crew C|--all",
         "project-check",
       ],
       [["project-assign", "example"], "project-assign needs --project UUID", "project-assign"],
-      [["stop", "example", "--all"], "ADDRESS and --all cannot be combined", "stop"],
-      [["status", "--all"], "Unknown option --all for status", "status"],
+      [
+        ["stop", "example", "--all"],
+        "Select sessions by NAME, by --crew and --harness, or with --all",
+        "stop",
+      ],
       [["help", "bogus"], "Unknown command: bogus"],
       [["help", "start", "stop"], "help takes at most one COMMAND", "help"],
       [["--version", "--root", "/x"], "Unknown option --root for --version"],
@@ -112,7 +129,7 @@ test("help COMMAND prints the help that COMMAND --help prints", { timeout: CLI_T
   };
   const top = run("--help");
   assert.match(top, /^Usage: workspace-kit /);
-  assert.match(top, /\n {2}help \[COMMAND\] +Show the help of COMMAND/);
+  assert.match(top, /\n {2}help +Show the help of COMMAND/);
   assert.match(top, /\n {2}--format json +Output format/);
   assert.equal(run("help"), top);
   assert.equal(run(), top);
@@ -143,9 +160,12 @@ test(
     const cli = fileURLToPath(new URL("./bin.ts", import.meta.url));
     const fromEnv = realpathSync(workspace(t).root);
     const fromFlag = realpathSync(workspace(t).root);
-    for (const command of ["check", "status", "start", "stop"]) {
-      // start and stop select every role with --all.
-      const all = ["start", "stop"].includes(command) ? ["--all"] : [];
+    for (const [command, all] of [
+      ["check", []],
+      ["status", []],
+      ["start", ["--harness", "claude"]],
+      ["stop", ["--all"]],
+    ] as [string, string[]][]) {
       for (const [args, expected] of [
         [[command], fromEnv],
         [[command, "--root", fromFlag], fromFlag],
@@ -168,87 +188,57 @@ test(
   },
 );
 
-test("the CLI refuses an unknown ADDRESS with exit 3", (t) => {
+test("the CLI refuses an unknown session or crew with exit 3", (t) => {
   const cli = fileURLToPath(new URL("./bin.ts", import.meta.url));
   const layout = workspace(t);
   const root = realpathSync(layout.root);
-  const entry = installMessagingFixture(layout);
-  const roleList = {
-    schema: 1,
-    revision: 1,
-    root,
-    stateDir: layout.stateDir,
-    codexControlSocket: null,
-    apps: [{ app: "example", path: root, branch: "main", short: "example", instructions: null }],
-    roles: [roleEntry("operator", { app: "example", cwd: root })],
-  };
-  writeFileSync(entry, `console.log(${JSON.stringify(JSON.stringify(roleList))});\n`);
+  const entry = installKit(layout.root);
+  const ck = coordinationKit({ revision: 1, crews: [crew("example", { cwd: root })] });
+  const { stdout } = ck(root, ["crew", "list"]);
+  writeFileSync(entry, `console.log(${JSON.stringify(stdout)});\n`);
   writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 6 }));
-  for (const command of ["check", "status", "instructions", "start", "stop", "project-check"]) {
-    const project =
-      command === "project-check" ? ["--project", "00000000-0000-4000-8000-000000000010"] : [];
-    const result = spawnSync(
-      process.execPath,
-      [cli, command, "nobody", "--root", root, ...project],
-      { encoding: "utf8" },
-    );
-    assert.equal(result.status, 3, `${command} exits 3: ${result.stderr}`);
-    assert.deepEqual(JSON.parse(result.stderr), {
-      error: "unknown-address",
-      address: "nobody",
+  const session = { error: "unknown-session", session: "nobody" };
+  const project = ["--project", "00000000-0000-4000-8000-000000000010"];
+  for (const [args, refusal] of [
+    [["check", "nobody"], session],
+    [["status", "nobody"], session],
+    [["instructions", "nobody"], session],
+    [["stop", "nobody"], session],
+    [["project-check", "nobody", ...project], session],
+    [["status", "--crew", "nobody"], { error: "unknown-crew", crew: "nobody" }],
+    [["start", "nobody", "--harness", "claude"], { error: "unknown-crew", crew: "nobody" }],
+  ] as [string[], object][]) {
+    const result = spawnSync(process.execPath, [cli, ...args, "--root", root], {
+      encoding: "utf8",
     });
+    assert.equal(result.status, 3, `${args.join(" ")} exits 3: ${result.stderr}`);
+    assert.deepEqual(JSON.parse(result.stderr), refusal);
   }
 });
 
-test("only Claude sessions get a wake channel, which needs the installed CLI", (t) => {
+test("only Claude sessions get a wake server, which needs the installed CLI", (t) => {
   const layout = workspace(t);
-  const session = { harness: "claude" as Harness, id: "registered-conversation" };
+  const session = { harness: "claude" as Harness, conversation: "registered-conversation" };
   const codex = { ...session, harness: "codex" as Harness };
-  assert.equal(roleChannel(layout, true, codex), codex);
-  assert.throws(() => roleChannel(layout, true, session), /Workspace Coordination Kit CLI/);
+  assert.equal(wakeServer(layout, true, codex), codex);
+  assert.throws(() => wakeServer(layout, true, session), /Workspace Coordination Kit CLI/);
 });
-
-function installMessagingFixture(layout: Pick<Layout, "root">, version = "24.6.0") {
-  const dependency = join(layout.root, "node_modules/@andornaut/coordination-kit");
-  const cli = join(dependency, "lib/entry.mjs");
-  mkdirSync(join(dependency, "lib"), { recursive: true });
-  writeFileSync(cli, "");
-  writeFileSync(
-    join(dependency, "package.json"),
-    JSON.stringify({
-      name: "@andornaut/coordination-kit",
-      version,
-      bin: { "coordination-kit": "lib/entry.mjs" },
-    }),
-  );
-  return cli;
-}
 
 test("messaging discovers stable Coordination Kit CLIs in the declared peer range", (t) => {
   const layout = workspace(t);
-  for (const version of ["24.6.0", "24.7.2"]) {
-    const cli = installMessagingFixture(layout, version);
+  for (const version of ["25.0.0", "25.7.2"]) {
+    const cli = installKit(layout.root, "coordination-kit", version);
     assert.deepEqual(installedMessaging(layout.root), {
       status: "available",
       cli,
       version,
     });
   }
-  for (const version of [
-    "23.9.0",
-    "24.0.0",
-    "24.1.0",
-    "24.1.9",
-    "24.5.9",
-    "24.6.0-rc.1",
-    "25.0.0",
-    "024.0.0",
-    "24",
-  ]) {
-    installMessagingFixture(layout, version);
+  for (const version of ["24.7.0", "25.0.0-rc.1", "26.0.0", "025.0.0", "25"]) {
+    installKit(layout.root, "coordination-kit", version);
     const messaging = installedMessaging(layout.root);
     assert.equal(messaging.status, "missing");
-    assert.match(String(messaging.reason), /stable peer range >=24\.6\.0 <25\.0\.0/);
+    assert.match(String(messaging.reason), /stable peer range >=25\.0\.0 <26\.0\.0/);
   }
   // The lookup applies the whole peer range, not only its major versions.
   const floor = { ...coordinationCli, range: ">=24.4.0 <25.0.0" };
@@ -257,7 +247,7 @@ test("messaging discovers stable Coordination Kit CLIs in the declared peer rang
     ["24.4.0", "available"],
     ["24.4.2", "available"],
   ]) {
-    installMessagingFixture(layout, version);
+    installKit(layout.root, "coordination-kit", version);
     assert.equal(installedCli(layout.root, floor).status, status, version);
   }
 });
@@ -268,7 +258,7 @@ test("an install whose package.json exists but cannot be read is unreadable, not
   assert.deepEqual(missing.unreadable, {});
   assert.equal(installedMessaging(root).status, "missing");
 
-  installMessagingFixture({ root });
+  installKit(root);
   const metadata = join(root, "node_modules/@andornaut/coordination-kit/package.json");
   writeFileSync(metadata, "{");
   // A directory in place of package.json cannot be read as a file.
@@ -306,28 +296,19 @@ test("an install whose package.json exists but cannot be read is unreadable, not
   );
 });
 
-function installPackage(root: string, name: string, version: string) {
-  const dependency = join(root, "node_modules", name);
-  mkdirSync(dependency, { recursive: true });
-  writeFileSync(join(dependency, "package.json"), JSON.stringify({ name, version }));
-}
-
 test("check validates configuration and kit installs without inspecting sessions", async (t) => {
   const layout = workspace(t);
   const { root } = layout;
   const write = (value: unknown) =>
     writeFileSync(join(root, "workspace-kit.json"), JSON.stringify(value));
-  installMessagingFixture(layout, "24.6.0");
-  installPackage(root, "@andornaut/workspace-kit", "0.5.1");
+  installKit(layout.root);
+  installKit(root, "workspace-kit", "0.5.1");
   let report: any;
   const dkCalls: string[][] = [];
   let deliveryProblems: unknown[] = [];
-  const state = {
+  const state: FixtureState = {
     revision: 1,
-    roles: [roleEntry("operator", { app: "example", cwd: root })],
-    problems: [] as unknown[],
-    warnings: [] as unknown[],
-    coordination: {} as { store?: unknown; staleChannels?: unknown[] },
+    crews: [crew("example/ops", { cwd: root }, { conversation: ID })],
   };
   const ck = coordinationKit(state);
   const ports: Ports = {
@@ -361,15 +342,15 @@ test("check validates configuration and kit installs without inspecting sessions
       message: `Workspace Delivery Kit missing (peer range ${report.kits.peerRanges.deliveryKit})`,
     },
   ]);
-  assert.equal(report.schema, 2);
+  assert.equal(report.schema, 3);
   assert.deepEqual(report.warnings, []);
   assert.equal(report.ok, false);
-  assert.equal(report.kits.installed.coordinationKit, "24.6.0");
+  assert.equal(report.kits.installed.coordinationKit, "25.0.0");
   assert.equal(report.kits.installed.deliveryKit, null);
   assert.equal(report.kits.installed.workspaceKit, "0.5.1");
 
   for (const version of ["23.0.0", "25.0.0"]) {
-    installPackage(root, "@andornaut/delivery-kit", version);
+    installKit(root, "delivery-kit", version);
     check(ports, args);
     assert.deepEqual(report.problems, [
       {
@@ -378,12 +359,12 @@ test("check validates configuration and kit installs without inspecting sessions
       },
     ]);
   }
-  installPackage(root, "@andornaut/delivery-kit", "24.0.0");
+  installKit(root, "delivery-kit", "24.0.0");
   dkCalls.length = 0;
   assert.equal(check(ports, args), 0);
   assert.deepEqual(dkCalls, [["check", "--root", root]]);
   assert.deepEqual(report, {
-    schema: 2,
+    schema: 3,
     ok: true,
     revision: 1,
     kits: report.kits,
@@ -412,29 +393,21 @@ test("check validates configuration and kit installs without inspecting sessions
     },
   ]);
 
-  // The single-role app ID is example/tech's session name; example/tech has no working directory.
+  // Only the crews of the selected sessions need their directory.
   write({ schema: 6 });
   const missing = join(root, "tech");
-  state.roles.push(
-    roleEntry("example/tech", { app: "example", role: "tech", cwd: missing }),
-    roleEntry("example-tech", { short: "ops", cwd: root }),
-  );
+  state.crews.push(crew("example/tech", { cwd: missing }));
   check(ports, args);
   assert.deepEqual(report.problems, [
-    {
-      code: "session-name-collision",
-      message: `example-tech and example/tech both use the tmux window codex-${basename(root)}:example-tech`,
-      subject: "example/tech",
-    },
     {
       code: "working-directory-missing",
       message: `example/tech: working directory missing: ${missing}`,
       subject: "example/tech",
     },
   ]);
-  check(ports, [...args, "example-tech", "operator"]);
+  check(ports, [...args, "example-ops"]);
   assert.deepEqual(report.problems, []);
-  state.roles.splice(1);
+  state.crews.splice(1);
 
   write({ deliveryStartup: "coordinator" });
   check(ports, args);
@@ -493,13 +466,13 @@ test("check validates configuration and kit installs without inspecting sessions
     ["broken-link"],
   );
 
-  // check reads no Coordination Kit store, so a stale wake channel or an unreadable store is not
+  // check reads no Coordination Kit store, so a stale wake server or an unreadable store is not
   // its problem.
   state.problems = [];
   state.warnings = [];
   state.coordination = {
     store: { status: "unavailable", reason: "store-unreadable" },
-    staleChannels: [{ role: "operator", wake: "w1", at: "2026-12-18T03:06:37.097Z" }],
+    staleServers: [{ session: "example-ops", crew: "example/ops" }],
   };
   assert.equal(check(ports, args), 0);
   assert.deepEqual(report.problems, []);
@@ -517,23 +490,17 @@ test("status reports the workspace's delivery runner and each app's last outcome
     join(root, "workspace-kit.json"),
     JSON.stringify({ schema: 6, delivery: { managed: true } }),
   );
-  installMessagingFixture(layout, "24.6.0");
+  installKit(layout.root);
   let output: any;
   let runnerFields = true;
-  let notify: unknown = ["games-workspace", "example/tech"];
+  let notify: unknown = ["games-workspace", "example/ops"];
   const pushSha = "a".repeat(40);
   const lastDeployedSha = "b".repeat(40);
   const calls: string[][] = [];
   const ckState: FixtureState = {
     revision: 1,
     codexControlSocket: "/run/codex.sock",
-    roles: [
-      roleEntry("operator", {
-        app: "example",
-        conversations: { codex: "12345678-1234-1234-1234-123456789abc" },
-        cwd: root,
-      }),
-    ],
+    crews: [crew("example/ops", { cwd: root }, { conversation: ID })],
   };
   const ports: Ports = {
     ck: coordinationKit(ckState),
@@ -579,13 +546,13 @@ test("status reports the workspace's delivery runner and each app's last outcome
   assert.equal(await sessions(ports, ["status", "--root", root]), 0);
   assert.deepEqual(output.problems, []);
   assert.deepEqual(calls, [["status", "--root", root]]);
-  assert.equal(output.roleCheck.passed, true);
+  assert.equal(output.crewCheck.ok, true);
   const runner = {
     status: "running",
     runnerLockHeld: true,
     loopLockHeld: true,
     idle: true,
-    notify: ["games-workspace", "example/tech"],
+    notify: ["games-workspace", "example/ops"],
     identityStatus: "current",
     deliveryKitVersion: "24.0.0",
   };
@@ -616,22 +583,22 @@ test("status reports the workspace's delivery runner and each app's last outcome
     assert.equal(output.delivery.runner.notify, null);
   }
 
-  // Coordination Kit lists the role's wake channel as stale; the counts are unchanged.
+  // Coordination Kit lists the session's wake server as stale; the counts are unchanged.
   ckState.coordination = {
-    staleChannels: [{ role: "operator", wake: "w1", at: "2026-12-18T03:06:37.097Z" }],
+    staleServers: [{ session: "example-ops", crew: "example/ops" }],
   };
   assert.equal(await sessions(ports, ["status", "--root", root]), 0);
   assert.deepEqual(output.problems, [
     {
-      code: "wake-channel-stale",
+      code: "wake-server-stale",
       message:
-        "operator: wake channel runs a Coordination Kit that is no longer installed; " +
+        "example-ops: the wake server runs a Coordination Kit that is no longer installed; " +
         "reconnect /mcp or restart the session",
-      subject: "operator",
+      subject: "example-ops",
     },
   ]);
-  assert.deepEqual(output.coordination.roles, {
-    operator: { pendingQuestions: 0, activeHolds: 0, unread: 0 },
+  assert.deepEqual(output.coordination.crews, {
+    "example/ops": { pendingQuestions: 0, activeHolds: 0, unread: 0 },
   });
   delete ckState.coordination;
 
@@ -649,12 +616,12 @@ test("status reports the workspace's delivery runner and each app's last outcome
   ]);
 });
 
-test("the wake channel runs the exact installed CLI for the workspace root", (t) => {
+test("the wake server runs the exact installed CLI for the workspace root", (t) => {
   const layout = workspace(t);
-  const cli = installMessagingFixture(layout);
-  const session = { harness: "claude" as Harness, id: "registered-conversation" };
+  const cli = installKit(layout.root);
+  const session = { harness: "claude" as Harness, conversation: "registered-conversation" };
   const server = "coordination-kit";
-  const ready = roleChannel(layout, true, session);
+  const ready = wakeServer(layout, true, session);
   assert.equal(ready.channelServer, server);
   assert.deepEqual(JSON.parse(readFileSync(String(ready.channelConfig), "utf8")), {
     mcpServers: {
@@ -664,14 +631,14 @@ test("the wake channel runs the exact installed CLI for the workspace root", (t)
       },
     },
   });
-  assert.deepEqual(roleChannel(layout, false, session), ready);
+  assert.deepEqual(wakeServer(layout, false, session), ready);
   // A launch replaces the configuration of an earlier release, and a report leaves it.
   const path = String(ready.channelConfig);
   const direct = readFileSync(path, "utf8");
   const moving = { ...session, launchCwd: layout.root };
-  roleChannel(layout, false, moving);
+  wakeServer(layout, false, moving);
   assert.equal(readFileSync(path, "utf8"), direct);
-  roleChannel(layout, true, moving);
+  wakeServer(layout, true, moving);
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), {
     mcpServers: {
       [server]: {
@@ -691,16 +658,20 @@ test("the wake channel runs the exact installed CLI for the workspace root", (t)
     },
   });
   assert.equal(statSync(path).mode & 0o777, 0o600);
-  roleChannel(layout, true, session);
+  wakeServer(layout, true, session);
   assert.equal(readFileSync(path, "utf8"), direct);
   rmSync(path);
   mkdirSync(path);
-  assert.throws(() => roleChannel(layout, true, session), /not an owned regular file/);
+  assert.throws(() => wakeServer(layout, true, session), /not an owned regular file/);
 });
 
 test("orientation reports sender verification independently of its wake outcome", (t) => {
   const layout = workspace(t);
-  const session = { role: "recipient", harness: "claude" as Harness, id: "recipient-id" };
+  const session = {
+    name: "recipient",
+    harness: "claude" as Harness,
+    conversation: "recipient-id",
+  };
   const body = "Orientation fixture";
   const instructions = {
     path: join(layout.root, "instructions.md"),
@@ -718,8 +689,8 @@ test("orientation reports sender verification independently of its wake outcome"
       assert.deepEqual(args, [
         "msg",
         "send",
-        "--to",
-        session.role,
+        "--session",
+        session.name,
         "--key",
         orientationKey(session, instructions),
         "--body-file",
@@ -739,62 +710,24 @@ test("orientation reports sender verification independently of its wake outcome"
 });
 
 test("orientation IDs are the message IDs Coordination Kit gives operator keys", () => {
-  // Observed from Coordination Kit 23.3.0 msg send --key at a plain shell.
+  // Observed from Coordination Kit msg send --key at a plain shell.
   assert.equal(
     operatorMessageId("5e0c2b44-0000-5000-8000-000000000000"),
     "3f78f250-8bde-598f-8bc0-b759c20a2e88",
   );
 });
 
-test("start passes the registered role key to the nested session command", async (t) => {
-  const layout = workspace(t);
-  mkdirSync(layout.coordinationDir);
-  const roles = {
-    revision: 4,
-    roles: [
-      roleEntry("workspace-coordinator", {
-        conversations: { codex: "12345678-1234-1234-1234-123456789abc" },
-      }),
-    ],
-  };
-  const calls: unknown[][] = [];
-  const messages: string[] = [];
-  const exit = await start(
-    {
-      ck: coordinationKit(roles),
-      readFile: () => JSON.stringify({ schema: 6 }),
-      launchSessions: async (_ports: Ports, request: Request, revision?: number) => {
-        assert.equal(revision, roles.revision);
-        calls.push([request.command, ...request.addresses, request.root]);
-        return [{ role: request.addresses[0], state: "live" }] as Session[];
-      },
-      output: (text) => messages.push(text),
-    },
-    ["--all", "--root", layout.root],
-  );
-  assert.equal(exit, 0);
-  assert.deepEqual(calls, [["start", "workspace-coordinator", layout.root]]);
-  assert.deepEqual(JSON.parse(messages[0]!), {
-    schema: 2,
-    sessions: [{ role: "workspace-coordinator", state: "live" }],
-    runner: null,
-    wakes: { paused: false, resumed: false },
-    problems: [],
-    warnings: [],
-  });
-});
-
 test("Mistral startup orientation reports manual collection after an exact pending store receipt", () => {
   const session = {
-    role: "kit",
+    name: "kit",
     harness: "mistral" as const,
-    id: "12345678-1234-1234-1234-123456789abc",
+    conversation: ID,
   };
   const instructions = { path: "/workspace/brief", hash: "fixture" };
   const messageId = orientationId(session, instructions);
   const receipt = {
     id: messageId,
-    to: session.role,
+    to: "kit",
     state: "sent",
     senderVerification: "verified",
   };
@@ -810,19 +743,23 @@ test("Mistral startup orientation reports manual collection after an exact pendi
   assert.equal(sent.wake, "guarded");
   assert.equal(sent.id, messageId);
   assert.equal(sent.senderVerification, "verified");
-  assert.match(
-    sent.nextAction ?? "",
-    /coordination-kit msg inbox from the verified Mistral session/,
-  );
+  assert.match(sent.nextAction ?? "", /msg inbox from the verified Mistral session/);
   assert.equal(result(receipt, "accepted").nextAction, undefined);
-  assert.equal(result({ ...receipt, state: "handled" }).nextAction, undefined);
+  assert.equal(result({ ...receipt, state: "closed" }).nextAction, undefined);
   for (const malformed of [
     { ...receipt, id: "other" },
-    { ...receipt, to: "other" },
     { ...receipt, state: "unknown" },
   ]) {
     const unavailable = result(malformed);
     assert.equal(unavailable.state, "unavailable");
     assert.match(unavailable.nextAction!, /msg show/);
   }
+});
+
+test("the installed kits give one line each with their exact command", (t) => {
+  const { root } = workspace(t);
+  const cli = installKit(root);
+  assert.deepEqual(kitCommands(root), [
+    `Coordination Kit, messages, questions and work items: node '${cli}' --root '${root}' help`,
+  ]);
 });

@@ -2,27 +2,17 @@
 // start, status, instructions and stop commands with a simulated tmux and process table.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { test, type TestContext } from "vitest";
 
 import { main as check } from "./check.ts";
 import { main as sessions } from "./sessions.ts";
-import { main as start } from "./start.ts";
-import { main as stop } from "./stop.ts";
-import { coordinationKit, roleEntry, sendingKit } from "./testing/coordination-kit.ts";
+import { main as startCommand } from "./start.ts";
+import { coordinationKit, crew, type FixtureState } from "./testing/coordination-kit.ts";
+import { installKit } from "./testing/installed-kit.ts";
 import type { Pane, Ports, ProcessInfo } from "./types.ts";
 
 /** The literal text that a guarded send types, or the name of its key. */
@@ -31,8 +21,10 @@ const typedKeys = (args: string[]): string => {
   return / -l "(.*)" ;/.exec(command)?.[1] ?? / (\w+) ;/.exec(command)![1]!;
 };
 
+/** start for the Claude sessions of the crews in ARGV. */
+const start = (ports: Ports, argv: string[]) =>
+  startCommand(ports, ["--harness", "claude", ...argv]);
 const id = "12345678-1234-1234-1234-123456789abc";
-const fresh = "abcdefab-1234-4234-8234-123456789abc";
 const dialog = [
   "WARNING: Loading development channels",
   "Channels: server:coordination-kit",
@@ -54,10 +46,7 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
   const cwd = join(dir, "app");
   mkdirSync(root);
   mkdirSync(join(cwd, ".claude"), { recursive: true });
-  symlinkSync(
-    fileURLToPath(new URL("../node_modules", import.meta.url)),
-    join(root, "node_modules"),
-  );
+  installKit(root);
   const configure = (remoteControl: boolean) =>
     writeFileSync(
       join(root, "workspace-kit.json"),
@@ -68,16 +57,9 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
       }),
     );
   configure(false);
-  const state = {
+  const state: FixtureState = {
     revision: 1,
-    roles: [
-      roleEntry("app", {
-        harness: "claude",
-        conversations: { claude: id },
-        cwd,
-        claudeLaunchCwd: root,
-      }),
-    ],
+    crews: [crew("app", { cwd, claudeLaunchCwd: root }, { harness: "claude", conversation: id })],
   };
   const world = {
     moves,
@@ -92,26 +74,33 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
     submitted: 0,
   };
   const screen = () => [world.screen, promptOf(world.prompt)].join("\n");
-  const process: ProcessInfo = { pid: 42, harness: "claude", id, mode: "auto", cwd: root };
+  const process: ProcessInfo = {
+    pid: 42,
+    harness: "claude",
+    conversation: id,
+    mode: "auto",
+    cwd: root,
+  };
   const pane: Pane = {
     pane: "%1",
-    session: "claude-fixture",
+    tmuxSession: "claude-fixture",
+    window: "app",
     name: "app",
-    role: "app",
     harness: "claude",
-    id,
+    conversation: id,
     frontends: [process],
   };
   let running = false;
   const tmuxCalls: string[][] = [];
   const sent: { args: string[]; cwd: string | undefined }[] = [];
+  state.send = (args) => {
+    sent.push({ args, cwd: process.cwd });
+    return { message: { id: "m", state: "sent" }, wake: { status: "accepted" } };
+  };
   let report: any;
   const ports: Ports = {
     env: { HOME: join(dir, "home") },
-    ck: sendingKit(coordinationKit(state), (args) => {
-      sent.push({ args, cwd: process.cwd });
-      return { message: { id: "m", state: "sent" }, wake: { status: "accepted" } };
-    }),
+    ck: coordinationKit(state),
     dk: () => ({ status: 1, stdout: "", stderr: "unused" }),
     processes: () => (running ? [process] : []),
     panes: () => (running || pane.dead ? [pane] : []),
@@ -124,8 +113,8 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
         running = true;
         pane.dead = false;
         const launchedId = /'(?:--resume|--session-id)' '([^']+)'/.exec(args.at(-1)!)![1]!;
-        process.id = launchedId;
-        pane.id = launchedId;
+        process.conversation = launchedId;
+        pane.conversation = launchedId;
         pane.frontends = [process];
         world.confirmed = false;
         world.submitted = 0;
@@ -163,7 +152,7 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
       }
     },
     startupWait: async () => {},
-    pendingRoles: () => new Set(),
+    pendingSessions: () => new Set(),
     setWakePaused: () => {},
     output: (text) => (report = JSON.parse(text)),
   };
@@ -192,7 +181,6 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
     run,
     sent,
     state,
-    tmuxCalls,
     typed,
     world,
   };
@@ -218,7 +206,7 @@ test("start launches in the root, and instructs the session only in its checkout
   assert.equal(session.state, "live");
   assert.equal(session.launchCwd, root);
   assert.equal(session.orientation.state, "sent");
-  // The moved session is the role's live session, and a second start keeps it.
+  // The moved session is the crew's live session, and a second start keeps it.
   const status = await run(sessions, "status", "app");
   assert.equal(status.report.sessions[0].state, "live");
   assert.ok(!status.report.problems.some((found: any) => found.subject === "app"));
@@ -228,14 +216,14 @@ test("start launches in the root, and instructs the session only in its checkout
 });
 
 test("a session that stays in its launch directory is reported, preserved and not instructed", async (t) => {
-  const { cwd, launches, process, root, run, sent, tmuxCalls, world } = workspace(t);
+  const { cwd, launches, process, root, run, sent, world } = workspace(t);
   const first = await run(start, "app");
   assert.equal(first.code, 1);
   assert.ok(world.now >= 60000 && world.now < 70000, `bounded wait, not ${world.now}`);
   const blocked = (report: any) => {
     const [found] = report.problems.filter((entry: any) => entry.subject === "app");
     assert.equal(found.code, "checkout-not-reached");
-    assert.ok(found.message.includes(`launch directory ${root}, not its checkout ${cwd}`));
+    assert.ok(found.message.includes(`Frontend is in ${root}, not its checkout ${cwd}`));
     assert.equal(report.sessions[0].state, "blocked");
     assert.equal(Object.hasOwn(report.sessions[0], "problemCode"), false);
   };
@@ -245,15 +233,6 @@ test("a session that stays in its launch directory is reported, preserved and no
   assert.equal(again.code, 1);
   blocked(again.report);
   assert.equal(launches().length, 1, "a second start launches no duplicate");
-  tmuxCalls.length = 0;
-  const stopped = await run(stop, "app");
-  assert.equal(stopped.code, 1);
-  blocked(stopped.report);
-  assert.deepEqual(
-    tmuxCalls.map(([name]) => name),
-    ["capture-pane"],
-    "stop sends no key to it",
-  );
   const unsent = await run(sessions, "instructions", "--send", "app");
   assert.equal(unsent.code, 1);
   blocked({ ...unsent.report });
@@ -305,9 +284,9 @@ test("a live session without its instructions is a problem that does not block i
   );
 });
 
-test("a role whose launch directory is its checkout launches there without a move", async (t) => {
+test("a session whose launch directory is its checkout launches there without a move", async (t) => {
   const { cwd, launches, run, sent, state } = workspace(t);
-  state.roles[0]!.claudeLaunchCwd = cwd;
+  state.crews[0]!.claudeLaunchCwd = cwd;
   assert.equal((await run(start, "app")).code, 0);
   const [launch] = launches();
   assert.equal(launch![launch!.indexOf("-c") + 1], cwd);
@@ -328,8 +307,9 @@ test("an unusable checkout path or settings file refuses the launch with its own
   };
   writeFileSync(join(cwd, ".claude/settings.json"), "{");
   await refused("checkout-settings-invalid");
-  state.roles[0]!.cwd = join(dir, "my app");
-  mkdirSync(join(dir, "my app"));
+  const unsupported = join(dir, "my app");
+  Object.assign(state.crews[0]!, { cwd: unsupported, codexNativeCwd: unsupported });
+  mkdirSync(unsupported);
   await refused("checkout-path-unsupported");
 });
 
@@ -353,9 +333,9 @@ test("a rejected root origin is reported only for Remote Control launches from t
     assert.equal(messages.length, 1);
     assert.doesNotMatch(messages[0], /SECRET/);
   }
-  state.roles[0]!.claudeLaunchCwd = cwd;
-  assert.deepEqual(await codes(), [[], []], "no role launches from the root");
-  state.roles[0]!.claudeLaunchCwd = root;
+  state.crews[0]!.claudeLaunchCwd = cwd;
+  assert.deepEqual(await codes(), [[], []], "no session launches from the root");
+  state.crews[0]!.claudeLaunchCwd = root;
   origin("set-url", "origin", "git@host:owner/app.git");
   assert.deepEqual(await codes(), [[], []], "an accepted origin");
 });
@@ -478,7 +458,6 @@ test("a start interrupted before the move leaves a session that every command re
   for (const [command, ...args] of [
     [sessions, "status", "app"],
     [sessions, "instructions", "--send", "app"],
-    [stop, "app"],
     [start, "app"],
   ] as [typeof start, ...string[]][]) {
     // eslint-disable-next-line no-await-in-loop

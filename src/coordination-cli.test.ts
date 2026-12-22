@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 
 import { test } from "vitest";
 
@@ -7,399 +6,166 @@ import {
   ckJson,
   coordinationCheck,
   countCoordination,
-  normaliseCoordinationStatus,
+  crewCheck,
+  joinCrew,
+  launchDecision,
+  normaliseCrewList,
   normaliseQuestionList,
-  normaliseRoleList,
-  pendingQuestionRoles,
+  pendingQuestionSessions,
   readCoordinationStore,
-  readRoleList,
-  roleCheck,
-  roleCheckBlock,
-  staleChannelProblems,
+  readCrewList,
+  sameSession,
+  selectedCrews,
+  selectedSessions,
+  sessionEntry,
+  staleServerProblems,
   wakeControl,
   workspaceLayout,
 } from "./coordination-cli.ts";
-import type { Refusal } from "./refusal.ts";
-import { coordinationKit, type FixtureRole, roleEntry } from "./testing/coordination-kit.ts";
-import type { Env, ProcessResult } from "./types.ts";
+import { coordinationKit, crew } from "./testing/coordination-kit.ts";
+import type { CrewCheckEntry, Env, ProcessResult } from "./types.ts";
 
-const id = "12345678-1234-1234-1234-123456789abc";
-const output = (fields = {}) => ({
-  schema: 1,
+const id = (index: number) => `10000000-0000-4000-8000-00000000000${index}`;
+/** Three sessions of ada/tech share one directory, and games is the crew of the root's own app. */
+const fixture = () => ({
   revision: 7,
   root: "/games",
-  stateDir: "/games/.coordination-kit",
   codexControlSocket: "/run/codex.sock",
-  apps: [
-    {
-      app: "ada",
-      name: "Ada the Navigator",
-      path: "/ada",
-      branch: "trunk",
-      short: "ada",
-      instructions: "/ada/docs/roles/ada.md",
-    },
-    {
-      app: "games-workspace",
-      name: "games-workspace",
-      path: "/games",
-      branch: "main",
-      short: "games-workspace",
-      instructions: null,
-    },
+  appInstructions: { ada: "/ada/docs/crews/ada.md" },
+  crews: [
+    crew("games", { cwd: "/games" }, { harness: "claude", conversation: id(1) }),
+    crew(
+      "ada/tech",
+      { cwd: "/ada", instructions: "/ada/docs/crews/tech.md" },
+      { harness: "claude", conversation: id(2), clearedFrom: [id(8)] },
+      { harness: "claude", conversation: id(3) },
+      { harness: "codex", conversation: id(4), codexResetFrom: [id(9)] },
+    ),
+    crew("ada/art", { cwd: "/ada" }),
   ],
-  roles: [
-    roleEntry("games-workspace", {
-      conversations: { claude: id },
-      cwd: "/games",
-    }),
-    roleEntry("ada/tech", {
-      app: "ada",
-      role: "tech",
-      conversations: { codex: id },
-      cwd: "/ada",
-      instructions: "/ada/docs/roles/tech.md",
-    }),
-  ],
-  ...fields,
+});
+const raw = (): any => JSON.parse(coordinationKit(fixture())("/games", ["crew", "list"]).stdout!);
+const list = () => normaliseCrewList(raw());
+
+test("the crew list is keyed by crew and session and supplies the layout", () => {
+  const found = list();
+  assert.equal(found.revision, 7);
+  assert.equal(found.codexControlSocket, "/run/codex.sock");
+  assert.deepEqual(workspaceLayout(found), { root: "/games", stateDir: "/games/.workspace-kit" });
+  assert.deepEqual(found.apps, {
+    games: { app: "games", instructions: null },
+    ada: { app: "ada", instructions: "/ada/docs/crews/ada.md" },
+  });
+  assert.deepEqual(found.crews["ada/tech"]?.sessions, ["ada-tech", "ada-tech-2", "ada-tech-3"]);
+  assert.equal(found.crews["ada/tech"]?.instructions, "/ada/docs/crews/tech.md");
+  assert.deepEqual(found.crews["ada/art"]?.sessions, []);
+  assert.deepEqual(found.sessions["ada-tech-3"], {
+    name: "ada-tech-3",
+    crew: "ada/tech",
+    app: "ada",
+    harness: "codex",
+    conversation: id(4),
+    lead: false,
+    clearedFrom: [],
+    codexResetFrom: [id(9)],
+    mistralSession: null,
+    cwd: "/ada",
+    codexNativeCwd: "/ada",
+    claudeLaunchCwd: "/ada",
+  });
+  assert.equal(found.sessions["ada-tech"]?.lead, true);
 });
 
-test("role list output is keyed by address and supplies the layout", () => {
-  const list = normaliseRoleList(output());
-  assert.equal(list.revision, 7);
-  assert.deepEqual(Object.keys(list.roles), ["games-workspace", "ada/tech"]);
-  assert.deepEqual(list.roles["games-workspace"]?.conversations, {
-    claude: id,
-    codex: null,
-    mistral: null,
-  });
-  assert.equal(list.roles["games-workspace"]?.app, "games-workspace");
-  assert.equal(list.codexControlSocket, "/run/codex.sock");
-  assert.equal(normaliseRoleList(output({ codexControlSocket: null })).codexControlSocket, null);
-  assert.deepEqual(workspaceLayout(list), {
-    root: "/games",
-    stateDir: "/games/.workspace-kit",
-  });
-  assert.deepEqual(list.apps, {
-    ada: { app: "ada", short: "ada", instructions: "/ada/docs/roles/ada.md" },
-    "games-workspace": { app: "games-workspace", short: "games-workspace", instructions: null },
-  });
-  assert.equal(list.roles["ada/tech"]?.cwd, "/ada");
-  assert.equal(list.roles["ada/tech"]?.short, "ada");
-  assert.equal(list.roles["games-workspace"]?.roleInstructions, null);
-  assert.equal(list.roles["ada/tech"]?.roleInstructions, "/ada/docs/roles/tech.md");
-});
-
-// Real Coordination Kit 23.3.0 output from a throwaway root at /workspace whose default
-// instructions root docs/roles holds the app instructions ada.md and workspace.md and the role
-// instructions art.md and tech.md. ada and workspace share the root's checkout; kit is its own
-// checkout on trunk. kit and workspace declare no roles. ada/art, ada/tech and workspace joined on
-// Claude and kit on Codex, with no transcript or Codex socket, so role check fails each. ada/art
-// was then cleared: a transcript header naming its conversation with via "clear" let role join
-// rebind it, so its clearedFrom names the old conversation, and the transcript was removed.
-// ada/tech opened a pending question and set a hold on ada/art, the operator set an app hold on
-// kit and sent ada/tech and workspace a message. The installed CLI changed after workspace's wake
-// server started, so its wake was refused as stale. check-problems ran with art.md removed. The
-// store failures come from an unreadable journal and a corrupt journal batch. Handoff ho-1 moves
-// ada to Codex: preparing, then sent once both roles were ready. ho-2 moved kit to Claude and
-// completed, and ho-3 moving kit back to Codex was cancelled. ho-9 does not exist.
-const captured = JSON.parse(
-  readFileSync(new URL("testing/coordination-kit-23.3.0.json", import.meta.url), "utf8"),
-) as Record<string, ProcessResult & { stdout: string }>;
-const capturedJson = (name: string): unknown => JSON.parse(captured[name]!.stdout);
-
-// Adapt historical test data only, retaining its instructions, cleared IDs and other facts.
-// The runtime reader requires the current three-harness contract.
-function currentRoleListFixture(raw: unknown): unknown {
-  const list = raw as { roles: FixtureRole[] };
-  return {
-    ...list,
-    roles: list.roles.map((role) => ({
-      ...role,
-      conversations: { ...role.conversations, mistral: null },
-      mistralSession: null,
-      claudeLaunchCwd: role.cwd,
-    })),
-  };
-}
-
-test("role list retains captured instructions and cleared IDs with current Mistral fields", () => {
-  const list = normaliseRoleList(currentRoleListFixture(capturedJson("role-list")));
-  assert.deepEqual(
-    Object.values(list.apps).map(({ app, instructions }) => [app, instructions]),
+test("a crew list that breaks the contract is refused", () => {
+  const proof = { nativeId: id(1), cwd: "/games", pid: 12, startTime: "1001" };
+  for (const [change, detail] of [
+    [(value) => (value.schema = 2), /schema/],
+    [(value) => (value.revision = -1), /revision/],
+    [(value) => (value.root = "games"), /root/],
+    [(value) => delete value.stateDir, /stateDir/],
+    [(value) => delete value.codexControlSocket, /codexControlSocket/],
+    [(value) => (value.apps = {}), /apps/],
+    [(value) => (value.apps[0].app = "Games"), /app Games/],
+    [(value) => (value.apps[0].instructions = "docs/a.md"), /app games: invalid instructions/],
+    [(value) => (value.crews = {}), /crews/],
+    [(value) => value.crews.push(value.crews[0]), /games/],
+    [(value) => (value.crews[0].app = "unlisted"), /games/],
+    [(value) => (value.crews[0].cwd = "."), /games/],
+    [(value) => (value.crews[0].codexNativeCwd = "/other"), /games/],
+    [(value) => delete value.crews[0].claudeLaunchCwd, /games/],
+    [(value) => (value.crews[1].claudeLaunchCwd = "/games"), /ada\/tech: only the crew of a/],
+    [(value) => delete value.crews[0].instructions, /games: invalid instructions/],
+    [(value) => (value.crews[0].sessions[0].name = "ada-tech"), /ada\/tech: session ada-tech/],
+    [(value) => (value.crews[0].sessions[0].harness = "other"), /games: session games/],
+    [(value) => (value.crews[0].sessions[0].conversation = "x"), /games: session games/],
+    [(value) => (value.crews[0].sessions[0].conversation = id(2)), /ada\/tech: session ada-tech/],
+    [(value) => (value.crews[0].sessions[0].lead = false), /games: session games/],
+    [(value) => (value.crews[0].sessions[0].clearedFrom = [id(5), id(5)]), /session games/],
+    [(value) => delete value.crews[0].sessions[0].codexResetFrom, /session games/],
+    [(value) => delete value.crews[0].sessions[0].mistralSession, /session games/],
     [
-      ["ada", "/workspace/docs/roles/ada.md"],
-      ["kit", null],
-      ["workspace", "/workspace/docs/roles/workspace.md"],
+      (value) => (value.crews[0].sessions[0].mistralSession = { ...proof, startTime: 1001 }),
+      /session games/,
     ],
-  );
-  assert.deepEqual(
-    Object.values(list.roles).map(({ address, clearedFrom, cwd, roleInstructions }) => [
-      address,
-      cwd,
-      roleInstructions,
-      clearedFrom,
-    ]),
-    [
-      [
-        "ada/art",
-        "/workspace/ada",
-        "/workspace/docs/roles/art.md",
-        ["33333333-4444-4555-8666-777777777777"],
-      ],
-      ["ada/tech", "/workspace/ada", "/workspace/docs/roles/tech.md", []],
-      ["kit", "/workspace/kit", null, []],
-      ["workspace", "/workspace", null, []],
-    ],
-  );
-});
-
-test("real Coordination Kit 23.3.0 status output gives role counts, stale channels and the wake pause", () => {
-  const list = normaliseRoleList(currentRoleListFixture(capturedJson("role-list")));
-  const store = normaliseCoordinationStatus(capturedJson("status"));
-  assert.deepEqual(store, {
-    status: "available",
-    pendingQuestions: [{ id: "q-ada-tech-1", role: "ada/tech" }],
-    activeHolds: [
-      { id: "h-ada-tech-1", role: "ada/tech", scope: "role:ada/art" },
-      { id: "h-coordination-kit-operator-1", role: "coordination-kit/operator", scope: "app:kit" },
-    ],
-    unread: [
-      { id: "3a5fc8b0-0f81-494a-bf9a-77d24d70e073", to: "ada/tech" },
-      { id: "64db48d1-7f25-435e-af71-fa9496f06c16", to: "workspace" },
-    ],
-    staleChannels: [
-      {
-        role: "workspace",
-        wake: "3e1bfb01-c077-4cb4-8462-0fec5ebb4b38",
-        at: "2026-12-20T00:44:53.349Z",
-      },
-    ],
-    paused: false,
-  });
-  assert.equal(normaliseCoordinationStatus(capturedJson("status-paused")).paused, true);
-  assert.deepEqual(countCoordination(list, Object.keys(list.roles), store), {
-    status: "available",
-    roles: {
-      "ada/art": { pendingQuestions: 0, activeHolds: 1, unread: 0 },
-      "ada/tech": { pendingQuestions: 1, activeHolds: 0, unread: 1 },
-      kit: { pendingQuestions: 0, activeHolds: 1, unread: 0 },
-      workspace: { pendingQuestions: 0, activeHolds: 0, unread: 1 },
-    },
-  });
-  // A hold with scope "role" holds its owner.
-  const own = { ...store, activeHolds: [{ id: "h", role: "kit", scope: "role" }] };
-  assert.equal(countCoordination(list, ["kit"], own).roles.kit?.activeHolds, 1);
-  // Only the selected roles' stale channels are problems.
-  assert.deepEqual(staleChannelProblems(store, Object.keys(list.roles)), [
-    {
-      code: "wake-channel-stale",
-      message:
-        "workspace: wake channel runs a Coordination Kit that is no longer installed; " +
-        "reconnect /mcp or restart the session",
-      subject: "workspace",
-    },
-  ]);
-  assert.deepEqual(staleChannelProblems(store, ["ada/tech"]), []);
-});
-
-test("an unavailable or unexpected Coordination Kit status leaves the store unknown", () => {
-  const roleList = normaliseRoleList(output());
-  const roles = ["ada/tech"];
-  const unknown = { "ada/tech": { pendingQuestions: null, activeHolds: null, unread: null } };
-  const status = (store: unknown, fields: Record<string, unknown> = {}) =>
-    JSON.stringify({
-      schema: 3,
-      root: "/games",
-      filters: { address: null },
-      store,
-      pendingQuestions: [],
-      activeHolds: [],
-      unread: [],
-      staleChannels: [],
-      complete: true,
-      wakes: { paused: false },
-      ...fields,
-    });
-  const calls: string[][] = [];
-  const read = (reply: ProcessResult) =>
-    countCoordination(
-      roleList,
-      roles,
-      readCoordinationStore(
-        {
-          ck: (_root, args) => {
-            calls.push(args);
-            return reply;
-          },
-          env: {},
-        },
-        "/games",
-      ),
-    );
-  assert.deepEqual(read({ status: 0, stdout: status({ status: "absent" }) }), {
-    status: "absent",
-    roles: { "ada/tech": { pendingQuestions: 0, activeHolds: 0, unread: 0 } },
-  });
-  assert.deepEqual(calls[0], ["status", "--format", "json"]);
-  for (const [reply, reason] of [
-    // The store reports its failure in a printed report; any other exit prints none.
-    [captured["status-store-unreadable"]!, "store unavailable: store-unreadable"],
-    [captured["status-journal-corrupt"]!, "store unavailable: journal-corrupt"],
-    [
-      { status: 3, stdout: "", stderr: '{"error":"external-state-root"}\n' },
-      '{"error":"external-state-root"}',
-    ],
-    [
-      { status: 1, stdout: "", stderr: "coordination-kit: journal-busy\n" },
-      "coordination-kit: journal-busy",
-    ],
-    [{ status: 2, stdout: "", stderr: "" }, "exit 2"],
-    [{ status: 0, stdout: "{" }, "printed invalid JSON"],
-    [
-      { status: 0, stdout: status({ status: "available" }, { schema: 2 }) },
-      "Unexpected coordination-kit status output: schema",
-    ],
-    [
-      { status: 0, stdout: status({ status: "fine" }) },
-      "Unexpected coordination-kit status output: store",
-    ],
-    [
-      { status: 0, stdout: status({ status: "available" }, { unread: [{ id: "m" }] }) },
-      "Unexpected coordination-kit status output: unread",
-    ],
-    [
-      {
-        status: 0,
-        stdout: status(
-          { status: "available" },
-          { pendingQuestions: [{ id: "q", role: "ada/tech", state: "answered" }] },
-        ),
-      },
-      "Unexpected coordination-kit status output: pendingQuestions",
-    ],
-    [
-      {
-        status: 0,
-        stdout: status({ status: "available" }, { activeHolds: [{ id: "h", role: null }] }),
-      },
-      "Unexpected coordination-kit status output: activeHolds",
-    ],
-    [
-      { status: 0, stdout: status({ status: "available" }, { root: "games" }) },
-      "Unexpected coordination-kit status output: root",
-    ],
-    [
-      { status: 0, stdout: status({ status: "available" }, { filters: { address: 1 } }) },
-      "Unexpected coordination-kit status output: filters",
-    ],
-    [
-      { status: 0, stdout: status({ status: "available" }, { staleChannels: undefined }) },
-      "Unexpected coordination-kit status output: staleChannels",
-    ],
-    [
-      {
-        status: 0,
-        stdout: status({ status: "available" }, { staleChannels: [{ role: "ada/tech" }] }),
-      },
-      "Unexpected coordination-kit status output: staleChannels",
-    ],
-    [
-      { status: 0, stdout: status({ status: "available" }, { complete: undefined }) },
-      "Unexpected coordination-kit status output: complete",
-    ],
-    [
-      { status: 0, stdout: status({ status: "available" }, { wakes: {} }) },
-      "Unexpected coordination-kit status output: wakes",
-    ],
-  ] as const) {
-    assert.deepEqual(read(reply), { status: "unavailable", reason, roles: unknown }, reason);
-  }
-  // A printed report gives the wake pause even when the store is unavailable; no report gives none.
-  const store = (reply: ProcessResult) => readCoordinationStore({ ck: () => reply }, "/workspace");
-  assert.equal(store(captured["status-journal-corrupt"]!).paused, false);
-  assert.equal(store({ status: 1, stderr: "coordination-kit: journal-busy\n" }).paused, null);
-});
-
-test("a Claude launch directory is the checkout or a single-role app's root", () => {
-  const [kit, tech] = output().roles as FixtureRole[];
-  const read = (...roles: unknown[]) => normaliseRoleList(output({ roles })).roles;
-  const launch = (...roles: unknown[]) => Object.values(read(...roles)).at(-1)!.claudeLaunchCwd;
-  assert.equal(launch({ ...tech, claudeLaunchCwd: "/ada" }), "/ada");
-  assert.equal(launch({ ...tech, claudeLaunchCwd: "/games" }), "/games");
-  for (const claudeLaunchCwd of ["/other", "", ".", null, 1, undefined]) {
-    assert.throws(() => read(kit, { ...tech, claudeLaunchCwd }), /ada\/tech/);
-  }
-  assert.throws(
-    () =>
-      read({ ...tech, claudeLaunchCwd: "/games" }, { ...tech, address: "ada/art", role: "art" }),
-    /ada\/tech: shared Claude directory requires a single-role app/,
-  );
-});
-
-test("role list output that breaks the contract is refused", () => {
-  const [kit] = output().roles;
-  const roles = (...entries: unknown[]) => output({ roles: entries });
-  for (const [raw, detail] of [
-    [output({ schema: 2 }), /schema/],
-    [output({ revision: -1 }), /revision/],
-    [output({ root: "games" }), /root/],
-    [output({ stateDir: undefined }), /stateDir/],
-    [output({ codexControlSocket: undefined }), /codexControlSocket/],
-    [output({ roles: {} }), /roles/],
-    [output({ apps: [{ app: "ada", path: "/ada", branch: "main" }] }), /app ada/],
-    [output({ apps: [{ app: "ada", path: "/ada", branch: "main", short: "Ada" }] }), /app ada/],
-    [
-      output({ apps: [{ app: "ada", path: "/ada", branch: "main", short: "ada" }] }),
-      /app ada: invalid instructions path/,
-    ],
-    [
-      output({
-        apps: [
-          { app: "ada", path: "/ada", branch: "main", short: "ada", instructions: "docs/ada.md" },
-        ],
-      }),
-      /app ada: invalid instructions path/,
-    ],
-    [
-      output({
-        apps: [
-          { app: "ada", path: "/ada", branch: "main", short: "games", instructions: null },
-          {
-            app: "games-workspace",
-            path: "/games",
-            branch: "main",
-            short: "games",
-            instructions: null,
-          },
-        ],
-      }),
-      /app games-workspace/,
-    ],
-    [roles({ ...kit, short: "kit" }), /games-workspace/],
-    [roles({ ...kit, app: "unlisted", short: "unlisted" }), /games-workspace/],
-    [roles(kit, kit), /duplicate games-workspace/],
-    [roles({ ...kit, app: null }), /games-workspace/],
-    [roles({ ...kit, harness: "other" }), /games-workspace/],
-    [roles({ ...kit, conversations: { claude: id } }), /games-workspace/],
-    [roles({ ...kit, clearedFrom: undefined }), /games-workspace/],
-    [roles({ ...kit, clearedFrom: [id.toUpperCase()] }), /games-workspace/],
-    [roles({ ...kit, clearedFrom: [id, id] }), /games-workspace/],
-    [roles({ ...kit, cwd: "." }), /games-workspace/],
-    [roles({ ...kit, cwd: undefined }), /games-workspace/],
-    [
-      roles({ ...kit, instructions: "docs/roles/games-workspace.md" }),
-      /games-workspace: invalid instructions path/,
-    ],
-    [roles({ ...kit, instructions: undefined }), /games-workspace: invalid instructions path/],
-  ] as [unknown, RegExp][]) {
+  ] as [(value: any) => unknown, RegExp][]) {
+    const value = raw();
+    change(value);
     assert.throws(
-      () => normaliseRoleList(raw),
+      () => normaliseCrewList(value),
       (error: Error) =>
-        /Unexpected coordination-kit role list output/.test(error.message) &&
+        /Unexpected coordination-kit crew list output/.test(error.message) &&
         detail.test(error.message),
+      String(change),
     );
   }
+  const valid = raw();
+  valid.crews[0].sessions[0].mistralSession = proof;
+  assert.deepEqual(normaliseCrewList(valid).sessions.games?.mistralSession, proof);
+});
+
+test("sessions are selected by name, crew, harness or all of them", () => {
+  const found = list();
+  const select = (selection: Partial<Parameters<typeof selectedSessions>[1]>) =>
+    selectedSessions(found, { names: [], ...selection });
+  assert.deepEqual(select({}), ["ada-tech", "ada-tech-2", "ada-tech-3", "games"]);
+  assert.deepEqual(select({ names: ["games", "ada-tech", "games"] }), ["ada-tech", "games"]);
+  assert.deepEqual(select({ crew: "ada/tech" }), ["ada-tech", "ada-tech-2", "ada-tech-3"]);
+  assert.deepEqual(select({ crew: "ada/tech", harness: "codex" }), ["ada-tech-3"]);
+  assert.deepEqual(select({ harness: "claude" }), ["ada-tech", "ada-tech-2", "games"]);
+  assert.throws(() => select({ names: ["ada/tech"] }), { code: "unknown-session" });
+  assert.throws(() => select({ crew: "ada" }), { code: "unknown-crew" });
+  const crews = (selection: Partial<Parameters<typeof selectedCrews>[1]>) =>
+    selectedCrews(found, { names: [], ...selection }).map(({ address }) => address);
+  assert.deepEqual(crews({}), ["games", "ada/tech", "ada/art"]);
+  assert.deepEqual(crews({ names: ["ada-tech", "ada-tech-2"] }), ["ada/tech"]);
+  assert.deepEqual(crews({ crew: "ada/art" }), ["ada/art"]);
+});
+
+test("a planned session is unaffected by other sessions, its lead or its Vibe evidence", () => {
+  const changed = (change: (tech: any) => unknown) => {
+    const value = raw();
+    change(value.crews[1]);
+    return sameSession(list(), normaliseCrewList(value), "ada-tech-2");
+  };
+  assert.equal(
+    changed((tech) => tech.sessions.pop()),
+    true,
+  );
+  assert.equal(
+    changed((tech) => {
+      tech.sessions.shift();
+      tech.sessions[0]!.lead = true;
+    }),
+    true,
+  );
+  assert.equal(
+    changed((tech) => (tech.sessions[1]!.conversation = id(5))),
+    false,
+  );
+  assert.equal(
+    changed((tech) => tech.sessions.splice(1, 1)),
+    false,
+  );
 });
 
 test("the CLI port runs as the workspace operator and reports failures", () => {
@@ -410,57 +176,143 @@ test("the CLI port runs as the workspace operator and reports failures", () => {
       CLAUDE_CODE_SESSION_ID: "a",
       CODEX_THREAD_ID: "b",
       VIBE_SESSION: "1",
-      WORKSPACE_KIT_MISTRAL_ROLE: "old",
+      WORKSPACE_KIT_MISTRAL_CREW: "old",
     },
     ck: (root: string, args: string[], env?: Env) => {
       seen.push({ root, args, env });
-      return { status: 0, stdout: JSON.stringify(output()) };
+      return { status: 0, stdout: JSON.stringify(raw()) };
     },
   };
-  assert.equal(readRoleList(ports, "/games").revision, 7);
-  assert.deepEqual(seen, [{ root: "/games", args: ["role", "list"], env: { PATH: "/bin" } }]);
-  assert.throws(() => readRoleList(ports, "/elsewhere"), /reported root \/games for \/elsewhere/);
+  assert.equal(readCrewList(ports, "/games").revision, 7);
+  assert.deepEqual(seen, [{ root: "/games", args: ["crew", "list"], env: { PATH: "/bin" } }]);
+  assert.throws(() => readCrewList(ports, "/elsewhere"), /reported root \/games for \/elsewhere/);
+  const read = (reply: ProcessResult) => ckJson({ ck: () => reply }, "/", ["crew", "list"]);
   assert.throws(
-    () =>
-      ckJson({ ck: () => ({ status: 1, stderr: "coordination-kit: busy\n" }) }, "/", [
-        "role",
-        "list",
-      ]),
-    /coordination-kit role list failed: coordination-kit: busy$/,
+    () => read({ status: 1, stderr: "coordination-kit: busy\n" }),
+    /coordination-kit crew list failed: coordination-kit: busy$/,
   );
-  assert.throws(
-    () => ckJson({ ck: () => ({ status: 0, stdout: "text" }) }, "/", ["role", "list"]),
-    /printed invalid JSON/,
-  );
+  assert.throws(() => read({ status: 0, stdout: "text" }), /printed invalid JSON/);
 });
 
-test("pending question roles come from the question list", () => {
-  const question = (role: string, state: string) => ({
-    id: `q-${role}`,
-    role,
+test("the store gives crew counts, stale wake servers and the wake pause", () => {
+  const state = {
+    ...fixture(),
+    paused: true,
+    coordination: {
+      pendingQuestions: [{ id: "q-1", crew: "ada/tech", session: "ada-tech" }],
+      activeHolds: [
+        { id: "h-1", crew: "ada/tech", scope: "crew:ada/art" },
+        { id: "h-2", crew: null, scope: "app:games" },
+        { id: "h-3", crew: "games", scope: "crew" },
+        { id: "h-4", crew: "games", scope: "work:ada:ada-0001" },
+      ],
+      unread: [{ id: "m-1", from: "games", to: "ada/tech", session: null, wake: null }],
+      staleServers: [{ session: "ada-tech-2", crew: "ada/tech", wake: "w", at: "2026-12-20" }],
+    },
+  };
+  const store = readCoordinationStore({ ck: coordinationKit(state) }, "/games");
+  assert.equal(store.paused, true);
+  assert.deepEqual(countCoordination(list(), ["games", "ada/tech", "ada/art"], store), {
+    status: "available",
+    crews: {
+      games: { pendingQuestions: 0, activeHolds: 2, unread: 0 },
+      "ada/tech": { pendingQuestions: 1, activeHolds: 0, unread: 1 },
+      "ada/art": { pendingQuestions: 0, activeHolds: 1, unread: 0 },
+    },
+  });
+  const [stale, ...others] = staleServerProblems(store, ["ada-tech", "ada-tech-2"]);
+  assert.deepEqual([stale?.code, stale?.subject], ["wake-server-stale", "ada-tech-2"]);
+  assert.deepEqual(others, []);
+  assert.deepEqual(staleServerProblems(store, ["ada-tech"]), []);
+});
+
+test("an unavailable or unexpected Coordination Kit status leaves the store unknown", () => {
+  const status = (fields: Record<string, unknown> = {}): ProcessResult => ({
+    status: 0,
+    stdout: JSON.stringify({
+      schema: 4,
+      root: "/games",
+      filters: { address: null },
+      store: { status: "available" },
+      pendingQuestions: [],
+      activeHolds: [],
+      unread: [],
+      staleServers: [],
+      complete: true,
+      wakes: { paused: false },
+      ...fields,
+    }),
+  });
+  const read = (reply: ProcessResult) => readCoordinationStore({ ck: () => reply }, "/games");
+  const count = (reply: ProcessResult) => countCoordination(list(), ["ada/tech"], read(reply));
+  assert.deepEqual(count(status({ store: { status: "absent" } })), {
+    status: "absent",
+    crews: { "ada/tech": { pendingQuestions: 0, activeHolds: 0, unread: 0 } },
+  });
+  const corrupt = status({ store: { status: "unavailable", reason: "journal-corrupt" } });
+  for (const [reply, reason] of [
+    [corrupt, "store unavailable: journal-corrupt"],
+    [{ status: 1, stderr: "coordination-kit: journal-busy\n" }, "coordination-kit: journal-busy"],
+    [{ status: 2, stdout: "", stderr: "" }, "exit 2"],
+    [{ status: 0, stdout: "{" }, "printed invalid JSON"],
+    ...(
+      [
+        ["schema", { schema: 3 }],
+        ["store", { store: { status: "fine" } }],
+        ["unread", { unread: [{ id: "m" }] }],
+        ["pendingQuestions", { pendingQuestions: [{ id: "q" }] }],
+        ["activeHolds", { activeHolds: [{ id: "h", crew: null }] }],
+        ["root", { root: "games" }],
+        ["filters", { filters: { address: 1 } }],
+        ["staleServers", { staleServers: [{ crew: "ada/tech" }] }],
+        ["complete", { complete: undefined }],
+        ["wakes", { wakes: {} }],
+      ] as [string, Record<string, unknown>][]
+    ).map(([field, fields]): [ProcessResult, string] => [
+      status(fields),
+      `Unexpected coordination-kit status output: ${field}`,
+    ]),
+  ] as [ProcessResult, string][]) {
+    assert.deepEqual(
+      count(reply),
+      {
+        status: "unavailable",
+        reason,
+        crews: { "ada/tech": { pendingQuestions: null, activeHolds: null, unread: null } },
+      },
+      reason,
+    );
+  }
+  // A printed report gives the wake pause even when the store is unavailable; no report gives none.
+  assert.equal(read(corrupt).paused, false);
+  assert.equal(read({ status: 1, stderr: "busy" }).paused, null);
+});
+
+test("sessions with a pending question come from the question list", () => {
+  const question = (session: string | null, state: string) => ({
+    id: `q-${session}`,
+    crew: "ada/tech",
+    session,
     state,
-    title: "t",
   });
   const ck = coordinationKit({
-    questions: [question("ada/tech", "pending"), question("kit", "answered")],
+    ...fixture(),
+    questions: [
+      question("ada-tech", "pending"),
+      question("games", "answered"),
+      question(null, "pending"),
+    ],
   });
-  assert.deepEqual([...pendingQuestionRoles({ ck }, "/")], ["ada/tech"]);
+  assert.deepEqual([...pendingQuestionSessions({ ck }, "/games")], ["ada-tech"]);
   assert.deepEqual(ck.calls[0]?.args, ["question", "list", "--state", "pending"]);
-  assert.deepEqual(normaliseQuestionList({ schema: 1, questions: [] }), []);
-  for (const raw of [
-    { questions: [] },
-    { schema: 1, questions: [{ id: "q", state: "pending" }] },
-  ]) {
-    assert.throws(
-      () => normaliseQuestionList(raw),
-      /Unexpected coordination-kit question list output/,
-    );
+  for (const value of [{ questions: [] }, { schema: 1, questions: [{ id: "q" }] }]) {
+    assert.throws(() => normaliseQuestionList(value), /Unexpected .* question list output/);
   }
 });
 
 test("wake control reads the pause from status and requires each transition confirmed", () => {
-  const ck = coordinationKit({ paused: false });
-  const wake = wakeControl({ ck }, "/");
+  const ck = coordinationKit({ ...fixture(), paused: false });
+  const wake = wakeControl({ ck }, "/games");
   assert.equal(wake.paused(), false);
   wake.set(true);
   assert.equal(wake.paused(), true);
@@ -469,233 +321,180 @@ test("wake control reads the pause from status and requires each transition conf
     ck.calls.map(({ args }) => args.join(" ")),
     ["status", "wake pause", "status", "wake resume"],
   );
-  // Real output of each call.
-  const real = wakeControl(
-    { ck: (_root, args) => captured[args[0] === "status" ? "status-paused" : args.join("-")]! },
-    "/workspace",
-  );
-  assert.equal(real.paused(), true);
-  real.set(true);
-  real.set(false);
-  const stuck = wakeControl(
-    { ck: () => ({ status: 0, stdout: '{"schema":1,"paused":true}' }) },
-    "/",
-  );
-  assert.throws(() => stuck.set(false), /was not confirmed/);
-  const unversioned = wakeControl({ ck: () => ({ status: 0, stdout: '{"paused":false}' }) }, "/");
-  assert.throws(() => unversioned.set(false), /Unexpected coordination-kit wake output/);
+  const stuck = (stdout: string) => wakeControl({ ck: () => ({ status: 0, stdout }) }, "/");
+  assert.throws(() => stuck('{"schema":1,"paused":true}').set(false), /was not confirmed/);
+  assert.throws(() => stuck('{"paused":false}').set(false), /Unexpected .* wake output/);
 });
 
-test("role check passes or fails by exit status and carries Coordination Kit's problems", () => {
-  const reply = (result: ProcessResult) => ({
-    ck: (_root: string, args: string[]) => {
-      assert.deepEqual(args, ["role", "check", "ada/tech"]);
-      return result;
-    },
+test("the crew check carries its problems, items and exit status", () => {
+  const work = { items: ["ada:ada-0001"], lost: [{ item: "ada:ada-0002", session: "ada-tech" }] };
+  const ck = coordinationKit({
+    ...fixture(),
+    failures: { "ada-tech": "conversation-missing" },
+    work: { "ada-tech-2": work },
   });
-  const failed = roleCheck(reply(captured["role-check"]!), "/", ["ada/tech"]);
-  assert.equal(failed.passed, false);
-  assert.deepEqual(failed.report.problems, [
-    {
-      code: "conversation-missing",
-      message: "ada/art: its harness has no such conversation",
-      subject: "ada/art",
-    },
-    {
-      code: "conversation-missing",
-      message: "ada/tech: its harness has no such conversation",
-      subject: "ada/tech",
-    },
-    {
-      code: "codex-socket-unavailable",
-      message: "kit: the Codex control socket does not answer",
-      subject: "kit",
-    },
-    {
-      code: "conversation-missing",
-      message: "workspace: its harness has no such conversation",
-      subject: "workspace",
-    },
-  ]);
-  assert.deepEqual(failed.report.warnings, []);
-  const checked = (ok: boolean, problems: unknown[], fields = {}) =>
-    JSON.stringify({
-      schema: 1,
-      ok,
-      problems,
-      revision: 3,
-      roles: [{ address: "ada/tech", harness: "claude", conversation: id, bound: true }],
-      warnings: [],
-      ...fields,
-    });
-  const missing = { code: "conversation-missing", message: "m", subject: "ada/tech" };
-  const passed = roleCheck(reply({ status: 0, stdout: checked(true, []) }), "/", ["ada/tech"]);
-  assert.equal(passed.passed, true);
-  assert.deepEqual(passed.report.problems, []);
-  for (const result of [
-    { status: 1, stdout: checked(true, []) },
-    { status: 1, stdout: checked(false, []) },
-    { status: 0, stdout: checked(true, [missing]) },
-    { status: 1, stdout: checked(false, [{ code: "conversation-missing" }]) },
-    { status: 1, stdout: checked(false, [{ ...missing, line: 0 }]) },
-    { status: 0, stdout: checked(true, [], { warnings: undefined }) },
-    { status: 0, stdout: checked(true, [], { schema: 2 }) },
-    { status: 0, stdout: '{"roles":[]}' },
-  ]) {
+  const report = crewCheck({ ck }, "/games", ["ada/tech"]);
+  assert.deepEqual(ck.calls[0]?.args, ["crew", "check", "ada/tech"]);
+  assert.equal(report.ok, false);
+  assert.deepEqual(
+    report.sessions.map(({ exists, items, lost, name }) => [name, exists, items, lost]),
+    [
+      ["ada-tech", false, [], []],
+      ["ada-tech-2", true, work.items, work.lost],
+      ["ada-tech-3", true, [], []],
+    ],
+  );
+  assert.deepEqual(
+    report.problems.map(({ code, subject }) => [code, subject]),
+    [["conversation-missing", "ada-tech"]],
+  );
+  const reply = (status: number, fields: object) => ({
+    ck: () => ({
+      status,
+      stdout: JSON.stringify({
+        schema: 1,
+        ok: true,
+        revision: 3,
+        problems: [],
+        warnings: [],
+        sessions: report.sessions,
+        ...fields,
+      }),
+    }),
+  });
+  assert.equal(crewCheck(reply(0, {}), "/games", []).ok, true);
+  const missing = { code: "conversation-missing", message: "m" };
+  for (const [status, fields] of [
+    [1, {}],
+    [1, { ok: false }],
+    [0, { problems: [missing] }],
+    [1, { ok: false, problems: [{ code: "x" }] }],
+    [1, { ok: false, problems: [{ ...missing, line: 0 }] }],
+    [0, { warnings: undefined }],
+    [0, { schema: 2 }],
+    [0, { sessions: undefined }],
+    [0, { sessions: [{ ...report.sessions[0], items: undefined }] }],
+    [0, { sessions: [{ ...report.sessions[0], lost: [{ item: "ada:x" }] }] }],
+    [0, { sessions: [{ ...report.sessions[0], exists: "yes" }] }],
+  ] as [number, object][]) {
     assert.throws(
-      () => roleCheck(reply(result), "/", ["ada/tech"]),
-      /Unexpected coordination-kit role check output/,
-      result.stdout,
+      () => crewCheck(reply(status, fields), "/games", []),
+      /Unexpected coordination-kit crew check output/,
+      JSON.stringify(fields),
     );
   }
-  assert.throws(
-    () => roleCheck(reply({ status: 2, stdout: "", stderr: "usage\n" }), "/", ["ada/tech"]),
-    /coordination-kit role check failed: usage$/,
+  const failing = (result: ProcessResult) => () => crewCheck({ ck: () => result }, "/", []);
+  assert.throws(failing({ status: 2, stderr: "usage\n" }), /crew check failed: usage$/);
+  assert.throws(failing({ status: 1, stdout: "not json" }), /crew check printed invalid JSON/);
+});
+
+test("a session launches only when the crew check knows its conversation", () => {
+  const entry = (name: string) => sessionEntry(list(), name);
+  const { conversation, harness } = entry("ada-tech");
+  const facts = (fields: Partial<CrewCheckEntry> = {}): CrewCheckEntry => ({
+    name: "ada-tech",
+    crew: "ada/tech",
+    harness,
+    conversation,
+    exists: true,
+    running: null,
+    socket: null,
+    items: [],
+    lost: [],
+    ...fields,
+  });
+  const decide = (fields: Partial<CrewCheckEntry>, fresh = false) =>
+    launchDecision(facts(fields), entry("ada-tech"), fresh);
+  assert.deepEqual(decide({}), { create: false });
+  assert.deepEqual(decide({ exists: false }), { create: true });
+  assert.deepEqual(decide({}, true), { create: true });
+  const refused = (decision: object, reason: RegExp) =>
+    assert.match((decision as { reason: string }).reason, reason);
+  refused(decide({ exists: null }), /exists is unknown/);
+  refused(decide({ conversation: id(5) }), /does not list the session/);
+  refused(launchDecision(undefined, entry("ada-tech"), false), /does not list the session/);
+  const codex = entry("ada-tech-3");
+  const codexFacts = { harness: codex.harness, conversation: codex.conversation };
+  const decideCodex = (fields: Partial<CrewCheckEntry>) =>
+    launchDecision(facts({ ...codexFacts, socket: true, ...fields }), codex, true);
+  assert.deepEqual(decideCodex({}), { create: false });
+  refused(decideCodex({ socket: false }), /control socket does not answer/);
+  refused(decideCodex({ exists: false }), /crew leave ada-tech-3, then start/);
+  // Vibe proves a conversation only while its frontend runs.
+  const vibe = { ...codex, harness: "mistral" as const };
+  assert.deepEqual(
+    launchDecision(facts({ ...codexFacts, harness: "mistral", exists: null }), vibe, false),
+    { create: false },
   );
-  assert.throws(
-    () => roleCheck(reply({ status: 1, stdout: "not json" }), "/", ["ada/tech"]),
-    /role check printed invalid JSON/,
-  );
+});
+
+test("joining a crew returns the session's name, items and losses, and needs its exact receipt", () => {
+  const work = { items: ["ada:ada-0001"], lost: [] };
+  const ck = coordinationKit({ ...fixture(), work: { "ada-tech": work } });
+  const session = { crew: "ada/tech", harness: "claude" as const };
+  assert.deepEqual(joinCrew({ ck }, "/games", { ...session, conversation: id(2) }), {
+    name: "ada-tech",
+    ...work,
+  });
+  assert.deepEqual(ck.calls[0]?.args, [
+    "crew",
+    "join",
+    "ada/tech",
+    "--harness",
+    "claude",
+    "--conversation",
+    id(2),
+  ]);
+  assert.equal(joinCrew({ ck }, "/games", { ...session, conversation: id(5) }).name, "ada-tech-4");
+  const receipt = {
+    schema: 1,
+    crew: "ada/tech",
+    session: { name: "ada-tech", harness: "claude", conversation: id(2) },
+    ...work,
+  };
+  for (const change of [
+    { schema: 2 },
+    { crew: "games" },
+    { items: undefined },
+    { session: { ...receipt.session, conversation: id(3) } },
+    { session: { ...receipt.session, harness: "codex" } },
+    { session: { ...receipt.session, name: "" } },
+  ]) {
+    const reply = { status: 0, stdout: JSON.stringify({ ...receipt, ...change }) };
+    assert.throws(
+      () => joinCrew({ ck: () => reply }, "/games", { ...session, conversation: id(2) }),
+      /Unexpected coordination-kit crew join output/,
+      JSON.stringify(change),
+    );
+  }
 });
 
 test("coordination check returns its report on exit 0 or 1 and an error otherwise", () => {
-  const reply = (result: ProcessResult) => ({
-    ck: (_root: string, args: string[]) => {
-      assert.deepEqual(args, ["check"]);
-      return result;
-    },
-  });
-  assert.deepEqual(coordinationCheck(reply(captured.check!), "/"), capturedJson("check"));
-  const failed = coordinationCheck(reply(captured["check-problems"]!), "/");
-  assert.deepEqual("error" in failed ? failed : failed.problems, [
-    {
-      code: "instructions-missing",
-      message: "role ada/art has no instructions: create /workspace/docs/roles/art.md",
-      subject: "ada",
-      path: "../docs/roles/art.md",
-    },
-  ]);
+  const check = (result: ProcessResult) => coordinationCheck({ ck: () => result }, "/");
   const report = (ok: boolean, fields = {}) =>
     JSON.stringify({ schema: 1, ok, apps: [], problems: [], warnings: [], ...fields });
-  const deprecated = { code: "config-deprecated", message: "m", path: "coordination-kit.json" };
-  const warned = coordinationCheck(
-    reply({ status: 0, stdout: report(true, { warnings: [deprecated] }) }),
-    "/",
-  );
-  assert.deepEqual("error" in warned ? warned : warned.warnings, [deprecated]);
-  assert.deepEqual(coordinationCheck(reply({ status: 1, stdout: report(true) }), "/"), {
-    error: "unexpected coordination-kit check output (exit 1)",
-  });
-  assert.deepEqual(coordinationCheck(reply({ status: 1, stdout: report(false) }), "/"), {
-    error: "unexpected coordination-kit check output (exit 1)",
-  });
-  assert.deepEqual(
-    coordinationCheck(reply({ status: 0, stdout: report(true, { warnings: [{}] }) }), "/"),
-    { error: "unexpected coordination-kit check output (exit 0)" },
-  );
-  assert.deepEqual(coordinationCheck(reply({ status: 0, stdout: "not json" }), "/"), {
-    error: "unexpected coordination-kit check output (exit 0)",
-  });
-  assert.deepEqual(
-    coordinationCheck(reply({ status: 3, stdout: "", stderr: '{"error":"config-missing"}' }), "/"),
-    { error: '{"error":"config-missing"}' },
-  );
-});
-
-test("role list requires the current Mistral binding and native proof fields", () => {
-  const raw = output();
-  const role = raw.roles[0]!;
-  delete role.conversations.mistral;
-  assert.throws(() => normaliseRoleList(raw), /Unexpected coordination-kit role list output/);
-  role.harness = "mistral";
-  role.conversations.mistral = id;
-  assert.equal(normaliseRoleList(raw).roles[role.address]?.harness, "mistral");
-  assert.equal(normaliseRoleList(raw).roles[role.address]?.conversations.mistral, id);
-  role.conversations.mistral = "not-a-uuid";
-  assert.throws(() => normaliseRoleList(raw), /Unexpected coordination-kit role list output/);
-  role.conversations.mistral = id;
-  delete role.mistralSession;
-  assert.throws(() => normaliseRoleList(raw), /Unexpected coordination-kit role list output/);
-  role.mistralSession = { nativeId: id, cwd: "/games", pid: 12, startTime: "1001" };
-  assert.deepEqual(normaliseRoleList(raw).roles[role.address]?.mistralSession, role.mistralSession);
-  role.mistralSession = { nativeId: id, cwd: "/games", pid: 12, startTime: 1001 };
-  assert.throws(() => normaliseRoleList(raw), /Unexpected coordination-kit role list output/);
-  assert.throws(
-    () => normaliseRoleList(capturedJson("role-list")),
-    /Unexpected coordination-kit role list output/,
-  );
-});
-
-test("real Coordination Kit 24.2.0 role list records exact Vibe proof across handoff, clear and exit", () => {
-  // Captured from the disposable Vibe 3.2.7 native frontend integration, source CK 43babfa.
-  const raw = JSON.parse(
-    readFileSync(
-      new URL("./testing/coordination-kit-24.2.0-role-list.json", import.meta.url),
-      "utf8",
-    ),
-  ) as Record<string, { roles: FixtureRole[] }>;
-  // Add the launch directory that the current contract requires.
-  const stages = ["initial", "held", "active", "cleared", "inactive"].map((stage) =>
-    normaliseRoleList({
-      ...raw[stage],
-      roles: raw[stage]!.roles.map((role) => ({ ...role, claudeLaunchCwd: role.cwd })),
-    }),
-  );
-  const [initial, held, active, cleared, inactive] = stages.map(
-    (stage) => stage.roles["vibe-fixture"]!,
-  );
-  assert.equal(initial!.harness, "claude");
-  assert.equal(initial!.conversations.mistral, null);
-  assert.equal(initial!.mistralSession, null);
-  assert.equal(held!.harness, "claude");
-  assert.ok(held!.mistralSession);
-  assert.equal(held!.mistralSession.nativeId, held!.conversations.mistral);
-  assert.equal(held!.mistralSession.cwd, held!.cwd);
-  assert.equal(active!.harness, "mistral");
-  assert.deepEqual(active!.mistralSession, held!.mistralSession);
-  assert.equal(active!.conversations.mistral, held!.conversations.mistral);
-  assert.ok(cleared!.mistralSession);
-  assert.equal(cleared!.mistralSession.nativeId, cleared!.conversations.mistral);
-  assert.notEqual(cleared!.conversations.mistral, active!.conversations.mistral);
-  assert.equal(cleared!.mistralSession.pid, held!.mistralSession.pid);
-  assert.equal(cleared!.mistralSession.startTime, held!.mistralSession.startTime);
-  assert.equal(inactive!.conversations.mistral, cleared!.conversations.mistral);
-  assert.equal(inactive!.mistralSession, null);
-  assert.equal(stages[4]!.revision, stages[3]!.revision);
-  for (const stage of stages) {
-    assert.equal(stage.roles.coordinator!.conversations.mistral, null);
-    assert.equal(stage.roles.coordinator!.mistralSession, null);
-  }
-});
-
-test("only the exact inactive Mistral binding can pass the resume guard", () => {
-  const role = "games-workspace";
-  const facts = { address: role, harness: "mistral", conversation: id, bound: true, exists: null };
-  const issue = { code: "conversation-unknown", message: "Unknown conversation", subject: role };
-  const report = {
-    schema: 1,
-    ok: false,
-    revision: 7,
-    roles: [facts],
-    problems: [issue],
-    warnings: [],
+  const missing = {
+    code: "instructions-missing",
+    message: "crew ada/art has no instructions",
+    subject: "ada",
+    path: "../docs/crews/art.md",
   };
-  const expected = { revision: 7, conversation: id };
-  const reply = (raw: unknown) => ({ ck: () => ({ status: 1, stdout: JSON.stringify(raw) }) });
-  assert.equal(roleCheckBlock(reply(report), "/games", role, expected), null);
-  assert.ok(roleCheckBlock(reply(report), "/games", role));
-  for (const changed of [
-    { revision: 8 },
-    { roles: [{ ...facts, address: "other" }] },
-    { roles: [{ ...facts, harness: "claude" }] },
-    { roles: [{ ...facts, conversation: "other" }] },
-    { roles: [{ ...facts, bound: false }] },
-    { roles: [{ ...facts, exists: false }] },
-    { roles: [facts, facts] },
-    { problems: [{ ...issue, code: "conversation-missing" }] },
-    { problems: [{ ...issue, subject: "other" }] },
-    { problems: [issue, issue] },
-  ]) {
-    assert.ok(roleCheckBlock(reply({ ...report, ...changed }), "/games", role, expected));
+  const failed = check({ status: 1, stdout: report(false, { problems: [missing] }) });
+  assert.deepEqual("error" in failed ? failed : failed.problems, [missing]);
+  const deprecated = { code: "config-deprecated", message: "m", path: "coordination-kit.json" };
+  const warned = check({ status: 0, stdout: report(true, { warnings: [deprecated] }) });
+  assert.deepEqual("error" in warned ? warned : warned.warnings, [deprecated]);
+  for (const [status, stdout] of [
+    [1, report(true)],
+    [1, report(false)],
+    [0, report(true, { warnings: [{}] })],
+    [0, "not json"],
+  ] as [number, string][]) {
+    assert.deepEqual(check({ status, stdout }), {
+      error: `unexpected coordination-kit check output (exit ${status})`,
+    });
   }
+  assert.deepEqual(check({ status: 3, stdout: "", stderr: '{"error":"config-missing"}' }), {
+    error: '{"error":"config-missing"}',
+  });
 });

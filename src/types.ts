@@ -21,12 +21,7 @@ export type DkPort = (args: string[], env?: Env) => ProcessResult;
 
 export interface AppEntry {
   app: string;
-  /** The app's short name, which names sessions of its declared roles. */
-  short: string;
-  /**
-   * The absolute path of the app instructions, `null` when the file is missing or no instructions
-   * root applies.
-   */
+  /** The absolute path of the app instructions, `null` when the file is missing. */
   instructions: string | null;
 }
 
@@ -37,40 +32,56 @@ export interface MistralSessionProof {
   startTime: string;
 }
 
-export interface RoleEntry {
-  address: string;
-  app: string;
-  /** The short name of the role's app. */
-  short: string;
-  role: string | null;
-  harness: Harness;
-  conversations: Record<Harness, string | null>;
-  /** The Claude conversations the role's binding was cleared from with `/clear`, oldest first. */
-  clearedFrom: string[];
-  /** The prior Codex conversations accepted by native reset, oldest first. */
-  codexResetFrom?: string[];
-  /** Current native Vibe hook evidence reported by Coordination Kit. */
-  mistralSession: MistralSessionProof | null;
-  /** The role's working directory: its app's directory in the app's primary checkout. */
+/** The directories of a crew's sessions. */
+interface Directories {
+  /** Where the sessions work: the app's directory in its primary checkout. */
   cwd: string;
-  /** The native Codex conversation directory allowed by the Coordination Kit adapter. */
-  codexNativeCwd?: string;
-  /** Where a Claude session of the role launches: the root or `cwd`. */
+  /** The directory that groups the Codex conversations: the root or `cwd`. */
+  codexNativeCwd: string;
+  /** Where a Claude session launches: the root or `cwd`. */
   claudeLaunchCwd: string;
-  /**
-   * The absolute path of the declared role's own role instructions, `null` when the file is
-   * missing or the app declares no roles.
-   */
-  roleInstructions: string | null;
 }
 
-export interface RoleList {
+export interface CrewEntry extends Directories {
+  address: string;
+  app: string;
+  /** The base of its session names. */
+  base: string;
+  /** The absolute path of the crew's own instructions, `null` when there are none. */
+  instructions: string | null;
+  /** The names of its sessions in joining order; the first is the lead. */
+  sessions: string[];
+}
+
+/**
+ * A session that is a member of a crew. Its conversation identifies it: several sessions share one
+ * directory.
+ */
+export interface SessionEntry extends Directories {
+  /** Unique in the workspace. It names the tmux window, the Claude title and the Codex thread. */
+  name: string;
+  /** The address of its crew. */
+  crew: string;
+  app: string;
+  harness: Harness;
+  conversation: string;
+  lead: boolean;
+  /** The Claude conversations this one was cleared from with `/clear`, oldest first. */
+  clearedFrom: string[];
+  /** The Codex conversations this one was reset from, oldest first. */
+  codexResetFrom: string[];
+  /** Native Vibe hook evidence of the running session. */
+  mistralSession: MistralSessionProof | null;
+}
+
+export interface CrewList {
   revision: number;
   root: string;
   stateDir: string;
   codexControlSocket: string | null;
   apps: Record<string, AppEntry>;
-  roles: Record<string, RoleEntry>;
+  crews: Record<string, CrewEntry>;
+  sessions: Record<string, SessionEntry>;
 }
 
 export interface Layout {
@@ -106,6 +117,8 @@ export interface SessionSettings {
 
 /** workspace-kit.json with every default applied. */
 export interface WorkspaceSettings extends SessionSettings {
+  /** How long `stop` waits for a running turn to end. */
+  stopTimeoutSeconds: number;
   /** Whether Workspace Kit starts and stops the workspace's Delivery Kit runner. */
   deliveryManaged: boolean;
   deliveryNotify: string[];
@@ -118,7 +131,7 @@ export interface ProcessInfo {
   /** Linux process start ticks, observed for the Vibe frontend. */
   startTime?: string;
   harness?: string;
-  id?: string | null | undefined;
+  conversation?: string | null | undefined;
   remoteRequested?: boolean;
   /** The launch mode the command line requests, null when it requests no known mode. */
   mode?: LaunchMode | null;
@@ -129,21 +142,22 @@ export interface ProcessInfo {
 
 export interface Pane {
   pane: string;
-  session: string;
-  name: string;
+  tmuxSession: string;
+  window: string;
   dead?: boolean;
   shell?: boolean;
-  role?: string | null | undefined;
+  /** The markers that Workspace Kit set: the session's name, harness and conversation. */
+  name?: string | null | undefined;
   harness?: string | null | undefined;
-  id?: string | null | undefined;
+  conversation?: string | null | undefined;
   marker?: string;
   title?: string;
   frontends: ProcessInfo[];
 }
 
-export type SessionState = "live" | "dead" | "missing" | "blocked" | "unbound";
+export type SessionState = "live" | "dead" | "missing" | "blocked";
 
-/** A role's startup instructions file and the SHA-256 of its text. */
+/** A session's startup instructions file and the SHA-256 of its text. */
 export interface StartupInstructions {
   path: string;
   hash: string;
@@ -159,24 +173,19 @@ export interface Orientation {
   nextAction?: string;
 }
 
-/** One planned or observed session of a registered role. */
+/** One planned or observed session. */
 export interface Session {
-  role: string;
-  appId?: string | null;
+  name: string;
+  crew: string;
+  lead: boolean;
   harness: Harness;
-  id: string | null;
+  conversation: string;
   cwd: string;
   /** Claude only: the directory the session launches in before it moves to `cwd`, when it differs. */
   launchCwd?: string;
-  tmuxSession?: string;
-  /** The tmux window name. */
-  name?: string;
-  /** The Claude launch title or the Codex thread name: the tmux window name. */
-  title?: string;
+  tmuxSession: string;
   /** Claude only: launch with `--remote-control`. Codex sessions omit it. */
   remoteControl?: boolean;
-  /** Claude only, with `remoteControl`: the Remote Control title, which is the title. */
-  remoteControlTitle?: string;
   /** The configured launch mode of the session's harness. */
   mode: LaunchMode;
   state?: SessionState;
@@ -197,6 +206,8 @@ export interface Session {
   pane?: string;
   /** The process of a session verified in its checkout or launch directory. */
   frontendPid?: number;
+  /** Its start time, which tells it from a later process with its PID. */
+  frontendStartTime?: string | undefined;
   /** The directory of that process. */
   frontendCwd?: string;
   shell?: boolean;
@@ -206,11 +217,12 @@ export interface Session {
   channelServer?: string;
   /** The `--settings` file of a session with a `launchCwd`. */
   settingsFile?: string;
+  /** The work items at the launch. */
+  work?: Work;
   action?: string;
   instructions?: StartupInstructions | null;
   orientation?: Orientation;
   observedState?: string;
-  roleCheck?: unknown;
 }
 
 /**
@@ -243,33 +255,55 @@ export interface LastRegroup {
 export interface Request {
   command: string;
   help: boolean;
-  addresses: string[];
-  /** start and stop: every registered role, instead of ADDRESS. */
+  /** The selected sessions. */
+  names: string[];
+  /** start: the selected crews. */
+  crews: string[];
+  /** Select the sessions of one crew, of one harness, or of both together. */
+  crew?: string;
+  harness?: Harness;
+  /** Select every session. */
   all: boolean;
   root: string | undefined;
+  /** instructions: send them. */
   send: boolean;
+  /** start: the least number of sessions of the harness in each crew. */
+  count: number;
+  /** stop: interrupt a running turn at once. */
+  now: boolean;
+  /** regroup: wait until each session is idle. */
+  whenIdle: boolean;
   pane?: string;
   /** project-check and project-assign: the exact native Codex project ID. */
   project?: string;
-  /** regroup: wait until each session is idle. */
-  whenIdle?: boolean;
 }
 
-/** The fields Workspace Kit reads from `coordination-kit role check`. */
-export interface RoleCheckReport {
+export interface Work {
+  /** The work items the session has, as `APP:WORK_ID`. */
+  items: string[];
+  /** Those another session took from it since its last start. */
+  lost: { item: string; session: string }[];
+}
+
+/** What `coordination-kit crew check` reads about one session; null is unknown. */
+export interface CrewCheckEntry extends Work {
+  name: string;
+  crew: string;
+  harness: Harness;
+  conversation: string;
+  exists: boolean | null;
+  running: boolean | null;
+  socket: boolean | null;
+}
+
+/** The fields Workspace Kit reads from `coordination-kit crew check`. */
+export interface CrewCheckReport {
   ok: boolean;
   revision: number;
-  roles: { address: string; [field: string]: unknown }[];
-  /** At most one problem per failing role, with its address as `subject`. */
+  sessions: CrewCheckEntry[];
   problems: Problem[];
   warnings: Problem[];
   [field: string]: unknown;
-}
-
-/** The outcome of `coordination-kit role check`: whether it passed and its printed JSON. */
-export interface RoleCheckResult {
-  passed: boolean;
-  report: RoleCheckReport;
 }
 
 export interface WakeControl {
@@ -307,7 +341,7 @@ export interface Ports {
   tmux?: Tmux;
   wakePaused?: () => boolean;
   setWakePaused?: (paused: boolean) => void | Promise<void>;
-  pendingRoles?: (ports: Ports, root: string) => Set<string>;
+  pendingSessions?: (ports: Ports, root: string) => Set<string>;
   startupWait?: Sleep;
   sleep?: Sleep;
   now?: () => number;
@@ -325,10 +359,10 @@ export interface Ports {
   ) => Promise<{ directory: string; idle: boolean }>;
   /** This process, whose ancestors show which session runs the command. */
   pid?: number;
-  /** Launch the sessions `start` selected; see launchSessions. */
-  launchSessions?: (
-    ports: Ports,
-    request: Request,
-    expectedRevision?: number,
-  ) => Promise<Session[]>;
+  /** Create a Codex conversation; see startCodexThread. */
+  codexThreadStart?: (socket: string, cwd: string, name: string) => Promise<string>;
+  /** Interrupt the running turn of a Codex conversation; see interruptCodexTurn. */
+  codexInterrupt?: (socket: string, conversation: string) => Promise<boolean>;
+  /** Send a signal to a process. */
+  signal?: (pid: number, signal: "SIGTERM" | "SIGKILL") => void;
 }

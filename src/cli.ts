@@ -41,8 +41,8 @@ function printVersion(json: boolean, entry: string): number {
 
 /**
  * Run one command line and return its exit code: 0 ok, 1 for listed problems or a
- * failure, 2 for usage errors and 3 for a refusal: workspace-kit.json is missing or an ADDRESS
- * is unknown. entry is the executing CLI file, which --version --json hashes.
+ * failure, 2 for usage errors and 3 for a refusal: workspace-kit.json is missing or a
+ * session or crew is unknown. entry is the executing CLI file, which --version --json hashes.
  */
 export async function main(args: string[], entry: string): Promise<number> {
   try {

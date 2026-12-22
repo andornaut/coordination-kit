@@ -1,436 +1,247 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { test, type TestContext } from "vitest";
 
-import { inspectPanes } from "./session-observation.ts";
-import { marker } from "./session-plan.ts";
 import { main as start } from "./start.ts";
 import { main as stop } from "./stop.ts";
-import {
-  coordinationKit,
-  type FixtureRole,
-  type FixtureState,
-  roleEntry,
-} from "./testing/coordination-kit.ts";
-import type { Env, Pane, Ports, ProcessInfo, Session, Tmux } from "./types.ts";
+import { crew } from "./testing/coordination-kit.ts";
+import { type Client, codes, id, SOCKET, workspace } from "./testing/workspace.ts";
 
-const id = "12345678-1234-1234-1234-123456789abc";
-
-function workspace(t: TestContext) {
-  const root = mkdtempSync(join(tmpdir(), "workspace-kit-stop-"));
-  const coordinationDir = join(root, ".coordination-kit");
-  mkdirSync(coordinationDir);
-  t.onTestFinished(() => rmSync(root, { recursive: true }));
-  writeFileSync(
-    join(root, "workspace-kit.json"),
-    JSON.stringify({
-      schema: 6,
-      tmuxSessionSuffix: "fixture",
-      delivery: { managed: true },
-    }),
-  );
-  const state: FixtureState & { roles: FixtureRole[]; revision: number } = {
-    revision: 4,
-    stateDir: coordinationDir,
-    roles: [
-      roleEntry("operator", {
-        app: "example",
-        conversations: { codex: id },
-        cwd: root,
-      }),
+/** Two Claude sessions and one Codex session that run in one checkout. */
+async function running(t: TestContext, settings: Record<string, unknown> = {}) {
+  const world = workspace(
+    t,
+    (dir) => [
+      crew(
+        "ada",
+        { cwd: join(dir, "ada") },
+        { harness: "claude", conversation: id(1) },
+        { harness: "claude", conversation: id(2) },
+        { harness: "codex", conversation: id(3) },
+      ),
     ],
-    questions: [],
-  };
-  const calls: unknown[][] = [];
-  const output: string[] = [];
-  const ck = coordinationKit(state);
-  const ports = {
-    ck,
-    env: {
-      CODEX_THREAD_ID: id,
-      CLAUDE_CODE_SESSION_ID: "unrelated",
-      COORDINATION_KIT_ROOT: "/elsewhere",
-      DELIVERY_KIT_ROOT: "/elsewhere",
-    },
-    processes: () => [],
-    panes: () => [],
-    sleep: async () => {},
-    setWakePaused: async (paused: boolean) => {
-      calls.push(["wakes", paused]);
-    },
-    dk: (args: string[], env: Env = {}) => {
-      assert.deepEqual(args, ["runner", "stop", "--root", root]);
-      assert.equal(env.DELIVERY_KIT_ROOT, undefined);
-      assert.equal(env.COORDINATION_KIT_ROOT, undefined);
-      assert.equal(env.CODEX_THREAD_ID, undefined);
-      assert.equal(env.CLAUDE_CODE_SESSION_ID, undefined);
-      calls.push(["stop"]);
-      return {
-        status: 0,
-        stdout: JSON.stringify({
-          schema: 1,
-          locksFree: true,
-          method: "none",
-          pid: null,
-          problems: [],
-          stopped: true,
-          warnings: [],
-        }),
-      };
-    },
-    output: (line: string) => output.push(line),
-  } satisfies Ports;
-  const frontend: ProcessInfo = {
-    pid: 42,
-    cwd: root,
-    id,
-    harness: "codex",
-    remoteRequested: true,
-    mode: "auto",
-  };
-  const pane: Pane = {
-    pane: "%1",
-    session: "codex-fixture",
-    name: "example",
-    role: "operator",
-    harness: "codex",
-    id,
-    frontends: [frontend],
-  };
-  return { root, state, ports, calls, output, frontend, pane };
+    settings,
+  );
+  for (const harness of ["claude", "codex"]) {
+    // eslint-disable-next-line no-await-in-loop
+    assert.equal((await world.run(start, "ada", "--harness", harness)).code, 0);
+  }
+  world.clients.forEach(({ received }) => received.splice(0));
+  world.tmuxCalls.length = 0;
+  return { ...world, began: world.clock.now() };
 }
 
-test("stop fences wakes before draining exact managed apps and retries without clearing", async (t) => {
-  const { calls, output, ports, root } = workspace(t);
-  const args = ["--all", "--root", root];
-  assert.equal(await stop(ports, args), 0);
-  assert.equal(await stop(ports, args), 0);
-  assert.deepEqual(calls, [["wakes", true], ["stop"], ["wakes", true], ["stop"]]);
-  const stopped = {
-    role: "operator",
-    harness: "codex",
-    state: "stopped",
-    action: "already-stopped",
-  };
-  assert.deepEqual(JSON.parse(String(output.at(-1))), {
-    schema: 2,
-    sessions: [stopped],
-    runner: { action: "already-stopped" },
-    wakes: { paused: true },
-    problems: [],
-    warnings: [],
-  });
-});
+const ITEMS_FREE = "Within 90 seconds, when the Codex app server has unloaded the conversation";
 
-test("stop ADDRESS exits only the selected sessions and leaves wakes and the runner alone", async (t) => {
-  const { calls, output, ports, root, state } = workspace(t);
-  state.roles.push(roleEntry("other", { app: "other", conversations: { codex: null }, cwd: root }));
-  const args = ["--root", root];
-  assert.equal(await stop(ports, [...args, "example"]), 0);
-  assert.deepEqual(calls, []);
-  assert.deepEqual(JSON.parse(String(output.at(-1))), {
-    schema: 2,
+test("stop exits only the selected session of a shared checkout, and start resumes it", async (t) => {
+  const { client, clients, launches, run, signals, state } = await running(t);
+  const members = structuredClone(state.crews[0]!.sessions);
+  const { code, report } = await run(stop, "ada-2");
+  assert.equal(code, 0);
+  assert.deepEqual(report, {
+    schema: 3,
     sessions: [
-      {
-        role: "operator",
-        harness: "codex",
-        state: "stopped",
-        action: "already-stopped",
-      },
+      { name: "ada-2", crew: "ada", harness: "claude", state: "stopped", endedBy: "exit" },
     ],
     runner: null,
     wakes: null,
     problems: [],
     warnings: [],
   });
-  await assert.rejects(stop(ports, [...args, "missing"]), /Unknown ADDRESS missing/);
-});
-
-test("stop verifies a normal exit when draft and question visibility is unavailable", async (t) => {
-  for (const harness of ["codex", "claude"]) {
-    const { calls, frontend, output, pane, ports, root, state } = workspace(t);
-    state.roles[0]!.harness = harness;
-    state.roles[0]!.conversations = { claude: null, codex: null, mistral: null, [harness]: id };
-    frontend.harness = harness;
-    let live = true;
-    const unmarked = {
-      ...pane,
-      name: "user-window",
-      role: "",
-      harness: "",
-      id: "",
-    };
-    assert.equal(
-      // eslint-disable-next-line no-await-in-loop
-      await stop(
-        {
-          ...ports,
-          processes: () => (live ? [frontend] : []),
-          panes: () => [{ ...unmarked, frontends: live ? [frontend] : [], shell: !live }],
-          tmux: ((args: string[]) => {
-            if (args[0] === "capture-pane") {
-              throw new Error("unavailable");
-            }
-            calls.push(args);
-            live = false;
-          }) as Tmux,
-        },
-        ["--all", "--root", root],
-      ),
-      0,
-    );
-    assert.deepEqual(calls.slice(0, 2), [["wakes", true], ["stop"]]);
-    assert.equal(calls.length, 3);
-    assert.equal(calls[2]![3], pane.pane);
-    assert.match(String(calls[2]![4]), new RegExp(harness));
-    assert.equal(calls[2]![5], "send-keys -t %1 C-d");
-    assert.deepEqual(
-      JSON.parse(String(output.at(-1))).sessions.map(
-        ({ role, state }: { role: string; state: string }) => [role, state],
-      ),
-      [["operator", "stopped"]],
-    );
-    assert.doesNotMatch(output.join("\n"), /blocked|unavailable/);
-  }
-});
-
-test("stop preserves known prompts and reports a genuine exit failure", async (t) => {
-  const { calls, frontend, output, pane, ports, root, state } = workspace(t);
-  const resident = {
-    ...ports,
-    processes: () => [frontend],
-    panes: () => [pane],
-    tmux: ((args: string[]) => {
-      if (args[0] === "capture-pane") {
-        return "";
-      }
-      calls.push(args);
-      return undefined;
-    }) as Tmux,
-  };
-  const args = ["--all", "--root", root];
-  state.questions = [{ id: "q-operator-1", role: "operator", state: "pending", title: "Ship?" }];
-  assert.equal(await stop(resident, args), 1);
-  assert.equal(calls.length, 2);
-  const pending = JSON.parse(String(output.at(-1)));
-  assert.match(pending.sessions[0].reason, /pending prompt/);
-  assert.deepEqual(pending.problems, [
-    {
-      code: "session-blocked",
-      message: `operator: ${pending.sessions[0].reason}`,
-      subject: "operator",
-    },
-  ]);
-  assert.deepEqual(ports.ck.calls.at(-1)?.args, ["question", "list", "--state", "pending"]);
-  state.questions = [];
-  assert.equal(await stop(resident, args), 1);
+  assert.deepEqual(client("ada-2").received, ["C-d", "C-d"]);
   assert.deepEqual(
-    calls.slice(-2).map((call) => call[5]),
-    ["send-keys -t %1 C-d", "send-keys -t %1 C-d"],
+    clients.map((found) => found.running),
+    [true, false, true],
   );
-  assert.match(
-    JSON.parse(String(output.at(-1))).sessions[0].reason,
-    /Pane %1, conversation .*Graceful exit did not complete/,
-  );
+  assert.deepEqual([client("ada").received, client("ada-3").received, signals], [[], [], []]);
+  assert.deepEqual(state.crews[0]!.sessions, members, "the membership stays");
+  assert.equal((await run(stop, "ada-2")).report.sessions[0].action, "already-stopped");
+  assert.equal((await run(start, "--harness", "claude")).code, 0);
+  assert.equal(launches().length, 1);
+  assert.match(launches()[0]!.at(-1)!, new RegExp(`'--resume' '${id(2)}'`));
 });
 
-test("stop preserves all apps when the fence fails and reports an unverified stop receipt", async (t) => {
-  const { calls, output, ports, root } = workspace(t);
-  await assert.rejects(
-    stop(
-      {
-        ...ports,
-        setWakePaused: async () => {
-          throw new Error("wake lock busy");
-        },
-      },
-      ["--all", "--root", root],
-    ),
-    /wake lock busy/,
-  );
-  assert.deepEqual(calls, []);
-  assert.equal(
-    await stop(
-      {
-        ...ports,
-        dk: () => ({
-          status: 0,
-          stdout: JSON.stringify({
-            schema: 1,
-            method: "none",
-            pid: null,
-            stopped: true,
-            locksFree: false,
-          }),
-        }),
-      },
-      ["--all", "--root", root],
-    ),
-    1,
-  );
-  const { problems, runner } = JSON.parse(String(output.at(-1)));
-  assert.equal(runner.action, "blocked");
-  assert.deepEqual(problems, [{ code: "runner-blocked", message: `runner: ${runner.reason}` }]);
-  assert.match(runner.reason, /idle stop \(it returned no stop receipt with the locks free\)/);
-  await stop({ ...ports, dk: () => ({ status: 1, stdout: "", stderr: "runner lock busy" }) }, [
-    "--all",
-    "--root",
-    root,
-  ]);
-  assert.match(
-    JSON.parse(String(output.at(-1))).runner.reason,
-    /idle stop \(delivery-kit runner stop failed: runner lock busy\)/,
-  );
-});
-
-test("start clears the fence only after full exact restart", async (t) => {
-  const { calls, frontend, output, pane, ports, root } = workspace(t);
-  const starting = {
-    ...ports,
-    wakePaused: () => true,
-    processes: () => [frontend],
-    panes: () => [pane],
-    launchSessions: async () => {
-      return [{ harness: "codex", state: "live" }] as Session[];
-    },
-    dk: (args: string[]) => {
-      calls.push([args[0]]);
-      return {
-        status: 0,
-        stdout: JSON.stringify({
-          runner: {
-            status: "running",
-            identityStatus: "current",
-            identity: { pid: 42 },
-            runnerLockHeld: true,
-            loopLockHeld: true,
-          },
-        }),
-      };
-    },
-  };
-  assert.equal(await start(starting, ["--root", root, "operator"]), 0);
-  assert.equal(await start({ ...starting, panes: () => [] }, ["--all", "--root", root]), 1);
-  assert.deepEqual(calls, [["status"]]);
-  assert.deepEqual(JSON.parse(String(output.at(-1))).wakes, {
-    paused: true,
-    resumed: false,
-    reason: "Could not verify every registered session is live",
-  });
-  assert.equal(await start(starting, ["--all", "--root", root]), 0);
-  assert.deepEqual(calls.slice(-3), [["status"], ["status"], ["wakes", false]]);
-});
-
-test("start cannot reconcile runners concurrently with stop", async (t) => {
-  const { ports, root } = workspace(t);
-  let allowStop = () => {};
-  let entered = () => {};
-  const gate = new Promise<void>((resolve) => {
-    allowStop = resolve;
-  });
-  const paused = new Promise<void>((resolve) => {
-    entered = resolve;
-  });
-  const stopping = stop(
-    {
-      ...ports,
-      setWakePaused: async () => {
-        entered();
-        await gate;
-      },
-    },
-    ["--all", "--root", root],
-  );
-  try {
-    await paused;
-    await assert.rejects(
-      start(
-        {
-          ...ports,
-          wakePaused: () => true,
-          dk: () => assert.fail("start must not touch runners during stop"),
-        },
-        ["--all", "--root", root],
-      ),
-      /lock unavailable/,
-    );
-  } finally {
-    allowStop();
-    await stopping;
+test("stop waits for a running turn to end, and interrupts one that takes too long", async (t) => {
+  for (const [settings, args, endsAfter, waits, interrupted] of [
+    [{}, [], 20000, 20000, undefined],
+    [{}, [], null, 60000, true],
+    [{ stopTimeoutSeconds: 5 }, [], null, 5000, true],
+    [{}, ["--now"], null, 0, true],
+  ] as [Record<string, unknown>, string[], number | null, number, true | undefined][]) {
+    // eslint-disable-next-line no-await-in-loop
+    const { began, client, clock, run } = await running(t, settings);
+    const busy = client("ada");
+    busy.busy = true;
+    if (endsAfter !== null) {
+      clock.at(began + endsAfter, () => (busy.busy = false));
+    }
+    // eslint-disable-next-line no-await-in-loop
+    const { code, report } = await run(stop, "ada", ...args);
+    assert.equal(code, 0);
+    assert.equal(report.sessions[0].endedBy, "exit");
+    assert.equal(report.sessions[0].interrupted, interrupted);
+    assert.equal(busy.received.includes("C-c"), interrupted === true);
+    const took = clock.now() - began;
+    assert.ok(took >= waits && took < waits + 3000, `took ${took} ms`);
   }
 });
 
-test("pane observation decodes printable tmux fields and keeps exact frontend ownership", (t) => {
-  const { frontend } = workspace(t);
-  const pane = inspectPanes([frontend], (argv) => {
-    assert.match(String(argv.at(-1)), /#\{q:pane_id\} \| #\{q:session_name\}/);
-    return String.raw`%1 | fixture | other\ \|\ window | 0 | 42 |  |  |  | codex |  | native\ \|\ title`;
-  })[0]!;
-  assert.equal(pane.pane, "%1");
-  assert.equal(pane.name, "other | window");
-  assert.equal(pane.title, "native | title");
-  assert.deepEqual(pane.frontends, [frontend]);
-});
-
-test("stop refuses before pausing wakes when the role list revision changes", async (t) => {
-  const { calls, ports, root, state } = workspace(t);
-  const ck = (...args: Parameters<typeof ports.ck>) => {
-    const result = ports.ck(...args);
-    if (args[1][0] === "role") {
-      state.revision++;
-    }
-    return result;
-  };
-  await assert.rejects(
-    stop({ ...ports, ck }, ["--all", "--root", root]),
-    /Registry changed; re-plan before retrying stop/,
+test("drafts, dialogs and pending questions do not delay a stop, and a lost draft is not quoted", async (t) => {
+  const { began, client, clock, run, state } = await running(t);
+  client("ada").draft = "SECRET";
+  client("ada-2").dialog = "❯ 1. Yes\n  2. No";
+  state.questions = [{ id: "q-1", crew: "ada", session: "ada", state: "pending" }];
+  const { code, report } = await run(stop, "--harness", "claude");
+  assert.equal(code, 0);
+  assert.deepEqual(
+    report.sessions.map(({ draftLost, endedBy }: any) => [endedBy, draftLost]),
+    [
+      ["exit", true],
+      ["exit", undefined],
+    ],
   );
-  assert.deepEqual(calls, []);
+  assert.doesNotMatch(JSON.stringify(report), /SECRET/);
+  assert.ok(clock.now() - began < 3000);
 });
 
-test("stop uses the verified current Vibe hook after reset, never an old argv alone", async (t) => {
-  const { frontend, output, pane, ports, root, state } = workspace(t);
-  const current = "abcdefab-1234-1234-1234-123456789abc";
-  const role = state.roles[0]!;
-  role.harness = "mistral";
-  role.conversations.mistral = current;
-  role.mistralSession = { nativeId: current, cwd: "/wrong", pid: 42, startTime: "1234" };
-  Object.assign(frontend, { harness: "mistral", startTime: "1234" });
-  Object.assign(pane, {
-    session: "mistral-fixture",
-    harness: "mistral",
-    marker: marker(state.revision, "operator", "mistral", id),
+test("a client that does not exit gets SIGTERM and then SIGKILL, for all sessions at once", async (t) => {
+  const { began, client, clock, run, signals } = await running(t);
+  const keys = ["C-c", "C-d"];
+  const ignore = (found: Client, ...inputs: string[]) =>
+    inputs.forEach((input) => found.ignored.add(input));
+  ignore(client("ada"), ...keys);
+  ignore(client("ada-2"), ...keys, "SIGTERM");
+  ignore(client("ada-3"), ...keys, "SIGTERM", "SIGKILL");
+  for (const name of ["ada", "ada-2", "ada-3"]) {
+    client(name).busy = true;
+  }
+  const pids = ["ada", "ada-2", "ada-3"].map((name) => client(name).process.pid);
+  const { code, report } = await run(stop, "--crew", "ada");
+  assert.equal(code, 1);
+  assert.deepEqual(
+    report.sessions.map(({ endedBy, state }: any) => [state, endedBy]),
+    [
+      ["stopped", "sigterm"],
+      ["stopped", "sigkill"],
+      ["blocked", undefined],
+    ],
+  );
+  assert.match(report.problems[0].message, /did not end after SIGKILL/);
+  assert.deepEqual(signals, [
+    ...pids.map((pid) => [pid, "SIGTERM"]),
+    ...pids.slice(1).map((pid) => [pid, "SIGKILL"]),
+  ]);
+  assert.ok(clock.now() - began <= 90000, `took ${clock.now() - began} ms`);
+});
+
+test("a signal goes only to the process that was verified", async (t) => {
+  const { client, clock, run, signals } = await running(t);
+  // Another process has the PID when the client is gone.
+  const [reused, changed] = [client("ada"), client("ada-2")];
+  [reused, changed].forEach(({ ignored }) => ["C-c", "C-d"].forEach((key) => ignored.add(key)));
+  clock.at(clock.now() + 5000, () => {
+    reused.process.startTime = "9999";
+    changed.process.conversation = id(9);
   });
-  let live = true;
-  const presses: string[][] = [];
-  const selected: Ports = {
-    ...ports,
-    processes: () => (live ? [frontend] : []),
-    panes: () => [{ ...pane, dead: !live, frontends: live ? [frontend] : [] }],
-    tmux: (args) => {
-      if (args[0] === "if-shell") {
-        presses.push(args);
-        if (presses.length === 2) {
-          live = false;
-          role.mistralSession = null;
-        }
-      }
-      return "";
-    },
+  const { code, report } = await run(stop, "--harness", "claude");
+  assert.equal(code, 1);
+  assert.equal(report.sessions[0].state, "stopped");
+  assert.equal(report.sessions[1].state, "blocked");
+  assert.match(report.sessions[1].reason, /could not be verified again before SIGTERM/);
+  assert.deepEqual(signals, []);
+});
+
+test("stopping a Codex session interrupts the turn that its app server still runs", async (t) => {
+  const { ports, run } = await running(t);
+  const calls: string[][] = [];
+  ports.codexInterrupt = async (...args) => {
+    calls.push(args);
+    return true;
   };
-  const args = ["--root", root, "operator"];
-  assert.equal(await stop(selected, args), 1);
-  assert.equal(presses.length, 0);
-  role.mistralSession = { nativeId: current, cwd: root, pid: 42, startTime: "1234" };
-  assert.equal(await stop(selected, args), 0);
-  assert.equal(presses.length, 2);
-  assert.equal(
-    presses[0]![4],
-    "#{&&:#{||:#{==:#{pane_current_command},vibe},#{==:#{pane_current_command},vibe-rs}},#{==:#{pane_in_mode},0}}",
-  );
-  assert.equal(role.conversations.mistral, current);
-  assert.equal(JSON.parse(output.at(-1)!).sessions[0].state, "stopped");
+  const { code, report } = await run(stop, "ada-3");
+  assert.equal(code, 0);
+  assert.deepEqual(calls, [[SOCKET, id(3)]]);
+  assert.deepEqual(report.sessions[0], {
+    name: "ada-3",
+    crew: "ada",
+    harness: "codex",
+    state: "stopped",
+    endedBy: "exit",
+    interrupted: true,
+    itemsFree: ITEMS_FREE,
+  });
+  assert.equal((await run(start, "--harness", "codex")).code, 0);
+  ports.codexInterrupt = async () => {
+    throw new Error("no answer");
+  };
+  const failed = await run(stop, "ada-3");
+  assert.equal(failed.code, 1);
+  assert.equal(failed.report.sessions[0].state, "stopped");
+  assert.deepEqual(codes(failed.report), ["codex-turn-not-interrupted"]);
+});
+
+test("a session that cannot be verified is reported and gets no key or signal", async (t) => {
+  const { client, run, signals } = await running(t);
+  client("ada").process.cwd = "/elsewhere";
+  const { code, report } = await run(stop, "ada");
+  assert.equal(code, 1);
+  assert.deepEqual(codes(report), ["session-blocked"]);
+  assert.match(report.problems[0].message, /identity is ambiguous/);
+  assert.deepEqual([client("ada").received, signals], [[], []]);
+});
+
+test("a session that never reached its checkout stops too", async (t) => {
+  const { client, root, run, state } = await running(t);
+  state.crews[0]!.claudeLaunchCwd = root;
+  client("ada").process.cwd = root;
+  const { code, report } = await run(stop, "ada");
+  assert.equal(code, 0);
+  assert.equal(report.sessions[0].endedBy, "exit");
+});
+
+test("stop finds a Vibe session by the evidence of its hook, after a reset too", async (t) => {
+  const { client, run, state } = workspace(t, (dir) => [crew("ada", { cwd: dir })]);
+  assert.equal((await run(start, "--harness", "mistral")).code, 0);
+  const [member] = state.crews[0]!.sessions;
+  member!.conversation = id(5);
+  assert.equal((await run(stop, "ada")).code, 1, "no evidence of the new conversation");
+  member!.mistralSession = { ...(member!.mistralSession as object), nativeId: id(5) };
+  const { code, report } = await run(stop, "ada");
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.equal(client("ada").running, false);
+});
+
+test("stop --all pauses wakes, then stops the sessions and then the runner", async (t) => {
+  const { clients, ports, root, run, state } = await running(t, { delivery: { managed: true } });
+  const receipt = { method: "none", pid: null, problems: [], stopped: true, warnings: [] };
+  let locksFree = true;
+  const calls: string[][] = [];
+  ports.dk = (args, env = {}) => {
+    calls.push(args);
+    assert.ok(clients.every((found) => !found.running));
+    assert.equal(env.CODEX_THREAD_ID, undefined);
+    return { status: 0, stdout: JSON.stringify({ schema: 1, locksFree, ...receipt }) };
+  };
+  ports.env = { ...ports.env, CODEX_THREAD_ID: id(3) };
+  const { code, report } = await run(stop, "--all");
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.equal(state.paused, true);
+  assert.deepEqual(report.wakes, { paused: true });
+  assert.deepEqual(report.runner, { action: "already-stopped" });
+  assert.deepEqual(calls, [["runner", "stop", "--root", root]]);
+  locksFree = false;
+  const unverified = await run(stop, "--all");
+  assert.equal(unverified.code, 1);
+  assert.deepEqual(codes(unverified.report), ["runner-blocked"]);
+  assert.match(unverified.report.runner.reason, /no stop receipt with the locks free/);
+});
+
+test("stop changes nothing when the wake pause fails", async (t) => {
+  const { clients, ports, run } = await running(t);
+  ports.setWakePaused = async () => {
+    throw new Error("wake lock busy");
+  };
+  await assert.rejects(run(stop, "--all"), /wake lock busy/);
+  assert.ok(clients.every((found) => found.running));
 });

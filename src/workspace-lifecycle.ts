@@ -13,6 +13,9 @@ export function workspaceWakeControl(root: string, ports: Ports): WakeControl {
 }
 
 // Keep the whole start/stop operation outside the narrower session resume lock.
-export function withWorkspaceLifecycle<T>(layout: Layout, operation: () => Promise<T>): Promise<T> {
-  return resumeLock(resolve(layout.stateDir, "workspace-lifecycle.lock"), operation);
+export function withWorkspaceLifecycle<T>(
+  { stateDir }: Pick<Layout, "stateDir">,
+  operation: () => Promise<T>,
+): Promise<T> {
+  return resumeLock(resolve(stateDir, "workspace-lifecycle.lock"), operation);
 }

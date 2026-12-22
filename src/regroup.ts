@@ -3,26 +3,26 @@ import { resolve } from "node:path";
 
 import { EXIT_OK, EXIT_PROBLEMS, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
 import {
+  crewCheck,
   errorMessage,
-  pendingQuestionRoles,
-  readRoleList,
-  resolveAddresses,
-  roleEntry,
-  workspaceLayout,
+  pendingQuestionSessions,
+  readCrewList,
+  selectedSessions,
+  sessionEntry,
 } from "./coordination-cli.ts";
-import { namePrompt } from "./frontend-stop.ts";
+import { namePrompt } from "./pane-prompt.ts";
 import { type Problem, problem } from "./problems.ts";
 import {
   type GroupingContext,
+  groupingContext,
   groupingFor,
-  groupingPorts,
   isStranded,
   readLastRegroup,
   recordRegroup,
   scheduleRegroup,
 } from "./session-grouping.ts";
-import { observeRegisteredSessions, processes } from "./session-observation.ts";
-import { instructMoved, resumeLock, unsentProblem } from "./sessions.ts";
+import { processes } from "./session-observation.ts";
+import { instructMoved, isUnsent, resumeLock, unsentProblem, workOf } from "./sessions.ts";
 import type {
   Group,
   Harness,
@@ -32,7 +32,6 @@ import type {
   Regrouped,
   Request,
   Session,
-  WorkspaceSettings,
 } from "./types.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
@@ -50,7 +49,7 @@ interface Outcome extends Regrouped {
 }
 
 interface Result extends Outcome {
-  role: string;
+  name: string;
   harness: Harness;
 }
 
@@ -93,34 +92,15 @@ const failure = (reason: string): Regrouped => ({
 });
 
 class Regroup {
-  readonly #ports: Ports;
-  readonly #root: string;
-  readonly #settings: WorkspaceSettings;
   readonly #context: GroupingContext;
-  readonly roles: string[];
+  readonly names: string[];
 
   constructor(ports: Ports, request: Request) {
-    this.#ports = ports;
-    this.#root = workspaceRoot(ports.env ?? process.env, request);
-    this.#settings = readWorkspaceSettings(this.#root, ports.readFile);
-    const roleList = readRoleList(ports, this.#root);
-    this.roles = request.all
-      ? Object.keys(roleList.roles)
-      : resolveAddresses(roleList, request.addresses);
-    this.#context = {
-      ports: groupingPorts(ports),
-      settings: this.#settings,
-      roleList,
-      stateDir: workspaceLayout(roleList).stateDir,
-      observe: (role) =>
-        observeRegisteredSessions(roleList, this.#settings, ports).find(
-          (session) => session.role === role,
-        ),
-      current: () => {
-        const current = readRoleList(ports, this.#root);
-        return current.revision === roleList.revision ? current : null;
-      },
-    };
+    const root = workspaceRoot(ports.env ?? process.env, request);
+    const settings = readWorkspaceSettings(root, ports.readFile);
+    const crewList = readCrewList(ports, root);
+    this.names = selectedSessions(crewList, request);
+    this.#context = groupingContext(ports, settings, crewList);
   }
 
   /** Hold both locks that start and stop hold, so that no two commands type in one pane. */
@@ -139,13 +119,14 @@ class Regroup {
     if (obstacle) {
       return obstacle;
     }
-    const pending = (this.#ports.pendingRoles ?? pendingQuestionRoles)(this.#ports, this.#root);
-    return pending.has(session.role) ? "The role has a pending question" : null;
+    const { crewList, ports } = this.#context;
+    const pending = (ports.pendingSessions ?? pendingQuestionSessions)(ports, crewList.root);
+    return pending.has(session.name) ? "The session has a pending question" : null;
   }
 
-  async #regroup(role: string, schedule: boolean): Promise<Outcome> {
-    const session = this.#context.observe(role);
-    if (!session || ["dead", "missing", "unbound"].includes(session.state ?? "")) {
+  async #regroup(name: string, schedule: boolean): Promise<Outcome> {
+    const session = this.#context.observe(name);
+    if (!session || ["dead", "missing"].includes(session.state ?? "")) {
       const reason = "The session is not running";
       return { action: "unchanged", reason, group: { state: "none", directory: null, reason } };
     }
@@ -165,7 +146,7 @@ class Regroup {
       return { action: "unchanged", ...(group.reason ? { reason: group.reason } : {}), group };
     }
     if (schedule && this.#own(session)) {
-      scheduleRegroup(this.#context.ports.tmux, this.#root, role);
+      scheduleRegroup(this.#context.ports.tmux, this.#context.crewList.root, name);
       const reason = "This session runs the command, so it is regrouped once it is idle";
       return { action: "scheduled", reason, group };
     }
@@ -173,42 +154,43 @@ class Regroup {
     if (obstacle) {
       return skipped(obstacle, group);
     }
-    if (this.#context.current() === null) {
-      return skipped("The registry changed; retry regroup", group);
+    if (this.#context.current(name) === null) {
+      return skipped("The session's record changed; retry regroup", group);
     }
     const applied = await groupingFor(session.harness).apply(this.#context, session);
-    if (!stranded || this.#context.observe(role)?.state !== "live") {
+    if (!stranded || this.#context.observe(name)?.state !== "live") {
       return applied;
     }
     // An interrupted start did not send them.
-    const { ports, roleList } = this.#context;
+    const { crewList, ports } = this.#context;
+    const check = crewCheck(ports, crewList.root, [session.crew]);
     return {
       reason: "The session was outside its checkout and moved there",
       ...applied,
-      orientation: await instructMoved({ ...this.#ports, sleep: ports.sleep }, roleList, role),
+      orientation: await instructMoved(this.#context, name, workOf(check, name)),
     };
   }
 
-  /** Regroup ROLE. SCHEDULE is whether the caller's own session is handed to a detached process. */
-  async run(role: string, schedule: boolean): Promise<Result> {
+  /** Regroup the session NAME. SCHEDULE is whether the caller's own session is handed to a detached process. */
+  async run(name: string, schedule: boolean): Promise<Result> {
     try {
-      return this.#finish(role, await this.#regroup(role, schedule));
+      return this.#finish(name, await this.#regroup(name, schedule));
     } catch (error) {
-      return this.fail(role, error);
+      return this.fail(name, error);
     }
   }
 
-  fail(role: string, error: unknown): Result {
-    return this.#finish(role, failure(errorMessage(error)));
+  fail(name: string, error: unknown): Result {
+    return this.#finish(name, failure(errorMessage(error)));
   }
 
-  /** Wait, without a lock, until ROLE can be regrouped, and then regroup it. */
-  async runWhenIdle(role: string): Promise<Result> {
+  /** Wait, without a lock, until the session NAME can be regrouped, and then regroup it. */
+  async runWhenIdle(name: string): Promise<Result> {
     const { now, sleep } = this.#context.ports;
     const deadline = now() + IDLE_WAIT_MS;
     for (;;) {
       const last = now() >= deadline;
-      const session = this.#context.observe(role);
+      const session = this.#context.observe(name);
       const ready =
         session && (session.state === "live" || isStranded(session))
           ? // eslint-disable-next-line no-await-in-loop
@@ -216,7 +198,7 @@ class Regroup {
           : session?.state !== "blocked";
       if (last || ready) {
         // eslint-disable-next-line no-await-in-loop
-        const result = await this.locked(LOCK_WAIT_SECONDS, () => this.run(role, false));
+        const result = await this.locked(LOCK_WAIT_SECONDS, () => this.run(name, false));
         if (last || result.action !== "skipped") {
           return result;
         }
@@ -227,40 +209,35 @@ class Regroup {
   }
 
   /** Name the result, and record it for status unless nothing was to do. */
-  #finish(role: string, regrouped: Outcome): Result {
-    const { ports, roleList, stateDir } = this.#context;
-    const { conversations, harness } = roleEntry(roleList, role);
+  #finish(name: string, regrouped: Outcome): Result {
+    const { crewList, ports, stateDir } = this.#context;
+    const { conversation, harness } = sessionEntry(crewList, name);
     const { action, reason } = regrouped;
-    const id = conversations[harness];
-    if (id !== null) {
-      const at = new Date(ports.now()).toISOString();
-      if (action !== "unchanged" || readLastRegroup(stateDir, id)) {
-        recordRegroup(stateDir, id, { at, action, ...(reason ? { reason } : {}) });
-      }
+    const at = new Date(ports.now()).toISOString();
+    if (action !== "unchanged" || readLastRegroup(stateDir, conversation)) {
+      recordRegroup(stateDir, conversation, { at, action, ...(reason ? { reason } : {}) });
     }
-    return { role, harness, ...regrouped };
+    return { name, harness, ...regrouped };
   }
 
   #own(session: Session): boolean {
-    const socket = this.#context.roleList.codexControlSocket;
-    const all = (this.#ports.processes ?? (() => processes("/proc", socket)))();
-    const env = this.#ports.env ?? process.env;
+    const { crewList, ports } = this.#context;
+    const all = (ports.processes ?? (() => processes("/proc", crewList.codexControlSocket)))();
+    const env = ports.env ?? process.env;
     return (
-      runsUnder(all, this.#ports.pid ?? process.pid, session) ||
+      runsUnder(all, ports.pid ?? process.pid, session) ||
       // The app server, not the frontend, runs the commands of a Codex session.
-      (session.harness === "codex" && session.id !== null && env.CODEX_THREAD_ID === session.id)
+      (session.harness === "codex" && env.CODEX_THREAD_ID === session.conversation)
     );
   }
 }
 
 function regroupProblems(results: Result[]): Problem[] {
-  return results.flatMap(({ action, orientation, reason, role }) => [
+  return results.flatMap(({ action, name, orientation, reason }) => [
     ...(action === "skipped" || action === "failed"
-      ? [problem(`regroup-${action}`, `${role}: ${String(reason)}`, role)]
+      ? [problem(`regroup-${action}`, `${name}: ${String(reason)}`, name)]
       : []),
-    ...(["not-sent", "unavailable"].includes(orientation?.state ?? "")
-      ? [unsentProblem(role, orientation)]
-      : []),
+    ...(isUnsent(orientation) ? [unsentProblem(name, orientation)] : []),
   ]);
 }
 
@@ -281,14 +258,14 @@ export async function runRegroup(ports: Ports, request: Request): Promise<number
   const regroup = new Regroup(ports, request);
   const results = request.whenIdle
     ? await Promise.all(
-        regroup.roles.map((role) =>
-          regroup.runWhenIdle(role).catch((error: unknown) => regroup.fail(role, error)),
+        regroup.names.map((name) =>
+          regroup.runWhenIdle(name).catch((error: unknown) => regroup.fail(name, error)),
         ),
       )
-    : await regroup.locked(0, () => pooled(regroup.roles, (role) => regroup.run(role, true)));
+    : await regroup.locked(0, () => pooled(regroup.names, (name) => regroup.run(name, true)));
   const problems = regroupProblems(results);
   (ports.output ?? console.log)(
-    JSON.stringify({ schema: 2, sessions: results, problems, warnings: [] }, null, 2),
+    JSON.stringify({ schema: 3, sessions: results, problems, warnings: [] }, null, 2),
   );
   return problems.length ? EXIT_PROBLEMS : EXIT_OK;
 }

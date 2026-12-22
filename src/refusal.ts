@@ -12,10 +12,3 @@ export class Refusal extends Error {
     this.detail = detail;
   }
 }
-
-/** An ADDRESS that names no registered app or role. */
-export class UnknownAddress extends Refusal {
-  constructor(address: string) {
-    super("unknown-address", `Unknown ADDRESS ${address}`, { address });
-  }
-}

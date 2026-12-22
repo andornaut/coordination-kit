@@ -243,18 +243,25 @@ export function installedMessaging(root: string): InstalledCli {
   return installedCli(root, coordinationCli);
 }
 
-const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+const workspaceCli: KitCli = {
+  name: workspacePackage.name,
+  bin: "workspace-kit",
+  label: "Workspace Kit",
+};
 
-/** The quoted shell command that runs a Coordination Kit CLI for a workspace root. */
-export function cliCommand(cli: string, root: string): string {
-  return `node ${shellQuote(cli)} --root ${shellQuote(root)}`;
-}
-
-/** The quoted shell command that runs the workspace's installed Coordination Kit CLI. */
-export function coordinationCommand(root: string): string {
-  const { cli, reason } = installedMessaging(root);
-  if (cli === undefined) {
-    throw new Error(reason);
-  }
-  return cliCommand(cli, root);
+/** One line for each kit installed at ROOT: its purpose and its exact command. */
+export function kitCommands(root: string): string[] {
+  const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+  return (
+    [
+      [coordinationCli, "messages, questions and work items"],
+      [workspaceCli, "start, stop, status and grouping of sessions"],
+      [deliveryCli, "shipping"],
+    ] as const
+  ).flatMap(([kit, purpose]) => {
+    const { cli } = installedCli(root, kit);
+    return cli === undefined
+      ? []
+      : [`${kit.label}, ${purpose}: node ${quote(cli)} --root ${quote(root)} help`];
+  });
 }

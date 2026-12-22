@@ -1,25 +1,25 @@
-import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 
-import { ESTABLISH_TIMEOUT_MS, MOVE_STEP_TIMEOUT_MS, moveSession } from "./claude-grouping.ts";
+import { moveSession } from "./claude-grouping.ts";
 import {
   CHANNEL_SERVER,
   ClaudePane,
   FrontendExited,
   type PanePorts,
   StepFailed,
-  TYPED_TIMEOUT_MS,
 } from "./claude-pane.ts";
+import { startCodexThread } from "./codex-thread.ts";
 import { codexThreadName } from "./codex-thread-name.ts";
-import { EXIT_OK, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
+import { EXIT_OK, EXIT_PROBLEMS, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
 import {
+  crewCheck,
+  crewEntry,
   errorMessage,
-  readRoleList,
-  roleCheckBlock,
-  roleEntry,
-  selectedRoles,
-  workspaceLayout,
+  joinCrew,
+  launchDecision,
+  readCrewList,
+  sessionEntry,
 } from "./coordination-cli.ts";
 import {
   assertNotifyAddresses,
@@ -31,37 +31,41 @@ import {
   startRunner,
   workspaceDk,
 } from "./delivery-runner.ts";
-import { classifyPane, PROMPT_REASONS } from "./frontend-stop.ts";
+import { classifyPane, PROMPT_REASONS } from "./pane-prompt.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
-import { CODEX_NOT_IDLE, groupingFor, recordRegroup, scheduleRegroup } from "./session-grouping.ts";
-import { observeRegisteredSessions, runTmux } from "./session-observation.ts";
+import {
+  CODEX_NOT_IDLE,
+  type GroupingContext,
+  groupingContext,
+  groupingFor,
+  recordRegroup,
+  scheduleRegroup,
+} from "./session-grouping.ts";
+import { observeSessions } from "./session-observation.ts";
 import { modeMatches, remoteMatches, reportedSession } from "./session-plan.ts";
 import {
   instructMoved,
+  isUnsent,
+  launchPlanned,
   LaunchRefused,
-  launchSessions,
   resumeLock,
   unsentProblem,
   unverifiedGroupProblems,
 } from "./sessions.ts";
 import type {
-  CodexThreadNamePort,
+  CrewCheckReport,
+  CrewList,
   DkPort,
   Env,
   Group,
+  Harness,
   Json,
   LastRegroup,
-  Layout,
   NameStatus,
-  Orientation,
   Ports,
   Regrouped,
   Request,
-  RoleList,
   Session,
-  StartupInstructions,
-  WakeControl,
-  WorkspaceSettings,
 } from "./types.ts";
 import { withWorkspaceLifecycle, workspaceWakeControl } from "./workspace-lifecycle.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
@@ -90,10 +94,8 @@ export function verifyStarted(status: RunnerStatus, expectedPid: number | undefi
   return problems;
 }
 
-export { classifyPane };
-
 export interface PromptItem {
-  role: string;
+  name: string;
   pane: string;
   channel?: string | undefined;
   confirmed?: boolean;
@@ -152,103 +154,87 @@ export async function confirmChannelPrompts(
   return finished;
 }
 
-export interface RoleResult {
-  role: string;
-  harness?: string;
-  state: string | undefined;
-  action?: string | undefined;
-  pane?: string | undefined;
-  reason?: string;
-  problemCode?: ProblemCode | undefined;
-  /** The directory a Claude session launched in before moving to its checkout. */
-  launchCwd?: string;
-  /** The group of a launched Claude session. */
-  group?: Group;
+interface SessionResult extends Pick<
+  Session,
+  | "action"
+  | "crew"
+  | "group"
+  | "groupingReason"
+  | "groupingStatus"
+  | "harness"
+  | "hookReason"
+  | "launchCwd"
+  | "name"
+  | "orientation"
+  | "pane"
+  | "problemCode"
+  | "reason"
+  | "regroup"
+  | "work"
+> {
+  state: string;
+  /** Whether start created the conversation. */
+  created: boolean;
   /** A turn kept the session from being regrouped. */
   busy?: true;
-  regroup?: LastRegroup;
-  roleCheck?: unknown;
-  prompt?: string | undefined;
-  /** The Codex thread name outcome: `set`, `unchanged` or `failed` with `nameReason`. */
+  prompt?: string;
+  /** The Codex thread name outcome, `failed` with `nameReason`. */
   nameStatus?: NameStatus | "failed";
   nameReason?: string;
-  hookReason?: string;
-  groupingStatus?: Session["groupingStatus"];
-  groupingReason?: string;
-  instructions?: StartupInstructions | null;
-  orientation?: Orientation;
 }
 
-/** The actions after which a session runs: launched, kept, or kept with repaired markers. */
-const RUNNING_ACTIONS = ["launch-requested", "preserved", "markers-repaired"];
-
 /**
- * Name a Codex session's thread with its title. A failure never blocks the launch: it is
- * reported in the role's result and as a problem.
+ * Name a Codex session's thread. A failure never blocks the launch: it is reported in the session's
+ * result and as a problem.
  */
 async function nameThread(
-  name: CodexThreadNamePort,
-  socket: string | null,
-  session: Session,
-): Promise<Pick<RoleResult, "nameStatus" | "nameReason">> {
-  if (
-    session.harness !== "codex" ||
-    !session.id ||
-    !session.title ||
-    !RUNNING_ACTIONS.includes(session.action ?? "")
-  ) {
+  { crewList, ports }: GroupingContext,
+  { conversation, harness, name }: Session,
+): Promise<Pick<SessionResult, "nameStatus" | "nameReason">> {
+  if (harness !== "codex") {
     return {};
   }
-  if (socket === null) {
-    return { nameStatus: "failed", nameReason: "role list reports no Codex control socket" };
-  }
   try {
-    return { nameStatus: await name(socket, session.id, session.title) };
+    const socket = crewList.codexControlSocket;
+    if (socket === null) {
+      throw new Error("crew list reports no Codex control socket");
+    }
+    return {
+      nameStatus: await (ports.codexThreadName ?? codexThreadName)(socket, conversation, name),
+    };
   } catch (error) {
     return { nameStatus: "failed", nameReason: errorMessage(error) };
   }
 }
 
-// Launch one role's session in its working directory with every start port. Coordination Kit's role
-// check must pass or confirm an exact saved Vibe binding.
-export async function launchRole(
-  ports: Ports & { launchSessions: NonNullable<Ports["launchSessions"]> },
-  roleList: RoleList,
-  role: string,
-): Promise<RoleResult> {
-  const { revision, root } = roleList;
-  const { conversations, harness } = roleEntry(roleList, role);
-  const block = roleCheckBlock(
-    ports,
-    root,
-    role,
-    harness === "mistral" && conversations.mistral
-      ? { revision, conversation: conversations.mistral }
-      : undefined,
+/**
+ * Launch the session NAME, or keep it when it is live. CHECK is the crew check before the launch, and
+ * FRESH is whether start added the session.
+ */
+async function startSession(
+  context: GroupingContext,
+  check: CrewCheckReport,
+  name: string,
+  fresh: boolean,
+): Promise<SessionResult> {
+  const entry = sessionEntry(context.crewList, name);
+  const { crew, harness } = entry;
+  const label = { name, crew, harness, created: false };
+  const decision = launchDecision(
+    check.sessions.find((session) => session.name === name),
+    entry,
+    fresh,
   );
-  if (block) {
-    return { role, state: "blocked", ...block };
+  if ("reason" in decision) {
+    return { ...label, state: "blocked", reason: decision.reason };
   }
-  let session: Session | undefined;
+  const { create } = decision;
+  let session: Session;
   try {
-    [session] = await ports.launchSessions(
-      ports,
-      {
-        command: "start",
-        addresses: [role],
-        all: false,
-        root,
-        help: false,
-        send: false,
-      },
-      revision,
-    );
-    if (session === undefined) {
-      throw new Error(`${role}: no session launched`);
-    }
+    session = await launchPlanned(context, { create, name });
   } catch (error) {
     return {
-      role,
+      ...label,
       state: "blocked",
       reason: errorMessage(error),
       ...(error instanceof LaunchRefused && error.problemCode
@@ -256,36 +242,76 @@ export async function launchRole(
         : {}),
     };
   }
-  const state = session.observedState ?? session.state;
+  const { action, groupingReason, groupingStatus, hookReason, launchCwd, orientation, work } =
+    session;
+  const state = session.observedState ?? "unverified";
   return {
-    role,
-    harness: session.harness,
+    ...label,
+    created: create && action === "launch-requested",
     state,
-    action: session.action,
-    pane: session.pane,
+    ...(action ? { action } : {}),
+    ...(session.pane ? { pane: session.pane } : {}),
     ...(state !== "live" && session.reason ? { reason: session.reason } : {}),
-    ...(state === "blocked" && !session.reason ? { reason: UNEXPLAINED } : {}),
-    ...(session.launchCwd ? { launchCwd: session.launchCwd } : {}),
-    ...((session.launchCwd || session.remoteControl) &&
-    session.action === "launch-requested" &&
-    session.orientation
-      ? { orientation: session.orientation }
-      : {}),
-    ...(session.hookReason ? { hookReason: session.hookReason } : {}),
-    ...(session.groupingStatus ? { groupingStatus: session.groupingStatus } : {}),
-    ...(session.groupingReason ? { groupingReason: session.groupingReason } : {}),
-    ...(session.harness === "mistral"
-      ? {
-          ...(session.instructions !== undefined ? { instructions: session.instructions } : {}),
-          ...(session.orientation ? { orientation: session.orientation } : {}),
-        }
-      : {}),
-    ...(await nameThread(
-      ports.codexThreadName ?? codexThreadName,
-      roleList.codexControlSocket,
-      session,
-    )),
+    ...(launchCwd ? { launchCwd } : {}),
+    ...(orientation ? { orientation } : {}),
+    ...(work ? { work } : {}),
+    ...(hookReason ? { hookReason } : {}),
+    ...(groupingStatus ? { groupingStatus } : {}),
+    ...(groupingReason ? { groupingReason } : {}),
+    ...(await nameThread(context, session)),
   };
+}
+
+/** Choose the conversation of a new session of CREW, join it, and return the session's name. */
+async function addSession(
+  ports: Ports,
+  crewList: CrewList,
+  crew: string,
+  harness: Harness,
+): Promise<string> {
+  let conversation: string = randomUUID();
+  if (harness === "codex") {
+    const { base, codexNativeCwd } = crewEntry(crewList, crew);
+    const socket = crewList.codexControlSocket;
+    if (socket === null) {
+      throw new Error("crew list reports no Codex control socket");
+    }
+    const create = ports.codexThreadStart ?? startCodexThread;
+    conversation = await create(socket, codexNativeCwd, base);
+  }
+  return joinCrew(ports, crewList.root, { conversation, crew, harness }).name;
+}
+
+/** Add sessions of HARNESS until each of CREWS has COUNT. A crew that fails keeps those it has. */
+async function fillCrews(
+  ports: Ports,
+  crewList: CrewList,
+  crews: string[],
+  harness: Harness,
+  count: number,
+): Promise<{ added: Set<string>; problems: Problem[] }> {
+  const added = new Set<string>();
+  const problems: Problem[] = [];
+  for (const crew of crews) {
+    const members = crewEntry(crewList, crew).sessions.filter(
+      (name) => crewList.sessions[name]?.harness === harness,
+    );
+    try {
+      for (let have = members.length; have < count; have++) {
+        // eslint-disable-next-line no-await-in-loop
+        added.add(await addSession(ports, crewList, crew, harness));
+      }
+    } catch (error) {
+      problems.push(
+        problem(
+          "session-not-created",
+          `${crew}: no ${harness} session created: ${errorMessage(error)}`,
+          crew,
+        ),
+      );
+    }
+  }
+  return { added, problems };
 }
 
 interface RunnerPorts {
@@ -334,7 +360,7 @@ export function formatReport(
 ): string {
   return JSON.stringify(
     {
-      schema: 2,
+      schema: 3,
       sessions: sessions.map(reportedSession),
       runner,
       wakes,
@@ -352,7 +378,7 @@ const UNEXPLAINED = "The session could not be verified. Inspect its pane";
 /** A problem for each blocked session and a blocked runner, as start and stop report them. */
 export function blockedProblems(
   sessions: {
-    role: string;
+    name: string;
     state?: string | undefined;
     reason?: string | undefined;
     problemCode?: ProblemCode | undefined;
@@ -365,8 +391,8 @@ export function blockedProblems(
       .map((session) =>
         problem(
           session.problemCode ?? "session-blocked",
-          `${session.role}: ${session.reason ?? UNEXPLAINED}`,
-          session.role,
+          `${session.name}: ${session.reason ?? UNEXPLAINED}`,
+          session.name,
         ),
       ),
     ...(runner?.action === "blocked"
@@ -375,64 +401,50 @@ export function blockedProblems(
   ];
 }
 
-/** Each Codex thread start could not name, which blocks nothing. */
-function threadNameProblems(roles: RoleResult[]): Problem[] {
-  return roles
-    .filter((result) => result.nameStatus === "failed")
-    .map((result) =>
-      problem(
-        "codex-thread-name-failed",
-        `${result.role}: Codex thread name not set: ${result.nameReason}`,
-        result.role,
-      ),
-    );
-}
+/** A problem, which blocks nothing, for each of RESULTS that has a REASON. */
+const notices = (
+  results: SessionResult[],
+  code: ProblemCode,
+  text: string,
+  reason: (result: SessionResult) => string | undefined,
+): Problem[] =>
+  results.flatMap((result) => {
+    const found = reason(result);
+    return found === undefined
+      ? []
+      : [problem(code, `${result.name}: ${text}: ${found}`, result.name)];
+  });
 
-function mergePrompts(roles: RoleResult[], prompts: PromptItem[]): RoleResult[] {
-  return roles.map((role) => {
-    const prompt = prompts.find((item) => item.role === role.role);
+function mergePrompts(results: SessionResult[], prompts: PromptItem[]): SessionResult[] {
+  return results.map((result) => {
+    const prompt = prompts.find(({ name }) => name === result.name);
     if (!prompt) {
-      return role;
+      return result;
     }
     return prompt.blocked
-      ? { ...role, state: "blocked", reason: prompt.blocked }
-      : { ...role, prompt: prompt.result };
+      ? { ...result, state: "blocked", reason: prompt.blocked }
+      : { ...result, ...(prompt.result ? { prompt: prompt.result } : {}) };
   });
 }
 
 /** How long start waits for a prompt it can type in. */
 const READY_TIMEOUT_MS = 30000;
-/** The longest wait between the launch prompt and the checkout. */
-export const MOVE_TIMEOUT_MS =
-  ESTABLISH_TIMEOUT_MS + READY_TIMEOUT_MS + TYPED_TIMEOUT_MS + MOVE_STEP_TIMEOUT_MS;
 
 /**
- * Verify the group of each launched session, move it to its checkout, and then send it its startup
+ * Verify the group of a launched session, move it to its checkout, and then send it its startup
  * instructions. The group is the repository of the directory in which the session registers, so it
- * comes before the move. Sessions proceed independently. A session that does not arrive is blocked
- * and preserved. One whose group is not verified still moves.
+ * comes before the move. A session that does not arrive is blocked and preserved. One whose group is
+ * not verified still moves.
  */
-export function reachCheckouts(
-  ports: PanePorts & Ports,
-  roleList: RoleList,
-  settings: WorkspaceSettings,
-  roles: RoleResult[],
-): Promise<RoleResult[]> {
-  return Promise.all(roles.map((role) => reachCheckout(ports, roleList, settings, role)));
-}
-
 async function reachCheckout(
-  ports: PanePorts & Ports,
-  roleList: RoleList,
-  settings: WorkspaceSettings,
-  role: RoleResult,
-): Promise<RoleResult> {
-  const { cwd } = roleEntry(roleList, role.role);
-  const observe = () =>
-    observeRegisteredSessions(roleList, settings, ports).find(
-      (session) => session.role === role.role,
-    );
-  const pane = new ClaudePane(ports, String(role.pane), CHANNEL_SERVER, observe);
+  context: GroupingContext,
+  result: SessionResult,
+): Promise<SessionResult> {
+  const { launchCwd, name, work } = result;
+  const { cwd } = sessionEntry(context.crewList, name);
+  const pane = new ClaudePane(context.ports, String(result.pane), CHANNEL_SERVER, () =>
+    context.observe(name),
+  );
   let established: Regrouped | undefined;
   try {
     const session = await pane.until(READY_TIMEOUT_MS, () =>
@@ -441,30 +453,22 @@ async function reachCheckout(
     if (!session) {
       throw new StepFailed("The session could not be verified");
     }
-    const context = {
-      ports,
-      settings,
-      roleList,
-      stateDir: workspaceLayout(roleList).stateDir,
-      observe,
-      current: () => roleList,
-    };
-    established = await groupingFor("claude").establish(context, session, false);
+    established = await groupingFor("claude").establish(context, session, result.created);
     await moveSession(pane, cwd, READY_TIMEOUT_MS, false);
   } catch (error) {
     const exited = error instanceof FrontendExited;
     return {
-      ...role,
+      ...result,
       ...(established ? { group: established.group } : {}),
       ...(established?.busy ? { busy: true } : {}),
       state: "blocked",
       problemCode:
-        exited && role.launchCwd
+        exited && launchCwd
           ? "checkout-not-reached"
           : (pane.session?.problemCode ?? "session-blocked"),
       reason: [
         exited
-          ? `Frontend exited before it ${role.launchCwd ? "reached its checkout" : "was ready"}`
+          ? `Frontend exited before it ${launchCwd ? "reached its checkout" : "was ready"}`
           : pane.session?.reason,
         exited ? "" : errorMessage(error),
       ]
@@ -472,233 +476,183 @@ async function reachCheckout(
         .join(". "),
     };
   }
-  const launched = { ...role };
-  delete launched.reason;
-  const moved: RoleResult = {
-    ...launched,
+  const moved = { ...result };
+  delete moved.reason;
+  return {
+    ...moved,
     group: established.group,
     ...(established.busy ? { busy: true } : {}),
     state: "live",
+    orientation: await instructMoved(context, name, work ?? { items: [], lost: [] }),
   };
-  const orientation = await instructMoved(ports, roleList, role.role, role.orientation);
-  return { ...moved, orientation };
 }
 
 /** Whether a Codex conversation kept its earlier directory because it was not idle at its launch. */
-const deferred = ({ action, groupingStatus }: RoleResult): boolean =>
+const deferred = ({ action, groupingStatus }: SessionResult): boolean =>
   action === "launch-requested" && groupingStatus === "deferred";
 
-/** Schedule the regroup of each session that a turn kept from it. A failure leaves it to the user. */
-function scheduleBusy(ports: PanePorts, roleList: RoleList, roles: RoleResult[]): RoleResult[] {
-  const { root, stateDir } = workspaceLayout(roleList);
-  return roles.map((result) => {
-    const { conversations, harness } = roleEntry(roleList, result.role);
-    const id = conversations[harness];
-    if (!(result.busy || deferred(result)) || id === null) {
-      return result;
-    }
-    const regroup: LastRegroup = {
-      at: new Date(ports.now()).toISOString(),
-      action: "scheduled",
-      reason: result.busy ? "The session was busy during start" : CODEX_NOT_IDLE,
-    };
-    try {
-      scheduleRegroup(ports.tmux, root, result.role);
-      recordRegroup(stateDir, id, regroup);
-      return { ...result, regroup };
-    } catch {
-      return result;
-    }
-  });
-}
-
-/** Each launched Claude session that is live without its startup instructions, which blocks nothing. */
-function unsentProblems(roles: RoleResult[]): Problem[] {
-  return roles
-    .filter(
-      ({ harness, orientation, state }) =>
-        harness === "claude" &&
-        state === "live" &&
-        orientation !== undefined &&
-        ["not-sent", "unavailable"].includes(orientation.state),
-    )
-    .map(({ orientation, role }) => unsentProblem(role, orientation));
-}
-
-type StartPorts = Ports &
-  Required<
-    Pick<Ports, "env" | "launchSessions" | "now" | "output" | "readFile" | "sleep" | "tmux">
-  >;
-
-function defaultPorts(): StartPorts {
-  return {
-    readFile: readFileSync,
-    launchSessions,
-    tmux: runTmux,
-    sleep: (ms) => delay(ms),
-    now: () => Date.now(),
-    env: process.env,
-    output: console.log,
+/** Schedule the regroup of a session that a turn kept from it. A failure leaves it to the user. */
+function scheduleBusy(
+  { crewList, ports, stateDir }: GroupingContext,
+  result: SessionResult,
+): SessionResult {
+  if (!result.busy && !deferred(result)) {
+    return result;
+  }
+  const regroup: LastRegroup = {
+    at: new Date(ports.now()).toISOString(),
+    action: "scheduled",
+    reason: result.busy ? "The session was busy during start" : CODEX_NOT_IDLE,
   };
+  try {
+    scheduleRegroup(ports.tmux, crewList.root, result.name);
+    recordRegroup(stateDir, sessionEntry(crewList, result.name).conversation, regroup);
+    return { ...result, regroup };
+  } catch {
+    return result;
+  }
 }
 
 export async function main(
-  overrides: Ports = {},
+  ports: Ports = {},
   argv: string[] = process.argv.slice(2),
 ): Promise<number> {
-  const options = parseCommand(["start", ...argv]);
-  if (options.help) {
-    (overrides.output ?? console.log)(helpText("start"));
+  const request = parseCommand(["start", ...argv]);
+  if (request.help) {
+    (ports.output ?? console.log)(helpText("start"));
     return EXIT_OK;
   }
-  return runStart(overrides, options);
+  return runStart(ports, request);
 }
 
-/** Run a parsed `start` and return its exit code. */
-export async function runStart(overrides: Ports, options: Request): Promise<number> {
-  const ports: StartPorts = { ...defaultPorts(), ...overrides } as StartPorts;
-  const root = workspaceRoot(ports.env, options);
-  const workspaceSettings = readWorkspaceSettings(root, ports.readFile);
-  const roleList = readRoleList(ports, root);
-  const layout = workspaceLayout(roleList);
+/**
+ * Run a parsed `start` and return its exit code. It is also the recovery after a crash, so it relies on
+ * no record of an earlier process.
+ */
+export async function runStart(ports: Ports, request: Request): Promise<number> {
+  const env = ports.env ?? process.env;
+  const root = workspaceRoot(env, request);
+  const settings = readWorkspaceSettings(root, ports.readFile);
+  const before = readCrewList(ports, root);
+  const harness = request.harness!;
+  // Only a start of the whole workspace manages the runner and resumes wakes.
+  const whole = !request.crews.length;
+  const crews = (whole ? Object.keys(before.crews) : request.crews).map(
+    (crew) => crewEntry(before, crew).address,
+  );
+  assertNotifyAddresses(before, settings.deliveryNotify);
   const wake = workspaceWakeControl(root, ports);
-  return withWorkspaceLifecycle(layout, () =>
-    startWorkspace(ports, root, layout, options, wake, roleList, workspaceSettings),
-  );
-}
-
-async function startWorkspace(
-  ports: StartPorts,
-  root: string,
-  layout: Layout,
-  options: Request,
-  wake: WakeControl,
-  roleList: RoleList,
-  settings: WorkspaceSettings,
-): Promise<number> {
-  const { deliveryManaged, deliveryNotify } = settings;
-  const roles = selectedRoles(roleList, options);
-  assertNotifyAddresses(roleList, deliveryNotify);
-  const wakesWerePaused = wake.paused?.() === true;
-  // Only start --all manages the runner and resumes wakes.
-  const manageRunner = deliveryManaged && options.all;
-  const roleResults: RoleResult[] = [];
-  for (const role of roles) {
-    const { conversations, harness } = roleEntry(roleList, role);
-    // start --all skips roles that Coordination Kit has not bound.
-    if (options.all && conversations[harness] === null) {
-      roleResults.push({ role, harness, state: "unbound", action: "none" });
-    } else {
+  const { stateDir } = groupingContext(ports, settings, before);
+  return withWorkspaceLifecycle({ stateDir }, async () => {
+    const wakesWerePaused = wake.paused?.() === true;
+    const { added, problems: notCreated } = await fillCrews(
+      ports,
+      before,
+      crews,
+      harness,
+      request.count,
+    );
+    const crewList = added.size ? readCrewList(ports, root) : before;
+    const context = groupingContext(ports, settings, crewList);
+    const names = crews
+      .flatMap((crew) => crewEntry(crewList, crew).sessions)
+      .filter((name) => crewList.sessions[name]?.harness === harness)
+      .sort();
+    const check = crewCheck(ports, root, crews);
+    const launched: SessionResult[] = [];
+    for (const name of names) {
       // eslint-disable-next-line no-await-in-loop
-      roleResults.push(await launchRole(ports, roleList, role));
+      launched.push(await startSession(context, check, name, added.has(name)));
     }
-  }
-  const channel = CHANNEL_SERVER;
-  const launched = roleResults
-    .filter(
-      (r): r is RoleResult & { pane: string } =>
-        r.action === "launch-requested" && r.harness === "claude" && Boolean(r.pane),
-    )
-    .map((item) => ({ ...item, channel }));
-  const prompts = await confirmChannelPrompts(ports, 60000, launched);
-  const prompted = mergePrompts(roleResults, prompts);
-  const moved = await reachCheckouts(
-    ports,
-    roleList,
-    settings,
-    prompted.filter(
-      (result) =>
-        (result.launchCwd || (settings.claude.remoteControl && result.harness === "claude")) &&
-        result.action === "launch-requested" &&
-        result.prompt !== undefined,
-    ),
-  );
-  const settled = prompted.map(
-    (result) => moved.find((candidate) => candidate.role === result.role) ?? result,
-  );
-  const runnerPorts: RunnerPorts = {
-    dk: ports.dk ?? workspaceDk(root),
-    env: ports.env,
-  };
-  const runner = manageRunner ? reconcileRunner(runnerPorts, root, deliveryNotify) : null;
-  // Last, because a scheduled regroup waits only a bounded time for the locks of start.
-  const report = scheduleBusy(ports, roleList, settled);
-  const problems = [
-    ...blockedProblems(report, runner),
-    ...unsentProblems(report),
-    ...unverifiedGroupProblems(
-      // A Codex conversation that is not idle at its launch keeps its earlier directory.
-      report.map((result) => {
-        const { regroup, role } = result;
-        const group: Group | undefined = deferred(result)
-          ? { state: "unverified", directory: null, reason: CODEX_NOT_IDLE }
-          : result.group;
-        return { role, ...(group ? { group } : {}), ...(regroup ? { regroup } : {}) };
-      }),
-    ),
-    ...threadNameProblems(report),
-    ...report
-      .filter((result) => result.groupingStatus === "failed")
-      .map((result) =>
-        problem(
-          "codex-thread-grouping-failed",
-          `${result.role}: ${result.groupingReason}`,
-          result.role,
-        ),
+    const prompts = await confirmChannelPrompts(
+      context.ports,
+      60000,
+      launched.flatMap(({ action, name, pane }) =>
+        action === "launch-requested" && harness === "claude" && pane
+          ? [{ name, pane, channel: CHANNEL_SERVER }]
+          : [],
       ),
-    ...report
-      .filter((result) => result.hookReason)
-      .map((result) =>
-        problem(
-          "codex-pane-hook-failed",
-          `${result.role}: Codex title hook not installed: ${result.hookReason}`,
-          result.role,
-        ),
+    );
+    const settled = await Promise.all(
+      mergePrompts(launched, prompts).map((result) =>
+        result.prompt !== undefined && (result.launchCwd || settings.claude.remoteControl)
+          ? reachCheckout(context, result)
+          : result,
       ),
-  ];
-  const finish = (wakes: Json, code: number) => {
-    ports.output(formatReport(report, runner, wakes, problems));
-    return code;
-  };
-  const blocked = report.some((r) => r.state === "blocked") || runner?.action === "blocked";
-  const failed = problems.length > 0;
-  if (wakesWerePaused && options.all && !blocked) {
-    try {
-      await resumeLock(resolve(layout.stateDir, "session-resume.lock"), async () => {
-        const current = readRoleList(ports, root);
-        if (current.revision !== roleList.revision) {
-          throw new Error("Registry changed; retry start");
-        }
-        const sessions = observeRegisteredSessions(current, settings, ports);
-        if (
-          sessions.some(
-            (session) =>
-              session.state !== "unbound" &&
-              (session.state !== "live" ||
-                !remoteMatches(settings, session) ||
-                !modeMatches(settings, session)),
-          )
-        ) {
-          throw new Error("Could not verify every registered session is live");
-        }
-        if (runner) {
-          const env = runnerEnv(runnerPorts.env);
-          const status = runnerStatus(runnerPorts, root, env);
-          if (verifyStarted(status, runner.pid).length) {
-            throw new Error("Could not verify the Delivery Kit runner");
+    );
+    const runnerPorts: RunnerPorts = { dk: ports.dk ?? workspaceDk(root), env };
+    const runner =
+      whole && settings.deliveryManaged
+        ? reconcileRunner(runnerPorts, root, settings.deliveryNotify)
+        : null;
+    // Last, because a scheduled regroup waits only a bounded time for the locks of start.
+    const report = settled.map((result) => scheduleBusy(context, result));
+    const problems = [
+      ...notCreated,
+      ...blockedProblems(report, runner),
+      ...report
+        .filter(({ orientation, state }) => state === "live" && isUnsent(orientation))
+        .map(({ name, orientation }) => unsentProblem(name, orientation)),
+      ...unverifiedGroupProblems(
+        // A Codex conversation that is not idle at its launch keeps its earlier directory.
+        report.map((result) => {
+          const { name, regroup } = result;
+          const group: Group | undefined = deferred(result)
+            ? { state: "unverified", directory: null, reason: CODEX_NOT_IDLE }
+            : result.group;
+          return { name, ...(group ? { group } : {}), ...(regroup ? { regroup } : {}) };
+        }),
+      ),
+      ...notices(
+        report,
+        "codex-thread-name-failed",
+        "Codex thread name not set",
+        ({ nameReason }) => nameReason,
+      ),
+      ...notices(
+        report,
+        "codex-thread-grouping-failed",
+        "Codex conversation not grouped",
+        ({ groupingReason }) => groupingReason,
+      ),
+      ...notices(
+        report,
+        "codex-pane-hook-failed",
+        "Codex title hook not installed",
+        ({ hookReason }) => hookReason,
+      ),
+    ];
+    let wakes: Json = { paused: wakesWerePaused, resumed: false };
+    const blocked =
+      notCreated.length > 0 ||
+      report.some(({ state }) => state === "blocked") ||
+      runner?.action === "blocked";
+    if (wakesWerePaused && whole && !blocked) {
+      try {
+        await resumeLock(resolve(stateDir, "session-resume.lock"), async () => {
+          const ready = (session: Session) =>
+            session.state === "live" &&
+            remoteMatches(settings, session) &&
+            modeMatches(settings, session);
+          if (!observeSessions(readCrewList(ports, root), settings, ports, names).every(ready)) {
+            throw new Error("Could not verify that every started session is live");
           }
-        }
-        if (readRoleList(ports, root).revision !== roleList.revision) {
-          throw new Error("Registry changed; retry start");
-        }
-        await wake.set!(false);
-      });
-    } catch (error) {
-      const reason = errorMessage(error);
-      problems.push(problem("wakes-not-resumed", `wakes not resumed: ${reason}`));
-      return finish({ paused: true, resumed: false, reason }, 1);
+          if (runner) {
+            const status = runnerStatus(runnerPorts, root, runnerEnv(env));
+            if (verifyStarted(status, runner.pid).length) {
+              throw new Error("Could not verify the Delivery Kit runner");
+            }
+          }
+          await wake.set!(false);
+        });
+        wakes = { paused: false, resumed: true };
+      } catch (error) {
+        const reason = errorMessage(error);
+        problems.push(problem("wakes-not-resumed", `wakes not resumed: ${reason}`));
+        wakes = { paused: true, resumed: false, reason };
+      }
     }
-    return finish({ paused: false, resumed: true }, failed ? 1 : 0);
-  }
-  return finish({ paused: wakesWerePaused, resumed: false }, failed ? 1 : 0);
+    (ports.output ?? console.log)(formatReport(report, runner, wakes, problems));
+    return problems.length ? EXIT_PROBLEMS : EXIT_OK;
+  });
 }

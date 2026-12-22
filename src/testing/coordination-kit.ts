@@ -1,56 +1,82 @@
 // A Coordination Kit CLI port that serves its JSON output from a mutable state.
 import { join } from "node:path";
 
-import type { CkPort, ProcessResult } from "../types.ts";
+import type { CkPort, ProcessResult, Work } from "../types.ts";
 
-/**
- * A role list entry. Tests may set any field, including invalid values. `short` defaults to the
- * app ID, `claudeLaunchCwd` to `cwd`, and `instructions`, the role instructions file, to null, a
- * role without role instructions.
- */
-export interface FixtureRole {
+/** A session of a `crew list` entry. Tests may set any field, including invalid values. */
+export interface FixtureSession {
+  name: string;
+  harness: string;
+  conversation: string;
+  joinedAt: string;
+  clearedFrom: string[];
+  codexResetFrom: string[];
+  mistralSession: unknown;
+}
+
+/** A `crew list` entry. */
+export interface FixtureCrew {
   address: string;
   app: string;
   short: string;
-  role: string | null;
-  harness: string;
+  crew: string | null;
+  default: boolean;
+  base: string;
   cwd: string;
+  codexNativeCwd: string;
   claudeLaunchCwd: string;
   instructions: string | null;
-  conversations: Record<string, string | null>;
-  clearedFrom: string[];
-  [field: string]: unknown;
+  sessions: FixtureSession[];
 }
 
-export function roleEntry(
+const nameOf = (base: string, index: number): string => (index ? `${base}-${index + 1}` : base);
+
+const session = (name: string, fields: Partial<FixtureSession>): FixtureSession => ({
+  name,
+  harness: "codex",
+  conversation: "",
+  joinedAt: "2026-12-20T00:00:00.000Z",
+  clearedFrom: [],
+  codexResetFrom: [],
+  mistralSession: null,
+  ...fields,
+});
+
+/**
+ * The crew ADDRESS with SESSIONS, which run on Codex and are named after the crew's base unless they
+ * say otherwise. The base is the app of a crew without a slash, else `SHORT-CREW`.
+ */
+export function crew(
   address: string,
-  fields: Partial<Omit<FixtureRole, "conversations">> & {
-    conversations?: Record<string, string | null>;
-  } = {},
-): FixtureRole {
+  fields: Partial<Omit<FixtureCrew, "sessions">> = {},
+  ...sessions: Partial<FixtureSession>[]
+): FixtureCrew {
+  const [app = "", name = null] = address.split("/");
+  const short = fields.short ?? app;
+  const base = fields.base ?? (name === null ? app : `${short}-${name}`);
+  const cwd = fields.cwd ?? "/workspace";
   return {
     address,
-    app: address,
-    role: null,
-    harness: "codex",
-    cwd: "/workspace",
+    app,
+    crew: name,
+    default: name === null,
+    codexNativeCwd: cwd,
+    claudeLaunchCwd: cwd,
     instructions: null,
-    clearedFrom: [],
-    mistralSession: null,
     ...fields,
-    claudeLaunchCwd: String(fields.claudeLaunchCwd ?? fields.cwd ?? "/workspace"),
-    short: String(fields.short ?? fields.app ?? address),
-    conversations: { claude: null, codex: null, mistral: null, ...fields.conversations },
+    short,
+    base,
+    cwd,
+    sessions: sessions.map((entry, index) => session(entry.name ?? nameOf(base, index), entry)),
   };
 }
 
 export interface FixtureState {
-  revision?: number;
-  roles?: FixtureRole[];
+  revision: number;
+  crews: FixtureCrew[];
   root?: string;
   stateDir?: string;
   codexControlSocket?: string | null;
-  apps?: unknown[];
   /** Each listed app's instructions file by app ID; an app without an entry has none. */
   appInstructions?: Record<string, string | null>;
   questions?: unknown[];
@@ -59,18 +85,20 @@ export interface FixtureState {
   problems?: unknown[];
   /** Warnings `check` reports. */
   warnings?: unknown[];
-  /**
-   * The store sections `status` prints; defaults to an available store with nothing
-   * recorded.
-   */
+  /** The `crew check` problem code of a session, by name. */
+  failures?: Record<string, "codex-socket-unavailable" | "conversation-missing">;
+  /** The work items of a session, by name. */
+  work?: Record<string, Work>;
+  /** What `msg send` prints; defaults to a stored message with an accepted wake. */
+  send?: (args: string[]) => unknown;
+  /** The store sections `status` prints; defaults to an available store with nothing recorded. */
   coordination?: {
     store?: unknown;
     pendingQuestions?: unknown[];
     activeHolds?: unknown[];
     unread?: unknown[];
-    staleChannels?: unknown[];
+    staleServers?: unknown[];
   };
-  [field: string]: unknown;
 }
 
 export type FixturePort = CkPort & {
@@ -78,73 +106,144 @@ export type FixturePort = CkPort & {
   state: FixtureState;
 };
 
+const NO_WORK: Work = { items: [], lost: [] };
+const FAILURES = {
+  "codex-socket-unavailable": "the Codex control socket does not answer",
+  "conversation-missing": "its harness has no such conversation",
+};
+
+/** The arguments of each call among CALLS that starts with COMMAND. */
+export const callsOf = ({ calls }: Pick<FixturePort, "calls">, command: string): string[][] =>
+  calls.map(({ args }) => args).filter((args) => args.join(" ").startsWith(command));
+
+function crewList(state: FixtureState, root: string) {
+  const apps = state.crews.filter(
+    ({ app }, index) => state.crews.findIndex((entry) => entry.app === app) === index,
+  );
+  return {
+    schema: 1,
+    revision: state.revision,
+    root: state.root ?? root,
+    stateDir: state.stateDir ?? join(root, ".coordination-kit"),
+    codexControlSocket: state.codexControlSocket ?? null,
+    apps: apps.map(({ app, cwd, short }) => ({
+      app,
+      name: app,
+      path: cwd,
+      branch: "main",
+      short,
+      instructions: state.appInstructions?.[app] ?? null,
+    })),
+    crews: state.crews.map((entry) => ({
+      ...entry,
+      sessions: entry.sessions.map((member, index) => ({ lead: index === 0, ...member })),
+    })),
+  };
+}
+
+function crewCheck(state: FixtureState, addresses: string[]) {
+  const problems: { code: string; message: string; subject: string }[] = [];
+  const sessions = state.crews
+    .filter(({ address }) => !addresses.length || addresses.includes(address))
+    .flatMap(({ address, sessions: members }) =>
+      members.map(({ conversation, harness, name }) => {
+        const code = state.failures?.[name];
+        if (code) {
+          problems.push({ code, message: `${name}: ${FAILURES[code]}`, subject: name });
+        }
+        return {
+          name,
+          crew: address,
+          harness,
+          conversation,
+          exists:
+            harness === "mistral" || code === "codex-socket-unavailable"
+              ? null
+              : code === undefined,
+          running: null,
+          socket: harness === "codex" ? code !== "codex-socket-unavailable" : null,
+          ...(state.work?.[name] ?? NO_WORK),
+        };
+      }),
+    );
+  const ok = !problems.length;
+  return { schema: 1, ok, revision: state.revision, problems, warnings: [], sessions };
+}
+
+function crewJoin(state: FixtureState, args: string[]): unknown {
+  const [, , address, , harness, , conversation] = args as [
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+  ];
+  const { base, sessions } = state.crews.find((entry) => entry.address === address)!;
+  let member = sessions.find((entry) => entry.conversation === conversation);
+  const joined = member === undefined;
+  if (!member) {
+    const names = new Set(state.crews.flatMap((entry) => entry.sessions.map(({ name }) => name)));
+    let index = 0;
+    while (names.has(nameOf(base, index))) {
+      index++;
+    }
+    member = session(nameOf(base, index), { harness, conversation });
+    sessions.push(member);
+    state.revision++;
+  }
+  const { joinedAt, name } = member;
+  const work = state.work?.[name] ?? NO_WORK;
+  // The start of a session ends the report of what it lost before.
+  if (state.work?.[name]) {
+    state.work[name] = { ...work, lost: [] };
+  }
+  const lead = sessions[0] === member;
+  return {
+    schema: 1,
+    joined,
+    crew: address,
+    session: { name, harness, conversation, lead, joinedAt },
+    ...work,
+    counts: {},
+    next: "coordination-kit msg inbox",
+  };
+}
+
 /**
- * state: {revision, roles: [entries], codexControlSocket?, stateDir?, root?, appInstructions?,
- * questions?: [], paused?: boolean, problems?: [], warnings?: [], coordination?}. Like
- * Coordination Kit, the port reports the --root it was given, a state directory beneath it, and
- * every app of the listed roles with its ID as its name, its first role's cwd as its path, the
- * branch `main`, its short name, and its instructions file from appInstructions, else null.
- * Tests mutate state between calls to simulate concurrent writes.
+ * A port for STATE. Like Coordination Kit, it reports the --root it was given, a state directory
+ * beneath it, and every app of the listed crews with its first crew's cwd as its path. Tests mutate the
+ * state between calls to simulate concurrent writes.
  */
 export function coordinationKit(state: FixtureState): FixturePort {
   const calls: { root: string; args: string[] }[] = [];
   const port = (root: string, args: string[]): ProcessResult => {
     calls.push({ root, args });
     const command = args.slice(0, 2).join(" ");
-    const listed = state.roles ?? [];
     let reply;
-    if (command === "role list") {
-      reply = {
-        schema: 1,
-        revision: state.revision,
-        root: state.root ?? root,
-        stateDir: state.stateDir ?? join(root, ".coordination-kit"),
-        codexControlSocket: state.codexControlSocket ?? null,
-        apps:
-          state.apps ??
-          [...new Set(listed.map((entry) => entry.app))].map((app) => {
-            const first = listed.find((entry) => entry.app === app)!;
-            const instructions = state.appInstructions?.[app] ?? null;
-            return {
-              app,
-              name: app,
-              path: first.cwd,
-              branch: "main",
-              short: first.short,
-              instructions,
-            };
-          }),
-        roles: state.roles,
-      };
-    } else if (command === "role check") {
-      const addresses = args.slice(2);
-      const entries = listed.filter(
-        (entry) => !addresses.length || addresses.includes(entry.address),
-      );
-      return roleCheckReply(state.revision ?? 0, entries, {});
+    let passed = true;
+    if (command === "crew list") {
+      reply = crewList(state, root);
+    } else if (command === "crew check") {
+      reply = crewCheck(state, args.slice(2));
+      passed = reply.ok;
+    } else if (command === "crew join") {
+      reply = crewJoin(state, args);
     } else if (command === "check") {
-      const problems = state.problems ?? [];
-      return {
-        status: problems.length ? 1 : 0,
-        stdout: JSON.stringify({
-          schema: 1,
-          apps: [],
-          ok: !problems.length,
-          problems,
-          warnings: state.warnings ?? [],
-        }),
-        stderr: "",
-      };
+      const { problems = [], warnings = [] } = state;
+      passed = !problems.length;
+      reply = { schema: 1, apps: [], ok: passed, problems, warnings };
     } else if (args[0] === "status") {
       const coordination = { store: { status: "available" }, ...state.coordination };
       reply = {
-        schema: 3,
+        schema: 4,
         root: state.root ?? root,
         filters: { address: null },
         pendingQuestions: [],
         activeHolds: [],
         unread: [],
-        staleChannels: [],
+        staleServers: [],
         ...coordination,
         complete: (coordination.store as { status?: unknown }).status !== "unavailable",
         wakes: { paused: Boolean(state.paused) },
@@ -154,87 +253,12 @@ export function coordinationKit(state: FixtureState): FixturePort {
     } else if (command === "wake pause" || command === "wake resume") {
       state.paused = command === "wake pause";
       reply = { schema: 1, paused: state.paused };
+    } else if (command === "msg send") {
+      reply = state.send?.(args) ?? { message: { state: "sent" }, wake: { status: "accepted" } };
     } else {
       return { status: 2, stdout: "", stderr: `unknown command ${command}` };
     }
-    return { status: 0, stdout: JSON.stringify(reply), stderr: "" };
+    return { status: passed ? 0 : 1, stdout: JSON.stringify(reply), stderr: "" };
   };
   return Object.assign(port, { calls, state });
-}
-
-const ROLE_CHECK_MESSAGES: Record<string, string> = {
-  "codex-socket-unavailable": "the Codex control socket does not answer",
-  "conversation-missing": "its harness has no such conversation",
-  "role-unbound": "the role has no conversation on its harness",
-};
-
-/**
- * The `role check` reply for ENTRIES: each role's facts, and a problem for an unbound role or for
- * a role whose code `failures` gives, with Coordination Kit's message.
- */
-export function roleCheckReply(
-  revision: number,
-  entries: FixtureRole[],
-  failures: Record<string, string>,
-): ProcessResult {
-  const roles = [];
-  const problems = [];
-  for (const entry of entries) {
-    const conversation = entry.conversations[entry.harness] ?? null;
-    const code = failures[entry.address] ?? (conversation === null ? "role-unbound" : null);
-    roles.push({
-      address: entry.address,
-      harness: entry.harness,
-      conversation,
-      bound: conversation !== null,
-      exists: conversation === null || code === "codex-socket-unavailable" ? null : code === null,
-      socket: entry.harness === "codex" ? code !== "codex-socket-unavailable" : null,
-    });
-    if (code !== null) {
-      problems.push({
-        code,
-        message: `${entry.address}: ${ROLE_CHECK_MESSAGES[code] ?? code}`,
-        subject: entry.address,
-      });
-    }
-  }
-  const ok = !problems.length;
-  return {
-    status: ok ? 0 : 1,
-    stdout: JSON.stringify({ schema: 1, ok, problems, revision, roles, warnings: [] }),
-    stderr: "",
-  };
-}
-
-/** Wrap a Coordination Kit port so that `role check` fails for the given addresses. */
-export function failingRoleCheck(ck: CkPort, addresses: string[]): CkPort & { checks: string[][] } {
-  const checks: string[][] = [];
-  const port: CkPort = (root, args, env) => {
-    if (args[0] !== "role" || args[1] !== "check") {
-      return ck(root, args, env);
-    }
-    checks.push(args.slice(2));
-    const failing = args.slice(2).filter((address) => addresses.includes(address));
-    if (!failing.length) {
-      return ck(root, args, env);
-    }
-    return roleCheckReply(
-      1,
-      args
-        .slice(2)
-        .map((address) =>
-          roleEntry(address, { harness: "codex", conversations: { codex: address } }),
-        ),
-      Object.fromEntries(failing.map((address) => [address, "codex-socket-unavailable"])),
-    );
-  };
-  return Object.assign(port, { checks });
-}
-
-/** Wrap a Coordination Kit port so that `msg send` prints the JSON that send returns. */
-export function sendingKit(ck: CkPort, send: (args: string[]) => unknown): CkPort {
-  return (root, args, env) =>
-    args[0] === "msg" && args[1] === "send"
-      ? { status: 0, stdout: JSON.stringify(send(args)), stderr: "" }
-      : ck(root, args, env);
 }

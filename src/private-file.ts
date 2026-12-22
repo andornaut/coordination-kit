@@ -13,6 +13,8 @@ export function writePrivate(path: string, text: string): void {
     throw new Error(`${path} is not an owned file`);
   }
   const temporary = `${path}.${process.pid}.tmp`;
+  // A crash can have left the file of a process that had this PID.
+  rmSync(temporary, { force: true });
   try {
     writeFileSync(temporary, text, { flag: "wx", mode: 0o600 });
     renameSync(temporary, path);

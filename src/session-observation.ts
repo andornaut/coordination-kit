@@ -4,10 +4,10 @@ import { lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { isHarness } from "./coordination-cli.ts";
 import { identity, plan } from "./session-plan.ts";
 import type {
+  CrewList,
   Pane,
   Ports,
   ProcessInfo,
-  RoleList,
   Session,
   SessionSettings,
   Tmux,
@@ -56,9 +56,10 @@ export function processes(proc: string, socket: string | null): ProcessInfo[] {
     const startTime = fields[19];
     const comm = stat.slice(stat.indexOf("(") + 1, stat.lastIndexOf(")"));
     const entry = { pid: Number(pid), ppid };
+    const exited = fields[0] === "Z";
     const harness =
       comm === "vibe-rs" ? "mistral" : isHarness(comm) && comm !== "mistral" ? comm : null;
-    if (!harness) {
+    if (!harness || exited) {
       all.push(entry);
       continue;
     }
@@ -77,9 +78,7 @@ export function processes(proc: string, socket: string | null): ProcessInfo[] {
     all.push({
       ...entry,
       ...frontend,
-      ...(harness === "mistral" && typeof startTime === "string" && /^\d+$/.test(startTime)
-        ? { startTime }
-        : {}),
+      ...(typeof startTime === "string" && /^\d+$/.test(startTime) ? { startTime } : {}),
       ...(cwd === undefined ? { unreadable: "working directory" } : { cwd }),
     });
   }
@@ -93,9 +92,9 @@ const PANE_FIELDS = [
   "window_name",
   "pane_dead",
   "pane_pid",
-  "@session-role",
+  "@session-name",
   "@session-harness",
-  "@agent-thread-id",
+  "@session-conversation",
   "pane_current_command",
   "@session-marker",
   "pane_title",
@@ -133,13 +132,13 @@ export function inspectPanes(all: ProcessInfo[], tmux: Tmux = runTmux): Pane[] {
         : line.split(PANE_SEPARATOR).map((field) => field.replace(/\\(.)/gu, "$1"));
       const [
         pane = "",
-        session = "",
-        name = "",
+        tmuxSession = "",
+        window = "",
         dead,
         pid,
-        role,
+        name,
         harness,
-        id,
+        conversation,
         command = "",
         marker = "",
         title = "",
@@ -154,13 +153,13 @@ export function inspectPanes(all: ProcessInfo[], tmux: Tmux = runTmux): Pane[] {
       }
       return {
         pane,
-        session,
-        name,
+        tmuxSession,
+        window,
         dead: dead === "1",
         shell: SHELLS.has(command),
-        role,
+        name,
         harness,
-        id,
+        conversation,
         marker,
         title,
         frontends: all.filter((p) => descendants.has(p.pid) && p.harness),
@@ -168,27 +167,18 @@ export function inspectPanes(all: ProcessInfo[], tmux: Tmux = runTmux): Pane[] {
     });
 }
 
-export function observeRegisteredSessions(
-  roleList: RoleList,
+/** The sessions NAMES of CREW-LIST as the process table and tmux show them now. */
+export function observeSessions(
+  crewList: CrewList,
   settings: SessionSettings,
-  ports: Ports = {},
-  previousSession?: Session,
+  ports: Pick<Ports, "panes" | "processes">,
+  names: string[],
+  previous?: Session,
 ): Session[] {
-  const roles = Object.keys(roleList.roles);
-  if (!roles.length) {
+  if (!names.length) {
     return [];
   }
-  const all = (ports.processes ?? (() => processes("/proc", roleList.codexControlSocket)))();
+  const all = (ports.processes ?? (() => processes("/proc", crewList.codexControlSocket)))();
   const panes = (ports.panes ?? inspectPanes)(all);
-  return plan(
-    roleList,
-    {
-      roles,
-      includeUnbound: true,
-      settings,
-      previousSession,
-    },
-    panes,
-    all,
-  );
+  return plan(crewList, { names, settings, previous }, panes, all);
 }

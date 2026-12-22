@@ -8,23 +8,24 @@ import { test } from "vitest";
 import { installCodexPaneHook } from "./codex-pane.ts";
 import { codexTitleMatches, unnamedCodexTitle } from "./codex-title.ts";
 import { parseCommand } from "./command-line.ts";
-import { normaliseRoleList } from "./coordination-cli.ts";
+import { normaliseCrewList } from "./coordination-cli.ts";
 import { runRebind } from "./rebind.ts";
 import { marker, plan } from "./session-plan.ts";
-import { coordinationKit, roleEntry } from "./testing/coordination-kit.ts";
+import { coordinationKit, crew, type FixtureSession } from "./testing/coordination-kit.ts";
 import type { Pane, Ports, ProcessInfo } from "./types.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 const oldId = "12345678-1234-1234-1234-123456789abc";
 const clearId = "01a29122-d011-7861-aae7-1cdc7be5dd3b";
 const newId = "01a29122-d33d-7a31-b27a-a68780c4fc3b";
+const otherId = "01a29122-e000-7a31-b27a-a68780c4fc3b";
 const title = (id: string, label = id) => `${label} | ${id.slice(0, 29)}...`;
 
 test("fresh full title is corroborated by the independent truncated thread ID", () => {
   assert.equal(unnamedCodexTitle(title(clearId)), clearId);
   assert.equal(unnamedCodexTitle(title(newId, clearId)), null);
-  assert.equal(unnamedCodexTitle(title(newId, "role | arbitrary label")), null);
-  assert.equal(codexTitleMatches(title(newId, "role | arbitrary label"), newId), true);
+  assert.equal(unnamedCodexTitle(title(newId, "name | arbitrary label")), null);
+  assert.equal(codexTitleMatches(title(newId, "name | arbitrary label"), newId), true);
   assert.equal(codexTitleMatches(title(newId, clearId), newId), false);
   assert.equal(unnamedCodexTitle(clearId), null);
 });
@@ -77,31 +78,32 @@ test("managed pane resets exact IDs, repairs partial receipt, and clears unknown
     join(root, "workspace-kit.json"),
     JSON.stringify({ schema: 6, tmuxSessionSuffix: "fixture" }),
   );
-  const entry = roleEntry("kit", {
-    cwd: join(root, "kit"),
-    codexNativeCwd: root,
-    conversations: { codex: oldId },
-    codexResetFrom: [],
-  });
-  const state = { revision: 7, roles: [entry], codexControlSocket: "/fixture/socket" };
+  const entry = crew(
+    "kit",
+    { cwd: join(root, "kit"), codexNativeCwd: root },
+    { conversation: oldId },
+    { conversation: otherId },
+  );
+  const [member] = entry.sessions as [FixtureSession];
+  const state = { revision: 7, crews: [entry], codexControlSocket: "/fixture/socket" };
   const fixture = coordinationKit(state);
   const frontend: ProcessInfo = {
     pid: 123,
     cwd: entry.cwd,
     harness: "codex",
-    id: oldId,
+    conversation: oldId,
     mode: "auto",
     remoteRequested: true,
     threadTitleConfigured: true,
   };
   const pane: Pane = {
     pane: "%7",
-    session: "codex-fixture",
+    tmuxSession: "codex-fixture",
+    window: "kit",
     name: "kit",
-    role: "kit",
     harness: "codex",
-    id: oldId,
-    marker: marker(state.revision, "kit", "codex", oldId),
+    conversation: oldId,
+    marker: marker("kit", "codex", oldId),
     title: title(oldId, "kit"),
     frontends: [frontend],
   };
@@ -116,10 +118,10 @@ test("managed pane resets exact IDs, repairs partial receipt, and clears unknown
   const output: string[] = [];
   const ports: Ports = {
     ck: (workspace, args, env) => {
-      if (failCheck && args.slice(0, 2).join(" ") === "role check") {
+      if (failCheck && args.slice(0, 2).join(" ") === "crew check") {
         return { status: 2, stderr: "fixture check failed" };
       }
-      if (args.slice(0, 2).join(" ") !== "role rebind") {
+      if (args.slice(0, 2).join(" ") !== "session rebind") {
         return fixture(workspace, args, env);
       }
       if (malformed) {
@@ -128,11 +130,11 @@ test("managed pane resets exact IDs, repairs partial receipt, and clears unknown
       const from = args[4]!;
       const to = args[6]!;
       assert.equal(args[2], "kit");
-      assert.equal(from, entry.conversations.codex);
+      assert.equal(from, member.conversation);
       assert.equal(env?.CODEX_THREAD_ID, undefined);
       transitions++;
-      entry.conversations.codex = to;
-      (entry.codexResetFrom as string[]).push(from);
+      member.conversation = to;
+      member.codexResetFrom.push(from);
       state.revision++;
       return {
         status: 0,
@@ -141,7 +143,8 @@ test("managed pane resets exact IDs, repairs partial receipt, and clears unknown
           harness: "codex",
           duplicate: false,
           registry: { revision: state.revision },
-          role: "kit",
+          session: "kit",
+          crew: "kit",
           conversation: to,
           bound: true,
           replaced: { from, revision: state.revision },
@@ -169,8 +172,8 @@ test("managed pane resets exact IDs, repairs partial receipt, and clears unknown
       if (key === "@codex_thread_short") {
         short = value;
       }
-      if (key === "@agent-thread-id") {
-        pane.id = value;
+      if (key === "@session-conversation") {
+        pane.conversation = value;
       }
       if (key === "@session-marker") {
         if (failMarker) {
@@ -192,7 +195,7 @@ test("managed pane resets exact IDs, repairs partial receipt, and clears unknown
     codexThreadGrouping: async (socket, target, verify) => {
       assert.equal(socket, state.codexControlSocket);
       assert.deepEqual(target, {
-        threadId: entry.conversations.codex,
+        threadId: member.conversation,
         cwd: entry.cwd,
         nativeCwd: root,
       });
@@ -221,23 +224,27 @@ test("managed pane resets exact IDs, repairs partial receipt, and clears unknown
   failMarker = false;
   assert.equal(await runRebind(ports, request), 0);
   assert.equal(transitions, 1);
-  assert.equal(pane.id, clearId);
+  assert.equal(pane.conversation, clearId);
   assert.equal(short, clearId.slice(-12));
   pane.title = title(newId);
   assert.equal(await runRebind(ports, request), 0);
   assert.equal(transitions, 2);
-  assert.equal(pane.id, newId);
+  assert.equal(pane.conversation, newId);
   assert.equal(short, newId.slice(-12));
   assert.deepEqual(grouped, [oldId, oldId, clearId, newId]);
-  const roles = normaliseRoleList(JSON.parse(fixture(root, ["role", "list"]).stdout!));
+  const list = normaliseCrewList(JSON.parse(fixture(root, ["crew", "list"]).stdout!));
   const settings = readWorkspaceSettings(root);
-  assert.equal(plan(roles, { roles: ["kit"], settings }, [pane], [frontend])[0]?.state, "live");
+  assert.equal(plan(list, { names: ["kit"], settings }, [pane], [frontend])[0]?.state, "live");
   pane.title = title(clearId, "unrelated name");
-  assert.equal(plan(roles, { roles: ["kit"], settings }, [pane], [frontend])[0]?.state, "blocked");
+  assert.equal(plan(list, { names: ["kit"], settings }, [pane], [frontend])[0]?.state, "blocked");
   assert.equal(await runRebind(ports, request), 1);
   assert.equal(short, "");
   assert.equal(transitions, 2);
   assert.match(output.at(-1)!, /unverified/);
+  // Another session of the crew shows its conversation in the same directory.
+  Object.assign(pane, { title: title(otherId) });
+  assert.equal(await runRebind(ports, request), 1);
+  assert.equal(transitions, 2);
   Object.assign(pane, { title: title(newId, "kit") });
   assert.equal(await runRebind(ports, request), 0);
   assert.equal(short, newId.slice(-12));
@@ -256,7 +263,7 @@ test("managed pane resets exact IDs, repairs partial receipt, and clears unknown
   assert.equal(short, "");
   failCheck = false;
   assert.equal(await runRebind(ports, request), 0);
-  state.roles.splice(0);
+  state.crews.splice(0);
   assert.equal(await runRebind(ports, request), 0);
   assert.equal(short, "");
   // An unrelated pane without the exact installed hook is outside the mutation scope.

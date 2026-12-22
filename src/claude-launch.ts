@@ -9,7 +9,7 @@ import { errorMessage, isObject } from "./coordination-cli.ts";
 import { frontendFile, writePrivate } from "./private-file.ts";
 import { type Problem, problem } from "./problems.ts";
 import { checkoutPathReason, quote } from "./session-plan.ts";
-import type { Env, Layout, RoleEntry, Session, SessionSettings } from "./types.ts";
+import type { Env, Layout, Session, SessionEntry, SessionSettings } from "./types.ts";
 
 /** The settings Workspace Kit reads from one file. Its other content never leaves the reader. */
 interface CheckoutSettings {
@@ -204,16 +204,16 @@ export function checkoutSettings(cwd: string, env: Env): Record<string, unknown>
 }
 
 /** Why a Claude session cannot launch outside CWD and move there, or null. */
-export function checkoutProblem(role: string, cwd: string, env: Env): Problem | null {
+export function checkoutProblem(subject: string, cwd: string, env: Env): Problem | null {
   const reason = checkoutPathReason(cwd);
   if (reason) {
-    return problem("checkout-path-unsupported", `${role}: ${reason}`, role);
+    return problem("checkout-path-unsupported", `${subject}: ${reason}`, subject);
   }
   try {
     checkoutSettings(cwd, env);
     return null;
   } catch (error) {
-    return problem("checkout-settings-invalid", `${role}: ${errorMessage(error)}`, role);
+    return problem("checkout-settings-invalid", `${subject}: ${errorMessage(error)}`, subject);
   }
 }
 
@@ -222,12 +222,12 @@ export function checkoutProblem(role: string, cwd: string, env: Env): Problem | 
  * because hook commands are the user's. Each launch replaces or removes it.
  */
 export function writeLaunchSettings<
-  S extends Pick<Session, "cwd" | "harness" | "id" | "launchCwd">,
+  S extends Pick<Session, "conversation" | "cwd" | "harness" | "launchCwd">,
 >({ stateDir }: Pick<Layout, "stateDir">, session: S, env: Env): S & Pick<Session, "settingsFile"> {
   if (session.harness !== "claude") {
     return session;
   }
-  const path = frontendFile(stateDir, String(session.id), "settings.json");
+  const path = frontendFile(stateDir, session.conversation, "settings.json");
   const settings = session.launchCwd ? checkoutSettings(session.cwd, env) : {};
   if (!Object.keys(settings).length) {
     rmSync(path, { force: true });
@@ -275,18 +275,20 @@ export function remoteOriginProblems(
     : [];
 }
 
-/** The problems `check` reports for the Claude roles among ENTRIES. */
+/** The problems `check` reports for the Claude sessions among ENTRIES. */
 export function claudeLaunchProblems(
   settings: SessionSettings,
   root: string,
-  entries: RoleEntry[],
+  entries: SessionEntry[],
   env: Env,
 ): Problem[] {
   const claude = entries.filter((entry) => entry.harness === "claude");
   return [
     ...claude
+      // The sessions of a crew share its checkout.
+      .filter((entry, index) => claude.findIndex(({ crew }) => crew === entry.crew) === index)
       .filter((entry) => entry.claudeLaunchCwd !== entry.cwd)
-      .map((entry) => checkoutProblem(entry.address, entry.cwd, env))
+      .map((entry) => checkoutProblem(entry.crew, entry.cwd, env))
       .filter((found) => found !== null),
     ...remoteOriginProblems(
       settings,

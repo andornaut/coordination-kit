@@ -1,17 +1,16 @@
 // The problems and warnings every report lists. A problem has a stable code, its message and, when
-// it concerns one, the role address or app as its subject. The problems and warnings of
-// Coordination Kit's check and role check and of Delivery Kit's check keep their own codes and add
+// it concerns one, the session name, crew address or app as its subject. The problems and warnings of
+// Coordination Kit's check and crew check and of Delivery Kit's check keep their own codes and add
 // the file path and line they give.
 
 /** Workspace Kit's own stable problem codes. docs/reference/commands.md describes each. */
 export type ProblemCode =
   // check
   | "settings-invalid"
-  | "role-list-unavailable"
+  | "crew-list-unavailable"
   | "kit-missing"
   | "kit-unreadable"
   | "kit-peer-range"
-  | "session-name-collision"
   | "notify-address-unknown"
   | "coordination-check-failed"
   | "delivery-check-failed"
@@ -25,14 +24,14 @@ export type ProblemCode =
   // status, instructions
   | "remote-configuration-mismatch"
   | "mode-mismatch"
-  | "wake-channel-invalid"
+  | "wake-server-invalid"
   // status
   | "tmux-unavailable"
-  | "role-check-unavailable"
+  | "crew-check-unavailable"
   | "wakes-unavailable"
   | "coordination-unavailable"
   | "delivery-unavailable"
-  | "wake-channel-stale"
+  | "wake-server-stale"
   // status, instructions, start, stop
   | "session-blocked"
   | "checkout-not-reached"
@@ -43,7 +42,10 @@ export type ProblemCode =
   | "regroup-failed"
   // start, stop
   | "runner-blocked"
+  // stop
+  | "codex-turn-not-interrupted"
   // start
+  | "session-not-created"
   | "instructions-not-sent"
   | "codex-thread-name-failed"
   | "codex-thread-grouping-failed"
@@ -54,7 +56,7 @@ export interface Problem {
   /** A ProblemCode, or the code of a problem that a Coordination Kit or Delivery Kit check reports. */
   code: string;
   message: string;
-  /** The role address or app the problem concerns. */
+  /** The session name, crew address or app the problem concerns. */
   subject?: string;
   /**
    * The file a kit's problem concerns: relative to the subject app's directory, else to the root,

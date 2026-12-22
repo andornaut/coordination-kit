@@ -15,18 +15,17 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { test, type TestContext } from "vitest";
 
 import { main as regroup } from "./regroup.ts";
-import { marker } from "./session-plan.ts";
 import { main as sessions } from "./sessions.ts";
 import { main as start } from "./start.ts";
 import { main as stop } from "./stop.ts";
 import { virtualClock } from "./testing/clock.ts";
-import { coordinationKit, roleEntry, sendingKit } from "./testing/coordination-kit.ts";
+import { coordinationKit, crew, type FixtureState } from "./testing/coordination-kit.ts";
 import { FakeClaude } from "./testing/fake-claude.ts";
+import { installKit } from "./testing/installed-kit.ts";
 import type { Pane, Ports, ProcessInfo } from "./types.ts";
 
 const DIALOG = [
@@ -35,18 +34,18 @@ const DIALOG = [
   "❯ 1. I am using this for local development",
   "  2. Exit",
 ].join("\n");
+/** start for the Claude sessions of the crews in ARGV. */
+const startClaude = (ports: Ports, argv: string[]) =>
+  start(ports, ["--harness", "claude", ...argv]);
 const conversation = (index: number) => `00000000-0000-4000-8000-00000000000${index}`;
 
-/** A workspace in DIRECTORY whose NAMES are single-role Claude apps that launch in the root. */
+/** A workspace in DIRECTORY whose NAMES are single-crew apps, each with a Claude session that launches in the root. */
 function workspace(t: TestContext, names = ["app"], directory = "workspace") {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "session-grouping-")));
   t.onTestFinished(() => rmSync(dir, { recursive: true }));
   const root = join(dir, directory);
   mkdirSync(root);
-  symlinkSync(
-    fileURLToPath(new URL("../node_modules", import.meta.url)),
-    join(root, "node_modules"),
-  );
+  installKit(root);
   writeFileSync(
     join(root, "workspace-kit.json"),
     JSON.stringify({
@@ -57,45 +56,49 @@ function workspace(t: TestContext, names = ["app"], directory = "workspace") {
   );
   const cwd = (name: string) => join(dir, name);
   const clock = virtualClock();
-  const state = {
+  const sent: string[] = [];
+  const state: FixtureState = {
     revision: 1,
     root,
-    codexControlSocket: "/socket" as string | null,
-    roles: names.map((name, index) => {
+    codexControlSocket: "/socket",
+    send: (args) => {
+      sent.push(args.join(" "));
+      return { message: { id: "m", state: "sent" }, wake: { status: "accepted" } };
+    },
+    crews: names.map((name, index) => {
       mkdirSync(cwd(name));
-      return roleEntry(name, {
-        harness: "claude",
-        conversations: { claude: conversation(index) },
-        cwd: cwd(name),
-        claudeLaunchCwd: root,
-      });
+      return crew(
+        name,
+        { cwd: cwd(name), claudeLaunchCwd: root },
+        { harness: "claude", conversation: conversation(index) },
+      );
     }),
   };
   const claudes: Record<string, FakeClaude> = {};
   const tmuxCalls: string[][] = [];
-  const sent: string[] = [];
   let pids = 100;
-  /** A session of role NAME, live in its checkout and registered there. */
+  /** The session NAME, live in its checkout and registered there. */
   const live = (name: string): FakeClaude => {
-    const role = state.roles.find(({ address }) => address === name)!;
-    const id = role.conversations.claude!;
+    const { cwd: checkout, sessions: members } = state.crews.find(({ base }) => base === name)!;
+    const id = members[0]!.conversation;
     const process: ProcessInfo = {
       pid: ++pids,
       ppid: 1,
       harness: "claude",
-      id,
+      conversation: id,
+      startTime: "1",
       mode: "auto",
       remoteRequested: true,
-      cwd: role.cwd,
+      cwd: checkout,
     };
     const claude = new FakeClaude(
       {
         pane: `%${names.indexOf(name)}`,
-        session: "claude-fixture",
+        tmuxSession: "claude-fixture",
+        window: name,
         name,
-        role: name,
         harness: "claude",
-        id,
+        conversation: id,
         frontends: [process],
       },
       process,
@@ -114,10 +117,7 @@ function workspace(t: TestContext, names = ["app"], directory = "workspace") {
   let report: any;
   const ports: Ports = {
     env: { HOME: join(dir, "home") },
-    ck: sendingKit(coordinationKit(state), (args) => {
-      sent.push(args.join(" "));
-      return { message: { id: "m", state: "sent" }, wake: { status: "accepted" } };
-    }),
+    ck: coordinationKit(state),
     dk: () => ({ status: 1, stdout: "", stderr: "unused" }),
     pid: 1,
     ...clock,
@@ -149,7 +149,7 @@ function workspace(t: TestContext, names = ["app"], directory = "workspace") {
       return claude!.tmux(args);
     },
     startupWait: async () => {},
-    pendingRoles: () => new Set(),
+    pendingSessions: () => new Set(),
     setWakePaused: () => {},
     codexThreadName: async () => "unchanged",
     output: (text) => (report = JSON.parse(text)),
@@ -192,15 +192,16 @@ const sequence = (root: string, title: string, cwd: string) => [
 ];
 
 test("start records the registration of a conversation that it creates", async (t) => {
-  const { claudes, cwd, recordFile, root, run } = workspace(t);
-  const { code, report } = await run(start, "app", "--new");
+  const { claudes, cwd, recordFile, root, run, state } = workspace(t);
+  state.failures = { app: "conversation-missing" };
+  const { code, report } = await run(startClaude, "app");
   assert.equal(code, 0, JSON.stringify(report.problems));
   const { process, registration, submitted } = claudes.app!;
   assert.deepEqual(submitted, [`/cd ${cwd("app")}`]);
   assert.equal(report.sessions[0].reason, undefined);
   assert.deepEqual(report.sessions[0].group, { state: "verified", directory: root });
   const { at, ...record } = JSON.parse(readFileSync(recordFile(), "utf8"));
-  assert.deepEqual(record, { registration, directory: root, pid: process.pid });
+  assert.deepEqual(record, { registration, directory: root, pid: process.pid, startTime: "1" });
   assert.ok(Date.parse(at) >= 0);
   assert.equal(statSync(recordFile()).mode & 0o777, 0o600);
   const status = (await run(sessions, "status", "app")).report;
@@ -212,7 +213,7 @@ test("start reconnects a resumed conversation without a record, and later trusts
   const { claudes, cwd, launch, root, run, sent } = workspace(t);
   // Claude reattaches a resumed conversation to its registration.
   launch.register = (claude) => claude.register("session_01Old");
-  const first = await run(start, "app");
+  const first = await run(startClaude, "app");
   assert.equal(first.code, 0, JSON.stringify(first.report.problems));
   const { createdIn, registration, submitted } = claudes.app!;
   assert.deepEqual(submitted, [
@@ -228,7 +229,7 @@ test("start reconnects a resumed conversation without a record, and later trusts
   assert.equal(sent.length, 1);
   claudes.app!.running = false;
   launch.register = (claude) => claude.register(registration!);
-  const second = await run(start, "app");
+  const second = await run(startClaude, "app");
   assert.equal(second.code, 0);
   assert.deepEqual(claudes.app!.submitted, [`/cd ${cwd("app")}`]);
   assert.equal((await run(sessions, "status", "app")).report.sessions[0].group.state, "verified");
@@ -236,8 +237,8 @@ test("start reconnects a resumed conversation without a record, and later trusts
 
 test("start reconnects a session that launches in its checkout there, without a move", async (t) => {
   const { claudes, cwd, run, sent, state } = workspace(t);
-  state.roles[0]!.claudeLaunchCwd = cwd("app");
-  const { code, report } = await run(start, "app");
+  state.crews[0]!.claudeLaunchCwd = cwd("app");
+  const { code, report } = await run(startClaude, "app");
   assert.equal(code, 0, JSON.stringify(report.problems));
   const { createdIn, registration, submitted } = claudes.app!;
   assert.deepEqual(submitted, ["/remote-control", "Up", "Up", "Enter", "/remote-control"]);
@@ -274,7 +275,7 @@ test("a session whose group cannot be verified still moves and is instructed", a
     const { claudes, clock, cwd, launch, run, sent, tmuxCalls } = workspace(t);
     launch.register = prepare;
     // eslint-disable-next-line no-await-in-loop
-    const { code, report } = await run(start, "app");
+    const { code, report } = await run(startClaude, "app");
     assert.equal(code, 1);
     assert.deepEqual(codes(report), ["group-unverified"]);
     assert.match(report.problems[0].message, reason);
@@ -294,10 +295,11 @@ test("a session whose group cannot be verified still moves and is instructed", a
 });
 
 test("a slow registration delays only its own session", async (t) => {
-  const { claudes, clock, launch, run } = workspace(t, ["fast", "slow"]);
+  const { claudes, clock, launch, run, state } = workspace(t, ["fast", "slow"]);
+  state.failures = { fast: "conversation-missing", slow: "conversation-missing" };
   const movedAt: Record<string, number> = {};
   launch.register = (claude) => {
-    const name = String(claude.pane.role);
+    const name = String(claude.pane.name);
     claude.after = (command) => {
       if (command.startsWith("/cd")) {
         movedAt[name] = clock.now();
@@ -309,7 +311,7 @@ test("a slow registration delays only its own session", async (t) => {
       clock.at(clock.now() + 20000, () => claude.register());
     }
   };
-  const { code, report } = await run(start, "fast", "slow", "--new");
+  const { code, report } = await run(startClaude, "fast", "slow");
   assert.equal(code, 0, JSON.stringify(report.problems));
   assert.ok(movedAt.fast! < 10000);
   assert.ok(movedAt.slow! >= 20000 && movedAt.slow! < 30000);
@@ -318,7 +320,7 @@ test("a slow registration delays only its own session", async (t) => {
 
 test("regroup gives sessions a new registration in their launch directory, once", async (t) => {
   const { cwd, live, root, run, state, tmuxCalls } = workspace(t, ["app", "lib"]);
-  state.roles[1]!.claudeLaunchCwd = cwd("lib");
+  state.crews[1]!.claudeLaunchCwd = cwd("lib");
   const [app, lib] = [live("app"), live("lib")];
   const before = [app.registration, lib.registration];
   const unverified = (await run(sessions, "status", "app", "lib")).report;
@@ -326,7 +328,7 @@ test("regroup gives sessions a new registration in their launch directory, once"
   const { code, report } = await run(regroup, "--all");
   assert.equal(code, 0, JSON.stringify(report.problems));
   assert.deepEqual(
-    report.sessions.map(({ action, group, role }: any) => [role, action, group]),
+    report.sessions.map(({ action, group, name }: any) => [name, action, group]),
     [
       ["app", "regrouped", { state: "verified", directory: root }],
       ["lib", "regrouped", { state: "verified", directory: cwd("lib") }],
@@ -363,7 +365,7 @@ test("regroup skips a session that is not ready, types nothing and continues wit
     [(claude) => (claude.dialog = "❯ 1. Yes\n  2. No"), /unrecognized prompt/],
     [(claude) => (claude.menu = 2), /shows no Claude prompt/],
     [(claude) => (claude.process.cwd = "/elsewhere"), /identity is ambiguous/],
-    [(_, ports) => (ports.pendingRoles = () => new Set(["app"])), /pending question/],
+    [(_, ports) => (ports.pendingSessions = () => new Set(["app"])), /pending question/],
   ] as [(claude: FakeClaude, ports: Ports) => unknown, RegExp][]) {
     const { live, ports, run } = workspace(t, ["app", "other"]);
     const [app, other] = [live("app"), live("other")];
@@ -477,6 +479,10 @@ test("status does not trust a record that the live session may have left", async
   app.process.pid = 999;
   assert.equal((await group()).state, "unverified");
   app.process.pid = 101;
+  // A later process can have the PID of an earlier one.
+  app.process.startTime = "2";
+  assert.equal((await group()).state, "unverified");
+  app.process.startTime = "1";
   app.lines = [...lines, "  ⎿  Remote Control disconnected."];
   assert.match((await group()).reason, /is disconnected/);
   app.register();
@@ -534,12 +540,11 @@ test("a scheduled regroup gives up after its bounded wait and says why", async (
 
 test("regroup sets a Codex directory, skips a busy thread and reports Vibe as unsupported", async (t) => {
   const { extra, ports, root, run, state, tmuxCalls } = workspace(t, ["codex", "vibe"]);
-  const [codex, vibe] = state.roles as [any, any];
-  Object.assign(codex, { harness: "codex", codexNativeCwd: root });
-  codex.conversations = { claude: null, codex: conversation(0), mistral: null };
+  const [codex, vibe] = state.crews as [any, any];
+  Object.assign(codex, { codexNativeCwd: root, claudeLaunchCwd: codex.cwd });
+  codex.sessions[0].harness = "codex";
   const proof = { nativeId: conversation(1), cwd: vibe.cwd, pid: 8, startTime: "5" };
-  Object.assign(vibe, { harness: "mistral", mistralSession: proof });
-  vibe.conversations = { claude: null, codex: null, mistral: conversation(1) };
+  Object.assign(vibe.sessions[0], { harness: "mistral", mistralSession: proof });
   let directory = codex.cwd;
   let idle = false;
   const writes: string[] = [];
@@ -554,7 +559,7 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
     {
       pid: 7,
       harness: "codex",
-      id: conversation(0),
+      conversation: conversation(0),
       mode: "auto",
       remoteRequested: true,
       cwd: codex.cwd,
@@ -563,11 +568,11 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
   extra.panes = [
     {
       pane: "%7",
-      session: "codex-fixture",
+      tmuxSession: "codex-fixture",
+      window: "codex",
       name: "codex",
-      role: "codex",
       harness: "codex",
-      id: conversation(0),
+      conversation: conversation(0),
       frontends: extra.processes,
     },
   ];
@@ -599,7 +604,7 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
     }
     return ["show-options", "set-hook"].includes(args[0]!) ? "" : tmux!(args);
   };
-  const launched = await run(start, "codex");
+  const launched = await run(start, "codex", "--harness", "codex");
   assert.equal(launched.code, 1);
   assert.ok(codes(launched.report).includes("group-unverified"));
   assert.equal(launched.report.sessions[0].groupingStatus, "deferred");
@@ -617,18 +622,20 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
 
 test("a record of another launch directory does not verify a resumed conversation", async (t) => {
   const { claudes, cwd, launch, root, run, state } = workspace(t);
-  await run(start, "app", "--new");
+  state.failures = { app: "conversation-missing" };
+  await run(startClaude, "app");
+  delete state.failures;
   const old = claudes.app!.registration!;
   claudes.app!.running = false;
-  state.roles[0]!.claudeLaunchCwd = cwd("app");
+  state.crews[0]!.claudeLaunchCwd = cwd("app");
   launch.register = (claude) => claude.register(old);
-  const { code, report } = await run(start, "app");
+  const { code, report } = await run(startClaude, "app");
   assert.equal(code, 0, JSON.stringify(report.problems));
   const { createdIn, registration } = claudes.app!;
   assert.notEqual(registration, old);
   assert.equal(createdIn[registration!], cwd("app"));
   // status compares the live record with the launch directory too.
-  state.roles[0]!.claudeLaunchCwd = root;
+  state.crews[0]!.claudeLaunchCwd = root;
   const { group } = (await run(sessions, "status", "app")).report.sessions[0];
   assert.equal(group.state, "unverified");
   assert.equal(group.directory, cwd("app"));
@@ -674,13 +681,13 @@ test("regroup finishes for a session that an interrupted command left outside it
     prepare(app, () => {
       mkdirSync(join(root, ".workspace-kit/session-frontends"), { recursive: true });
       const { pid } = app.process;
-      const record = { registration: app.registration, directory: root, at: "then", pid };
+      const { registration } = app;
+      const record = { registration, directory: root, at: "then", pid, startTime: "1" };
       writeFileSync(recordFile(), JSON.stringify(record));
     });
     for (const [command, ...args] of [
       [sessions, "status", "app"],
       [sessions, "instructions", "--send", "app"],
-      [stop, "app"],
     ] as [typeof start, ...string[]][]) {
       // eslint-disable-next-line no-await-in-loop
       const { report } = await run(command, ...args);
@@ -814,13 +821,12 @@ test("regroup refuses a root whose path has glob characters", async (t) => {
 
 test("a Codex frontend that waits at its trust prompt is blocked with that reason everywhere", async (t) => {
   const { extra, ports, run, state } = workspace(t, ["codex"]);
-  const [codex] = state.roles as [any];
-  codex.harness = "codex";
-  codex.conversations = { claude: null, codex: conversation(0), mistral: null };
+  const [codex] = state.crews as [any];
+  codex.sessions[0].harness = "codex";
   const frontend: ProcessInfo = {
     pid: 7,
     harness: "codex",
-    id: conversation(0),
+    conversation: conversation(0),
     mode: "auto",
     remoteRequested: true,
     threadTitleConfigured: true,
@@ -828,11 +834,11 @@ test("a Codex frontend that waits at its trust prompt is blocked with that reaso
   };
   const pane: Pane = {
     pane: "%7",
-    session: "codex-fixture",
+    tmuxSession: "codex-fixture",
+    window: "codex",
     name: "codex",
-    role: "codex",
     harness: "codex",
-    id: conversation(0),
+    conversation: conversation(0),
     title: "host",
     frontends: [frontend],
   };
@@ -848,8 +854,8 @@ test("a Codex frontend that waits at its trust prompt is blocked with that reaso
     return name === "capture-pane" ? "Do you trust the contents of this directory?" : "";
   };
   for (const [command, ...args] of [
-    [start, "codex"],
-    [start, "codex"],
+    [start, "codex", "--harness", "codex"],
+    [start, "codex", "--harness", "codex"],
     [sessions, "status", "codex"],
     [stop, "codex"],
     [regroup, "codex"],

@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { once } from "node:events";
+import { execFileSync } from "node:child_process";
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -14,7 +12,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 
 import { test, type TestContext } from "vitest";
 
@@ -24,7 +21,6 @@ import {
   hasGitSegment,
   writeLaunchSettings,
 } from "./claude-launch.ts";
-import { MOVE_TIMEOUT_MS } from "./start.ts";
 
 function checkout(t: TestContext) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "claude-launch-")));
@@ -185,7 +181,7 @@ test("a checkout path that /cd could misread is refused", (t) => {
 test("the launch settings file is private, replaced on change and never a followed link", (t) => {
   const { cwd, dir, env, project } = checkout(t);
   const layout = { stateDir: join(dir, "state") };
-  const session = { harness: "claude" as const, id: "conversation", cwd, launchCwd: dir };
+  const session = { harness: "claude" as const, conversation: "conversation", cwd, launchCwd: dir };
   const { settingsFile } = writeLaunchSettings(layout, session, env);
   assert.equal(settingsFile, join(dir, "state/session-frontends/conversation.settings.json"));
   assert.equal(statSync(settingsFile).mode & 0o777, 0o600);
@@ -208,14 +204,3 @@ test("only a whole .git path segment of an origin URL counts", () => {
     assert.equal(hasGitSegment(url), false, url);
   }
 });
-
-// Stands in for Claude: runs a hook as `sh -c`, then runs BODY and prints the hook's outcome.
-const host = (body: string) => `
-  const child = require("node:child_process").spawn("sh", ["-c", process.argv[1]]);
-  let stderr = "";
-  child.stderr.on("data", (data) => (stderr += data));
-  child.on("close", (code) => {
-    console.log(JSON.stringify({ code, stderr }));
-    process.exit();
-  });
-  ${body}`;

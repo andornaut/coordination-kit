@@ -1,6 +1,6 @@
 {
   "name": "@andornaut/workspace-kit",
-  "version": "2.9.1",
+  "version": "3.0.0",
   "description": "Workspace orchestration for apps using Coordination Kit and Delivery Kit",
   "license": "MIT",
   "repository": "github:andornaut/workspace-kit",
@@ -41,7 +41,7 @@
     "package:check": "node scripts/package-check.ts"
   },
   "peerDependencies": {
-    "@andornaut/coordination-kit": ">=24.6.0 <25.0.0",
+    "@andornaut/coordination-kit": ">=25.0.0 <26.0.0",
     "@andornaut/delivery-kit": ">=24.0.0 <25.0.0"
   },
   "devDependencies": {

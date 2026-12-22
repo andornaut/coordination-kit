@@ -16,8 +16,8 @@ export class ConfigMissing extends Refusal {
 }
 
 /**
- * Read workspace-kit.json at the workspace root: `{schema: 6, tmuxSessionSuffix, harnesses: {claude,
- * codex, mistral}, delivery}`. Every key is optional except the schema.
+ * Read workspace-kit.json at the workspace root: `{schema: 6, tmuxSessionSuffix,
+ * stopTimeoutSeconds, harnesses: {claude, codex, mistral}, delivery}`. Every key is optional except the schema.
  */
 export function readWorkspaceSettings(
   root: string,
@@ -59,7 +59,13 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   if (metadata.schema !== 6) {
     throw new Error(`${file}: schema must be 6`);
   }
-  const extra = unknownKeys(metadata, ["schema", "tmuxSessionSuffix", "harnesses", "delivery"]);
+  const extra = unknownKeys(metadata, [
+    "schema",
+    "tmuxSessionSuffix",
+    "stopTimeoutSeconds",
+    "harnesses",
+    "delivery",
+  ]);
   if (extra.length) {
     throw new Error(`${file}: unknown settings ${extra.join(", ")}`);
   }
@@ -86,6 +92,15 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   if (!tmuxName(tmuxSessionSuffix)) {
     throw new Error(`${file}: invalid tmuxSessionSuffix: ${TMUX_NAME_RULE}`);
   }
+  const { stopTimeoutSeconds = 60 } = metadata;
+  if (
+    typeof stopTimeoutSeconds !== "number" ||
+    !Number.isInteger(stopTimeoutSeconds) ||
+    stopTimeoutSeconds < 0 ||
+    stopTimeoutSeconds > 3600
+  ) {
+    throw new Error(`${file}: stopTimeoutSeconds must be a whole number from 0 to 3600`);
+  }
   if (!isObject(harnesses) || unknownKeys(harnesses, ["claude", "codex", "mistral"]).length) {
     throw new Error(`${file}: harnesses must contain only claude, codex and mistral`);
   }
@@ -105,6 +120,7 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   }
   return {
     tmuxSessionSuffix,
+    stopTimeoutSeconds,
     claude: { mode: launchMode(file, "claude", claude.mode), remoteControl },
     codex: { mode: launchMode(file, "codex", codex.mode) },
     mistral: { mode: launchMode(file, "mistral", mistral.mode) },

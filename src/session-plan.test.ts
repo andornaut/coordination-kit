@@ -2,204 +2,259 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { normaliseRoleList, readRoleList } from "./coordination-cli.ts";
+import { normaliseCrewList } from "./coordination-cli.ts";
 import {
-  appForRole,
   CODEX_TITLE_CONFIG,
   identity,
   launchArgs,
   marker,
   modeMatches,
   plan,
-  sessionName,
 } from "./session-plan.ts";
 import { launchSession, markPane } from "./sessions.ts";
-import { coordinationKit, roleEntry } from "./testing/coordination-kit.ts";
-import type { Pane, ProcessInfo, Session, SessionSettings } from "./types.ts";
+import { coordinationKit, crew, type FixtureCrew } from "./testing/coordination-kit.ts";
+import type { Harness, Pane, ProcessInfo, Session, SessionSettings } from "./types.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 const root = "/fixture";
 const socket = "/tmp/control.sock";
+const cwd = "/fixture/ada";
+const id = (index: number) => `10000000-0000-4000-8000-00000000000${index}`;
 // Resolved settings, as readWorkspaceSettings returns them for a root named "workspace".
-const workspaceDefaults: SessionSettings = {
+const workspaceDefaults: SessionSettings & { stopTimeoutSeconds: number } = {
   tmuxSessionSuffix: "workspace",
   claude: { mode: "auto", remoteControl: false },
   codex: { mode: "auto" },
   mistral: { mode: "auto" },
+  stopTimeoutSeconds: 60,
 };
-const roles = ["maintainer", "other/editor", "ops"];
-const apps: Record<string, string> = { maintainer: "first", "other/editor": "second" };
-const paths: Record<string, string> = { first: "/fixture/project-a", second: "/fixture/project-b" };
-const shorts: Record<string, string> = { first: "ada", second: "second" };
-const roleList = normaliseRoleList({
-  schema: 1,
-  revision: 3,
-  root,
-  stateDir: "/fixture/.coordination-kit",
-  codexControlSocket: socket,
-  apps: [
-    ...Object.entries(paths).map(([app, path]) => ({
-      app,
-      path,
-      branch: "main",
-      short: shorts[app],
-      instructions: null,
-    })),
-    { app: "ops", path: root, branch: "main", short: "ops", instructions: null },
-  ],
-  roles: roles.map((role, index) =>
-    roleEntry(role, {
-      ...(apps[role]
-        ? { app: apps[role], short: shorts[apps[role]], role: role.split("/").at(-1) }
-        : {}),
-      cwd: paths[apps[role] ?? ""] ?? root,
-      conversations: {
-        codex: `10000000-0000-4000-8000-00000000000${index}`,
-      },
-    }),
-  ),
-});
-
-test("uses exact app membership and names sessions after app short names", () => {
-  const settings = { ...workspaceDefaults, tmuxSessionSuffix: "team" };
-  const sessions = plan(roleList, { roles, settings }, [], []);
-  assert.deepEqual(
-    sessions.map(({ appId, cwd, name, role, title, tmuxSession }) => ({
-      role,
-      appId,
-      cwd,
-      tmuxSession,
-      name,
-      title,
-    })),
-    [
-      {
-        role: "maintainer",
-        appId: "first",
-        cwd: "/fixture/project-a",
-        tmuxSession: "codex-team",
-        name: "ada-maintainer",
-        title: "ada-maintainer",
-      },
-      {
-        role: "ops",
-        appId: null,
-        cwd: "/fixture",
-        tmuxSession: "codex-team",
-        name: "ops",
-        title: "ops",
-      },
-      {
-        role: "other/editor",
-        appId: "second",
-        cwd: "/fixture/project-b",
-        tmuxSession: "codex-team",
-        name: "second-editor",
-        title: "second-editor",
-      },
-    ],
+const read = (...crews: FixtureCrew[]) =>
+  normaliseCrewList(
+    JSON.parse(
+      coordinationKit({ revision: 3, codexControlSocket: socket, crews })(root, ["crew", "list"])
+        .stdout!,
+    ),
   );
-  const editor = roleList.roles["other/editor"]!;
-  assert.equal(sessionName(editor), "second-editor");
-  assert.equal(appForRole(editor), "second");
-  assert.equal(appForRole(roleList.roles.ops!), null);
-});
-
-test("a single-role app's session is its app ID and a named role's is short-role", () => {
-  // The fixture port lists every app, kits and the workspace role included.
-  const ck = coordinationKit({
-    revision: 1,
-    roles: [
-      roleEntry("delivery-kit", { short: "dk", cwd: "/games/delivery-kit" }),
-      roleEntry("games-workspace", { short: "games", cwd: "/games" }),
-      roleEntry("archies-dog-walks/tech", {
-        app: "archies-dog-walks",
-        short: "archie",
-        role: "tech",
-        cwd: "/archies-dog-walks",
-      }),
-    ],
-  });
-  const games = readRoleList({ ck }, "/games");
-  assert.deepEqual(JSON.parse(String(ck("/games", ["role", "list"]).stdout)).apps, [
-    {
-      app: "delivery-kit",
-      name: "delivery-kit",
-      path: "/games/delivery-kit",
-      branch: "main",
-      short: "dk",
-      instructions: null,
-    },
-    {
-      app: "games-workspace",
-      name: "games-workspace",
-      path: "/games",
-      branch: "main",
-      short: "games",
-      instructions: null,
-    },
-    {
-      app: "archies-dog-walks",
-      name: "archies-dog-walks",
-      path: "/archies-dog-walks",
-      branch: "main",
-      short: "archie",
-      instructions: null,
-    },
-  ]);
-  const names = ["delivery-kit", "games-workspace", "archie-tech"];
-  assert.deepEqual(Object.values(games.roles).map(sessionName), names);
-  const sessions = plan(
-    games,
-    { roles: Object.keys(games.roles), settings: workspaceDefaults, includeUnbound: true },
-    [],
-    [],
+/** Two Claude sessions and one Codex session of the crew ada/tech, which share one checkout. */
+const shared = () =>
+  crew(
+    "ada/tech",
+    { cwd },
+    { harness: "claude", conversation: id(1) },
+    { harness: "claude", conversation: id(2) },
+    { harness: "codex", conversation: id(3) },
   );
-  assert.deepEqual(
-    sessions.map(({ name, title }) => [name, title]),
-    names.toSorted().map((name) => [name, name]),
-  );
-});
+const codexTitle = (conversation: string, name: string) =>
+  `${name} | ${conversation.slice(0, 29)}...`;
 
-test("requires an exact registered role while preserving the existing pane binding", () => {
-  const settings = workspaceDefaults;
-  assert.throws(
-    () => plan(roleList, { roles: ["former-operator"], settings }, [], []),
-    /Unknown ADDRESS former-operator/,
-  );
-
-  const id = roleList.roles.ops!.conversations.codex;
-  const frontend = { harness: "codex", id, cwd: root, remoteRequested: true };
-  const pane = {
-    pane: "%8",
-    role: "ops",
-    harness: "codex",
-    id,
-    session: "codex-workspace",
-    name: "ops",
-    dead: false,
-    frontends: [frontend],
+/** A frontend of CONVERSATION and its pane %PID, which holds it, in the window NAME. */
+function run(
+  name: string,
+  harness: Harness,
+  conversation: string,
+  pid: number,
+): { process: ProcessInfo; pane: Pane } {
+  const process: ProcessInfo = {
+    pid,
+    startTime: String(pid * 10),
+    harness,
+    conversation,
+    cwd,
+    mode: "auto",
+    remoteRequested: true,
+    ...(harness === "codex" ? { threadTitleConfigured: true as const } : {}),
   };
-  const sessions = plan(
-    roleList,
-    {
-      roles: ["ops"],
-      settings,
-    },
-    [pane],
-    [frontend],
+  const pane: Pane = {
+    pane: `%${pid}`,
+    tmuxSession: `${harness}-workspace`,
+    window: name,
+    name,
+    harness,
+    conversation,
+    marker: marker(name, harness, conversation),
+    title: codexTitle(conversation, name),
+    frontends: [process],
+  };
+  return { process, pane };
+}
+
+const NAMES = ["ada-tech", "ada-tech-2", "ada-tech-3"];
+const observe = (
+  runs: { process: ProcessInfo; pane?: Pane }[],
+  list = read(shared()),
+  names = NAMES,
+) =>
+  plan(
+    list,
+    { names, settings: workspaceDefaults },
+    runs.flatMap(({ pane }) => (pane ? [pane] : [])),
+    runs.map(({ process }) => process),
   );
-  const session = sessions[0]!;
-  assert.equal(session.state, "live");
-  assert.equal(session.pane, "%8");
-  assert.equal(session.marker, marker(roleList.revision, "ops", "codex", String(id)));
-  assert.equal(session.role, "ops");
+const states = (sessions: Session[]) => sessions.map(({ pane, state }) => [state, pane]);
+
+test("two Claude sessions and a Codex session of one checkout are each their own session", () => {
+  const first = run("ada-tech", "claude", id(1), 1);
+  const second = run("ada-tech-2", "claude", id(2), 2);
+  const codex = run("ada-tech-3", "codex", id(3), 3);
+  const sessions = observe([first, second, codex]);
+  assert.deepEqual(states(sessions), [
+    ["live", "%1"],
+    ["live", "%2"],
+    ["live", "%3"],
+  ]);
+  assert.deepEqual(
+    sessions.map(({ frontendPid, lead, tmuxSession }) => [tmuxSession, lead, frontendPid]),
+    [
+      ["claude-workspace", true, 1],
+      ["claude-workspace", false, 2],
+      ["codex-workspace", false, 3],
+    ],
+  );
+  // One that does not run is missing, whatever runs beside it.
+  assert.deepEqual(states(observe([second, codex])), [
+    ["missing", undefined],
+    ["live", "%2"],
+    ["live", "%3"],
+  ]);
+  // A frontend that the user started in the checkout for another conversation is no session.
+  const other = run("notes", "claude", id(9), 9);
+  assert.deepEqual(states(observe([first, other])).slice(0, 2), [
+    ["live", "%1"],
+    ["missing", undefined],
+  ]);
+  // A frontend outside tmux blocks only the session whose conversation it runs.
+  assert.deepEqual(states(observe([first, { process: second.process }, codex])), [
+    ["live", "%1"],
+    ["blocked", undefined],
+    ["live", "%3"],
+  ]);
+});
+
+test("an unreadable frontend blocks only a session that it could be", () => {
+  const first = run("ada-tech", "claude", id(1), 1);
+  const unreadable = {
+    process: { pid: 9, harness: "claude", cwd, unreadable: "command line" },
+  };
+  const sessions = observe([first, unreadable]);
+  assert.deepEqual(states(sessions), [
+    ["live", "%1"],
+    ["blocked", undefined],
+    ["missing", undefined],
+  ]);
+  assert.match(String(sessions[1]!.reason), /Cannot read command line .* PID 9/);
+  const elsewhere = { process: { ...unreadable.process, cwd: "/other" } };
+  assert.equal(observe([first, elsewhere])[1]?.state, "missing");
+});
+
+test("a Codex title that shows another conversation is not the session's", () => {
+  const codex = run("ada-tech-3", "codex", id(3), 3);
+  codex.pane.title = codexTitle("20000000-0000-4000-8000-000000000001", "ada-tech-3");
+  assert.equal(observe([codex])[2]?.state, "blocked");
+  codex.pane.title = codexTitle(id(3), "renamed");
+  assert.equal(observe([codex])[2]?.state, "live");
+  // After a reset the command line keeps the earlier conversation, and the title shows the new one.
+  const reset = shared();
+  Object.assign(reset.sessions[2]!, { conversation: id(4), codexResetFrom: [id(3)] });
+  codex.pane.title = codexTitle(id(4), "ada-tech-3");
+  const found = observe([codex], read(reset))[2]!;
+  assert.deepEqual([found.state, found.missingMarkers], ["live", true]);
+});
+
+test("a session's pane needs its exact conversation, not only its name or window", () => {
+  const { pane, process } = run("ada-tech", "claude", id(1), 1);
+  const select = (change: Partial<Pane>, running = true) =>
+    observe([
+      {
+        pane: { ...pane, ...(running ? {} : { frontends: [] }), ...change },
+        process: running ? process : { pid: 77 },
+      },
+    ])[0]!;
+  assert.equal(select({}).state, "live");
+  // A pane without markers is the session's by its frontend, and gets its markers.
+  const unmarked = select({ name: "", harness: "", conversation: "", marker: "" });
+  assert.deepEqual([unmarked.state, unmarked.missingMarkers], ["live", true]);
+  for (const [name, change, running, state] of [
+    ["markers of another session", { name: "ada-tech-2" }, true, "blocked"],
+    ["another conversation", { conversation: id(9) }, true, "blocked"],
+    ["another directory", { frontends: [{ ...process, cwd: "/other" }] }, true, "blocked"],
+    ["an unknown child", { frontends: [] }, true, "blocked"],
+    ["an idle shell", { shell: true }, false, "dead"],
+    ["an idle shell without markers", { shell: true, conversation: "" }, false, "blocked"],
+    ["a dead pane", { dead: true }, false, "dead"],
+    // A crash can end the frontend before Workspace Kit marks its pane.
+    ["a dead pane without markers", { dead: true, name: "", conversation: "" }, false, "dead"],
+    ["a dead pane that the user moved", { dead: true, window: "x" }, false, "dead"],
+    [
+      "a dead pane of another window",
+      { dead: true, window: "x", conversation: id(9) },
+      false,
+      "blocked",
+    ],
+    [
+      "another tmux session",
+      { tmuxSession: "claude-other", conversation: id(9), frontends: [] },
+      false,
+      "missing",
+    ],
+  ] as [string, Partial<Pane>, boolean, string][]) {
+    assert.equal(select(change, running).state, state, name);
+  }
+  const twice = observe([
+    { pane, process },
+    { pane: { ...pane, pane: "%2" }, process: { ...process } },
+  ]);
+  assert.match(String(twice[0]!.reason), /Multiple candidate panes or frontend processes/);
+});
+
+test("a Claude session on a cleared conversation is still the session", () => {
+  const cleared = shared();
+  Object.assign(cleared.sessions[0]!, { conversation: id(5), clearedFrom: [id(1)] });
+  const list = read(cleared);
+  const { pane, process } = run("ada-tech", "claude", id(1), 1);
   const calls: string[][] = [];
-  markPane(session, (args) => {
+  const tmux = (args: string[]) => {
+    calls.push(args);
+    return "";
+  };
+
+  // A live frontend still resumed on the cleared ID is live; its markers move to the current ID.
+  const live = observe([{ pane, process }], list)[0]!;
+  assert.deepEqual([live.state, live.conversation, live.missingMarkers], ["live", id(5), true]);
+  assert.equal(launchSession(live, socket, tmux).action, "markers-repaired");
+  assert.deepEqual(
+    calls.find((args) => args.includes("@session-conversation")),
+    ["set-option", "-p", "-t", "%1", "@session-conversation", id(5)],
+  );
+
+  // A shell left with the cleared ID's markers relaunches on the current ID.
+  const shell = { pane: { ...pane, frontends: [], shell: true }, process: {} };
+  const dead = observe([shell], list)[0]!;
+  assert.equal(dead.state, "dead");
+  calls.length = 0;
+  launchSession(dead, socket, tmux);
+  assert.equal(calls[0]![0], "respawn-pane");
+  assert.match(calls[0]!.at(-1)!, new RegExp(`'--resume' '${id(5)}'`));
+  assert.ok(!calls[0]!.at(-1)!.includes(id(1)));
+});
+
+test("markers name the session and its conversation", () => {
+  const [session] = observe([run("ada-tech", "claude", id(1), 1)]);
+  assert.equal(session!.marker, marker("ada-tech", "claude", id(1)));
+  const calls: string[][] = [];
+  markPane(session!, (args) => {
     calls.push(args);
     return "";
   });
-  assert.deepEqual(calls[0], ["set-option", "-p", "-t", "%8", "@session-role", "ops"]);
+  assert.deepEqual(
+    calls.map((args) => args.slice(4)),
+    [
+      ["@session-name", "ada-tech"],
+      ["@session-harness", "claude"],
+      ["@session-conversation", id(1)],
+      ["@session-marker", session!.marker],
+    ],
+  );
+  assert.throws(() => observe([], read(shared()), ["former"]), /Unknown session former/);
 });
 
 test("reads schema 6 settings with defaults for every key but the schema", () => {
@@ -212,6 +267,7 @@ test("reads schema 6 settings with defaults for every key but the schema", () =>
     deliveryNotify: notify,
   });
   const defaults = settings({ schema: 6 });
+  assert.equal(defaults.stopTimeoutSeconds, 60);
   assert.equal(defaults.deliveryManaged, false);
   assert.deepEqual(defaults.deliveryNotify, []);
   assert.deepEqual(settings({ schema: 6, harnesses: {}, delivery: {} }), defaults);
@@ -223,6 +279,7 @@ test("reads schema 6 settings with defaults for every key but the schema", () =>
     settings({
       schema: 6,
       tmuxSessionSuffix: "games",
+      stopTimeoutSeconds: 0,
       harnesses: { claude: { mode: "bypass", remoteControl: true }, codex: { mode: "bypass" } },
     }),
     {
@@ -230,6 +287,7 @@ test("reads schema 6 settings with defaults for every key but the schema", () =>
       claude: { mode: "bypass", remoteControl: true },
       codex: { mode: "bypass" },
       mistral: { mode: "auto" },
+      stopTimeoutSeconds: 0,
       deliveryManaged: false,
       deliveryNotify: [],
     },
@@ -266,6 +324,9 @@ test("rejects other schemas, unknown keys and invalid values", () => {
     () => settings({ schema: 6, delivery: { notify: ["a", "a"] } }),
     /delivery\.notify must be a list of distinct addresses/,
   );
+  for (const stopTimeoutSeconds of [-1, 1.5, 3601, "60", null]) {
+    assert.throws(() => settings({ schema: 6, stopTimeoutSeconds }), /stopTimeoutSeconds must be/);
+  }
   const harnesses = (value: unknown) => settings({ schema: 6, harnesses: value });
   for (const value of [null, { gemini: {} }]) {
     assert.throws(() => harnesses(value), /harnesses must contain only claude, codex and mistral$/);
@@ -309,141 +370,8 @@ test("settings apply the tmux name rule to the tmux session suffix", () => {
   assert.equal(settings("/srv/my.app"), "my-app");
   assert.equal(settings("/srv/.app"), "workspace");
 });
-
-test("rejects duplicate launch targets", () => {
-  const ck = coordinationKit({
-    revision: 1,
-    roles: [
-      roleEntry("ada/maintainer", { app: "ada", role: "maintainer", cwd: root }),
-      roleEntry("ada-maintainer", { short: "ada-main", cwd: root }),
-    ],
-  });
-  const colliding = readRoleList({ ck }, root);
-  assert.throws(
-    () =>
-      plan(
-        colliding,
-        { roles: Object.keys(colliding.roles), settings: workspaceDefaults, includeUnbound: true },
-        [],
-        [],
-      ),
-    /Duplicate launch target codex-workspace:ada-maintainer/,
-  );
-});
-
-test("ignores role names in other tmux sessions but preserves exact or ambiguous frontends", () => {
-  const options = { roles: ["maintainer"], settings: workspaceDefaults };
-  const nativeId = roleList.roles.maintainer!.conversations.codex;
-  const other = {
-    pane: "%1",
-    role: "maintainer",
-    harness: "codex",
-    id: roleList.roles.ops!.conversations.codex,
-    session: "codex-other",
-    name: "ada-maintainer",
-    dead: false,
-    frontends: [],
-  };
-  assert.equal(plan(roleList, options, [other], [])[0]?.state, "missing");
-  const owner = {
-    harness: "codex",
-    id: nativeId,
-    cwd: "/fixture/project-a",
-    remoteRequested: true,
-  };
-  assert.match(
-    String(plan(roleList, options, [other], [owner])[0]?.reason),
-    /outside a verified live pane/,
-  );
-  const pane = { ...other, id: nativeId, frontends: [owner] };
-  assert.equal(plan(roleList, options, [pane], [owner])[0]?.state, "live");
-  assert.match(
-    String(plan(roleList, options, [pane], [owner, owner])[0]?.reason),
-    /Multiple candidate panes or frontend processes/,
-  );
-  assert.equal(plan(roleList, options, [{ ...pane, role: "ops" }], [owner])[0]?.state, "blocked");
-});
-
-test("a Claude session on a cleared conversation is the role's session", () => {
-  const current = "20000000-0000-4000-8000-000000000002";
-  const cleared = "20000000-0000-4000-8000-000000000001";
-  const other = "20000000-0000-4000-8000-000000000009";
-  const bindings = structuredClone(roleList);
-  const record = bindings.roles.maintainer!;
-  record.harness = "claude";
-  record.conversations.claude = current;
-  record.clearedFrom = [cleared];
-  const options = { roles: ["maintainer"], settings: workspaceDefaults };
-  const frontend = (conversation: string): ProcessInfo => ({
-    pid: 42,
-    ...identity(socket, ["claude", "--resume", conversation, "--permission-mode", "auto"]),
-    cwd: "/fixture/project-a",
-  });
-  const pane = (conversation: string, frontends: ProcessInfo[]): Pane => ({
-    pane: "%3",
-    session: "claude-workspace",
-    name: "ada-maintainer",
-    dead: false,
-    shell: frontends.length === 0,
-    role: "maintainer",
-    harness: "claude",
-    id: conversation,
-    frontends,
-  });
-  const select = (panes: Pane[], processes: ProcessInfo[] = []) =>
-    plan(bindings, options, panes, processes)[0]!;
-  const tmux = (calls: string[][]) => (args: string[]) => {
-    calls.push(args);
-    return "";
-  };
-
-  // A live frontend still resumed on the cleared ID is live; its markers move to the current ID.
-  const live = select([pane(cleared, [frontend(cleared)])], [frontend(cleared)]);
-  assert.equal(live.state, "live");
-  assert.equal(live.id, current);
-  assert.equal(live.missingMarkers, true);
-  const repairs: string[][] = [];
-  assert.equal(launchSession(live, socket, tmux(repairs)).action, "markers-repaired");
-  assert.deepEqual(
-    repairs.find((args) => args.includes("@agent-thread-id")),
-    ["set-option", "-p", "-t", "%3", "@agent-thread-id", current],
-  );
-  assert.equal(
-    select([pane(current, [frontend(cleared)])], [frontend(cleared)]).missingMarkers,
-    false,
-  );
-
-  // A shell left with cleared-ID markers is dead and relaunches on the current ID.
-  const dead = select([pane(cleared, [])]);
-  assert.equal(dead.state, "dead");
-  const relaunch: string[][] = [];
-  launchSession(dead, socket, tmux(relaunch));
-  assert.equal(relaunch[0]![0], "respawn-pane");
-  assert.match(relaunch[0]!.at(-1)!, new RegExp(`'--resume' '${current}'`));
-  assert.ok(!relaunch[0]!.at(-1)!.includes(cleared));
-
-  // Any other ID still blocks.
-  assert.match(
-    String(select([pane(other, [frontend(other)])], [frontend(other)]).reason),
-    /Live pane identity is ambiguous/,
-  );
-  assert.equal(select([pane(other, [])]).state, "blocked");
-  assert.match(
-    String(select([{ ...pane(other, []), dead: true, shell: false }]).reason),
-    /Dead session lacks exact/,
-  );
-  assert.equal(select([{ ...pane(cleared, []), dead: true, shell: false }]).state, "dead");
-});
-
 test("launches each harness in its mode, with explicit Claude features", () => {
-  const session = {
-    role: "maintainer",
-    name: "ada-maintainer",
-    title: "ada-maintainer",
-    id: roleList.roles.maintainer!.conversations.codex,
-    cwd: "/fixture/project-a",
-    mode: "auto" as const,
-  };
+  const session = { name: "ada-tech", conversation: id(1), cwd, mode: "auto" as const };
   const codex = (mode: string[]) => [
     "codex",
     "-c",
@@ -453,8 +381,8 @@ test("launches each harness in its mode, with explicit Claude features", () => {
     "--remote",
     `unix://${socket}`,
     "-C",
-    session.cwd,
-    session.id,
+    cwd,
+    id(1),
   ];
   assert.deepEqual(
     launchArgs({ ...session, harness: "codex" }, socket),
@@ -464,13 +392,14 @@ test("launches each harness in its mode, with explicit Claude features", () => {
     launchArgs({ ...session, harness: "codex", mode: "bypass" }, socket),
     codex(["--dangerously-bypass-approvals-and-sandbox"]),
   );
-  const claude = ["claude", "--resume", session.id, "--name", session.title];
+  const claude = ["claude", "--resume", id(1), "--name", "ada-tech"];
   const defaults = [...claude, "--permission-mode", "auto"];
   assert.deepEqual(launchArgs({ ...session, harness: "claude" }, socket), defaults);
   assert.deepEqual(launchArgs({ ...session, harness: "claude", mode: "bypass" }, socket), [
     ...claude,
     "--dangerously-skip-permissions",
   ]);
+  assert.equal(launchArgs({ ...session, harness: "claude", create: true }, "")[1], "--session-id");
   assert.deepEqual(
     launchArgs(
       {
@@ -485,7 +414,7 @@ test("launches each harness in its mode, with explicit Claude features", () => {
     [
       ...defaults,
       "--remote-control",
-      session.title,
+      "ada-tech",
       "--mcp-config",
       "/fixture/channel.json",
       "--dangerously-load-development-channels",
@@ -516,7 +445,7 @@ test("identity reads the launch mode from the frontend command line", () => {
   ]);
   assert.deepEqual(launched, {
     harness: "codex",
-    id,
+    conversation: id,
     remoteRequested: true,
     mode: "auto",
     threadTitleConfigured: true,
@@ -532,218 +461,79 @@ test("identity reads the launch mode from the frontend command line", () => {
   assert.equal(modeMatches(settings, { harness: "codex", requestedMode: null }), false);
 });
 
-test("Claude launches with its session name as the local and Remote Control title", () => {
-  const bindings = structuredClone(roleList);
-  const id = "20000000-0000-4000-8000-000000000001";
-  bindings.roles.maintainer!.harness = "claude";
-  bindings.roles.maintainer!.conversations.claude = id;
-  const readSettings = (claude = {}) =>
-    readWorkspaceSettings(root, () =>
-      JSON.stringify({ schema: 6, tmuxSessionSuffix: "ops", harnesses: { claude } }),
-    );
-  const select = (settings: SessionSettings, panes: Pane[] = [], processes: ProcessInfo[] = []) =>
-    plan(bindings, { roles: ["maintainer", "ops"], settings }, panes, processes);
-  const settings = readSettings({ remoteControl: true });
-  const [claude, codex] = select(settings) as [Session, Session];
-  const localArgs = [
-    "claude",
-    "--resume",
-    id,
-    "--name",
-    "ada-maintainer",
-    "--permission-mode",
-    "auto",
-  ];
-  assert.equal(claude.tmuxSession, "claude-ops");
-  assert.equal(claude.name, "ada-maintainer");
-  assert.equal(claude.title, "ada-maintainer");
-  assert.deepEqual(launchArgs(claude, socket), [
-    ...localArgs,
-    "--remote-control",
-    "ada-maintainer",
-  ]);
-  assert.equal(claude.remoteControl, true);
-  assert.equal(claude.remoteControlTitle, "ada-maintainer");
-  // Codex attaches to the control socket; Remote Control is not part of its session.
-  assert.equal(codex.harness, "codex");
-  assert.equal(codex.tmuxSession, "codex-ops");
-  assert.equal(codex.name, "ops");
-  assert.equal(codex.title, "ops");
-  assert.equal(Object.hasOwn(codex, "remoteControl"), false);
-  assert.equal(Object.hasOwn(codex, "remoteControlTitle"), false);
-  const [localClaude, localCodex] = select(readSettings()) as [Session, Session];
-  assert.deepEqual(launchArgs(localClaude, socket), localArgs);
-  assert.equal(Object.hasOwn(localClaude, "remoteControlTitle"), false);
-  assert.equal(localClaude.marker, claude.marker);
-  assert.deepEqual(localCodex, codex);
-
-  const frontend = { harness: "claude", id, cwd: claude.cwd };
-  const pane = {
-    pane: "%8",
-    session: claude.tmuxSession,
-    name: claude.name,
-    role: claude.role,
-    harness: claude.harness,
-    title: "ada-maintainer",
-    id,
-    dead: false,
-    frontends: [frontend],
-  };
-  const live = select(settings, [pane], [frontend])[0]!;
-  assert.equal(live.state, "live");
-  assert.equal(
-    launchSession(live, socket, () => assert.fail("tmux was called")).action,
-    "preserved",
+test("Remote Control is a setting of Claude sessions only", () => {
+  const settings = readWorkspaceSettings(root, () =>
+    JSON.stringify({ schema: 6, harnesses: { claude: { remoteControl: true } } }),
   );
-  const [inactive] = select(settings, [{ ...pane, dead: true, frontends: [] }]);
-  assert.deepEqual(inactive, { ...claude, state: "dead", pane: "%8" });
-});
-
-test("a role has the same name in both harnesses", () => {
-  const bindings = structuredClone(roleList);
-  const ops = bindings.roles.ops!;
-  const conversations = { ...ops.conversations, claude: "20000000-0000-4000-8000-000000000001" };
-  const single = {
-    ...ops,
-    address: "faramir",
-    app: "faramir",
-    short: "faramir",
-    role: null,
-    cwd: "/fixture/faramir",
-    codexNativeCwd: root,
-    claudeLaunchCwd: root,
-    conversations,
-  };
-  const multi = {
-    ...single,
-    app: "ada-the-navigator",
-    short: "ada",
-    cwd: "/fixture/ada",
-    codexNativeCwd: "/fixture/ada",
-    claudeLaunchCwd: "/fixture/ada",
-  };
-  const tech = { ...multi, address: "ada-the-navigator/tech", role: "tech" };
-  bindings.roles["ada-the-navigator/art"] = {
-    ...multi,
-    address: "ada-the-navigator/art",
-    role: "art",
-  };
-  for (const [app, name] of [
-    [single, "faramir"],
-    [tech, "ada-tech"],
-  ] as const) {
-    for (const harness of ["claude", "codex"] as const) {
-      bindings.roles[app.address] = { ...app, harness };
-      const [session] = plan(
-        bindings,
-        { roles: [app.address], settings: workspaceDefaults },
-        [],
-        [],
-      );
-      assert.equal(session?.harness, harness);
-      assert.equal(session?.title, name);
-      assert.equal(session?.name, name);
-    }
-  }
+  const [claude, , codex] = plan(read(shared()), { names: NAMES, settings }, [], []);
+  assert.equal(claude!.remoteControl, true);
+  assert.equal(Object.hasOwn(codex!, "remoteControl"), false);
 });
 
 test("Vibe launch uses its native ID and supported approval mode without Remote Control", () => {
-  const id = "12345678-1234-1234-1234-123456789abc";
-  const target = { role: "ops", harness: "mistral" as const, mode: "auto" as const, id, cwd: root };
-  assert.deepEqual(launchArgs(target, socket), [
+  const target = {
+    name: "ops",
+    harness: "mistral" as const,
+    mode: "auto" as const,
+    conversation: id(1),
+    cwd: root,
+  };
+  const args = (option: string, policy: string) => [
     "vibe",
-    "--resume",
-    id,
+    option,
+    id(1),
     "--approval-policy",
-    "smart-approve",
+    policy,
     "--workdir",
     root,
-  ]);
-  assert.deepEqual(launchArgs({ ...target, create: true, mode: "bypass" }, socket), [
-    "vibe",
-    "--session-id",
-    id,
-    "--approval-policy",
-    "auto-approve",
-    "--workdir",
-    root,
-  ]);
+  ];
+  assert.deepEqual(launchArgs(target, socket), args("--resume", "smart-approve"));
+  assert.deepEqual(
+    launchArgs({ ...target, create: true, mode: "bypass" }, socket),
+    args("--session-id", "auto-approve"),
+  );
   assert.deepEqual(identity(socket, launchArgs(target, socket)), {
     harness: "mistral",
-    id,
+    conversation: id(1),
     remoteRequested: false,
     mode: "auto",
   });
   assert.equal(
-    identity(socket, ["vibe-rs", "--resume", id, "--approval-policy", "auto-approve"])?.mode,
-    "bypass",
-  );
-  assert.equal(
-    readWorkspaceSettings(root, () =>
-      JSON.stringify({ schema: 6, harnesses: { mistral: { mode: "bypass" } } }),
-    ).mistral.mode,
+    identity(socket, ["vibe-rs", "--resume", id(1), "--approval-policy", "auto-approve"])?.mode,
     "bypass",
   );
 });
 
 test("Vibe argv is a candidate until exact native pane, process start and cwd are corroborated", () => {
-  const bindings = structuredClone(roleList);
-  const entry = bindings.roles.ops!;
-  const current = "12345678-1234-1234-1234-123456789abc";
-  entry.harness = "mistral";
-  entry.conversations.mistral = current;
-  const frontend: ProcessInfo = {
-    harness: "mistral",
-    id: current,
-    pid: 42,
-    startTime: "888",
-    cwd: root,
-    mode: "auto",
-  };
-  const pane: Pane = {
-    pane: "%1",
-    session: "mistral-workspace",
-    name: "ops",
-    role: "ops",
-    harness: "mistral",
-    id: current,
-    marker: marker(bindings.revision, "ops", "mistral", current),
-    frontends: [frontend],
-  };
-  const observe = () =>
-    plan(bindings, { roles: ["ops"], settings: workspaceDefaults }, [pane], [frontend])[0]!;
-  assert.equal(observe().state, "blocked");
-  entry.mistralSession = {
-    nativeId: current,
-    cwd: root,
-    pid: 42,
-    startTime: "888",
-  };
-  assert.equal(observe().state, "live");
-  frontend.id = "87654321-1234-1234-1234-123456789abc"; // stale argv after /clear
-  assert.equal(observe().state, "live");
-  entry.mistralSession.startTime = "889";
-  assert.equal(observe().state, "blocked");
-  entry.mistralSession.startTime = "888";
-  entry.mistralSession.cwd = "/other";
-  assert.equal(observe().state, "blocked");
-  entry.mistralSession = null;
-  const prior = frontend.id!;
-  const dead = {
+  const proof = { nativeId: id(1), cwd, pid: 42, startTime: "420" };
+  const { pane, process } = run("ada", "mistral", id(1), 42);
+  const observeVibe = (mistralSession: unknown, runs = [{ pane, process }]) =>
+    observe(
+      runs,
+      read(crew("ada", { cwd }, { harness: "mistral", conversation: id(1), mistralSession })),
+      ["ada"],
+    )[0]?.state;
+  assert.equal(observeVibe(null), "blocked");
+  assert.equal(observeVibe(proof), "live");
+  process.conversation = id(2); // stale argv after /clear
+  assert.equal(observeVibe(proof), "live");
+  assert.equal(observeVibe({ ...proof, startTime: "421" }), "blocked");
+  assert.equal(observeVibe({ ...proof, cwd: "/other" }), "blocked");
+  const dead: Pane = {
     ...pane,
-    id: prior,
-    marker: marker(bindings.revision, "ops", "mistral", prior),
+    conversation: id(2),
+    marker: marker("ada", "mistral", id(2)),
     dead: true,
     frontends: [],
   };
-  const elsewhere = {
-    ...pane,
-    pane: "%9",
-    session: "unrelated",
-    name: "elsewhere",
-    frontends: [frontend],
-  };
-  const options = { roles: ["ops"], settings: workspaceDefaults };
-  assert.equal(plan(bindings, options, [dead, elsewhere], [frontend])[0]?.state, "blocked");
-  assert.equal(plan(bindings, options, [dead], [])[0]?.state, "dead");
+  const elsewhere = { ...pane, pane: "%9", tmuxSession: "unrelated", window: "x", name: "" };
+  // The earlier conversation still runs in another pane.
+  assert.equal(
+    observeVibe(null, [
+      { pane: dead, process },
+      { pane: elsewhere, process },
+    ]),
+    "blocked",
+  );
+  assert.equal(observeVibe(null, [{ pane: dead, process: {} }]), "dead");
 });

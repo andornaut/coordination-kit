@@ -5,7 +5,7 @@ import { test } from "vitest";
 
 import { parseCommand } from "./command-line.ts";
 import { runPick } from "./pick.ts";
-import { coordinationKit, roleEntry } from "./testing/coordination-kit.ts";
+import { coordinationKit, crew } from "./testing/coordination-kit.ts";
 import type { Pane, Ports } from "./types.ts";
 
 const root = realpathSync(".");
@@ -14,29 +14,27 @@ const nativeId = "12345678-1234-1234-1234-123456789abc";
 function fixture() {
   const ck = coordinationKit({
     revision: 7,
-    roles: [
-      roleEntry("hub", { cwd: root }),
-      roleEntry("utility", {
-        cwd: "/utility",
-        codexNativeCwd: root,
-        harness: "claude",
-        conversations: { claude: nativeId },
-      }),
-      roleEntry("game/art", { app: "game", role: "art", cwd: "/game" }),
-      roleEntry("game/tech", {
-        app: "game",
-        role: "tech",
-        cwd: "/game",
-        harness: "mistral",
-        conversations: { mistral: "11223344-1234-1234-1234-123456789abc" },
-      }),
+    crews: [
+      crew("hub", { cwd: root }),
+      crew(
+        "utility",
+        { cwd: "/utility", codexNativeCwd: root },
+        { harness: "claude", conversation: nativeId },
+        { harness: "claude", conversation: "22222222-1234-1234-1234-123456789abc" },
+      ),
+      crew("game/art", { cwd: "/game" }),
+      crew(
+        "game/tech",
+        { cwd: "/game" },
+        { harness: "mistral", conversation: "11223344-1234-1234-1234-123456789abc" },
+      ),
     ],
   });
   const pane: Pane = {
     pane: "%1",
-    session: "claude-test",
-    name: "utility",
-    frontends: [{ harness: "claude", id: nativeId, cwd: "/utility", pid: 123 }],
+    tmuxSession: "claude-test",
+    window: "utility",
+    frontends: [{ harness: "claude", conversation: nativeId, cwd: "/utility", pid: 123 }],
   };
   const output: string[] = [];
   const switches: string[][] = [];
@@ -48,6 +46,7 @@ function fixture() {
       claude: { mode: "auto", remoteControl: false },
       codex: { mode: "auto" },
       mistral: { mode: "auto" },
+      stopTimeoutSeconds: 60,
       deliveryManaged: false,
       deliveryNotify: [],
     }),
@@ -71,44 +70,43 @@ test("shows one shared list for all harnesses and switches only to the verified 
   assert.equal(await runPick(ports, parseCommand(["pick"]), () => Promise.resolve("1")), 0);
   assert.deepEqual(output, [
     "game",
-    "     game/art (codex) [unbound]",
-    "     game/tech (mistral) [dormant]",
+    "     game-tech (mistral) [dormant]",
     "hub",
-    "     hub (codex) [unbound]",
     "  1  utility (claude)",
+    "     utility-2 (claude) [dormant]",
   ]);
   assert.deepEqual(switches, [["switch-client", "-c", "/dev/pts/2", "-t", "%1"]]);
   assert.deepEqual(
     ck.calls.map(({ args }) => args),
     [
-      ["role", "list"],
-      ["role", "list"],
+      ["crew", "list"],
+      ["crew", "list"],
     ],
   );
 });
 
-test("filtering one role preserves its app grouping", async () => {
+test("filtering one session preserves its app grouping", async () => {
   const { output, ports, switches } = fixture();
-  const unusedChoice = () => Promise.reject(new Error("cannot select a dormant role"));
-  assert.equal(await runPick(ports, parseCommand(["pick", "game/tech"]), unusedChoice), 0);
+  const unusedChoice = () => Promise.reject(new Error("cannot select a dormant session"));
+  assert.equal(await runPick(ports, parseCommand(["pick", "game-tech"]), unusedChoice), 0);
   assert.deepEqual(output, [
     "game",
-    "     game/tech (mistral) [dormant]",
+    "     game-tech (mistral) [dormant]",
     "No verified live panes",
   ]);
   assert.deepEqual(switches, []);
 });
 
-test("refuses a stale selection after the frontend or registry changes", async () => {
+test("refuses a stale selection after the frontend or the session changes", async () => {
   await Promise.all(
-    (["process", "registry"] as const).map(async (change) => {
+    (["process", "conversation"] as const).map(async (change) => {
       const { ck, pane, ports, switches } = fixture();
       await assert.rejects(
         runPick(ports, parseCommand(["pick"]), () => {
           if (change === "process") {
             pane.frontends[0]!.pid = 124;
           } else {
-            ck.state.revision = 8;
+            ck.state.crews[1]!.sessions[0]!.conversation = "33333333-1234-1234-1234-123456789abc";
           }
           return Promise.resolve("1");
         }),

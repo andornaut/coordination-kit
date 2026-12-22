@@ -1,231 +1,127 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
-import { test, type TestContext, vi } from "vitest";
+import { test, vi } from "vitest";
 
-import { parseCommand, workspaceRoot } from "./command-line.ts";
-import { cliCommand, installedMessaging } from "./installed-kits.ts";
-import type { Refusal } from "./refusal.ts";
-import { operatorMessageId, queueOrientation } from "./session-instructions.ts";
+import { queueOrientation } from "./session-instructions.ts";
 import { inspectPanes, processes } from "./session-observation.ts";
-import { marker, quote } from "./session-plan.ts";
+import { marker } from "./session-plan.ts";
 import {
   launchSession,
-  launchSessions,
   lockFailure,
-  main,
+  main as sessions,
   resumeLock,
-  roleChannel,
+  wakeServer,
 } from "./sessions.ts";
-import {
-  coordinationKit,
-  failingRoleCheck,
-  type FixtureRole,
-  type FixtureState,
-  roleEntry,
-  sendingKit,
-} from "./testing/coordination-kit.ts";
-import type {
-  CkPort,
-  LaunchMode,
-  Pane,
-  Ports,
-  ProcessInfo,
-  Session,
-  SessionSettings,
-} from "./types.ts";
+import { main as start } from "./start.ts";
+import { crew } from "./testing/coordination-kit.ts";
+import { codes, id, SOCKET, workspace } from "./testing/workspace.ts";
+import type { CkPort, Ports, ProcessInfo, Session } from "./types.ts";
 
-// The launch that start runs for each selected role, with its sessions sent to ports.output.
-const launch = async (ports: Ports, args: string[]) => {
-  const request = parseCommand(["start", ...args]);
-  const root = workspaceRoot(ports.env ?? process.env, request);
-  const sessions = await launchSessions(ports, { ...request, root });
-  ports.output?.(JSON.stringify({ sessions }));
-};
-
-const id = "12345678-1234-1234-1234-123456789abc";
-const target = "abcdefab-1234-1234-1234-123456789abc";
-// The coordinator checkout is DIR/repo and the reporting app is DIR/reporting.
-const roleState = (
-  dir = "/fixture",
-): FixtureState & { revision: number; roles: FixtureRole[] } => ({
-  revision: 14,
-  codexControlSocket: "/run/codex/control.sock",
-  roles: [
-    roleEntry("coordinator", {
-      conversations: { codex: id, claude: target },
-      cwd: join(dir, "repo"),
-    }),
-    roleEntry("reporting/reviewer", {
-      app: "reporting",
-      role: "reviewer",
-      harness: "claude",
-      conversations: { claude: target, codex: id },
-      cwd: join(dir, "reporting"),
-    }),
-  ],
-});
 const frontend: ProcessInfo = {
   pid: 42,
   ppid: 41,
   harness: "codex",
-  id,
+  conversation: id(1),
   remoteRequested: true,
   mode: "auto",
   cwd: "/repo",
 };
-const pane: Pane = {
-  pane: "%1",
-  session: "codex-fixture",
-  name: "coordinator",
-  dead: false,
-  role: "coordinator",
-  harness: "codex",
-  id,
-  frontends: [frontend],
-};
-const settings: SessionSettings = {
-  tmuxSessionSuffix: "fixture",
-  claude: { mode: "auto", remoteControl: true },
-  codex: { mode: "auto" },
-  mistral: { mode: "auto" },
-};
 const session = (): Session => ({
-  role: "coordinator",
+  name: "ada",
+  crew: "ada",
+  lead: true,
   harness: "codex",
   mode: "auto",
   state: "missing",
-  id,
+  conversation: id(1),
   cwd: "/repo",
-  name: "coordinator",
   tmuxSession: "codex-fixture",
   marker: "fixture-marker",
 });
 
-test("status reports Coordination Kit's role check and wakes beside the session facts", async (t) => {
-  const { ck, root, state } = startupFixture(t);
-  let report: any;
-  const ports: Ports = {
-    ck,
-    processes: () => [],
-    panes: () => [],
-    dk: () => ({
-      status: 0,
-      stdout: JSON.stringify({ schema: 1, ok: true, apps: [], problems: [] }),
-    }),
-    output: (text) => (report = JSON.parse(text)),
-  };
-  assert.equal(await main(ports, ["status", "--root", root, "coordinator"]), 0);
-  assert.equal(report.schema, 2);
-  assert.deepEqual(report.warnings, []);
-  assert.equal(report.codexControlSocket, "/run/codex/control.sock");
+/** The crew ada with a Codex and a Claude session in one checkout, and ops without any. */
+const crews = (root: string) => [
+  crew(
+    "ada/tech",
+    { cwd: join(root, "ada") },
+    { conversation: id(1) },
+    { harness: "claude", conversation: id(2) },
+  ),
+  crew("ops", { cwd: root }),
+];
+const CODEX = ["--harness", "codex"];
+const RUNNER = { status: "not running", runnerLockHeld: false, loopLockHeld: false };
+const dk = () => ({
+  status: 0,
+  stdout: JSON.stringify({ schema: 1, runner: RUNNER, apps: [] }),
+});
+
+test("status reports the sessions with the crew check, wakes and counts of their crews", async (t) => {
+  const { ck, ports, run, state } = workspace(t, crews);
+  ports.dk = dk;
+  await run(start, "ada/tech", ...CODEX);
+  ck.calls.length = 0;
+  const { code, report } = await run(sessions, "status", "ada-tech");
+  assert.equal(code, 0);
+  assert.equal(report.schema, 3);
+  assert.equal(report.complete, true);
+  assert.deepEqual([report.problems, report.warnings], [[], []]);
+  assert.equal(report.codexControlSocket, SOCKET);
   assert.deepEqual(report.wakes, { paused: false });
   assert.deepEqual(report.coordination, {
     status: "available",
-    roles: { coordinator: { pendingQuestions: 0, activeHolds: 0, unread: 0 } },
+    crews: { "ada/tech": { pendingQuestions: 0, activeHolds: 0, unread: 0 } },
   });
-  assert.equal(report.delivery.runner.status, "unavailable");
-  assert.match(report.delivery.runner.reason, /Delivery Kit status did not describe the runner/);
-  assert.deepEqual(report.roleCheck, {
-    passed: true,
-    report: {
-      schema: 1,
-      ok: true,
-      problems: [],
-      revision: state.revision,
-      roles: [
-        {
-          address: "coordinator",
-          harness: "codex",
-          conversation: id,
-          bound: true,
-          exists: true,
-          socket: true,
-        },
-      ],
-      warnings: [],
-    },
-  });
-  const deliveryUnavailable = {
-    code: "delivery-unavailable",
-    message: "delivery-kit status unavailable: Delivery Kit status did not describe the runner",
-  };
-  assert.deepEqual(report.problems, [deliveryUnavailable]);
   assert.deepEqual(
-    ck.calls.slice(-2).map(({ args }) => args.slice(0, 4)),
+    report.crewCheck.sessions.map(({ name }: any) => name),
+    ["ada-tech", "ada-tech-2"],
+  );
+  assert.deepEqual(
+    ck.calls.map(({ args }) => args.join(" ")),
+    ["crew list", "crew check ada/tech", "status --format json"],
+  );
+  const [found] = report.sessions;
+  assert.deepEqual(
+    [found.name, found.crew, found.lead, found.state, found.group.state],
+    ["ada-tech", "ada/tech", true, "live", "verified"],
+  );
+  for (const field of ["missingMarkers", "remoteRequested", "requestedMode", "frontendPid"]) {
+    assert.equal(field in found, false, field);
+  }
+  // Without a selection it reports every session, and also the crews without one.
+  state.failures = { "ada-tech": "conversation-missing" };
+  const every = (await run(sessions, "status")).report;
+  assert.deepEqual(
+    every.sessions.map(({ name, state: at }: any) => [name, at]),
     [
-      ["role", "check", "coordinator"],
-      ["status", "--format", "json"],
+      ["ada-tech", "live"],
+      ["ada-tech-2", "missing"],
     ],
   );
-  state.roles[0]!.conversations = { claude: target, codex: null, mistral: null };
-  assert.equal(await main(ports, ["status", "--root", root, "coordinator"]), 0);
-  assert.equal(report.roleCheck.passed, false);
-  assert.equal(report.sessions[0].state, "unbound");
-  // Coordination Kit's role check problems keep their own codes.
-  assert.deepEqual(report.problems, [
-    {
-      code: "role-unbound",
-      message: "coordinator: the role has no conversation on its harness",
-      subject: "coordinator",
-    },
-    deliveryUnavailable,
-  ]);
-  // An unreadable store leaves every count unknown rather than zero.
-  state.coordination = { store: { status: "unavailable", reason: "store-unreadable" } };
-  assert.equal(await main(ports, ["status", "--root", root, "coordinator"]), 0);
-  assert.deepEqual(report.coordination, {
-    status: "unavailable",
-    reason: "store unavailable: store-unreadable",
-    roles: { coordinator: { pendingQuestions: null, activeHolds: null, unread: null } },
-  });
-  assert.deepEqual(
-    report.problems.find(({ code }: { code: string }) => code === "coordination-unavailable"),
-    {
-      code: "coordination-unavailable",
-      message: "coordination-kit status unavailable: store unavailable: store-unreadable",
-    },
-  );
+  assert.deepEqual(Object.keys(every.coordination.crews), ["ada/tech", "ops"]);
+  // The crew check's problems keep their own codes, and a check that fails a session is complete.
+  assert.deepEqual(codes(every), ["conversation-missing"]);
+  assert.equal(every.complete, true);
 });
 
-test("status is complete only when it read every source for the selected roles", async (t) => {
-  const { ck, root, state } = startupFixture(t);
-  const runner = { status: "not running", runnerLockHeld: false, loopLockHeld: false };
-  let report: any;
-  const base: Ports = {
-    ck,
-    processes: () => [],
-    panes: () => [],
-    dk: () => ({ status: 0, stdout: JSON.stringify({ schema: 1, runner, apps: [] }) }),
-    output: (text) => (report = JSON.parse(text)),
-  };
-  const status = async (ports: Partial<Ports> = {}) => {
-    assert.equal(await main({ ...base, ...ports }, ["status", "--root", root, "coordinator"]), 0);
-    return report;
-  };
-  assert.equal((await status()).complete, true);
-  assert.deepEqual(report.problems, []);
-  // A role check that runs and reports a failing role is a complete read.
-  const failing = await status({ ck: failingRoleCheck(ck, ["coordinator"]) });
-  assert.equal(failing.roleCheck.passed, false);
-  assert.equal(failing.complete, true);
+test("status is complete only when it read every source", async (t) => {
+  const { ck, ports, run, state } = workspace(t, crews);
   const failCk =
     (command: string): CkPort =>
     (dir, args, env) =>
       args.slice(0, 2).join(" ") === command
         ? { status: 2, stdout: "", stderr: "fixture failure" }
         : ck(dir, args, env);
-  const unavailable: [string[], Partial<Ports>][] = [
-    [["role-check-unavailable"], { ck: failCk("role check") }],
+  const working = { ...ports, dk };
+  for (const [expected, failing] of [
+    [[], {}],
+    [["crew-check-unavailable"], { ck: failCk("crew check") }],
     // One failed `coordination-kit status` loses both the wake pause and the store.
     [["wakes-unavailable", "coordination-unavailable"], { ck: failCk("status --format") }],
-    [
-      ["delivery-unavailable"],
-      { dk: () => ({ status: 1, stdout: "", stderr: "fixture failure" }) },
-    ],
+    [["delivery-unavailable"], { dk: () => ({ status: 1, stderr: "fixture failure" }) }],
     [
       ["tmux-unavailable"],
       {
@@ -234,48 +130,56 @@ test("status is complete only when it read every source for the selected roles",
         },
       },
     ],
-  ];
-  for (const [codes, ports] of unavailable) {
+  ] as [string[], Partial<Ports>][]) {
+    Object.assign(ports, working, failing);
     // eslint-disable-next-line no-await-in-loop
-    const partial = await status(ports);
-    assert.equal(partial.complete, false, codes.join());
-    assert.deepEqual(
-      partial.problems.map((entry: { code: string }) => entry.code),
-      codes,
-    );
+    const { code, report } = await run(sessions, "status", "ada-tech");
+    assert.equal(code, 0);
+    assert.deepEqual(codes(report), expected);
+    assert.equal(report.complete, expected.length === 0, expected.join());
   }
-  assert.deepEqual(
-    report.sessions.map((entry: Session) => [entry.state, entry.reason]),
-    [["blocked", "tmux inspection unavailable"]],
-  );
-  assert.deepEqual(report.problems, [
-    {
-      code: "tmux-unavailable",
-      message: "coordinator: tmux inspection unavailable",
-      subject: "coordinator",
-    },
-  ]);
-  state.coordination = { store: { status: "unavailable", reason: "store-unreadable" } };
-  assert.equal((await status()).complete, false);
+  Object.assign(ports, working);
   // The store is absent when nothing is recorded yet, which is a complete read.
   state.coordination = { store: { status: "absent" } };
-  assert.equal((await status()).complete, true);
+  assert.equal((await run(sessions, "status")).report.complete, true);
+  state.coordination = { store: { status: "unavailable", reason: "store-unreadable" } };
+  const { report } = await run(sessions, "status", "--crew", "ada/tech");
+  assert.equal(report.complete, false);
+  assert.deepEqual(report.coordination, {
+    status: "unavailable",
+    reason: "store unavailable: store-unreadable",
+    crews: { "ada/tech": { pendingQuestions: null, activeHolds: null, unread: null } },
+  });
 });
 
-test("Claude channel refuses a symlink config without changing its target", (t) => {
-  const { root } = startupFixture(t);
-  mkdirSync(join(root, ".workspace-kit/session-frontends"), { recursive: true });
+test("status reports a frontend outside the configured mode or remote configuration", async (t) => {
+  const { client, ports, run, tmuxCalls } = workspace(t, crews);
+  ports.dk = dk;
+  await run(start, ...CODEX);
+  tmuxCalls.length = 0;
+  const { process } = client("ada-tech");
+  const problems = async (change: Partial<ProcessInfo>) => {
+    Object.assign(process, { mode: "auto", remoteRequested: true }, change);
+    const { report } = await run(sessions, "status", "ada-tech");
+    assert.equal(report.sessions[0].state, "live");
+    return codes(report);
+  };
+  assert.deepEqual(await problems({}), []);
+  assert.deepEqual(await problems({ mode: "bypass" }), ["mode-mismatch"]);
+  assert.deepEqual(await problems({ mode: null }), ["mode-mismatch"]);
+  assert.deepEqual(await problems({ remoteRequested: false }), ["remote-configuration-mismatch"]);
+  assert.deepEqual(tmuxCalls, [], "status leaves tmux alone");
+});
+
+test("the wake server configuration never follows a link", (t) => {
+  const { root } = workspace(t, crews);
+  const stateDir = join(root, ".workspace-kit");
+  mkdirSync(join(stateDir, "session-frontends"), { recursive: true });
   const original = join(root, "original.json");
   writeFileSync(original, "private fixture");
-  symlinkSync(original, join(root, `.workspace-kit/session-frontends/${target}.mcp.json`));
+  symlinkSync(original, join(stateDir, `session-frontends/${id(2)}.mcp.json`));
   assert.throws(
-    () =>
-      roleChannel({ root, stateDir: join(root, ".workspace-kit") }, true, {
-        ...session(),
-        role: "reporting/reviewer",
-        harness: "claude",
-        id: target,
-      }),
+    () => wakeServer({ root, stateDir }, true, { harness: "claude", conversation: id(2) }),
     /not an owned regular file/,
   );
   assert.equal(readFileSync(original, "utf8"), "private fixture");
@@ -338,25 +242,6 @@ test("a new window takes its alphabetical place and existing windows stay put", 
   assert.deepEqual(launchInto(""), ["-t", "codex-fixture:"]);
 });
 
-test("a launch refuses a role whose working directory is missing", async (t) => {
-  const { ck, root } = startupFixture(t);
-  const cwd = join(dirname(root), "reporting");
-  rmSync(cwd, { recursive: true });
-  await assert.rejects(
-    launch(
-      {
-        ck,
-        processes: () => [],
-        panes: () => [],
-        tmux: () => assert.fail("a missing working directory touched tmux"),
-        output: () => {},
-      },
-      ["--root", root, "reporting/reviewer"],
-    ),
-    new RegExp(`reporting/reviewer: working directory missing: ${cwd}`),
-  );
-});
-
 test("Bash wrapper descendants are inspected without pane_start_command or terminal contents", () => {
   const all = [
     { pid: 40, ppid: 1 },
@@ -379,6 +264,18 @@ test("Bash wrapper descendants are inspected without pane_start_command or termi
   );
 });
 
+test("pane observation decodes printable tmux fields and keeps exact frontend ownership", () => {
+  const frontend: ProcessInfo = { pid: 42, harness: "codex", conversation: id(1) };
+  const pane = inspectPanes([frontend], (argv) => {
+    assert.match(String(argv.at(-1)), /#\{q:pane_id\} \| #\{q:session_name\}/);
+    return String.raw`%1 | fixture | other\ \|\ window | 0 | 42 |  |  |  | codex |  | native\ \|\ title`;
+  })[0]!;
+  assert.equal(pane.pane, "%1");
+  assert.equal(pane.window, "other | window");
+  assert.equal(pane.title, "native | title");
+  assert.deepEqual(pane.frontends, [frontend]);
+});
+
 test("process snapshot follows exact argv identity and CWD only", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "session-proc-"));
   t.onTestFinished(() => rmSync(dir, { recursive: true }));
@@ -386,13 +283,20 @@ test("process snapshot follows exact argv identity and CWD only", (t) => {
   writeFileSync(join(dir, "42/stat"), "42 (codex) S 41 0");
   writeFileSync(
     join(dir, "42/cmdline"),
-    ["codex", "resume", "--approve-for-me", "--remote", "unix:///socket", id, ""].join("\0"),
+    ["codex", "resume", "--approve-for-me", "--remote", "unix:///socket", id(1), ""].join("\0"),
   );
   symlinkSync("/repo", join(dir, "42/cwd"));
   assert.deepEqual(processes(dir, "/socket"), [frontend]);
+  // A process that has ended and that its parent has not read is no frontend.
+  mkdirSync(join(dir, "44"));
+  writeFileSync(join(dir, "44/stat"), "44 (codex) Z 1 0");
   mkdirSync(join(dir, "43"));
   writeFileSync(join(dir, "43/stat"), "43 (unrelated name) S 1 0");
-  assert.deepEqual(processes(dir, "/socket"), [frontend, { pid: 43, ppid: 1 }]);
+  assert.deepEqual(processes(dir, "/socket"), [
+    frontend,
+    { pid: 43, ppid: 1 },
+    { pid: 44, ppid: 1 },
+  ]);
 });
 
 test("dead resume uses new quoted command and exact markers, never kill or send-keys", () => {
@@ -425,542 +329,152 @@ test("a missing session joins its existing tmux session", () => {
   assert.equal(result.action, "launch-requested");
   const created = calls.find((args) => args[0] === "new-window");
   assert.equal(created.includes("codex-fixture:"), true);
-  assert.equal(created[created.indexOf("-n") + 1], "coordinator");
+  assert.equal(created[created.indexOf("-n") + 1], "ada");
 });
 
-// workspace-kit.json with the fixture session settings.
-function writeWorkspace(root: string) {
-  const { claude, codex, tmuxSessionSuffix } = settings;
-  writeFileSync(
-    join(root, "workspace-kit.json"),
-    JSON.stringify({ schema: 6, tmuxSessionSuffix, harnesses: { claude, codex } }),
+test("instructions state the facts, each kit's command, and the app and crew instructions", async (t) => {
+  const { launches, root, run, sent, state } = workspace(t, crews);
+  const documents = join(root, "docs/crews");
+  mkdirSync(documents, { recursive: true });
+  const app = "# Ada\n\nShare each fixture report.\n";
+  const own = "# Tech\n\nReview each fixture release.\n";
+  writeFileSync(join(documents, "ada.md"), app);
+  writeFileSync(join(documents, "tech.md"), own);
+  state.appInstructions = { ada: join(documents, "ada.md") };
+  state.crews[0]!.instructions = join(documents, "tech.md");
+  state.crews[0]!.codexNativeCwd = root;
+  const { code, report } = await run(sessions, "instructions", "--crew", "ada/tech");
+  assert.equal(code, 0);
+  assert.equal(report.schema, 4);
+  assert.deepEqual([launches(), sent], [[], []]);
+  const [codex, claude] = report.sessions.map(({ instructions }: Session) =>
+    readFileSync(instructions!.path, "utf8"),
   );
-}
-
-/** A startup root whose node_modules links to this checkout's dependencies, or a `bare` one without them. */
-function startupFixture(t: TestContext, { bare = false } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "session-startup-"));
-  t.onTestFinished(() => rmSync(dir, { recursive: true }));
-  const root = join(dir, "repo");
-  mkdirSync(join(root, ".coordination-kit"), { recursive: true });
-  mkdirSync(join(dir, "reporting"));
-  writeWorkspace(root);
-  if (!bare) {
-    symlinkSync(
-      fileURLToPath(new URL("../node_modules", import.meta.url)),
-      join(root, "node_modules"),
-      "dir",
-    );
-  }
-  const state = roleState(dir);
-  return { root, state, ck: coordinationKit(state) };
-}
-
-test("status accepts only exact runtime ownership and preserves live panes", async (t) => {
-  const { ck, root, state } = startupFixture(t);
-  const owner = { ...frontend, cwd: root };
-  const exact = { ...pane, frontends: [owner] };
-  const unmarked = { ...exact, role: "", harness: "", id: "" };
-  const shell = { ...exact, frontends: [], shell: true };
-  const dead = { ...exact, frontends: [], dead: true };
-  const selection = ["--root", root, "coordinator"];
-  const scenarios: [string, Pane[], ProcessInfo[], string][] = [
-    ["pane without markers", [unmarked], [owner], "live"],
-    [
-      "local-only frontend",
-      [{ ...exact, frontends: [{ ...owner, remoteRequested: false }] }],
-      [],
-      "live",
-    ],
-    ["duplicate panes", [exact, { ...exact, pane: "%2" }], [owner], "blocked"],
-    ["foreign pane ID", [{ ...exact, id: target }], [owner], "blocked"],
-    [
-      "foreign native root",
-      [{ ...exact, frontends: [{ ...owner, cwd: "/wrong" }] }],
-      [],
-      "blocked",
-    ],
-    ["unrecognized child", [{ ...unmarked, frontends: [] }], [], "blocked"],
-    ["exact inactive shell", [shell], [], "dead"],
-    ["inactive shell without exact marker", [{ ...shell, role: "" }], [], "blocked"],
-    ["inactive shell with a live owner", [shell], [owner], "blocked"],
-    ["dead pane without exact marker", [{ ...dead, role: "" }], [], "blocked"],
-    [
-      "unreadable possible owner",
-      [],
-      [{ pid: 43, harness: "codex", cwd: root, unreadable: "cmdline" }],
-      "blocked",
-    ],
+  const kit = join(root, "node_modules/@andornaut/coordination-kit/dist/cli.js");
+  const shared = [
+    "Your work items: none.",
+    "",
+    `Coordination Kit, messages, questions and work items: node '${kit}' --root '${root}' help`,
+    "Each command prints the next one.",
+    "",
+    "Act only within the approved scope. Ask the user for their decisions.",
+    "",
+    "## App instructions: docs/crews/ada.md",
+    "",
+    app,
+    "## Crew instructions: docs/crews/tech.md",
+    "",
+    own,
   ];
-  for (const [name, panes, owners, expected] of scenarios) {
-    let observed: any;
-    let codes: string[] = [];
-    // eslint-disable-next-line no-await-in-loop
-    await main(
-      {
-        ck,
-        processes: () => owners,
-        panes: () => panes,
-        tmux: () => assert.fail("status must leave tmux untouched"),
-        output: (text) => {
-          const parsed = JSON.parse(text);
-          [observed] = parsed.sessions;
-          codes = parsed.problems.map(({ code }: { code: string }) => code);
-        },
-      },
-      ["status", ...selection],
-    );
-    assert.equal(observed.state, expected, name);
-    if (name === "local-only frontend") {
-      assert.ok(codes.includes("remote-configuration-mismatch"), name);
-    }
-  }
-});
-
-test("read-only status defaults to every role and reports an unbound role", async (t) => {
-  const { ck, root, state } = startupFixture(t);
-  state.roles[1]!.conversations = {
-    ...state.roles[1]!.conversations,
-    claude: null,
-  };
-  let report: any;
-  const ports: Ports = {
-    ck,
-    processes: () => [],
-    panes: () => [],
-    output: (text) => (report = JSON.parse(text)),
-  };
-  assert.equal(await main(ports, ["status", "--root", root]), 0);
-  assert.deepEqual(
-    report.sessions.map(({ role }: { role: string }) => role),
-    ["coordinator", "reporting/reviewer"],
+  assert.equal(
+    codex,
+    [
+      `Session ada-tech of crew ada/tech, on codex, conversation ${id(1)}.`,
+      "You lead the crew.",
+      `Working directory: ${root}/ada`,
+      `The conversation's own directory is ${root}, which only groups it.`,
+      ...shared,
+    ].join("\n"),
   );
-  const art = report.sessions.find(({ role }: { role: string }) => role === "reporting/reviewer");
-  assert.equal(art.state, "unbound");
-  assert.equal(art.id, null);
-  assert.equal(Object.hasOwn(art, "instructions"), false);
-  assert.match(art.reason, /no registered claude conversation/);
-  await assert.rejects(
-    main(ports, ["instructions", "--root", root]),
-    /instructions needs ADDRESS\.\.\.$/,
+  assert.equal(
+    claude,
+    [
+      `Session ada-tech-2 of crew ada/tech, on claude, conversation ${id(2)}.`,
+      "ada-tech leads the crew.",
+      `Working directory: ${root}/ada`,
+      ...shared,
+    ].join("\n"),
   );
 });
 
-test("orientation reuses its ID and reports an ambiguous send with its cause", (t) => {
-  const { ck, root } = startupFixture(t);
-  const calls: any[] = [];
-  const instructions = {
-    hash: "instructions-hash",
-    path: "/repo/.workspace-kit/session-instructions/instructions.md",
-  };
-  const sending = sendingKit(ck, (args) => {
-    calls.push(args);
-    return {
-      duplicate: calls.length > 1,
-      message: { state: "sent" },
-      wake: { status: "accepted" },
-    };
-  });
+test("orientation reuses its key and reports an ambiguous send with its cause", (t) => {
+  const { ck, root, sent } = workspace(t, crews);
+  const instructions = { hash: "instructions-hash", path: "/repo/instructions.md" };
   const ports: Ports = {
-    env: { CODEX_THREAD_ID: id },
-    ck: (workspace, args, env) => {
+    env: { CODEX_THREAD_ID: id(1) },
+    ck: (dir, args, env) => {
       assert.equal(env?.CODEX_THREAD_ID, undefined, "sends as the operator");
-      return sending(workspace, args, env);
+      return ck(dir, args, env);
     },
   };
   const first = queueOrientation(ports, root, session(), instructions);
   const second = queueOrientation(ports, root, session(), instructions);
+  assert.equal(first.state, "sent");
   assert.equal(first.id, second.id);
-  assert.equal(first.state, "sent");
-  assert.equal(calls.length, 2, "one send per orientation");
+  assert.deepEqual(sent[0], sent[1]);
+  // Another session of the crew has its own message.
+  const other = { ...session(), name: "ada-2", conversation: id(2) };
+  assert.notEqual(queueOrientation(ports, root, other, instructions).id, first.id);
   const failing: Ports = { ck: () => ({ status: 1, stdout: "", stderr: "store locked" }) };
-  const failure = queueOrientation(failing, root, session(), instructions);
-  assert.equal(failure.id, first.id);
-  assert.equal(failure.state, "unavailable");
-  assert.equal(
-    failure.reason,
-    "The store send outcome is unverified: coordination-kit msg send failed: store locked",
-  );
-  assert.equal(
-    failure.nextAction,
-    `Check coordination-kit msg show ${first.id} with the canonical coordinator root before any retry`,
-  );
-});
-
-test("instructions CLI writes orientation only and never launches or messages", async (t) => {
-  const { ck, root, state } = startupFixture(t);
-  // The reviewer's app instructions and then its role instructions follow its facts verbatim.
-  const appDocument = "# Reporting\n\nShare each fixture report.\n";
-  const document = "# Reviewer\n\nReview each fixture release.\n";
-  mkdirSync(join(root, "docs/roles"), { recursive: true });
-  writeFileSync(join(root, "docs/roles/reporting.md"), appDocument);
-  writeFileSync(join(root, "docs/roles/reviewer.md"), document);
-  state.appInstructions = { reporting: join(root, "docs/roles/reporting.md") };
-  state.roles[1]!.instructions = join(root, "docs/roles/reviewer.md");
-  let output: any;
-  await main(
-    {
-      ck: sendingKit(ck, () => assert.fail("artifact command sent message")),
-      processes: () => [],
-      panes: () => [],
-      tmux: () => assert.fail("artifact command launched frontend"),
-      output: (text) => {
-        output = JSON.parse(text);
-      },
-    },
-    ["instructions", "--root", root, "coordinator", "reporting"],
-  );
-  assert.equal(output.schema, 3);
-  assert.deepEqual(
-    output.sessions.map(({ state }: Session) => state),
-    ["missing", "missing"],
-  );
-  assert.equal(output.sessions[0].cwd, root);
-  assert.equal(output.sessions[1].cwd, join(dirname(root), "reporting"));
-  assert.equal(Object.hasOwn(output.sessions[1], "worktree"), false);
-  const read = (session: Session) => readFileSync(session.instructions!.path, "utf8");
-  const [coordinator, reviewer] = output.sessions.map(read);
-  assert.match(coordinator, /^Role coordinator on codex,/m);
-  const command = cliCommand(installedMessaging(root).cli!, root);
-  const dir = dirname(root);
-  const expected = [
-    "Startup orientation. Follow the registered scope; keep pending questions, WIP and holds.",
-    `Role reporting/reviewer on claude, conversation ${target}, registry revision 14.`,
-    `CLI: ${command}`,
-    "State: git worktree list, work list and status reporting/reviewer.",
-    `Working directory: ${dir}/reporting`,
-    "",
-    "## App instructions: docs/roles/reporting.md",
-    "",
-    appDocument,
-    "## Role instructions: docs/roles/reviewer.md",
-    "",
-    document,
-  ].join("\n");
-  assert.equal(reviewer, expected);
-  assert.doesNotMatch(coordinator, /instructions:/);
-});
-
-for (const mode of ["normal", "delayed", "unverified", "wrong-pane", "changed-during-wait"]) {
-  test(`resume startup boundary: ${mode}`, async (t) => {
-    const { ck, root, state } = startupFixture(t);
-    let launched = false;
-    let output: any;
-    let waits = 0;
-    const calls: any[] = [];
-    const currentFrontend = { ...frontend, cwd: root };
-    const ports: Ports = {
-      ck: sendingKit(ck, (args) => {
-        calls.push(args);
-        return { message: { state: "sent" }, wake: { status: "accepted" } };
-      }),
-      processes: () => (launched ? [currentFrontend] : []),
-      panes: () =>
-        launched
-          ? [
-              {
-                ...pane,
-                pane: mode === "wrong-pane" ? "%2" : pane.pane,
-                frontends: [currentFrontend],
-              },
-            ]
-          : [],
-      startupWait: async (ms) => {
-        assert.equal(ms, 250);
-        waits++;
-        if (mode === "delayed" && waits === 2) {
-          launched = true;
-        }
-        if (mode === "changed-during-wait") {
-          state.revision++;
-        }
-      },
-      tmux: (args) => {
-        calls.push(args);
-        if (args[0] === "new-window" || args[0] === "new-session") {
-          if (!["unverified", "delayed", "changed-during-wait"].includes(mode)) {
-            launched = true;
-          }
-          return "%1";
-        }
-        return "";
-      },
-      output: (text) => {
-        output = JSON.parse(text);
-      },
-    };
-    const args = ["--root", root, "coordinator"];
-    await launch(ports, args);
-    const sent = calls.filter((args) => args.includes("msg"));
-    const shouldSend = mode === "normal" || mode === "delayed";
-    assert.equal(sent.length, shouldSend ? 1 : 0);
-    assert.equal(output.sessions[0].orientation.state, shouldSend ? "sent" : "not-sent");
-    assert.equal(waits, { delayed: 2, unverified: 8, "changed-during-wait": 1 }[mode] ?? 0);
-    const created = calls.find((args) => args.includes("new-session"));
-    if (created) {
-      assert.ok(!created.at(-1).includes("session-instructions"));
-      assert.equal(created[created.indexOf("-n") + 1], "coordinator");
-    }
+  assert.deepEqual(queueOrientation(failing, root, session(), instructions), {
+    id: first.id,
+    state: "unavailable",
+    handling: "unverified",
+    reason: "The store send outcome is unverified: coordination-kit msg send failed: store locked",
+    nextAction:
+      `Check coordination-kit msg show ${first.id} with the canonical coordinator root ` +
+      "before any retry",
   });
-}
-
-test("delayed frontend visibility requires explicit guarded orientation completion", async (t) => {
-  const { ck, root } = startupFixture(t);
-  let visible = false;
-  let output: any;
-  const messages: any[] = [];
-  const stored = new Map();
-  const ports: Ports = {
-    processes: () => (visible ? [{ ...frontend, cwd: root }] : []),
-    panes: () => (visible ? [{ ...pane, frontends: [{ ...frontend, cwd: root }] }] : []),
-    startupWait: async () => {},
-    tmux: (args) => (args[0] === "new-session" ? "%1" : ""),
-    ck: sendingKit(ck, (args) => {
-      messages.push(args);
-      // The store send seam: a repeated ID with identical content stores nothing new.
-      const option = (name: string) => String(args[args.indexOf(name) + 1]);
-      const id = operatorMessageId(option("--key"));
-      const record = {
-        id,
-        to: option("--to"),
-        body: readFileSync(option("--body-file"), "utf8"),
-      };
-      const duplicate = stored.has(id);
-      if (duplicate) {
-        assert.deepEqual(stored.get(id), record, "id-conflict");
-      }
-      stored.set(id, record);
-      return {
-        duplicate,
-        message: { id, state: "sent" },
-        wake: { status: "accepted" },
-      };
-    }),
-    output: (text) => {
-      output = JSON.parse(text);
-    },
-  };
-  const selection = ["--root", root, "coordinator"];
-  await launch(ports, selection);
-  assert.equal(output.sessions[0].orientation.state, "not-sent");
-  assert.match(output.sessions[0].orientation.nextAction, /instructions --send coordinator/);
-  assert.deepEqual(messages, []);
-  visible = true;
-  ports.tmux = () => assert.fail("live completion mutated tmux");
-  await launch(ports, selection);
-  assert.deepEqual(messages, []);
-  assert.equal(await main(ports, ["instructions", "--send", ...selection]), 0);
-  const first = output.sessions[0].orientation;
-  assert.equal(first.state, "sent");
-  assert.equal(first.wake, "accepted");
-  assert.equal(first.handling, "unverified");
-  await main(ports, ["instructions", "--send", ...selection]);
-  assert.equal(output.sessions[0].orientation.id, first.id);
-  assert.equal(messages.length, 2);
-  assert.deepEqual([...stored.keys()], [first.id]);
-  assert.equal(stored.get(first.id).to, "coordinator");
-  assert.equal(
-    (messages.flat() as string[]).includes("--intent"),
-    false,
-    "orientation uses the default queue intent",
-  );
 });
 
-for (const mode of ["blocked", "missing", "local-only", "role-check", "changed-registry"]) {
-  test(`explicit instructions send preserves unavailable or protected owner: ${mode}`, async (t) => {
-    const fixture = startupFixture(t);
-    const { root, state } = fixture;
-    const ck = mode === "role-check" ? failingRoleCheck(fixture.ck, ["coordinator"]) : fixture.ck;
-    let snapshots = 0;
-    const ports: Ports = {
-      ck: sendingKit(ck, () => assert.fail("ineligible owner messaged")),
-      processes: () => {
-        if (++snapshots === 2 && mode === "changed-registry") {
-          state.revision++;
-        }
-        return mode === "missing" ? [] : [{ ...frontend, cwd: root }];
-      },
-      panes: (all) =>
-        mode === "missing"
-          ? []
-          : [
-              {
-                ...pane,
-                frontends: [
-                  {
-                    ...all[0],
-                    id: mode === "blocked" ? target : id,
-                    remoteRequested: mode !== "local-only",
-                  },
-                ],
-              },
-            ],
-      tmux: () => assert.fail("instructions send touched tmux"),
-      output: (text) => {
-        const [session] = JSON.parse(text).sessions;
-        const result = session.orientation;
-        assert.equal(result.state, "not-sent");
-        assert.match(result.id, /^[0-9a-f-]{36}$/);
-        if (mode === "role-check") {
-          assert.equal(session.state, "blocked");
-          assert.equal(session.reason, "coordination-kit role check failed");
-          assert.equal(session.roleCheck.ok, false);
-          assert.deepEqual(
-            session.roleCheck.problems.map(({ code, subject }: any) => [subject, code]),
-            [["coordinator", "codex-socket-unavailable"]],
-          );
-        }
-      },
-    };
-    assert.equal(await main(ports, ["instructions", "--send", "--root", root, "coordinator"]), 1);
-    if (mode === "role-check") {
-      assert.deepEqual((ck as { checks?: string[][] }).checks, [["coordinator"]]);
-    }
-  });
-}
-
-test("Claude instructions send reaches a verified live Claude session", async (t) => {
-  const { ck, root, state } = startupFixture(t);
-  state.roles[0]!.harness = "claude";
-  const claude = { ...frontend, harness: "claude", id: target, cwd: root };
-  const messages: any[] = [];
-  let output: any;
-  const ports: Ports = {
-    ck: sendingKit(ck, (args) => {
-      messages.push(args);
-      return { duplicate: false, message: { state: "sent" }, wake: { status: "accepted" } };
-    }),
-    processes: () => [claude],
-    panes: () => [
-      {
-        ...pane,
-        session: "claude-fixture",
-        harness: "claude",
-        id: target,
-        frontends: [claude],
-      },
-    ],
-    tmux: () => assert.fail("instructions send touched tmux"),
-    output: (text) => {
-      output = JSON.parse(text);
-    },
-  };
-  const send = ["instructions", "--send", "--root", root, "coordinator"];
-  assert.equal(await main(ports, send), 0);
-  assert.equal(output.sessions[0].harness, "claude");
-  assert.equal(output.sessions[0].orientation.state, "sent");
-  assert.equal(messages.length, 1);
+test("instructions --send reaches only a session that is live as its settings say", async (t) => {
+  const { client, ports, run, sent, state, tmuxCalls } = workspace(t, crews);
+  const send = () => run(sessions, "instructions", "--send", "ada-tech");
+  const missing = await send();
+  assert.equal(missing.code, 1);
+  assert.equal(missing.report.sessions[0].orientation.state, "not-sent");
+  assert.match(missing.report.sessions[0].orientation.reason, /not live/);
+  await run(start, ...CODEX);
+  sent.length = 0;
+  tmuxCalls.length = 0;
+  const { process } = client("ada-tech");
+  process.remoteRequested = false;
+  const local = await send();
+  assert.equal(local.code, 1);
+  assert.deepEqual(codes(local.report), ["remote-configuration-mismatch"]);
+  process.remoteRequested = true;
+  process.conversation = id(9);
+  assert.equal((await send()).report.sessions[0].orientation.state, "not-sent");
+  process.conversation = id(1);
+  assert.deepEqual(sent, []);
+  assert.equal((await send()).code, 0);
+  assert.equal(sent.length, 1);
+  assert.ok(tmuxCalls.every(([name]) => name === "capture-pane"));
   // A failed send leaves the outcome unverified, which exits 1 like an unsent orientation.
-  const failing: Ports = {
-    ...ports,
-    ck: (workspace, args, env) =>
-      args[0] === "msg"
-        ? { status: 1, stdout: "", stderr: "store locked" }
-        : ck(workspace, args, env),
+  const { ck } = ports;
+  ports.ck = (dir, args, env) =>
+    args[0] === "msg" ? { status: 1, stderr: "store locked" } : ck!(dir, args, env);
+  const failed = await send();
+  assert.equal(failed.code, 1);
+  assert.equal(failed.report.sessions[0].orientation.state, "unavailable");
+  // The session's record changes after the command has read it.
+  ports.ck = (dir, args, env) => {
+    const reply = ck!(dir, args, env);
+    state.crews[0]!.sessions[0]!.conversation = id(8);
+    return reply;
   };
-  assert.equal(await main(failing, send), 1);
-  assert.equal(output.sessions[0].orientation.state, "unavailable");
-});
-
-test("Claude instructions send needs Remote Control only when harnesses.claude.remoteControl is on", async (t) => {
-  const { ck, root, state } = startupFixture(t);
-  state.roles[0]!.harness = "claude";
-  const claude = { ...frontend, harness: "claude", id: target, cwd: root, remoteRequested: false };
-  let output: any;
-  const ports = (remoteControl: boolean): Ports => ({
-    ck: sendingKit(ck, () => ({
-      duplicate: false,
-      message: { state: "sent" },
-      wake: { status: "accepted" },
-    })),
-    readWorkspaceSettings: () => ({
-      tmuxSessionSuffix: "fixture",
-      claude: { mode: "auto", remoteControl },
-      codex: { mode: "auto" },
-      mistral: { mode: "auto" },
-      deliveryManaged: false,
-      deliveryNotify: [],
-    }),
-    processes: () => [claude],
-    panes: () => [
-      { ...pane, session: "claude-fixture", harness: "claude", id: target, frontends: [claude] },
-    ],
-    tmux: () => assert.fail("instructions send touched tmux"),
-    output: (text) => {
-      output = JSON.parse(text);
-    },
-  });
-  const send = ["instructions", "--send", "--root", root, "coordinator"];
-  assert.equal(await main(ports(false), send), 0);
-  assert.equal(output.sessions[0].orientation.state, "sent");
-  assert.deepEqual(output.problems, []);
-  assert.equal(await main(ports(true), send), 1);
-  assert.equal(output.sessions[0].orientation.state, "not-sent");
-  assert.deepEqual(output.problems, [
-    {
-      code: "remote-configuration-mismatch",
-      message: "coordinator: live frontend lacks matching remote configuration; preserved",
-      subject: "coordinator",
-    },
-  ]);
-});
-
-test("status reports a live frontend outside the configured mode and preserves it", async (t) => {
-  const { ck, root } = startupFixture(t);
-  let report: any;
-  const status = async (mode: LaunchMode | null) => {
-    const owner = { ...frontend, cwd: root, mode };
-    await main(
-      {
-        ck,
-        processes: () => [owner],
-        panes: () => [{ ...pane, frontends: [owner] }],
-        tmux: () => assert.fail("status must leave tmux untouched"),
-        output: (text) => (report = JSON.parse(text)),
-      },
-      ["status", "--root", root, "coordinator"],
-    );
-    assert.equal(report.sessions[0].state, "live");
-    for (const field of ["missingMarkers", "remoteRequested", "requestedMode"]) {
-      assert.equal(field in report.sessions[0], false, field);
-    }
-    return report.problems.filter(({ code }: { code: string }) => code === "mode-mismatch");
-  };
-  assert.deepEqual(await status("auto"), []);
-  for (const mode of ["bypass", null] as const) {
-    // eslint-disable-next-line no-await-in-loop
-    assert.deepEqual(await status(mode), [
-      {
-        code: "mode-mismatch",
-        message: "coordinator: live frontend does not run in the configured auto mode; preserved",
-        subject: "coordinator",
-      },
-    ]);
-  }
-});
-
-test("send flag cannot add messaging to other commands", async () => {
-  await assert.rejects(main({}, ["check", "--send"]), /Unknown option --send for check/);
+  const changed = await send();
+  assert.match(changed.report.sessions[0].orientation.reason, /record .* changed; retry/);
+  assert.equal(sent.length, 1);
 });
 
 test("help comes from the command table without inspecting the workspace", async () => {
-  let output: any;
-  const ports: Ports = { output: (value) => (output = value) };
-  await main(ports, ["--help", "--root", "/nonexistent-coordinator"]);
-  assert.match(output, /Commands:\n {2}check \[ADDRESS\.\.\.\]/);
-  assert.match(output, /\n {2}--version \[--json\] +Print the version/);
-  for (const command of ["status", "instructions", "start", "stop"]) {
-    assert.match(output, new RegExp(`\\n  ${command}\\b`));
+  await assert.rejects(sessions({}, ["check", "--send"]), /Unknown option --send for check/);
+  let output = "";
+  const help = async (...args: string[]) => {
+    await sessions({ output: (value) => (output = value) }, args);
+    return output;
+  };
+  const top = await help("--help", "--root", "/nonexistent");
+  for (const command of ["check", "status", "instructions", "start", "stop", "regroup"]) {
+    assert.match(top, new RegExp(`\\n {2}${command} `));
   }
-  assert.doesNotMatch(output, /--send/);
-  await main(ports, ["instructions", "-h", "--root", "/nonexistent-coordinator"]);
-  assert.match(output, /Usage: workspace-kit instructions ADDRESS\.\.\. \[options\]/);
+  assert.doesNotMatch(top, /--send/);
+  assert.match(await help("instructions", "-h"), /Usage: .* instructions NAME\.\.\.\|--crew C/);
   assert.match(output, /--send/);
+  assert.match(await help("start", "--help"), /Usage: .* start \[CREW\.\.\.\] --harness HARNESS/);
+  assert.match(output, /--count N/);
   assert.doesNotMatch(output, /--all/);
-  await main(ports, ["check", "--help"]);
-  assert.match(output, /Usage: workspace-kit check \[ADDRESS\.\.\.\] \[options\]/);
-  assert.doesNotMatch(output, /--send|--all/);
-  assert.match(output, /--root DIR/);
 });
 
 test("Vibe native frontend candidate carries the Linux process start ticks", (t) => {
@@ -974,7 +488,7 @@ test("Vibe native frontend candidate carries the Linux process start ticks", (t)
   writeFileSync(join(dir, "42/stat"), `42 (vibe-rs) ${fields.join(" ")}`);
   writeFileSync(
     join(dir, "42/cmdline"),
-    ["vibe", "--resume", id, "--approval-policy", "smart-approve", ""].join("\0"),
+    ["vibe", "--resume", id(1), "--approval-policy", "smart-approve", ""].join("\0"),
   );
   symlinkSync("/repo", join(dir, "42/cwd"));
   assert.deepEqual(processes(dir, null), [
@@ -982,7 +496,7 @@ test("Vibe native frontend candidate carries the Linux process start ticks", (t)
       pid: 42,
       ppid: 41,
       harness: "mistral",
-      id,
+      conversation: id(1),
       mode: "auto",
       remoteRequested: false,
       cwd: "/repo",
@@ -997,14 +511,14 @@ test("actual tmux inventory format preserves an empty final pane title", (t) => 
   const line = [
     String.raw`\%0`,
     "mistral-fixture",
-    "coordinator",
+    "ada",
     "1",
     "209",
-    "coordinator",
+    "ada",
     "mistral",
-    id,
+    id(1),
     "tmux",
-    marker(2, "coordinator", "mistral", id),
+    marker("ada", "mistral", id(1)),
     "",
   ].join(" | ");
   writeFileSync(
@@ -1018,55 +532,9 @@ test("actual tmux inventory format preserves an empty final pane title", (t) => 
     assert.equal(observed?.pane, "%0");
     assert.equal(observed?.dead, true);
     assert.equal(observed?.title, "");
-    assert.equal(observed?.id, id);
+    assert.equal(observed?.conversation, id(1));
     assert.deepEqual(observed?.frontends, []);
   } finally {
     vi.unstubAllEnvs();
   }
-});
-
-test("Mistral launch retains the observed native proof failure", async (t) => {
-  const { ck, root, state } = startupFixture(t);
-  const role = state.roles[0]!;
-  role.harness = "mistral";
-  role.conversations.mistral = id;
-  const process: ProcessInfo = {
-    ...frontend,
-    harness: "mistral",
-    id,
-    cwd: root,
-    startTime: "1000",
-  };
-  const managedPane: Pane = {
-    ...pane,
-    session: "mistral-fixture",
-    harness: "mistral",
-    marker: marker(state.revision, role.address, "mistral", id),
-    frontends: [process],
-  };
-  let started = false;
-  let output: any;
-  await launch(
-    {
-      ck,
-      tmux: (args) => {
-        if (args[0] === "new-session") {
-          started = true;
-          return "%1";
-        }
-        return "";
-      },
-      processes: () => (started ? [process] : []),
-      panes: () => (started ? [managedPane] : []),
-      startupWait: async () => {},
-      output: (text) => (output = JSON.parse(text)),
-    },
-    ["--root", root, "coordinator"],
-  );
-  assert.equal(output.sessions[0].observedState, "blocked");
-  assert.equal(
-    output.sessions[0].reason,
-    "Vibe native session identity is unverified; preserve it",
-  );
-  assert.equal(output.sessions[0].orientation.state, "not-sent");
 });

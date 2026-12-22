@@ -1,28 +1,18 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { test, type TestContext } from "vitest";
+import { test } from "vitest";
 
-import { parseCommand } from "./command-line.ts";
-import { normaliseRoleList, selectedRoles } from "./coordination-cli.ts";
-import { assertNotifyAddresses, workspaceDk } from "./delivery-runner.ts";
-import { launchSession } from "./sessions.ts";
-import {
-  blockedProblems,
-  classifyPane,
-  confirmChannelPrompts,
-  main,
-  reconcileRunner,
-} from "./start.ts";
-import {
-  coordinationKit,
-  failingRoleCheck,
-  type FixtureState,
-  roleEntry,
-} from "./testing/coordination-kit.ts";
-import type { Env, Ports, Request, Session, Tmux } from "./types.ts";
+import { workspaceDk } from "./delivery-runner.ts";
+import { classifyPane } from "./pane-prompt.ts";
+import { main as sessions } from "./sessions.ts";
+import { blockedProblems, confirmChannelPrompts, main as start, reconcileRunner } from "./start.ts";
+import { main as stop } from "./stop.ts";
+import { callsOf, crew } from "./testing/coordination-kit.ts";
+import { codes, id, SOCKET, workspace } from "./testing/workspace.ts";
+import type { Env, Tmux } from "./types.ts";
 
 const root = "/workspace";
 const notify = ["games-workspace"];
@@ -48,13 +38,6 @@ const runner = {
 };
 const running = { runner };
 const receipt = { schema: 1, started: true, method: "spawn", pid: 5151 };
-
-// A workspace at a scratch root, which also holds the Coordination Kit state.
-function workspacePorts(t: TestContext, state: FixtureState) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "workspace-kit-start-")));
-  t.onTestFinished(() => rmSync(root, { recursive: true }));
-  return { root, ck: coordinationKit({ ...state, stateDir: root }) };
-}
 
 function runnerPorts(replies: unknown[]) {
   const calls: { args: string[]; env: Env | undefined }[] = [];
@@ -145,122 +128,6 @@ test("startup requires an exact receipt and the same running PID with both locks
   }
 });
 
-test(
-  "an unscoped start manages the one runner without SSH_AUTH_SOCK, " +
-    "and start ADDRESS leaves it alone",
-  async (t) => {
-    const state = {
-      revision: 4,
-      roles: [
-        roleEntry("maintainer", {
-          app: "sample",
-          conversations: { codex: codexId },
-        }),
-        roleEntry("external", {
-          app: "other",
-          conversations: { codex: codexId },
-        }),
-      ],
-    };
-    for (const selectedRole of [undefined, "maintainer"]) {
-      const ports = runnerPorts([stopped, receipt, running]);
-      const output: string[] = [];
-      const workspace = workspacePorts(t, state);
-      // eslint-disable-next-line no-await-in-loop
-      const code = await main(
-        {
-          ...ports,
-          ...workspace,
-          readFile: () =>
-            JSON.stringify({
-              schema: 6,
-              delivery: { managed: true, notify: ["sample"] },
-            }),
-          launchSessions: async (_ports, request) => {
-            const [role] = request.addresses;
-            if (selectedRole) {
-              assert.equal(role, selectedRole);
-            }
-            assert.equal(request.command, "start");
-            assert.equal(request.root, workspace.root);
-            return [
-              {
-                role,
-                state: role === "maintainer" ? "blocked" : "live",
-              },
-            ] as Session[];
-          },
-          output: (text) => output.push(text),
-        },
-        ["--root", workspace.root, ...(selectedRole ? [selectedRole] : ["--all"])],
-      );
-      assert.equal(code, 1, "blocked session remains visible");
-      if (selectedRole) {
-        assert.deepEqual(ports.calls, []);
-        assert.equal(JSON.parse(output[0]!).runner, null);
-        continue;
-      }
-      assert.deepEqual(
-        ports.calls.map(({ args }) => args),
-        [
-          ["status", "--root", workspace.root],
-          ["runner", "start", "--root", workspace.root, "--notify", "sample"],
-          ["status", "--root", workspace.root],
-        ],
-      );
-      for (const { env } of ports.calls) {
-        assert.deepEqual(env, { PATH: "/bin" });
-      }
-      assert.deepEqual(JSON.parse(output[0]!).runner, {
-        pid: 5151,
-        action: "started",
-      });
-    }
-  },
-);
-
-test("start takes positional addresses without duplicates", () => {
-  assert.deepEqual(parseCommand(["start", "a", "b", "a"]).addresses, ["a", "b"]);
-});
-
-const claudeId = "12345678-1234-1234-1234-123456789abc";
-const codexId = "abcdefab-1234-1234-1234-123456789abc";
-const reportingRole = (role: string, harness: string) =>
-  roleEntry(`reporting/${role}`, {
-    app: "reporting",
-    role,
-    harness,
-    conversations: { claude: claudeId, codex: codexId },
-    cwd: "/reporting",
-  });
-const roleState = {
-  revision: 3,
-  roles: [
-    roleEntry("coordinator", {
-      harness: "claude",
-      conversations: { claude: "c0000000-0000-0000-0000-000000000000" },
-    }),
-    reportingRole("operator", "claude"),
-    reportingRole("reviewer", "codex"),
-  ],
-};
-const roleList = normaliseRoleList({
-  schema: 1,
-  ...roleState,
-  apps: [
-    { app: "coordinator", path: "/", branch: "main", short: "coordinator", instructions: null },
-    {
-      app: "reporting",
-      path: "/reporting",
-      branch: "main",
-      short: "reporting",
-      instructions: null,
-    },
-  ],
-  root: "/",
-  stateDir: "/.coordination-kit",
-  codexControlSocket: null,
-});
 const dialog = (option = "❯ 1. I am using this for local development") =>
   [
     " WARNING: Loading development channels",
@@ -274,18 +141,6 @@ const dialog = (option = "❯ 1. I am using this for local development") =>
     "",
     " Enter to confirm · Esc to cancel",
   ].join("\n");
-
-test("addresses select roles, an app selects all of its roles, unknown ones fail", () => {
-  const select = (addresses: string[]) => selectedRoles(roleList, { addresses });
-  assert.deepEqual(select([]), ["coordinator", "reporting/operator", "reporting/reviewer"]);
-  assert.deepEqual(select(["reporting/operator", "reporting/operator"]), ["reporting/operator"]);
-  assert.deepEqual(select(["coordinator"]), ["coordinator"]);
-  assert.deepEqual(select(["reporting", "reporting/operator"]), [
-    "reporting/operator",
-    "reporting/reviewer",
-  ]);
-  assert.throws(() => select(["nope"]), /Unknown ADDRESS nope/);
-});
 
 const channel = "fixture-monitor";
 const classifyDeliveryChannel = (text: string) => classifyPane(text, channel);
@@ -334,114 +189,15 @@ test("channel confirmation sends one Enter and never answers other prompts", asy
     return queue.length > 1 ? queue.shift() : queue[0];
   }) as Tmux;
   const results = await confirmChannelPrompts({ tmux, ...fakeClock() }, 5000, [
-    { role: "a", pane: "%1", channel },
-    { role: "b", pane: "%2", channel },
-    { role: "c", pane: "%3", channel },
+    { name: "a", pane: "%1", channel },
+    { name: "b", pane: "%2", channel },
+    { name: "c", pane: "%3", channel },
   ]);
   assert.deepEqual(sent, [["send-keys", "-t", "%1", "Enter"]]);
-  const byRole = Object.fromEntries(results.map((r) => [r.role, r]));
-  assert.equal(byRole.a?.result, "channel prompt confirmed");
-  assert.match(String(byRole.b?.blocked), /Directory-trust/);
-  assert.match(String(byRole.c?.blocked), /not observed/);
-});
-
-test("start launches only roles whose role check passes, one check per role", async (t) => {
-  const ports = workspacePorts(t, roleState);
-  const ck = failingRoleCheck(ports.ck, ["reporting/operator"]);
-  const launched: (string | undefined)[] = [];
-  const output: string[] = [];
-  const code = await main(
-    {
-      ...ports,
-      ck,
-      readFile: () => JSON.stringify({ schema: 6 }),
-      launchSessions: async (_ports, request) => {
-        launched.push(request.addresses[0]);
-        return [{ role: request.addresses[0], state: "live" }] as Session[];
-      },
-      output: (text) => output.push(text),
-    },
-    ["--root", ports.root, "coordinator", "reporting/operator"],
-  );
-  assert.equal(code, 1);
-  assert.deepEqual(ck.checks, [["coordinator"], ["reporting/operator"]]);
-  assert.deepEqual(launched, ["coordinator"]);
-  assert.deepEqual(JSON.parse(output[0]!).sessions, [
-    { role: "coordinator", state: "live" },
-    {
-      role: "reporting/operator",
-      state: "blocked",
-      reason: "coordination-kit role check failed",
-      roleCheck: {
-        schema: 1,
-        ok: false,
-        problems: [
-          {
-            code: "codex-socket-unavailable",
-            message: "reporting/operator: the Codex control socket does not answer",
-            subject: "reporting/operator",
-          },
-        ],
-        revision: 1,
-        roles: [
-          {
-            address: "reporting/operator",
-            harness: "codex",
-            conversation: "reporting/operator",
-            bound: true,
-            exists: null,
-            socket: false,
-          },
-        ],
-        warnings: [],
-      },
-    },
-  ]);
-});
-
-test("an unscoped start skips unbound roles and a selected one is blocked", async (t) => {
-  const state = {
-    ...roleState,
-    roles: [...roleState.roles, roleEntry("unbound", { harness: "codex", conversations: {} })],
-  };
-  const launched: (string | undefined)[] = [];
-  const output: string[] = [];
-  const ports = {
-    ...workspacePorts(t, state),
-    readFile: () => JSON.stringify({ schema: 6 }),
-    launchSessions: async (_ports: Ports, request: Request) => {
-      launched.push(request.addresses[0]);
-      if (request.addresses[0] === "unbound") {
-        throw new Error("unbound: no registered codex conversation");
-      }
-      return [{ role: request.addresses[0], state: "live" }] as Session[];
-    },
-    output: (text: string) => output.push(text),
-  };
-  assert.equal(await main(ports, ["--all", "--root", ports.root]), 0);
-  assert.equal(launched.includes("unbound"), false);
-  assert.deepEqual(
-    JSON.parse(output[0]!).sessions.find(({ role }: { role: string }) => role === "unbound"),
-    { role: "unbound", harness: "codex", state: "unbound", action: "none" },
-  );
-  assert.equal(await main(ports, ["--root", ports.root, "unbound"]), 1);
-  assert.equal(JSON.parse(output[1]!).sessions[0].state, "blocked");
-});
-
-test("start rejects an invalid workspace-kit.json before reconciling sessions or runners", async (t) => {
-  const workspace = workspacePorts(t, roleState);
-  await assert.rejects(
-    main(
-      {
-        ...workspace,
-        dk: () => assert.fail("start contacted Delivery Kit with invalid metadata"),
-        readFile: () => JSON.stringify({ schema: 3 }),
-        launchSessions: () => assert.fail("start used invalid metadata"),
-      },
-      ["--all", "--root", workspace.root],
-    ),
-    /schema must be 6/,
-  );
+  const byName = Object.fromEntries(results.map((r) => [r.name, r]));
+  assert.equal(byName.a?.result, "channel prompt confirmed");
+  assert.match(String(byName.b?.blocked), /Directory-trust/);
+  assert.match(String(byName.c?.blocked), /not observed/);
 });
 
 test("Delivery Kit runs from the workspace root install and a missing install fails the call", (t) => {
@@ -465,267 +221,414 @@ test("Delivery Kit runs from the workspace root install and a missing install fa
   assert.deepEqual(JSON.parse(String(result.stdout)), ["status", "--root", dir]);
 });
 
-test("delivery.notify entries must be role addresses or apps", () => {
-  assertNotifyAddresses(roleList, ["coordinator", "reporting"]);
-  assert.throws(
-    () => assertNotifyAddresses(roleList, ["nobody"]),
-    /Unknown address in delivery.notify: nobody/,
+const work = (report: any) =>
+  report.sessions.map(({ action, created, name, state }: any) => [name, state, action, created]);
+const CLAUDE = ["--harness", "claude"];
+const CODEX = ["--harness", "codex"];
+
+test("start creates the first session of each crew, and repeating it changes nothing", async (t) => {
+  for (const [harness, option] of [
+    ["claude", "--session-id"],
+    ["codex", "resume"],
+    ["mistral", "--session-id"],
+  ]) {
+    const { ck, clients, launches, root, run, sent, state } = workspace(t, (dir) => [
+      crew("ada/tech", { cwd: join(dir, "ada") }),
+      crew("ops", { cwd: dir }),
+    ]);
+    // eslint-disable-next-line no-await-in-loop
+    const first = await run(start, "--harness", harness!);
+    assert.equal(first.code, 0, JSON.stringify(first.report.problems));
+    assert.deepEqual(work(first.report), [
+      ["ada-tech", "live", "launch-requested", harness !== "codex"],
+      ["ops", "live", "launch-requested", harness !== "codex"],
+    ]);
+    const launched = clients.map(({ pane, process }) => [pane.window, process.cwd]);
+    assert.deepEqual(launched, [
+      ["ada-tech", join(root, "ada")],
+      ["ops", root],
+    ]);
+    for (const [index, { process }] of clients.entries()) {
+      const [member] = state.crews[index]!.sessions;
+      assert.equal(member!.conversation, process.conversation);
+      assert.equal(member!.harness, harness);
+      assert.ok(launches()[index]!.at(-1)!.includes(`'${option}'`));
+    }
+    assert.equal(sent.length, 2);
+    const joins = callsOf(ck, "crew join").length;
+    // eslint-disable-next-line no-await-in-loop
+    const again = await run(start, "--harness", harness!);
+    assert.equal(again.code, 0);
+    assert.deepEqual(work(again.report), [
+      ["ada-tech", "live", "preserved", false],
+      ["ops", "live", "preserved", false],
+    ]);
+    assert.deepEqual([launches().length, sent.length], [2, 2]);
+    assert.equal(callsOf(ck, "crew join").length, joins, "a running session does not start again");
+  }
+});
+
+test("start resumes the harness's sessions, adds up to --count and leaves other harnesses alone", async (t) => {
+  const { client, clients, launches, run, state } = workspace(t, (dir) => [
+    crew(
+      "ada/tech",
+      { cwd: join(dir, "ada") },
+      { harness: "claude", conversation: id(1) },
+      { harness: "codex", conversation: id(2) },
+    ),
+    crew("ops", { cwd: dir }),
+  ]);
+  const { code, report } = await run(start, "ada/tech", ...CLAUDE, "--count", "3");
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.deepEqual(work(report), [
+    ["ada-tech", "live", "launch-requested", false],
+    ["ada-tech-3", "live", "launch-requested", true],
+    ["ada-tech-4", "live", "launch-requested", true],
+  ]);
+  assert.ok(
+    launches()[0]!
+      .at(-1)!
+      .includes(`'--resume' '${id(1)}'`),
+  );
+  assert.deepEqual(state.crews[1]!.sessions, []);
+  // A second harness joins the same crew in the same checkout, beside the running sessions.
+  const codex = await run(start, "ada/tech", ...CODEX);
+  assert.equal(codex.code, 0, JSON.stringify(codex.report.problems));
+  assert.deepEqual(work(codex.report), [["ada-tech-2", "live", "launch-requested", false]]);
+  assert.equal(clients.length, 4);
+  assert.equal(new Set(clients.map(({ process }) => process.cwd)).size, 1);
+  // Only the session that ended starts again.
+  client("ada-tech-3").exit();
+  const again = await run(start, "ada/tech", ...CLAUDE);
+  assert.deepEqual(
+    again.report.sessions.map(({ action }: any) => action),
+    ["preserved", "launch-requested", "preserved"],
   );
 });
 
-test("start passes the role list revision on and a scoped start leaves the runner alone", async (t) => {
-  const ports = workspacePorts(t, roleState);
-  const revisions: (number | undefined)[] = [];
-  const result = await main(
+test("a session that cannot be created is a problem of its crew only", async (t) => {
+  const { clients, ports, run, state } = workspace(t, (dir) => [
+    crew("ada/art", { cwd: join(dir, "ada") }),
+    crew("ada/tech", { cwd: join(dir, "ada") }),
+  ]);
+  let calls = 0;
+  ports.codexThreadStart = async (socket, cwd, name) => {
+    assert.deepEqual([socket, cwd], [SOCKET, state.crews[0]!.cwd]);
+    if (++calls === 1) {
+      throw new Error(`Codex did not save ${name}`);
+    }
+    return id(7);
+  };
+  const { code, report } = await run(start, ...CODEX);
+  assert.equal(code, 1);
+  assert.deepEqual(report.problems, [
     {
-      ...ports,
-      readFile: () => JSON.stringify({ schema: 6, delivery: { managed: true } }),
-      dk: () => assert.fail("a scoped start contacted the runner"),
-      launchSessions: async ({ ck }, request, revision) => {
-        assert.equal(ck, ports.ck);
-        revisions.push(revision);
-        return [{ role: request.addresses[0], state: "live" }] as Session[];
-      },
-      output: () => {},
+      code: "session-not-created",
+      message: "ada/art: no codex session created: Codex did not save ada-art",
+      subject: "ada/art",
     },
-    ["--root", ports.root, "coordinator"],
-  );
-  assert.equal(result, 0);
-  assert.deepEqual(revisions, [3]);
+  ]);
+  assert.deepEqual(state.crews[0]!.sessions, []);
   assert.deepEqual(
-    ports.ck.calls.map(({ args, root }) => [root, ...args]),
+    clients.map(({ process }) => process.conversation),
+    [id(7)],
+  );
+  state.codexControlSocket = null;
+  const { report: without } = await run(start, "ada/art", ...CODEX);
+  assert.match(without.problems[0].message, /no Codex control socket/);
+});
+
+test("a session that Coordination Kit cannot vouch for is blocked, and the others start", async (t) => {
+  const { ck, clients, run, state } = workspace(t, (dir) => [
+    crew("ada", { cwd: dir }, { conversation: id(1) }, { conversation: id(2) }),
+  ]);
+  state.failures = { ada: "conversation-missing" };
+  const { code, report } = await run(start, ...CODEX);
+  assert.equal(code, 1);
+  assert.deepEqual(
+    report.sessions.map(({ name, state: found }: any) => [name, found]),
     [
-      [ports.root, "role", "list"],
-      [ports.root, "status"],
-      [ports.root, "role", "check", "coordinator"],
+      ["ada", "blocked"],
+      ["ada-2", "live"],
     ],
   );
+  assert.deepEqual(codes(report), ["session-blocked"]);
+  assert.match(report.problems[0].message, /Run coordination-kit crew leave ada, then start/);
+  assert.equal(clients.length, 1);
+  assert.equal(callsOf(ck, "crew check").length, 1, "one crew check for all");
+});
+
+test("a launch joins the crew first, and tells the session its place, items and losses", async (t) => {
+  const { ck, ports, root, run, sent, state } = workspace(t, (dir) => [
+    crew(
+      "ada",
+      { cwd: dir },
+      { harness: "claude", conversation: id(1) },
+      { harness: "claude", conversation: id(2) },
+    ),
+  ]);
+  state.work = {
+    ada: { items: ["ada:ada-0001"], lost: [] },
+    "ada-2": { items: [], lost: [{ item: "ada:ada-0002", session: "ada" }] },
+  };
+  const order: string[] = [];
+  const { ck: kit, tmux } = ports;
+  ports.ck = (dir, args, env) => {
+    order.push(args.slice(0, 2).join(" "));
+    return kit!(dir, args, env);
+  };
+  ports.tmux = (args) => {
+    if (["new-session", "new-window"].includes(args[0]!)) {
+      order.push("launch");
+    }
+    return tmux!(args);
+  };
+  assert.equal((await run(start, ...CLAUDE)).code, 0);
+  assert.deepEqual(
+    order.filter((entry) => ["crew join", "launch"].includes(entry)),
+    ["crew join", "launch", "crew join", "launch"],
+  );
+  assert.deepEqual(callsOf(ck, "crew join")[1], [
+    "crew",
+    "join",
+    "ada",
+    ...["--harness", "claude", "--conversation", id(2)],
+  ]);
+  const [lead, second] = sent.map((args) =>
+    readFileSync(args[args.indexOf("--body-file") + 1]!, "utf8"),
+  );
+  assert.deepEqual(
+    sent.map((args) => args[args.indexOf("--session") + 1]),
+    ["ada", "ada-2"],
+  );
+  assert.match(lead!, /^Session ada of crew ada, on claude,.*\nYou lead the crew\./);
+  assert.match(lead!, /\nYour work items: ada:ada-0001\.\n/);
+  assert.match(second!, /\nada leads the crew\./);
+  assert.match(
+    second!,
+    /\nYour work items: none\.\nTaken by other sessions .*: ada:ada-0002 \(ada\)/,
+  );
+  assert.ok(second!.includes(`--root '${root}' help`));
+});
+
+test("only a start of the whole workspace manages the runner and resumes wakes", async (t) => {
+  const { ports, root, run, state } = workspace(
+    t,
+    (dir) => [
+      crew("sample", { cwd: dir }, { conversation: id(1) }),
+      crew("other", { cwd: join(dir, "other") }, { conversation: id(2) }),
+    ],
+    { delivery: { managed: true, notify: ["sample"] } },
+  );
+  state.paused = true;
+  const native = runnerPorts([stopped, receipt, running, running]);
+  Object.assign(ports, { dk: native.dk, env: { ...ports.env, ...native.env } });
+  const scoped = await run(start, "sample", ...CODEX);
+  assert.equal(scoped.code, 0, JSON.stringify(scoped.report.problems));
+  assert.equal(scoped.report.runner, null);
+  assert.deepEqual(scoped.report.wakes, { paused: true, resumed: false });
+  assert.equal(native.calls.length, 0);
+  const whole = await run(start, ...CODEX);
+  assert.equal(whole.code, 0, JSON.stringify(whole.report.problems));
+  assert.deepEqual(whole.report.runner, { pid: 5151, action: "started" });
+  assert.deepEqual(whole.report.wakes, { paused: false, resumed: true });
+  assert.equal(state.paused, false);
+  assert.deepEqual(native.calls[1]!.args, [
+    ...["runner", "start", "--root", root, "--notify", "sample"],
+  ]);
+  for (const { env } of native.calls) {
+    assert.deepEqual([env?.SSH_AUTH_SOCK, env?.CODEX_THREAD_ID], [undefined, undefined]);
+  }
+});
+
+test("wakes stay paused when a session is blocked or ends during start", async (t) => {
+  const { client, ports, run, state } = workspace(
+    t,
+    (dir) => [crew("ada", { cwd: dir }, { conversation: id(1) })],
+    { delivery: { managed: true } },
+  );
+  state.paused = true;
+  ports.dk = () => {
+    client("ada").exit();
+    return { status: 0, stdout: JSON.stringify(running) };
+  };
+  const { code, report } = await run(start, ...CODEX);
+  assert.equal(code, 1);
+  assert.deepEqual(codes(report), ["wakes-not-resumed"]);
+  assert.equal(state.paused, true);
+  state.failures = { ada: "codex-socket-unavailable" };
+  assert.deepEqual((await run(start, ...CODEX)).report.wakes, { paused: true, resumed: false });
+});
+
+test("start rejects invalid settings, crews and notify addresses before it changes anything", async (t) => {
+  const { ck, root, run, tmuxCalls } = workspace(t, (dir) => [crew("ada", { cwd: dir })]);
+  const configure = (value: unknown) =>
+    writeFileSync(join(root, "workspace-kit.json"), JSON.stringify(value));
+  await assert.rejects(run(start, "nobody", ...CLAUDE), /Unknown crew nobody/);
+  configure({ schema: 3 });
+  await assert.rejects(run(start, ...CLAUDE), /schema must be 6/);
+  configure({ schema: 6, delivery: { notify: ["nobody"] } });
+  await assert.rejects(run(start, ...CLAUDE), /Unknown address in delivery.notify: nobody/);
+  assert.deepEqual(tmuxCalls, []);
+  assert.deepEqual(callsOf(ck, "crew join"), []);
 });
 
 test("start names each Codex thread it launches or keeps, and a failure only adds a problem", async (t) => {
-  const socket = "/run/codex/control.sock";
-  const state = { ...roleState, codexControlSocket: socket };
-  const named: string[][] = [];
-  const naming: { failure?: Error } = {};
-  const output: string[] = [];
-  const ports = {
-    ...workspacePorts(t, state),
-    readFile: () => JSON.stringify({ schema: 6 }),
-    launchSessions: async (_ports: Ports, request: Request) => {
-      const role = String(request.addresses[0]);
-      const codex = role === "reporting/reviewer";
-      return [
-        {
-          role,
-          harness: codex ? "codex" : "claude",
-          id: codex ? codexId : claudeId,
-          name: codex ? "reporting-reviewer" : "reporting-operator",
-          title: codex ? "reporting-reviewer" : "reporting-operator",
-          state: codex ? "live" : "missing",
-          action: codex ? "preserved" : "launch-requested",
-        },
-      ] as Session[];
-    },
-    codexThreadName: async (socketArg: string, id: string, title: string) => {
-      named.push([socketArg, id, title]);
-      if (naming.failure) {
-        throw naming.failure;
-      }
-      return "set" as const;
-    },
-    output: (text: string) => output.push(text),
-  };
-  const args = ["--root", ports.root, "reporting"];
-  assert.equal(await main(ports, args), 0);
-  assert.deepEqual(named, [[socket, codexId, "reporting-reviewer"]]);
-  const report = JSON.parse(output[0]!);
-  assert.deepEqual(
-    report.sessions.map(({ nameStatus, role }: { nameStatus?: string; role: string }) => [
-      role,
-      nameStatus,
-    ]),
-    [
-      ["reporting/operator", undefined],
-      ["reporting/reviewer", "set"],
-    ],
-  );
-  assert.deepEqual(report.problems, []);
-
-  naming.failure = new Error("no answer from the Codex control socket within 15000 ms");
-  assert.equal(await main(ports, args), 1);
-  const failed = JSON.parse(output[1]!);
-  assert.deepEqual(failed.sessions[1], {
-    role: "reporting/reviewer",
-    harness: "codex",
-    state: "live",
-    action: "preserved",
-    nameStatus: "failed",
-    nameReason: "no answer from the Codex control socket within 15000 ms",
-  });
-  assert.deepEqual(failed.problems, [
-    {
-      code: "codex-thread-name-failed",
-      message:
-        "reporting/reviewer: Codex thread name not set: " +
-        "no answer from the Codex control socket within 15000 ms",
-      subject: "reporting/reviewer",
-    },
+  const { ports, run } = workspace(t, (dir) => [
+    crew("ada", { cwd: dir }, { conversation: id(1) }, { conversation: id(2) }),
   ]);
-});
-
-test("an occupied title hook reports a problem and keeps every exact live frontend", async (t) => {
-  const state = {
-    revision: 4,
-    roles: [
-      roleEntry("first", { conversations: { codex: codexId } }),
-      roleEntry("second", { conversations: { codex: "98765432-1234-1234-1234-123456789abc" } }),
-    ],
-    codexControlSocket: "/fixture/socket",
+  const named: string[][] = [];
+  ports.codexThreadName = async (...args) => {
+    named.push(args.slice(0, 3) as string[]);
+    return "set";
   };
-  const workspace = workspacePorts(t, state);
-  const seen: string[] = [];
-  const writes: string[][] = [];
-  const reports: string[] = [];
-  const ports: Ports = {
-    ...workspace,
-    readFile: () => JSON.stringify({ schema: 6 }),
-    launchSessions: async (_ports, request) => {
-      const role = request.addresses[0]!;
-      seen.push(role);
-      const first = role === "first";
-      const session: Session = {
-        role,
-        cwd: workspace.root,
-        harness: "codex",
-        id: codexId,
-        mode: "auto",
-        state: "live",
-        pane: first ? "%1" : "%2",
-        threadTitleConfigured: true,
-        title: role,
-      };
-      return [
-        launchSession(
-          session,
-          state.codexControlSocket,
-          (args) => {
-            writes.push(args);
-            if (first && args[0] === "show-options" && args.at(-1) === "pane-title-changed[1000]") {
-              return "occupied";
-            }
-            if (first && args[0] === "show-options" && args.at(-1) === "@codex_thread_short") {
-              return "stale";
-            }
-            return "";
-          },
-          workspace.root,
-        ),
-      ];
-    },
-    codexThreadName: async () => "unchanged",
-    output: (value) => reports.push(value),
+  const { code, report } = await run(start, ...CODEX);
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.deepEqual(named, [
+    [SOCKET, id(1), "ada"],
+    [SOCKET, id(2), "ada-2"],
+  ]);
+  assert.equal(report.sessions[0].nameStatus, "set");
+  ports.codexThreadName = async () => {
+    throw new Error("no answer");
   };
-  assert.equal(await main(ports, ["--root", workspace.root, "first", "second"]), 1);
-  assert.deepEqual(seen, ["first", "second"]);
-  const report = JSON.parse(reports[0]!);
-  assert.deepEqual(
-    report.sessions.map((session: { state: string }) => session.state),
-    ["live", "live"],
-  );
-  assert.deepEqual(
-    report.problems.map((problem: { code: string }) => problem.code),
-    ["codex-pane-hook-failed"],
-  );
-  assert.match(report.problems[0].message, /already occupied/);
-  assert.ok(
-    writes.some((args) => args[0] === "set-option" && args[3] === "%1" && args.at(-1) === ""),
-  );
-  assert.ok(writes.some((args) => args[0] === "set-hook" && args[3] === "%2"));
-});
-
-test("an inactive bound Vibe session reaches the exact resume planner with its revision", async (t) => {
-  const conversation = "12345678-1234-1234-1234-123456789abc";
-  const workspace = workspacePorts(t, {
-    revision: 8,
-    roles: [roleEntry("vibe", { harness: "mistral", conversations: { mistral: conversation } })],
+  const failed = await run(start, ...CODEX);
+  assert.equal(failed.code, 1);
+  assert.deepEqual(failed.report.problems[0], {
+    code: "codex-thread-name-failed",
+    message: "ada: Codex thread name not set: no answer",
+    subject: "ada",
   });
-  const fact = {
-    address: "vibe",
-    harness: "mistral",
-    conversation,
-    bound: true,
-    exists: null,
-    socket: null,
-  };
-  const issue = {
-    code: "conversation-unknown",
-    message: "Conversation existence unknown",
-    subject: "vibe",
-  };
-  const requests: { request: Request; revision: number | undefined }[] = [];
-  const output: string[] = [];
-  const instructions = { path: "/fixture", hash: "hash" };
-  const orientation = {
-    id: conversation,
-    state: "sent",
-    nextAction: "Run coordination-kit msg inbox",
-  };
-  const reason = "Vibe native session identity is unverified; preserve it";
-  let observed = "live";
-  const ports: Ports = {
-    ...workspace,
-    readFile: () => JSON.stringify({ schema: 6 }),
-    ck: (root, args, env) =>
-      args.join(" ") === "role check vibe"
-        ? {
-            status: 1,
-            stdout: JSON.stringify({
-              schema: 1,
-              ok: false,
-              revision: 8,
-              roles: [fact],
-              problems: [issue],
-              warnings: [],
-            }),
-          }
-        : workspace.ck(root, args, env),
-    launchSessions: async (_ports, request, revision) => {
-      requests.push({ request, revision });
-      return [
-        {
-          role: "vibe",
-          harness: "mistral",
-          id: conversation,
-          state: "dead",
-          observedState: observed,
-          action: "launch-requested",
-          instructions,
-          orientation,
-          ...(observed === "blocked" ? { reason } : {}),
-        },
-      ] as Session[];
-    },
-    output: (text) => output.push(text),
-  };
-  const args = ["--root", workspace.root, "vibe"];
-  const code = await main(ports, args);
-  assert.equal(code, 0);
-  assert.equal(requests.length, 1);
-  assert.equal(requests[0]?.revision, 8);
-  assert.deepEqual(requests[0]?.request.addresses, ["vibe"]);
-  assert.equal(requests[0]?.request.newConversation, false);
-  const report = JSON.parse(output[0]!);
-  assert.equal(report.sessions[0].state, "live");
-  assert.deepEqual(report.sessions[0].instructions, instructions);
-  assert.deepEqual(report.sessions[0].orientation, orientation);
-  observed = "blocked";
-  assert.equal(await main(ports, args), 1);
-  const failed = JSON.parse(output[1]!);
-  assert.equal(failed.sessions[0].reason, reason);
-  assert.equal(failed.problems[0].message, `vibe: ${reason}`);
+  assert.equal(failed.report.sessions[0].state, "live");
+});
+
+test("an occupied title hook reports a problem and keeps the live frontend", async (t) => {
+  const { client, ports, run } = workspace(t, (dir) => [
+    crew("ada", { cwd: dir }, { conversation: id(1) }, { conversation: id(2) }),
+  ]);
+  const { tmux } = ports;
+  ports.tmux = (args) =>
+    args[0] === "show-options" && args.includes("%1") && args.at(-1)!.startsWith("pane-title")
+      ? "occupied"
+      : tmux!(args);
+  const { code, report } = await run(start, ...CODEX);
+  assert.equal(code, 1);
+  assert.deepEqual(
+    report.problems.map(({ code: found, subject }: any) => [found, subject]),
+    [["codex-pane-hook-failed", "ada"]],
+  );
+  assert.ok(client("ada").running && client("ada-2").running);
+});
+
+test("a launch that is refused or cannot be verified is blocked and not instructed", async (t) => {
+  const { launches, onLaunch, root, run, sent, state } = workspace(t, (dir) => [
+    crew("ada", { cwd: join(dir, "ada") }, { conversation: id(1) }),
+  ]);
+  const cwd = join(root, "ada");
+  rmSync(cwd, { recursive: true });
+  const missing = await run(start, ...CODEX);
+  assert.match(missing.report.problems[0].message, new RegExp(`directory missing: ${cwd}`));
+  assert.equal(launches().length, 0);
+  mkdirSync(cwd);
+  // Another process shows in the pane instead.
+  onLaunch(({ process }) => (process.conversation = id(9)));
+  const { report } = await run(start, ...CODEX);
+  assert.deepEqual(codes(report), ["session-blocked"]);
+  assert.match(report.problems[0].message, /identity is ambiguous/);
+  assert.equal(report.sessions[0].orientation.state, "not-sent");
+  // Vibe needs the evidence of its hook.
+  state.crews[0]!.sessions[0]!.harness = "mistral";
+  onLaunch(() => (state.crews[0]!.sessions[0]!.mistralSession = null));
+  const vibe = await run(start, "--harness", "mistral");
+  assert.match(vibe.report.problems[0].message, /Vibe native session identity is unverified/);
+  assert.deepEqual(sent, []);
+});
+
+test("a frontend that shows only after a moment is still verified and instructed", async (t) => {
+  const { clock, onLaunch, run, sent } = workspace(t, (dir) => [
+    crew("ada", { cwd: dir }, { conversation: id(1) }),
+  ]);
+  onLaunch((client) => {
+    client.pane.frontends = [];
+    clock.at(clock.now() + 1000, () => (client.pane.frontends = [client.process]));
+  });
+  const { code, report } = await run(start, ...CODEX);
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.equal(sent.length, 1);
+});
+
+test("a start that is cut off leaves nothing that blocks the next one", async (t) => {
+  const { client, clients, launches, root, run, sent, state } = workspace(t, (dir) => [
+    crew(
+      "ada",
+      { cwd: dir },
+      { harness: "claude", conversation: id(1) },
+      { harness: "claude", conversation: id(2) },
+      { harness: "claude", conversation: id(3) },
+    ),
+  ]);
+  assert.equal((await run(start, ...CLAUDE)).code, 0);
+  const files = join(root, ".workspace-kit/session-frontends");
+  // The computer stopped: every process is gone, and a pane had no markers yet.
+  clients.forEach((found) => found.exit());
+  Object.assign(client("ada").pane, { name: "", harness: "", conversation: "", marker: "" });
+  clients.splice(clients.indexOf(client("ada-3")), 1);
+  // Files that a command was writing, among them those of a process with this PID.
+  writeFileSync(join(files, `${id(1)}.mcp.json.${process.pid}.tmp`), "{");
+  writeFileSync(join(files, `${id(1)}.mcp.json`), "{");
+  const instructions = join(root, ".workspace-kit/session-instructions");
+  for (const name of readdirSync(instructions)) {
+    writeFileSync(join(instructions, name), "Sess");
+  }
+  // A regroup that waited for the session, and the record of a process whose PID is used again.
+  writeFileSync(
+    join(files, `${id(2)}.regroup.json`),
+    JSON.stringify({ at: "2026-12-20T00:00:00.000Z", action: "scheduled" }),
+  );
+  writeFileSync(
+    join(files, `${id(2)}.registration.json`),
+    JSON.stringify({ registration: "session_1", directory: root, at: "then", pid: 104 }),
+  );
+  // The items stay with the sessions until another takes them.
+  state.work = { ada: { items: ["ada:ada-0001"], lost: [] } };
+  sent.length = 0;
+  const { code, report } = await run(start, ...CLAUDE);
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.ok(report.sessions.every(({ state: found }: any) => found === "live"));
+  assert.deepEqual(
+    launches()
+      .slice(3)
+      .map(([command]) => command)
+      .toSorted(),
+    ["new-window", "respawn-pane", "respawn-pane"],
+  );
+  assert.equal(sent.length, 3);
+  const body = readFileSync(sent[0]![sent[0]!.indexOf("--body-file") + 1]!, "utf8");
+  assert.match(body, /Your work items: ada:ada-0001/);
+  const status = (await run(sessions, "status", "ada-2")).report;
+  assert.equal(status.sessions[0].regroup, undefined);
+});
+
+test("start and stop exclude each other", async (t) => {
+  const { ports, run } = workspace(t, (dir) => [crew("ada", { cwd: dir })]);
+  let allow = () => {};
+  const gate = new Promise<void>((resolve) => {
+    allow = resolve;
+  });
+  const entered = new Promise<void>((resolve) => {
+    ports.setWakePaused = async () => {
+      resolve();
+      await gate;
+    };
+  });
+  const stopping = run(stop, "--all");
+  await entered;
+  await assert.rejects(run(start, ...CLAUDE), /lock unavailable/);
+  allow();
+  assert.equal((await stopping).code, 0);
 });
 
 test("a blocked session without a reason still gets one in its problem", () => {
-  const [found] = blockedProblems([{ role: "app", state: "blocked" }], null);
+  const [found] = blockedProblems([{ name: "app", state: "blocked" }], null);
   assert.equal(found!.message, "app: The session could not be verified. Inspect its pane");
 });

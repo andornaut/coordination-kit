@@ -1,7 +1,7 @@
 import { errorMessage, isObject, operatorEnv, processFailure, runKit } from "./coordination-cli.ts";
 import { deliveryCli, installedCli } from "./installed-kits.ts";
 import { normaliseProblems, type Problem, problem } from "./problems.ts";
-import type { DkPort, Env, Json, Ports, ProcessResult, RoleList } from "./types.ts";
+import type { CrewList, DkPort, Env, Json, Ports, ProcessResult } from "./types.ts";
 
 // Delivery Kit takes the workspace root as an argument, so the environment carries no kit root,
 // no SSH agent and never the caller's native session identity. Pushes use the repository's SSH
@@ -14,21 +14,21 @@ export function runnerEnv(base: Env): Env {
   return env;
 }
 
-/** A problem for each delivery.notify entry that is neither a role address nor an app. */
-export function notifyProblems(roleList: RoleList, notify: string[]): Problem[] {
+/** A problem for each delivery.notify entry that is neither a crew address nor an app. */
+export function notifyProblems(crewList: CrewList, notify: string[]): Problem[] {
   return notify
     .filter(
       (address) =>
-        !Object.hasOwn(roleList.roles, address) && !Object.hasOwn(roleList.apps, address),
+        !Object.hasOwn(crewList.crews, address) && !Object.hasOwn(crewList.apps, address),
     )
     .map((address) =>
       problem("notify-address-unknown", `Unknown address in delivery.notify: ${address}`, address),
     );
 }
 
-/** Fail on a delivery.notify entry that is neither a role address nor an app. */
-export function assertNotifyAddresses(roleList: RoleList, notify: string[]): void {
-  const [first] = notifyProblems(roleList, notify);
+/** Fail on a delivery.notify entry that is neither a crew address nor an app. */
+export function assertNotifyAddresses(crewList: CrewList, notify: string[]): void {
+  const [first] = notifyProblems(crewList, notify);
   if (first) {
     throw new Error(first.message);
   }

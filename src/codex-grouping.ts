@@ -32,6 +32,17 @@ function belongs(directory: unknown, { cwd, nativeCwd }: Target): directory is s
   }
 }
 
+/** Fail unless SERVER, an `initialize` result, is the version these exchanges are tested with. */
+export function requireQualified(server: unknown): void {
+  if (
+    !isObject(server) ||
+    typeof server.userAgent !== "string" ||
+    !/^(?:workspace-kit|codex-tui)\/0\.179\.0(?:\s|$)/.test(server.userAgent)
+  ) {
+    throw new Error("Codex threads require the qualified app-server 0.179.0");
+  }
+}
+
 /** Run ACTION with a verified reader of the exact root conversation. */
 function withThread<T>(
   open: (socket: string) => Transport,
@@ -42,13 +53,7 @@ function withThread<T>(
 ): Promise<T> {
   const { threadId } = target;
   return withCodexControl(open, timeoutMs, socket, true, async (client, server) => {
-    if (
-      !isObject(server) ||
-      typeof server.userAgent !== "string" ||
-      !/^(?:workspace-kit|codex-tui)\/0\.179\.0(?:\s|$)/.test(server.userAgent)
-    ) {
-      throw new Error("Codex grouping requires the qualified app-server 0.179.0");
-    }
+    requireQualified(server);
     const read: Read = async () => {
       const result = await client.call("thread/read", { threadId, includeTurns: false });
       const thread = isObject(result) ? result.thread : null;
@@ -70,7 +75,7 @@ function withThread<T>(
 }
 
 /** A thread whose last turn failed, for example on a usage limit, runs no turn either. */
-const isIdle = ({ status }: Record<string, unknown>): boolean =>
+export const isIdle = ({ status }: Record<string, unknown>): boolean =>
   isObject(status) && (status.type === "idle" || status.type === "systemError");
 
 export async function groupCodexThread(

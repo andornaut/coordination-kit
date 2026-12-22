@@ -1,16 +1,18 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 
-import { ckJson, errorMessage, isObject, roleEntry } from "./coordination-cli.ts";
-import { cliCommand, installedMessaging } from "./installed-kits.ts";
+import { ckJson, crewEntry, errorMessage, isObject } from "./coordination-cli.ts";
+import { kitCommands } from "./installed-kits.ts";
+import { writePrivate } from "./private-file.ts";
 import type {
+  CrewList,
   Layout,
   Orientation,
   Ports,
-  RoleList,
   Session,
   StartupInstructions,
+  Work,
 } from "./types.ts";
 
 /** A path relative to the workspace root when it lies below the root, else the path. */
@@ -20,7 +22,7 @@ function fromRoot(root: string, path: string): string {
 }
 
 /** An instructions file, verbatim under a heading that names its kind and path, or nothing. */
-function instructionsSection(root: string, kind: "App" | "Role", path: string | null): string {
+function instructionsSection(root: string, kind: "App" | "Crew", path: string | null): string {
   if (path === null) {
     return "";
   }
@@ -36,53 +38,47 @@ function instructionsSection(root: string, kind: "App" | "Role", path: string | 
 }
 
 /**
- * Write or locate a role's startup instructions. They carry only live facts: the role, harness,
- * conversation, registry revision, Coordination Kit command, the sources of its state, working
- * directory. The app instructions and then the role
+ * Write a session's startup instructions. They carry only facts and commands: the session, its crew and
+ * lead, its items, the kits' commands and the working directory. The app instructions and then the crew
  * instructions follow verbatim, each when Coordination Kit reports it.
  */
 export function startupInstructions(
   layout: Layout,
-  roleList: RoleList,
+  crewList: CrewList,
   session: Session,
-  write = false,
+  { items, lost }: Work,
 ): StartupInstructions {
   const { root, stateDir } = layout;
-  const { cli, reason } = installedMessaging(root);
-  if (cli === undefined) {
-    throw new Error(reason);
-  }
-  const command = cliCommand(cli, root);
-  const { app, codexNativeCwd, roleInstructions } = roleEntry(roleList, session.role);
-  const appInstructions = roleList.apps[app]?.instructions ?? null;
+  const { conversation, cwd, harness, lead, name } = session;
+  const crew = crewEntry(crewList, session.crew);
+  const taken = lost.map(({ item, session: taker }) => `${item} (${taker})`);
   const facts = [
-    "Startup orientation. Follow the registered scope; keep pending questions, WIP and holds.",
-    `Role ${session.role} on ${session.harness}, conversation ${session.id}, ` +
-      `registry revision ${roleList.revision}.`,
-    `CLI: ${command}`,
-    `State: git worktree list, work list and status ${session.role}.`,
-    `Working directory: ${session.cwd}`,
-    ...(session.harness === "codex" && codexNativeCwd && codexNativeCwd !== session.cwd
-      ? [
-          "Codex groups this conversation under the workspace. " +
-            "Set the registered working directory explicitly on every repository command.",
-        ]
+    `Session ${name} of crew ${crew.address}, on ${harness}, conversation ${conversation}.`,
+    lead ? "You lead the crew." : `${crew.sessions[0]} leads the crew.`,
+    `Working directory: ${cwd}`,
+    ...(harness === "codex" && crew.codexNativeCwd !== cwd
+      ? [`The conversation's own directory is ${crew.codexNativeCwd}, which only groups it.`]
       : []),
-    ...(session.harness === "mistral"
-      ? [`Collect pending messages manually with ${command} msg inbox.`]
+    `Your work items: ${items.join(", ") || "none"}.`,
+    ...(taken.length
+      ? [`Taken by other sessions since your last start: ${taken.join(", ")}.`]
       : []),
+    "",
+    ...kitCommands(root),
+    "Each command prints the next one.",
+    ...(harness === "mistral" ? ["Messages do not wake you: collect them with msg inbox."] : []),
+    "",
+    "Act only within the approved scope. Ask the user for their decisions.",
     "",
   ].join("\n");
   const text =
     facts +
-    instructionsSection(root, "App", appInstructions) +
-    instructionsSection(root, "Role", roleInstructions);
+    instructionsSection(root, "App", crewList.apps[crew.app]?.instructions ?? null) +
+    instructionsSection(root, "Crew", crew.instructions);
   const hash = createHash("sha256").update(text).digest("hex");
   const instructionsDir = resolve(stateDir, "session-instructions");
-  const path = resolve(instructionsDir, `${session.id}-${hash}.md`);
-  if (write) {
-    writeInstructions([stateDir, instructionsDir], path, text);
-  }
+  const path = resolve(instructionsDir, `${conversation}-${hash}.md`);
+  writeInstructions([stateDir, instructionsDir], path, text);
   return { path, hash };
 }
 
@@ -97,28 +93,24 @@ function writeInstructions(directories: string[], path: string, text: string): v
       throw new Error("Instructions directory is not an owned directory");
     }
   }
-  if (!existsSync(path)) {
-    writeFileSync(path, text, { flag: "wx", mode: 0o600 });
-    return;
-  }
-  const stat = lstatSync(path);
-  if (!stat.isFile() || stat.uid !== process.getuid?.() || readFileSync(path, "utf8") !== text) {
-    throw new Error("Instructions file is not an exact owned match");
+  // A crash can leave a file without its whole text.
+  if (!existsSync(path) || readFileSync(path, "utf8") !== text) {
+    writePrivate(path, text);
   }
 }
 
-/** The `msg send --key` of a role's orientation for one version of its startup instructions. */
+/** The `msg send --key` of a session's orientation for one version of its startup instructions. */
 export function orientationKey(
-  session: Pick<Session, "harness" | "id" | "role">,
+  session: Pick<Session, "conversation" | "harness" | "name">,
   instructions: Pick<StartupInstructions, "hash">,
 ): string {
   const digest = createHash("sha256")
     .update(
       JSON.stringify([
-        "role-orientation",
-        session.role,
+        "session-instructions",
+        session.name,
         session.harness,
-        session.id,
+        session.conversation,
         instructions.hash,
       ]),
     )
@@ -143,19 +135,19 @@ export function operatorMessageId(key: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-/** The Coordination Kit message ID of a role's orientation for one version of its instructions. */
+/** The Coordination Kit message ID of a session's orientation for one version of its instructions. */
 export function orientationId(
-  session: Pick<Session, "harness" | "id" | "role">,
+  session: Pick<Session, "conversation" | "harness" | "name">,
   instructions: Pick<StartupInstructions, "hash">,
 ): string {
   return operatorMessageId(orientationKey(session, instructions));
 }
 
-/** Send a role its orientation as the operator, through the Coordination Kit port. */
+/** Send a session its orientation as the operator, through the Coordination Kit port. */
 export function queueOrientation(
   ports: Ports,
   root: string,
-  session: Pick<Session, "harness" | "id" | "role">,
+  session: Pick<Session, "conversation" | "harness" | "name">,
   instructions: StartupInstructions,
 ): Orientation {
   const id = orientationId(session, instructions);
@@ -164,8 +156,8 @@ export function queueOrientation(
     const sent = ckJson(ports, root, [
       "msg",
       "send",
-      "--to",
-      session.role,
+      "--session",
+      session.name,
       "--key",
       orientationKey(session, instructions),
       "--body-file",
@@ -175,9 +167,7 @@ export function queueOrientation(
     const wake = isObject(sent) && isObject(sent.wake) ? sent.wake : {};
     if (
       session.harness === "mistral" &&
-      (message.id !== id ||
-        message.to !== session.role ||
-        !["sent", "delivered", "handled", "superseded"].includes(String(message.state)))
+      (message.id !== id || !["sent", "taken", "closed"].includes(String(message.state)))
     ) {
       throw new Error("Mistral orientation did not return its exact stored message receipt");
     }
@@ -188,7 +178,7 @@ export function queueOrientation(
       wake: (wake.status as string | undefined) ?? "unknown",
       handling: "unverified",
       ...(session.harness === "mistral" &&
-      (message.state === "sent" || message.state === "delivered") &&
+      (message.state === "sent" || message.state === "taken") &&
       wake.status !== "accepted"
         ? { nextAction: "Run coordination-kit msg inbox from the verified Mistral session" }
         : {}),

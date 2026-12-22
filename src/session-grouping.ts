@@ -5,32 +5,62 @@ import { setTimeout as delay } from "node:timers/promises";
 import { applyClaude, establishClaude, inspectClaude, obstacleClaude } from "./claude-grouping.ts";
 import type { PanePorts } from "./claude-pane.ts";
 import { codexThreadGroup, codexThreadGrouping } from "./codex-grouping.ts";
-import { errorMessage, isObject } from "./coordination-cli.ts";
+import {
+  errorMessage,
+  isObject,
+  readCrewList,
+  sameSession,
+  workspaceLayout,
+} from "./coordination-cli.ts";
 import { frontendFile, readPrivateJson, writePrivate } from "./private-file.ts";
-import { runTmux } from "./session-observation.ts";
+import { observeSessions, runTmux } from "./session-observation.ts";
 import { quote } from "./session-plan.ts";
 import type {
+  CrewList,
   Group,
   Harness,
   LastRegroup,
   Ports,
   Regrouped,
-  RoleList,
   Session,
-  SessionSettings,
   Tmux,
+  WorkspaceSettings,
 } from "./types.ts";
 
 export interface GroupingContext {
-  ports: PanePorts & Pick<Ports, "codexThreadGroup" | "codexThreadGrouping">;
-  settings: SessionSettings;
-  roleList: RoleList;
+  ports: Ports & PanePorts;
+  settings: WorkspaceSettings;
+  crewList: CrewList;
   /** Workspace Kit's own state directory. */
   stateDir: string;
-  /** The role's session as tmux and the process table show it now. */
-  observe: (role: string) => Session | undefined;
-  /** The registry now, or null when it changed since roleList. */
-  current: () => RoleList | null;
+  /** The session NAME as tmux and the process table show it now. */
+  observe: (name: string) => Session | undefined;
+  /** The crew list now, or null when it records the session NAME differently from crewList. */
+  current: (name: string) => CrewList | null;
+}
+
+/** The context of the sessions of CREW-LIST. */
+export function groupingContext(
+  ports: Ports,
+  settings: WorkspaceSettings,
+  crewList: CrewList,
+): GroupingContext {
+  return {
+    ports: {
+      ...ports,
+      tmux: ports.tmux ?? runTmux,
+      now: ports.now ?? (() => Date.now()),
+      sleep: ports.sleep ?? ((ms) => delay(ms)),
+    },
+    settings,
+    crewList,
+    stateDir: workspaceLayout(crewList).stateDir,
+    observe: (name) => observeSessions(crewList, settings, ports, [name])[0],
+    current: (name) => {
+      const fresh = readCrewList(ports, crewList.root);
+      return sameSession(crewList, fresh, name) ? fresh : null;
+    },
+  };
 }
 
 /**
@@ -61,19 +91,19 @@ const claude: HarnessGrouping = {
   establish: establishClaude,
 };
 
-/** The control socket and target of a Codex session, or null when it has no group directory. */
-function codexTarget({ roleList }: GroupingContext, session: Session) {
-  const nativeCwd = roleList.roles[session.role]?.codexNativeCwd;
-  const socket = roleList.codexControlSocket;
-  return nativeCwd && socket && session.id
-    ? { socket, target: { threadId: session.id, cwd: session.cwd, nativeCwd } }
+/** The control socket and target of a Codex session, or null without a control socket. */
+function codexTarget({ crewList }: GroupingContext, { conversation, cwd, name }: Session) {
+  const nativeCwd = crewList.sessions[name]?.codexNativeCwd;
+  const socket = crewList.codexControlSocket;
+  return nativeCwd && socket
+    ? { socket, target: { threadId: conversation, cwd, nativeCwd } }
     : null;
 }
 
 const CODEX_NONE: Group = {
   state: "none",
   directory: null,
-  reason: "Coordination Kit reports no native Codex directory",
+  reason: "Coordination Kit reports no Codex control socket",
 };
 /** Why a thread in any state but `idle` and `systemError` keeps its directory. */
 export const CODEX_NOT_IDLE =
@@ -86,13 +116,13 @@ async function applyCodex(context: GroupingContext, session: Session): Promise<R
   }
   const { socket, target } = found;
   const verifyBinding = () => {
-    const current = context.observe(session.role);
+    const current = context.observe(session.name);
     if (
       current?.state !== "live" ||
-      current.id !== session.id ||
+      current.conversation !== session.conversation ||
       current.pane !== session.pane ||
       current.cwd !== session.cwd ||
-      context.current()?.roles[session.role]?.codexNativeCwd !== target.nativeCwd
+      context.current(session.name) === null
     ) {
       throw new Error("Exact live Codex binding changed during grouping");
     }
@@ -168,14 +198,6 @@ const GROUPINGS: Record<Harness, HarnessGrouping> = { claude, codex, mistral: vi
 
 export const groupingFor = (harness: Harness): HarnessGrouping => GROUPINGS[harness];
 
-/** PORTS with the real tmux and clock where they are absent. */
-export const groupingPorts = (ports: Ports): GroupingContext["ports"] => ({
-  ...ports,
-  tmux: ports.tmux ?? runTmux,
-  now: ports.now ?? (() => Date.now()),
-  sleep: ports.sleep ?? ((ms) => delay(ms)),
-});
-
 /** The group that `status` reports for SESSION. A session that is not live has none. */
 export async function inspectGroup(context: GroupingContext, session: Session): Promise<Group> {
   return session.state === "live"
@@ -189,10 +211,10 @@ export function recordRegroup(stateDir: string, id: string, last: LastRegroup): 
 }
 
 /**
- * Have the tmux server run `regroup --when-idle` for ROLE, so that it outlives the caller and the
+ * Have the tmux server run `regroup --when-idle NAME`, so that it outlives the caller and the
  * turn that the session runs.
  */
-export function scheduleRegroup(tmux: Tmux, root: string, role: string): void {
+export function scheduleRegroup(tmux: Tmux, root: string, name: string): void {
   const command = [
     process.execPath,
     resolve(root, "node_modules/@andornaut/workspace-kit/dist/cli.js"),
@@ -200,7 +222,7 @@ export function scheduleRegroup(tmux: Tmux, root: string, role: string): void {
     root,
     "regroup",
     "--when-idle",
-    role,
+    name,
   ]
     .map(quote)
     .join(" ")
@@ -213,8 +235,8 @@ export function scheduleRegroup(tmux: Tmux, root: string, role: string): void {
 export const isStranded = (session: Session): boolean =>
   session.state === "blocked" && session.problemCode === "checkout-not-reached";
 
-export function readLastRegroup(stateDir: string, id: string | null): LastRegroup | null {
-  const found = id === null ? null : readPrivateJson(frontendFile(stateDir, id, "regroup.json"));
+export function readLastRegroup(stateDir: string, id: string): LastRegroup | null {
+  const found = readPrivateJson(frontendFile(stateDir, id, "regroup.json"));
   return isObject(found) &&
     typeof found.at === "string" &&
     typeof found.action === "string" &&

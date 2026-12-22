@@ -11,9 +11,8 @@ import {
   FrontendExited,
   idleObstacle,
   StepFailed,
-  TYPED_TIMEOUT_MS,
 } from "./claude-pane.ts";
-import { errorMessage, isObject, roleEntry } from "./coordination-cli.ts";
+import { errorMessage, isObject, sessionEntry } from "./coordination-cli.ts";
 import { frontendFile, readPrivateJson, writePrivate } from "./private-file.ts";
 import type { GroupingContext } from "./session-grouping.ts";
 import { checkoutPathReason, groupDirectory } from "./session-plan.ts";
@@ -29,18 +28,10 @@ const IDLE_TIMEOUT_MS = 120000;
 const STEP_TIMEOUT_MS = 15000;
 const CONNECT_TIMEOUT_MS = 30000;
 /** How long a session may take to change its directory. */
-export const MOVE_STEP_TIMEOUT_MS = 60000;
+const MOVE_STEP_TIMEOUT_MS = 60000;
 const MENU_ITEM = "Disconnect this session";
 /** The most items between the menu's first selection and MENU_ITEM. */
 const MENU_PRESSES = 3;
-/** The longest that establishClaude takes. */
-export const ESTABLISH_TIMEOUT_MS =
-  REGISTRATION_TIMEOUT_MS +
-  READY_TIMEOUT_MS +
-  (2 + MENU_PRESSES) * STEP_TIMEOUT_MS +
-  IDLE_TIMEOUT_MS +
-  2 * TYPED_TIMEOUT_MS +
-  CONNECT_TIMEOUT_MS;
 
 // Claude prints a result with at most one symbol before it. Quoted text does not match.
 const RESULT = String.raw`^\s*(?:[^\s\w/"'\x60]\s+)?`;
@@ -80,12 +71,14 @@ interface Registration {
   at: string;
   /** The frontend that last showed it. Another process can have another registration. */
   pid: number;
+  /** Tells that frontend from a later process with its PID. */
+  startTime?: string;
 }
 
-/** The records of the role's conversation and of those it was cleared from. */
-function readRecords({ roleList, stateDir }: GroupingContext, session: Session): Registration[] {
-  const { clearedFrom } = roleEntry(roleList, session.role);
-  return [String(session.id), ...clearedFrom.toReversed()].flatMap((id) => {
+/** The records of the session's conversation and of those it was cleared from. */
+function readRecords({ crewList, stateDir }: GroupingContext, session: Session): Registration[] {
+  const { clearedFrom } = sessionEntry(crewList, session.name);
+  return [session.conversation, ...clearedFrom.toReversed()].flatMap((id) => {
     const record = readPrivateJson(frontendFile(stateDir, id, "registration.json"));
     return isObject(record) &&
       typeof record.registration === "string" &&
@@ -105,9 +98,15 @@ function writeRecord(
   directory: string,
   at = new Date(ports.now()).toISOString(),
 ): void {
-  const record = { registration, directory, at, pid: session.frontendPid };
+  const record = {
+    registration,
+    directory,
+    at,
+    pid: session.frontendPid,
+    startTime: session.frontendStartTime,
+  };
   writePrivate(
-    frontendFile(stateDir, String(session.id), "registration.json"),
+    frontendFile(stateDir, session.conversation, "registration.json"),
     `${JSON.stringify(record, null, 2)}\n`,
   );
 }
@@ -121,7 +120,7 @@ const unverified = (reason: string, directory: string | null = null): Group => (
 });
 
 function openPane({ observe, ports }: GroupingContext, session: Session): ClaudePane {
-  return new ClaudePane(ports, String(session.pane), CHANNEL_SERVER, () => observe(session.role));
+  return new ClaudePane(ports, String(session.pane), CHANNEL_SERVER, () => observe(session.name));
 }
 
 export function inspectClaude(context: GroupingContext, session: Session): Group {
@@ -140,7 +139,9 @@ export function inspectClaude(context: GroupingContext, session: Session): Group
   if (shown?.state === "disconnected") {
     return unverified("Remote Control is disconnected");
   }
-  const record = readRecords(context, session).find(({ pid }) => pid === session.frontendPid);
+  const record = readRecords(context, session).find(
+    ({ pid, startTime }) => pid === session.frontendPid && startTime === session.frontendStartTime,
+  );
   if (!record || (shown?.id !== undefined && shown.id !== record.registration)) {
     return unverified("Workspace Kit has no record of where this session registered");
   }
@@ -339,7 +340,7 @@ async function reconnect(
 }
 
 export async function applyClaude(context: GroupingContext, session: Session): Promise<Regrouped> {
-  const { cwd, role } = session;
+  const { cwd, name } = session;
   const directory = launchDirectory(session);
   const pane = openPane(context, session);
   const skipped = (reason: string): Regrouped => ({
@@ -367,7 +368,7 @@ export async function applyClaude(context: GroupingContext, session: Session): P
       return skipped(unsupported);
     }
     if (reconnects) {
-      await reconnect(context, pane, session, 0, via, session.title ?? role);
+      await reconnect(context, pane, session, 0, via, name);
       group = { state: "verified", directory };
     }
     returning = true;
@@ -394,8 +395,8 @@ export async function applyClaude(context: GroupingContext, session: Session): P
     }
     const reason =
       `${errorMessage(error)}. The session is in ${at ?? "an unverified directory"}. ` +
-      `To finish, run workspace-kit regroup ${role} once it is idle`;
-    const now = context.observe(role);
+      `To finish, run workspace-kit regroup ${name} once it is idle`;
+    const now = context.observe(name);
     return {
       action: "failed",
       reason,

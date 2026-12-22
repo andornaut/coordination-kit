@@ -1,0 +1,263 @@
+// A workspace whose tmux server, process table and harness clients are simulated, so that start, stop,
+// status and instructions run for real against them.
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import type { TestContext } from "vitest";
+
+import { operatorMessageId } from "../session-instructions.ts";
+import { identity } from "../session-plan.ts";
+import type { Pane, Ports, ProcessInfo } from "../types.ts";
+import { virtualClock } from "./clock.ts";
+import { coordinationKit, type FixtureCrew, type FixtureState } from "./coordination-kit.ts";
+import { installKit } from "./installed-kit.ts";
+
+const DIALOG = [
+  "WARNING: Loading development channels",
+  "Channels: server:coordination-kit",
+  "❯ 1. I am using this for local development",
+  "  2. Exit",
+].join("\n");
+export const SOCKET = "/run/codex/control.sock";
+/** A conversation ID. */
+export const id = (index: number): string =>
+  `10000000-0000-4000-8000-${`${index}`.padStart(12, "0")}`;
+
+const MARKERS: Record<string, string> = {
+  "@session-name": "name",
+  "@session-harness": "harness",
+  "@session-conversation": "conversation",
+  "@session-marker": "marker",
+};
+
+/** A client in a pane, and how it answers keys and signals. */
+export class Client {
+  readonly pane: Pane;
+  readonly process: ProcessInfo;
+  running = true;
+  /** A turn runs. */
+  busy = false;
+  /** What the prompt holds. */
+  draft = "";
+  /** Shown instead of the prompt. */
+  dialog: string | null = null;
+  /** Keys and signals without an effect. */
+  readonly ignored = new Set<string>();
+  /** The keys and signals it got, in order. */
+  readonly received: string[] = [];
+  #exits = 0;
+
+  constructor(pane: Pane, process: ProcessInfo) {
+    this.pane = pane;
+    this.process = process;
+  }
+
+  /** The client ends, and its pane stays. */
+  exit(): void {
+    this.running = false;
+    this.pane.dead = true;
+    this.pane.frontends = [];
+  }
+
+  receive(input: string): void {
+    this.received.push(input);
+    if (this.ignored.has(input)) {
+      return;
+    }
+    if (input.startsWith("SIG")) {
+      this.exit();
+    } else if (input === "C-c") {
+      this.busy = false;
+      this.draft = "";
+      this.dialog = null;
+      this.#exits = 0;
+    } else if (
+      input === "C-d" &&
+      !this.busy &&
+      !this.draft &&
+      !this.dialog &&
+      ++this.#exits === 2
+    ) {
+      this.exit();
+    } else if (input === "Enter") {
+      this.dialog = null;
+    }
+  }
+
+  screen(): string {
+    const footer = this.busy ? "  esc to interrupt" : "  ? for shortcuts";
+    return this.dialog ?? ["Welcome", "────", `❯\u00a0${this.draft}`, "────", footer].join("\n");
+  }
+}
+
+/** The arguments of the frontend in the shell command COMMAND that a launch gives tmux. */
+const frontendArgs = (command: string): string[] => {
+  const quoted = [...command.slice(command.indexOf("exec ")).matchAll(/'((?:[^']|'\\'')*)'/g)].map(
+    ([, value = ""]) => value.replaceAll("'\\''", "'"),
+  );
+  return quoted.slice(quoted.findIndex((value) => ["claude", "codex", "vibe"].includes(value)));
+};
+
+/**
+ * A workspace of CREWS, whose directories exist, with no session running. SETTINGS are those of
+ * workspace-kit.json.
+ */
+export function workspace(
+  t: TestContext,
+  crews: (root: string) => FixtureCrew[],
+  settings: Record<string, unknown> = {},
+) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "workspace-kit-")));
+  t.onTestFinished(() => rmSync(root, { recursive: true }));
+  writeFileSync(
+    join(root, "workspace-kit.json"),
+    JSON.stringify({ schema: 6, tmuxSessionSuffix: "fixture", ...settings }),
+  );
+  installKit(root);
+  const sent: string[][] = [];
+  const state: FixtureState = {
+    revision: 1,
+    codexControlSocket: SOCKET,
+    crews: crews(root),
+    send: (args) => {
+      sent.push(args);
+      const id = operatorMessageId(args[args.indexOf("--key") + 1]!);
+      return { message: { id, state: "sent" }, wake: { status: "accepted" } };
+    },
+  };
+  for (const { cwd } of state.crews) {
+    mkdirSync(cwd, { recursive: true });
+  }
+  const ck = coordinationKit(state);
+  const clock = virtualClock();
+  const clients: Client[] = [];
+  const tmuxCalls: string[][] = [];
+  const signals: [number, string][] = [];
+  const hooks: { launch?: (client: Client) => void } = {};
+  let created = 0;
+  let pids = 100;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let report: any;
+
+  const launch = (args: string[], pane: Pane): string => {
+    const found = identity(SOCKET, frontendArgs(args.at(-1)!))!;
+    const process: ProcessInfo = {
+      pid: ++pids,
+      ppid: 1,
+      startTime: String(5000 + pids),
+      cwd: args[args.indexOf("-c") + 1]!,
+      ...found,
+    };
+    Object.assign(pane, { dead: false, shell: false, frontends: [process] });
+    pane.title = `host | ${String(found.conversation).slice(0, 29)}...`;
+    const client = new Client(pane, process);
+    client.dialog = found.harness === "claude" ? DIALOG : null;
+    const at = clients.findIndex((other) => other.pane === pane);
+    if (at < 0) {
+      clients.push(client);
+    } else {
+      clients[at] = client;
+    }
+    if (found.harness === "mistral") {
+      // The Vibe hook records the session.
+      const member = state.crews
+        .flatMap(({ sessions }) => sessions)
+        .find(({ conversation }) => conversation === found.conversation)!;
+      const { cwd, pid, startTime } = process;
+      member.mistralSession = { nativeId: found.conversation, cwd, pid, startTime };
+    }
+    hooks.launch?.(client);
+    return pane.pane;
+  };
+  const clientOf = (paneId: string | undefined): Client | undefined =>
+    clients.find(({ pane }) => pane.pane === paneId);
+
+  const tmux = (args: string[]): string => {
+    tmuxCalls.push(args);
+    const target = args[args.indexOf("-t") + 1];
+    switch (args[0]) {
+      case "list-sessions":
+        return [...new Set(clients.map(({ pane }) => pane.tmuxSession))].join("\n");
+      case "list-windows":
+        return clients
+          .filter(({ pane }) => pane.tmuxSession === target)
+          .map(({ pane }) => `@${pane.pane.slice(1)}\t${pane.window}`)
+          .join("\n");
+      case "new-session":
+      case "new-window": {
+        const window = args[args.indexOf("-n") + 1]!;
+        const tmuxSession = `${identity(SOCKET, frontendArgs(args.at(-1)!))!.harness}-fixture`;
+        const pane = { pane: `%${clients.length + 1}`, tmuxSession, window, frontends: [] };
+        return launch(args, pane);
+      }
+      case "respawn-pane":
+        return launch(args, clientOf(target)!.pane);
+      case "set-option": {
+        const key = MARKERS[args[4]!];
+        if (key) {
+          Object.assign(clientOf(target)!.pane, { [key]: args[5] });
+        }
+        return "";
+      }
+      case "capture-pane":
+        return clientOf(target)!.screen();
+      case "display-message":
+        return "0";
+      case "send-keys":
+        clientOf(target)!.receive(args.at(-1)!);
+        return "";
+      case "if-shell":
+        clientOf(target)!.receive(args.at(-1)!.split(" ").at(-1)!);
+        return "";
+      default:
+        return "";
+    }
+  };
+
+  const ports: Ports = {
+    env: { HOME: join(root, "home") },
+    ck,
+    dk: () => ({ status: 1, stdout: "", stderr: "unused" }),
+    ...clock,
+    startupWait: clock.sleep,
+    tmux,
+    processes: () => clients.filter(({ running }) => running).map(({ process }) => process),
+    panes: () => clients.map(({ pane }) => pane),
+    signal: (pid, signal) => {
+      signals.push([pid, signal]);
+      clients.find((client) => client.running && client.process.pid === pid)!.receive(signal);
+    },
+    codexThreadStart: async () => id(900 + ++created),
+    codexThreadName: async () => "unchanged",
+    codexThreadGrouping: async () => "unchanged",
+    codexThreadGroup: async (_socket, { nativeCwd }) => ({ directory: nativeCwd, idle: true }),
+    codexInterrupt: async () => false,
+    output: (text) => (report = JSON.parse(text)),
+  };
+  return {
+    ck,
+    /** The client of the session NAME. */
+    client: (name: string) => clients.findLast(({ pane }) => pane.window === name)!,
+    clients,
+    clock,
+    launches: () =>
+      tmuxCalls.filter(([name]) => ["new-session", "new-window", "respawn-pane"].includes(name!)),
+    /** Change each client as it launches. */
+    onLaunch: (change: (client: Client) => void) => (hooks.launch = change),
+    ports,
+    root,
+    run: async (
+      command: (ports: Ports, argv: string[]) => number | Promise<number>,
+      ...args: string[]
+    ) => ({ code: await command(ports, [...args, "--root", root]), report }),
+    sent,
+    signals,
+    state,
+    tmuxCalls,
+  };
+}
+
+/** The codes of a report's problems. */
+export const codes = (report: { problems: { code: string }[] }): string[] =>
+  report.problems.map(({ code }) => code);

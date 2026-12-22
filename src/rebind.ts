@@ -5,18 +5,17 @@ import { ownedCodexPaneHook, setCodexThreadShort } from "./codex-pane.ts";
 import { codexThreadName } from "./codex-thread-name.ts";
 import { codexTitleMatches, unnamedCodexTitle } from "./codex-title.ts";
 import { EXIT_OK, EXIT_PROBLEMS, workspaceRoot } from "./command-line.ts";
-import { ckJson, isObject, readRoleList, roleCheck, workspaceLayout } from "./coordination-cli.ts";
+import { ckJson, crewCheck, isObject, readCrewList, workspaceLayout } from "./coordination-cli.ts";
 import { inspectPanes, processes, runTmux } from "./session-observation.ts";
-import { managedCodexMarker, marker, sessionName } from "./session-plan.ts";
+import { conversationsOf, managedPane, marker } from "./session-plan.ts";
 import { markPane, resumeLock } from "./sessions.ts";
-import type { Pane, Ports, Request, RoleEntry, RoleList, WorkspaceSettings } from "./types.ts";
+import type { CrewList, Pane, Ports, Request, SessionEntry, WorkspaceSettings } from "./types.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 interface Observation {
-  roles: RoleList;
-  role: RoleEntry;
+  crewList: CrewList;
+  entry: SessionEntry;
   pane: Pane;
-  id: string;
   pid: number | undefined;
   valid: boolean;
 }
@@ -27,48 +26,41 @@ function observe(
   settings: WorkspaceSettings,
   paneId: string,
 ): Observation | null {
-  const roles = readRoleList(ports, root);
-  const socket = roles.codexControlSocket;
+  const crewList = readCrewList(ports, root);
+  const socket = crewList.codexControlSocket;
   const all = (ports.processes ?? (() => processes("/proc", socket)))();
   const panes = (ports.panes ?? inspectPanes)(all);
   const pane = panes.find((candidate) => candidate.pane === paneId);
-  const role = pane?.role ? roles.roles[pane.role] : undefined;
-  const id = role?.conversations.codex;
+  const entry = pane?.name ? crewList.sessions[pane.name] : undefined;
   if (
     !pane ||
-    !role ||
-    !id ||
-    !pane.id ||
-    role.harness !== "codex" ||
-    pane.session !== `codex-${settings.tmuxSessionSuffix}` ||
-    pane.name !== sessionName(role)
+    entry?.harness !== "codex" ||
+    pane.tmuxSession !== `codex-${settings.tmuxSessionSuffix}`
   ) {
     return null;
   }
-  const lineage = new Set([id, ...(role.codexResetFrom ?? [])]);
-  if (!lineage.has(pane.id) || !managedCodexMarker(pane, role.address, lineage)) {
+  const lineage = conversationsOf(entry);
+  const own = (conversation: string | null | undefined): boolean =>
+    typeof conversation === "string" && lineage.has(conversation);
+  if (!own(pane.conversation) || !managedPane(pane, entry.name, "codex", lineage)) {
     return null;
   }
   const [frontend] = pane.frontends;
-  const owners = all.filter(
-    (item) => item.harness === "codex" && typeof item.id === "string" && lineage.has(item.id),
-  );
+  const owners = all.filter((item) => item.harness === "codex" && own(item.conversation));
   const valid =
     !pane.dead &&
     Boolean(socket) &&
     pane.frontends.length === 1 &&
     owners.length === 1 &&
-    typeof frontend?.id === "string" &&
-    frontend.harness === "codex" &&
-    lineage.has(frontend.id) &&
+    frontend?.harness === "codex" &&
+    own(frontend.conversation) &&
     frontend.pid === owners[0]?.pid &&
-    frontend.cwd === role.cwd &&
+    frontend.cwd === entry.cwd &&
     !frontend.unreadable &&
     frontend.remoteRequested === true &&
     frontend.threadTitleConfigured === true &&
-    frontend.mode === settings.codex.mode &&
-    !all.some((item) => item.harness === "codex" && item.unreadable && item.cwd === role.cwd);
-  return { roles, role, pane, id, pid: frontend?.pid, valid };
+    frontend.mode === settings.codex.mode;
+  return { crewList, entry, pane, pid: frontend?.pid, valid };
 }
 
 function samePane(
@@ -79,8 +71,8 @@ function samePane(
   return (
     after !== null &&
     after.valid &&
-    after.id === id &&
-    after.role.address === before.role.address &&
+    after.entry.conversation === id &&
+    after.entry.name === before.entry.name &&
     after.pane.pane === before.pane.pane &&
     after.pid === before.pid &&
     codexTitleMatches(after.pane.title, id)
@@ -88,16 +80,13 @@ function samePane(
 }
 
 function verifiedCurrent(ports: Ports, root: string, observed: Observation): boolean {
-  const check = roleCheck(ports, root, [observed.role.address]);
-  return (
-    check.passed &&
-    check.report.revision === observed.roles.revision &&
-    check.report.roles.some(
-      (role) =>
-        role.address === observed.role.address &&
-        role.harness === "codex" &&
-        role.conversation === observed.id,
-    )
+  const { conversation, crew, name } = observed.entry;
+  return crewCheck(ports, root, [crew]).sessions.some(
+    (session) =>
+      session.name === name &&
+      session.harness === "codex" &&
+      session.conversation === conversation &&
+      session.exists === true,
   );
 }
 
@@ -118,13 +107,13 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
     }
   };
   const finish = (state: string, code: number, details = {}) => {
-    output(JSON.stringify({ schema: 1, pane: paneId, state, ...details }));
+    output(JSON.stringify({ schema: 2, pane: paneId, state, ...details }));
     return code;
   };
   try {
     settings = (ports.readWorkspaceSettings ?? readWorkspaceSettings)(root);
     const selectedSettings = settings;
-    const layout = workspaceLayout(readRoleList(ports, root));
+    const layout = workspaceLayout(readCrewList(ports, root));
     return await resumeLock(
       resolve(layout.stateDir, "workspace-lifecycle.lock"),
       () =>
@@ -141,17 +130,24 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
               hide();
               return finish("unverified", EXIT_PROBLEMS);
             }
-            let id = original.id;
+            const { conversation, crew, name } = original.entry;
+            let id = conversation;
             if (!codexTitleMatches(original.pane.title, id)) {
               hide();
               const candidate = unnamedCodexTitle(original.pane.title);
-              if (!candidate || (original.role.codexResetFrom ?? []).includes(candidate)) {
+              // Another session of the crew can show its conversation in the same directory.
+              if (
+                !candidate ||
+                Object.values(original.crewList.sessions).some((entry) =>
+                  conversationsOf(entry).has(candidate),
+                )
+              ) {
                 return finish("unverified", EXIT_PROBLEMS);
               }
               const receipt = ckJson(ports, root, [
-                "role",
+                "session",
                 "rebind",
-                original.role.address,
+                name,
                 "--from",
                 id,
                 "--to",
@@ -161,7 +157,8 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
                 !isObject(receipt) ||
                 receipt.schema !== 1 ||
                 receipt.harness !== "codex" ||
-                receipt.role !== original.role.address ||
+                receipt.session !== name ||
+                receipt.crew !== crew ||
                 receipt.conversation !== candidate ||
                 typeof receipt.bound !== "boolean" ||
                 receipt.duplicate === receipt.bound ||
@@ -182,54 +179,56 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
               hide();
               return finish("unverified", EXIT_PROBLEMS);
             }
-            if (!managedCodexMarker(current.pane, current.role.address, new Set([id]))) {
+            const own = marker(name, "codex", id);
+            if (current.pane.conversation !== id || current.pane.marker !== own) {
               markPane(
                 {
-                  role: current.role.address,
-                  harness: "codex",
-                  id,
-                  cwd: current.role.cwd,
+                  ...current.entry,
                   mode: selectedSettings.codex.mode,
+                  tmuxSession: current.pane.tmuxSession,
                   pane: paneId,
-                  marker: marker(current.roles.revision, current.role.address, "codex", id),
+                  marker: own,
                 },
                 tmux,
               );
             }
-            const name = ports.codexThreadName ?? codexThreadName;
-            await name(current.roles.codexControlSocket!, id, sessionName(current.role), true);
+            await (ports.codexThreadName ?? codexThreadName)(
+              current.crewList.codexControlSocket!,
+              id,
+              name,
+              true,
+            );
             const verified = observe(ports, root, selectedSettings, paneId);
             if (
               !samePane(original, verified, id) ||
-              !managedCodexMarker(verified.pane, verified.role.address, new Set([id])) ||
+              verified.pane.conversation !== id ||
               !verifiedCurrent(ports, root, verified)
             ) {
               hide();
               return finish("unverified", EXIT_PROBLEMS);
             }
             setCodexThreadShort(tmux, paneId, id);
-            const nativeCwd = verified.role.codexNativeCwd;
+            const nativeCwd = verified.entry.codexNativeCwd;
             const verifyBinding = () => {
               const latest = observe(ports, root, selectedSettings, paneId);
               if (
                 !samePane(original, latest, id) ||
-                latest.role.codexNativeCwd !== nativeCwd ||
+                latest.entry.codexNativeCwd !== nativeCwd ||
                 !verifiedCurrent(ports, root, latest)
               ) {
                 throw new Error("Exact live Codex binding changed during grouping");
               }
             };
-            const groupingStatus = nativeCwd
-              ? await (ports.codexThreadGrouping ?? codexThreadGrouping)(
-                  verified.roles.codexControlSocket!,
-                  { threadId: id, cwd: verified.role.cwd, nativeCwd },
-                  verifyBinding,
-                )
-              : undefined;
-            return finish(id === original.id ? "verified" : "rebound", EXIT_OK, {
-              role: current.role.address,
+            const groupingStatus = await (ports.codexThreadGrouping ?? codexThreadGrouping)(
+              verified.crewList.codexControlSocket!,
+              { threadId: id, cwd: verified.entry.cwd, nativeCwd },
+              verifyBinding,
+            );
+            return finish(id === conversation ? "verified" : "rebound", EXIT_OK, {
+              session: name,
+              crew,
               conversation: id,
-              ...(groupingStatus ? { groupingStatus } : {}),
+              groupingStatus,
             });
           },
           30,

@@ -3,10 +3,14 @@ import { isAbsolute, resolve } from "node:path";
 
 import { type InstalledCli, installedMessaging } from "./installed-kits.ts";
 import { normaliseProblems, type Problem, problem } from "./problems.ts";
-import { UnknownAddress } from "./refusal.ts";
+import { Refusal } from "./refusal.ts";
 import type {
   AppEntry,
   CkPort,
+  CrewCheckEntry,
+  CrewCheckReport,
+  CrewEntry,
+  CrewList,
   Env,
   Harness,
   Layout,
@@ -14,10 +18,8 @@ import type {
   Ports,
   ProcessResult,
   Request,
-  RoleCheckReport,
-  RoleCheckResult,
-  RoleEntry,
-  RoleList,
+  SessionEntry,
+  Work,
 } from "./types.ts";
 
 // Workspace Kit reads Coordination Kit state only through the installed CLI.
@@ -28,7 +30,7 @@ export const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 const absolute = (value: unknown): value is string => text(value) && isAbsolute(value);
-/** Coordination Kit's slug rule, which app IDs, role names and short names follow. */
+/** Coordination Kit's slug rule, which app IDs and session names follow. */
 const SLUG = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const slug = (value: unknown): value is string => typeof value === "string" && SLUG.test(value);
 /** Coordination Kit's canonical conversation ID: a lowercase UUID. */
@@ -75,7 +77,7 @@ export function operatorEnv(env: Env): Env {
   delete result.CLAUDE_CODE_SESSION_ID;
   delete result.CODEX_THREAD_ID;
   delete result.VIBE_SESSION;
-  delete result.WORKSPACE_KIT_MISTRAL_ROLE;
+  delete result.WORKSPACE_KIT_MISTRAL_CREW;
   return result;
 }
 
@@ -105,7 +107,7 @@ export function ckJson(ports: Ports, root: string, args: string[]): unknown {
 }
 
 /**
- * The instructions file of an app or role entry of `role list`: an absolute path, or `null` when
+ * The instructions file of an app or crew entry of `crew list`: an absolute path, or `null` when
  * the file is missing or none applies. Throws on any other value, including a missing field.
  */
 export function instructionsPath(entry: Record<string, unknown>): string | null {
@@ -116,29 +118,49 @@ export function instructionsPath(entry: Record<string, unknown>): string | null 
   throw new Error("invalid instructions path");
 }
 
+const isConversation = (value: unknown): value is string =>
+  typeof value === "string" && CONVERSATION_ID.test(value);
+
+/** The Vibe hook evidence of a session, null without any and undefined when it is malformed. */
+function mistralProof(value: unknown): MistralSessionProof | null | undefined {
+  if (value === null) {
+    return null;
+  }
+  if (
+    !isObject(value) ||
+    !isConversation(value.nativeId) ||
+    !absolute(value.cwd) ||
+    !Number.isSafeInteger(value.pid) ||
+    Number(value.pid) <= 0 ||
+    typeof value.startTime !== "string" ||
+    !/^\d+$/.test(value.startTime)
+  ) {
+    return undefined;
+  }
+  const { cwd, nativeId, startTime } = value;
+  return { nativeId, cwd, pid: Number(value.pid), startTime };
+}
+
 /**
- * Normalise `role list` output (Coordination Kit 24):
+ * Normalise `crew list` output:
  *
  *   {"schema": 1, "revision": N, "root": ABS, "stateDir": ABS, "codexControlSocket": ABS|null,
  *    "apps": [{"app", "name", "path": ABS, "branch", "short", "instructions": ABS|null}],
- *    "roles": [{"address", "app", "short", "role", "default", "harness",
- *      "conversations": {"claude", "codex", "mistral"}, "clearedFrom": [UUID...], "cwd": ABS,
- *      "instructions": ABS|null}]}
+ *    "crews": [{"address", "app", "short", "crew", "default", "base", "cwd": ABS,
+ *      "codexNativeCwd": ABS, "claudeLaunchCwd": ABS, "instructions": ABS|null,
+ *      "sessions": [{"name", "harness", "conversation": UUID, "lead", "joinedAt",
+ *        "clearedFrom": [UUID...], "codexResetFrom": [UUID...], "mistralSession"}]}]}
  *
- * `short` is the app's short name, a slug that is unique among the apps; a role reports its
- * app's. A role's `cwd` is its app's directory in the app's primary checkout, the app's `path`,
- * where its session runs; it is derived and may not exist. An app's `instructions` are its app
- * instructions, for every role of the app, and a role's `instructions` are the declared role's own
- * role instructions, null for the role of an app without declared roles; see instructionsPath.
- * A role's `clearedFrom` lists the distinct Claude conversations its binding was cleared from with
- * `/clear`, oldest first, and is empty for none. `claudeLaunchCwd` is the root or the role's
- * `cwd`, and the root only for the role of a single-role app.
- * Workspace Kit ignores `name`, `path`, `branch` and `default`. Returns the fields with
- * `apps` keyed by app and `roles` keyed by address.
+ * A crew's `cwd` is its app's directory in the app's primary checkout, where its sessions work; it is
+ * derived and may not exist. `codexNativeCwd` and `claudeLaunchCwd` are the root or `cwd`, and the
+ * root only for the crew of a single-crew app. `clearedFrom` and `codexResetFrom` list the earlier
+ * conversations of a session, oldest first. Session names and conversations are unique in the root.
+ * Returns `apps` keyed by app, `crews` by address and `sessions` by name, each with its crew's
+ * directories.
  */
-export function normaliseRoleList(raw: unknown): RoleList {
+export function normaliseCrewList(raw: unknown): CrewList {
   const invalid = (detail: string) =>
-    new Error(`Unexpected coordination-kit role list output: ${detail}`);
+    new Error(`Unexpected coordination-kit crew list output: ${detail}`);
   if (!isObject(raw) || raw.schema !== 1) {
     throw invalid("schema");
   }
@@ -155,233 +177,219 @@ export function normaliseRoleList(raw: unknown): RoleList {
   if (codexControlSocket !== null && !absolute(codexControlSocket)) {
     throw invalid("codexControlSocket");
   }
+  const instructionsOf = (entry: Record<string, unknown>, name: string) => {
+    try {
+      return instructionsPath(entry);
+    } catch (error) {
+      throw invalid(`${name}: ${errorMessage(error)}`);
+    }
+  };
   if (!Array.isArray(raw.apps)) {
     throw invalid("apps");
   }
   const apps: Record<string, AppEntry> = {};
-  const shortNames = new Set<string>();
   for (const entry of raw.apps as unknown[]) {
-    if (
-      !isObject(entry) ||
-      !text(entry.app) ||
-      Object.hasOwn(apps, entry.app) ||
-      !slug(entry.short) ||
-      shortNames.has(entry.short)
-    ) {
+    if (!isObject(entry) || !slug(entry.app) || Object.hasOwn(apps, entry.app)) {
       throw invalid(`app ${isObject(entry) ? String(entry.app) : undefined}`);
     }
-    let instructions: string | null;
-    try {
-      instructions = instructionsPath(entry);
-    } catch (error) {
-      throw invalid(`app ${entry.app}: ${errorMessage(error)}`);
-    }
-    shortNames.add(entry.short);
-    apps[entry.app] = {
-      app: entry.app,
-      short: entry.short,
-      instructions,
-    };
+    const { app } = entry;
+    apps[app] = { app, instructions: instructionsOf(entry, `app ${app}`) };
   }
-  if (!Array.isArray(raw.roles)) {
-    throw invalid("roles");
+  if (!Array.isArray(raw.crews)) {
+    throw invalid("crews");
   }
-  const roles: Record<string, RoleEntry> = {};
-  for (const entry of raw.roles as unknown[]) {
+  const crews: Record<string, CrewEntry> = {};
+  const sessions: Record<string, SessionEntry> = {};
+  const conversations = new Set<string>();
+  for (const entry of raw.crews as unknown[]) {
     if (!isObject(entry) || !text(entry.address)) {
       throw invalid("address");
     }
-    const { address, conversations } = entry;
-    if (Object.hasOwn(roles, address)) {
-      throw invalid(`duplicate ${address}`);
-    }
+    const { address, app, base, cwd } = entry;
+    const claudeLaunchCwd = entry.claudeLaunchCwd as string;
+    const codexNativeCwd = entry.codexNativeCwd as string;
     if (
-      !text(entry.app) ||
-      !Object.hasOwn(apps, entry.app) ||
-      entry.short !== apps[entry.app]?.short ||
-      !(entry.role === null || text(entry.role)) ||
-      !isHarness(entry.harness) ||
-      !isObject(conversations) ||
-      !HARNESSES.every(
-        (harness) => conversations[harness] === null || text(conversations[harness]),
-      ) ||
-      (conversations.mistral !== null &&
-        !(
-          typeof conversations.mistral === "string" && CONVERSATION_ID.test(conversations.mistral)
-        )) ||
-      !conversationIds(entry.clearedFrom) ||
-      (entry.codexResetFrom !== undefined &&
-        (!conversationIds(entry.codexResetFrom) || entry.codexResetFrom.length > 16)) ||
-      !absolute(entry.cwd) ||
-      (entry.codexNativeCwd !== undefined &&
-        entry.codexNativeCwd !== entry.cwd &&
-        entry.codexNativeCwd !== root) ||
-      (entry.claudeLaunchCwd !== entry.cwd && entry.claudeLaunchCwd !== root)
+      Object.hasOwn(crews, address) ||
+      !text(app) ||
+      !Object.hasOwn(apps, app) ||
+      !slug(base) ||
+      !absolute(cwd) ||
+      ![cwd, root].includes(codexNativeCwd) ||
+      ![cwd, root].includes(claudeLaunchCwd) ||
+      !Array.isArray(entry.sessions)
     ) {
       throw invalid(address);
     }
-    const native = entry.mistralSession;
-    let mistralSession: MistralSessionProof | null = null;
-    if (native !== null) {
+    const directories = { cwd, codexNativeCwd, claudeLaunchCwd };
+    const crew: CrewEntry = {
+      address,
+      app,
+      base,
+      ...directories,
+      instructions: instructionsOf(entry, address),
+      sessions: [],
+    };
+    crews[address] = crew;
+    for (const [index, member] of (entry.sessions as unknown[]).entries()) {
+      const mistralSession = isObject(member) ? mistralProof(member.mistralSession) : undefined;
       if (
-        !isObject(native) ||
-        typeof native.nativeId !== "string" ||
-        !CONVERSATION_ID.test(native.nativeId) ||
-        !absolute(native.cwd) ||
-        typeof native.pid !== "number" ||
-        !Number.isSafeInteger(native.pid) ||
-        native.pid <= 0 ||
-        typeof native.startTime !== "string" ||
-        !/^\d+$/.test(native.startTime)
+        !isObject(member) ||
+        !slug(member.name) ||
+        Object.hasOwn(sessions, member.name) ||
+        !isHarness(member.harness) ||
+        !isConversation(member.conversation) ||
+        conversations.has(member.conversation) ||
+        member.lead !== (index === 0) ||
+        !conversationIds(member.clearedFrom) ||
+        !conversationIds(member.codexResetFrom) ||
+        mistralSession === undefined
       ) {
-        throw invalid(address);
+        throw invalid(`${address}: session ${isObject(member) ? String(member.name) : index}`);
       }
-      mistralSession = {
-        nativeId: native.nativeId,
-        cwd: native.cwd,
-        pid: native.pid,
-        startTime: native.startTime,
+      const { clearedFrom, codexResetFrom, conversation, harness, name } = member;
+      conversations.add(conversation);
+      crew.sessions.push(name);
+      sessions[name] = {
+        name,
+        crew: address,
+        app,
+        harness,
+        conversation,
+        lead: index === 0,
+        clearedFrom: [...clearedFrom],
+        codexResetFrom: [...codexResetFrom],
+        mistralSession,
+        ...directories,
       };
     }
-    let roleInstructions: string | null;
-    try {
-      roleInstructions = instructionsPath(entry);
-    } catch (error) {
-      throw invalid(`${address}: ${errorMessage(error)}`);
-    }
-    roles[address] = {
-      address,
-      app: entry.app,
-      short: entry.short as string,
-      role: entry.role,
-      harness: entry.harness,
-      conversations: {
-        claude: conversations.claude as string | null,
-        codex: conversations.codex as string | null,
-        mistral: conversations.mistral as string | null,
-      },
-      clearedFrom: [...entry.clearedFrom],
-      mistralSession,
-      ...(entry.codexResetFrom === undefined
-        ? {}
-        : { codexResetFrom: [...(entry.codexResetFrom as string[])] }),
-      cwd: entry.cwd,
-      ...(typeof entry.codexNativeCwd === "string" ? { codexNativeCwd: entry.codexNativeCwd } : {}),
-      claudeLaunchCwd: entry.claudeLaunchCwd,
-      roleInstructions,
-    };
   }
-  const counts = new Map<string, number>();
-  for (const role of Object.values(roles)) {
-    counts.set(role.app, (counts.get(role.app) ?? 0) + 1);
-  }
-  for (const role of Object.values(roles)) {
+  for (const { address, app, claudeLaunchCwd, codexNativeCwd, cwd } of Object.values(crews)) {
     if (
-      role.codexNativeCwd !== undefined &&
-      role.codexNativeCwd !== role.cwd &&
-      counts.get(role.app) !== 1
+      (codexNativeCwd !== cwd || claudeLaunchCwd !== cwd) &&
+      Object.values(crews).filter((crew) => crew.app === app).length !== 1
     ) {
-      throw invalid(`${role.address}: shared Codex directory requires a single-role app`);
-    }
-    if (role.claudeLaunchCwd !== role.cwd && counts.get(role.app) !== 1) {
-      throw invalid(`${role.address}: shared Claude directory requires a single-role app`);
+      throw invalid(`${address}: only the crew of a single-crew app uses the root`);
     }
   }
-  return { revision, root, stateDir, codexControlSocket, apps, roles };
+  return { revision, root, stateDir, codexControlSocket, apps, crews, sessions };
 }
 
-/** Read the role list for this workspace. Callers fence on its revision by reading it again. */
-export function readRoleList(ports: Ports, root: string): RoleList {
-  const roleList = normaliseRoleList(ckJson(ports, root, ["role", "list"]));
-  if (roleList.root !== root) {
-    throw new Error(`coordination-kit role list reported root ${roleList.root} for ${root}`);
+/** Read the crew list for this workspace. */
+export function readCrewList(ports: Ports, root: string): CrewList {
+  const crewList = normaliseCrewList(ckJson(ports, root, ["crew", "list"]));
+  if (crewList.root !== root) {
+    throw new Error(`coordination-kit crew list reported root ${crewList.root} for ${root}`);
   }
-  return roleList;
+  return crewList;
 }
 
 /**
- * Workspace paths, all taken from the role list. Each kit keeps its state in
+ * Whether the session NAME is recorded alike in BEFORE and AFTER, so that what a command planned for
+ * it still holds. Other sessions can join, leave or clear meanwhile.
+ */
+export function sameSession(before: CrewList, after: CrewList, name: string): boolean {
+  const facts = ({ codexControlSocket, sessions }: CrewList) => {
+    const entry = Object.hasOwn(sessions, name) ? sessions[name] : undefined;
+    // The lead changes when another session leaves, and the Vibe evidence when a frontend starts.
+    return entry && JSON.stringify([codexControlSocket, { ...entry, lead: 0, mistralSession: 0 }]);
+  };
+  const planned = facts(before);
+  return planned !== undefined && planned === facts(after);
+}
+
+/**
+ * Workspace paths, all taken from the crew list. Each kit keeps its state in
  * `<root>/.<kit>/`, so Workspace Kit's is `<root>/.workspace-kit`.
  */
-export function workspaceLayout(roleList: RoleList): Layout {
+export function workspaceLayout(crewList: CrewList): Layout {
   return {
-    root: roleList.root,
-    stateDir: resolve(roleList.root, ".workspace-kit"),
+    root: crewList.root,
+    stateDir: resolve(crewList.root, ".workspace-kit"),
   };
 }
 
-/** The registered entry of a role address; throws for an address the role list lacks. */
-export function roleEntry(roleList: RoleList, role: string): RoleEntry {
-  const entry = Object.hasOwn(roleList.roles, role) ? roleList.roles[role] : undefined;
-  if (entry === undefined) {
-    throw new Error(`Unknown ADDRESS ${role}`);
+/** The entry of the session NAME, or a refusal. */
+export function sessionEntry(crewList: CrewList, name: string): SessionEntry {
+  if (!Object.hasOwn(crewList.sessions, name)) {
+    throw new Refusal("unknown-session", `Unknown session ${name}`, { session: name });
   }
-  return entry;
+  return crewList.sessions[name]!;
 }
 
-/**
- * Resolve command-line addresses to sorted, unique role addresses. A role
- * address resolves to itself, and an app resolves to all of its roles.
- */
-export function resolveAddresses(roleList: RoleList, addresses: string[]): string[] {
-  const roles = new Set<string>();
-  for (const address of addresses) {
-    if (Object.hasOwn(roleList.roles, address)) {
-      roles.add(address);
-      continue;
-    }
-    const members = Object.values(roleList.roles).filter((entry) => entry.app === address);
-    if (!members.length) {
-      throw new UnknownAddress(address);
-    }
-    for (const entry of members) {
-      roles.add(entry.address);
-    }
+/** The entry of the crew ADDRESS, or a refusal. */
+export function crewEntry(crewList: CrewList, address: string): CrewEntry {
+  if (!Object.hasOwn(crewList.crews, address)) {
+    throw new Refusal("unknown-crew", `Unknown crew ${address}`, { crew: address });
   }
-  return [...roles].sort();
+  return crewList.crews[address]!;
 }
 
-/** The roles a request selects: its ADDRESS, or every registered role. */
-export function selectedRoles(
-  roleList: RoleList,
-  { addresses }: Pick<Request, "addresses">,
+type Selection = Pick<Request, "crew" | "harness" | "names">;
+
+/** The sorted names a request selects: its NAMEs, else all that its crew and harness match. */
+export function selectedSessions(
+  crewList: CrewList,
+  { crew, harness, names }: Selection,
 ): string[] {
-  return addresses.length
-    ? resolveAddresses(roleList, addresses)
-    : Object.keys(roleList.roles).sort();
+  if (names.length) {
+    return [...new Set(names.map((name) => sessionEntry(crewList, name).name))].sort();
+  }
+  const members =
+    crew === undefined ? Object.keys(crewList.sessions) : crewEntry(crewList, crew).sessions;
+  return members
+    .filter((name) => harness === undefined || crewList.sessions[name]?.harness === harness)
+    .sort();
+}
+
+/** The crews of the selected sessions, and without a NAME or a harness also those without any. */
+export function selectedCrews(crewList: CrewList, selection: Selection): CrewEntry[] {
+  const { crew, harness, names } = selection;
+  if (names.length || harness !== undefined) {
+    const found = selectedSessions(crewList, selection).map(
+      (name) => sessionEntry(crewList, name).crew,
+    );
+    return [...new Set(found)].map((address) => crewEntry(crewList, address));
+  }
+  return crew === undefined ? Object.values(crewList.crews) : [crewEntry(crewList, crew)];
 }
 
 export interface Question {
   id: string;
-  role: string;
+  crew: string;
+  /** The session that asked, null when it has left. */
+  session: string | null;
   state: string;
 }
 
-/**
- * Normalise `question list` output. Coordination Kit 23 prints
- * `{"schema": 1, "questions": [{"id", "role", "state", ...}]}`.
- */
+const isQuestion = (value: unknown): value is Question =>
+  isObject(value) &&
+  text(value.id) &&
+  text(value.crew) &&
+  (value.session === null || text(value.session)) &&
+  text(value.state);
+
+/** Normalise `question list` output: `{"schema": 1, "questions": [Question...]}`. */
 export function normaliseQuestionList(raw: unknown): Question[] {
   if (
     !isObject(raw) ||
     raw.schema !== 1 ||
     !Array.isArray(raw.questions) ||
-    !(raw.questions as unknown[]).every(
-      (question) =>
-        isObject(question) && text(question.id) && text(question.role) && text(question.state),
-    )
+    !raw.questions.every(isQuestion)
   ) {
     throw new Error("Unexpected coordination-kit question list output");
   }
-  return (raw.questions as Question[]).map(({ id, role, state }) => ({ id, role, state }));
+  return raw.questions.map(({ crew, id, session, state }) => ({ id, crew, session, state }));
 }
 
-export function pendingQuestionRoles(ports: Ports, root: string): Set<string> {
+/** The names of the sessions with a pending question. */
+export function pendingQuestionSessions(ports: Ports, root: string): Set<string> {
   const questions = normaliseQuestionList(
     ckJson(ports, root, ["question", "list", "--state", "pending"]),
   );
   return new Set(
-    questions.filter((question) => question.state === "pending").map((question) => question.role),
+    questions.flatMap(({ session, state }) =>
+      state === "pending" && session !== null ? [session] : [],
+    ),
   );
 }
 
@@ -434,47 +442,68 @@ function normaliseValidation(
   return { ...raw, ok: passed, problems, warnings };
 }
 
+const isWork = (value: Record<string, unknown>): value is Record<string, unknown> & Work =>
+  Array.isArray(value.items) &&
+  value.items.every(text) &&
+  Array.isArray(value.lost) &&
+  (value.lost as unknown[]).every(
+    (lost) => isObject(lost) && text(lost.item) && text(lost.session),
+  );
+
+const known = (value: unknown): value is boolean | null =>
+  value === null || typeof value === "boolean";
+
 /**
- * Normalise `role check` output (Coordination Kit 23):
+ * Normalise `crew check` output:
  *
- *   {"schema": 1, "ok": BOOLEAN, "revision": N,
- *    "roles": [{"address", "harness", "conversation", "bound", "exists", "socket"}],
- *    "problems": [{"code", "message", "subject": ADDRESS}], "warnings": []}
+ *   {"schema": 1, "ok": BOOLEAN, "revision": N, "problems", "warnings",
+ *    "sessions": [{"name", "crew", "harness", "conversation", "exists", "running", "socket",
+ *      "items": ["APP:WORK_ID"], "lost": [{"item", "session"}]}]}
  *
- * `ok` must agree with the exit status and the problems. Returns the report.
+ * `items` are the work items the session has, and `lost` those that another session took from it
+ * since its last start. `ok` must agree with the exit status and the problems.
  */
-function normaliseRoleCheck(raw: unknown, passed: boolean): RoleCheckReport {
+function normaliseCrewCheck(raw: unknown, passed: boolean): CrewCheckReport {
   const report = normaliseValidation(raw, passed);
   if (
     report === null ||
     typeof report.revision !== "number" ||
-    !Array.isArray(report.roles) ||
-    !(report.roles as unknown[]).every((role) => isObject(role) && text(role.address))
+    !Array.isArray(report.sessions) ||
+    !(report.sessions as unknown[]).every(
+      (session) =>
+        isObject(session) &&
+        text(session.name) &&
+        text(session.crew) &&
+        isHarness(session.harness) &&
+        text(session.conversation) &&
+        known(session.exists) &&
+        known(session.running) &&
+        known(session.socket) &&
+        isWork(session),
+    )
   ) {
-    throw new Error("Unexpected coordination-kit role check output");
+    throw new Error("Unexpected coordination-kit crew check output");
   }
-  return report as RoleCheckReport;
+  return report as CrewCheckReport;
 }
 
 /**
- * Run `role check [ADDRESS...]`, which checks each role without changing it: the
- * role is bound, its conversation exists on its harness and the Codex control
- * socket answers. It exits 0 when every check passes and 1 otherwise. Returns
- * {passed, report} with the printed JSON; other exits and unexpected output throw.
+ * Run `crew check [CREW...]`, which reads whether each session's conversation exists and runs and
+ * whether the Codex control socket answers. It exits 0 when every check passes and 1 otherwise;
+ * other exits and unexpected output throw.
  */
-export function roleCheck(ports: Ports, root: string, addresses: string[]): RoleCheckResult {
-  const result = runCk(ports, root, ["role", "check", ...addresses]);
+export function crewCheck(ports: Ports, root: string, crews: string[]): CrewCheckReport {
+  const result = runCk(ports, root, ["crew", "check", ...crews]);
   if (result.error || (result.status !== 0 && result.status !== 1)) {
-    throw new Error(`coordination-kit role check failed: ${processFailure(result)}`);
+    throw new Error(`coordination-kit crew check failed: ${processFailure(result)}`);
   }
   let output: unknown;
   try {
     output = JSON.parse(result.stdout ?? "");
   } catch {
-    throw new Error("coordination-kit role check printed invalid JSON");
+    throw new Error("coordination-kit crew check printed invalid JSON");
   }
-  const passed = result.status === 0;
-  return { passed, report: normaliseRoleCheck(output, passed) };
+  return normaliseCrewCheck(output, result.status === 0);
 }
 
 /** A `coordination-kit check` report, or {error} when the call failed or printed anything else. */
@@ -513,51 +542,33 @@ export function coordinationCheck(ports: Ports, root: string): CoordinationCheck
   };
 }
 
-export interface RoleCheckBlock {
-  reason: string;
-  roleCheck: unknown;
-}
-
 /**
- * Guard one role before a launch or send: null when `role check ADDRESS` passes,
- * otherwise {reason, roleCheck} with the printed JSON, or null JSON when the
- * check itself failed to run.
+ * How a session launches by its ENTRY of the crew check: whether to create its conversation, or why
+ * it cannot launch. FRESH is whether `start` chose the conversation just now.
  */
-export function roleCheckBlock(
-  ports: Ports,
-  root: string,
-  role: string,
-  mistralResume?: { revision: number; conversation: string },
-): RoleCheckBlock | null {
-  try {
-    const { passed, report } = roleCheck(ports, root, [role]);
-    if (passed) {
-      return null;
-    }
-    // Vibe only proves a conversation while its native frontend is active. An exact bound
-    // conversation with unknown existence may resume; the session planner still fences owners,
-    // and startup must observe the live native hook before it reports a live frontend.
-    const [entry] = report.roles;
-    const [issue] = report.problems;
-    if (
-      mistralResume &&
-      report.revision === mistralResume.revision &&
-      report.roles.length === 1 &&
-      entry?.address === role &&
-      entry.harness === "mistral" &&
-      entry.conversation === mistralResume.conversation &&
-      entry.bound === true &&
-      entry.exists === null &&
-      report.problems.length === 1 &&
-      issue?.code === "conversation-unknown" &&
-      issue.subject === role
-    ) {
-      return null;
-    }
-    return { reason: "coordination-kit role check failed", roleCheck: report };
-  } catch (error) {
-    return { reason: errorMessage(error), roleCheck: null };
+export function launchDecision(
+  entry: CrewCheckEntry | undefined,
+  { conversation, harness, name }: SessionEntry,
+  fresh: boolean,
+): { create: boolean } | { reason: string } {
+  if (entry?.conversation !== conversation || entry.harness !== harness) {
+    return { reason: "coordination-kit crew check does not list the session" };
   }
+  if (entry.socket === false) {
+    return { reason: "The Codex control socket does not answer" };
+  }
+  if (harness === "codex" && entry.exists === false) {
+    return {
+      reason:
+        `Codex has no conversation ${conversation}. ` +
+        `Run coordination-kit crew leave ${name}, then start to create another session`,
+    };
+  }
+  // Vibe proves a conversation only while its frontend runs, so an unknown one resumes.
+  if (entry.exists === null && harness !== "mistral") {
+    return { reason: `Whether conversation ${conversation} exists is unknown` };
+  }
+  return { create: harness !== "codex" && (fresh || entry.exists === false) };
 }
 
 /** The store sections and wake pause of `status` that Workspace Kit reads. */
@@ -565,10 +576,10 @@ export interface CoordinationStore {
   /** Coordination Kit's store status: `absent` means nothing is recorded. */
   status: "available" | "absent" | "unavailable";
   reason?: string;
-  pendingQuestions: { id: string; role: string }[];
-  activeHolds: { id: string; role: string | null; scope: string }[];
-  unread: { id: string; to: string }[];
-  staleChannels: { role: string; wake: string; at: string }[];
+  pendingQuestions: { crew: string }[];
+  activeHolds: { crew: string | null; scope: string }[];
+  unread: { to: string }[];
+  staleServers: { session: string }[];
   /** Whether workspace wakes are paused; null when `status` printed no report. */
   paused: boolean | null;
 }
@@ -576,26 +587,25 @@ export interface CoordinationStore {
 const STORE_STATES: readonly unknown[] = ["available", "absent", "unavailable"];
 
 /**
- * Normalise `status --format json` output (Coordination Kit 23, schema 3):
+ * Normalise `status --format json` output:
  *
- *   {"schema": 3, "root": ABS, "filters": {"address": ADDRESS|null},
+ *   {"schema": 4, "root": ABS, "filters": {"address": ADDRESS|null},
  *    "store": {"status": "available"|"absent"|"unavailable", "reason"?},
- *    "pendingQuestions": [{"id", "role", "state": "pending", ...}],
- *    "activeHolds": [{"id", "role": ADDRESS|null, "scope", ...}],
- *    "unread": [{"id", "from", "to", "wake"}],
- *    "staleChannels": [{"role", "wake", "at"}],
+ *    "pendingQuestions": [{"id", "crew", "session", ...}],
+ *    "activeHolds": [{"id", "crew": ADDRESS|null, "scope", ...}],
+ *    "unread": [{"id", "from", "to", "session", "wake"}],
+ *    "staleServers": [{"session", "crew", "wake", "at"}],
  *    "complete": BOOLEAN, "wakes": {"paused": BOOLEAN}}
  *
- * A question's `role` is the role that opened it. A hold's `role` is its owner, and its `scope` is
- * `role` (the owner itself), `role:ADDRESS`, `app:APP` or a work scope. An unread original's `to`
- * is its recipient. A stale channel's `role` is a role whose latest wake Coordination Kit refused
- * because the role's Claude wake channel runs code that is no longer installed. `complete` is false
- * when the store is unavailable, and `wakes.paused` is the workspace wake pause.
+ * A hold's `crew` is its owner, and its `scope` is `crew` (the owner itself), `crew:ADDRESS`,
+ * `app:APP` or `work:APP:WORK_ID`. A stale server is a Claude session's wake server that runs code
+ * which is no longer installed, so Coordination Kit refuses its wakes. `complete` is false when the
+ * store is unavailable.
  */
 export function normaliseCoordinationStatus(raw: unknown): CoordinationStore & { paused: boolean } {
   const invalid = (detail: string) =>
     new Error(`Unexpected coordination-kit status output: ${detail}`);
-  if (!isObject(raw) || raw.schema !== 3) {
+  if (!isObject(raw) || raw.schema !== 4) {
     throw invalid("schema");
   }
   if (!absolute(raw.root)) {
@@ -619,25 +629,19 @@ export function normaliseCoordinationStatus(raw: unknown): CoordinationStore & {
     }
     return entries as Record<string, unknown>[];
   };
-  const pendingQuestions = list(
-    "pendingQuestions",
-    (question) => text(question.id) && text(question.role) && question.state === "pending",
-  ).map(({ id, role }) => ({ id: id as string, role: role as string }));
+  const pendingQuestions = list("pendingQuestions", (question) => text(question.crew)).map(
+    ({ crew }) => ({ crew: crew as string }),
+  );
   const activeHolds = list(
     "activeHolds",
-    (hold) => text(hold.id) && (hold.role === null || text(hold.role)) && text(hold.scope),
-  ).map(({ id, role, scope }) => ({
-    id: id as string,
-    role: role as string | null,
-    scope: scope as string,
+    (hold) => (hold.crew === null || text(hold.crew)) && text(hold.scope),
+  ).map(({ crew, scope }) => ({ crew: crew as string | null, scope: scope as string }));
+  const unread = list("unread", (message) => text(message.to)).map(({ to }) => ({
+    to: to as string,
   }));
-  const unread = list("unread", (message) => text(message.id) && text(message.to)).map(
-    ({ id, to }) => ({ id: id as string, to: to as string }),
+  const staleServers = list("staleServers", (server) => text(server.session)).map(
+    ({ session }) => ({ session: session as string }),
   );
-  const staleChannels = list(
-    "staleChannels",
-    (channel) => text(channel.role) && text(channel.wake) && text(channel.at),
-  ).map(({ at, role, wake }) => ({ role: role as string, wake: wake as string, at: at as string }));
   if (typeof raw.complete !== "boolean") {
     throw invalid("complete");
   }
@@ -650,62 +654,51 @@ export function normaliseCoordinationStatus(raw: unknown): CoordinationStore & {
     pendingQuestions,
     activeHolds,
     unread,
-    staleChannels,
+    staleServers,
     paused: raw.wakes.paused,
   };
 }
 
-/**
- * Whether an active hold holds a role, as Coordination Kit's wake guard decides: a role hold on it
- * (scope `role` owned by it, or `role:ADDRESS`) or an app hold on its app.
- */
-export function holdsRole(
-  hold: CoordinationStore["activeHolds"][number],
-  entry: Pick<RoleEntry, "address" | "app">,
-): boolean {
-  return (
-    (hold.scope === "role" && hold.role === entry.address) ||
-    hold.scope === `role:${entry.address}` ||
-    hold.scope === `app:${entry.app}`
-  );
-}
-
-/** One role's Coordination Kit counts; each is null when unknown. */
-export interface RoleCoordination {
+/** One crew's Coordination Kit counts; each is null when unknown. */
+export interface CrewCoordination {
   pendingQuestions: number | null;
   activeHolds: number | null;
   unread: number | null;
 }
 
-/** The coordination part of `status`: the store status and each selected role's counts. */
+/** The coordination part of `status`: the store status and the counts of each selected crew. */
 export interface CoordinationReport {
   status: CoordinationStore["status"];
   reason?: string;
-  roles: Record<string, RoleCoordination>;
+  crews: Record<string, CrewCoordination>;
 }
 
-/** Count each role's pending questions, the active holds on it and its unread originals. */
+/** Count the pending questions of each of CREWS, the active holds on it and its unread messages. */
 export function countCoordination(
-  roleList: RoleList,
-  roles: string[],
+  crewList: CrewList,
+  crews: string[],
   store: CoordinationStore,
 ): CoordinationReport {
-  const known = store.status !== "unavailable";
-  const count = (matches: number) => (known ? matches : null);
+  const count = (matches: unknown[]) => (store.status === "unavailable" ? null : matches.length);
   return {
     status: store.status,
     ...(store.reason === undefined ? {} : { reason: store.reason }),
-    roles: Object.fromEntries(
-      roles.map((address) => {
-        const entry = roleEntry(roleList, address);
+    crews: Object.fromEntries(
+      crews.map((address) => {
+        const { app } = crewEntry(crewList, address);
         return [
           address,
           {
-            pendingQuestions: count(
-              store.pendingQuestions.filter((question) => question.role === address).length,
+            pendingQuestions: count(store.pendingQuestions.filter(({ crew }) => crew === address)),
+            activeHolds: count(
+              store.activeHolds.filter(
+                ({ crew, scope }) =>
+                  (scope === "crew" && crew === address) ||
+                  scope === `crew:${address}` ||
+                  scope === `app:${app}`,
+              ),
             ),
-            activeHolds: count(store.activeHolds.filter((hold) => holdsRole(hold, entry)).length),
-            unread: count(store.unread.filter((message) => message.to === address).length),
+            unread: count(store.unread.filter(({ to }) => to === address)),
           },
         ];
       }),
@@ -727,7 +720,7 @@ export function readCoordinationStore(ports: Ports, root: string): CoordinationS
     pendingQuestions: [],
     activeHolds: [],
     unread: [],
-    staleChannels: [],
+    staleServers: [],
     paused,
   });
   let result: ProcessResult;
@@ -756,21 +749,46 @@ export function readCoordinationStore(ports: Ports, root: string): CoordinationS
     : store;
 }
 
-/**
- * A problem for each selected role that Coordination Kit lists under `staleChannels`: its Claude
- * wake channel runs code that is no longer installed, so its wakes are refused until the channel
- * reconnects or the session restarts.
- */
-export function staleChannelProblems(store: CoordinationStore, roles: string[]): Problem[] {
-  const stale = new Set(store.staleChannels.map((channel) => channel.role));
-  return roles
-    .filter((role) => stale.has(role))
-    .map((role) =>
+/** A problem for each of the sessions NAMES whose wake server runs replaced code. */
+export function staleServerProblems(store: CoordinationStore, names: string[]): Problem[] {
+  const stale = new Set(store.staleServers.map(({ session }) => session));
+  return names
+    .filter((name) => stale.has(name))
+    .map((name) =>
       problem(
-        "wake-channel-stale",
-        `${role}: wake channel runs a Coordination Kit that is no longer installed; ` +
+        "wake-server-stale",
+        `${name}: the wake server runs a Coordination Kit that is no longer installed; ` +
           "reconnect /mcp or restart the session",
-        role,
+        name,
       ),
     );
+}
+
+/**
+ * Join CONVERSATION to CREW for its launch, also when it is a member. This counts as the session's
+ * start. `crew join` prints `{schema, crew, session: {name, harness, conversation, ...},
+ * items: ["APP:WORK_ID"], lost: [{item, session}], ...}`: the work items the session has, and those
+ * that another session took from it since its last start.
+ */
+export function joinCrew(
+  ports: Ports,
+  root: string,
+  { conversation, crew, harness }: Pick<SessionEntry, "conversation" | "crew" | "harness">,
+): Work & { name: string } {
+  const args = ["crew", "join", crew, "--harness", harness, "--conversation", conversation];
+  const receipt = ckJson(ports, root, args);
+  const session = isObject(receipt) && receipt.schema === 1 ? receipt.session : undefined;
+  if (
+    !isObject(receipt) ||
+    receipt.crew !== crew ||
+    !isWork(receipt) ||
+    !isObject(session) ||
+    session.harness !== harness ||
+    session.conversation !== conversation ||
+    !slug(session.name)
+  ) {
+    throw new Error("Unexpected coordination-kit crew join output");
+  }
+  const { items, lost } = receipt;
+  return { name: session.name, items, lost };
 }

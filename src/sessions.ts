@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -16,50 +24,55 @@ import {
 } from "./command-line.ts";
 import {
   countCoordination,
+  crewCheck,
   errorMessage,
+  joinCrew,
   readCoordinationStore,
-  readRoleList,
-  roleCheck,
-  roleCheckBlock,
-  selectedRoles,
-  staleChannelProblems,
+  readCrewList,
+  selectedCrews,
+  selectedSessions,
+  staleServerProblems,
   workspaceLayout,
 } from "./coordination-cli.ts";
 import { deliveryDiagnostics } from "./delivery-runner.ts";
-import { namePrompt } from "./frontend-stop.ts";
 import { installedMessaging } from "./installed-kits.ts";
+import { namePrompt } from "./pane-prompt.ts";
 import { frontendFile, writePrivate } from "./private-file.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
 import {
   type GroupingContext,
+  groupingContext,
   groupingFor,
-  groupingPorts,
   inspectGroup,
   readLastRegroup,
 } from "./session-grouping.ts";
 import { orientationId, queueOrientation, startupInstructions } from "./session-instructions.ts";
-import { inspectPanes, missingTmuxServer, processes, runTmux } from "./session-observation.ts";
+import {
+  inspectPanes,
+  missingTmuxServer,
+  observeSessions,
+  runTmux,
+} from "./session-observation.ts";
 import {
   launchArgs,
   modeMatches,
-  plan,
   quote,
   remoteMatches,
   reportedSession,
   verification,
 } from "./session-plan.ts";
 import type {
+  CrewCheckReport,
   Layout,
   Orientation,
   Pane,
   Ports,
+  ProcessInfo,
   Request,
-  RoleCheckResult,
-  RoleList,
   Session,
   Sleep,
-  StartupInstructions,
   Tmux,
+  Work,
 } from "./types.ts";
 import { wakeFilterArgs } from "./wake-filter.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
@@ -134,12 +147,11 @@ async function observeStartup(
 }
 
 /**
- * The launch configuration of a Claude frontend's wake channel, which runs
- * `coordination-kit wake serve`, behind the wake filter when the session launches outside its
- * checkout. The channel takes its role from the Claude session that starts it. Codex sessions have
- * none. With WRITE it replaces an earlier configuration.
+ * The launch configuration of a Claude frontend's wake server, `coordination-kit wake serve`, behind
+ * the wake filter when the session launches outside its checkout. It serves the Claude session that
+ * starts it. The other harnesses have none. With WRITE it replaces an earlier configuration.
  */
-export function roleChannel<S extends Pick<Session, "harness" | "id" | "launchCwd">>(
+export function wakeServer<S extends Pick<Session, "conversation" | "harness" | "launchCwd">>(
   { root, stateDir }: Pick<Layout, "root" | "stateDir">,
   write: boolean,
   session: S,
@@ -153,7 +165,7 @@ export function roleChannel<S extends Pick<Session, "harness" | "id" | "launchCw
     throw new Error(messaging.reason);
   }
   const serve = [messaging.cli, "--root", root, "wake", "serve"];
-  const path = frontendFile(stateDir, String(session.id), "mcp.json");
+  const path = frontendFile(stateDir, session.conversation, "mcp.json");
   const content = `${JSON.stringify(
     {
       mcpServers: {
@@ -170,7 +182,7 @@ export function roleChannel<S extends Pick<Session, "harness" | "id" | "launchCw
   )}\n`;
   const stat = lstatSync(path, { throwIfNoEntry: false });
   if (stat && (!stat.isFile() || stat.uid !== process.getuid?.())) {
-    throw new Error("Claude role channel configuration is not an owned regular file");
+    throw new Error("The wake server configuration is not an owned regular file");
   }
   if (write && !(stat && readFileSync(path, "utf8") === content)) {
     writePrivate(path, content);
@@ -180,9 +192,9 @@ export function roleChannel<S extends Pick<Session, "harness" | "id" | "launchCw
 
 function paneMarkers(session: Session) {
   return {
-    "session-role": session.role,
+    "session-name": session.name,
     "session-harness": session.harness,
-    "agent-thread-id": session.id,
+    "session-conversation": session.conversation,
     "session-marker": session.marker,
   };
 }
@@ -255,7 +267,7 @@ export function launchSession(
     };
   }
   if (session.state !== "missing" && session.state !== "dead") {
-    throw new Error(`${session.role}: ${session.reason}`);
+    throw new Error(`${session.name}: ${session.reason}`);
   }
   // Quote every token, including the working directory and exact native ID.
   const launchEnv =
@@ -268,9 +280,9 @@ export function launchSession(
           "-u",
           "VIBE_SESSION",
           "-u",
-          "WORKSPACE_KIT_MISTRAL_ROLE",
+          "WORKSPACE_KIT_MISTRAL_CREW",
           `COORDINATION_KIT_ROOT=${root}`,
-          `WORKSPACE_KIT_MISTRAL_ROLE=${session.role}`,
+          `WORKSPACE_KIT_MISTRAL_CREW=${session.crew}`,
         ]
       : [`CODEX_CONTROL_SOCKET=${socket}`];
   const launch = ["env", ...launchEnv, ...launchArgs(session, socket)].map(quote).join(" ");
@@ -311,9 +323,8 @@ export function launchSession(
       }
       tmuxSessions = [];
     }
-    const tmuxSession = String(session.tmuxSession);
+    const { name, tmuxSession } = session;
     const existing = tmuxSessions.includes(tmuxSession);
-    const name = String(session.name);
     pane = tmux([
       existing ? "new-window" : "new-session",
       "-d",
@@ -362,97 +373,32 @@ export async function main(
 
 /** Run a parsed `status` or `instructions` and return its exit code. */
 export async function runSessionCommand(ports: Ports, request: Request): Promise<number> {
+  const { command } = request;
+  if (command !== "status" && command !== "instructions") {
+    throw new Error(`Run workspace-kit ${command} through its own entry point`);
+  }
   const root = workspaceRoot(ports.env ?? process.env, request);
-  const sessions = await runSessions(ports, { ...request, root });
-  const unsent = sessions.some((session) =>
-    ["not-sent", "unavailable"].includes(session.orientation?.state ?? ""),
-  );
-  return request.command === "instructions" && request.send && unsent ? EXIT_PROBLEMS : EXIT_OK;
-}
-
-/**
- * Run `status` or `instructions` for a parsed request, print its report and return its sessions.
- */
-export async function runSessions(ports: Ports, request: Request): Promise<Session[]> {
-  if (request.command !== "status" && request.command !== "instructions") {
-    throw new Error(`Run workspace-kit ${request.command} through its own entry point`);
-  }
-  const { report, sessions } = await sessionReport(ports, request, request.command);
+  const settings = (ports.readWorkspaceSettings ?? readWorkspaceSettings)(root);
+  const context = groupingContext(ports, settings, readCrewList(ports, root));
+  const report =
+    command === "status"
+      ? await statusReport(context, request)
+      : instructionsReport(context, request);
   (ports.output ?? console.log)(JSON.stringify(report, null, 2));
-  return sessions;
+  const unsent = report.sessions.some(({ orientation }) => isUnsent(orientation));
+  return request.send && unsent ? EXIT_PROBLEMS : EXIT_OK;
 }
 
-/**
- * Launch the sessions `start` selected and return them. Start passes the role list revision it
- * planned with as expectedRevision.
- */
-export async function launchSessions(
-  ports: Ports,
-  request: Request,
-  expectedRevision?: number,
-): Promise<Session[]> {
-  return (await sessionReport(ports, request, "launch", expectedRevision)).sessions;
-}
+/** Whether an attempt to send a session's instructions did not store them. */
+export const isUnsent = (orientation: Orientation | undefined): boolean =>
+  orientation !== undefined && ["not-sent", "unavailable"].includes(orientation.state);
 
-/**
- * Send one role its startup instructions as `instructions --send ADDRESS` does, with its checks, and
- * return the orientation.
- */
-export async function sendInstructions(
-  ports: Ports,
-  root: string,
-  role: string,
-  expectedRevision: number,
-): Promise<Orientation | undefined> {
-  const request: Request = {
-    command: "instructions",
-    addresses: [role],
-    all: false,
-    root,
-    help: false,
-    send: true,
-  };
-  const { sessions } = await sessionReport(ports, request, "instructions", expectedRevision);
-  return sessions[0]?.orientation;
-}
-
-const INSTRUCTION_ATTEMPTS = 30;
-
-/**
- * Send ROLE, which just moved to its checkout, its startup instructions. One that was not stored is
- * retried for a bounded time, because Claude moves the transcript that the role check reads. The
- * message has a key, so a session that has its instructions does not get them again. BEFORE is the
- * orientation to report when no attempt gives another.
- */
-export async function instructMoved(
-  ports: Ports & { sleep: Sleep },
-  { revision, root }: Pick<RoleList, "revision" | "root">,
-  role: string,
-  before: Orientation = { id: "unknown", state: "not-sent" },
-): Promise<Orientation> {
-  let orientation = before;
-  for (let attempt = 0; attempt < INSTRUCTION_ATTEMPTS; attempt++) {
-    try {
-      // eslint-disable-next-line no-await-in-loop
-      orientation = (await sendInstructions(ports, root, role, revision)) ?? orientation;
-    } catch (error) {
-      orientation = { ...orientation, reason: errorMessage(error) };
-    }
-    if (orientation.state !== "not-sent") {
-      break;
-    }
-    // eslint-disable-next-line no-await-in-loop
-    await ports.sleep(1000);
-  }
-  return orientation;
-}
-
-export const unsentProblem = (role: string, orientation: Orientation | undefined): Problem =>
+export const unsentProblem = (name: string, orientation: Orientation | undefined): Problem =>
   problem(
     "instructions-not-sent",
-    `${role}: startup instructions not sent: ${String(orientation?.reason)}. ` +
-      `Run workspace-kit instructions --send ${role}`,
-    role,
+    `${name}: startup instructions not sent: ${String(orientation?.reason)}. ` +
+      `Run workspace-kit instructions --send ${name}`,
+    name,
   );
 
 const CHECKOUT_PROBLEMS: ProblemCode[] = [
@@ -464,8 +410,8 @@ const CHECKOUT_PROBLEMS: ProblemCode[] = [
 /** A refused launch whose problems share a code that `start` reports instead of session-blocked. */
 export class LaunchRefused extends Error {
   readonly problemCode: ProblemCode | undefined;
-  constructor(message: string, problems: Problem[]) {
-    super(message);
+  constructor(problems: Problem[]) {
+    super(problems.map(({ message }) => message).join("; "));
     this.problemCode = CHECKOUT_PROBLEMS.find((code) =>
       problems.every((entry) => entry.code === code),
     );
@@ -474,392 +420,363 @@ export class LaunchRefused extends Error {
 
 /** A problem for each of SESSIONS whose group is not verified. */
 export function unverifiedGroupProblems(
-  sessions: Pick<Session, "group" | "regroup" | "role">[],
+  sessions: Pick<Session, "group" | "name" | "regroup">[],
 ): Problem[] {
   return sessions
     .filter(({ group }) => group?.state === "unverified")
-    .map(({ group, regroup, role }) =>
+    .map(({ group, name, regroup }) =>
       problem(
         "group-unverified",
-        `${role}: the session's group in its app is not verified: ${String(group?.reason)}. ${
+        `${name}: the session's group in its app is not verified: ${String(group?.reason)}. ${
           regroup?.action === "scheduled"
             ? "A regroup is scheduled for when the session is idle"
-            : `Run workspace-kit regroup ${role}`
+            : `Run workspace-kit regroup ${name}`
         }`,
-        role,
+        name,
       ),
     );
 }
 
-type SessionMode = "status" | "instructions" | "launch";
-
-/**
- * The sessions status reports when tmux inspection failed, planned without panes: each bound
- * session is blocked with the failure as its reason, since its pane and state are unknown.
- */
-function unreadablePanes(sessions: Session[], failure: string): Session[] {
-  return sessions.map((session) =>
-    session.state === "unbound" ? session : { ...session, state: "blocked", reason: failure },
-  );
-}
-
-async function sessionReport(
-  ports: Ports,
-  request: Request,
-  command: SessionMode,
-  expectedRevision?: number,
-): Promise<{ report: Record<string, unknown>; sessions: Session[] }> {
-  if (!request.addresses.length && command !== "status") {
-    throw new Error("Select at least one ADDRESS");
+/** What keeps SESSION from a launch, or from running as its settings say. */
+function sessionProblems(
+  { crewList, ports, settings, stateDir }: GroupingContext,
+  session: Session,
+): Problem[] {
+  const { cwd, launchCwd, mode, name, state } = session;
+  const problems: Problem[] = [];
+  if (state === "blocked") {
+    problems.push(
+      problem(session.problemCode ?? "session-blocked", `${name}: ${session.reason}`, name),
+    );
   }
-  const root = workspaceRoot(ports.env ?? process.env, request);
-  const settings = (ports.readWorkspaceSettings ?? readWorkspaceSettings)(root);
-  const roleList = readRoleList(ports, root);
-  const layout = workspaceLayout(roleList);
-  const socketPath = roleList.codexControlSocket;
-  const roles = selectedRoles(roleList, request);
-  const env = ports.env ?? process.env;
-  const options = {
-    roles,
-    // Coordination Kit's role check reports unbound roles; status lists them.
-    includeUnbound: command === "status",
-    settings,
-  };
-  if (expectedRevision !== undefined && roleList.revision !== expectedRevision) {
-    throw new Error("Registry changed; re-plan");
-  }
-  const exactRoleList = () => {
-    const current = readRoleList(ports, root);
-    return current.revision === roleList.revision ? current : null;
-  };
-  // status reports a failed tmux inspection instead of failing; see unreadablePanes.
-  const inspection: { failure?: string } = {};
-  const snapshot = (previousSession?: Session) => {
-    const all = (ports.processes ?? (() => processes("/proc", socketPath)))();
-    let panes: Pane[];
-    try {
-      panes = (ports.panes ?? inspectPanes)(all);
-    } catch (error) {
-      if (command !== "status") {
-        throw error;
-      }
-      inspection.failure = errorMessage(error);
-      panes = [];
-    }
-    const current = exactRoleList();
-    return current ? plan(current, { ...options, previousSession }, panes, all) : null;
-  };
-  const observeSession = (role: string, previous?: Session) =>
-    snapshot(previous)?.find((session) => session.role === role);
-  const grouper: GroupingContext = {
-    ports: groupingPorts(ports),
-    settings,
-    roleList,
-    stateDir: layout.stateDir,
-    observe: (role) => observeSession(role),
-    current: exactRoleList,
-  };
-  const planned = snapshot();
-  if (!planned) {
-    throw new Error("Registry changed; re-plan");
-  }
-  let sessions: Session[] =
-    inspection.failure === undefined
-      ? planned.map((session) => namePrompt(ports.tmux ?? runTmux, session))
-      : unreadablePanes(planned, inspection.failure);
-  if (command === "instructions") {
-    sessions = sessions.map((session) => ({
-      ...session,
-      instructions: session.id ? startupInstructions(layout, roleList, session, true) : null,
-    }));
-  }
-  const warnings: Problem[] = [];
-  const problems: Problem[] = sessions
-    .filter((s) => s.state === "blocked")
-    .map((s) =>
+  if (state === "live" && !remoteMatches(settings, session)) {
+    problems.push(
       problem(
-        s.reason === inspection.failure ? "tmux-unavailable" : (s.problemCode ?? "session-blocked"),
-        `${s.role}: ${s.reason}`,
-        s.role,
+        "remote-configuration-mismatch",
+        `${name}: live frontend lacks matching remote configuration; preserved`,
+        name,
       ),
     );
-  // Whether status read every source it reports for the selected roles.
-  let complete = inspection.failure === undefined || sessions.every((s) => s.state === "unbound");
-  for (const session of sessions) {
-    if (session.state === "live" && !remoteMatches(settings, session)) {
-      problems.push(
-        problem(
-          "remote-configuration-mismatch",
-          `${session.role}: live frontend lacks matching remote configuration; preserved`,
-          session.role,
-        ),
-      );
-    }
-    if (session.state === "live" && !modeMatches(settings, session)) {
-      problems.push(
-        problem(
-          "mode-mismatch",
-          `${session.role}: live frontend does not run in the configured ` +
-            `${session.mode} mode; preserved`,
-          session.role,
-        ),
-      );
-    }
   }
-  for (const session of sessions) {
-    if (!existsSync(session.cwd)) {
-      problems.push(
-        problem(
-          "working-directory-missing",
-          `${session.role}: working directory missing: ${session.cwd}`,
-          session.role,
-        ),
-      );
-    }
+  if (state === "live" && !modeMatches(settings, session)) {
+    problems.push(
+      problem(
+        "mode-mismatch",
+        `${name}: live frontend does not run in the configured ${mode} mode; preserved`,
+        name,
+      ),
+    );
   }
-  for (const session of sessions.filter((s) => s.id && s.state !== "live")) {
+  if (!existsSync(cwd)) {
+    problems.push(
+      problem("working-directory-missing", `${name}: working directory missing: ${cwd}`, name),
+    );
+  }
+  if (state !== "live") {
     try {
-      roleChannel(layout, false, session);
+      wakeServer({ root: crewList.root, stateDir }, false, session);
     } catch (error) {
-      problems.push(problem("wake-channel-invalid", errorMessage(error), session.role));
+      problems.push(problem("wake-server-invalid", errorMessage(error), name));
     }
-    const found = session.launchCwd ? checkoutProblem(session.role, session.cwd, env) : null;
+    const found = launchCwd ? checkoutProblem(name, cwd, ports.env ?? process.env) : null;
     if (found) {
       problems.push(found);
     }
   }
-  if (command === "status") {
+  return problems;
+}
+
+/** The session NAME observed with a crew list read now, or undefined when its record changed. */
+function observeCurrent(
+  { current, ports, settings }: GroupingContext,
+  name: string,
+): Session | undefined {
+  const crewList = current(name);
+  return crewList ? observeSessions(crewList, settings, ports, [name])[0] : undefined;
+}
+
+const RECORD_CHANGED = "The session's record in Coordination Kit changed; retry";
+
+/** Send the session NAME its startup instructions when it is live as its settings say. */
+function sendInstructions(context: GroupingContext, name: string, work: Work): Orientation {
+  const { crewList, ports } = context;
+  const session = observeCurrent(context, name);
+  if (!session) {
+    return { id: "unknown", state: "not-sent", reason: RECORD_CHANGED };
+  }
+  const instructions = startupInstructions(workspaceLayout(crewList), crewList, session, work);
+  const problems = sessionProblems(context, session).map(({ message }) => message);
+  if (session.state !== "live" || problems.length) {
+    return {
+      id: orientationId(session, instructions),
+      state: "not-sent",
+      reason: problems.join("; ") || "The session is not live",
+    };
+  }
+  return queueOrientation(ports, crewList.root, session, instructions);
+}
+
+const INSTRUCTION_ATTEMPTS = 30;
+
+/**
+ * Send the session NAME, which just moved to its checkout, its startup instructions, and retry for a
+ * bounded time while it cannot be verified. The message has a key, so a session that has its
+ * instructions does not get them again.
+ */
+export async function instructMoved(
+  context: GroupingContext,
+  name: string,
+  work: Work,
+): Promise<Orientation> {
+  let orientation: Orientation = { id: "unknown", state: "not-sent" };
+  for (let attempt = 0; attempt < INSTRUCTION_ATTEMPTS; attempt++) {
+    try {
+      orientation = sendInstructions(context, name, work);
+    } catch (error) {
+      orientation = { ...orientation, reason: errorMessage(error) };
+    }
+    if (orientation.state !== "not-sent") {
+      break;
+    }
+    // eslint-disable-next-line no-await-in-loop
+    await context.ports.sleep(1000);
+  }
+  return orientation;
+}
+
+/** The items of session NAME in a crew check, which must precede the session's start. */
+export function workOf({ sessions }: Pick<CrewCheckReport, "sessions">, name: string): Work {
+  const { items = [], lost = [] } = sessions.find((session) => session.name === name) ?? {};
+  return { items, lost };
+}
+
+/**
+ * Keep the session NAME when it is live, else launch it, and CREATE its conversation or resume it. A
+ * Claude session that starts in another directory or registers with Remote Control gets its
+ * instructions later; see reachCheckout.
+ */
+export async function launchPlanned(
+  context: GroupingContext,
+  { create, name }: { create: boolean; name: string },
+): Promise<Session> {
+  const { crewList, ports, stateDir } = context;
+  const { codexControlSocket, root } = crewList;
+  const { tmux } = ports;
+  return resumeLock(resolve(stateDir, "session-resume.lock"), async () => {
+    const current = observeCurrent(context, name);
+    if (!current) {
+      throw new Error(RECORD_CHANGED);
+    }
+    const planned = namePrompt(tmux, current);
+    const problems = sessionProblems(context, planned);
+    if (problems.length) {
+      throw new LaunchRefused(problems);
+    }
+    let target = planned;
+    let work: Work | undefined;
+    if (planned.state !== "live") {
+      work = joinCrew(ports, root, planned);
+      // A regroup that was scheduled for the earlier frontend ended with it.
+      rmSync(frontendFile(stateDir, planned.conversation, "regroup.json"), { force: true });
+      target = writeLaunchSettings(
+        { stateDir },
+        wakeServer({ root, stateDir }, true, { ...planned, ...(create ? { create } : {}) }),
+        ports.env ?? process.env,
+      );
+    }
+    const result = launchSession(target, codexControlSocket, tmux, root);
+    const launched = result.action === "launch-requested";
+    const moving = launched && (target.launchCwd !== undefined || target.remoteControl === true);
+    const observe = () => observeCurrent(context, name);
+    const observed =
+      launched && !moving ? await observeStartup(result, observe, ports.startupWait) : observe();
+    const grouping: Pick<Session, "groupingStatus" | "groupingReason"> = {};
+    if (
+      observed?.state === "live" &&
+      observed.pane === result.pane &&
+      observed.harness === "codex" &&
+      codexControlSocket
+    ) {
+      const grouped = await groupingFor("codex").establish(context, observed, false);
+      const statuses = {
+        regrouped: "set",
+        unchanged: "unchanged",
+        skipped: "deferred",
+        scheduled: "deferred",
+        failed: "failed",
+      } as const;
+      grouping.groupingStatus = statuses[grouped.action];
+      if (grouped.action === "failed") {
+        grouping.groupingReason = String(grouped.reason);
+      }
+    }
+    return {
+      ...result,
+      ...grouping,
+      ...(work
+        ? {
+            work,
+            orientation: moving
+              ? {
+                  id: "unknown",
+                  state: "not-sent",
+                  reason: "The session was not ready in its checkout",
+                }
+              : sendInstructions(context, name, work),
+          }
+        : {}),
+      ...(observed?.state === "live"
+        ? {}
+        : {
+            reason:
+              (observed && namePrompt(tmux, observed).reason) ??
+              "The session could not be verified after launch",
+          }),
+      observedState: observed?.state ?? "unverified",
+    };
+  });
+}
+
+const reportHead = ({ crewList }: GroupingContext) => ({
+  revision: crewList.revision,
+  verification,
+  codexControlSocket: crewList.codexControlSocket,
+});
+
+/** Write the startup instructions of the selected sessions, and send them with --send. */
+function instructionsReport(context: GroupingContext, request: Request) {
+  const { crewList, ports, settings } = context;
+  const observed = observeSessions(
+    crewList,
+    settings,
+    ports,
+    selectedSessions(crewList, request),
+  ).map((session) => namePrompt(ports.tmux, session));
+  const crews = [...new Set(observed.map(({ crew }) => crew))];
+  const check: Pick<CrewCheckReport, "sessions"> = crews.length
+    ? crewCheck(ports, crewList.root, crews)
+    : { sessions: [] };
+  const problems = observed.flatMap((session) => sessionProblems(context, session));
+  const sessions = observed.map((session): Session => {
+    const work = workOf(check, session.name);
+    return {
+      ...(reportedSession(session) as Session),
+      instructions: startupInstructions(workspaceLayout(crewList), crewList, session, work),
+      ...(request.send ? { orientation: sendInstructions(context, session.name, work) } : {}),
+    };
+  });
+  return { schema: 4, ...reportHead(context), sessions, problems, warnings: [] };
+}
+
+/**
+ * Report the selected sessions with their groups, Coordination Kit's identity checks, the wake pause,
+ * the questions, holds and unread messages of each crew, and the Delivery Kit runner.
+ */
+async function statusReport(context: GroupingContext, request: Request) {
+  const { crewList, ports, settings, stateDir } = context;
+  const { root } = crewList;
+  const names = selectedSessions(crewList, request);
+  const crews = selectedCrews(crewList, request).map(({ address }) => address);
+  // A failed tmux inspection blocks every session, whose pane and state are then unknown.
+  let failure: string | undefined;
+  const panes = (all: ProcessInfo[]): Pane[] => {
+    try {
+      return (ports.panes ?? inspectPanes)(all);
+    } catch (error) {
+      failure = errorMessage(error);
+      return [];
+    }
+  };
+  const observed = observeSessions(crewList, settings, { ...ports, panes }, names);
+  const sessions = await Promise.all(
+    observed.map(async (found): Promise<Session> => {
+      const session: Session =
+        failure === undefined
+          ? namePrompt(ports.tmux, found)
+          : { ...found, state: "blocked", reason: failure };
+      const regroup = readLastRegroup(stateDir, session.conversation);
+      return {
+        ...session,
+        group: await inspectGroup(context, session),
+        ...(regroup ? { regroup } : {}),
+      };
+    }),
+  );
+  const problems: Problem[] = [
+    ...sessions
+      .flatMap((session) => sessionProblems(context, session))
+      .map((found) =>
+        failure !== undefined && found.code === "session-blocked"
+          ? { ...found, code: "tmux-unavailable" }
+          : found,
+      ),
+    ...unverifiedGroupProblems(sessions),
+    ...remoteOriginProblems(
+      settings,
+      root,
+      sessions
+        .filter(({ harness }) => harness === "claude")
+        .map(({ cwd, launchCwd }) => launchCwd ?? cwd),
+    ),
+  ];
+  const warnings: Problem[] = [];
+  let complete = failure === undefined;
+  let check: CrewCheckReport | null = null;
+  try {
+    check = crewCheck(ports, root, crews);
+    problems.push(...check.problems);
+    warnings.push(...check.warnings);
+  } catch (error) {
+    complete = false;
+    problems.push(problem("crew-check-unavailable", errorMessage(error)));
+  }
+  // One `coordination-kit status` gives the store and the wake pause.
+  const store = readCoordinationStore(ports, root);
+  let paused = store.paused;
+  let pauseFailure = `coordination-kit status did not report the wake pause: ${String(store.reason)}`;
+  if (ports.wakePaused) {
+    try {
+      paused = ports.wakePaused();
+    } catch (error) {
+      paused = null;
+      pauseFailure = errorMessage(error);
+    }
+  }
+  if (paused === null) {
+    complete = false;
+    problems.push(problem("wakes-unavailable", pauseFailure));
+  }
+  const coordination = countCoordination(crewList, crews, store);
+  if (coordination.status === "unavailable") {
+    complete = false;
     problems.push(
-      ...remoteOriginProblems(
-        settings,
-        root,
-        sessions
-          .filter((session) => session.harness === "claude")
-          .map((session) => session.launchCwd ?? session.cwd),
+      problem(
+        "coordination-unavailable",
+        `coordination-kit status unavailable: ${String(coordination.reason)}`,
       ),
     );
   }
-  if (command === "status") {
-    const grouped = await Promise.all(
-      sessions.map(async (session) => {
-        const regroup = readLastRegroup(layout.stateDir, session.id);
-        return {
-          ...session,
-          group: await inspectGroup(grouper, session),
-          ...(regroup ? { regroup } : {}),
-        };
-      }),
+  const delivery = deliveryDiagnostics(ports, root);
+  if (delivery.runner.status === "unavailable") {
+    complete = false;
+    problems.push(
+      problem(
+        "delivery-unavailable",
+        `delivery-kit status unavailable: ${String(delivery.runner.reason)}`,
+      ),
     );
-    problems.push(...unverifiedGroupProblems(grouped));
-    for (const [index, session] of grouped.entries()) {
-      sessions[index] = session;
-    }
   }
-  if (command === "instructions" && request.send) {
-    for (const [index, session] of sessions.entries()) {
-      const instructions = session.instructions as StartupInstructions;
-      const block = roleCheckBlock(ports, root, session.role);
-      if (block) {
-        sessions[index] = {
-          ...session,
-          state: "blocked",
-          ...block,
-          orientation: {
-            id: orientationId(session, instructions),
-            state: "not-sent",
-            reason: block.reason,
-          },
-        };
-        continue;
-      }
-      const fresh = observeSession(session.role);
-      const eligible =
-        problems.length === 0 &&
-        fresh?.state === "live" &&
-        remoteMatches(settings, fresh) &&
-        modeMatches(settings, fresh) &&
-        fresh.id === session.id;
-      sessions[index] = {
-        ...session,
-        observedState: fresh?.state ?? "unverified",
-        orientation:
-          eligible && fresh
-            ? queueOrientation(ports, root, fresh, instructions)
-            : {
-                id: orientationId(session, instructions),
-                state: "not-sent",
-                reason:
-                  "Fresh exact live session, matching remote configuration and launch mode, " +
-                  "and unchanged registry required",
-              },
-      };
-    }
-  }
-  if (command === "launch") {
-    if (problems.length) {
-      throw new LaunchRefused(problems.map(({ message }) => message).join("; "), problems);
-    }
-    const lockPath = resolve(layout.stateDir, "session-resume.lock");
-    const tmux = ports.tmux ?? runTmux;
-    await resumeLock(lockPath, async () => {
-      for (const [index, session] of sessions.entries()) {
-        let fresh = observeSession(session.role);
-        if (!fresh) {
-          throw new Error("Registry changed; re-plan");
-        }
-        const instructions = startupInstructions(layout, roleList, fresh, true);
-        if (fresh.state !== "live") {
-          fresh = writeLaunchSettings(layout, roleChannel(layout, true, fresh), env);
-        }
-        const result = launchSession(fresh, socketPath, tmux, root);
-        const observe = () => observeSession(session.role);
-        // Start confirms a client prompt of these sessions, verifies their group, moves them to
-        // their checkout and then sends the instructions; see reachCheckouts.
-        const moving =
-          result.action === "launch-requested" &&
-          (fresh.launchCwd !== undefined || fresh.remoteControl === true);
-        const started = result.action === "launch-requested" && !moving;
-        const observed = started
-          ? // eslint-disable-next-line no-await-in-loop
-            await observeStartup(result, observe, ports.startupWait)
-          : observe();
-        const nativeCwd = roleList.roles[session.role]?.codexNativeCwd;
-        const grouping: Pick<Session, "groupingStatus" | "groupingReason"> = {};
-        if (
-          observed?.state === "live" &&
-          observed.harness === "codex" &&
-          observed.id &&
-          observed.pane === result.pane &&
-          nativeCwd &&
-          socketPath
-        ) {
-          // eslint-disable-next-line no-await-in-loop
-          const grouped = await groupingFor("codex").establish(grouper, observed, false);
-          const statuses = {
-            regrouped: "set",
-            unchanged: "unchanged",
-            skipped: "deferred",
-            scheduled: "deferred",
-            failed: "failed",
-          } as const;
-          grouping.groupingStatus = statuses[grouped.action];
-          if (grouped.action === "failed") {
-            grouping.groupingReason = String(grouped.reason);
-          }
-        }
-        const orientation =
-          started &&
-          observed?.state === "live" &&
-          observed.pane === result.pane &&
-          observed.id === fresh.id &&
-          observed.harness === fresh.harness &&
-          remoteMatches(settings, observed) &&
-          modeMatches(settings, observed) &&
-          exactRoleList()
-            ? queueOrientation(ports, root, observed, instructions)
-            : {
-                id: orientationId(fresh, instructions),
-                state: "not-sent",
-                reason: moving
-                  ? "The session was not ready in its checkout"
-                  : started
-                    ? "Fresh frontend or unchanged binding could not be verified"
-                    : "Existing owner preserved",
-                ...(started
-                  ? {
-                      nextAction:
-                        "Verify the exact live binding, then run " +
-                        `./node_modules/.bin/workspace-kit instructions --send ${session.role} ` +
-                        "from the workspace root",
-                    }
-                  : {}),
-              };
-        sessions[index] = {
-          ...result,
-          ...grouping,
-          instructions,
-          orientation,
-          ...(observed?.state === "live"
-            ? {}
-            : {
-                reason:
-                  (observed && namePrompt(tmux, observed).reason) ??
-                  (fresh.harness === "mistral"
-                    ? "Vibe native session could not be verified after launch"
-                    : "The session could not be verified after launch"),
-              }),
-          observedState: observed?.state ?? "unverified",
-        };
-      }
-    });
-  }
-  // Status adds Coordination Kit's identity checks, the wake pause, each role's questions, holds
-  // and unread messages, and the Delivery Kit runner to the process and pane facts above.
-  let status = {};
-  if (command === "status") {
-    let identity: RoleCheckResult | null = null;
-    try {
-      identity = roleCheck(ports, root, options.roles);
-      problems.push(...identity.report.problems);
-      warnings.push(...identity.report.warnings);
-    } catch (error) {
-      complete = false;
-      problems.push(problem("role-check-unavailable", errorMessage(error)));
-    }
-    // One `coordination-kit status` gives the store and the wake pause.
-    const store = readCoordinationStore(ports, root);
-    let paused = store.paused;
-    let pauseFailure = `coordination-kit status did not report the wake pause: ${String(store.reason)}`;
-    if (ports.wakePaused) {
-      try {
-        paused = ports.wakePaused();
-      } catch (error) {
-        paused = null;
-        pauseFailure = errorMessage(error);
-      }
-    }
-    if (paused === null) {
-      complete = false;
-      problems.push(problem("wakes-unavailable", pauseFailure));
-    }
-    const coordination = countCoordination(roleList, options.roles, store);
-    if (coordination.status === "unavailable") {
-      complete = false;
-      problems.push(
-        problem(
-          "coordination-unavailable",
-          `coordination-kit status unavailable: ${String(coordination.reason)}`,
-        ),
-      );
-    }
-    const delivery = deliveryDiagnostics(ports, root);
-    if (delivery.runner.status === "unavailable") {
-      complete = false;
-      problems.push(
-        problem(
-          "delivery-unavailable",
-          `delivery-kit status unavailable: ${String(delivery.runner.reason)}`,
-        ),
-      );
-    }
-    problems.push(...staleChannelProblems(store, options.roles));
-    status = {
-      roleCheck: identity,
-      wakes: { paused },
-      coordination,
-      delivery: { managed: settings.deliveryManaged, ...delivery },
-    };
-  }
-  const report = {
-    schema: command === "instructions" ? 3 : 2,
-    ...(command === "status" ? { complete } : {}),
-    revision: roleList.revision,
-    verification,
-    codexControlSocket: socketPath,
-    ...status,
-    sessions: sessions.map(reportedSession),
+  problems.push(...staleServerProblems(store, names));
+  return {
+    schema: 3,
+    complete,
+    ...reportHead(context),
+    crewCheck: check,
+    wakes: { paused },
+    coordination,
+    delivery: { managed: settings.deliveryManaged, ...delivery },
+    sessions: sessions.map((session) => reportedSession(session) as Session),
     problems,
     warnings,
   };
-  return { report, sessions };
 }

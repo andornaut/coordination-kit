@@ -2,10 +2,9 @@ import { stdin, stdout } from "node:process";
 import { createInterface } from "node:readline";
 
 import { EXIT_OK, UsageError, workspaceRoot } from "./command-line.ts";
-import { readRoleList, resolveAddresses, roleEntry } from "./coordination-cli.ts";
+import { readCrewList, sameSession, selectedCrews, selectedSessions } from "./coordination-cli.ts";
 import { sessionGroup } from "./session-group.ts";
-import { inspectPanes, processes, runTmux } from "./session-observation.ts";
-import { plan } from "./session-plan.ts";
+import { inspectPanes, observeSessions, runTmux } from "./session-observation.ts";
 import type { Ports, Request, Session, Tmux } from "./types.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
@@ -48,42 +47,31 @@ export async function runPick(
   const root = workspaceRoot(env, request);
   const tmux = ports.tmux ?? runTmux;
   const client = clientAtPane(tmux, sourcePane);
-  const observe = (addresses: string[]) => {
-    const list = readRoleList(ports, root);
-    const roles = addresses.length ? resolveAddresses(list, addresses) : Object.keys(list.roles);
-    const settings = (ports.readWorkspaceSettings ?? readWorkspaceSettings)(root);
-    const all = (ports.processes ?? (() => processes("/proc", list.codexControlSocket)))();
-    const panes = (ports.panes ?? ((items) => inspectPanes(items, tmux)))(all);
-    const sessions = roles.length
-      ? plan(list, { roles, settings, includeUnbound: true }, panes, all)
-      : [];
-    const pid = (session: Session) =>
-      panes.find((pane) => pane.pane === session.pane)?.frontends[0]?.pid;
-    return { list, sessions, pid };
+  const settings = (ports.readWorkspaceSettings ?? readWorkspaceSettings)(root);
+  const observe = (selection: Request) => {
+    const list = readCrewList(ports, root);
+    const names = selectedSessions(list, selection);
+    const panes = ports.panes ?? ((all) => inspectPanes(all, tmux));
+    return { list, sessions: observeSessions(list, settings, { ...ports, panes }, names) };
   };
 
-  const { list, pid, sessions } = observe(request.addresses);
-  const groups = Map.groupBy(sessions, (session) =>
-    sessionGroup(list, roleEntry(list, session.role)),
-  );
+  const { list, sessions } = observe(request);
+  const groups = new Map<string, Session[]>();
+  for (const crew of selectedCrews(list, request)) {
+    const group = sessionGroup(list, crew);
+    const members = sessions.filter((session) => session.crew === crew.address);
+    groups.set(group, [...(groups.get(group) ?? []), ...members]);
+  }
   const output = ports.output ?? console.log;
-  const choices: { session: Session; pid: number }[] = [];
+  const choices: Session[] = [];
   for (const [group, members] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
     output(group);
     for (const session of members) {
-      const frontend = pid(session);
-      if (session.state === "live" && session.pane && frontend) {
-        output(
-          `  ${choices.push({ session, pid: frontend })}  ${session.role} (${session.harness})`,
-        );
+      const { harness, name, pane, state } = session;
+      if (state === "live" && pane) {
+        output(`  ${choices.push(session)}  ${name} (${harness})`);
       } else {
-        const state =
-          session.state === "blocked"
-            ? "unverified"
-            : session.state === "unbound"
-              ? "unbound"
-              : "dormant";
-        output(`     ${session.role} (${session.harness}) [${state}]`);
+        output(`     ${name} (${harness}) [${state === "blocked" ? "unverified" : "dormant"}]`);
       }
     }
   }
@@ -96,26 +84,22 @@ export async function runPick(
     return EXIT_OK;
   }
   const choice = /^\d+$/.test(answer) ? choices[Number(answer) - 1] : undefined;
-  if (!choice?.session.pane) {
+  if (!choice?.pane) {
     throw new UsageError("Select a listed number", "pick");
   }
 
-  const { pane: targetPane } = choice.session;
-  const target = choice.session;
-  const current = observe([target.role]);
+  const { name, pane } = choice;
+  const current = observe({ ...request, names: [name] });
   const [live] = current.sessions;
   if (
-    current.list.revision !== list.revision ||
+    !sameSession(list, current.list, name) ||
     live?.state !== "live" ||
-    live.id !== target.id ||
-    live.harness !== target.harness ||
-    live.cwd !== target.cwd ||
-    live.pane !== targetPane ||
-    current.pid(live) !== choice.pid ||
+    live.pane !== pane ||
+    live.frontendPid !== choice.frontendPid ||
     clientAtPane(tmux, sourcePane) !== client
   ) {
     throw new Error("The session or tmux client changed. Open the picker again.");
   }
-  tmux(["switch-client", "-c", client, "-t", targetPane]);
+  tmux(["switch-client", "-c", client, "-t", pane]);
   return EXIT_OK;
 }
