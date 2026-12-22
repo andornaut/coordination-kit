@@ -45,7 +45,7 @@ function instructionsSection(root: string, kind: "App" | "Crew", path: string | 
 export function startupInstructions(
   layout: Layout,
   crewList: CrewList,
-  session: Session,
+  session: Pick<Session, "conversation" | "crew" | "cwd" | "harness" | "lead" | "name">,
   { items, lost }: Work,
 ): StartupInstructions {
   const { root, stateDir } = layout;

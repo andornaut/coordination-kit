@@ -6,10 +6,19 @@ import { codexThreadName } from "./codex-thread-name.ts";
 import { codexTitleMatches, unnamedCodexTitle } from "./codex-title.ts";
 import { EXIT_OK, EXIT_PROBLEMS, workspaceRoot } from "./command-line.ts";
 import { ckJson, crewCheck, isObject, readCrewList, workspaceLayout } from "./coordination-cli.ts";
+import { queueOrientation, startupInstructions } from "./session-instructions.ts";
 import { inspectPanes, processes, runTmux } from "./session-observation.ts";
 import { conversationsOf, managedPane, marker } from "./session-plan.ts";
 import { markPane, resumeLock } from "./sessions.ts";
-import type { CrewList, Pane, Ports, Request, SessionEntry, WorkspaceSettings } from "./types.ts";
+import type {
+  CrewList,
+  Orientation,
+  Pane,
+  Ports,
+  Request,
+  SessionEntry,
+  WorkspaceSettings,
+} from "./types.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 interface Observation {
@@ -77,6 +86,22 @@ function samePane(
     after.pid === before.pid &&
     codexTitleMatches(after.pane.title, id)
   );
+}
+
+/** Send the conversation that a reset started its startup instructions; see queueOrientation. */
+function sendInstructions(
+  ports: Ports,
+  root: string,
+  { crewList, entry }: Observation,
+): Orientation {
+  const work = crewCheck(ports, root, [entry.crew]).sessions.find(
+    ({ name }) => name === entry.name,
+  );
+  if (!work) {
+    throw new Error("Coordination Kit did not report the reset session");
+  }
+  const instructions = startupInstructions(workspaceLayout(crewList), crewList, entry, work);
+  return queueOrientation(ports, root, entry, instructions);
 }
 
 function verifiedCurrent(ports: Ports, root: string, observed: Observation): boolean {
@@ -179,8 +204,16 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
               hide();
               return finish("unverified", EXIT_PROBLEMS);
             }
+            await (ports.codexThreadName ?? codexThreadName)(
+              current.crewList.codexControlSocket!,
+              id,
+              name,
+              true,
+            );
             const own = marker(name, "codex", id);
-            if (current.pane.conversation !== id || current.pane.marker !== own) {
+            // Until the marker changes, a repeat still sees the reset and sends the instructions.
+            const reset = current.pane.marker !== own;
+            if (reset || current.pane.conversation !== id) {
               markPane(
                 {
                   ...current.entry,
@@ -192,12 +225,6 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
                 tmux,
               );
             }
-            await (ports.codexThreadName ?? codexThreadName)(
-              current.crewList.codexControlSocket!,
-              id,
-              name,
-              true,
-            );
             const verified = observe(ports, root, selectedSettings, paneId);
             if (
               !samePane(original, verified, id) ||
@@ -219,16 +246,26 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
                 throw new Error("Exact live Codex binding changed during grouping");
               }
             };
-            const groupingStatus = await (ports.codexThreadGrouping ?? codexThreadGrouping)(
-              verified.crewList.codexControlSocket!,
-              { threadId: id, cwd: verified.entry.cwd, nativeCwd },
-              verifyBinding,
-            );
+            let groupingStatus;
+            let orientation;
+            try {
+              groupingStatus = await (ports.codexThreadGrouping ?? codexThreadGrouping)(
+                verified.crewList.codexControlSocket!,
+                { threadId: id, cwd: verified.entry.cwd, nativeCwd },
+                verifyBinding,
+              );
+            } finally {
+              // Last, because the turn that the message starts defers the grouping.
+              if (reset) {
+                orientation = sendInstructions(ports, root, verified);
+              }
+            }
             return finish(id === conversation ? "verified" : "rebound", EXIT_OK, {
               session: name,
               crew,
               conversation: id,
               groupingStatus,
+              ...(orientation ? { orientation } : {}),
             });
           },
           30,

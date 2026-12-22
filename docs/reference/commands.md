@@ -515,7 +515,8 @@ A fresh unnamed thread must expose the full UUID and matching truncated ID in
 its pane title. The command checks the exact pane, session, process,
 control socket, checkout and recorded reset lineage, then calls Coordination
 Kit's `session rebind`. Coordination Kit owns native verification and the binding
-change. Workspace Kit repairs the pane markers and thread name and sets
+change. Workspace Kit repairs the pane markers and thread name, sends the new
+thread the session's startup instructions and sets
 `@codex_thread_short` to the final 12 hexadecimal digits of the verified ID.
 The option is empty when the current ID is unknown. A tmux title format should also
 hide the option for a dead pane (`#{?pane_dead,,#{@codex_thread_short}}`) because

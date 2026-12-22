@@ -114,12 +114,18 @@ test("managed pane resets exact IDs, repairs partial receipt, and clears unknown
   let malformed = false;
   let transitions = 0;
   let failMarker = false;
+  let failGrouping = false;
   const grouped: string[] = [];
+  const events: string[] = [];
   const output: string[] = [];
   const ports: Ports = {
     ck: (workspace, args, env) => {
       if (failCheck && args.slice(0, 2).join(" ") === "crew check") {
         return { status: 2, stderr: "fixture check failed" };
+      }
+      if (args.slice(0, 2).join(" ") === "msg send") {
+        assert.deepEqual(args.slice(2, 4), ["--session", "kit"]);
+        events.push(`sent to ${member.conversation}`);
       }
       if (args.slice(0, 2).join(" ") !== "session rebind") {
         return fixture(workspace, args, env);
@@ -201,6 +207,10 @@ test("managed pane resets exact IDs, repairs partial receipt, and clears unknown
       });
       verify();
       grouped.push(target.threadId);
+      events.push(`grouped ${target.threadId}`);
+      if (failGrouping) {
+        throw new Error("grouping failed");
+      }
       return "set";
     },
     output: (value) => output.push(value),
@@ -232,6 +242,22 @@ test("managed pane resets exact IDs, repairs partial receipt, and clears unknown
   assert.equal(pane.conversation, newId);
   assert.equal(short, newId.slice(-12));
   assert.deepEqual(grouped, [oldId, oldId, clearId, newId]);
+  // Only a reset gets the startup instructions, after the grouping, which a turn would defer.
+  assert.deepEqual(events.slice(2), [
+    `grouped ${clearId}`,
+    `sent to ${clearId}`,
+    `grouped ${newId}`,
+    `sent to ${newId}`,
+  ]);
+  pane.marker = marker("kit", "codex", clearId);
+  failGrouping = true;
+  await assert.rejects(runRebind(ports, request), /grouping failed/);
+  failGrouping = false;
+  assert.equal(
+    events.at(-1),
+    `sent to ${newId}`,
+    "a failed grouping does not cost the instructions",
+  );
   const list = normaliseCrewList(JSON.parse(fixture(root, ["crew", "list"]).stdout!));
   const settings = readWorkspaceSettings(root);
   assert.equal(plan(list, { names: ["kit"], settings }, [pane], [frontend])[0]?.state, "live");
