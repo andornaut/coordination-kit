@@ -602,7 +602,9 @@ The stdio MCP server a Claude session starts from its MCP configuration. It serv
 to the session's `CLAUDE_CODE_SESSION_ID`, or the role its `/clear` lineage reaches, and emits one
 notification per wake of that role. A process without a Claude session is refused with
 `session-required`. `--poll`, a positive [duration](#durations), defaults to `5s`. See [wake channel](messages.md#wake-channel).
-Wakes for a server whose code is no longer installed are guarded with `channel-server-stale`; see
+After an install the server
+[replaces itself](messages.md#replacement-after-an-install) with the new CLI. Wakes for a server that has
+not are guarded with `channel-server-stale`; see
 [stale channel server](messages.md#stale-channel-server).
 
 ## Messages

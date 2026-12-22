@@ -191,8 +191,8 @@ to the session's MCP configuration, as in the
 
 The server identifies itself as `coordination-kit`; Claude Code labels the channel by its key in
 the MCP configuration. A session reads its MCP configuration only at launch, and `/mcp` reconnect
-restarts the same command. The command names no kit version, so an upgrade needs `npm ci` at the
-root and a reconnect.
+restarts the same command. The command names no kit version, and a running server
+[replaces itself](#replacement-after-an-install) after an upgrade.
 
 The channel takes its identity from the session: the role whose effective Claude conversation is
 the launching session's `CLAUDE_CODE_SESSION_ID`. A process without a Claude session is refused with
@@ -231,18 +231,34 @@ connected.
   "distSha256": "HEX",
   "pid": 4242,
   "startedAt": "ISO",
-  "argv": ["/usr/bin/node", "/root/node_modules/@andornaut/coordination-kit/dist/cli.js", "..."]
+  "argv": ["/usr/bin/node", "/root/node_modules/@andornaut/coordination-kit/dist/cli.js", "..."],
+  "replaces": true
 }
 ```
 
+`replaces` is present when the server can replace itself after an install.
+
+### Replacement after an install
+
+Claude keeps a channel server's process for the life of the session. On each timed poll the server
+compares its own digest with the `dist/cli.js` at its `argv[1]`. When the file differs, is unchanged
+since the previous poll and reports its own digest through `--version --json`, the server runs it in
+place with Node's `process.execve`. The process ID, arguments, stdin and stdout stay, so the session
+keeps its connection and needs no reconnect. The new process takes over the finished handshake, the
+last proven conversation and the last announced seq, then rewrites the status file. A partial or
+broken install leaves the old server serving. A server run from source never replaces itself.
+
+Servers before 24.7.0 do not do this and need a last reconnect or restart after the upgrade.
+
 ### Stale channel server
 
-Claude keeps a channel server's process for the life of the session, so after the package under
-it changes the server runs code that is no longer installed. Before each Claude wake, the sender
+A server that has not been replaced runs code that is no longer installed. Before each Claude wake, the sender
 compares the status file's `version` and `distSha256` with the package installed at its
 `argv[1]`: the `version` in the `package.json` beside `dist/cli.js`, and that file's digest. When
 either differs, the wake is `guarded` with `channel-server-stale`: the wake file does not advance
-and nothing stays outstanding, so the next send checks again. A server run from source, or one
+and nothing stays outstanding, so the next send checks again. A server whose status has `replaces`
+is not stale for the first minute after the install: the wake file advances, and the new process
+announces it. A server run from source, or one
 whose installed package cannot be read, is never stale. [`status`](commands.md#status) lists each
 role whose latest wake was refused this way under `staleChannels`. Reconnect the channel with
 `/mcp`, or restart the session, so it records the installed version.

@@ -286,7 +286,7 @@ const claudeWake: WakeAdapter = (context, role, target, wake) => {
       outcome: "guarded",
     });
   }
-  if (channelServerStale(context.layout, role)) {
+  if (channelServerStale(context.layout, role, Date.parse(context.store.now()))) {
     // Its server would run code the installed package no longer has, so the wake waits for a
     // reconnected or restarted session rather than standing as an accepted wake it may drop.
     return Promise.resolve({ blocker: null, detail: CHANNEL_SERVER_STALE, outcome: "guarded" });
@@ -677,7 +677,8 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
     if (
       outstanding !== null &&
       (newSender(store, role, outstanding) ||
-        (target.harness === "claude" && channelServerStale(context.layout, role)))
+        (target.harness === "claude" &&
+          channelServerStale(context.layout, role, Date.parse(store.now()))))
     ) {
       // An accepted wake may never have reached the conversation: a sender it does not cover, or
       // a channel server left running older code, wakes the recipient again rather than waiting

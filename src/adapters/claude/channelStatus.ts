@@ -4,10 +4,11 @@
 // the binding the server serves, the CLI version and dist digest it loaded and its launch
 // command, so both can report what a session is running and whether its channel follows the
 // current binding without contacting it.
-import { mkdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { mkdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
 import { ROLE_KEY_PATTERN } from "../../core/address.ts";
+import { SOURCE_DIGEST } from "../../core/cli/version.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { stateDirectory } from "../../core/configuration/stateDirectory.ts";
 import { readJsonIfExists, writeJsonDurable } from "../../core/files/durable.ts";
@@ -25,6 +26,8 @@ interface ChannelStatus {
   readonly startedAt: string;
   /** The server's own argv: the executable, then its arguments. */
   readonly argv: readonly string[];
+  /** Present when the server replaces itself with a newly installed CLI. */
+  readonly replaces?: true;
 }
 
 export function channelStatusPath(layout: Layout, role: string): string {
@@ -71,9 +74,6 @@ export function readChannelStatus(layout: Layout, role: string): ChannelStatus |
   return value as unknown as ChannelStatus;
 }
 
-/** The digest a CLI run from source records: it runs no dist/cli.js. */
-const SOURCE_DIGEST = "0".repeat(64);
-
 function installedVersion(entry: string): string | null {
   if (basename(entry) !== "cli.js" || basename(dirname(entry)) !== "dist") {
     return null;
@@ -96,16 +96,34 @@ function installedDigest(entry: string): string | null {
   }
 }
 
+/** How long after an install a server that replaces itself may still run the earlier code. */
+const CHANGEOVER_MS = 60_000;
+
+/** Whether the file at `entry` was installed less than CHANGEOVER_MS before `now`. */
+function justInstalled(entry: string, now: number): boolean {
+  try {
+    // An install may preserve the packed modification time, but never the change time.
+    return now - statSync(entry).ctimeMs < CHANGEOVER_MS;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Whether the role's channel server runs code other than the package now installed where it
  * started: the version in the package.json beside its `dist/cli.js`, or that file's digest,
  * differs from the version and digest the server recorded. A server whose installed package
- * cannot be read is not called stale.
+ * cannot be read is not called stale, nor is one that replaces itself during the changeover: the
+ * new process announces a wake written meanwhile.
  */
-export function channelServerStale(layout: Layout, role: string): boolean {
+export function channelServerStale(layout: Layout, role: string, now: number): boolean {
   const status = readChannelStatus(layout, role);
   const entry = status?.argv[1];
-  if (status === null || entry === undefined) {
+  if (
+    status === null ||
+    entry === undefined ||
+    (status.replaces === true && justInstalled(entry, now))
+  ) {
     return false;
   }
   const version = installedVersion(entry);

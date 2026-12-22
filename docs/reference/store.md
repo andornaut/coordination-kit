@@ -192,7 +192,8 @@ role's current binding:
   the role is bound to. When the role's [channel status file](messages.md#channel-status-file)
   names a server that runs code other than the package installed at its `dist/cli.js` (the
   version in the `package.json` beside it, or the file's digest, differs), the wake is `guarded`
-  with `channel-server-stale` and the wake file is not advanced.
+  with `channel-server-stale` and the wake file is not advanced, except in the first minute after an
+  install for a server that [replaces itself](messages.md#replacement-after-an-install).
 - Codex: one control-socket `thread/queue/add`, with a receipt at `wake/codex/<wake-id>.json`
   in the state directory. Definitive outcomes also keep a compact proof in the journal. Once the
   completion is stored, the wake removes its receipt and the receipt's `.lock`: nothing sends that

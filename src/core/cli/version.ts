@@ -15,7 +15,7 @@ declare const __CK_VERSION__: string;
 const SOURCE_VERSION = "0.0.0-source";
 export const VERSION = typeof __CK_VERSION__ === "string" ? __CK_VERSION__ : SOURCE_VERSION;
 /** The digest a CLI run from source reports, since no dist/cli.js runs: 64 zeros. */
-const SOURCE_DIGEST = "0".repeat(64);
+export const SOURCE_DIGEST = "0".repeat(64);
 
 const digests = new Map<string, string>();
 

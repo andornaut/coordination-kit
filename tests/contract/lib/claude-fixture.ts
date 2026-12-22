@@ -50,8 +50,8 @@ export class Channel {
   }
 
   /** A channel launched by the coordinator role's session. */
-  static open(ws: Workspace): Channel {
-    return new Channel(channel(ws, RECIPIENT, ["--poll", "50ms"]));
+  static open(ws: Workspace, cli?: string): Channel {
+    return new Channel(channel(ws, RECIPIENT, ["--poll", "50ms"], cli));
   }
 
   send(message: Message): void {

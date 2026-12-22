@@ -1,9 +1,11 @@
 // The stdio MCP channel server, driven as a Claude Code client drives it: it answers the
 // initialize handshake and emits a wake notification only after initialization.
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { CLI } from "../lib/adapter.ts";
 import { Channel, claudeGame } from "../lib/claude-fixture.ts";
 import { workspaces } from "../lib/cases.ts";
 import type { Workspace } from "../lib/workspace.ts";
@@ -38,6 +40,52 @@ describe("wake serve server", () => {
         "your authority and ask the user only for their decisions.",
       meta: { kind: "wake", seq: "1" },
     });
+    expect((await channel.close()).code).toBe(0);
+  });
+
+  it("replaces itself with a newly installed CLI on the same connection", async () => {
+    const ws = workspace();
+    claudeGame(ws);
+    const entry = join(ws.coordinator, "installed", "dist", "cli.js");
+    mkdirSync(dirname(entry), { recursive: true });
+    const install = (text: string) => {
+      writeFileSync(entry, text);
+      return createHash("sha256").update(text).digest("hex");
+    };
+    const built = readFileSync(CLI, "utf8");
+    const status = () =>
+      JSON.parse(
+        readFileSync(
+          join(ws.coordinator, ".coordination-kit/channel/roles/game-coordinator.json"),
+          "utf8",
+        ),
+      ) as Record<string, unknown>;
+    const first = install(built);
+    const channel = Channel.open(ws, entry);
+    const { pid } = channel.resident.child;
+    channel.initialize();
+    channel.initialized();
+    wake(ws, 1, 1);
+    await channel.waitFor(() => channel.channel().length === 1);
+    expect(status()).toMatchObject({ distSha256: first, pid, replaces: true });
+
+    // An install that does not run leaves the server serving.
+    install("throw new Error('broken');\n");
+    await channel.collect(500);
+    wake(ws, 2, 1);
+    await channel.waitFor(() => channel.channel().length === 2);
+    expect(status()).toMatchObject({ distSha256: first });
+
+    const next = install(`${built}\n// next\n`);
+    wake(ws, 3, 1);
+    await channel.waitFor(() => status().distSha256 === next);
+    expect(status()).toMatchObject({ pid });
+    channel.send({ id: 2, jsonrpc: "2.0", method: "ping" });
+    await channel.waitFor(() => channel.messages.some((message) => message.id === 2));
+    wake(ws, 4, 1);
+    await channel.waitFor(() => channel.channel().at(-1)!.params.meta.seq === "4");
+    // No second handshake was needed and no wake was repeated.
+    expect(channel.channel().map(({ params }) => params.meta.seq)).toEqual(["1", "2", "3", "4"]);
     expect((await channel.close()).code).toBe(0);
   });
 });

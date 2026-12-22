@@ -41,6 +41,10 @@ interface ServeOptions {
   readonly wake?: WakeWatcher;
   /** Run a pending notification under the workspace wake lease when one is configured. */
   readonly publishWake?: (publish: () => void) => boolean;
+  /** Whether the client completed the handshake with the server this one replaced. */
+  readonly initialized?: boolean;
+  /** Called on every timed poll that holds no partial input; may replace the process. */
+  readonly replace?: (initialized: boolean) => void;
 }
 
 /**
@@ -54,7 +58,7 @@ export function serve(
 ): Promise<number> {
   return new Promise((resolve) => {
     let negotiated = false;
-    let initialized = false;
+    let initialized = options.initialized ?? false;
     let buffer = "";
     let running = false;
     let finished = false;
@@ -97,7 +101,12 @@ export function serve(
         running = false;
       }
     };
-    const timer = setInterval(() => drain(), options.pollMs);
+    const timer = setInterval(() => {
+      if (buffer === "") {
+        options.replace?.(initialized);
+      }
+      drain();
+    }, options.pollMs);
     input.setEncoding?.("utf8");
     input.on("data", (chunk: string | Buffer) => {
       buffer += chunk.toString();

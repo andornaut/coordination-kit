@@ -8,7 +8,7 @@ import { join } from "node:path";
 
 import { KIT_ROOT, type Workspace } from "./workspace.ts";
 
-const CLI = join(KIT_ROOT, "dist", "cli.js");
+export const CLI = join(KIT_ROOT, "dist", "cli.js");
 if (!existsSync(CLI)) {
   throw new Error("dist/cli.js is not built: run npm run build first");
 }
@@ -46,9 +46,14 @@ export function appCommand(ws: Workspace, words: string[]): Command {
 }
 
 /** The Claude channel consumer (stdio MCP server), launched by the Claude session `conversation`. */
-export function channel(ws: Workspace, conversation: string, args: string[]): Command {
+export function channel(
+  ws: Workspace,
+  conversation: string,
+  args: string[],
+  cli: string = CLI,
+): Command {
   return {
-    argv: [process.execPath, CLI, "wake", "serve", ...args],
+    argv: [process.execPath, cli, "wake", "serve", ...args],
     cwd: ws.coordinator,
     env: {
       ...ws.baseEnv(),

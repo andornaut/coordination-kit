@@ -111,8 +111,14 @@ export class WakeWatcher {
   readonly #locate: () => string;
   #seen: number | undefined;
 
-  constructor(locate: () => string) {
+  /** `seen` is the last seq a replaced server announced. */
+  constructor(locate: () => string, seen?: number) {
     this.#locate = locate;
+    this.#seen = seen;
+  }
+
+  get seen(): number | undefined {
+    return this.#seen;
   }
 
   poll(announce: (wake: Wake) => boolean = () => true): Wake | undefined {

@@ -9,9 +9,15 @@ import { writeSync } from "node:fs";
 import { type LineWriter, serve } from "../../adapters/claude/channel.ts";
 import { writeChannelStatus } from "../../adapters/claude/channelStatus.ts";
 import { claudeProjectsDir, clearSuccessor } from "../../adapters/claude/lineage.ts";
+import {
+  CAN_REPLACE,
+  inheritedState,
+  replacementCheck,
+  replaceProcess,
+} from "../../adapters/claude/replacement.ts";
 import { wakeFilePath, WakeWatcher } from "../../adapters/claude/wakeFile.ts";
 import type { Io } from "../../core/cli/io.ts";
-import { cliIdentity } from "../../core/cli/version.ts";
+import { cliIdentity, SOURCE_DIGEST } from "../../core/cli/version.ts";
 import { type Layout, loadLayout, roleKeys } from "../../core/configuration/layout.ts";
 import { withWorkspaceWake } from "../../core/configuration/workspaceWake.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
@@ -118,6 +124,7 @@ export async function wakeServe(
 ): Promise<number> {
   const input = options.input ?? process.stdin;
   const write = options.write ?? writeStdoutLine;
+  const inherited = inheritedState(io.env);
   let conversation: string;
   let role: string | undefined;
   let proven: string | null = null;
@@ -132,13 +139,20 @@ export async function wakeServe(
     if (session?.harness !== "claude" || !isCanonicalUuid(session.nativeId)) {
       throw new StoreError("session-required");
     }
-    conversation = session.nativeId;
+    conversation = inherited?.conversation ?? session.nativeId;
   } catch (error) {
     const spec = SPECS["wake serve"];
     return fail(io, error, (error) => usage(io, "wake serve", spec.options, error));
   }
   const projectsDir =
     options.projectsDir === undefined ? claudeProjectsDir(io.env) : options.projectsDir;
+  // Read before serving: a later install would put its digest under this process's name.
+  const identity = cliIdentity(io.entry);
+  const entry = process.argv[1];
+  const replaceable =
+    CAN_REPLACE && entry !== undefined && identity.distSha256 !== SOURCE_DIGEST
+      ? replacementCheck(entry, identity.distSha256)
+      : null;
   // Report the last proven binding. A registry replacement alone proves nothing about this
   // running channel. Status is diagnostic, so a failure never stops the channel.
   let reported: string | undefined;
@@ -163,7 +177,6 @@ export async function wakeServe(
       if (proven === reported) {
         return;
       }
-      const identity = cliIdentity(io.entry);
       startedAt ??= new Date(at).toISOString();
       if (
         writeChannelStatus(layout, {
@@ -171,6 +184,7 @@ export async function wakeServe(
           conversation: proven,
           distSha256: identity.distSha256,
           pid: process.pid,
+          ...(replaceable === null ? {} : { replaces: true as const }),
           role: known,
           schema: 2,
           startedAt,
@@ -216,15 +230,30 @@ export async function wakeServe(
   } catch {
     // The registry may not bind the conversation yet; each poll tries again.
   }
+  const wake = new WakeWatcher(locate, inherited?.seen ?? undefined);
   return serve(
     {
+      initialized: inherited?.initialized ?? false,
       pollMs: pollSeconds * 1000,
       publishWake: (publish) =>
         withWorkspaceWake(loadLayout(root), () => {
           publish();
           return true;
         }) === true,
-      wake: new WakeWatcher(locate),
+      ...(replaceable === null
+        ? {}
+        : {
+            replace: (initialized: boolean) => {
+              if (replaceable()) {
+                replaceProcess(io.env, {
+                  conversation: proven,
+                  initialized,
+                  seen: wake.seen ?? null,
+                });
+              }
+            },
+          }),
+      wake,
     },
     input,
     write,

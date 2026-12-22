@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
@@ -7,6 +7,7 @@ import { writeChannelStatus } from "../../adapters/claude/channelStatus.ts";
 import { wakeFilePath } from "../../adapters/claude/wakeFile.ts";
 import { codexQueueTransport } from "../../adapters/codex/queue.ts";
 import { NativeTimeout, RpcError } from "../../adapters/codex/rpc.ts";
+import type { Clock } from "../../core/clock.ts";
 import {
   setWorkspaceWakePaused,
   workspaceWakePaused,
@@ -77,9 +78,9 @@ function uuid(n: number): string {
   return `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
 }
 
-function setup(ports: WakePorts = {}) {
+function setup(ports: WakePorts = {}, clock: Clock = TEST_CLOCK) {
   const fixture = storeFixture();
-  const store = Store.forLayout(TEST_CONTEXT, fixture.layout);
+  const store = Store.forLayout({ ...TEST_CONTEXT, clock }, fixture.layout);
   let n = 0;
   const send = async (to: string) => {
     n++;
@@ -177,6 +178,33 @@ describe("wakes behind an accepted wake", () => {
     serve("20.3.4");
     expect(await send(TECH_ROLE)).toMatchObject({ status: "accepted" });
     expect(staleChannels(store)).toEqual([]);
+  });
+
+  it("wakes a server that replaces itself during the changeover, then guards it", async () => {
+    let now = Date.now();
+    const { layout, send, store, wakes } = setup({}, () => new Date(now));
+    const entry = join(layout.root, "installed", "dist", "cli.js");
+    mkdirSync(join(layout.root, "installed", "dist"), { recursive: true });
+    writeFileSync(entry, "// next build\n");
+    now = statSync(entry).ctimeMs + 59_000;
+    writeChannelStatus(layout, {
+      argv: [process.execPath, entry],
+      conversation: TECH,
+      distSha256: "f".repeat(64),
+      pid: 1,
+      replaces: true,
+      role: TECH_ROLE,
+      schema: 2,
+      startedAt: TEST_NOW,
+      version: "20.3.3",
+    });
+    expect(await send(TECH_ROLE)).toMatchObject({ status: "accepted" });
+    expect(onDisk(wakeFilePath(layout, TECH_ROLE))).toMatchObject({ seq: 1 });
+    // A server that has not caught up in a minute is stale, and its wake holds no later one.
+    now += 2_000;
+    expect(await send(TECH_ROLE)).toMatchObject({ status: "guarded" });
+    expect(wakes().at(-1)).toMatchObject({ detail: "channel-server-stale" });
+    expect(staleChannels(store)).toHaveLength(1);
   });
 
   it("guards a server whose dist file changed under the same version", async () => {
