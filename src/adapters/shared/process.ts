@@ -45,11 +45,14 @@ export interface Frontend {
   readonly startTime: string;
 }
 
+/** A frontend process without the conversation it shows: what a Pi relay's status records. */
+export type FrontendProcess = Omit<Frontend, "conversation">;
+
 /**
  * The process generation and working directory of `pid`, or null. The working directory is read
  * first, so the generation read after it owns it.
  */
-export function processFrontend(pid: number): Omit<Frontend, "conversation"> | null {
+export function processFrontend(pid: number): FrontendProcess | null {
   try {
     const cwd = readlinkSync(`/proc/${pid}/cwd`);
     const identity = processIdentity(pid);

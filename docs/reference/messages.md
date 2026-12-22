@@ -321,6 +321,29 @@ follow-up when a turn runs, and ends the relay by closing its stdin, also by end
   from its own folder, `ROOT/node_modules/@andornaut/coordination-kit/extensions/pi-roam`, and
   relays nothing, reporting it once, when that root has no `coordination-kit.json`. Every 5 seconds
   it reads [`crew list`](commands.md#crew-list), one run at a time, and keeps one relay per
-  `pi-roam` session of the root; a session that leaves the registry loses its relay. Each wake goes
-  to the session with the request ID `SESSION:SEQ`, so a seq announced again is placed once. A
-  plugin name is installed once per Roam server, so one Roam server serves one root.
+  `pi-roam` session of the root that exists on the server and is not archived. A session that
+  leaves the registry, is archived or is removed loses its relay, so it counts as stopped: its
+  wakes are refused and [`crew leave`](commands.md#crew-leave) works. Its relay starts again when
+  it is restored. A session whose worker only ended after idling keeps its relay. A session whose
+  name or join time changes, by a rename or by a leave and a join, gets a new relay. Each wake goes
+  to the session with the request ID `SESSION:SEQ:START`, START being the time in milliseconds at
+  which its relay started: a retry is placed once, and a new relay places the wake it announces
+  again while messages wait, as after a restore or a server restart. A try
+  to place a wake fails when Pi Roam refuses it or does not answer in 30 seconds. After five failed
+  tries the plugin reports it and ends that relay, and the next poll
+  after a delay starts it again: 30 seconds, doubling with each failure in a row up to 10 minutes.
+  The new relay announces the wake again while its messages wait.
+- One Roam server serves one root. Pi Roam refuses a plugin name that two installed folders
+  claim, so installing the plugin of a second root on the same server turns the plugin off for
+  both, and neither relays. `pi-roam plugin remove FOLDER` with the second folder undoes it. To
+  give each workspace its own server, run `pi-roam --pi NAME`, which keeps its own data and
+  plugins under `NAME`.
+  `pi-roam plugin install FOLDER --yes` installs the folder in place, and the installation lasts
+  over server restarts and `pi-roam plugin off` and `on`.
+- The plugin also serves a private socket for Workspace Kit, an interface for Workspace Kit only:
+  `<server data folder>/coordination-kit.sock`, mode `0600`. A connection sends one JSON line and
+  gets one back, `{"ok": true, "root", ...}` with the root or null, or `{"ok": false, "error"}`.
+  The requests are `create` (`project`, `folder`, `name`; gives `session`), `list` (`sessions`;
+  gives each `session`, `name` and `state`: `idle`, `working`, `archived` or `missing`), `name`
+  (`session`, `name`), `archive` (`session`; stops a running turn first) and `restore`
+  (`session`).

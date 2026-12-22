@@ -1,6 +1,6 @@
-// The private socket of Workspace Kit: it creates, lists, names, archives and restores the sessions of
-// this server. The socket lies in the server's data folder, which only its user can open. A connection
-// sends one JSON line and gets one back: {"ok":true,"root",...} or {"ok":false,"error"}.
+// The private socket of Workspace Kit: it creates, lists, names, archives and restores the sessions
+// of this server. The socket lies in the server's data folder, which only its user can open. A
+// connection sends one JSON line and gets one back: {"ok":true,"root",...} or {"ok":false,"error"}.
 //
 //   {"op":"create","project","folder","name"}   {"session"}: a session in FOLDER, in the project PROJECT
 //   {"op":"list","sessions":[ID...]}            {"sessions":[{"session","name","state"}]}, the state
@@ -23,6 +23,7 @@ import {
   type SessionId,
   sessionOf,
   sleep,
+  untilAborted,
   withTicks,
   Workspace,
   type WorkspaceId,
@@ -203,7 +204,8 @@ async function restore(request: Request, ctx: Root) {
   if ((await archived()) !== true) {
     throw new Error(`session ${session} is not archived`);
   }
-  // Pi Roam tells server code no archived session's place, and refuses a restore through another one.
+  // Pi Roam tells server code no archived session's place, and refuses a restore through another
+  // one.
   for (const parent of [...(await projects(pi, ctx)).map(({ workspace }) => workspace), pi]) {
     await move(parent, session, false, ctx).catch(() => undefined);
     if ((await archived()) === false) {
@@ -245,7 +247,7 @@ function converse(connection: Socket, answer: (line: string) => Promise<object>)
   });
 }
 
-/** Serve the socket for the Coordination Kit root ROOT, null without one, while the server is live. */
+/** Serve the socket for the Coordination Kit root ROOT, or null, while the server is live. */
 export function serveSocket(host: FacetHost<PiRoamPrincipal>, root: () => string | null): void {
   serveSelections(host, [Projects]);
   contribute(host, coordinationKitPlugin.id("socket"), (self) => {
@@ -264,7 +266,7 @@ export function serveSocket(host: FacetHost<PiRoamPrincipal>, root: () => string
       const connections = new Set<Socket>();
       let server: Server | undefined;
       try {
-        // Only one server uses the data folder, so a socket that is there belongs to an earlier run.
+        // Only one server uses the data folder, so a socket there belongs to an earlier run.
         await rm(path, { force: true });
         server = createServer((connection) => {
           connections.add(connection);
@@ -276,12 +278,7 @@ export function serveSocket(host: FacetHost<PiRoamPrincipal>, root: () => string
           server!.listen(path, done);
         });
         await chmod(path, 0o600);
-        await new Promise<void>((done) => {
-          if (ctx.abortSignal?.aborted) {
-            done();
-          }
-          ctx.abortSignal?.addEventListener("abort", () => done(), { once: true });
-        });
+        await untilAborted(ctx);
       } catch (error) {
         reportError("andornaut.coordination-kit: the socket is unavailable", error, ctx);
       } finally {

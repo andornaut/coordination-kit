@@ -607,9 +607,12 @@ Waits for every wake in progress to finish, then pauses workspace wakes and prin
 coordination-kit wake resume
 ```
 
-Resumes workspace wakes, then wakes each crew with a pending message and a running session, and
-prints `{"schema": 1, "paused": false, "wakes": [{crew, status}]}`, the crews in name order. `status`
-is a [wake status](messages.md#wake-notices); crews without a wake are left out.
+Resumes workspace wakes, then tries a wake for each crew with a pending message, also a crew under
+a hold or a pending question, and prints
+`{"schema": 1, "paused": false, "wakes": [{crew, status, inboxPending?}]}`, the crews in name
+order. `status` is a [wake status](messages.md#wake-notices), so a held crew shows as `refused`;
+crews without a wake are left out. `inboxPending`, `{"command": "msg inbox", "count": N}`, is
+present when the wake was not accepted and N messages to the crew wait unread.
 
 ### wake serve
 
@@ -637,14 +640,14 @@ coordination-kit harness wakes --harness pi|pi-roam --conversation ID [--from ID
 
 The wake relay of one Pi or Pi Roam session, started by the Pi extension or the Pi Roam plugin
 that [harness extension](#harness-extension) names. It serves the registered session with that
-harness and conversation, or a conversation in its [clear chain](registry.md#clear-chain), and
-prints one JSON line `{"seq": N, "text": NOTICE}` per wake of it, with the same
-[notice](messages.md#wake-notices), coalescing, start and pause rules as [wake serve](#wake-serve).
-It records the same [status file](messages.md#channel-status-file), which makes the session count
-as running, and [replaces itself](messages.md#replacement-after-an-install) after an install. It
-ends with exit 0 when its stdin closes, so it ends with the process that started it, and with
-exit 1 when its output fails. `--poll`, a positive [duration](#durations), defaults to `2s`. A
-noncanonical ID is `invalid-conversation-id`. See [Pi wake relay](messages.md#pi-wake-relay).
+harness whose current conversation is `ID`, not one it was cleared from, and prints one JSON line
+`{"seq": N, "text": NOTICE}` per wake of it, with the same [notice](messages.md#wake-notices),
+coalescing, start and pause rules as [wake serve](#wake-serve). It records the same
+[status file](messages.md#channel-status-file), which makes the session count as running, and
+[replaces itself](messages.md#replacement-after-an-install) after an install. It ends with exit 0
+when its stdin closes, so it ends with the process that started it, and with exit 1 when its
+output fails. `--poll`, a positive [duration](#durations), defaults to `2s`. A noncanonical ID is
+`invalid-conversation-id`. See [Pi wake relay](messages.md#pi-wake-relay).
 
 For `pi`, the relay records its parent, the Pi process, as the session's `frontend`, and refuses
 `frontend-unavailable` when it cannot read that process. `--from`, for `pi` only and repeatable,

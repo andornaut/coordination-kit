@@ -3,7 +3,7 @@
 // server of the session lives, and replaces itself with a newly installed CLI.
 import { writeSync } from "node:fs";
 
-import type { Frontend } from "../../adapters/shared/process.ts";
+import type { FrontendProcess } from "../../adapters/shared/process.ts";
 import {
   CAN_REPLACE,
   inheritedState,
@@ -59,7 +59,7 @@ export interface WatchOptions {
   /** The session that has `conversation` now. */
   readonly find: (registry: Registry, conversation: string) => SessionRecord | undefined;
   /** The Pi process that started the server. */
-  readonly frontend?: Omit<Frontend, "conversation">;
+  readonly frontend?: FrontendProcess;
   /** Milliseconds since the epoch, for `startedAt`; defaults to `Date.now`. */
   readonly now?: () => number;
 }

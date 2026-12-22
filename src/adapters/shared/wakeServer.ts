@@ -12,7 +12,7 @@ import type { Layout } from "../../core/configuration/layout.ts";
 import { readJsonIfExists, writeJsonDurable } from "../../core/files/durable.ts";
 import { isCanonicalUuid, sha256Hex } from "../../core/ids.ts";
 import { isRecord } from "../../core/validate.ts";
-import { type Frontend, processIdentity } from "./process.ts";
+import { type Frontend, type FrontendProcess, processIdentity } from "./process.ts";
 import { wakeServerPath } from "./wakeFile.ts";
 
 export interface WakeServerStatus {
@@ -30,10 +30,10 @@ export interface WakeServerStatus {
   /** Present when the server replaces itself with a newly installed CLI. */
   readonly replaces?: true;
   /** Present for a Pi session's server: the Pi process that started it. */
-  readonly frontend?: Omit<Frontend, "conversation">;
+  readonly frontend?: FrontendProcess;
 }
 
-function isFrontend(value: unknown): value is Omit<Frontend, "conversation"> {
+function isFrontend(value: unknown): value is FrontendProcess {
   return (
     isRecord(value) &&
     Number.isSafeInteger(value.pid) &&

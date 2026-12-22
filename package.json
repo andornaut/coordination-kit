@@ -22,6 +22,7 @@
     "extensions/pi-roam/plugin.ts",
     "extensions/pi-roam/relay.ts",
     "extensions/pi-roam/server.ts",
+    "extensions/pi-roam/socket.ts",
     "extensions/pi-roam/worker.ts",
     "README.md",
     "docs/README.md",

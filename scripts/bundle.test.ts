@@ -63,6 +63,11 @@ describe("packed package", () => {
       ),
     ).toEqual([]);
     expect(LOADED.filter((path) => !files.includes(path))).toEqual([]);
+    // Every file of the extension and the plugin is packaged, so none of their imports is missing.
+    const sources = readdirSync(join(root, "extensions"), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath, entry.name).slice(root.length + 1));
+    expect(sources.filter((path) => !LOADED.includes(path))).toEqual([]);
     expect(METADATA.filter((path) => path.startsWith("docs/") && !files.includes(path))).toEqual(
       [],
     );

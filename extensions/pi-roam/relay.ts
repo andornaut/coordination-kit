@@ -1,8 +1,8 @@
 // The wake relay: while the server is live it reads `crew list` from the Coordination Kit root
-// every few seconds, keeps one `harness wakes --harness pi-roam` child per pi-roam session there,
-// and puts each wake in front of the session. The package lies in ROOT/node_modules, so the
-// plugin's folder gives both the CLI and the root; the children end with their closed input, also
-// when the server is killed.
+// every few seconds, keeps one `harness wakes --harness pi-roam` child per pi-roam session there
+// that exists on this server and is not archived, and puts each wake in front of the session. The
+// package lies in ROOT/node_modules, so the plugin's folder gives both the CLI and the root; the
+// children end with their closed input, also when the server is killed.
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -16,19 +16,25 @@ import {
   reportError,
   type SessionId,
   sleep,
+  type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { pluginFile } from "@earendil-works/chord/plugins";
-import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 
 import { coordinationKitPlugin } from "./plugin.ts";
 
 const POLL_MS = 5_000;
 const SEND_TRIES = 5;
+/** How long one try to place a wake may take. */
+const SEND_MS = 30_000;
+/** The first delay before a relay starts again after a wake did not reach its session. */
+const RETRY_MS = 30_000;
+const RETRY_MAX_MS = 10 * 60_000;
 
 /**
- * This package's folder. Pi Roam uses the plugin's folder in place and gives no import.meta.url: the
- * package is two folders up from this plugin's manifest.
+ * This package's folder. Pi Roam uses the plugin's folder in place and gives no import.meta.url:
+ * the package is two folders up from this plugin's manifest.
  */
 export const packageFolder = (): string => resolve(dirname(pluginFile("plugin.json")), "..", "..");
 
@@ -41,8 +47,15 @@ export function rootOf(pkg: string): string | null {
     : null;
 }
 
-/** The conversations of the root's pi-roam sessions, or null when `crew list` fails. */
-function piRoamSessions(cli: string, root: string, ctx: Context): Promise<Set<string> | null> {
+/**
+ * The root's pi-roam sessions by conversation, each with its name and join time, which change when
+ * it is renamed or leaves and joins again; null when `crew list` fails.
+ */
+function piRoamSessions(
+  cli: string,
+  root: string,
+  ctx: Context,
+): Promise<Map<string, string> | null> {
   return new Promise((done) => {
     execFile(
       process.execPath,
@@ -55,14 +68,16 @@ function piRoamSessions(cli: string, root: string, ctx: Context): Promise<Set<st
         }
         try {
           const list = JSON.parse(stdout) as {
-            crews: { sessions: { harness: string; conversation: string }[] }[];
+            crews: {
+              sessions: { conversation: string; harness: string; joinedAt: string; name: string }[];
+            }[];
           };
           done(
-            new Set(
+            new Map(
               list.crews.flatMap((crew) =>
                 crew.sessions
                   .filter(({ harness }) => harness === "pi-roam")
-                  .map(({ conversation }) => conversation),
+                  .map(({ conversation, joinedAt, name }) => [conversation, `${name} ${joinedAt}`]),
               ),
             ),
           );
@@ -90,11 +105,59 @@ export function serveRelay(host: FacetHost<PiRoamPrincipal>): void {
         );
         return;
       }
-      /** Put the wake `seq` in front of `session`; the request ID makes a repeat place it once. */
-      const deliver = async (session: string, seq: number, text: string) => {
+      /** Those of `sessions` that exist here and are not archived; null when unknown. */
+      const present = async (sessions: Iterable<string>): Promise<Set<string> | null> => {
+        const ids = [...sessions];
+        if (ids.length === 0) {
+          return new Set();
+        }
+        try {
+          const rows = await runtime.value.host.root(
+            async (server) =>
+              (await server.get(Things, {})).archivedOf(
+                { workspaces: ids as WorkspaceId[] },
+                server,
+              ),
+            ctx,
+          );
+          return new Set(
+            rows.filter(({ archived }) => !archived).map(({ workspace }) => workspace),
+          );
+        } catch {
+          return null;
+        }
+      };
+      /**
+       * One relay per session: its child, the session's name and join time it serves, and its start
+       * in milliseconds, which makes each relay's request IDs its own.
+       */
+      const relays = new Map<
+        string,
+        { readonly child: ChildProcess; readonly identity: string; readonly started: number }
+      >();
+      /** Per session whose wake failed: how often in a row, and when to start a relay again. */
+      const failed = new Map<string, { readonly count: number; readonly until: number }>();
+      /** End the relay of `session`; the next poll starts one again unless the session is gone. */
+      const end = (session: string) => {
+        relays.get(session)?.child.stdin?.end();
+        relays.delete(session);
+      };
+      /**
+       * Put the wake `seq` in front of `session`. The request ID, `SESSION:SEQ:START`, places a
+       * retry once, and a wake that a new relay announces again while its messages wait once more.
+       * After the last failed try the relay ends, so a later one announces the wake again, not
+       * before a delay that doubles with each failure in a row.
+       */
+      const deliver = async (
+        child: ChildProcess,
+        started: number,
+        session: string,
+        seq: number,
+        text: string,
+      ) => {
         for (let tries = 1; ; tries++) {
           try {
-            await runtime.value.host.root(
+            const sent = runtime.value.host.root(
               async (server) =>
                 (await server.get(SessionControl, { session: session as SessionId })).send(
                   {
@@ -103,7 +166,7 @@ export function serveRelay(host: FacetHost<PiRoamPrincipal>): void {
                       name: "Coordination Kit",
                       plugin: coordinationKitPlugin.name,
                     },
-                    requestId: `${session}:${seq}`,
+                    requestId: `${session}:${seq}:${started}`,
                     text,
                     whenBusy: "followUp",
                   },
@@ -111,9 +174,18 @@ export function serveRelay(host: FacetHost<PiRoamPrincipal>): void {
                 ),
               ctx,
             );
+            // A send that waits on a worker that does not come counts as failed; a retry with the
+            // same request ID places the wake once if the first goes through after all.
+            await Promise.race([
+              sent,
+              sleep(SEND_MS, ctx).then(() => {
+                throw new Error(`no answer in ${SEND_MS} ms`);
+              }),
+            ]);
+            failed.delete(session);
             return;
           } catch (error) {
-            if (ctx.abortSignal?.aborted === true) {
+            if (ctx.abortSignal?.aborted === true || relays.get(session)?.child !== child) {
               return;
             }
             if (tries >= SEND_TRIES) {
@@ -122,13 +194,18 @@ export function serveRelay(host: FacetHost<PiRoamPrincipal>): void {
                 error,
                 ctx,
               );
+              const count = (failed.get(session)?.count ?? 0) + 1;
+              const delay = Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** (count - 1));
+              failed.set(session, { count, until: Date.now() + delay });
+              end(session);
               return;
             }
             await sleep(1_000 * tries, ctx);
           }
         }
       };
-      const start = (session: string): ChildProcess => {
+      const start = (session: string, identity: string) => {
+        const started = Date.now();
         const child = spawn(
           process.execPath,
           [
@@ -153,36 +230,41 @@ export function serveRelay(host: FacetHost<PiRoamPrincipal>): void {
             return;
           }
           if (Number.isSafeInteger(wake.seq) && typeof wake.text === "string") {
-            void deliver(session, wake.seq as number, wake.text);
+            // An abort ends a delivery that waits between tries.
+            deliver(child, started, session, wake.seq as number, wake.text).catch(() => undefined);
           }
         });
-        return child;
+        relays.set(session, { child, identity, started });
       };
-      const relays = new Map<string, ChildProcess>();
       try {
         for (;;) {
           // One `crew list` at a time: the next starts after this one ended.
-
-          const sessions = await piRoamSessions(cli, root, ctx);
-          if (sessions !== null) {
-            for (const [session, child] of relays) {
-              if (!sessions.has(session) || child.exitCode !== null || child.signalCode !== null) {
-                child.stdin?.end();
-                relays.delete(session);
+          const registered = await piRoamSessions(cli, root, ctx);
+          // Only a session that exists and is not archived runs; an idle worker does not matter.
+          const sessions = registered === null ? null : await present(registered.keys());
+          if (registered !== null && sessions !== null) {
+            for (const [session, { child, identity }] of relays) {
+              // A rename, or a leave and a join between two polls, gets a new relay.
+              if (
+                !sessions.has(session) ||
+                registered.get(session) !== identity ||
+                child.exitCode !== null ||
+                child.signalCode !== null
+              ) {
+                end(session);
               }
             }
             for (const session of sessions) {
-              if (!relays.has(session)) {
-                relays.set(session, start(session));
+              if (!relays.has(session) && (failed.get(session)?.until ?? 0) <= Date.now()) {
+                start(session, registered.get(session)!);
               }
             }
           }
-
           await sleep(POLL_MS, ctx);
         }
       } finally {
-        for (const child of relays.values()) {
-          child.stdin?.end();
+        for (const session of [...relays.keys()]) {
+          end(session);
         }
       }
     });

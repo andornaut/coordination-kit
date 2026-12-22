@@ -4,7 +4,7 @@
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-import { type Frontend, processFrontend } from "../../adapters/shared/process.ts";
+import { type FrontendProcess, processFrontend } from "../../adapters/shared/process.ts";
 import { wakeText } from "../../adapters/shared/wakeFile.ts";
 import { command } from "../../core/cli/command.ts";
 import { EXIT_OK, type Io } from "../../core/cli/io.ts";
@@ -89,7 +89,7 @@ export async function harnessWakes(
   let launch: string;
   let from: readonly string[];
   let pollMs: number;
-  let frontend: Omit<Frontend, "conversation"> | undefined;
+  let frontend: FrontendProcess | undefined;
   try {
     const { values } = parseOptions(spec.options, args);
     harness = relayHarness(required(values, "harness"));

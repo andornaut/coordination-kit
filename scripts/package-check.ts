@@ -1,13 +1,20 @@
 // Inspect a built package without claiming that its source snapshot is an immutable commit.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { isMain, run } from "./run.ts";
 import { packagedDocs } from "./docs-check.ts";
+
+/** The TypeScript files below `directory`, which Pi and Pi Roam load as source. */
+function extensionSources(directory: string): string[] {
+  return readdirSync(directory, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".ts"))
+    .map((entry) => join(entry.parentPath, entry.name));
+}
 
 export interface CheckContext {
   readonly CHECK_REVISION: string;
@@ -97,6 +104,14 @@ function checkPackage(
     if (extension.status !== 0 || dirname(dirname(path)) !== pkg || !existsSync(path))
       throw new Error(`package harness extension ${harness} is not a packaged file`);
   }
+  for (const file of extensionSources(join(pkg, "extensions")))
+    for (const [, path] of readFileSync(file, "utf8").matchAll(
+      /^import\b[^;]*?from\s*"(\.[^"]+)"/gms,
+    ))
+      if (!existsSync(resolve(dirname(file), path!)))
+        throw new Error(
+          `package ${file.slice(pkg.length + 1)} imports ${path}, which is not packaged`,
+        );
   if (JSON.stringify(manifest.exports) !== JSON.stringify({ "./package.json": "./package.json" }))
     throw new Error("package must export only its metadata");
   if (existsSync(join(pkg, "dist", "chunks")) || existsSync(join(pkg, "dist", "types")))
