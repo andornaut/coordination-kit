@@ -1,6 +1,6 @@
 // The question and hold verbs as the CLI runs them: identify the caller from its session
 // (or as the operator), apply one owner-checked write, then, when the write may have cleared a
-// crew's last wake guard, attempt one wake for it. A recorded answer is projected
+// crew's last wake guard, wake that crew. A recorded answer is projected
 // separately onto the question owner's main work file, left unstaged, once it has a work item.
 import { readFileSync } from "node:fs";
 
@@ -88,17 +88,13 @@ export interface HoldOutput {
   readonly duplicate: boolean;
 }
 
-/**
- * One wake attempt for `crew`, which wakes only when it has untaken messages, aimed first at
- * `prefer`: the session that asked an answered question.
- */
+/** Wake each session of `crew` that has messages offered to it, as `wakeRecipient` does. */
 export async function wakeOwner(
   context: StoreServiceContext,
   store: Store,
   crew: string,
-  prefer: string | null = null,
 ): Promise<OwnerWake> {
-  const wake = await wakeRecipient(wakeContext(context, store), crew, { prefer });
+  const wake = await wakeRecipient(wakeContext(context, store), crew);
   const deferred = wake.status !== "accepted" && wake.status !== "none";
   const count = deferred ? messageRows(store, crew, ["sent"]).length : 0;
   return {
@@ -312,7 +308,7 @@ export function storeQuestionAnswer(
         : projectAnswer(store, actor, result, () => context.workFile(owner, answerWork));
     return {
       ...projected,
-      wake: await wakeOwner(context, store, owner, result.question.session),
+      wake: await wakeOwner(context, store, owner),
     };
   });
 }
@@ -330,7 +326,7 @@ export async function storePendingQuestionOwner(
   );
 }
 
-/** Cancel a pending question, then attempt one wake of its owner. */
+/** Cancel a pending question, then wake its owner crew. */
 export async function storeQuestionCancel(
   context: StoreServiceContext,
   id: string,
@@ -342,7 +338,7 @@ export async function storeQuestionCancel(
     return {
       ...result,
       schema: 1 as const,
-      wake: await wakeOwner(context, store, result.question.crew, result.question.session),
+      wake: await wakeOwner(context, store, result.question.crew),
     };
   });
 }
@@ -410,7 +406,7 @@ export async function storeHoldSet(
 }
 
 /**
- * Release a hold, then attempt one wake of each crew it held: the crew of a crew hold,
+ * Release a hold, then wake each crew it held: the crew of a crew hold,
  * every configured crew of an app hold's app, none for a work hold.
  */
 export async function storeHoldRelease(

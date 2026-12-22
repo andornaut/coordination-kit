@@ -21,8 +21,8 @@ import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { collectStatus } from "../../status/collect.ts";
 import { Store, storeRoot } from "../db.ts";
 import * as questions from "../decisions/questions.ts";
-import { cancelQuestion, openQuestion, setHold } from "../decisions/questions.ts";
-import { sessionStates } from "../sessions/running.ts";
+import { cancelQuestion, openQuestion, releaseHold, setHold } from "../decisions/questions.ts";
+import { type RunState, sessionStates } from "../sessions/running.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture, TECH, withStore } from "../testStore.ts";
 import { codexWakeProof } from "./codexWakeProof.ts";
 import { sendMessage, takeInbox } from "./messages.ts";
@@ -261,13 +261,13 @@ describe("wake targets", () => {
     expect(seq(TECH_SESSION)).toBe(1);
     takeAll(store, { conversation: TECH, crew: TECH_CREW }, TECH_SESSION);
     sendMessage(store, SENDER, { body: "You.", id: uuid(2), session: TECH_2, to: TECH_CREW });
-    expect(await wakeRecipient(context, TECH_CREW, { session: TECH_2 })).toMatchObject({
+    expect(await wakeRecipient(context, TECH_CREW, TECH_2)).toMatchObject({
       reason: "recipient-question-pending",
       status: "refused",
     });
     cancelQuestion(store, asker, "q-b", "Settled");
     // The answer wakes the asker, which then takes its own message.
-    expect(await wakeRecipient(context, TECH_CREW, { prefer: TECH_2 })).toMatchObject({
+    expect(await wakeRecipient(context, TECH_CREW)).toMatchObject({
       status: "accepted",
     });
     expect([seq(TECH_SESSION), seq(TECH_2)]).toEqual([1, 1]);
@@ -288,7 +288,7 @@ describe("wake targets", () => {
     expect(lead).toMatchObject({ status: "accepted" });
     // The same sender's message to the other session wakes that session.
     sendMessage(store, SENDER, { body: "You.", id: uuid(2), session: TECH_2, to: TECH_CREW });
-    const other = await wakeRecipient(context, TECH_CREW, { session: TECH_2 });
+    const other = await wakeRecipient(context, TECH_CREW, TECH_2);
     expect(other).toMatchObject({ status: "accepted" });
     expect([seq(TECH_SESSION), seq(TECH_2)]).toEqual([1, 1]);
     // Each wake counts only the messages offered to its session: the crew's message is the lead's.
@@ -310,10 +310,47 @@ describe("wake targets", () => {
       other.wake,
     );
     sendMessage(store, SENDER, { body: "Again.", id: uuid(3), session: TECH_2, to: TECH_CREW });
-    expect(await wakeRecipient(context, TECH_CREW, { session: TECH_2 })).toEqual({
+    expect(await wakeRecipient(context, TECH_CREW, TECH_2)).toEqual({
       status: "coalesced",
       wake: other.wake,
     });
+  });
+
+  it("wakes each session with messages offered to it once a crew hold is released", async () => {
+    const { context, seq, store } = await crew(TECH_SESSION, TECH_2);
+    const lead = { conversation: TECH, crew: TECH_CREW };
+    setHold(store, lead, { id: "h-tech", reason: "Paused.", scope: "crew" });
+    sendMessage(store, SENDER, { body: "Crew.", id: uuid(1), to: TECH_CREW });
+    sendMessage(store, SENDER, { body: "You.", id: uuid(2), session: TECH_2, to: TECH_CREW });
+    expect(await wakeRecipient(context, TECH_CREW, TECH_2)).toMatchObject({
+      reason: "recipient-hold-active",
+      status: "refused",
+    });
+    releaseHold(store, lead, "h-tech");
+    // As a hold release does: one call wakes the lead for the crew's message and the other session
+    // for its own, and reports the first accepted wake.
+    const woken = await wakeRecipient(context, TECH_CREW);
+    expect(woken).toMatchObject({ status: "accepted" });
+    expect([seq(TECH_SESSION), seq(TECH_2)]).toEqual([1, 1]);
+    expect(store.index.get("wakes", [woken.wake!])?.session).toBe(TECH_SESSION);
+    expect(await wakeRecipient(context, TECH_CREW)).toMatchObject({ status: "coalesced" });
+    expect([seq(TECH_SESSION), seq(TECH_2)]).toEqual([1, 1]);
+  });
+
+  it("wakes the session a message passes to when the session that took it has stopped", async () => {
+    const { context, seq, store } = await crew(TECH_SESSION);
+    sendMessage(store, SENDER, { body: "Crew.", id: uuid(1), to: TECH_CREW });
+    // The second session took it while the lead looked stopped, then stopped itself.
+    const states = {
+      running: new Map<string, RunState>([
+        [TECH_SESSION, false],
+        [TECH_2, true],
+      ]),
+      sessions: () => [TECH_SESSION, TECH_2],
+    };
+    expect(takeInbox(store, asker, states).messages.map(({ id }) => id)).toEqual([uuid(1)]);
+    expect(await wakeRecipient(context, TECH_CREW)).toMatchObject({ status: "accepted" });
+    expect([seq(TECH_SESSION), seq(TECH_2)]).toEqual([1, 0]);
   });
 
   it("offers to and wakes a session known to run before a lead assumed to run", async () => {

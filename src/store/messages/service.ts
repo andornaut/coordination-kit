@@ -9,7 +9,6 @@ import { sessionNamed } from "../../registry/crews.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { registeredRecipient, senderAddress } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
-import type { Store } from "../db.ts";
 import { identifyCaller, identifySession, rootCaller } from "../sessions/identity.ts";
 import {
   type Actor,
@@ -25,7 +24,6 @@ import {
   closeMessage,
   crewState,
   type HistoryEntry,
-  itemAssignee,
   messageHistory,
   messageStatus,
   messageWithBody,
@@ -35,13 +33,7 @@ import {
   transferMessage,
   type WriteResult,
 } from "./messages.ts";
-import {
-  retryWakeNeeded,
-  type WakeAim,
-  wakeContext,
-  wakeRecipient,
-  type WakeStatus,
-} from "./wake.ts";
+import { retryWakeNeeded, wakeContext, wakeRecipient, type WakeStatus } from "./wake.ts";
 import { firstMessageWake, messageWake } from "./wakeEvidence.ts";
 
 /** A send key: what makes a retried send the same message. */
@@ -125,14 +117,6 @@ function addressed(context: StoreServiceContext, crews: Registry, request: Addre
   };
 }
 
-/** The wake of a message: to its session, else preferring its item's assignee. */
-function wakeAim(store: Store, target: Addressed): WakeAim {
-  if (target.session !== undefined) {
-    return { session: target.session };
-  }
-  return target.item === undefined ? {} : { prefer: itemAssignee(store, target.item) };
-}
-
 /**
  * Commit the message, then attempt its wakes. A repeated key from the same sender to the
  * same addressee returns the stored message without storing it again; it attempts a wake only
@@ -162,7 +146,7 @@ export async function storeSend(
     const ports = wakeContext(context, store);
     const attempt =
       !sent.duplicate || retryWakeNeeded(ports, target.to, id)
-        ? (await wakeRecipient(ports, target.to, wakeAim(store, target))).status
+        ? (await wakeRecipient(ports, target.to, target.session)).status
         : undefined;
     const message = messageStatus(store, id);
     const evidence = messageWake(store, id, message.to, message.state);

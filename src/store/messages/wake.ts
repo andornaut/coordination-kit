@@ -39,7 +39,7 @@ import type { Store } from "../db.ts";
 import { holdGuard, questionHoldGuard } from "../decisions/questions.ts";
 import type { ProjectionRow } from "../projectionIndex.ts";
 import { blockerPayload, safeWakeBlocker, safeWakeReason } from "../projections/messageWake.ts";
-import { connectCodex, offerTarget, type RunState, sessionStates } from "../sessions/running.ts";
+import { connectCodex, type RunState, sessionStates } from "../sessions/running.ts";
 import {
   type Actor,
   CREW,
@@ -53,6 +53,7 @@ import { codexReceiptDirectory, removeCompletedCodexReceipt } from "./codexRecei
 import { codexWakeProof } from "./codexWakeProof.ts";
 import { crewRunState, type CrewState, messageRows, offeredIds } from "./messages.ts";
 import { reportWakeFailures } from "./recovery.ts";
+import { OPEN_MESSAGE_STATES } from "./states.ts";
 import { isCurrentWorkAction } from "./workActions.ts";
 
 export interface WakePorts {
@@ -129,54 +130,62 @@ export const ABANDONED_CLAIM_MS = 10 * 60_000;
 /** The reason a crew's messages wait: no session of it runs. */
 export const SESSION_NOT_RUNNING = "session-not-running";
 
-/**
- * Which session of the crew a wake is for: `session` alone, else `prefer` (an item's assignee or a
- * question's asker) first, then the crew in joining order.
- */
-export interface WakeAim {
-  readonly session?: string;
-  readonly prefer?: string | null;
+/** A wake to make: to `chosen`, for the messages `messages` lists when the wake is claimed. */
+interface Planned {
+  readonly chosen: Choice;
+  readonly messages: () => string[];
 }
 
 /**
- * The session a wake for `crew` goes to: `session` alone, else the `offerTarget` of the preferred
- * session or the lead, which is the session the messages are offered to. A stopped target leaves
- * the messages waiting. While the workspace pause or a hold holds the whole crew's wakes, the
- * addressee stands in unchecked: the guard refuses it.
+ * The wakes for `crew`, each to one session for the messages offered to it, with the crew probed
+ * once: `session` alone, else each session in joining order. A stopped session's wake is refused,
+ * so its messages wait. While the workspace pause or a hold holds the crew's wakes nothing is
+ * probed: each session stands in as running, and the guard refuses it. A registry that cannot be
+ * read, or a crew without the session, gives one refused wake for the crew's untaken messages.
  */
-async function chooseTarget(context: WakeContext, crew: string, aim: WakeAim): Promise<Choice> {
+async function plannedWakes(
+  context: WakeContext,
+  crew: string,
+  session: string | undefined,
+): Promise<readonly Planned[]> {
+  const { store } = context;
+  const untaken = () => untakenIds(store, crew, session ?? null);
   let registry;
   try {
     registry = readRegistry(context.layout);
   } catch (error) {
-    return { harness: null, reason: registryWakeReason(error) };
+    return [{ chosen: { harness: null, reason: registryWakeReason(error) }, messages: untaken }];
   }
   const members = crewSessions(registry, crew);
   const names = members.map(({ name }) => name);
-  const addressee = aim.session ?? aim.prefer ?? names[0];
-  let name = addressee;
-  // Unprobed: the addressee stands in, and the others' states are unknown.
-  let running = new Map<string, RunState>(addressee === undefined ? [] : [[addressee, true]]);
-  if (addressee !== undefined && !crewWakesHeld(context, crew)) {
-    const probed = aim.session === undefined ? members : members.filter((s) => s.name === name);
-    running = await sessionStates(context, probed);
+  const aimed = members.filter(({ name }) => session === undefined || name === session);
+  if (aimed.length === 0) {
+    const harness = crewLead(registry, crew)?.harness ?? null;
+    return [{ chosen: { harness, reason: SESSION_NOT_RUNNING }, messages: untaken }];
   }
+  const running = crewWakesHeld(context, crew)
+    ? new Map<string, RunState>(aimed.map(({ name }) => [name, true]))
+    : await sessionStates(context, aimed);
   const crewState: CrewState = { running, sessions: () => names };
   const state = crewRunState(crewState, names);
-  if (addressee !== undefined && aim.session === undefined) {
-    name = offerTarget(names, state, addressee);
-  }
-  const session = members.find((member) => member.name === name);
-  return session === undefined || state(session.name) === false
-    ? { harness: crewLead(registry, crew)?.harness ?? null, reason: SESSION_NOT_RUNNING }
-    : {
-        conversation: session.conversation,
-        harness: session.harness,
-        ...(state(session.name) === "assumed" ? { manual: true } : {}),
-        members: crewState,
-        revision: registry.revision,
-        session: session.name,
-      };
+  return aimed.map((member) => ({
+    chosen:
+      state(member.name) === false
+        ? { harness: member.harness, reason: SESSION_NOT_RUNNING }
+        : {
+            conversation: member.conversation,
+            harness: member.harness,
+            ...(state(member.name) === "assumed" ? { manual: true } : {}),
+            members: crewState,
+            revision: registry.revision,
+            session: member.name,
+          },
+    // What the session's next read takes, less work notices no longer current.
+    messages: () =>
+      offeredIds(store, crew, member.name, crewState).filter((id) =>
+        isCurrentWorkAction(store, store.index.get("messages", [id])!),
+      ),
+  }));
 }
 
 /** The chosen target as the registry has it now: the same session with the same conversation. */
@@ -487,30 +496,48 @@ export function retryWakeNeeded(context: WakeContext, crew: string, id: string):
 }
 
 /**
- * Attempt at most one wake for `crew`, after the caller's send has committed. Nothing is sent
- * when no messages need a wake, when a prior wake for the same session remains outstanding and
- * covers every sender of the later messages, or when a guard refuses the operation.
+ * Wake `crew` after a write that may give it messages: `session` alone, else each session of the
+ * crew that has messages offered to it, once each. A session gets no wake when nothing is offered
+ * to it or when an outstanding wake to it covers every sender of the later messages; a guard may
+ * refuse it. The result is the first accepted wake, else the last one attempted, else `none`.
  */
 export async function wakeRecipient(
   context: WakeContext,
   crew: string,
-  aim: WakeAim = {},
+  session?: string,
+): Promise<WakeResult> {
+  const { store } = context;
+  store.refresh();
+  // A message taken by a session that stopped is offered again, so open messages call for a probe.
+  const open = messageRows(store, crew, OPEN_MESSAGE_STATES).some(
+    (row) => session === undefined || row.session == null || row.session === session,
+  );
+  if (!open) {
+    return { status: "none" };
+  }
+  const results: WakeResult[] = [];
+  for (const planned of await plannedWakes(context, crew, session)) {
+    // eslint-disable-next-line no-await-in-loop
+    const result = await wakeOnce(context, crew, planned);
+    if (result.status !== "none") {
+      results.push(result);
+    }
+  }
+  return (
+    results.find(({ status }) => status === "accepted") ?? results.at(-1) ?? { status: "none" }
+  );
+}
+
+/** Attempt the `planned` wake for `crew`. */
+async function wakeOnce(
+  context: WakeContext,
+  crew: string,
+  { chosen, messages: listed }: Planned,
 ): Promise<WakeResult> {
   const { store } = context;
   const wake = randomUUID();
-  store.refresh();
-  if (untakenIds(store, crew, aim.session ?? null).length === 0) {
-    return { status: "none" };
-  }
-  const chosen = await chooseTarget(context, crew, aim);
   const claim = store.transaction<(WakeResult & { reported?: string | null }) | WakeClaim>(() => {
-    // A wake to a session counts what its next read takes, less work notices no longer current.
-    const messages =
-      "session" in chosen
-        ? offeredIds(store, crew, chosen.session, chosen.members).filter((id) =>
-            isCurrentWorkAction(store, store.index.get("messages", [id])!),
-          )
-        : untakenIds(store, crew, aim.session ?? null);
+    const messages = listed();
     const count = messages.length;
     if (count === 0) {
       return { status: "none" };

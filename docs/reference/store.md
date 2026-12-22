@@ -182,17 +182,20 @@ include `event-kind:message-transfer-accepted`, `message:<message ID>` and the t
 ## Wakes
 
 A wake carries no message payload: it is a fixed [notice](messages.md#wake-notices) telling a
-session to read its inbox, and it grants no authority. It goes to one session of the crew: for a
-message to one session, that session alone; otherwise the session the
-messages are offered to. That is the addressee, the item's assignee, the asker of an answered
-question or else the lead, when it is known to run or is a Codex session whose state is unknown;
-else the longest-joined session that is; else the addressee. A Claude session without a wake server
-is only assumed to run: it keeps what it took, but a wake to it is `refused` with
-`manual-inbox-required`. A stopped target leaves the wake `refused` with `session-not-running`.
+session to read its inbox, and it grants no authority. A send to one session wakes that session
+alone. Any other wake of a crew, after a send to the crew or an item, an answered or cancelled
+question, a released hold or a leave, wakes each session of the crew that has messages offered to
+it, once each, in joining order, with the crew probed once for all of them. A message is offered
+to its addressee, the item's assignee or else the lead, when it is known to run or is a Codex
+session whose state is unknown; else to the longest-joined session that is; else to the
+addressee; a message taken by a session that has stopped is offered again. A Claude session
+without a wake server is only assumed to run: it keeps what it took, but a wake to it is `refused`
+with `manual-inbox-required`. A stopped session's wake is `refused` with `session-not-running`.
 Neither counts toward the [failure streak](#wake-failure-reports), and the messages wait. While the
-workspace pause or a hold withholds the crew's wakes, the addressee stands in without the running
-check. The wake counts the messages offered to that session that its next inbox read takes, by the
-session states the choice probed, less work notices no longer current. One adapter per harness delivers the wake:
+workspace pause or a hold withholds the crew's wakes, each session stands in as running without
+the running check. Each wake counts the messages offered to its session that its next inbox read
+takes, less work notices no longer current. A command reports one wake: the first accepted, else
+the last attempted, else `none`. One adapter per harness delivers the wake:
 
 - Claude: the session's [wake file](messages.md#wake-files) advances by one, and the
   [wake server](messages.md#wake-channel) serving the session announces it. When the session's
@@ -249,8 +252,8 @@ error after the queue request may have gone out is `ambiguous`. A claim with no 
 `failed` with `wake-claim-abandoned` and wakes again. A message covered by an outstanding wake
 records `wake.coalesced`.
 
-Answering or cancelling a question and releasing a hold each
-attempt one wake of the affected crew, since the write may clear its last guard. When that
+Answering or cancelling a question and releasing a hold each wake the affected crew, since the
+write may clear its last guard. When that
 wake is deferred and messages are still unread, the result reports their count as
 `wake.inboxPending` with the command to run. A wake never answers or clears a question or hold.
 

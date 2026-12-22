@@ -148,13 +148,13 @@ coordination-kit msg close "$message_id" --question "$question_id"
 
 The question records the message ID and body digest. `msg close --question` checks that the
 recipient owns the answered question and that it links to the same message, and records it as
-evidence. An answer wakes the session that asked, else the crew's lead.
+evidence. An answer wakes each session of the crew that has messages offered to it.
 
 ## Wake notices
 
-`msg send` attempts one wake. A wake outcome never changes message
-state. A wake goes to one running session of the crew: the addressed session alone for
-`--session`, else the item's assignee or the lead first; see [wakes](store.md#wakes). A wake for a Claude session writes its [wake file](#wake-files), which its
+`msg send` wakes the crew. A wake outcome never changes message state. A send with `--session`
+wakes that session alone; any other wakes each session of the crew that has messages offered to
+it, the item's assignee or the lead for the new message; see [wakes](store.md#wakes). A wake for a Claude session writes its [wake file](#wake-files), which its
 [wake server](#wake-channel) announces. A wake for a Codex session adds one input to the
 conversation's queue through the Codex control socket. Both carry the same notice, text format
 `action-v5`, which names the exact command: `node`, the CLI path and `--root`, quoted for a shell.
@@ -168,8 +168,9 @@ A Codex claim records the command with the format, and its receipt binds the exa
 open claim still verifies after the CLI path or root changes.
 
 The send reports its attempt as `wake.status`: `accepted`, `refused`, `failed` or `ambiguous`;
-`coalesced` when an outstanding wake to the chosen session already covers the message's sender; or `none` when no wake
-is due. A sender the outstanding wake
+`coalesced` when an outstanding wake to the session already covers the message's sender; or `none`
+when no wake is due. Of several sessions woken, it reports the first accepted wake, else the last
+attempted. A sender the outstanding wake
 does not cover gets a new wake, so an accepted wake that never reached the conversation holds back
 only further messages from the senders it covers.
 A refused wake leaves the messages in the inbox. [Wakes](store.md#wakes) gives the conditions,
