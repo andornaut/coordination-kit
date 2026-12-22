@@ -556,8 +556,8 @@ Ignore the state folders in Git. Configuration stays tracked:
 
 ## Compatibility
 
-Package peers are Coordination Kit `>=26.0.0 <27.0.0` and Delivery Kit
-`>=26.0.0 <27.0.0`. Workspace Kit finds each kit's CLI through the `bin` entry
+Package peers are Coordination Kit `>=27.0.0 <28.0.0` and Delivery Kit
+`>=27.0.0 <28.0.0`. Workspace Kit finds each kit's CLI through the `bin` entry
 of the package installed at the workspace root. It runs Coordination Kit only
 inside the peer range, so commands and startup instructions fail with a
 missing or out-of-range install. `check` reports a kit that is missing at the workspace

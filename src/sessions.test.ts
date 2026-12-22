@@ -230,7 +230,7 @@ test("only Claude sessions get a wake server, which needs the installed CLI", (t
 
 test("messaging discovers stable Coordination Kit CLIs in the declared peer range", (t) => {
   const layout = workspace(t);
-  for (const version of ["26.0.0", "26.7.2"]) {
+  for (const version of ["27.0.0", "27.7.2"]) {
     const cli = installKit(layout.root, "coordination-kit", version);
     assert.deepEqual(installedMessaging(layout.root), {
       status: "available",
@@ -238,11 +238,11 @@ test("messaging discovers stable Coordination Kit CLIs in the declared peer rang
       version,
     });
   }
-  for (const version of ["25.1.0", "26.0.0-rc.1", "27.0.0", "026.0.0", "26"]) {
+  for (const version of ["26.0.0", "27.0.0-rc.1", "28.0.0", "027.0.0", "27"]) {
     installKit(layout.root, "coordination-kit", version);
     const messaging = installedMessaging(layout.root);
     assert.equal(messaging.status, "missing");
-    assert.match(String(messaging.reason), /stable peer range >=26\.0\.0 <27\.0\.0/);
+    assert.match(String(messaging.reason), /stable peer range >=27\.0\.0 <28\.0\.0/);
   }
   // The lookup applies the whole peer range, not only its major versions.
   const floor = { ...coordinationCli, range: ">=24.4.0 <25.0.0" };
@@ -349,21 +349,21 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.equal(report.schema, 3);
   assert.deepEqual(report.warnings, []);
   assert.equal(report.ok, false);
-  assert.equal(report.kits.installed.coordinationKit, "26.0.0");
+  assert.equal(report.kits.installed.coordinationKit, "27.0.0");
   assert.equal(report.kits.installed.deliveryKit, null);
   assert.equal(report.kits.installed.workspaceKit, "0.5.1");
 
-  for (const version of ["25.0.0", "27.0.0"]) {
+  for (const version of ["26.0.0", "28.0.0"]) {
     installKit(root, "delivery-kit", version);
     check(ports, args);
     assert.deepEqual(report.problems, [
       {
         code: "kit-peer-range",
-        message: `Workspace Delivery Kit ${version} is outside the peer range >=26.0.0 <27.0.0`,
+        message: `Workspace Delivery Kit ${version} is outside the peer range >=27.0.0 <28.0.0`,
       },
     ]);
   }
-  installKit(root, "delivery-kit", "26.0.0");
+  installKit(root, "delivery-kit", "27.0.0");
   dkCalls.length = 0;
   assert.equal(check(ports, args), 0);
   assert.deepEqual(dkCalls, [["check", "--root", root]]);
@@ -422,10 +422,10 @@ test("check validates configuration and kit installs without inspecting sessions
 
   write({ schema: 6, delivery: { managed: true } });
   // Coordination Kit's problems and warnings keep their own codes, path and line.
-  const brokenLink = {
-    code: "broken-link",
-    message: "links to missing.md",
-    path: "docs/README.md",
+  const missingDirectory = {
+    code: "work-dir-missing",
+    message: "does not exist",
+    path: "docs/work",
     line: 3,
     subject: "example",
   };
@@ -434,7 +434,7 @@ test("check validates configuration and kit installs without inspecting sessions
     message: "fixture is deprecated",
     path: "coordination-kit.json",
   };
-  state.problems = [brokenLink];
+  state.problems = [missingDirectory];
   state.warnings = [deprecated];
   // Delivery Kit's problems keep their own codes, with the app as subject.
   const configInvalid = {
@@ -448,10 +448,10 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.equal(report.delivery.check.ok, false);
   assert.deepEqual(report.problems, [
     {
-      code: "broken-link",
-      message: "links to missing.md",
+      code: "work-dir-missing",
+      message: "does not exist",
       subject: "example",
-      path: "docs/README.md",
+      path: "docs/work",
       line: 3,
     },
     { ...configInvalid, subject: "example" },
@@ -467,7 +467,7 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.deepEqual(report.delivery, { managed: false, check: null });
   assert.deepEqual(
     report.problems.map(({ code }: { code: string }) => code),
-    ["broken-link"],
+    ["work-dir-missing"],
   );
 
   // check reads no Coordination Kit store, so a stale wake server or an unreadable store is not
