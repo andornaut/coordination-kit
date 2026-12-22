@@ -95,7 +95,9 @@ export const SPECS = {
     forms: [["app?", "name?", "short?", "crew?"]],
     group: "project",
     options: INIT_OPTIONS,
-    summary: "set up Coordination Kit in a Git repository, defaulting the app ID from its checkout",
+    summary:
+      "set up Coordination Kit in a Git repository, defaulting the app ID from its checkout; in " +
+      "a workspace of several apps, write the managed AGENTS.md section of the root and each app checkout",
     values: { app: "ID", name: "NAME", short: "SHORT" },
   },
   "msg send": {
@@ -217,8 +219,8 @@ export const SPECS = {
     group: "crew",
     options: JOIN_OPTIONS,
     summary:
-      "join this session to a crew or resume its membership and record its start; with " +
-      "--harness and --conversation, do so for another session",
+      "join this session to a crew or resume its membership, refresh the managed AGENTS.md " +
+      "sections and record its start; with --harness and --conversation, join another session",
     values: { conversation: "ID", harness: "claude|codex|mistral|pi|pi-roam" },
   },
   "crew leave": {

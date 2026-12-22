@@ -1,4 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -83,7 +90,7 @@ describe("crew join", () => {
     ]);
     await kit("question", "open", "--title", "Ship it?");
     await coordinator("msg", "send", "--to", KIT, "--body", "Hello.");
-    // A shared workspace has no managed standalone section to refresh.
+    // The root's managed section of a workspace refreshes on each join.
     const managed = [
       "<!-- BEGIN coordination-kit: standalone -->",
       "Old section.",
@@ -93,11 +100,11 @@ describe("crew join", () => {
     writeFileSync(join(root, "AGENTS.md"), managed);
     const first = await kit("crew", "join");
     expect(first.code, first.err).toBe(EXIT_OK);
-    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toBe(managed);
+    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toContain("## Coordination Kit for ");
     expect(first.json).toEqual({
       counts: { holds: 1, inbox: 1, questions: 1 },
       crew: KIT,
-      instructions: { action: "skipped", path: expect.any(String) },
+      instructions: [{ action: "update", path: join(realpathSync(root), "AGENTS.md") }],
       items: [],
       joined: false,
       lost: [],

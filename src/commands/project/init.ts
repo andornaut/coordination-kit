@@ -6,6 +6,7 @@ import { EXIT_OK, type Handler, jsonLine } from "../../core/cli/io.ts";
 import { crewInstructionsPath, declaredCrew } from "../../core/configuration/instructions.ts";
 import {
   CONFIG_FILE_NAME,
+  type Layout,
   loadLayout,
   type ProjectSettings,
   projectSettings,
@@ -20,7 +21,15 @@ import { ValidationError } from "../../core/validate.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
 import { fail, parseOptions, text, Usage, usage, type Values } from "../args.ts";
-import { INSTRUCTIONS, managedSection, newlineOf, withSection } from "./instructions.ts";
+import {
+  INSTRUCTIONS,
+  managedSection,
+  newlineOf,
+  type SectionScope,
+  standaloneScope,
+  withSection,
+  workspaceFolders,
+} from "./instructions.ts";
 
 export const INIT_OPTIONS = {
   app: { type: "string" },
@@ -138,15 +147,12 @@ function sameInit(
   );
 }
 
-function existingConfig(path: string): ProjectSettings | undefined {
+/** The existing configuration of a standalone root, or `workspace` for one of several apps. */
+function existingConfig(path: string): ProjectSettings | "workspace" | undefined {
   if (!regularFile(path)) {
     return undefined;
   }
-  const settings = projectSettings({ config: readConfig(path) });
-  if (settings === undefined) {
-    throw new StoreError("shared-workspace-layout");
-  }
-  return settings;
+  return projectSettings({ config: readConfig(path) }) ?? "workspace";
 }
 
 function checkInit(
@@ -184,47 +190,72 @@ function crewInstructionsPlan(repo: string, config: ProjectSettings) {
   });
 }
 
+/**
+ * The managed section of the AGENTS.md in `folder`: unless Git tracks the file, its section is
+ * created or updated, and `localExclude` names the repository's exclude file when Git does not yet
+ * ignore it.
+ */
+function instructionsPlan(
+  git: GitRunner,
+  entry: string | undefined,
+  folder: string,
+  scope: SectionScope,
+) {
+  const path = join(folder, INSTRUCTIONS);
+  const tracked = git(folder, ["ls-files", "--", INSTRUCTIONS]) !== "";
+  const existing = !tracked && regularFile(path) ? readFileSync(path, "utf8") : undefined;
+  const content = managedSection(entry, scope, newlineOf(existing));
+  const updated = withSection(existing, content);
+  const localExclude =
+    tracked || isIgnored(git, folder, INSTRUCTIONS)
+      ? null
+      : git(folder, [
+          "rev-parse",
+          "--path-format=absolute",
+          "--git-path",
+          "info/exclude",
+        ]).trimEnd();
+  return {
+    existing,
+    folder,
+    instructions: {
+      action: tracked
+        ? "preserve-tracked"
+        : existing === undefined
+          ? "create"
+          : existing === updated
+            ? "preserve"
+            : "update",
+      content,
+      path,
+    },
+    localExclude,
+    tracked,
+    updated,
+  };
+}
+
 function scaffoldPlan(
   git: GitRunner,
   entry: string | undefined,
   repo: string,
   config: ProjectSettings,
 ) {
-  const path = join(repo, INSTRUCTIONS);
-  const tracked = git(repo, ["ls-files", "--", INSTRUCTIONS]) !== "";
-  const existing = !tracked && regularFile(path) ? readFileSync(path, "utf8") : undefined;
-  const content = managedSection(entry, repo, config, newlineOf(existing));
+  const plan = instructionsPlan(git, entry, repo, standaloneScope(repo, config));
   const workDirectory = join(repo, "docs", "work");
-  const updated = withSection(existing, content);
-  const localExclude =
-    tracked || isIgnored(git, repo, INSTRUCTIONS)
-      ? null
-      : git(repo, ["rev-parse", "--path-format=absolute", "--git-path", "info/exclude"]).trimEnd();
   return {
-    existing,
+    plan,
     report: {
       createWorkDirectory: lstatSync(workDirectory, { throwIfNoEntry: false }) === undefined,
       crewInstructions: crewInstructionsPlan(repo, config),
-      instructions: {
-        action: tracked
-          ? "preserve-tracked"
-          : existing === undefined
-            ? "create"
-            : existing === updated
-              ? "preserve"
-              : "update",
-        content,
-        path,
-      },
-      localExclude,
+      instructions: plan.instructions,
+      localExclude: plan.localExclude,
       next: [
         ...config.project.crews.map((crew) => command(entry, repo, `crew join ${crew}`)),
         command(entry, repo, "work list"),
       ],
       workDirectory,
     },
-    tracked,
-    updated,
   };
 }
 
@@ -234,7 +265,7 @@ function applyScaffold(
   repo: string,
   config: ProjectSettings,
 ) {
-  const { existing, report, tracked, updated } = scaffoldPlan(git, entry, repo, config);
+  const { plan, report } = scaffoldPlan(git, entry, repo, config);
   ensureProjectDirectory(dirname(report.workDirectory));
   ensureProjectDirectory(report.workDirectory);
   for (const { action, crew, path } of report.crewInstructions) {
@@ -244,22 +275,27 @@ function applyScaffold(
       writeDurable(path, placeholderInstructions(crew), { exclusive: true, mode: 0o644 });
     }
   }
+  applyInstructions(git, plan);
+  return report;
+}
+
+/** Write what `instructionsPlan` planned, refusing a file Git still does not ignore. */
+function applyInstructions(git: GitRunner, plan: ReturnType<typeof instructionsPlan>): void {
+  const { existing, folder, localExclude, tracked, updated } = plan;
   if (tracked) {
-    return report;
+    return;
   }
-  if (report.localExclude !== null) {
-    ensureProjectDirectory(dirname(report.localExclude));
-    const previous = regularFile(report.localExclude)
-      ? readFileSync(report.localExclude, "utf8")
-      : "";
+  if (localExclude !== null) {
+    ensureProjectDirectory(dirname(localExclude));
+    const previous = regularFile(localExclude) ? readFileSync(localExclude, "utf8") : "";
     const line = previous.includes("\r\n") ? "\r\n" : "\n";
     const prefix = previous === "" || previous.endsWith("\n") ? "" : line;
-    appendFileSync(report.localExclude, `${prefix}/${INSTRUCTIONS}${line}`, { mode: 0o644 });
+    appendFileSync(localExclude, `${prefix}/${INSTRUCTIONS}${line}`, { mode: 0o644 });
   }
-  if (!isIgnored(git, repo, INSTRUCTIONS)) {
+  if (!isIgnored(git, folder, INSTRUCTIONS)) {
     throw new StoreError("instructions-not-ignored");
   }
-  const { path } = report.instructions;
+  const { path } = plan.instructions;
   if (updated !== existing) {
     writeDurable(
       path,
@@ -279,7 +315,64 @@ function applyScaffold(
           },
     );
   }
-  return report;
+}
+
+/**
+ * The plans of a workspace's sections, one per folder, and the apps whose checkout cannot be read.
+ */
+function workspacePlans(git: GitRunner, entry: string | undefined, layout: Layout) {
+  const { folders, unavailable } = workspaceFolders(git, layout);
+  return {
+    plans: folders.map(({ apps, folder, scope }) => ({
+      apps,
+      plan: instructionsPlan(git, entry, folder, scope),
+    })),
+    unavailable,
+  };
+}
+
+/**
+ * `init` on a workspace of several apps: the configuration stays as it is, and the root and each
+ * app checkout get the managed section under the rules of a standalone root's.
+ */
+function initWorkspace(io: Parameters<Handler>[0], git: GitRunner, repo: string): number {
+  assertStateIgnored(git, repo);
+  workspacePlans(git, io.entry, loadLayout(repo));
+  const varDir = join(repo, STATE_DIR_NAME);
+  ensureProjectDirectory(varDir);
+  const lock = join(varDir, "init.lock");
+  regularFile(lock);
+  return withLock(
+    lock,
+    () => {
+      const layout = loadLayout(repo);
+      if (projectSettings(layout) !== undefined) {
+        throw new StoreError("init-config-conflict");
+      }
+      const registry = readRegistry(layout);
+      const { plans, unavailable } = workspacePlans(git, io.entry, layout);
+      for (const { plan } of plans) {
+        applyInstructions(git, plan);
+      }
+      io.out(
+        jsonLine({
+          apps: Object.keys(layout.config.apps),
+          configFile: layout.configFile,
+          duplicate: true,
+          instructions: plans.map(({ apps, plan }) => ({
+            ...plan.instructions,
+            apps,
+            localExclude: plan.localExclude,
+          })),
+          registryFile: layout.registryFile,
+          revision: registry.revision,
+          unavailable,
+        }),
+      );
+      return EXIT_OK;
+    },
+    { timeoutSeconds: 30 },
+  );
 }
 
 export const init: Handler = (io, root, args) => {
@@ -292,6 +385,13 @@ export const init: Handler = (io, root, args) => {
     if (git(repo, ["ls-files", "--", STATE_DIR_NAME]) !== "") {
       throw new StoreError("state-dir-tracked");
     }
+    if (configured === "workspace") {
+      // The options set up a new standalone root.
+      if (Object.keys(values).length > 0) {
+        throw new StoreError("shared-workspace-layout");
+      }
+      return initWorkspace(io, git, repo);
+    }
     assertStateIgnored(git, repo);
     const varDir = join(repo, STATE_DIR_NAME);
     const requested = proposedConfig(values, basename(repo), configured);
@@ -303,7 +403,11 @@ export const init: Handler = (io, root, args) => {
     return withLock(
       lock,
       () => {
-        const existing = checkInit(existingConfig(configFile), requested);
+        const found = existingConfig(configFile);
+        if (found === "workspace") {
+          throw new StoreError("init-config-conflict");
+        }
+        const existing = checkInit(found, requested);
         const registryExists = regularFile(join(varDir, "registry.json"));
         regularFile(join(varDir, "registry.lock"));
         if (registryExists && existing === undefined) {

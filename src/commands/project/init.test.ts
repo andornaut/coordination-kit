@@ -315,7 +315,7 @@ describe("standalone init", () => {
     });
   });
 
-  it("refuses to initialize a canonical app workspace", async () => {
+  it("refuses the options of a new root in a workspace of several apps", async () => {
     const root = fixture();
     const config = {
       apps: {
@@ -579,7 +579,7 @@ describe("crew join refreshes the managed instructions", () => {
   async function joined(root: string) {
     const result = await joiner(root, { CODEX_THREAD_ID: MAINTAINER })("sample");
     expect(result.code, result.err).toBe(EXIT_OK);
-    return (result.json as { instructions: { action: string; path: string } }).instructions;
+    return (result.json as { instructions: { action: string; path: string }[] }).instructions[0];
   }
 
   it("refreshes a stale section in the file's newline style, then leaves it unchanged", async () => {
@@ -619,5 +619,178 @@ describe("crew join refreshes the managed instructions", () => {
     rmSync(path);
     expect(await joined(root)).toMatchObject({ action: "skipped" });
     expect(existsSync(path)).toBe(false);
+  });
+});
+
+describe("workspace init", () => {
+  /**
+   * A workspace root with an app at `.` and one inside it, an outside checkout of two apps, one
+   * with a tracked AGENTS.md and an app whose checkout is missing; the kits installed at the root.
+   */
+  function workspace() {
+    const base = realpathSync(fixture(true));
+    const root = join(base, "games");
+    const checkout = (path: string) => {
+      mkdirSync(path, { recursive: true });
+      git(path, ["init", "-q", "-b", "main"]);
+      return path;
+    };
+    checkout(root);
+    writeFileSync(join(root, ".gitignore"), IGNORE);
+    mkdirSync(join(root, "tools"));
+    mkdirSync(join(checkout(join(base, "ada")), "docs"));
+    checkout(join(base, "archie"));
+    writeFileSync(join(base, "archie", "AGENTS.md"), "# Archie\n");
+    git(join(base, "archie"), ["add", "AGENTS.md"]);
+    const config = JSON.stringify({
+      apps: {
+        games: { crews: ["lead", "tech"], defaultCrew: "lead", path: "." },
+        tools: { path: "tools" },
+        ada: { crews: ["art", "tech"], defaultCrew: "tech", path: "../ada" },
+        "ada-docs": { path: "../ada/docs" },
+        archie: { path: "../archie" },
+        gone: { path: "../gone" },
+      },
+      schema: 3,
+    });
+    writeFileSync(join(root, "coordination-kit.json"), config);
+    const modules = join(root, "node_modules", "@andornaut");
+    for (const [name, description] of [
+      ["coordination-kit", "Crews and messages."],
+      ["delivery-kit", "Scheduled delivery."],
+    ] as const) {
+      mkdirSync(join(modules, name, "dist"), { recursive: true });
+      writeFileSync(
+        join(modules, name, "package.json"),
+        JSON.stringify({ bin: { [name]: "dist/cli.js" }, description }),
+      );
+    }
+    const entry = join(modules, "coordination-kit", "dist", "cli.js");
+    const initAt = async (...args: string[]) => {
+      let out = "";
+      let err = "";
+      const code = await init(
+        { cwd: root, entry, env: {}, err: (line) => (err += line), out: (line) => (out += line) },
+        root,
+        args,
+      );
+      return { code, err, json: out === "" ? null : (JSON.parse(out) as unknown) };
+    };
+    return { base, config, entry, initAt, modules, root };
+  }
+
+  const read = (path: string) => readFileSync(path, "utf8");
+
+  it("writes one section per checkout, keeps the configuration and repeats unchanged", async () => {
+    const { base, config, initAt, modules, root } = workspace();
+    const ck = `node ${join(modules, "coordination-kit", "dist/cli.js")}`;
+    const dk = `node ${join(modules, "delivery-kit", "dist/cli.js")}`;
+    const exclude = (path: string) => join(path, ".git", "info", "exclude");
+    const archieExclude = read(exclude(join(base, "archie")));
+    const first = await initAt();
+    expect(first.code, first.err).toBe(EXIT_OK);
+    expect(first.json).toMatchObject({
+      apps: ["games", "tools", "ada", "ada-docs", "archie", "gone"],
+      duplicate: true,
+      instructions: [
+        {
+          action: "create",
+          apps: ["games", "tools"],
+          localExclude: exclude(root),
+          path: join(root, "AGENTS.md"),
+        },
+        {
+          action: "create",
+          apps: ["ada", "ada-docs"],
+          localExclude: exclude(join(base, "ada")),
+          path: join(base, "ada", "AGENTS.md"),
+        },
+        {
+          action: "preserve-tracked",
+          apps: ["archie"],
+          localExclude: null,
+          path: join(base, "archie", "AGENTS.md"),
+        },
+      ],
+      unavailable: [{ app: "gone", reason: "app-path-missing" }],
+    });
+    expect(read(join(root, "coordination-kit.json"))).toBe(config);
+    expect(existsSync(join(root, "docs"))).toBe(false);
+    const ada = read(join(base, "ada", "AGENTS.md"));
+    expect(ada.split("\n").slice(0, 10)).toEqual([
+      "<!-- BEGIN coordination-kit: standalone -->",
+      "## Coordination Kit for ada, ada-docs",
+      "",
+      "Run each kit command with its exact prefix, also from linked worktrees:",
+      "",
+      `- Coordination Kit: Crews and messages. Run \`${ck} --root ${root} COMMAND\`; \`help\` ` +
+        "lists the commands.",
+      `- Delivery Kit: Scheduled delivery. Run \`${dk} --root ${root} COMMAND\`; \`help\` ` +
+        "lists the commands.",
+      "",
+      "In each new session, run `crew join CREW` with your crew (ada/art, ada/tech, ada-docs) once. " +
+        "Each command prints the next one.",
+      "",
+    ]);
+    // The rules are those of a standalone root.
+    const rules = (text: string) => text.slice(text.indexOf("- Act only"));
+    const games = read(join(root, "AGENTS.md"));
+    expect(games).toContain("## Coordination Kit for games, tools\n");
+    expect(games).toContain("your crew (games/lead, games/tech, tools) once.");
+    expect(rules(games)).toBe(rules(ada));
+    expect(rules(ada)).toContain("- Message another workspace on this machine");
+    expect(read(join(base, "archie", "AGENTS.md"))).toBe("# Archie\n");
+    expect(read(exclude(join(base, "archie")))).toBe(archieExclude);
+    for (const path of [root, join(base, "ada")]) {
+      expect(git(path, ["check-ignore", "--", "AGENTS.md"])).toContain("AGENTS.md");
+    }
+
+    const excludes = [root, join(base, "ada")].map((path) => read(exclude(path)));
+    const again = await initAt();
+    expect(again.json).toMatchObject({
+      instructions: [
+        { action: "preserve", localExclude: null },
+        { action: "preserve", localExclude: null },
+        { action: "preserve-tracked" },
+      ],
+    });
+    expect(read(join(root, "AGENTS.md"))).toBe(games);
+    expect(read(join(base, "ada", "AGENTS.md"))).toBe(ada);
+    expect([root, join(base, "ada")].map((path) => read(exclude(path)))).toEqual(excludes);
+
+    // The options of a new standalone root do not apply.
+    expect(await initAt("--app", "games")).toMatchObject({
+      code: EXIT_REFUSED,
+      err: '{"error":"shared-workspace-layout"}\n',
+    });
+  });
+
+  it("refreshes the root's section and the joining crew's checkout on crew join", async () => {
+    const { base, entry, initAt, root } = workspace();
+    await initAt();
+    const paths = ["games", "ada"].map((name) =>
+      join(name === "games" ? root : join(base, name), "AGENTS.md"),
+    );
+    const current = paths.map(read);
+    const stale = (text: string) => text.replace(/^## Coordination Kit for .*$/mu, "Old section.");
+    for (const [at, path] of paths.entries()) {
+      writeFileSync(path, `# Local\n\n${stale(current[at]!)}`);
+    }
+    const joined = await run(
+      (io, _root, argv) => main({ ...io, entry, env: { CODEX_THREAD_ID: MAINTAINER } }, argv),
+      join(base, "ada"),
+      "--root",
+      root,
+      "crew",
+      "join",
+      "ada/art",
+    );
+    expect(joined.code, joined.err).toBe(EXIT_OK);
+    expect(joined.json).toMatchObject({
+      instructions: paths.map((path) => ({ action: "update", path })),
+    });
+    for (const [at, path] of paths.entries()) {
+      expect(read(path)).toBe(`# Local\n\n${current[at]!}`);
+    }
   });
 });

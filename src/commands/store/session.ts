@@ -46,7 +46,7 @@ export const crewJoin: Handler = joinVerb(
     context,
     values,
     [address],
-  ): Promise<JoinOutput & { instructions?: InstructionsRefresh }> => {
+  ): Promise<JoinOutput & { instructions?: InstructionsRefresh[] }> => {
     const defaultCrew = values["default-crew"] === true;
     const mistralHook = values["mistral-hook"] === true;
     const harness = text(values, "harness");
@@ -73,15 +73,16 @@ export const crewJoin: Handler = joinVerb(
         version: VERSION,
       });
     }
-    // The managed instructions of a standalone root refresh before the join writes.
-    const refreshed: { value?: InstructionsRefresh } = {};
+    // The managed instructions refresh before the join writes.
+    const refreshed: { value?: InstructionsRefresh[] } = {};
     const request = {
       ...(defaultCrew ? { defaultCrew } : {}),
-      prepare: () => {
+      prepare: (crew: string) => {
         refreshed.value = refreshInstructions(
           systemGit(context.env),
           context.io.entry,
           context.layout,
+          crew,
         );
       },
       version: VERSION,

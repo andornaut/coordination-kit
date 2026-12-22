@@ -1,7 +1,8 @@
-// The managed `coordination-kit: standalone` section of a standalone root's AGENTS.md: `init`
-// writes it, and `crew join` refreshes an existing one.
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
+// The managed `coordination-kit: standalone` section of AGENTS.md, in a standalone root or in the
+// root and each app checkout of a workspace of several apps: `init` writes it, and `crew join`
+// refreshes an existing one.
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { command, shellWord } from "../../core/cli/command.ts";
@@ -11,7 +12,7 @@ import {
   projectSettings,
 } from "../../core/configuration/layout.ts";
 import { writeDurable } from "../../core/files/durable.ts";
-import type { GitRunner } from "../../core/git.ts";
+import { type GitRunner, repositoryRoot } from "../../core/git.ts";
 import { isRecord } from "../../core/validate.ts";
 import { ReasonedStoreError } from "../../store/types.ts";
 
@@ -34,11 +35,27 @@ function packageOf(directory: string): { description: string; bin: string } | nu
   return null;
 }
 
+/** What one managed section names: its title, the crews that join there and the kits' root. */
+export interface SectionScope {
+  readonly title: string;
+  readonly crews: readonly string[];
+  /** The root that each kit command names. */
+  readonly root: string;
+  /** Whether the root is a workspace of several apps rather than the section's own folder. */
+  readonly workspace: boolean;
+}
+
+/** The scope of a standalone root's section. */
+export function standaloneScope(root: string, config: ProjectSettings): SectionScope {
+  return { crews: config.project.crews, root, title: config.project.id, workspace: false };
+}
+
 /**
  * One line per installed kit: its purpose and command prefix. Coordination Kit is the running
- * package; Delivery Kit counts only when its package is installed beside it.
+ * package. Delivery Kit counts when its package is installed beside it in a standalone root, which
+ * it runs from, and in a workspace's own `node_modules`, the one Workspace Kit runs, with `--root`.
  */
-function kitLines(entry: string | undefined, repo: string): string[] {
+function kitLines(entry: string | undefined, scope: SectionScope): string[] {
   const own =
     entry === undefined
       ? fileURLToPath(new URL("../../..", import.meta.url))
@@ -47,37 +64,39 @@ function kitLines(entry: string | undefined, repo: string): string[] {
   const coordination = packageOf(own);
   if (coordination !== null) {
     lines.push(
-      `- Coordination Kit: ${coordination.description} Run \`${command(entry, repo, "COMMAND")}\`; ` +
+      `- Coordination Kit: ${coordination.description} Run \`${command(entry, scope.root, "COMMAND")}\`; ` +
         "`help` lists the commands.",
     );
   }
-  const delivery = join(dirname(own), "delivery-kit");
+  const delivery = scope.workspace
+    ? join(scope.root, "node_modules", "@andornaut", "delivery-kit")
+    : join(dirname(own), "delivery-kit");
   const deliveryKit = entry === undefined ? null : packageOf(delivery);
   if (deliveryKit !== null) {
+    const cli = `node ${shellWord(join(delivery, deliveryKit.bin))}`;
     lines.push(
-      `- Delivery Kit: ${deliveryKit.description} Run \`node ${shellWord(join(delivery, deliveryKit.bin))} ` +
-        "COMMAND` from this directory; `help` lists the commands.",
+      `- Delivery Kit: ${deliveryKit.description} ${
+        scope.workspace
+          ? `Run \`${cli} --root ${shellWord(scope.root)} COMMAND\`; `
+          : `Run \`${cli} COMMAND\` from this directory; `
+      }\`help\` lists the commands.`,
     );
   }
   return lines;
 }
 
-function projectInstructions(
-  entry: string | undefined,
-  repo: string,
-  config: ProjectSettings,
-): string {
-  const { crews } = config.project;
+function projectInstructions(entry: string | undefined, scope: SectionScope): string {
+  const { crews } = scope;
   const joining =
     crews.length === 1
       ? `\`crew join ${crews[0]!}\``
-      : `\`crew join CREW\` with your crew (${crews.join(", ")})`;
+      : `\`crew join CREW\` with your crew${crews.length === 0 ? "" : ` (${crews.join(", ")})`}`;
   return [
-    `## Coordination Kit for ${config.project.id}`,
+    `## Coordination Kit for ${scope.title}`,
     "",
     "Run each kit command with its exact prefix, also from linked worktrees:",
     "",
-    ...kitLines(entry, repo),
+    ...kitLines(entry, scope),
     "",
     `In each new session, run ${joining} once. Each command prints the next one.`,
     "",
@@ -107,13 +126,12 @@ function projectInstructions(
 /** The managed section, markers included, with `newline` line endings and no final newline. */
 export function managedSection(
   entry: string | undefined,
-  repo: string,
-  config: ProjectSettings,
+  scope: SectionScope,
   newline: string,
 ): string {
   return [
     INSTRUCTIONS_BEGIN,
-    projectInstructions(entry, repo, config).trimEnd().replaceAll("\n", newline),
+    projectInstructions(entry, scope).trimEnd().replaceAll("\n", newline),
     INSTRUCTIONS_END,
   ].join(newline);
 }
@@ -178,35 +196,114 @@ export function withSection(existing: string | undefined, section: string): stri
   );
 }
 
-/** What `crew join` did to the managed section. */
+/** A folder whose AGENTS.md holds a workspace's section, and the apps checked out there. */
+export interface InstructionsFolder {
+  readonly folder: string;
+  readonly apps: readonly string[];
+  readonly scope: SectionScope;
+}
+
+/** A configured app whose checkout cannot be read, with `app-path-missing` or `app-checkout-unavailable`. */
+export interface UnavailableApp {
+  readonly app: string;
+  readonly reason: "app-path-missing" | "app-checkout-unavailable";
+}
+
+/**
+ * The folders of a workspace's sections: the root, then each other app checkout in configuration
+ * order. Apps that share a checkout share its section, and an app inside the root's checkout is
+ * named in the root's.
+ */
+export function workspaceFolders(
+  git: GitRunner,
+  layout: Layout,
+): { folders: InstructionsFolder[]; unavailable: UnavailableApp[] } {
+  const root = realpathSync(layout.root);
+  const apps = new Map<string, string[]>([[root, []]]);
+  const unavailable: UnavailableApp[] = [];
+  for (const id of Object.keys(layout.config.apps)) {
+    const path = resolve(root, layout.config.apps[id]!.path);
+    if (!existsSync(path)) {
+      unavailable.push({ app: id, reason: "app-path-missing" });
+      continue;
+    }
+    let checkout: string;
+    try {
+      checkout = realpathSync(repositoryRoot(git, realpathSync(path)));
+    } catch {
+      unavailable.push({ app: id, reason: "app-checkout-unavailable" });
+      continue;
+    }
+    apps.set(checkout, [...(apps.get(checkout) ?? []), id]);
+  }
+  const folders = [...apps].map(([folder, ids]) => ({
+    apps: ids,
+    folder,
+    scope: {
+      crews: ids.flatMap((id) => layout.config.apps[id]!.crews),
+      root,
+      title: ids.length === 0 ? basename(root) : ids.join(", "),
+      workspace: true,
+    },
+  }));
+  return { folders, unavailable };
+}
+
+/** What `crew join` did to a managed section. */
 export interface InstructionsRefresh {
   readonly path: string;
   /**
-   * `update` or `unchanged`; `skipped` for a shared workspace, a missing or tracked file or one
-   * without the section; `markers-invalid` when its markers are not one valid pair.
+   * `update` or `unchanged`; `skipped` for a missing or tracked file or one without the section;
+   * `markers-invalid` when its markers are not one valid pair.
    */
   readonly action: "markers-invalid" | "skipped" | "unchanged" | "update";
 }
 
 /**
- * Refresh the managed section of a standalone root's untracked AGENTS.md with the content `init`
- * writes, for `crew join`. Only the lines between the markers change; it never creates the file
- * or the section and never touches a tracked file. Invalid markers are reported, not refused.
+ * Refresh the managed sections `crew join` keeps for `crew` with the content `init` writes: the
+ * root's untracked AGENTS.md, and in a workspace of several apps also the one in the checkout of
+ * the crew's app. Only the lines between the markers change; it never creates a file or a section
+ * and never touches a tracked file. Invalid markers are reported, not refused.
  */
 export function refreshInstructions(
   git: GitRunner,
   entry: string | undefined,
   layout: Layout,
-): InstructionsRefresh {
-  const repo = realpathSync(layout.root);
-  const path = join(repo, INSTRUCTIONS);
+  crew: string,
+): InstructionsRefresh[] {
   const config = projectSettings(layout);
+  if (config !== undefined) {
+    const repo = realpathSync(layout.root);
+    return [refreshFolder(git, entry, repo, standaloneScope(repo, config))];
+  }
+  const app = Object.keys(layout.config.apps).find((id) =>
+    layout.config.apps[id]!.crews.includes(crew),
+  );
+  const { folders } = workspaceFolders(git, layout);
+  return folders
+    .filter(({ apps }, at) => at === 0 || (app !== undefined && apps.includes(app)))
+    .map(({ folder, scope }) => refreshFolder(git, entry, folder, scope));
+}
+
+/** Whether Git tracks AGENTS.md in `folder`; a failing Git counts as tracked, so nothing changes. */
+function tracked(git: GitRunner, folder: string): boolean {
+  try {
+    return git(folder, ["ls-files", "--", INSTRUCTIONS]) !== "";
+  } catch {
+    return true;
+  }
+}
+
+/** Refresh the managed section of the untracked AGENTS.md in `folder`. */
+function refreshFolder(
+  git: GitRunner,
+  entry: string | undefined,
+  folder: string,
+  scope: SectionScope,
+): InstructionsRefresh {
+  const path = join(folder, INSTRUCTIONS);
   const stat = lstatSync(path, { throwIfNoEntry: false });
-  if (
-    config === undefined ||
-    stat?.isFile() !== true ||
-    git(repo, ["ls-files", "--", INSTRUCTIONS]) !== ""
-  ) {
+  if (stat?.isFile() !== true || tracked(git, folder)) {
     return { action: "skipped", path };
   }
   const existing = readFileSync(path, "utf8");
@@ -216,7 +313,7 @@ export function refreshInstructions(
     if (sectionRange(lines) === null) {
       return { action: "skipped", path };
     }
-    updated = withSection(existing, managedSection(entry, repo, config, newlineOf(existing)));
+    updated = withSection(existing, managedSection(entry, scope, newlineOf(existing)));
   } catch (error) {
     if (error instanceof ReasonedStoreError && error.code === "instructions-markers-invalid") {
       return { action: "markers-invalid", path };

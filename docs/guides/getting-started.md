@@ -111,6 +111,13 @@ primary checkout as the root. The demo uses Coordination Kit alone. Add
 start and stop sessions, and [Delivery Kit](https://github.com/andornaut/delivery-kit) for
 gates and coordinated delivery.
 
+Once `coordination-kit.json` lists the apps, run `ck init` in the workspace's primary checkout. It
+leaves the configuration alone and writes the managed section to the untracked `AGENTS.md` of the
+root and of each app's checkout, naming the crews that work there and each kit's command with the
+workspace's `--root`. An app whose checkout is missing is listed in `unavailable`. Each
+`crew join` refreshes the root's section and that of the joining crew's checkout
+([init](../reference/commands.md#init)).
+
 ### Add Delivery Kit to an existing standalone project
 
 Keep the existing configuration, registry and coordination state. The standalone app ID

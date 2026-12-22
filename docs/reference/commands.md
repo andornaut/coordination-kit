@@ -232,6 +232,20 @@ its own branch, goes to another agent or must survive a restart, not for a small
 message another workspace with `msg send --workspace`. Each [crew join](#crew-join) refreshes an
 existing section, so it follows a kit upgrade without rerunning `init`.
 
+In a root whose `coordination-kit.json` already has several apps, `init` leaves the configuration
+alone and writes the same section to the `AGENTS.md` of the root and of each app's checkout, under
+the rules above for each file and that checkout's own `.git/info/exclude`. Apps that share a
+checkout, an app inside the root's checkout included, share one section, which names all their
+crews; the root's names the crews of the app at `.` and of any app inside it. The Coordination Kit
+command carries the workspace's `--root`, and the Delivery Kit line appears when Delivery Kit is
+installed in the root's `node_modules`, the one Workspace Kit runs, as
+`node <path> --root <root> COMMAND`. The output is `{apps, configFile, duplicate: true,
+registryFile, revision, instructions, unavailable}`: `instructions` lists each file as `{apps,
+action, content, path, localExclude}`, and `unavailable` each app whose checkout cannot be read as
+`{app, reason}`, with `app-path-missing` or `app-checkout-unavailable`; nothing is written there. The
+options `--app`, `--name`, `--short` and `--crew` set up a new standalone root and are refused there
+with `shared-workspace-layout`.
+
 `init` never creates or edits `.gitignore`. Git must already ignore the
 [state folder](configuration.md#kit-state) `.coordination-kit/`, which the store requires;
 otherwise `init` refuses with `state-not-ignored` before writing anything. The `/.*-kit/` pattern
@@ -377,12 +391,13 @@ the session start and prints its orientation:
 - The registry stores no directory for a session: it works in its app's directory in the primary
   checkout ([crew directories](configuration.md#crew-directories)), whatever directory it joins
   from.
-- In a standalone root, `crew join` refreshes the managed `coordination-kit: standalone` section
-  of the root's untracked `AGENTS.md` with the content [init](#init) writes. Only the lines between
-  the markers change. It never creates the file or the section, never changes a tracked file and
-  never edits `.git/info/exclude`. `instructions`, `{path, action}`, reports `update`,
-  `unchanged`, `skipped` (no file, no section, a tracked file or a shared workspace) or
-  `markers-invalid` (left as they are; the join proceeds).
+- `crew join` refreshes the managed `coordination-kit: standalone` section of the root's untracked
+  `AGENTS.md` with the content [init](#init) writes, and in a workspace of several apps also the
+  one in the checkout of the joining crew's app. Only the lines between the markers change. It
+  never creates a file or a section, never changes a tracked file and never edits
+  `.git/info/exclude`. `instructions` lists each file as `{path, action}`, with `update`,
+  `unchanged`, `skipped` (no file, no section or a tracked file) or `markers-invalid` (left as they
+  are; the join proceeds).
 - A registry changed since the read is `registry-conflict`; run the command again.
 
 Vibe's main `session_start` hook runs `crew join CREW --mistral-hook` with its JSON on stdin. The
