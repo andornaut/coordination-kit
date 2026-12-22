@@ -16,7 +16,11 @@ import {
 } from "../core/configuration/workspaceWake.ts";
 import { systemGit } from "../core/git.ts";
 import { resolveHarness, UnknownRole } from "../registry/resolve.ts";
-import { codexNativeDirectory, roleWorkingDirectory } from "../registry/roleDirectory.ts";
+import {
+  claudeLaunchDirectory,
+  codexNativeDirectory,
+  roleWorkingDirectory,
+} from "../registry/roleDirectory.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
 import { ReasonedStoreError } from "../store/types.ts";
@@ -48,6 +52,8 @@ export interface RoleListEntry {
   readonly cwd: string;
   /** The saved Codex conversation directory used by the client to group conversations. */
   readonly codexNativeCwd: string;
+  /** Where a launcher starts the role's Claude session, which the Claude app groups it by. */
+  readonly claudeLaunchCwd: string;
   /**
    * The declared role's own instructions file, or null when it is missing or the role is an app's
    * implicit one. A session's instructions are its app's followed by this file.
@@ -117,6 +123,7 @@ export function roleList(
     return {
       address: key,
       app,
+      claudeLaunchCwd: claudeLaunchDirectory(root, layout.config, key),
       clearedFrom: record.clearedFrom ?? [],
       codexNativeCwd: codexNativeDirectory(root, layout.config, key),
       codexResetFrom: record.codexResetFrom ?? [],

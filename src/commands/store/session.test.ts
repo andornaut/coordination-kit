@@ -1,5 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -884,6 +891,68 @@ describe("role join from a linked worktree", () => {
     expect(joined.json).toMatchObject({ bound: true, skillSync: { linked: true } });
     expect(synced(join(base, APP))).toBe(true);
     expect(readRegistry(layout).roles[ROLE]).not.toHaveProperty("worktree");
+  });
+});
+
+describe("Claude sessions launched at the root", () => {
+  const atRoot = ({ base, root }: ClearSetup, id: string) =>
+    cli(root, root, {
+      CLAUDE_CODE_SESSION_ID: id,
+      CLAUDE_CONFIG_DIR: join(base, "claude-config"),
+      PATH: process.env.PATH,
+    });
+
+  it("identifies each role by its conversation, through /clear and role check", async () => {
+    const fixture = clearSetup();
+    const { base, layout, root, transcript } = fixture;
+    for (const [id, role] of [
+      [COORDINATOR, "game-coordinator"],
+      [KIT_CLAUDE, KIT],
+    ] as const) {
+      // Each join reads the registry the one before wrote.
+      // eslint-disable-next-line no-await-in-loop
+      const joined = await atRoot(fixture, id)("role", "join");
+      expect(joined.json).toMatchObject({ conversation: id, role, session: { cwd: root } });
+    }
+    // The directory names no role: an unbound session there must give an address.
+    expect((await atRoot(fixture, STRANGER)("role", "join")).code).toBe(EXIT_REFUSED);
+
+    transcript(KIT_CLAUDE, "root");
+    const cleared = atRoot(fixture, CLEARED);
+    expect((await cleared("role", "join")).json).toMatchObject({
+      role: KIT,
+      rotation: { from: KIT_CLAUDE },
+    });
+    expect(readRegistry(layout).roles["game-coordinator"]!.conversations.claude).toBe(COORDINATOR);
+    expect((await cleared("role", "check", KIT)).json).toMatchObject({ ok: true });
+    // `/cd` moves the transcript to the checkout's project directory.
+    const projects = join(base, "claude-config", "projects");
+    mkdirSync(join(projects, "checkout"));
+    renameSync(
+      join(projects, "root", `${CLEARED}.jsonl`),
+      join(projects, "checkout", `${CLEARED}.jsonl`),
+    );
+    expect((await cleared("role", "check", KIT)).json).toMatchObject({ ok: true });
+  });
+
+  it("takes over a role as a handoff target", async () => {
+    const fixture = clearSetup();
+    const { kitTarget, layout } = fixture;
+    updateRegistry(TEST_CLOCK, layout, readRegistry(layout).revision, (draft) => {
+      draft.roles[KIT]!.harness = "codex";
+    });
+    expect((await kitTarget("handoff", "open", "--harness", "claude", KIT)).code).toBe(EXIT_OK);
+    expect((await kitTarget("handoff", "ready")).code).toBe(EXIT_OK);
+    const target = atRoot(fixture, CLEARED);
+    const joined = await target("role", "join", KIT);
+    expect(joined.code, joined.err).toBe(EXIT_OK);
+    for (const move of ["send", "complete"]) {
+      // The moves are ordered.
+      // eslint-disable-next-line no-await-in-loop
+      const moved = await target("handoff", move, "ho-1");
+      expect(moved.code, moved.err).toBe(EXIT_OK);
+    }
+    expect((await target("role", "join")).json).toMatchObject({ harness: "claude", role: KIT });
   });
 });
 

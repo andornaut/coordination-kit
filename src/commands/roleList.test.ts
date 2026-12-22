@@ -158,6 +158,7 @@ describe("role list", () => {
         instructions: null,
         // A registry without the field reads as an empty chain.
         clearedFrom: [],
+        claudeLaunchCwd: join(base, "archies-dog-walks"),
         codexNativeCwd: join(base, "archies-dog-walks"),
         codexResetFrom: [],
         mistralSession: null,
@@ -173,6 +174,7 @@ describe("role list", () => {
         app: "game-coordinator",
         instructions: null,
         clearedFrom: [],
+        claudeLaunchCwd: root,
         codexNativeCwd: root,
         codexResetFrom: [],
         mistralSession: null,

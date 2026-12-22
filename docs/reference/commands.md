@@ -396,7 +396,7 @@ folders from `root` as `<root>/.<kit>/` ([kit state](configuration.md#kit-state)
 ```text
 {schema, revision, root, stateDir, codexControlSocket,
  apps:  [{app, path, branch, short, name, instructions}],
- roles: [{address, app, short, role, default, harness, conversations: {claude, codex, mistral}, clearedFrom, codexResetFrom, mistralSession, cwd, codexNativeCwd, instructions}]}
+ roles: [{address, app, short, role, default, harness, conversations: {claude, codex, mistral}, clearedFrom, codexResetFrom, mistralSession, cwd, codexNativeCwd, claudeLaunchCwd, instructions}]}
 ```
 
 `short` and `name` are the app's configured [short and display names](configuration.md#apps-and-roles),
@@ -404,7 +404,10 @@ each defaulting to its ID; a role reports its app's `short`. `role` is null for 
 role works, its app's directory in the app's primary checkout
 ([role directories](configuration.md#role-directories)), reported whether or not it exists.
 `codexNativeCwd` is the saved directory used for Codex grouping. It is `root` for apps with one
-configured role and `cwd` for apps with multiple roles. An app's
+configured role and `cwd` for apps with multiple roles. `claudeLaunchCwd` follows the same rule and
+is where a launcher starts the role's Claude session, so the Claude app groups it by workspace.
+Coordination Kit identifies a Claude session by its conversation, so one started in either directory
+is the role's session, and no role is inferred from the directory. An app's
 `instructions` are its [app instructions](configuration.md#instructions), which apply to every role
 of the app; a role's `instructions` are the declared role's own, null for the one role of an app
 without `roles`. Each is null when the file is missing. A session's instructions are the app's
