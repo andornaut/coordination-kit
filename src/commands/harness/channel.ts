@@ -8,7 +8,7 @@
 import { writeSync } from "node:fs";
 
 import { type LineWriter, serve } from "../../adapters/claude/channel.ts";
-import { claudeProjectsDir, clearChain } from "../../adapters/claude/lineage.ts";
+import { claudeProjectsDir } from "../../adapters/claude/lineage.ts";
 import {
   CAN_REPLACE,
   inheritedState,
@@ -27,36 +27,15 @@ import { cliIdentity, SOURCE_DIGEST } from "../../core/cli/version.ts";
 import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
 import { withWorkspaceWake } from "../../core/configuration/workspaceWake.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
-import { LINEAGE_DEPTH, type Registry, type SessionRecord } from "../../registry/schema.ts";
+import type { SessionRecord } from "../../registry/schema.ts";
 import { readRegistry } from "../../registry/store.ts";
+import { clearedClaudeSession } from "../../store/context.ts";
 import { sessionOf } from "../../store/sessions/identity.ts";
 import { StoreError } from "../../store/types.ts";
 import { duration, fail, parseOptions, Usage, usage } from "../args.ts";
 import { SPECS } from "../spec.ts";
 
 const DEFAULT_POLL_SECONDS = 5;
-
-/**
- * The Claude session whose conversation or /clear chain holds `known`, else the one the transcripts
- * prove `known` was cleared from, before the first command recorded it.
- */
-function knownSession(
-  registry: Registry,
-  projects: string | null,
-  known: string,
-): SessionRecord | undefined {
-  const find = (id: string) =>
-    registry.sessions.find(
-      (session) =>
-        session.harness === "claude" &&
-        (session.conversation === id || session.clearedFrom?.includes(id) === true),
-    );
-  const chain =
-    find(known) !== undefined || projects === null
-      ? null
-      : clearChain(projects, known, (id) => find(id) !== undefined, LINEAGE_DEPTH);
-  return chain === null ? find(known) : find(chain[0]!);
-}
 
 const PAUSE = new Int32Array(new SharedArrayBuffer(4));
 
@@ -154,7 +133,13 @@ export async function wakeServe(
   let known = inherited?.conversation ?? launch;
   const locate = (): string => {
     const layout = loadLayout(root);
-    const session = knownSession(readRegistry(layout), claudeProjectsDir(io.env), known);
+    // A conversation in a session's /clear chain is that session's, as the launch ID stays after /clear.
+    const session = clearedClaudeSession(
+      readRegistry(layout),
+      claudeProjectsDir(io.env),
+      known,
+      true,
+    )?.session;
     if (session === undefined) {
       throw new Error(`no Claude session has the conversation ${known}`);
     }

@@ -5,7 +5,6 @@
 // server announces, and Codex through one control-socket queue add.
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { performance } from "node:perf_hooks";
 
 import {
   isWakeText,
@@ -26,13 +25,7 @@ import {
   type QueueClearance,
   type TransportReceipt,
 } from "../../adapters/codex/queue.ts";
-import {
-  connectControl,
-  NativeTimeout,
-  type RpcClient,
-  RpcError,
-} from "../../adapters/codex/rpc.ts";
-import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
+import { NativeTimeout, type RpcClient, RpcError } from "../../adapters/codex/rpc.ts";
 import { command } from "../../core/cli/command.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { withWorkspaceWake, workspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
@@ -45,7 +38,7 @@ import { readRegistry, RegistryCrewUnconfigured, RegistryInvalid } from "../../r
 import type { Store } from "../db.ts";
 import { holdGuard, questionHoldGuard } from "../decisions/questions.ts";
 import { blockerPayload, safeWakeBlocker, safeWakeReason } from "../projections/messageWake.ts";
-import { offerTarget, type RunState, sessionStates } from "../sessions/running.ts";
+import { connectCodex, offerTarget, type RunState, sessionStates } from "../sessions/running.ts";
 import {
   type Actor,
   CREW,
@@ -344,13 +337,6 @@ function codexOutcome(receipt: TransportReceipt): WakeOutcome {
   }
 }
 
-function wakeConnection(context: WakeContext): Promise<RpcClient> {
-  return (
-    context.ports?.connect?.() ??
-    connectControl(performance.now() + 15_000, resolveCodexControlSocket({ env: context.env }).path)
-  );
-}
-
 /** A claim pins the text used to bind native queue entries and definitive receipts. */
 export function claimedCodexWakeText(event: StoredEvent | undefined): string {
   if (
@@ -422,7 +408,7 @@ const codexWake: WakeAdapter = async (context, crew, target, wake, attempt) => {
   };
   const transport = codexQueueTransport({
     canConnect: locallyClear,
-    connect: () => wakeConnection(context),
+    connect: () => connectCodex(context, 15_000),
     guards: {
       beforeAdd: async (client): Promise<QueueClearance> => {
         if (!locallyClear()) {

@@ -13,7 +13,7 @@ import { connectControl, type RpcClient } from "../../adapters/codex/rpc.ts";
 import { mistralSessionView } from "../../adapters/mistral/session.ts";
 import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
-import type { SessionRecord } from "../../registry/schema.ts";
+import type { Registry, SessionRecord } from "../../registry/schema.ts";
 
 /** How long the Codex control socket has to answer. */
 const PROBE_MS = 5000;
@@ -50,6 +50,16 @@ export function reachable(state: RunState): boolean {
   return state === true || state === null;
 }
 
+/** A session another may not remove: one known to run, not only assumed to. */
+export function knownToRun(state: RunState): boolean {
+  return state === true;
+}
+
+/** Whether output shows the session running: true, false, or null when unknown. */
+export function shownRunning(state: RunState): boolean | null {
+  return state === "assumed" ? true : state;
+}
+
 /**
  * The session a message for `addressee` is offered to and its wake goes to: the addressee when
  * reachable, else the longest-joined reachable one of `sessions`, else the addressee.
@@ -71,17 +81,27 @@ function claudeRunning(context: RunningContext, session: SessionRecord): RunStat
   return claudeExists(context.env, session.conversation) === true ? "assumed" : false;
 }
 
-/** One control connection, or null when the socket does not answer. */
+/** A control connection within `ms`; `ports.connect` replaces the resolved control socket. */
+export function connectCodex(
+  context: Pick<RunningContext, "env" | "ports">,
+  ms: number,
+): Promise<RpcClient> {
+  return (
+    context.ports?.connect?.() ??
+    connectControl(performance.now() + ms, resolveCodexControlSocket({ env: context.env }).path)
+  );
+}
+
+/** One control connection, or null when the socket is missing or does not answer. */
 export async function codexClient(context: RunningContext): Promise<RpcClient | null> {
   try {
-    if (context.ports?.connect !== undefined) {
-      return await context.ports.connect();
-    }
-    const { path } = resolveCodexControlSocket({ env: context.env });
-    if (!statSync(path).isSocket()) {
+    if (
+      context.ports?.connect === undefined &&
+      !statSync(resolveCodexControlSocket({ env: context.env }).path).isSocket()
+    ) {
       return null;
     }
-    return await connectControl(performance.now() + PROBE_MS, path);
+    return await connectCodex(context, PROBE_MS);
   } catch {
     return null;
   }
@@ -94,31 +114,6 @@ async function loaded(client: RpcClient | null): Promise<Set<string> | null> {
   } catch {
     return null;
   }
-}
-
-/**
- * Whether each session runs, by name, as output shows it: true, false, or null when unknown. A
- * session assumed to run runs.
- */
-export async function runningSessions(
-  context: RunningContext,
-  sessions: readonly SessionRecord[],
-  client?: RpcClient | null,
-): Promise<Map<string, boolean | null>> {
-  const states = await sessionStates(context, sessions, client);
-  return new Map([...states].map(([name, state]) => [name, state === "assumed" ? true : state]));
-}
-
-/**
- * Whether the session is known to run: its wake server's process lives, the Codex control socket
- * lists its thread as loaded, or its live marker exists. A session only assumed to run, or whose
- * state is unknown, is not.
- */
-export async function knownRunning(
-  context: RunningContext,
-  session: SessionRecord,
-): Promise<boolean> {
-  return (await sessionStates(context, [session])).get(session.name) === true;
 }
 
 /**
@@ -154,4 +149,15 @@ export async function sessionStates(
       }
     }),
   );
+}
+
+/** The state of each named session; a name no session of `registry` has does not run. */
+export async function namedStates(
+  context: RunningContext,
+  registry: Registry,
+  names: readonly string[],
+): Promise<(name: string) => RunState> {
+  const sessions = registry.sessions.filter(({ name }) => names.includes(name));
+  const states = sessions.length === 0 ? new Map() : await sessionStates(context, sessions);
+  return (name) => (states.has(name) ? states.get(name)! : false);
 }

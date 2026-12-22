@@ -17,7 +17,7 @@ import {
 } from "../status/collect.ts";
 import { storeUnavailableReason } from "../status/sources.ts";
 import { journalRenames } from "../store/context.ts";
-import { runningSessions } from "../store/sessions/running.ts";
+import { namedStates, type RunState, shownRunning } from "../store/sessions/running.ts";
 import { ensure, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
 import { aiReviewSucceeded, runAiReview } from "../work/aiReview.ts";
 import { type App, type ItemRef, listApps, resolveItem } from "../work/apps.ts";
@@ -386,31 +386,25 @@ function closedSince(items: readonly Listed[], since: string | null, audit: bool
 }
 
 /** Whether each session that has an item runs, by name; a session that left does not. */
-async function assigneesRunning(
+function assigneesRunning(
   context: WorkContext,
   items: readonly Listed[],
-): Promise<Map<string, boolean | null>> {
-  const names = new Set(items.flatMap(({ assignee }) => (assignee === null ? [] : [assignee])));
-  if (names.size === 0) {
-    return new Map();
-  }
-  const sessions = readRegistry(context.layout).sessions.filter(({ name }) => names.has(name));
-  return runningSessions(context, sessions);
+): Promise<(name: string) => RunState> {
+  const names = items.flatMap(({ assignee }) => (assignee === null ? [] : [assignee]));
+  return namedStates(context, readRegistry(context.layout), names);
 }
 
 /**
  * The listed fields of an item, with whether its assignee runs: `closed` and `userOriginated`
  * serve the selection only.
  */
-function shown(running: ReadonlyMap<string, boolean | null>) {
+function shown(running: (name: string) => RunState) {
   return (item: Listed) => {
     const { app, assignee, blocked, closedAt, commit, id, milestone, owner, started, title } = item;
     return {
       app,
       assignee:
-        assignee === null
-          ? null
-          : { running: running.has(assignee) ? running.get(assignee)! : false, session: assignee },
+        assignee === null ? null : { running: shownRunning(running(assignee)), session: assignee },
       blocked,
       closedAt,
       commit,

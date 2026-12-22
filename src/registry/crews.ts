@@ -6,8 +6,8 @@ import type { WorkspaceConfig } from "../core/configuration/config.ts";
 import {
   type Harness,
   LINEAGE_DEPTH,
-  type Mutable,
   type Registry,
+  type RegistryDraft,
   type SessionRecord,
 } from "./schema.ts";
 
@@ -61,18 +61,22 @@ export function nextSessionName(
 }
 
 /**
- * Record `chain`, the conversations a lineage field lists, oldest first, keeping the newest
- * LINEAGE_DEPTH. An empty chain removes the field.
+ * Move the session `name` of `draft` to `conversation`. With `lineage`, its `field` lists the
+ * conversations it moved from, oldest first: the non-empty `from` after the earlier ones, keeping
+ * the newest LINEAGE_DEPTH. The new conversation is never listed.
  */
-export function setLineage(
-  session: Mutable<SessionRecord>,
-  field: "clearedFrom" | "codexResetFrom",
-  chain: readonly string[],
+export function moveSession(
+  draft: RegistryDraft,
+  name: string,
+  conversation: string,
+  lineage?: { readonly field: "clearedFrom" | "codexResetFrom"; readonly from: readonly string[] },
 ): void {
-  const kept = chain.slice(-LINEAGE_DEPTH);
-  if (kept.length === 0) {
-    delete session[field];
-  } else {
-    session[field] = kept;
+  const session = draft.sessions.find((each) => each.name === name)!;
+  session.conversation = conversation;
+  if (lineage === undefined) {
+    return;
   }
+  const { field, from } = lineage;
+  const earlier = (session[field] ?? []).filter((id) => !from.includes(id) && id !== conversation);
+  session[field] = [...earlier, ...from].slice(-LINEAGE_DEPTH);
 }

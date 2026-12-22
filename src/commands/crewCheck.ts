@@ -13,7 +13,12 @@ import { crewSessions } from "../registry/crews.ts";
 import type { Harness, Registry, SessionRecord } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
 import { Store } from "../store/db.ts";
-import { claudeExists, codexClient, runningSessions } from "../store/sessions/running.ts";
+import {
+  claudeExists,
+  codexClient,
+  sessionStates,
+  shownRunning,
+} from "../store/sessions/running.ts";
 import { sessionWork } from "../store/work-records/work.ts";
 import { usage } from "./args.ts";
 import { crewAddresses, crewFailure } from "./crewList.ts";
@@ -122,7 +127,7 @@ export async function crewCheck(
         subject: path,
       });
     }
-    const running = await runningSessions(context, sessions, client ?? null);
+    const running = await sessionStates(context, sessions, client ?? null);
     for (const session of sessions) {
       const { conversation, harness, name } = session;
       let exists: boolean | null;
@@ -161,7 +166,7 @@ export async function crewCheck(
         harness,
         ...(store === null ? { items: [], lost: [] } : sessionWork(store, name)),
         name,
-        running: running.get(name) ?? null,
+        running: shownRunning(running.get(name) ?? null),
         socket: harness === "codex" ? client != null : null,
       });
     }

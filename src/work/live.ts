@@ -22,7 +22,7 @@ import {
   rootCaller,
   type SessionActor,
 } from "../store/sessions/identity.ts";
-import { runningSessions } from "../store/sessions/running.ts";
+import { mayHold, namedStates, type RunState, shownRunning } from "../store/sessions/running.ts";
 import {
   type Actor,
   ReasonedStoreError,
@@ -325,26 +325,15 @@ function output(at: Target, written: WorkWrite, next: string | null = null): Wor
   };
 }
 
-/** Whether the named session runs: false once it left, null when unknown. */
+/** Whether the named session runs: false once it left. */
 async function sessionRunning(
   context: WorkContext,
   registry: Registry,
   name: string,
-): Promise<boolean | null> {
-  const record = sessionNamed(registry, name);
-  if (record === undefined) {
-    return false;
-  }
+): Promise<RunState> {
   const connect = context.wakePorts?.connect;
-  const running = await runningSessions(
-    {
-      env: context.env,
-      layout: context.layout,
-      ...(connect === undefined ? {} : { ports: { connect } }),
-    },
-    [record],
-  );
-  return running.get(name) ?? null;
+  const running = { ...context, ...(connect === undefined ? {} : { ports: { connect } }) };
+  return (await namedStates(running, registry, [name]))(name);
 }
 
 /** The item's branch, named after its ID in the app's checkout, and that branch's worktree. */
@@ -391,7 +380,10 @@ async function placement(
     assignee:
       holder === null
         ? null
-        : { ...holder, running: await sessionRunning(context, at.registry, holder.session) },
+        : {
+            ...holder,
+            running: shownRunning(await sessionRunning(context, at.registry, holder.session)),
+          },
     previous: record?.previous ?? [],
     ...checkoutOf(context, at),
   };
@@ -510,7 +502,7 @@ export async function workTake(
   const holder = withStore(context, (store) => readWorkRecord(store, at.ref)?.assignee, true);
   if (holder != null && holder.session !== session.name && input.reassign !== true) {
     const running = await sessionRunning(context, at.registry, holder.session);
-    if (running !== false) {
+    if (mayHold(running)) {
       throw new ReasonedStoreError(
         running === null ? "work-assignee-unknown" : "work-taken",
         reasonLine(holder.session),

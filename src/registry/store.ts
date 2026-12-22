@@ -15,6 +15,7 @@ import {
 } from "../core/files/durable.ts";
 import { LockError, type LockHandle, withLock } from "../core/files/lock.ts";
 import { INVALID_JSON, ValidationError } from "../core/validate.ts";
+import { crewSessions } from "./crews.ts";
 import { type Registry, type RegistryDraft, validateRegistry } from "./schema.ts";
 
 export interface UpdateOptions {
@@ -70,26 +71,22 @@ export const EMPTY_REGISTRY: Registry = {
   updatedAt: "1970-01-01T00:00:00Z",
 };
 
-function readValidated(layout: Layout): Registry | undefined {
-  const path = layout.registryFile;
-  let value: unknown;
-  try {
-    value = readJsonIfExists(path);
-  } catch (error) {
-    throw error instanceof JsonSyntaxError ? new RegistryInvalid(path, INVALID_JSON) : error;
-  }
-  if (value === undefined) {
-    return undefined;
-  }
+/**
+ * `value` as a registry under `layout.config`: RegistryCrewUnconfigured for a session of a crew the
+ * configuration does not declare, RegistryInvalid for any other problem.
+ */
+function validateConfigured(layout: Layout, value: unknown): Registry {
   try {
     const keys = new Set(crewKeys(layout.config));
     const stale = validateRegistry(undefined, value).sessions.find(({ crew }) => !keys.has(crew));
     if (stale !== undefined) {
-      throw new RegistryCrewUnconfigured(path, stale.crew);
+      throw new RegistryCrewUnconfigured(layout.registryFile, stale.crew);
     }
     return validateRegistry(layout.config, value);
   } catch (error) {
-    throw error instanceof ValidationError ? new RegistryInvalid(path, error.issues) : error;
+    throw error instanceof ValidationError
+      ? new RegistryInvalid(layout.registryFile, error.issues)
+      : error;
   }
 }
 
@@ -100,14 +97,20 @@ function readValidated(layout: Layout): Registry | undefined {
  * be read.
  */
 export function readRegistry(layout: Layout): Registry {
-  return readValidated(layout) ?? EMPTY_REGISTRY;
+  let value: unknown;
+  try {
+    value = readJsonIfExists(layout.registryFile);
+  } catch (error) {
+    throw error instanceof JsonSyntaxError
+      ? new RegistryInvalid(layout.registryFile, INVALID_JSON)
+      : error;
+  }
+  return value === undefined ? EMPTY_REGISTRY : validateConfigured(layout, value);
 }
 
 /** The names of the crew's sessions in joining order, as the registry has them now. */
 export function crewNames(layout: Layout, crew: string): string[] {
-  return readRegistry(layout)
-    .sessions.filter((session) => session.crew === crew)
-    .map(({ name }) => name);
+  return crewSessions(readRegistry(layout), crew).map(({ name }) => name);
 }
 
 // Temp files from a writer that died before its rename. Removed only under the registry lock.
@@ -145,25 +148,11 @@ function lockAndWrite<T>(layout: Layout, options: UpdateOptions, write: () => T)
   });
 }
 
-/**
- * Check the revision, apply `mutate` to a private copy and set revision and updatedAt. Callers
- * hold the registry lock.
- */
-function reviseRegistry(
-  clock: Clock,
-  layout: Layout,
-  current: Registry,
-  expectedRevision: number | null,
-  mutate: (draft: RegistryDraft) => RegistryDraft | void,
-): Registry {
-  if (expectedRevision !== null && current.revision !== expectedRevision) {
-    throw new RevisionConflict(expectedRevision, current.revision);
-  }
-  const draft = structuredClone(current) as RegistryDraft;
-  const next = mutate(draft) ?? draft;
-  next.revision = current.revision + 1;
-  next.updatedAt = clock().toISOString();
-  return validateRegistry(layout.config, next);
+/** `draft`, changed from `current`, as the next revision at `clock`. Callers hold the lock. */
+function revised(clock: Clock, layout: Layout, current: Registry, draft: RegistryDraft): Registry {
+  draft.revision = current.revision + 1;
+  draft.updatedAt = clock().toISOString();
+  return validateRegistry(layout.config, draft);
 }
 
 function persist(layout: Layout, options: UpdateOptions, next: Registry): Registry {
@@ -179,19 +168,23 @@ function persist(layout: Layout, options: UpdateOptions, next: Registry): Regist
  * Apply `mutate` to a private copy of the current registry under the workspace registry lock.
  * Rejects with RevisionConflict when the stored revision is not `expectedRevision`, unless that is
  * null, and with a ValidationError when the result is invalid; either way the file is unchanged.
- * `mutate` may change the draft in place or return a replacement; revision and updatedAt, from
- * `clock`, are set here.
+ * `mutate` changes the draft in place; revision and updatedAt, from `clock`, are set here.
  */
 export function updateRegistry(
   clock: Clock,
   layout: Layout,
   expectedRevision: number | null,
-  mutate: (draft: RegistryDraft) => RegistryDraft | void,
+  mutate: (draft: RegistryDraft) => void,
   options: UpdateOptions = {},
 ): Registry {
   return lockAndWrite(layout, options, () => {
-    const next = reviseRegistry(clock, layout, readRegistry(layout), expectedRevision, mutate);
-    return persist(layout, options, next);
+    const current = readRegistry(layout);
+    if (expectedRevision !== null && current.revision !== expectedRevision) {
+      throw new RevisionConflict(expectedRevision, current.revision);
+    }
+    const draft = structuredClone(current) as RegistryDraft;
+    mutate(draft);
+    return persist(layout, options, revised(clock, layout, current, draft));
   });
 }
 
@@ -229,8 +222,7 @@ function rewriteRegistry(
     if (isDeepStrictEqual(draft, current)) {
       return validateRegistry(layout.config, current);
     }
-    const next = reviseRegistry(clock, layout, current, current.revision, () => draft);
-    return persist(layout, options, next);
+    return persist(layout, options, revised(clock, layout, current, draft));
   });
 }
 
@@ -292,17 +284,5 @@ export function withoutApp(draft: RegistryDraft, app: string): RegistryDraft {
  * `layout.config`: RegistryCrewUnconfigured for another stale crew, else RegistryInvalid.
  */
 export function checkRetirement(layout: Layout, registry: Registry, app: string): void {
-  const draft = withoutApp(structuredClone(registry) as RegistryDraft, app);
-  const keys = new Set(crewKeys(layout.config));
-  const stale = draft.sessions.find(({ crew }) => !keys.has(crew));
-  if (stale !== undefined) {
-    throw new RegistryCrewUnconfigured(layout.registryFile, stale.crew);
-  }
-  try {
-    validateRegistry(layout.config, draft);
-  } catch (error) {
-    throw error instanceof ValidationError
-      ? new RegistryInvalid(layout.registryFile, error.issues)
-      : error;
-  }
+  validateConfigured(layout, withoutApp(structuredClone(registry) as RegistryDraft, app));
 }

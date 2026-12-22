@@ -76,7 +76,6 @@ export const crewJoin: Handler = joinVerb(
     // The managed instructions of a standalone root refresh before the join writes.
     const refreshed: { value?: InstructionsRefresh } = {};
     const request = {
-      cwd: context.cwd,
       ...(defaultCrew ? { defaultCrew } : {}),
       prepare: () => {
         refreshed.value = refreshInstructions(

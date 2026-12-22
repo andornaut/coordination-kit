@@ -4,8 +4,8 @@ import { claudeProjectsDir, clearChain } from "../adapters/claude/lineage.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { JsonFileError } from "../core/files/durable.ts";
 import { CONVERSATION_ID_PATTERN } from "../core/validate.ts";
-import { sessionWithConversation, setLineage } from "../registry/crews.ts";
-import { LINEAGE_DEPTH, type Registry } from "../registry/schema.ts";
+import { moveSession } from "../registry/crews.ts";
+import { LINEAGE_DEPTH, type Registry, type SessionRecord } from "../registry/schema.ts";
 import { readRegistry, RevisionConflict, updateRegistry } from "../registry/store.ts";
 import { MEMORY, READ_ONLY_CLOCK, Store, type StoreContext } from "./db.ts";
 import type { WakePorts } from "./messages/wake.ts";
@@ -46,6 +46,11 @@ function readValid(layout: Layout): Registry {
   }
 }
 
+/** `registry-conflict` for a registry that changed since it was read; any other error as it is. */
+export function registryConflict(error: unknown): unknown {
+  return error instanceof RevisionConflict ? new StoreError("registry-conflict") : error;
+}
+
 /**
  * The validated registry, empty without a registry file. An invalid one refuses
  * `registry-invalid` and a session of a crew the configuration no longer declares
@@ -61,52 +66,55 @@ export function registry(
 ): Registry & { readonly cleared?: { readonly from: string } } {
   for (let attempt = 0; ; attempt++) {
     const current = readValid(context.layout);
-    const moved = clearedSession(context.env, current);
-    if (moved === undefined) {
+    const conversation = context.env.CLAUDE_CODE_SESSION_ID;
+    const found =
+      conversation === undefined || !CONVERSATION_ID_PATTERN.test(conversation)
+        ? undefined
+        : clearedClaudeSession(current, claudeProjectsDir(context.env), conversation, false);
+    if (found === undefined || found.chain.length === 0) {
       return current;
     }
+    const { chain, session } = found;
     try {
       const next = updateRegistry(context.clock, context.layout, current.revision, (draft) => {
-        const record = draft.sessions.find(({ name }) => name === moved.name)!;
-        record.conversation = moved.conversation;
-        const earlier = (record.clearedFrom ?? []).filter(
-          (id) => !moved.chain.includes(id) && id !== moved.conversation,
-        );
-        setLineage(record, "clearedFrom", [...earlier, ...moved.chain]);
+        moveSession(draft, session.name, conversation!, { field: "clearedFrom", from: chain });
       });
-      return { ...next, cleared: { from: moved.chain[0]! } };
+      return { ...next, cleared: { from: chain[0]! } };
     } catch (error) {
       if (!(error instanceof RevisionConflict) || attempt > 0) {
-        throw error instanceof RevisionConflict ? new StoreError("registry-conflict") : error;
+        throw registryConflict(error);
       }
     }
   }
 }
 
 /**
- * The Claude session the calling conversation was cleared from, with that new conversation and
- * the conversations between them, when no session has the calling conversation and the transcripts
- * prove each /clear.
+ * The Claude session that has `conversation`, else the one its transcripts prove it was cleared
+ * from, in one or more /clears, with `chain`, the conversations between them, oldest first; empty
+ * for the session that has it. With `history`, a conversation in a session's `clearedFrom` is that
+ * session's too.
  */
-function clearedSession(env: NodeJS.ProcessEnv, current: Registry) {
-  const conversation = env.CLAUDE_CODE_SESSION_ID;
-  const projects = claudeProjectsDir(env);
-  if (
-    conversation === undefined ||
-    !CONVERSATION_ID_PATTERN.test(conversation) ||
-    projects === null ||
-    sessionWithConversation(current, "claude", conversation) !== undefined
-  ) {
-    return undefined;
+export function clearedClaudeSession(
+  current: Registry,
+  projects: string | null,
+  conversation: string,
+  history: boolean,
+): { readonly session: SessionRecord; readonly chain: readonly string[] } | undefined {
+  const find = (id: string) =>
+    current.sessions.find(
+      (session) =>
+        session.harness === "claude" &&
+        (session.conversation === id || (history && session.clearedFrom?.includes(id) === true)),
+    );
+  const direct = find(conversation);
+  if (direct !== undefined) {
+    return { chain: [], session: direct };
   }
-  const session = (id: string) => sessionWithConversation(current, "claude", id);
-  const chain = clearChain(
-    projects,
-    conversation,
-    (id) => session(id) !== undefined,
-    LINEAGE_DEPTH,
-  );
-  return chain === null ? undefined : { chain, conversation, name: session(chain[0]!)!.name };
+  const chain =
+    projects === null
+      ? null
+      : clearChain(projects, conversation, (id) => find(id) !== undefined, LINEAGE_DEPTH);
+  return chain === null ? undefined : { chain, session: find(chain[0]!)! };
 }
 
 /**

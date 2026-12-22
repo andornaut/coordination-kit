@@ -3,13 +3,22 @@
 // operator. Every function trusts its `actor`; the CLI resolves it from the calling session, an
 // explicit sender, or the operator. Wakes are separate and never change message state.
 import { isCanonicalUuid } from "../../core/ids.ts";
+import { crewSessions } from "../../registry/crews.ts";
+import type { Registry } from "../../registry/schema.ts";
+import { crewNames } from "../../registry/store.ts";
 import type { Store } from "../db.ts";
 import { RECORD_ID, requireMessageAnswer } from "../decisions/questions.ts";
 import { canonicalJson, normalizeLinks, REF, sha256 } from "../eventCodec.ts";
 import type { Cell, ProjectionRow } from "../projectionIndex.ts";
 import { secretShape } from "../secrets.ts";
 import { isOperator, type SessionActor, systemSender } from "../sessions/identity.ts";
-import { mayHold, offerTarget, type RunState } from "../sessions/running.ts";
+import {
+  mayHold,
+  offerTarget,
+  type RunningContext,
+  type RunState,
+  sessionStates,
+} from "../sessions/running.ts";
 import {
   type Actor,
   CREW,
@@ -179,6 +188,19 @@ export function sendMessage(store: Store, actor: Actor, input: SendInput): SendR
 export interface CrewState {
   readonly sessions: () => readonly string[];
   readonly running: ReadonlyMap<string, RunState>;
+}
+
+/** The state of `crew` for its session `self`, which runs this command: the others are probed. */
+export async function crewState(
+  context: RunningContext,
+  registry: Registry,
+  crew: string,
+  self: string,
+): Promise<CrewState> {
+  const others = crewSessions(registry, crew).filter(({ name }) => name !== self);
+  const running = await sessionStates(context, others);
+  running.set(self, true);
+  return { running, sessions: () => crewNames(context.layout, crew) };
 }
 
 /**

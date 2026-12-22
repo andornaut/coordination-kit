@@ -3,28 +3,23 @@
 // harness and a conversation ID in one crew.
 import { randomUUID } from "node:crypto";
 import { realpathSync, rmSync } from "node:fs";
-import { performance } from "node:perf_hooks";
 
 import { wakeFilePath, wakeServerPath } from "../../adapters/claude/wakeFile.ts";
 import { verifyResetThread } from "../../adapters/codex/rebind.ts";
-import { connectControl } from "../../adapters/codex/rpc.ts";
 import {
   MistralHookError,
   mistralSessionEnd,
   withMistralStart,
 } from "../../adapters/mistral/session.ts";
-import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
-import { resolveRecipient } from "../../core/address.ts";
 import { isIgnored, systemGit } from "../../core/git.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import { codexNativeDirectory, crewWorkingDirectory } from "../../registry/crewDirectory.ts";
 import {
   crewLead,
-  crewSessions,
+  moveSession,
   nextSessionName,
   sessionNamed,
   sessionWithConversation,
-  setLineage,
 } from "../../registry/crews.ts";
 import {
   type Harness,
@@ -33,12 +28,12 @@ import {
   type RegistryDraft,
   type SessionRecord,
 } from "../../registry/schema.ts";
-import { crewNames, RevisionConflict, updateRegistry } from "../../registry/store.ts";
-import { refusing } from "../addresses.ts";
-import { registry, type StoreServiceContext, withStore } from "../context.ts";
+import { updateRegistry } from "../../registry/store.ts";
+import { registeredRecipient } from "../addresses.ts";
+import { registry, registryConflict, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
 import { holdsCrew } from "../decisions/questions.ts";
-import { type CrewState, takeInbox } from "../messages/messages.ts";
+import { type CrewState, crewState, takeInbox } from "../messages/messages.ts";
 import { wakeContext, wakeRecipient } from "../messages/wake.ts";
 import { ReasonedStoreError, StoreError } from "../types.ts";
 import { sessionWork } from "../work-records/work.ts";
@@ -49,7 +44,7 @@ import {
   type SessionActor,
   sessionOf,
 } from "./identity.ts";
-import { knownRunning, sessionStates } from "./running.ts";
+import { connectCodex, knownToRun, sessionStates } from "./running.ts";
 import { recordSession } from "./sessions.ts";
 
 /** A session as `crew join` prints it. */
@@ -99,22 +94,6 @@ export function sessionView(crews: Registry, session: SessionRecord): SessionVie
   };
 }
 
-/**
- * The one configured crew an address names; see `resolveRecipient`. `APP` alone of an app with
- * several crews is `crew-ambiguous`; an unknown app or crew is `crew-unconfigured`.
- */
-function configuredCrew(
-  context: StoreServiceContext,
-  address: string,
-  options: { readonly defaultCrew?: boolean } = {},
-): string {
-  return refusing("crew-unconfigured", () =>
-    resolveRecipient(context.layout.config.apps, address, {
-      defaultCrew: options.defaultCrew === true,
-    }),
-  );
-}
-
 /** Write the registry, refusing `registry-conflict` when it changed since `crews` was read. */
 function writeRegistry(
   context: StoreServiceContext,
@@ -124,10 +103,7 @@ function writeRegistry(
   try {
     return updateRegistry(context.clock, context.layout, crews.revision, mutate);
   } catch (error) {
-    if (error instanceof RevisionConflict) {
-      throw new StoreError("registry-conflict");
-    }
-    throw error;
+    throw registryConflict(error);
   }
 }
 
@@ -153,18 +129,6 @@ function refuseOtherCrew(existing: SessionRecord | undefined, crew: string | nul
   if (existing !== undefined && crew !== null && existing.crew !== crew) {
     throw new ReasonedStoreError("session-in-crew", existing.crew);
   }
-}
-
-/** Move the Mistral session `name` to the calling session's conversation. */
-function moveConversation(
-  context: StoreServiceContext,
-  crews: Registry,
-  name: string,
-  conversation: string,
-): Registry {
-  return writeRegistry(context, crews, (draft) => {
-    draft.sessions.find((session) => session.name === name)!.conversation = conversation;
-  });
 }
 
 /** Append a new session of `crew` for `harness` and `conversation`. */
@@ -194,7 +158,7 @@ function mistralHookCrew(context: StoreServiceContext, address: string): string 
   if (context.env.VIBE_SESSION === "1") {
     throw new StoreError("caller-unbound");
   }
-  const crew = configuredCrew(context, address);
+  const crew = registeredRecipient(context.layout, address, "crew-unconfigured");
   if (crew !== address) {
     throw new StoreError("crew-unconfigured");
   }
@@ -237,11 +201,13 @@ export async function storeMistralJoin(
       );
     });
   } catch (error) {
-    if (error instanceof MistralHookError) {
-      throw new StoreError(error.code);
-    }
-    throw error;
+    throw hookRefusal(error);
   }
+}
+
+/** A Mistral hook's error as the refusal of its code; any other error as it is. */
+function hookRefusal(error: unknown): unknown {
+  return error instanceof MistralHookError ? new StoreError(error.code) : error;
 }
 
 /** `session end CREW`: the Mistral end hook. */
@@ -249,10 +215,7 @@ export function storeMistralEnd(context: StoreServiceContext, address: string, r
   try {
     return mistralSessionEnd(context.layout, mistralHookCrew(context, address), raw);
   } catch (error) {
-    if (error instanceof MistralHookError) {
-      throw new StoreError(error.code);
-    }
-    throw error;
+    throw hookRefusal(error);
   }
 }
 
@@ -278,9 +241,8 @@ export async function storeJoin(
     /** The join comes from the Mistral start hook. */
     readonly mistralHook?: boolean;
     readonly version: string;
-    readonly cwd: string;
     /** Runs once the crew is known and before the join writes anything; a throw refuses it. */
-    readonly prepare?: (crew: string) => void;
+    readonly prepare?: () => void;
   },
   session = sessionOf(context.env, context.layout),
 ): Promise<JoinOutput> {
@@ -293,16 +255,17 @@ export async function storeJoin(
   const target =
     request.address === undefined
       ? null
-      : configuredCrew(context, request.address, { defaultCrew: request.defaultCrew === true });
+      : registeredRecipient(context.layout, request.address, "crew-unconfigured", {
+          defaultCrew: request.defaultCrew === true,
+        });
   if (session.crew !== undefined && target !== null && target !== session.crew) {
     throw new ReasonedStoreError("session-in-crew", session.crew);
   }
   const crews = registry(context);
-  const prepare = (crew: string): void => request.prepare?.(crew);
   const current = callerSession(context, crews, session);
   if (current !== undefined) {
     refuseOtherCrew(current, target);
-    prepare(current.crew);
+    request.prepare?.();
     return startSession(context, crews, current.name, request, {
       joined: false,
       ...(crews.cleared === undefined ? {} : { cleared: crews.cleared }),
@@ -314,8 +277,10 @@ export async function storeJoin(
       : sessionNamed(crews, request.mistralPrevious);
   if (moved !== undefined) {
     refuseOtherCrew(moved, target);
-    prepare(moved.crew);
-    const next = moveConversation(context, crews, moved.name, session.conversation);
+    request.prepare?.();
+    const next = writeRegistry(context, crews, (draft) => {
+      moveSession(draft, moved.name, session.conversation);
+    });
     return startSession(context, next, moved.name, request, {
       cleared: { from: moved.conversation },
       joined: false,
@@ -324,7 +289,7 @@ export async function storeJoin(
   if (target === null) {
     throw new StoreError("caller-unbound");
   }
-  prepare(target);
+  request.prepare?.();
   const { name, next } = addSession(context, crews, target, session.harness, session.conversation);
   return startSession(context, next, name, request, { joined: true });
 }
@@ -375,10 +340,7 @@ async function startSession(
         })
       : current;
   const record = sessionNamed(crews, name)!;
-  const running = await sessionStates(context, crewSessions(crews, record.crew));
-  // The session starts with this join.
-  running.set(name, true);
-  const members = { running, sessions: () => crewNames(context.layout, record.crew) };
+  const members = await crewState(context, crews, record.crew, name);
   const actor = { conversation: record.conversation, crew: record.crew, session: name };
   return withStore(context, (store) => {
     const oriented = orientation(store, actor, members);
@@ -427,7 +389,7 @@ export async function storeRecordJoin(
     throw new StoreError("invalid-conversation-id");
   }
   const harness = request.harness as Harness;
-  const crew = configuredCrew(context, request.address, {
+  const crew = registeredRecipient(context.layout, request.address, "crew-unconfigured", {
     defaultCrew: request.defaultCrew === true,
   });
   const crews = registry(context);
@@ -466,17 +428,17 @@ export async function storeLeave(
       throw new StoreError("session-required");
     }
     name = (actor as SessionActor).session;
-  } else if (isOperator(actor) || (actor as SessionActor).session !== name) {
+  }
+  // Removing another session needs the operator or a session of the app at `.`, and that it stops.
+  const other = isOperator(actor) || (actor as SessionActor).session !== name;
+  if (other) {
     rootCaller(context.layout, actor);
   }
   const record = sessionNamed(crews, name);
   if (record === undefined) {
     throw new ReasonedStoreError("session-unknown", name);
   }
-  if (
-    (isOperator(actor) || (actor as SessionActor).session !== name) &&
-    (await knownRunning(context, record))
-  ) {
+  if (other && knownToRun((await sessionStates(context, [record])).get(name)!)) {
     throw new ReasonedStoreError("session-running", name);
   }
   const lead =
@@ -613,10 +575,7 @@ export async function storeSessionRebind(
       const root = realpathSync(context.layout.root);
       const cwd = realpathSync(crewWorkingDirectory(root, context.layout.config, crew));
       const codexNativeCwd = realpathSync(codexNativeDirectory(root, context.layout.config, crew));
-      const client = await connectControl(
-        performance.now() + 15_000,
-        resolveCodexControlSocket({ env: context.env }).path,
-      );
+      const client = await connectCodex(context, 15_000);
       try {
         reason = await verifyResetThread(client, { codexNativeCwd, cwd, from, thread: to });
       } finally {
@@ -632,12 +591,7 @@ export async function storeSessionRebind(
       check();
       const event = start();
       const next = writeRegistry(context, crews, (draft) => {
-        const target = draft.sessions.find((session) => session.name === name)!;
-        target.conversation = to;
-        setLineage(target, "codexResetFrom", [
-          ...(target.codexResetFrom ?? []).filter((id) => id !== from),
-          from,
-        ]);
+        moveSession(draft, name, to, { field: "codexResetFrom", from: [from] });
       });
       return output(next.revision, event.seq, false);
     });
