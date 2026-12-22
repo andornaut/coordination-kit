@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { test } from "vitest";
 
 import workspacePackage from "../package.json" with { type: "json" };
-import { groupCodexThread } from "./codex-grouping.ts";
+import { groupCodexThread, readCodexThreadGroup } from "./codex-grouping.ts";
 import { projectCodexThreads } from "./codex-project.ts";
 import {
   acceptKey,
@@ -146,7 +149,7 @@ test("defers Codex conversations in other states and refuses an unrelated checko
     [target.cwd, { type: "notLoaded" }],
     [target.cwd, { type: "later" }],
     [target.cwd, undefined],
-    ["/other", { type: "active" }],
+    ["/", { type: "active" }],
   ] as const) {
     const fixture = controlSocket(({ id, method }) => {
       if (method === "initialize") {
@@ -186,6 +189,52 @@ test("defers Codex conversations in other states and refuses an unrelated checko
     } else {
       // eslint-disable-next-line no-await-in-loop
       await assert.rejects(action, /did not confirm the exact root conversation/);
+    }
+  }
+});
+
+test("groups a conversation that records the workspace root's earlier path", async (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "codex-root-")));
+  t.onTestFinished(() => rmSync(dir, { recursive: true }));
+  const [nativeCwd, link, other] = [join(dir, "new"), join(dir, "link"), join(dir, "other")];
+  mkdirSync(nativeCwd);
+  mkdirSync(other);
+  symlinkSync(nativeCwd, link);
+  const target = { threadId, cwd: join(dir, "app"), nativeCwd };
+  for (const [recorded, accepted] of [
+    [join(dir, "old"), true],
+    [link, true],
+    [other, false],
+    ["old", false],
+  ] as const) {
+    let cwd: string = recorded;
+    const open = () =>
+      controlSocket(({ id, method, params }) => {
+        if (method === "initialize") {
+          return [{ id, result: { userAgent: "codex-tui/0.179.0" } }];
+        }
+        if (method === "thread/settings/update") {
+          assert.ok(accepted);
+          ({ cwd } = params as { cwd: string });
+          return [{ id, result: {} }];
+        }
+        const status = { type: "idle" };
+        const thread = { id: threadId, cwd, source: "cli", projectId: null, status };
+        return method === "thread/read" ? [{ id, result: { thread } }] : undefined;
+      }).transport;
+    const read = () => readCodexThreadGroup(open, 1000, socket, target);
+    const group = () => groupCodexThread(open, 1000, socket, target, () => {});
+    if (accepted) {
+      // eslint-disable-next-line no-await-in-loop
+      assert.deepEqual(await read(), { directory: recorded, idle: true });
+      // eslint-disable-next-line no-await-in-loop
+      assert.equal(await group(), "set");
+      assert.equal(cwd, nativeCwd);
+    } else {
+      // eslint-disable-next-line no-await-in-loop
+      await assert.rejects(read(), /did not confirm the exact root conversation/);
+      // eslint-disable-next-line no-await-in-loop
+      await assert.rejects(group(), /did not confirm the exact root conversation/);
     }
   }
 });

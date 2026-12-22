@@ -1,3 +1,5 @@
+import { realpathSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { codexProxy, type Transport, withCodexControl } from "./codex-thread-name.ts";
@@ -12,14 +14,33 @@ interface Target {
 type Read = () => Promise<Record<string, unknown> & { cwd: string }>;
 type Call = (method: string, params: Record<string, unknown>) => Promise<unknown>;
 
+/**
+ * Whether DIRECTORY, which a thread records, belongs to TARGET. After a rename of the workspace root
+ * the recorded path no longer exists, or is a link to the new one.
+ */
+function belongs(directory: unknown, { cwd, nativeCwd }: Target): directory is string {
+  if (typeof directory !== "string" || !isAbsolute(directory)) {
+    return false;
+  }
+  if (directory === cwd || directory === nativeCwd) {
+    return true;
+  }
+  try {
+    return [cwd, nativeCwd].includes(realpathSync(directory));
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
+  }
+}
+
 /** Run ACTION with a verified reader of the exact root conversation. */
 function withThread<T>(
   open: (socket: string) => Transport,
   timeoutMs: number,
   socket: string,
-  { cwd, nativeCwd, threadId }: Target,
+  target: Target,
   action: (read: Read, call: Call) => Promise<T>,
 ): Promise<T> {
+  const { threadId } = target;
   return withCodexControl(open, timeoutMs, socket, true, async (client, server) => {
     if (
       !isObject(server) ||
@@ -36,13 +57,13 @@ function withThread<T>(
         thread.id !== threadId ||
         thread.parentThreadId != null ||
         !["cli", "vscode", "exec", "appServer"].includes(String(thread.source)) ||
-        (thread.cwd !== cwd && thread.cwd !== nativeCwd) ||
+        !belongs(thread.cwd, target) ||
         (thread.projectId !== null &&
           (typeof thread.projectId !== "string" || !CONVERSATION_ID.test(thread.projectId)))
       ) {
         throw new Error(`Codex did not confirm the exact root conversation ${threadId}`);
       }
-      return { ...thread, cwd: thread.cwd as string };
+      return { ...thread, cwd: thread.cwd };
     };
     return action(read, (method, params) => client.call(method, params));
   });
