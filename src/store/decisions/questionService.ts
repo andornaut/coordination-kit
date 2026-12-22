@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 
 import { splitRoleKey } from "../../core/address.ts";
 import { WORK_ID } from "../../core/ids.ts";
-import { resolveHarness } from "../../registry/resolve.ts";
+import { sessionNamed } from "../../registry/crews.ts";
 import { addressedRoles } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
@@ -135,7 +135,7 @@ export async function storeQuestionOpen(
 ): Promise<QuestionOutput> {
   const roles = registry(context);
   const actor = identifySession(roles, context.env, context.layout);
-  const harness = resolveHarness(roles, actor.role);
+  const harness = sessionNamed(roles, actor.session)!.harness;
   const { dependsOn, work, ...question } = request;
   const input = {
     ...question,

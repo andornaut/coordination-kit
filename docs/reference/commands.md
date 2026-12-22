@@ -36,19 +36,21 @@ App files come from each app's configured [path](configuration.md#apps-and-roles
 
 ### Identity
 
-The caller is the calling session's [registry binding](registry.md): the role whose conversation on
-its effective harness equals `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID`. A Claude subagent
-shares its parent's session ID. A Codex child thread acts as its nearest spawn ancestor bound on
-Codex, as its rollout under `$CODEX_HOME/sessions` (default `~/.codex/sessions`) records it. A
-plain shell, with neither variable set, is the operator, recorded as the reserved role
-`coordination-kit/operator`. No command takes an identity flag.
+The caller is the calling session in the [registry](registry.md): the session whose harness and
+conversation are `CLAUDE_CODE_SESSION_ID` on Claude or `CODEX_THREAD_ID` on Codex. It acts for its
+crew. A Claude subagent shares its parent's session ID. A Codex child thread acts as its nearest
+spawn ancestor registered on Codex, as its rollout under `$CODEX_HOME/sessions` (default
+`~/.codex/sessions`) records it. A Claude conversation that no session has, whose transcript proves
+its `/clear` from a session's conversation, is that session: its first command records the new
+conversation. A plain shell, with neither variable set, is the operator, recorded as the reserved
+role `coordination-kit/operator`. No command takes an identity flag.
 
 - Writes are attributed to the actual caller. A session caller must own what it changes
   (`not-owner`, `not-recipient`); the operator may act on any record.
-- `role join`, `msg inbox`, `question open` and `wake serve`
+- `crew join`, `msg inbox`, `question open` and `wake serve`
   need a session and refuse a plain shell with `session-required`.
-- A session that matches no registered role is `caller-unbound`. With both session variables set,
-  or a conversation bound to several roles, the caller is `caller-ambiguous`.
+- A session that matches no registered session is `caller-unbound`. With both session variables
+  set, the caller is `caller-ambiguous`.
 - Read-only commands need no identity.
 
 Vibe's `VIBE_SESSION=1` identifies the Mistral harness only. A Vibe caller needs an active
@@ -64,10 +66,10 @@ remain in the inbox. Mistral AI review is unsupported; the review model map acce
 An address is `APP` or `APP/ROLE`. `APP` means every role of the app, including roles added to its
 configuration later; `APP/ROLE` means that one role. A single-role app has one unnamed role,
 addressed and stored as `APP`, so `APP/ROLE` is refused for it. Where a value must name exactly one
-role (`msg send --to` and `--from`, `role join`, a work file's `owner` and
-`--owner`), `APP` of an app with several roles is refused: `msg send --to` and `role join`
+role (`msg send --to` and `--from`, `crew join`, a work file's `owner` and
+`--owner`), `APP` of an app with several roles is refused: `msg send --to` and `crew join`
 refuse it with `role-ambiguous`, and `msg send --from` with `sender-invalid`.
-`msg send --to APP --default-role` and `role join APP --default-role` name the app's
+`msg send --to APP --default-role` and `crew join APP --default-role` name the app's
 [default role](configuration.md#apps-and-roles), which for a single-role app is its only role;
 `--default-role` with `APP/ROLE` is a usage error. App IDs and role names are slugs; see
 [apps and roles](configuration.md#apps-and-roles). A malformed address, including `APP/*`, is a
@@ -91,7 +93,7 @@ such as `30s`, `15m` or `2h`, or `0`. Any other value is a usage error.
 
 Commands print one JSON object on stdout, whose first key is `schema`, with three exceptions: `status --format text`, the
 one form for people; [work file](#work-file), which prints a work file's path; and `--version` without `--json`, which prints the
-version. Validation results, from [check](#check) and [role check](#role-check), report
+version. Validation results, from [check](#check) and [crew check](#crew-check), report
 `{schema, ok, problems, warnings}` plus their own facts. `problems` and `warnings` are lists of
 `{code, message, path?, line?, subject?}`: `subject` is the app or address concerned, `path` is
 relative to that app's directory, or to the root without a subject, and `line` is 1-based. A
@@ -106,14 +108,14 @@ problem fails the result and a warning does not. Every command follows one exit 
 | 3    | A refusal: the command will not do this as asked.                                            | Exactly one line, a JSON object `{"error":CODE}`.                            |
 
 Commands whose normal result can be negative print their report and exit 1 with nothing on
-stderr: [check](#check) and [role check](#role-check) with problems,
+stderr: [check](#check) and [crew check](#crew-check) with problems,
 [work ai-review](#work-ai-review) with findings or `needs-decision`,
 [work verify](#work-verify) with CI runs that have not passed, and
 [work sync](#work-sync) with conflicting or invalid items, and each
 [work transition](#sync-after-a-transition) whose sync needs handling. [status](#status) exits 0 whenever it prints a report and
 marks a partial one with `complete: false`. Retry only a transient exit 1, which prints on stderr. A refusal line may add
 `reason`, a short hint such as `{"error":"session-held","reason":"phase held"}`; `question answer`
-also adds `pending`, and `role retire` adds `app` and `blockers`.
+also adds `pending`, and `app retire` adds `app` and `blockers`.
 
 These codes are transient and exit 1 rather than 3:
 
@@ -122,7 +124,7 @@ These codes are transient and exit 1 rather than 3:
 | `journal-busy`                                  | The store is locked by another writer.                                    |
 | `registry-unavailable`, `registry-conflict`     | The registry cannot be read, or changed during the command.               |
 | `app-git-failed`                                | Git could not read an app's checkout; `reason` names the failure.         |
-| `config-conflict`                               | `coordination-kit.json` changed during `role rename` or `role retire`.    |
+| `config-conflict`                               | `coordination-kit.json` changed during a rename or `app retire`.          |
 | `forge-cli-unavailable`, `forge-request-failed` | The forge CLI is missing or its request failed.                           |
 | `work-remote-unreachable`                       | `work sync` could not reach the remote.                                   |
 | `work-push-unconfirmed`                         | The journal branch kept moving while `work sync` pushed.                  |
@@ -131,7 +133,7 @@ These codes are transient and exit 1 rather than 3:
 
 Every other refusal code exits 3. Besides each command's own codes, any command may refuse with
 `config-missing` (the root has no `coordination-kit.json`; `reason` is its expected path),
-`config-invalid` (it does not parse or validate), `registry-missing`, `registry-invalid`, `registry-role-unconfigured`, `app-unavailable`
+`config-invalid` (it does not parse or validate), `registry-invalid`, `registry-role-unconfigured`, `app-unavailable`
 (an app's directory is missing or outside its checkout), `address-unknown`, `app-unknown`,
 `role-unregistered` or `app-primary-root-required`. The `reason` of `config-invalid` and
 `registry-invalid` lists each problem, such as `/apps/sample/path: is required`, separated by
@@ -155,8 +157,8 @@ Sets up the primary checkout as a standalone root with one app: writes `coordina
 `.` (its ID from `--app`, else the checkout directory name; several roles from `--role`, the
 first as `defaultRole`, else a single-role app). Supply `--short` for an ID over eight characters
 and `--name` for an ID over 32 characters; see [app name limits](configuration.md#apps-and-roles).
-It creates the registry and `docs/work/`, and prints
-the `defaultRole`, the `role join` command for each role and a `work list` command in
+It creates `docs/work/`, and prints
+the `defaultRole`, the `crew join` command for each crew and a `work list` command in
 `scaffold.next`, spelled with the running CLI entry and the absolute root. Unless the root `AGENTS.md` is tracked,
 it writes a managed `coordination-kit: standalone` section there and, when Git does not already
 ignore the file, appends `/AGENTS.md` to `.git/info/exclude`. `scaffold.instructions` reports
@@ -168,7 +170,7 @@ single-role app gets none. `scaffold.roleInstructions` lists each file as
 `{role, path, action}`, where `action` is `create` or `preserve`; an existing file is never
 changed. The managed section gives the exact command prefix, `node <entry> --root <root>` with the
 running CLI entry and the absolute root, because a shell function such as `ck` does not persist
-between an agent's commands. Each [role join](#role-join) refreshes an existing section, so it
+between an agent's commands. Each [crew join](#crew-join) refreshes an existing section, so it
 follows a kit upgrade without rerunning `init`.
 
 `init` never creates or edits `.gitignore`. Git must already ignore the
@@ -230,22 +232,22 @@ coordination-kit status [ADDRESS] [--format json|text]
 
 Read-only report of what needs attention in every configured app, or in one app (`APP`) or role
 (`APP/ROLE`): pending questions, unread originals with their wake evidence, active holds, stale
-channel servers and whether workspace wakes are paused. It reads the store and the configuration once, runs no Git command and uses no
+wake servers and whether workspace wakes are paused. It reads the store and the configuration once, runs no Git command and uses no
 network. An absent store reports `absent`. [work list](#work-list) lists the work items and
 [work show](#work-show) prints one.
 
-Stdout is one JSON object, schema 3; field order is not significant.
+Stdout is one JSON object, schema 4; field order is not significant.
 
 ```text
-schema            3
+schema            4
 root, store       {status: available | absent | unavailable, reason?}; reason is the store's
                   refusal code, or store-unreadable for any other failure
 filters           {address}
 pendingQuestions  [{id, role, title, work, options, state, openedAt, decision, ...}]
 unread            [{id, from, to, wake}]
 activeHolds       [{id, role, scope, source, reason, state, setAt, releasedAt}]
-staleChannels     [{role, wake, at}]: roles whose latest wake was guarded with
-                  channel-server-stale; reconnect the channel (/mcp) or restart the session
+staleServers      [{session, crew, wake, at}]: sessions whose latest wake was guarded with
+                  wake-server-stale; reconnect the server (/mcp) or restart the session
 complete          false when a source, such as the store, could not be read: the report is partial
 wakes             {paused}: whether workspace wakes are paused (wake pause)
 ```
@@ -257,206 +259,207 @@ The command exits 0 whenever it prints a report, partial or not; `store.reason` 
 could not be read. Without a report it refuses: an unknown app or role is `address-unknown`, and a
 root without configuration is `config-missing`. A malformed address is a usage error (exit 2).
 
-## Roles and wakes
+## Crews and wakes
 
-### role join
+A crew is an address: an app's only crew, `APP`, or one of several, `APP/CREW`. Any number of
+sessions, from any harness, join it. A session is a harness and a conversation ID, belongs to one
+crew and has a name unique in the root: the crew's base name, else the lowest free `BASE-N` from 2.
+The base is the app ID for an app with one crew and `SHORT-CREW` for an app with several. The name
+stays until the session leaves, through `/clear`, a Codex reset and a restart. The lead is the
+longest-joined session; no field stores it. Stopping a session does not remove it, so its next
+start resumes the conversation.
+
+A session runs when its wake server's process lives (Claude), the Codex control socket lists its
+thread as loaded (Codex) or its live marker exists (Mistral). The kit checks this only when it is
+needed: to choose a wake target, in `app retire` and in the commands that show it.
+
+### crew join
 
 ```text
-coordination-kit role join [ADDRESS]
-coordination-kit role join ADDRESS --default-role
-coordination-kit role join ADDRESS [--default-role] --replace
-coordination-kit role join ADDRESS --mistral-hook [--replace]
+coordination-kit crew join [CREW] [--default-role]
+coordination-kit crew join CREW [--default-role] --harness HARNESS --conversation ID
+coordination-kit crew join CREW --mistral-hook
 ```
 
-Binds the calling session to the addressed role, or resumes the session's existing binding without
-an address, then records the session start and prints the binding, registry phase, counts of
-pending questions, active holds and open messages. The address is
-`APP/ROLE`, `APP` of a single-role app, or `APP --default-role` for the app's default role; `APP`
-alone of an app with several roles is `role-ambiguous`, and `--default-role` with `APP/ROLE` or
-without an address is a usage error.
+Adds the calling session to the crew, or resumes its membership without an address, then records
+the session start and prints its orientation:
 
-- A role with no conversation on its effective harness is bound to the session, and the session's
-  harness becomes the role's harness. The first bind creates the registry.
-- The registry stores no directory for the role: it works in its app's directory in the primary
-  checkout ([role directories](configuration.md#role-directories)), whatever directory the session
-  joins from, including a linked worktree.
-- A role bound to another conversation on the session's harness is `role-bound`, unless a Claude
-  transcript proves the session was cleared from that binding with `/clear` (the output adds
-  `rotation: {"from": OLD_ID, "revision": N}`), or `--replace` takes it over (the output adds
-  `replaced: {"from": OLD_ID, "revision": N}`). Use `--replace` from a new session when the bound
-  session has ended; it does not check that the old conversation is gone, and the fence refuses
-  the old conversation from then on. The `session.started` event records the replaced ID as
-  `replaced` in both cases.
-- A role bound on the other harness is `role-bound`, or `replace-other-harness` with `--replace`.
-- A session bound to another role is `caller-bound`. An address for a role the configuration does
-  not declare is `role-unconfigured`. A held role is `session-held`. A registry changed since the
-  read is `registry-conflict`; run the command again.
-- Each `role join` overwrites the managed skills `coordination-lifecycle` and
-  `coordination-session` from the installed kit in the app's directory in its primary checkout,
-  for every harness: each skill once at `.agents/skills/<name>/`, removing files the kit no longer
-  bundles. The project commits them like its other skills; the
-  [reviewer skill](../guides/ai-review.md#name-the-reviewer-skill) is a global skill.
-- Claude Code reads the same skills through the project's link `.claude/skills` to
-  `../.agents/skills`, which the project commits. When `.claude/skills` is missing, `role join`
-  creates the link; a link that resolves to `.agents/skills` stays as it is.
-- `role join` checks the layout once the role is known and installs the skills before it writes
-  the registry or the store. It refuses with `skills-layout-invalid` when `.claude/skills` is a
-  folder, a file or a link to anywhere else, or when `.agents`, `.agents/skills`, a managed skill
-  folder or `.claude` is not a folder; `reason` names the path and the fix. Nothing is written. Any
-  other install failure, such as a missing app directory, refuses with `skills-install-failed`;
-  skill files already written stay, and the registry and store are unchanged.
-- `skillSync`, `{updated, linked}`, lists the skills the join wrote and whether it created
-  `.claude/skills`, and is absent when nothing changed. Managed skills are
-  kit-owned: edit them in the Coordination Kit repository, never in place.
-- In a standalone root, `role join` refreshes the managed `coordination-kit: standalone` section
-  of the root's untracked `AGENTS.md` with the content [init](#init) writes, including the
-  running CLI entry and the absolute root. Only the lines between the markers change, in the
-  file's newline style. It never creates the file or the section, never changes a tracked file
-  and never edits `.git/info/exclude`. `instructions`, `{path, action}`, reports `update`,
+```text
+{schema: 1, joined, crew, session: {name, harness, conversation, lead, joinedAt},
+ items: ["APP:WORK_ID"], lost: [{item, session}], counts: {inbox, questions, holds},
+ cleared?: {from}, instructions?, next}
+```
+
+- `joined` is false when the membership already existed. `next` names the next command: `msg inbox`
+  with open messages, else `question list` with pending questions, else `work show ITEM` for the
+  session's first item, else null.
+- `CREW` is `APP/CREW`, `APP` of a single-crew app, or `APP --default-role` for the app's default
+  crew. `APP` of an app with several crews is `role-ambiguous`.
+- A session that is already a member resumes. An address of another crew is `session-in-crew`, with
+  its crew as `reason`. A session that is no member and gives no address is `caller-unbound`.
+- A Claude session whose transcript proves its `/clear` from a member's conversation keeps that
+  membership: its first command records the new conversation, and when that command is `crew join`
+  the output adds `cleared: {from}`.
+- With `--harness` and `--conversation`, a launcher joins a session before it starts, and the join
+  counts as its start, also for a member. Only the operator or a session of the app at `.` may;
+  another caller is `crew-not-authorized`. An unknown harness is `harness-unknown`. The output has
+  no `instructions`.
+- The registry stores no directory for a session: it works in its app's directory in the primary
+  checkout ([role directories](configuration.md#role-directories)), whatever directory it joins
+  from.
+- In a standalone root, `crew join` refreshes the managed `coordination-kit: standalone` section
+  of the root's untracked `AGENTS.md` with the content [init](#init) writes. Only the lines between
+  the markers change. It never creates the file or the section, never changes a tracked file and
+  never edits `.git/info/exclude`. `instructions`, `{path, action}`, reports `update`,
   `unchanged`, `skipped` (no file, no section, a tracked file or a shared workspace) or
-  `markers-invalid` (markers that are not one valid pair, left as they are; the join proceeds).
+  `markers-invalid` (left as they are; the join proceeds).
+- A registry changed since the read is `registry-conflict`; run the command again.
 
-### role mistral-session-end
+Vibe's main `session_start` hook runs `crew join CREW --mistral-hook` with its JSON on stdin. The
+hook must identify a root session, the exact configured checkout and a live `vibe-rs` ancestor.
+A verified `/clear` from the same process moves the session to the new conversation, with
+`cleared`. Only a successful join writes a new marker. A second live active marker for the same
+conversation blocks identity until the ambiguity clears.
+
+### crew leave
 
 ```text
-coordination-kit role mistral-session-end ADDRESS
+coordination-kit crew leave [SESSION]
 ```
 
-Vibe's main `session_end` hook passes its native JSON on stdin. Coordination Kit marks the exact
-matching process-generation, role and conversation marker inactive, retaining its predecessor
-for a subsequent clear. A delayed end for another conversation has no effect. The response is
-`{schema:1, role, conversation, retired}`, with `retired` true only if an active marker changed.
+Removes the calling session, or the named one, from its crew and removes its wake files. Prints
+`{schema: 1, session, crew, lead}`, where `lead` is the crew's lead afterwards or null. A session
+may name itself; naming another needs the operator or a session of the app at `.`
+(`crew-not-authorized`). The operator must name a session (`session-required`); an unknown name is
+`session-unknown`.
 
-The main `session_start` hook invokes `role join ADDRESS --mistral-hook` with its JSON on stdin.
-The hook must identify a root session, exact configured checkout and live `vibe-rs` ancestor.
-A verified `/clear` on the same process replaces the previous binding only if it still matches.
-Only a successful join writes a new marker. An unsuccessful start leaves any previously
-successful predecessor inactive. An authorized managed replacement adds
-`--replace` to the startup hook and follows the normal replacement rules. A second live active
-marker for the same native UUID blocks identity until the ambiguity clears. Ordinary `role join`
-output is returned.
-
-### role rebind
+### session end
 
 ```text
-coordination-kit role rebind ADDRESS --from OLD_UUID --to NEW_UUID
+coordination-kit session end CREW
 ```
 
-Rebinds a Codex role after Workspace Kit has proved a reset (`/clear` or `/new`) in the role's
-managed pane. Run as the operator or the role's directly bound session. The two IDs must be
-canonical, distinct UUIDs. The source must be the role's current Codex binding, and the target must be an unnamed, loaded root thread with no other role binding it.
-Coordination Kit reads the exact source and target threads in the role's checkout or its
-`codexNativeCwd`, then verifies the target with `thread/loaded/list` before changing the registry under
-its revision lock. A target with a native project must match the source project. A fresh
-ungrouped target is permitted; Workspace Kit can attach it to the source project afterwards.
+Vibe's main `session_end` hook passes its JSON on stdin. Coordination Kit marks the matching
+process, crew and conversation marker inactive, keeping it for a later clear. A delayed end for
+another conversation has no effect. Prints `{schema: 1, role, conversation, retired}`, with
+`retired` true only when an active marker changed.
 
-The response is `{schema, role, harness, conversation, bound, replaced: {from, revision},
-registry: {revision}, seq, duplicate}`. A change has `bound: true`, `duplicate: false`; an
-exact retry has `bound: false`, `duplicate: true` and returns the recorded session sequence,
-or the current session sequence if pruning removed the original receipt.
-Retries require the target to be the current binding and the source to be its last recorded
-reset predecessor. A retry can repair a missing session event after a registry write.
-Holds, questions, work and other role fields are preserved. Workspace Kit owns the pane proof
-and title repair. An unproved thread is `rebind-thread-unverified`, an unavailable native probe
-is `rebind-native-unavailable`, and a changed source is `rebind-source-mismatch`.
-
-### role list
+### session rebind
 
 ```text
-coordination-kit role list [ADDRESS...]
+coordination-kit session rebind SESSION --from OLD_UUID --to NEW_UUID
 ```
 
-Prints the registered roles, or those the addresses select, with their launch facts, from the
-[registry](registry.md). `APP` selects every role of the app; without an address, every
-registered role is listed. Needs no session and works while roles are held. An unknown app or
-role is `address-unknown`; an address none of whose roles is registered is `role-unregistered`; a
-malformed address exits 2. `revision` is the registry revision. `root` and `stateDir`, Coordination
-Kit's own state folder, are absolute paths with links resolved; other kits derive their state
-folders from `root` as `<root>/.<kit>/` ([kit state](configuration.md#kit-state)).
+Moves a Codex session to the thread a reset (`/clear` or `/new`) started, after Workspace Kit has
+proved the reset in the session's managed pane. Run as the operator or the session itself. The two
+IDs must be canonical, distinct UUIDs. The source must be the session's current conversation, and
+the target an unnamed, loaded root thread no other session has. Coordination Kit reads both threads
+in the crew's checkout or its `codexNativeCwd`, then verifies the target with
+`thread/loaded/list` before changing the registry under its revision lock. A target with a native
+project must match the source project.
+
+Prints `{schema, session, crew, harness, conversation, bound, replaced: {from, revision},
+registry: {revision}, seq, duplicate}`. A change has `bound: true`, `duplicate: false`; an exact
+retry has `bound: false`, `duplicate: true` and the recorded session sequence. A session of
+another harness is `rebind-not-codex`, an unproved thread `rebind-thread-unverified`, an
+unavailable native probe `rebind-native-unavailable` and a changed source
+`rebind-source-mismatch`.
+
+### crew list
 
 ```text
-{schema, revision, root, stateDir, codexControlSocket,
+coordination-kit crew list
+```
+
+Prints every configured crew with its launch facts and sessions, from the
+[registry](registry.md). Needs no session. `revision` is the registry revision. `root` and
+`stateDir`, Coordination Kit's own state folder, are absolute paths with links resolved; other
+kits derive their state folders from `root` as `<root>/.<kit>/`
+([kit state](configuration.md#kit-state)).
+
+```text
+{schema: 1, revision, root, stateDir, codexControlSocket,
  apps:  [{app, path, branch, short, name, instructions}],
- roles: [{address, app, short, role, default, harness, conversations: {claude, codex, mistral}, clearedFrom, codexResetFrom, mistralSession, cwd, codexNativeCwd, claudeLaunchCwd, instructions}]}
+ crews: [{address, app, short, crew, default, base, cwd, codexNativeCwd, claudeLaunchCwd,
+          instructions,
+          sessions: [{name, harness, conversation, lead, joinedAt, clearedFrom, codexResetFrom,
+                      mistralSession}]}]}
 ```
 
-`short` and `name` are the app's configured [short and display names](configuration.md#apps-and-roles),
-each defaulting to its ID; a role reports its app's `short`. `role` is null for a single-role app. `cwd` is where the
-role works, its app's directory in the app's primary checkout
-([role directories](configuration.md#role-directories)), reported whether or not it exists.
-`codexNativeCwd` is the saved directory used for Codex grouping. It is `root` for apps with one
-configured role and `cwd` for apps with multiple roles. `claudeLaunchCwd` follows the same rule and
-is where a launcher starts the role's Claude session, so the Claude app groups it by workspace.
-Coordination Kit identifies a Claude session by its conversation, so one started in either directory
-is the role's session, and no role is inferred from the directory. An app's
-`instructions` are its [app instructions](configuration.md#instructions), which apply to every role
-of the app; a role's `instructions` are the declared role's own, null for the one role of an app
-without `roles`. Each is null when the file is missing. A session's instructions are the app's
-followed by the role's own. `codexControlSocket` is the control socket path when any registered
-role is on Codex or has a Codex conversation, else null; an invalid
-[socket setting](#codex-control-socket) refuses `codex-control-socket-invalid`, whose `reason`
-names the setting. `mistralSession` is `{nativeId,cwd,pid,startTime}` for exactly one live active marker matching
-the role's registered Mistral conversation, or `null`.
-Both lineage arrays are always present. `codexResetFrom` lists proven Codex reset predecessors,
-oldest first. `clearedFrom` is the
-role's [clear chain](registry.md#clear-chain): the IDs its Claude binding was cleared from,
-oldest first, or `[]`; it is present for every role. An app's `branch` is its
-checkout's [default branch](configuration.md#remote-and-default-branch). All paths are absolute.
+- `crew` is null for an app's only crew. `base` is the base of its session names. `sessions` is in
+  joining order, so the first is the lead; it is empty for a crew without sessions.
+- `short` and `name` are the app's configured
+  [short and display names](configuration.md#apps-and-roles), each defaulting to its ID.
+- `cwd` is where the crew works, its app's directory in the app's primary checkout
+  ([role directories](configuration.md#role-directories)), reported whether or not it exists.
+  `codexNativeCwd` is the directory used for Codex grouping: `root` for an app with one crew and
+  `cwd` for an app with several. `claudeLaunchCwd` follows the same rule and is where a launcher
+  starts a Claude session, so the Claude app groups it by workspace.
+- An app's `instructions` are its [app instructions](configuration.md#instructions), which apply
+  to every crew of the app; a crew's are its own, null for the crew of an app without `roles`.
+  Each is null when the file is missing.
+- `codexControlSocket` is the control socket path when any session is on Codex, else null; an
+  invalid [socket setting](#codex-control-socket) refuses `codex-control-socket-invalid`.
+- `clearedFrom` lists the conversations a Claude session was cleared from and `codexResetFrom` the
+  proven Codex reset predecessors, oldest first, each at most 16. `mistralSession` is
+  `{nativeId, cwd, pid, startTime}` for exactly one live active marker matching a Mistral session,
+  else null. An app's `branch` is its checkout's
+  [default branch](configuration.md#remote-and-default-branch). All paths are absolute.
 
-### role check
+### crew check
 
 ```text
-coordination-kit role check [ADDRESS...]
+coordination-kit crew check [CREW...]
 ```
 
-Checks each registered role, or each addressed role: is it bound, does its harness have that
-conversation (a Claude transcript, or a Codex thread read through the control socket), and does
-the Codex control socket answer. Sends nothing and needs no session. Prints
+Checks each session of every crew, or of the addressed crews: does its harness have its
+conversation (a Claude transcript, a Codex thread read through the control socket, or a Mistral
+live marker), does it run, and does the Codex control socket answer. Sends nothing and needs no
+session. Prints
 
 ```text
-{schema, ok, revision,
- roles:    [{address, harness, conversation, bound, exists, socket}],
- problems: [{code, message, subject}],
- warnings: []}
+{schema: 1, ok, revision, problems: [{code, kind, subject, message}],
+ warnings: [{code, kind, subject, message}],
+ sessions: [{name, crew, harness, conversation, exists, running, socket, items, lost}]}
 ```
 
-with at most one problem per role, its address as `subject`. The codes are `role-unregistered`,
-`role-unbound`, `conversation-missing`, `conversation-unknown` (the harness could not be read) and
-`codex-socket-unavailable`. `bound` is true when the role has a conversation on its effective
-harness. `exists` is whether the harness has that conversation, null when unknown or unbound.
-`socket` is whether the Codex control socket answered, null for Claude and an unbound role. Claude
-roles are checked against the transcripts under `$CLAUDE_CONFIG_DIR/projects`, else
-`$HOME/.claude/projects`; Codex roles share one control connection, opened only when a selected
-bound role is on Codex. Exits 0 when there is no problem, else 1 after the report. An unknown app
-or role is `address-unknown`, and a missing registry `registry-missing`.
+- `kind` is `crew`, `session` or `socket`; `subject` is the crew, the session name or the socket
+  path.
+- `exists` and `running` are true, false or null when unknown. `socket` is whether the Codex
+  control socket answered, null for other harnesses. `items` are the items the session has, and
+  `lost` those another session took from it since its last start.
+- Problems: `conversation-missing`, `conversation-unknown` (the harness could not be read) and
+  `codex-socket-unavailable`. A session that is not running is neither a problem nor a warning. A
+  crew without sessions is the warning `crew-empty`.
+- Claude sessions are checked against the transcripts under `$CLAUDE_CONFIG_DIR/projects`, else
+  `$HOME/.claude/projects`; Codex sessions share one control connection, opened only when a
+  checked session is on Codex. Exits 0 when there is no problem, else 1 after the report.
 
-Coordination Kit owns what needs a conversation ID: binding with `role join`, `role list`,
-`role check`. Workspace Kit owns what needs a process or a terminal pane, so neither
-command reports process or pane facts.
+Coordination Kit owns what needs a conversation ID: `crew join`, `crew list` and `crew check`.
+Workspace Kit owns what needs a process or a terminal pane.
 
 #### Codex control socket
 
-Wakes, `role list` and `role check` use `$CODEX_CONTROL_SOCKET` when it is set, else
-`$HOME/.codex/app-server-control/app-server-control.sock`. Selection reads nothing. A set
-`CODEX_CONTROL_SOCKET` that is not a nonempty absolute path, or a relative `HOME` without it,
-never falls back to the default: `role list` refuses with `codex-control-socket-invalid` when it
-would report the socket, and `role check` reports each bound Codex role as
-`codex-socket-unavailable`.
+Wakes, `crew list` and `crew check` use `$CODEX_CONTROL_SOCKET` when it is set, else
+`$HOME/.codex/app-server-control/app-server-control.sock`. A set `CODEX_CONTROL_SOCKET` that is
+not a nonempty absolute path, or a relative `HOME` without it, never falls back to the default:
+`crew list` refuses with `codex-control-socket-invalid` when it would report the socket, and
+`crew check` reports `codex-socket-unavailable`.
 
-### role rename
+### app rename and crew rename
 
 ```text
-coordination-kit role rename FROM TO
+coordination-kit app rename OLD NEW
+coordination-kit crew rename APP/OLD APP/NEW
 ```
 
-Renames an app (`role rename OLD NEW`, where a bare name is the app itself, not its default role)
-or one role of an app (`role rename APP/OLD APP/NEW`) everywhere in one step:
+Renames an app, or one crew of an app, everywhere in one step:
 
-- `coordination-kit.json`: the app key, or the role in `roles` and `defaultRole`.
+- `coordination-kit.json`: the app key, or the crew in `roles` and `defaultRole`.
 - The store: a `name.renamed` event in the journal. Events keep the names they recorded and read
-  under the new one: messages, questions, holds, sessions, work records and their
-  owners, and `FROM:WORK_ID` references in hold targets, links and transfers.
-- The registry's role keys, app operations, bus owners and transfer roles, keeping each binding.
+  under the new one: messages, questions, holds, sessions, work records and their owners, and
+  `OLD:WORK_ID` references in hold targets and links.
+- The registry: each session's crew. Session names do not change.
 - Each work file in an app's working tree whose `owner` names the former identity.
 
 Other kits' state folders keep their paths. Commit `coordination-kit.json` and the rewritten work
@@ -466,66 +469,59 @@ never configured again.
 
 - The operator or a session of the renamed app may rename; another session is refused with
   `rename-not-authorized`.
-- An app with a role, two roles of different apps, `APP/*` and `FROM` equal to `TO` are usage
-  errors.
+- `app rename` with `APP/CREW`, `crew rename` without, two crews of different apps and `OLD` equal
+  to `NEW` are usage errors.
 - Refusals (exit 3): `rename-reserved`, either name is `coordination-kit/operator` or
-  `coordination-kit/watchdog`; `rename-unknown`, `FROM` is not configured, or was renamed to
-  another name; `rename-target-exists` with `TO` as `reason`, `TO` is configured, is a former
-  name or is a [retired](#role-retire) app.
+  `coordination-kit/watchdog`; `rename-unknown`, `OLD` is not configured, or was renamed to
+  another name; `rename-target-exists` with `NEW` as `reason`, `NEW` is configured, is a former
+  name or is a [retired](#app-retire) app.
 - `config-conflict` and `registry-conflict` (exit 1): the configuration or registry changed
   during the command; run it again.
 
 The configuration is written first and the journal last. When the command stops in between, run
-it again: with `TO` configured and `FROM` not, it finishes the registry, the work files and the
+it again: with `NEW` configured and `OLD` not, it finishes the registry, the work files and the
 journal record and reports `resumed: true`. Prints `{schema, kind, from, to, roles: [{from, to}],
 config, registry: {revision} | null, workFiles: [{path, from, to}], resumed}`.
 
-### role retire
+### app retire
 
 ```text
-coordination-kit role retire APP
+coordination-kit app retire APP
 ```
 
 Removes an app from this root, for an app that has moved to another root or ended:
 
 - `coordination-kit.json`: the app's entry.
-- The registry: the app's role keys and `operations` entry, and its roles in transfers.
-- The store: an `app.retired` event with the app and its role keys. The app's history stays in the
+- The registry: the app's sessions.
+- The store: an `app.retired` event with the app and its crews. The app's history stays in the
   journal and reads as before; [work list](#work-list) omits its records, and a send to it is
   refused with `recipient-unregistered`, as for any address the configuration does not name.
-- The state directory: the roles' channel status and wake files, which the channel server and
-  wakes write again for a configured role.
+- The state directory: the sessions' wake files, wake server files and wake locks.
 
 Work files, instructions files and the app's checkout are unchanged. The app may be configured
 again, in this root or another: its history then reads again, and a later retirement records
 another event.
 
 - Only the operator or a session of the app at `.` may retire; another session is refused with
-  `retire-not-authorized`. `APP/ROLE` is a usage error.
+  `retire-not-authorized`. `APP/CREW` is a usage error.
 - Refusals (exit 3): `retire-unknown`, `APP` is not configured and nothing remains of an earlier
-  retirement; `retire-root-app`, `APP` is the app at `.`; `retire-bus-owner`, a role of `APP` owns
-  another app's bus, with `reason` `ROLE owns OTHER`.
+  retirement; `retire-root-app`, `APP` is the app at `.`.
 - `retire-blocked` (exit 3) names everything that keeps the app from retiring. `reason` lists
   each blocker as `KIND ID`, and the line adds `app` and `blockers`, each `{id, kind, settle}`
   where `settle` says how to clear it:
 
   | Kind              | ID            | Blocks while                                                                      |
   | ----------------- | ------------- | --------------------------------------------------------------------------------- |
-  | `session`         | `ROLE`        | The role's session runs: see below.                                               |
-  | `session-unknown` | `ROLE`        | The Codex control socket does not answer, so whether the session runs is unknown. |
-  | `hold`            | hold ID       | An active hold is owned by a role of the app or holds one, the app or its work.   |
-  | `question`        | question ID   | A role of the app has a pending question.                                         |
-  | `message`         | message ID    | A message to a role of the app is not closed, collected or not.                   |
-  | `work`            | `APP:WORK_ID` | A work item of the app, or owned by one of its roles, is started and unfinished.  |
+  | `session`         | session name  | A session of the app runs.                                                        |
+  | `session-unknown` | session name  | The Codex control socket does not answer, so whether the session runs is unknown. |
+  | `hold`            | hold ID       | An active hold is owned by a crew of the app or holds one, the app or its work.   |
+  | `question`        | question ID   | A crew of the app has a pending question.                                         |
+  | `message`         | message ID    | A message to a crew of the app is not closed, collected or not.                   |
+  | `work`            | `APP:WORK_ID` | A work item of the app, or owned by one of its crews, is started and unfinished.  |
   | `work-file`       | `APP:WORK_ID` | The journal closes an item whose committed work file is still open.               |
 
   The journal stays in this root, so an item closed only there would read as open in the next one.
   Commit the status that `settle` names on the app's default branch.
-
-  A session runs on the role's effective harness when: on Claude, the PID in the role's channel
-  status file is alive and its command line is still the recorded channel server's; on Mistral, a
-  live session marker names the role's conversation; on Codex, the app server lists the role's
-  thread as loaded.
 
   ```json
   {
@@ -547,10 +543,10 @@ another event.
   during the command; run it again.
 
 The command records the retirement in `.coordination-kit/retire/APP.json` before it writes the
-configuration, then removes the app from the registry, records the event last and removes the
-record. When it stops in between, run it again: with the record present it finishes the
-registry, the event and the files and reports `resumed: true`. An app removed from the
-configuration by hand while the registry keeps its keys retires with the checks above. Prints
+configuration, then removes the app's sessions from the registry, records the event last and
+removes the record. When it stops in between, run it again: with the record present it finishes
+the registry, the event and the files and reports `resumed: true`. An app removed from the
+configuration by hand while the registry keeps its sessions retires with the checks above. Prints
 `{schema, app, roles, config, registry: {revision} | null, event: {key, seq}, removed, resumed}`,
 where `removed` lists the files removed.
 
@@ -577,14 +573,15 @@ Resumes workspace wakes and prints `{"schema": 1, "paused": false}`.
 coordination-kit wake serve [--poll DURATION]
 ```
 
-The stdio MCP server a Claude session starts from its MCP configuration. It serves the role bound
-to the session's `CLAUDE_CODE_SESSION_ID`, or the role its `/clear` lineage reaches, and emits one
-notification per wake of that role. A process without a Claude session is refused with
-`session-required`. `--poll`, a positive [duration](#durations), defaults to `5s`. See [wake channel](messages.md#wake-channel).
-After an install the server
-[replaces itself](messages.md#replacement-after-an-install) with the new CLI. Wakes for a server that has
-not are guarded with `channel-server-stale`; see
-[stale channel server](messages.md#stale-channel-server).
+The stdio MCP server a Claude session starts from its MCP configuration. It serves the session
+whose conversation, or a conversation it was cleared from, is the launching
+`CLAUDE_CODE_SESSION_ID`, and emits one notification per wake of that session. It records its
+status in `.coordination-kit/wake/NAME.server.json`, which makes the session count as running. A
+process without a Claude session is refused with `session-required`. `--poll`, a positive
+[duration](#durations), defaults to `5s`. See [wake server](messages.md#wake-channel). After an
+install the server [replaces itself](messages.md#replacement-after-an-install) with the new CLI.
+Wakes for a server that has not are guarded with `wake-server-stale`; see
+[stale wake server](messages.md#stale-channel-server).
 
 ## Messages
 
@@ -735,7 +732,7 @@ app (scope `app:APP`, which also holds roles added to the app later), or `APP:WO
 item. Without `HOLD_ID` the ID is generated as `h-<owner>-<n>`, the owner's address with slashes
 and underscores as dashes. Until it is released, a hold withholds wakes of each role it holds and
 refuses `work start` of each item it covers: the item itself, or any item a held role owns.
-`role join` counts a role's active holds.
+`crew join` counts a crew's active holds.
 
 ### hold release
 
@@ -807,7 +804,7 @@ Lists the open work of every configured app: each item with its app, title, owne
 `blocked`, `closedAt` and `commit`. An open item is a work file on the default branch, joined with
 its [store work record](store.md), whose milestone is not `done`, `declined`, `cancelled` or
 `superseded`. A store record without a work file keeps its item, except the records of an app
-[retired](#role-retire) and not configured again. Prints
+[retired](#app-retire) and not configured again. Prints
 `{schema, status, match: null, query: null, items, apps, store, complete}`.
 
 With `TEXT`, lists the items, open or closed, whose ID or title matches it: an exact ID first, then

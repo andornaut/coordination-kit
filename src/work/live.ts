@@ -6,7 +6,7 @@ import { realpathSync } from "node:fs";
 import type { ForgeCi } from "../adapters/forge/index.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { type GitRunner, repositoryRoot } from "../core/git.ts";
-import { resolveHarness } from "../registry/resolve.ts";
+import { crewLead } from "../registry/crews.ts";
 import type { Registry } from "../registry/schema.ts";
 import { registeredRole } from "../store/addresses.ts";
 import { registry, withStore as withStoreService } from "../store/context.ts";
@@ -293,7 +293,7 @@ function workActionNotice(
     written.duplicate ||
     recipient === null ||
     recipient === actor.role ||
-    !Object.hasOwn(at.registry.roles, recipient)
+    crewLead(at.registry, recipient) === undefined
   ) {
     return result;
   }
@@ -386,7 +386,7 @@ export function workBlock(
   const owner =
     input.owner === undefined
       ? null
-      : registeredRole(context.layout, at.registry, input.owner, "owner-unregistered");
+      : registeredRole(context.layout, input.owner, "owner-unregistered");
   return withWorkWrite(context, at, (store, at) => {
     const written = blockWork(store, actor, { owner, reason: input.reason, ref: at.ref });
     return workActionNotice(store, at, actor, written, "blocked", owner);
@@ -440,7 +440,7 @@ function reviewCheckout(context: WorkContext, item: ItemRef): string {
 function reviewInput(context: WorkContext, at: Target, root: string) {
   const override = aiReviewOverride(at.file.fields["ai-review"]);
   return {
-    effectiveHarness: () => resolveHarness(at.registry, at.owner),
+    effectiveHarness: () => crewLead(at.registry, at.owner)?.harness,
     layout: context.layout,
     ...(override === undefined ? {} : { override }),
     env: context.env,

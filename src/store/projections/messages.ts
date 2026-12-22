@@ -76,12 +76,14 @@ const RECENT_FAILURES = 20;
 
 /**
  * Guard reasons the recipient's own state explains: its pending question, a hold on it or its
- * app, and a workspace wake pause. These wakes are expected to wait, so they never count.
+ * app, no running session and a workspace wake pause. These wakes are expected to wait, so they
+ * never count.
  */
 const EXPECTED_GUARDS: ReadonlySet<string | null> = new Set([
   "manual-inbox-required",
   "recipient-hold-active",
   "recipient-question-pending",
+  "session-not-running",
   "workspace-wake-paused",
 ]);
 
@@ -160,6 +162,7 @@ function wakeAttempt(index: ProjectionIndex, event: StoredEvent): void {
     outcome: guarded ? "guarded" : null,
     role,
     seq: event.seq,
+    session: guarded ? null : text(p, "session"),
   });
   if (guarded) {
     wakeFailed(index, role, id, text(p, "reason"));

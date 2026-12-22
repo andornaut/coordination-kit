@@ -4,20 +4,28 @@ import { describe, expect, it, vi } from "vitest";
 
 import { wakeFilePath } from "../../adapters/claude/wakeFile.ts";
 import { main } from "../../cli.ts";
-import { TEST_CLOCK, TEST_CONTEXT, TEST_HOST } from "../../core/testFixtures.ts";
-import { readRegistry, updateRegistry } from "../../registry/store.ts";
+import { TEST_CONTEXT, TEST_HOST } from "../../core/testFixtures.ts";
+import { readRegistry } from "../../registry/store.ts";
 import { Store } from "../../store/db.ts";
 import { openQuestion, recordQuestionAnswer } from "../../store/decisions/questions.ts";
 import { readInbox, sendMessage } from "../../store/messages/messages.ts";
 import { wakeRecipient, wakeState } from "../../store/messages/wake.ts";
-import { COORDINATOR, GAME, storeFixture, TECH, TECH_CODEX } from "../../store/testStore.ts";
+import { COORDINATOR, GAME, storeFixture, TECH_CODEX } from "../../store/testStore.ts";
 
 const ROLE = `${GAME}/tech`;
 const VIBE = "00000000-0000-4000-8000-0000000000e1";
 const ACTOR = { role: ROLE, nativeId: VIBE };
 
+/** The tech crew's only session is on Mistral. */
 function setup() {
-  const fixture = storeFixture();
+  const fixture = storeFixture((sessions) => {
+    const others = sessions.filter(({ crew }) => crew !== ROLE);
+    sessions.splice(0, sessions.length, ...others, {
+      conversation: VIBE,
+      crew: ROLE,
+      harness: "mistral",
+    });
+  });
   const run = async (args: string[], env: NodeJS.ProcessEnv = {}) => {
     let out = "";
     let err = "";
@@ -40,29 +48,21 @@ function setup() {
       store.close();
     }
   };
-  const bind = () =>
-    updateRegistry(TEST_CLOCK, fixture.layout, readRegistry(fixture.layout).revision, (draft) => {
-      draft.roles[ROLE]!.harness = "mistral";
-      draft.roles[ROLE]!.conversations.mistral = VIBE;
-    });
-  return { ...fixture, bind, read, run };
+  return { ...fixture, read, run };
 }
 
 describe("Mistral harness core", () => {
   it("lists a registered Mistral ID but cannot verify it or attribute an unidentified Vibe caller", async () => {
-    const { bind, layout, read, run } = setup();
-    bind();
+    const { layout, read, run } = setup();
     const before = readRegistry(layout);
-    expect((await run(["role", "list", ROLE])).json.roles[0]).toMatchObject({
-      harness: "mistral",
-      conversations: { mistral: VIBE, claude: TECH, codex: TECH_CODEX },
+    const { crews } = (await run(["crew", "list"])).json;
+    expect(crews.find(({ address }: { address: string }) => address === ROLE)).toMatchObject({
+      sessions: [{ conversation: VIBE, harness: "mistral", mistralSession: null }],
     });
-    expect((await run(["role", "check", ROLE])).json).toMatchObject({
-      ok: false,
-      roles: [{ harness: "mistral", conversation: VIBE, bound: true, exists: null, socket: null }],
-      problems: [{ code: "conversation-unknown" }],
+    expect((await run(["crew", "check", ROLE])).json).toMatchObject({
+      sessions: [{ conversation: VIBE, exists: null, harness: "mistral", running: false }],
     });
-    expect((await run(["role", "join", ROLE], { VIBE_SESSION: "1" })).err).toContain(
+    expect((await run(["crew", "join", ROLE], { VIBE_SESSION: "1" })).err).toContain(
       "caller-unbound",
     );
     expect((await run(["msg", "inbox"], { VIBE_SESSION: "1" })).err).toContain("caller-unbound");
@@ -73,9 +73,8 @@ describe("Mistral harness core", () => {
     expect(read((store) => store.events())).toEqual([]);
   });
 
-  it("keeps Mistral inbox originals durable and manual guards out of the failure streak", async () => {
-    const { bind, layout } = setup();
-    bind();
+  it("keeps inbox messages durable and a crew without a running session out of the failure streak", async () => {
+    const { layout } = setup();
     const store = Store.forLayout(TEST_CONTEXT, layout);
     const connect = vi.fn();
     try {
@@ -91,10 +90,10 @@ describe("Mistral harness core", () => {
         );
         // eslint-disable-next-line no-await-in-loop
         const result = await wakeRecipient({ store, layout, env: {}, ports: { connect } }, ROLE);
-        expect(result).toMatchObject({ status: "guarded", reason: "manual-inbox-required" });
+        expect(result).toMatchObject({ reason: "session-not-running", status: "guarded" });
       }
       expect(connect).not.toHaveBeenCalled();
-      expect(existsSync(wakeFilePath(layout, ROLE))).toBe(false);
+      expect(existsSync(wakeFilePath(layout, "archie-tech"))).toBe(false);
       expect(store.index.get("wake_failures", [ROLE])).toBeUndefined();
       expect(wakeState(store, ROLE)).toEqual({ pending: true, outstanding: null });
       expect(readInbox(store, ACTOR, {}).messages).toHaveLength(3);

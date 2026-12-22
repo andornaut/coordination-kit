@@ -1,6 +1,5 @@
 // `work sync [APP]`: the app's work journal, shared on its journal branch of the app's checkout.
 // APP defaults to the app holding the working directory, else the only app.
-import { readRegistry, RegistryMissing } from "../registry/store.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
 import { type App, appAt, appNamed, ITEM_ID } from "../work/apps.ts";
 import type { WorkContext } from "../work/context.ts";
@@ -9,18 +8,7 @@ import type { Resolution } from "../work/sync.ts";
 import { Usage, type Values, verbFamily } from "./args.ts";
 import { WORK_SYNC_OPTIONS, workContext } from "./work.ts";
 
-const journal = verbFamily((io, root) => {
-  const context = workContext(io, root);
-  try {
-    readRegistry(context.layout);
-  } catch (error) {
-    if (error instanceof RegistryMissing) {
-      throw new ReasonedStoreError("registry-missing", "run init in this checkout first");
-    }
-    throw error;
-  }
-  return context;
-});
+const journal = verbFamily(workContext);
 
 function selectApp(context: WorkContext, name: string | undefined): App {
   const app =

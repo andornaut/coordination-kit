@@ -1,10 +1,11 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { bare, execute } from "../lib/adapter.ts";
 import { workspaces } from "../lib/cases.ts";
+import { Channel } from "../lib/claude-fixture.ts";
 import type { Workspace } from "../lib/workspace.ts";
 
 const COORDINATOR = "00000000-0000-4000-8000-0000000000b1";
@@ -30,20 +31,19 @@ interface InboxMessage {
 describe("wake recovery", () => {
   const workspace = workspaces();
 
-  it("reports a role whose wakes keep failing to the root app's role", async () => {
+  it("reports a crew whose wakes keep failing to the root app's crew", async () => {
     const ws = workspace();
     const tech = `${ws.game}/tech`;
-    ws.writeRegistry({
-      harness: "claude",
-      revision: 1,
-      roles: {
-        "game-coordinator": { conversations: { claude: COORDINATOR } },
-        [tech]: { conversations: { claude: TECH } },
-      },
-      schema: 1,
+    ws.writeSessions([
+      { conversation: COORDINATOR, crew: "game-coordinator", harness: "claude" },
+      { conversation: TECH, crew: tech, harness: "claude" },
+    ]);
+    const server = await Channel.serve(ws, TECH, "fixture-tech");
+    onTestFinished(async () => {
+      await server.close();
     });
-    // A directory where the role's wake file belongs makes each Claude wake fail.
-    mkdirSync(join(ws.coordinator, ".coordination-kit", "wake", "roles", ws.game, "tech.json"), {
+    // A directory where the session's wake file belongs makes each Claude wake fail.
+    mkdirSync(join(ws.coordinator, ".coordination-kit", "wake", "fixture-tech.json"), {
       recursive: true,
     });
     const send = (n: number) =>

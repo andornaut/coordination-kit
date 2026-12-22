@@ -9,8 +9,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { packagedDocs } from "./docs-check.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const SKILLS = ["skills/coordination-lifecycle/SKILL.md", "skills/coordination-session/SKILL.md"];
-const METADATA = ["LICENSE", "SOURCE_COMMIT", "package.json", ...packagedDocs(root), ...SKILLS];
+const METADATA = ["LICENSE", "SOURCE_COMMIT", "package.json", ...packagedDocs(root)];
 
 beforeAll(() => {
   if (!existsSync(join(root, "dist/cli.js"))) {
@@ -44,7 +43,7 @@ describe("dist/cli.js", () => {
 });
 
 describe("packed package", () => {
-  it("contains exactly the CLI bundle, skills and metadata", () => {
+  it("contains exactly the CLI bundle and metadata", () => {
     const [pack] = JSON.parse(
       execFileSync("npm", ["pack", "--dry-run", "--json", "--offline", "--ignore-scripts"], {
         cwd: root,
@@ -60,7 +59,6 @@ describe("packed package", () => {
     expect(METADATA.filter((path) => path.startsWith("docs/") && !files.includes(path))).toEqual(
       [],
     );
-    expect(files.filter((path) => path.startsWith("skills/"))).toEqual(SKILLS);
     expect(files.filter((path) => path.startsWith("docs/work/"))).toEqual([]);
     expect(dist).toEqual(["dist/cli.js"]);
     expect(readdirSync(join(root, "dist"))).toEqual(["cli.js"]);

@@ -32,7 +32,12 @@ function populate(store: Store): void {
   }
   finishWork(store, TECH_ACTOR, { owner: TECH_ACTOR.role, ref: ref("adw-0001") });
   for (const key of ["first", "second"]) {
-    recordSession(store, TECH_ACTOR, { harness: "claude", key, version: "21.0.0" });
+    recordSession(store, TECH_ACTOR, {
+      harness: "claude",
+      key,
+      session: "archie-tech",
+      version: "21.0.0",
+    });
   }
   openQuestion(store, TECH_ACTOR, { title: "Which palette?" });
   setHold(store, TECH_ACTOR, { reason: "Paused", scope: "role" });

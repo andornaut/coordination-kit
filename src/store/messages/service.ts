@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 
 import { isCanonicalUuid, NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
+import { roleKeys } from "../../core/configuration/config.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { registeredRecipient, senderAddress } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
@@ -99,7 +100,7 @@ export async function storeSend(
   request: SendRequest,
 ): Promise<SendOutput> {
   const roles = registry(context);
-  const to = registeredRecipient(context.layout, roles, request.to, "recipient-unregistered", {
+  const to = registeredRecipient(context.layout, request.to, "recipient-unregistered", {
     defaultRole: request.defaultRole === true,
   });
   if (request.from !== undefined) {
@@ -262,7 +263,7 @@ export async function storeTransfer(
   const roles = registry(context);
   const actor = identifyCaller(roles, context.env, context.layout);
   const authority = {
-    registeredRoles: new Set(Object.keys(roles.roles)),
+    registeredRoles: new Set(roleKeys(context.layout.config)),
     workOwner: workTarget,
   };
   return withStore(context, (store) => ({

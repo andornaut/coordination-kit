@@ -8,15 +8,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { main } from "../cli.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
-import {
-  CLAUDE_COORDINATOR,
-  CLAUDE_TECH,
-  CODEX_TECH,
-  TEST_CLOCK,
-  TEST_CONTEXT,
-} from "../core/testFixtures.ts";
-import type { Registry } from "../registry/schema.ts";
-import { createRegistry } from "../registry/store.ts";
+import { CLAUDE_COORDINATOR, CLAUDE_TECH, CODEX_TECH, TEST_CONTEXT } from "../core/testFixtures.ts";
+import { registerSessions } from "../registry/testRegistry.ts";
 import { Store } from "../store/db.ts";
 import { openQuestion, setHold } from "../store/decisions/questions.ts";
 import { sendMessage } from "../store/messages/messages.ts";
@@ -65,28 +58,11 @@ function buildFixture(): string {
     })}\n`,
   );
   const layout = loadLayout(root);
-  createRegistry(TEST_CLOCK, layout, {
-    harness: "claude",
-    host: { nativeProjectId: "project-1", root: "." },
-    operations: {},
-    roles: {
-      "game-coordinator": {
-        conversations: { claude: CLAUDE_COORDINATOR },
-        ownership: "active",
-      },
-      [`${GAME}/art`]: {
-        conversations: { codex: CODEX_TECH },
-        ownership: "active",
-      },
-      [`${GAME}/tech`]: {
-        conversations: { claude: CLAUDE_TECH },
-        ownership: "active",
-      },
-      [KIT]: { conversations: {}, ownership: "active" },
-    },
-    schema: 1,
-    transfers: [],
-  } as unknown as Omit<Registry, "revision" | "updatedAt">);
+  registerSessions(layout, [
+    { conversation: CLAUDE_COORDINATOR, crew: "game-coordinator" },
+    { conversation: CODEX_TECH, crew: `${GAME}/art`, harness: "codex" },
+    { conversation: CLAUDE_TECH, crew: `${GAME}/tech` },
+  ]);
 
   const store = Store.forLayout(TEST_CONTEXT, layout);
   const importer = { nativeId: null, role: "game-coordinator" };
@@ -152,7 +128,7 @@ describe("status", () => {
       "pendingQuestions",
       "root",
       "schema",
-      "staleChannels",
+      "staleServers",
       "store",
       "unread",
       "wakes",
@@ -160,8 +136,8 @@ describe("status", () => {
     expect(status).toMatchObject({
       complete: true,
       filters: { address: null },
-      schema: 3,
-      staleChannels: [],
+      schema: 4,
+      staleServers: [],
       store: { status: "available" },
       wakes: { paused: false },
     });

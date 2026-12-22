@@ -125,29 +125,31 @@ export function firstMessageWake(
   return { blocker, outcome, reason, wake };
 }
 
-/** A role whose latest wake was guarded because its channel server runs code no longer installed. */
-export interface StaleChannel {
-  readonly role: string;
+/** A session whose latest wake was guarded because its wake server runs code no longer installed. */
+export interface StaleServer {
+  readonly session: string;
+  readonly crew: string;
   readonly wake: string;
   readonly at: string;
 }
 
-export function staleChannels(store: Reader): StaleChannel[] {
+export function staleServers(store: Reader): StaleServer[] {
   const latest = new Map<string, ProjectionRow>();
   for (const row of store.index.rows("wakes")) {
-    const role = row.role as string;
-    if (Number(row.seq) > Number(latest.get(role)?.seq ?? 0)) {
-      latest.set(role, row);
+    const session = row.session as string | null;
+    if (session != null && Number(row.seq) > Number(latest.get(session)?.seq ?? 0)) {
+      latest.set(session, row);
     }
   }
   return [...latest.values()]
-    .filter(({ detail, outcome }) => outcome === "guarded" && detail === "channel-server-stale")
+    .filter(({ detail, outcome }) => outcome === "guarded" && detail === "wake-server-stale")
     .map((row) => ({
       at: String(row.completed_at ?? row.at),
-      role: row.role as string,
+      crew: row.role as string,
+      session: row.session as string,
       wake: row.id as string,
     }))
-    .sort((left, right) => left.role.localeCompare(right.role));
+    .sort((left, right) => left.session.localeCompare(right.session));
 }
 
 export function unreadMessages(store: Reader, role: string | null): UnreadMessage[] {

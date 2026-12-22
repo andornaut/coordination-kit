@@ -1,18 +1,18 @@
 # Registry
 
-The [registry](../reference/registry.md) records each role's ownership and conversation ID per
-harness, keyed by the role's address. Configuration and events name roles, never conversation IDs,
-so a rebind changes no other record. Each send resolves the recipient's binding from the
-current registry, so a change applies to the next send, and an unbound role is reported, never
-taken as clearance.
+The [registry](../reference/registry.md) lists each crew's sessions: a harness, a conversation ID
+and a name unique in the root. Configuration and events name crews and sessions, never conversation
+IDs, so a new conversation changes no other record. Each wake resolves its target from the current
+registry, so a change applies to the next send.
 
-`role join` is the one way a session binds itself. A Claude
-`/clear` gives the session a new conversation ID; `role join` rebinds the role only when the transcript
-proves the lineage from exactly one role's binding (see
-[rebind after /clear](../reference/store.md#rebind-after-clear)). `role list` and `role check` read the registry and send nothing.
+A session joins with `crew join`, or a launcher joins it with `crew join --harness --conversation`.
+A Claude `/clear` gives the session a new conversation ID; the session's first command records it
+once the transcript proves the lineage. A session stays a member when it stops, so its next start
+resumes; only `crew leave` removes it. Whether it runs is read from the harness when needed, never
+stored. `crew list` and `crew check` read the registry and send nothing.
 
-Every role works in its app's primary checkout on the default branch, and changes are made in a
-worker worktree per work item, so a role has no directory of its own to record. Its working
+Every crew works in its app's primary checkout on the default branch, and changes are made in a
+worker worktree per work item, so a session has no directory of its own to record. Its working
 directory is derived from the app's `path`, which needs no command to change and cannot drift from
 the layout. See [role directories](../reference/configuration.md#role-directories).
 

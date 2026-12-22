@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { runningServer } from "../../adapters/claude/testFixture.ts";
 import { main } from "../../cli.ts";
 import { OPERATOR } from "../../core/address.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
@@ -35,19 +36,9 @@ function cli(root: string, cwd: string, env: NodeJS.ProcessEnv) {
   };
 }
 
-/** A store fixture that also registers the single-role `delivery-kit`. */
-function kitFixture() {
-  return storeFixture((roles) => {
-    roles["delivery-kit"] = {
-      conversations: {},
-      ownership: "active",
-    };
-  });
-}
-
 describe("msg send", () => {
   it("derives the ID from the sender and key, so a retry returns the first original", async () => {
-    const { base, root } = kitFixture();
+    const { base, root } = storeFixture();
     writeFileSync(join(base, "body.txt"), "Run complete.\n");
     writeFileSync(join(base, "changed.txt"), "Changed.\n");
     const shell = cli(root, base, {});
@@ -101,7 +92,7 @@ describe("msg send", () => {
   });
 
   it("sends from the session, the operator or an explicit --from", async () => {
-    const { base, layout, root } = kitFixture();
+    const { base, layout, root } = storeFixture();
     const shell = cli(root, base, {});
     const tech = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
     const body = ["--to", "game-coordinator", "--body", "x"];
@@ -166,7 +157,7 @@ describe("msg send", () => {
   });
 
   it("prints a permanent refusal as one JSON line with exit 3 and usage errors with exit 2", async () => {
-    const { base, root } = kitFixture();
+    const { base, root } = storeFixture();
     const shell = cli(root, base, {});
     const refused = (code: string) => ({
       code: EXIT_REFUSED,
@@ -333,7 +324,8 @@ describe("store message commands", () => {
   });
 
   it("runs send, inbox, close, peek, history and rebuild with JSON output", async () => {
-    const { base, root } = storeFixture();
+    const { base, layout, root } = storeFixture();
+    await runningServer(layout, "archie-tech");
     writeFileSync(join(base, "body.txt"), "Exact body.\n\n");
     const coordinator = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
     const tech = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });

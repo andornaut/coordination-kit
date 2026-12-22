@@ -3,6 +3,7 @@ import { basename, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { runningServer } from "../adapters/claude/testFixture.ts";
 import { wakeFilePath } from "../adapters/claude/wakeFile.ts";
 import { main } from "../cli.ts";
 import { classify } from "../commands/args.ts";
@@ -10,7 +11,7 @@ import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.
 import { loadLayout } from "../core/configuration/layout.ts";
 import type { GitRunner } from "../core/git.ts";
 import { TEST_CLOCK, TEST_CONTEXT, TEST_HOST } from "../core/testFixtures.ts";
-import { updateRegistry } from "../registry/store.ts";
+import { registerSessions, type SessionInput } from "../registry/testRegistry.ts";
 import { Store, storePath } from "../store/db.ts";
 import {
   cancelQuestion,
@@ -129,12 +130,12 @@ function nameDefaultBranch(repo: string, branch: string): void {
   git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", `refs/remotes/origin/${branch}`);
 }
 
-/** The kit's role runs on Codex, so a review from a plain shell runs the Codex reviewer. */
-function codexKit(roles: Record<string, Record<string, unknown>>): void {
-  roles[ROLES.kit]!.harness = "codex";
+/** The kit's lead runs on Codex, so a review from a plain shell runs the Codex reviewer. */
+function codexKit(sessions: SessionInput[]): void {
+  sessions.find(({ crew }) => crew === ROLES.kit)!.harness = "codex";
 }
 
-function kitFixture(change?: (roles: Record<string, Record<string, unknown>>) => void) {
+function kitFixture(change?: (sessions: SessionInput[]) => void) {
   return liveFixture(
     {
       game: {
@@ -159,9 +160,8 @@ describe("work verbs on work-file items", () => {
         game: { "sg-0001": workFile("sg-0001", "Parent", "approved", { owner: ROLES.tech }) },
         kit: { "sk-0001": workFile("sk-0001", "Child", "approved") },
       },
-      (roles) => {
-        roles[ROLES.tech]!.harness = "codex";
-        roles[ROLES.tech]!.conversations = { codex: IDS.tech };
+      (sessions) => {
+        sessions.find(({ crew }) => crew === ROLES.tech)!.harness = "codex";
       },
     );
     const native = fakeCodex(IDS.tech);
@@ -180,19 +180,14 @@ describe("work verbs on work-file items", () => {
   });
 
   it("wakes only the role that can act on new work", async () => {
-    const fixture = liveFixture(
-      {
-        game: { "sg-0001": workFile("sg-0001", "Parent", "approved", { owner: ROLES.tech }) },
-        kit: { "sk-0001": workFile("sk-0001", "Child", "approved") },
-      },
-      (roles) => {
-        roles[ROLES.tech]!.harness = "claude";
-        roles[ROLES.tech]!.conversations = { claude: IDS.tech };
-      },
-    );
+    const fixture = liveFixture({
+      game: { "sg-0001": workFile("sg-0001", "Parent", "approved", { owner: ROLES.tech }) },
+      kit: { "sk-0001": workFile("sk-0001", "Child", "approved") },
+    });
     const kit = live(fixture, IDS.kit, fixture.kit);
     const layout = loadLayout(fixture.root);
-    const wakePath = wakeFilePath(layout, ROLES.tech);
+    await runningServer(layout, "sample-tech");
+    const wakePath = wakeFilePath(layout, "sample-tech");
     const item = itemOf(kit, KIT, "sk-0001");
     const recipient = { nativeId: IDS.tech, role: ROLES.tech };
     const blocked = { owner: ROLES.tech, reason: "Private blocker details" };
@@ -1054,13 +1049,9 @@ describe("apps sharing one checkout", () => {
         review: JSON.parse(REVIEW_POLICY["coordination-kit.json"]).review,
       })}\n`,
     });
-    updateRegistry(TEST_CLOCK, loadLayout(fixture.root), 1, (draft) => {
-      draft.roles.alpha = {
-        conversations: { claude: ALPHA },
-        harness: "codex",
-        ownership: "active",
-      };
-    });
+    registerSessions(loadLayout(fixture.root), [
+      { conversation: ALPHA, crew: "alpha", harness: "codex" },
+    ]);
     const candidate = candidateWorktree(fixture, fixture.root);
     const sha = commit(candidate, "Candidate", { "apps/alpha/change.txt": "candidate diff" });
     const cwd = join(candidate, "apps/alpha");
@@ -1077,12 +1068,7 @@ describe("apps sharing one checkout", () => {
   it("writes a question's decision line into its app's work file, not the checkout root's", async () => {
     const fixture = monorepo();
     const layout = loadLayout(fixture.root);
-    updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
-      draft.roles.alpha = {
-        conversations: { claude: ALPHA },
-        ownership: "active",
-      };
-    });
+    registerSessions(layout, [{ conversation: ALPHA, crew: "alpha" }]);
     const run = async (cwd: string, ...argv: string[]) => {
       const io = liveIo(fixture, cwd, ALPHA);
       const exit = await main(io, argv);
@@ -1152,7 +1138,7 @@ describe("work-file owners after a rename", () => {
       const exit = await main(io, argv);
       return { exit, ...io.output() };
     };
-    const renamed = await run("role", "rename", ROLES.art, painter);
+    const renamed = await run("crew", "rename", ROLES.art, painter);
     expect(renamed.exit, renamed.err).toBe(EXIT_OK);
     // The rewritten work file is not committed and the configuration records no former name.
     git(fixture.game, "checkout", "--", ".");

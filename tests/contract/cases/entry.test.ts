@@ -60,7 +60,7 @@ describe("entry", () => {
 
   it("the built CLI takes its root from COORDINATION_KIT_ROOT", async () => {
     const ws = workspace();
-    const ok = appCommand(ws, ["role", "check"]);
+    const ok = appCommand(ws, ["crew", "check"]);
     const result = await execute({
       ...ok,
       argv: [process.execPath, ok.argv[1]!, "question", "list"],

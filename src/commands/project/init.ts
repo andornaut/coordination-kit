@@ -16,8 +16,7 @@ import { writeDurable, writeJsonDurable } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { type GitRunner, isIgnored, systemGit } from "../../core/git.ts";
 import { ValidationError } from "../../core/validate.ts";
-import type { Registry } from "../../registry/schema.ts";
-import { createRegistry, readRegistry } from "../../registry/store.ts";
+import { readRegistry } from "../../registry/store.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
 import { fail, parseOptions, systemClock, text, Usage, usage, type Values } from "../args.ts";
 import { command, INSTRUCTIONS, managedSection, newlineOf, withSection } from "./instructions.ts";
@@ -92,26 +91,13 @@ function assertStateIgnored(git: GitRunner, root: string): void {
   }
 }
 
-function seed(config: ProjectSettings): Omit<Registry, "revision" | "updatedAt"> {
-  return {
-    harness: "codex",
-    host: { nativeProjectId: config.project.id, root: "." },
-    operations: {},
-    roles: Object.fromEntries(
-      config.project.roles.map((role) => [role, { conversations: {}, ownership: "active" }]),
-    ),
-    schema: 1,
-    transfers: [],
-  };
-}
-
 function proposedConfig(values: Values, defaultApp: string, existing?: ProjectSettings) {
   const project = text(values, "app") ?? existing?.project.id ?? defaultApp;
   const previous = existing?.apps[existing.project.id];
   const name = text(values, "name") ?? previous?.name;
   const short = text(values, "short") ?? previous?.short;
   try {
-    // Several roles name the first as the default role `msg send --to APP` and `role join APP` use,
+    // Several roles name the first as the default role `msg send --to APP` and `crew join APP` use,
     // and keep their instructions in the default instructions root `docs/roles`.
     const roles = values.role as string[] | undefined;
     const app = {
@@ -230,7 +216,7 @@ function scaffoldPlan(
       },
       localExclude,
       next: [
-        ...config.project.roles.map((role) => command(entry, repo, `role join ${role}`)),
+        ...config.project.roles.map((role) => command(entry, repo, `crew join ${role}`)),
         command(entry, repo, "work list"),
       ],
       roleInstructions: roleInstructionsPlan(repo, config),
@@ -322,20 +308,19 @@ export const init: Handler = (io, root, args) => {
         if (registryExists && existing === undefined) {
           throw new StoreError("registry-without-config");
         }
-        const current = registryExists ? readRegistry(loadLayout(repo)) : undefined;
         const project = existing ?? requested.config;
         if (existing === undefined) {
           writeJsonDurable(configFile, requested.source, { exclusive: true, mode: 0o644 });
         }
         const layout = loadLayout(repo);
-        const registry = current ?? createRegistry(systemClock, layout, seed(project));
+        const registry = readRegistry(layout);
         const scaffold = applyScaffold(git, io.entry, repo, project);
         io.out(
           jsonLine({
             app: project.project.id,
             configFile,
             defaultRole: project.apps[project.project.id]!.defaultRole,
-            duplicate: existing !== undefined && registryExists,
+            duplicate: existing !== undefined,
             registryFile: layout.registryFile,
             revision: registry.revision,
             roles: project.project.roles,

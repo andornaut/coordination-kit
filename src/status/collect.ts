@@ -29,7 +29,7 @@ import {
 import { workOwner } from "../workfiles/owner.ts";
 import { readStoreWork, type StoreWorkSnapshot } from "./sources.ts";
 
-const STATUS_SCHEMA = 3;
+const STATUS_SCHEMA = 4;
 /** The error that made the store unavailable, kept out of the JSON report. */
 export const statusStoreFailure = Symbol("statusStoreFailure");
 
@@ -101,7 +101,7 @@ export interface StatusReport {
   readonly pendingQuestions: readonly QuestionView[];
   readonly unread: readonly UnreadMessage[];
   readonly activeHolds: readonly HoldView[];
-  readonly staleChannels: StoreWorkSnapshot["staleChannels"];
+  readonly staleServers: StoreWorkSnapshot["staleServers"];
   /** False when a source, such as the store, could not be read and the report is partial. */
   readonly complete: boolean;
   /** Whether workspace wakes are paused (`wake pause`). */
@@ -392,7 +392,7 @@ function storeViews(
   scope: Scope<ScopeApp>,
   storeWork: StoreWorkSnapshot,
   configured: ReadonlySet<string>,
-): Pick<StatusReport, "activeHolds" | "pendingQuestions" | "staleChannels" | "unread"> {
+): Pick<StatusReport, "activeHolds" | "pendingQuestions" | "staleServers" | "unread"> {
   const { all, inScope, nameInScope } = scope;
   const activeHolds = storeWork.holds.filter((hold) => {
     if (all) {
@@ -412,9 +412,9 @@ function storeViews(
     pendingQuestions: storeWork.questions.filter(
       ({ role, state }) => state === "pending" && inScope(role),
     ),
-    // A role no longer configured has no channel to restart.
-    staleChannels: storeWork.staleChannels.filter(
-      ({ role }) => configured.has(role) && inScope(role),
+    // A crew no longer configured has no wake server to restart.
+    staleServers: storeWork.staleServers.filter(
+      ({ crew }) => configured.has(crew) && inScope(crew),
     ),
     unread: storeWork.unread.filter(({ to }) => inScope(to)),
   };

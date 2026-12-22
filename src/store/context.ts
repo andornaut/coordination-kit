@@ -1,9 +1,12 @@
 import { existsSync } from "node:fs";
 
+import { claudeProjectsDir, clearPredecessor } from "../adapters/claude/lineage.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { JsonFileError } from "../core/files/durable.ts";
+import { CONVERSATION_ID_PATTERN } from "../core/validate.ts";
+import { sessionWithConversation, setLineage } from "../registry/crews.ts";
 import type { Registry } from "../registry/schema.ts";
-import { readRegistry } from "../registry/store.ts";
+import { readRegistry, RevisionConflict, updateRegistry } from "../registry/store.ts";
 import { MEMORY, READ_ONLY_CLOCK, Store, type StoreContext } from "./db.ts";
 import type { WakePorts } from "./messages/wake.ts";
 import type { Renames } from "./renames.ts";
@@ -30,21 +33,74 @@ export async function withStore<T>(
   }
 }
 
-/**
- * The validated registry. Without a registry file it refuses `registry-missing`, an invalid one
- * `registry-invalid` and a role key the configuration no longer declares
- * `registry-role-unconfigured`, naming the key to rename; a file that cannot be read is the
- * transient `registry-unavailable`.
- */
-export function registry(context: Pick<StoreServiceContext, "layout">): Registry {
+function readValid(layout: Layout): Registry {
   try {
-    return readRegistry(context.layout);
+    return readRegistry(layout);
   } catch (error) {
     if (error instanceof JsonFileError) {
       throw new StoreError("registry-unavailable");
     }
     throw error;
   }
+}
+
+/**
+ * The validated registry, empty without a registry file. An invalid one refuses
+ * `registry-invalid` and a session of a crew the configuration no longer declares
+ * `registry-role-unconfigured`; a file that cannot be read is the transient `registry-unavailable`.
+ *
+ * When the caller is a Claude conversation no session has, and its transcript proves it was cleared
+ * from a session's conversation, that session moves to the new conversation first, so the first
+ * command after /clear, whichever it is, acts as the session. `cleared` names the conversation it
+ * moved from.
+ */
+export function registry(
+  context: Pick<StoreServiceContext, "clock" | "env" | "layout">,
+): Registry & { readonly cleared?: { readonly from: string } } {
+  for (let attempt = 0; ; attempt++) {
+    const current = readValid(context.layout);
+    const moved = clearedSession(context.env, current);
+    if (moved === undefined) {
+      return current;
+    }
+    try {
+      const next = updateRegistry(context.clock, context.layout, current.revision, (draft) => {
+        const record = draft.sessions.find(({ name }) => name === moved.name)!;
+        record.conversation = moved.conversation;
+        const earlier = (record.clearedFrom ?? []).filter(
+          (id) => id !== moved.from && id !== moved.conversation,
+        );
+        setLineage(record, "clearedFrom", [...earlier, moved.from]);
+      });
+      return { ...next, cleared: { from: moved.from } };
+    } catch (error) {
+      if (!(error instanceof RevisionConflict) || attempt > 0) {
+        throw error instanceof RevisionConflict ? new StoreError("registry-conflict") : error;
+      }
+    }
+  }
+}
+
+/**
+ * The Claude session the calling conversation was cleared from, with that new conversation, when
+ * no session has the calling conversation and its transcript proves the /clear.
+ */
+function clearedSession(env: NodeJS.ProcessEnv, current: Registry) {
+  const conversation = env.CLAUDE_CODE_SESSION_ID;
+  const projects = claudeProjectsDir(env);
+  if (
+    conversation === undefined ||
+    !CONVERSATION_ID_PATTERN.test(conversation) ||
+    projects === null ||
+    sessionWithConversation(current, "claude", conversation) !== undefined
+  ) {
+    return undefined;
+  }
+  const from = clearPredecessor(projects, conversation);
+  const record = from === null ? undefined : sessionWithConversation(current, "claude", from);
+  return record === undefined || from === null
+    ? undefined
+    : { conversation, from, name: record.name };
 }
 
 /**

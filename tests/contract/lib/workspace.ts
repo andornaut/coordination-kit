@@ -18,18 +18,30 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 export const KIT_ROOT = join(HERE, "..", "..", "..");
 const FAKE_TOOLS = ["claude", "docker", "gh", "git"] as const;
 
-export interface RoleRecord {
-  ownership?: string;
-  conversations: { claude?: string | null; codex?: string | null; mistral?: string | null };
+export type Harness = "claude" | "codex" | "mistral";
+
+/** A session a case registers; its name defaults to the crew's base name. */
+export interface SessionInput {
+  crew: string;
+  conversation: string;
+  harness: Harness;
+  name?: string;
+}
+
+export interface SessionRecord {
+  name: string;
+  crew: string;
+  harness: Harness;
+  conversation: string;
+  joinedAt: string;
   [key: string]: unknown;
 }
 
 export interface Registry {
-  schema: 1;
+  schema: 2;
   revision: number;
-  harness: "claude" | "codex" | "mistral";
-  roles: Record<string, RoleRecord>;
-  [key: string]: unknown;
+  updatedAt: string;
+  sessions: SessionRecord[];
 }
 
 export interface GameOptions {
@@ -96,7 +108,6 @@ export class Workspace {
         "game-kit": { path: "../game-kit" },
       },
     });
-    this.writeRegistry({ schema: 1, revision: 1, harness: "claude", roles: {} });
   }
 
   /** Update game-coordinator `coordination-kit.json` fields (for example `apps`). */
@@ -110,28 +121,32 @@ export class Workspace {
   }
 
   /**
-   * Write .coordination-kit/registry.json, completing the 1.0 schema fields a case leaves out. A role
-   * key without an app prefix is configured as a single-role app at the workspace root.
+   * Write .coordination-kit/registry.json with `sessions`, in joining order. A session is named
+   * after its crew's base (the app ID, or SHORT-CREW for an app with several crews) unless it names
+   * itself. A crew without an app prefix is configured as a single-crew app at the workspace root.
    */
-  writeRegistry(registry: Registry): void {
-    const roles = Object.fromEntries(
-      Object.entries(registry.roles).map(([key, role]) => [key, { ownership: "active", ...role }]),
-    );
-    const complete = {
-      updatedAt: "2026-11-04T03:00:00Z",
-      host: { nativeProjectId: "fixture-project", root: "." },
-      operations: {},
-      transfers: [],
-      ...registry,
-      roles,
-    };
-    writeJson(join(this.coordinator, ".coordination-kit", "registry.json"), complete);
+  writeSessions(sessions: readonly SessionInput[]): void {
     const config = this.coordinatorConfig();
-    const apps = { ...(config.apps as Record<string, unknown>) };
-    for (const key of Object.keys(roles)) {
-      if (!key.includes("/") && !Object.hasOwn(apps, key)) apps[key] = { path: "." };
+    const apps = { ...(config.apps as Record<string, { path?: string; short?: string }>) };
+    for (const { crew } of sessions) {
+      if (!crew.includes("/") && !Object.hasOwn(apps, crew)) apps[crew] = { path: "." };
     }
     writeJson(join(this.coordinator, "coordination-kit.json"), { ...config, apps });
+    const records = sessions.map(({ name, ...session }) => {
+      const [app, role] = session.crew.split("/") as [string, string | undefined];
+      const base = role === undefined ? app : `${apps[app]?.short ?? app}-${role}`;
+      return { ...session, joinedAt: "2026-11-04T03:00:00.000Z", name: name ?? base };
+    });
+    this.writeRegistry({
+      revision: 1,
+      schema: 2,
+      sessions: records,
+      updatedAt: "2026-11-04T03:00:00.000Z",
+    });
+  }
+
+  writeRegistry(registry: Registry): void {
+    writeJson(join(this.coordinator, ".coordination-kit", "registry.json"), registry);
   }
 
   registry(): Registry {

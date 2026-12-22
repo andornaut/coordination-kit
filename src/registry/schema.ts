@@ -1,17 +1,13 @@
-// Workspace registry schema version 1, shared by coordination-kit, delivery-kit and the game-sessions skills.
-// The skills own every field except operations.*.lastAdoption, reserved for supported resident-adoption recording.
-// Registry state records ownership; it never proves activation on its own.
-import { RESERVED_ROLES, ROLE_KEY_PATTERN, slugProblem } from "../core/address.ts";
+// The registry, schema 2: the sessions of every crew of the root, in joining order. A session is a
+// harness and a conversation ID with a name unique in the root. The first session of a crew is its
+// lead. A record never proves that a session runs.
+import { RESERVED_ROLES, ROLE_KEY_PATTERN, SLUG } from "../core/address.ts";
 import { roleKeys, type WorkspaceConfig } from "../core/configuration/config.ts";
-import { SHA256_HEX } from "../core/ids.ts";
 import {
   checkArray,
   checkEnum,
   checkInteger,
-  checkMap,
-  checkName,
   checkObject,
-  checkRelativePath,
   checkString,
   CONVERSATION_ID_PATTERN,
   Issues,
@@ -21,13 +17,13 @@ export const HARNESSES = ["claude", "codex", "mistral"] as const;
 export type Harness = (typeof HARNESSES)[number];
 
 /**
- * The most /clear steps followed from a launch conversation to a bound one, and the most
- * predecessors a role's Claude binding records.
+ * The most /clear steps followed from a launch conversation to a recorded one, and the most
+ * predecessors a session records.
  */
 export const LINEAGE_DEPTH = 16;
 
-export const TRANSFER_PHASES = ["source-held", "accepted", "active-confirmed"] as const;
-export type TransferPhase = (typeof TRANSFER_PHASES)[number];
+/** A session name: a crew's base, then `-N` for the second and later sessions of that base. */
+export const SESSION_NAME_PATTERN = new RegExp(`^${SLUG}$`);
 
 /**
  * Who wrote an event. `role` and `nativeId` come from the registry fence for CLI writers, or are
@@ -39,70 +35,36 @@ export interface Actor {
   readonly worker?: string;
 }
 
-export interface Activation {
-  readonly marker: string;
-}
-
-export interface RoleRecord {
-  /** Transport override only; activation is recorded separately. */
-  readonly harness?: Harness;
-  readonly ownership: string;
-  readonly branch?: string;
-  /** Conversation ID per harness. A harness flip keeps the other harness's IDs. */
-  readonly conversations: Readonly<Partial<Record<Harness, string | null>>>;
-  readonly phase?: string;
-  readonly activation?: Activation;
+export interface SessionRecord {
+  readonly name: string;
+  /** The crew address: `APP` for an app's only crew, else `APP/CREW`. */
+  readonly crew: string;
+  readonly harness: Harness;
+  readonly conversation: string;
+  readonly joinedAt: string;
   /**
-   * The conversations the Claude binding was cleared from by proven /clear rebinds, oldest first,
+   * The conversations a Claude session was cleared from by proven /clear rebinds, oldest first,
    * at most LINEAGE_DEPTH. Absent means none.
    */
   readonly clearedFrom?: readonly string[];
   /** Proven Codex reset predecessors, oldest first, at most LINEAGE_DEPTH. */
   readonly codexResetFrom?: readonly string[];
-}
-
-export interface Adoption {
-  /** Canonical owner-attested resident audit, required for managed cutover. */
-  readonly evidenceRef?: string;
-  readonly at: string;
-  readonly version: string;
-  /** sha256 of the loaded dist/cli.js. */
-  readonly cliSha256: string;
-  /** Lockfile integrity of the installed package. */
-  readonly integrity?: string;
-}
-
-export interface Operation {
-  /** Role key of the bus operator. */
-  readonly busOwner: string;
-  readonly activation?: { readonly marker: string };
-  readonly lastAdoption?: Adoption;
-}
-
-export interface Transfer {
-  readonly marker: string;
-  readonly from: Harness;
-  readonly to: Harness;
-  readonly phase: TransferPhase;
-  readonly roles: readonly string[];
+  /** When the Mistral start hook first ran for this session. Absent until then. */
+  readonly hookedAt?: string;
 }
 
 export interface Registry {
-  readonly schema: 1;
+  readonly schema: 2;
   readonly revision: number;
   readonly updatedAt: string;
-  readonly harness: Harness;
-  readonly host: { readonly nativeProjectId: string; readonly root: string };
-  readonly roles: Readonly<Record<string, RoleRecord>>;
-  readonly operations: Readonly<Record<string, Operation>>;
-  readonly transfers: readonly Transfer[];
+  /** Every session of the root in joining order. */
+  readonly sessions: readonly SessionRecord[];
 }
 
 /** A registry as a mutate callback sees it: a private deep copy it may change in place. */
 export type Mutable<T> = { -readonly [K in keyof T]: T[K] extends object ? Mutable<T[K]> : T[K] };
 export type RegistryDraft = Mutable<Registry>;
 
-const TOKEN_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const ISO_UTC_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
 
 function checkTimestamp(issues: Issues, at: string, value: unknown): void {
@@ -111,45 +73,28 @@ function checkTimestamp(issues: Issues, at: string, value: unknown): void {
   }
 }
 
-function checkActivation(issues: Issues, at: string, value: unknown): void {
-  if (checkObject(issues, at, { required: ["marker"] }, value)) {
-    checkString(issues, `${at}/marker`, TOKEN_PATTERN, value.marker);
-  }
-}
-
-function checkConversations(issues: Issues, at: string, value: unknown): void {
-  if (!checkObject(issues, at, { optional: HARNESSES, required: [] }, value)) {
-    return;
-  }
-  for (const harness of HARNESSES) {
-    const id = value[harness];
-    if (id !== undefined && id !== null) {
-      checkString(issues, `${at}/${harness}`, CONVERSATION_ID_PATTERN, id);
-    }
-  }
-}
-
-function checkRole(issues: Issues, at: string, value: unknown): void {
+function checkSession(issues: Issues, at: string, value: unknown): value is SessionRecord {
   const shape = {
-    optional: ["branch", "phase", "activation", "harness", "clearedFrom", "codexResetFrom"],
-    required: ["ownership", "conversations"],
+    optional: ["clearedFrom", "codexResetFrom", "hookedAt"],
+    required: ["name", "crew", "harness", "conversation", "joinedAt"],
   };
   if (!checkObject(issues, at, shape, value)) {
-    return;
+    return false;
   }
-  checkString(issues, `${at}/ownership`, TOKEN_PATTERN, value.ownership);
-  if (value.branch !== undefined) {
-    checkName(issues, `${at}/branch`, /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,128}$/, value.branch);
+  checkString(issues, `${at}/name`, SESSION_NAME_PATTERN, value.name);
+  if (checkString(issues, `${at}/crew`, ROLE_KEY_PATTERN, value.crew)) {
+    if (RESERVED_ROLES.includes(value.crew)) {
+      issues.add(`${at}/crew`, "is reserved for Coordination Kit");
+    }
   }
-  checkConversations(issues, `${at}/conversations`, value.conversations);
-  if (value.harness !== undefined) {
-    checkEnum(issues, `${at}/harness`, HARNESSES, value.harness);
-  }
-  if (value.phase !== undefined) {
-    checkString(issues, `${at}/phase`, TOKEN_PATTERN, value.phase);
-  }
-  if (value.activation !== undefined) {
-    checkActivation(issues, `${at}/activation`, value.activation);
+  checkEnum(issues, `${at}/harness`, HARNESSES, value.harness);
+  checkString(issues, `${at}/conversation`, CONVERSATION_ID_PATTERN, value.conversation);
+  checkTimestamp(issues, `${at}/joinedAt`, value.joinedAt);
+  if (value.hookedAt !== undefined) {
+    checkTimestamp(issues, `${at}/hookedAt`, value.hookedAt);
+    if (value.harness !== "mistral") {
+      issues.add(`${at}/hookedAt`, "is only for a Mistral session");
+    }
   }
   for (const field of ["clearedFrom", "codexResetFrom"] as const) {
     const chain = value[field];
@@ -162,150 +107,52 @@ function checkRole(issues: Issues, at: string, value: unknown): void {
       );
     }
   }
-}
-
-function checkOperation(issues: Issues, at: string, value: unknown): void {
-  if (
-    !checkObject(
-      issues,
-      at,
-      { optional: ["activation", "lastAdoption"], required: ["busOwner"] },
-      value,
-    )
-  ) {
-    return;
-  }
-  checkString(issues, `${at}/busOwner`, ROLE_KEY_PATTERN, value.busOwner);
-  if (
-    value.activation !== undefined &&
-    checkObject(issues, `${at}/activation`, { required: ["marker"] }, value.activation)
-  ) {
-    checkString(issues, `${at}/activation/marker`, TOKEN_PATTERN, value.activation.marker);
-  }
-  const adoption = value.lastAdoption;
-  const shape = {
-    optional: ["integrity", "evidenceRef"],
-    required: ["at", "version", "cliSha256"],
-  };
-  if (adoption !== undefined && checkObject(issues, `${at}/lastAdoption`, shape, adoption)) {
-    checkTimestamp(issues, `${at}/lastAdoption/at`, adoption.at);
-    checkString(issues, `${at}/lastAdoption/version`, TOKEN_PATTERN, adoption.version);
-    checkString(issues, `${at}/lastAdoption/cliSha256`, SHA256_HEX, adoption.cliSha256);
-    if (adoption.evidenceRef !== undefined) {
-      checkString(
-        issues,
-        `${at}/lastAdoption/evidenceRef`,
-        /^protocol-artifact:[a-f0-9]{64}$/u,
-        adoption.evidenceRef,
-      );
-    }
-    if (adoption.integrity !== undefined) {
-      checkString(
-        issues,
-        `${at}/lastAdoption/integrity`,
-        /^sha512-[A-Za-z0-9+/]+={0,2}$/,
-        adoption.integrity,
-      );
-    }
-  }
-}
-
-function checkTransfer(issues: Issues, at: string, value: unknown): void {
-  const shape = { required: ["marker", "from", "to", "phase", "roles"] };
-  if (!checkObject(issues, at, shape, value)) {
-    return;
-  }
-  checkString(issues, `${at}/marker`, TOKEN_PATTERN, value.marker);
-  checkEnum(issues, `${at}/from`, HARNESSES, value.from);
-  checkEnum(issues, `${at}/to`, HARNESSES, value.to);
-  checkEnum(issues, `${at}/phase`, TRANSFER_PHASES, value.phase);
-  if (checkArray(issues, `${at}/roles`, { nonEmpty: true, unique: true }, value.roles)) {
-    value.roles.forEach((role, index) =>
-      checkString(issues, `${at}/roles/${index}`, ROLE_KEY_PATTERN, role),
-    );
-  }
+  return true;
 }
 
 function checkStructure(issues: Issues, value: unknown): value is Registry {
-  const shape = {
-    required: [
-      "schema",
-      "revision",
-      "updatedAt",
-      "harness",
-      "host",
-      "roles",
-      "operations",
-      "transfers",
-    ],
-  };
+  const shape = { required: ["schema", "revision", "updatedAt", "sessions"] };
   if (!checkObject(issues, "", shape, value)) {
     return false;
   }
-  if (value.schema !== 1) {
-    issues.add("/schema", "must be 1");
+  if (value.schema !== 2) {
+    issues.add("/schema", "must be 2");
   }
   checkInteger(issues, "/revision", { min: 0 }, value.revision);
   checkTimestamp(issues, "/updatedAt", value.updatedAt);
-  checkEnum(issues, "/harness", HARNESSES, value.harness);
-  if (checkObject(issues, "/host", { required: ["nativeProjectId", "root"] }, value.host)) {
-    checkString(issues, "/host/nativeProjectId", TOKEN_PATTERN, value.host.nativeProjectId);
-    checkRelativePath(issues, "/host/root", value.host.root);
-  }
-  if (checkMap(issues, "/roles", value.roles)) {
-    for (const [key, role] of Object.entries(value.roles)) {
-      if (!ROLE_KEY_PATTERN.test(key)) {
-        issues.add(`/roles/${key}`, "role key must be APP or APP/ROLE with slug parts");
-      } else if (RESERVED_ROLES.includes(key)) {
-        issues.add(`/roles/${key}`, "is reserved for Coordination Kit");
+  if (checkArray(issues, "/sessions", {}, value.sessions)) {
+    const names = new Set<string>();
+    const conversations = new Set<string>();
+    value.sessions.forEach((session, index) => {
+      const at = `/sessions/${index}`;
+      if (!checkSession(issues, at, session)) {
+        return;
       }
-      checkRole(issues, `/roles/${key}`, role);
-    }
-  }
-  if (checkMap(issues, "/operations", value.operations)) {
-    for (const [app, operation] of Object.entries(value.operations)) {
-      const at = `/operations/${app}`;
-      const problem = slugProblem(app);
-      if (problem !== null) {
-        issues.add(at, `app ID ${problem}`);
+      if (names.has(session.name)) {
+        issues.add(`${at}/name`, `${session.name} names another session`);
       }
-      checkOperation(issues, at, operation);
-    }
-  }
-  if (checkArray(issues, "/transfers", {}, value.transfers)) {
-    value.transfers.forEach((transfer, index) =>
-      checkTransfer(issues, `/transfers/${index}`, transfer),
-    );
+      names.add(session.name);
+      const key = `${session.harness}:${session.conversation}`;
+      if (conversations.has(key)) {
+        issues.add(`${at}/conversation`, "is the conversation of another session");
+      }
+      conversations.add(key);
+    });
   }
   return issues.list.length === 0;
 }
 
-/** Check roles, apps and role references against the workspace configuration. */
+/** Check each session's crew against the workspace configuration. */
 function checkAgainstConfig(issues: Issues, config: WorkspaceConfig, registry: Registry): void {
   const keys = new Set(roleKeys(config));
-  for (const key of Object.keys(registry.roles)) {
-    if (!keys.has(key)) {
-      issues.add(`/roles/${key}`, "is not a configured workspace role");
+  registry.sessions.forEach((session, index) => {
+    if (!keys.has(session.crew)) {
+      issues.add(`/sessions/${index}/crew`, "is not a configured crew");
     }
-  }
-  for (const [app, operation] of Object.entries(registry.operations)) {
-    if (!Object.hasOwn(config.apps, app)) {
-      issues.add(`/operations/${app}`, "is not a configured workspace app");
-    }
-    if (!Object.hasOwn(registry.roles, operation.busOwner)) {
-      issues.add(`/operations/${app}/busOwner`, "is not a registered role");
-    }
-  }
-  registry.transfers.forEach((transfer, index) =>
-    transfer.roles.forEach((role, roleIndex) => {
-      if (!keys.has(role)) {
-        issues.add(`/transfers/${index}/roles/${roleIndex}`, "is not a configured workspace role");
-      }
-    }),
-  );
+  });
 }
 
-/** Validate a version 1 registry and check its keys against `config` when supplied. */
+/** Validate a schema 2 registry and check its crews against `config` when supplied. */
 export function validateRegistry(config: WorkspaceConfig | undefined, value: unknown): Registry {
   const issues = new Issues();
   if (checkStructure(issues, value) && config !== undefined) {
@@ -314,5 +161,3 @@ export function validateRegistry(config: WorkspaceConfig | undefined, value: unk
   issues.throwIfAny("registry.json");
   return value as Registry;
 }
-
-export const RegistrySchema = { validate: validateRegistry, version: 1 } as const;

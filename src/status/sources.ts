@@ -7,11 +7,7 @@ import {
   listQuestions,
   type QuestionView,
 } from "../store/decisions/questions.ts";
-import {
-  type StaleChannel,
-  staleChannels,
-  unreadMessages,
-} from "../store/messages/wakeEvidence.ts";
+import { type StaleServer, staleServers, unreadMessages } from "../store/messages/wakeEvidence.ts";
 import { retiredApps } from "../store/retirements.ts";
 import { StoreError, type UnreadMessage } from "../store/types.ts";
 import { readWorkRecords, type WorkRecord } from "../store/work-records/work.ts";
@@ -31,7 +27,7 @@ export interface StoreWorkSnapshot {
   readonly retired: ReadonlySet<string>;
   readonly unread: readonly UnreadMessage[];
   /** Roles whose latest wake was refused because their channel server is stale. */
-  readonly staleChannels: readonly StaleChannel[];
+  readonly staleServers: readonly StaleServer[];
   /** The error that made the store unavailable. */
   readonly failure?: unknown;
 }
@@ -48,7 +44,7 @@ function empty(state: StoreSourceState, failure?: unknown): StoreWorkSnapshot {
     questions: [],
     records: new Map(),
     retired: new Set(),
-    staleChannels: [],
+    staleServers: [],
     state,
     unread: [],
   };
@@ -60,7 +56,7 @@ export function snapshotStoreWork(store: Store): StoreWorkSnapshot {
     questions: listQuestions(store),
     records: readWorkRecords(store),
     retired: retiredApps(store),
-    staleChannels: staleChannels(store),
+    staleServers: staleServers(store),
     state: { status: "available" },
     unread: unreadMessages(store, null),
   };

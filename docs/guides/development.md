@@ -33,7 +33,7 @@ are listed once, in `package.json`:
 | `npm run lint`          | Prettier, ESLint with the import rules, Markdown and packaged docs.                   |
 | `npm run build`         | Build the CLI bundle.                                                                 |
 | `npm test`              | Unit and contract tests, using at most four workers; build first.                     |
-| `npm run package:check` | Inspect the extracted CLI, skill sync on `role join` and the metadata-only `exports`. |
+| `npm run package:check` | Inspect the extracted CLI and the metadata-only `exports`.                            |
 
 The `contract` Vitest project runs the black-box cases in `tests/contract/` against the built
 `dist/cli.js`; it refuses to start without one. Ordinary Git commits run
@@ -125,7 +125,7 @@ package exports only `./package.json`; other kits run `dist/cli.js`. An incompat
 
 A release is three files from `pack`:
 
-- `coordination-kit-VERSION.tgz`, the npm package (`dist/`, `README.md`, the docs `package.json` `files` lists, `skills/`, `LICENSE`, `SOURCE_COMMIT`; not `docs/work/` or `docs/design/simplification.md`);
+- `coordination-kit-VERSION.tgz`, the npm package (`dist/`, `README.md`, the docs `package.json` `files` lists, `LICENSE`, `SOURCE_COMMIT`; not `docs/work/` or `docs/design/simplification.md`);
 - `SOURCE_COMMIT`, the exact commit it was built from, also inside the archive;
 - `SHA256SUMS`, covering the archive and `SOURCE_COMMIT`.
 

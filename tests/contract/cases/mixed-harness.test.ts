@@ -6,17 +6,18 @@ import { describe, expect, it } from "vitest";
 import { bare, execute } from "../lib/adapter.ts";
 import { workspaces } from "../lib/cases.ts";
 import { CodexSocket } from "../lib/codex-socket.ts";
-import type { RoleRecord, Workspace } from "../lib/workspace.ts";
+import type { SessionInput, Workspace } from "../lib/workspace.ts";
 
 const ARCHIE = "archies-dog-walks";
 const CHIBI = "chibis-way-home";
 const ADA = "ada-the-navigator";
 
+/** Each game's three crews: Archie's on Claude, Chibi's and Ada's on Codex. */
 function configure(ws: Workspace): void {
-  const roles: Record<string, RoleRecord> = {
-    "art-kit": { conversations: { codex: uuid(90) } },
-    "game-coordinator": { conversations: { codex: uuid(91) } },
-  };
+  const sessions: SessionInput[] = [
+    { conversation: uuid(90), crew: "art-kit", harness: "codex" },
+    { conversation: uuid(91), crew: "game-coordinator", harness: "codex" },
+  ];
   const apps: Record<string, unknown> = {
     "art-kit": { path: "../art-kit" },
     "game-coordinator": { path: ".", short: "coord" },
@@ -26,35 +27,28 @@ function configure(ws: Workspace): void {
     [ARCHIE, "Archie", "archie"],
     [CHIBI, "Chibi", "chibi"],
     [ADA, "Ada the Navigator", "ada"],
-  ]) {
-    apps[id!] = {
+  ] as const) {
+    apps[id] = {
       defaultRole: "tech",
       name,
       path: `../${id}`,
       roles: ["art", "gameplay", "tech"],
       short,
     };
-    for (const role of ["art", "gameplay", "tech"]) {
-      roles[`${id}/${role}`] = {
-        conversations: { ...(id === ADA ? {} : { claude: uuid(index++) }), codex: uuid(index++) },
-      };
+    for (const crew of ["art", "gameplay", "tech"]) {
+      sessions.push({
+        conversation: uuid(index++),
+        crew: `${id}/${crew}`,
+        harness: id === ARCHIE ? "claude" : "codex",
+      });
     }
   }
   ws.updateCoordinatorConfig({ apps });
-  ws.writeRegistry({ schema: 1, revision: 1, harness: "codex", roles });
+  ws.writeSessions(sessions);
 }
 
 function uuid(n: number): string {
   return `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
-}
-
-/** The roles of a game in configuration order, with their Claude and Codex conversation IDs. */
-function gameRoles(first: number, claude: boolean) {
-  return ["art", "gameplay", "tech"].map((role, offset) => ({
-    claude: claude ? uuid(first + offset * 2) : null,
-    codex: uuid(first + offset * 2 + (claude ? 1 : 0)),
-    role,
-  }));
 }
 
 /** Run a command as a plain shell, or as a session when `env` names one. */
@@ -70,20 +64,14 @@ function registryText(ws: Workspace): string {
 describe("mixed harness CLI", () => {
   const workspace = workspaces();
 
-  it("role check probes each role on its own harness and changes nothing", async () => {
+  it("crew check probes each session on its own harness and changes nothing", async () => {
     const ws = workspace({ game: ARCHIE });
     configure(ws);
-    const registry = ws.registry();
-    for (const role of ["art", "gameplay", "tech"]) {
-      registry.roles[`${ARCHIE}/${role}`]!.harness = "claude";
-    }
-    ws.writeRegistry(registry);
     // Only Archie's Art has a Claude transcript; Chibi's Tech is the only unknown Codex thread.
-    const [art] = gameRoles(1, true);
     const projects = join(ws.home, ".claude", "projects", "fixture");
     mkdirSync(projects, { recursive: true });
-    writeFileSync(join(projects, `${art!.claude!}.jsonl`), "{}\n");
-    const unknown = gameRoles(7, true)[2]!.codex;
+    writeFileSync(join(projects, `${uuid(1)}.jsonl`), "{}\n");
+    const unknown = uuid(6);
     const socket = await new CodexSocket(ws).listen();
     socket.on("thread/read", (params: Record<string, unknown>) =>
       params.threadId === unknown
@@ -93,29 +81,29 @@ describe("mixed harness CLI", () => {
     ws.env.CODEX_CONTROL_SOCKET = socket.path;
     try {
       const before = registryText(ws);
-      const archie = await run(ws, ["role", "check", ARCHIE]);
+      const archie = await run(ws, ["crew", "check", ARCHIE]);
       expect(archie).toMatchObject({ code: 1, stderr: "" });
       expect(JSON.parse(archie.stdout)).toMatchObject({
         ok: false,
         problems: [
-          { code: "conversation-missing", subject: `${ARCHIE}/gameplay` },
-          { code: "conversation-missing", subject: `${ARCHIE}/tech` },
-        ],
-        roles: [
-          { address: `${ARCHIE}/art`, exists: true, harness: "claude" },
-          { address: `${ARCHIE}/gameplay`, exists: false, harness: "claude" },
-          { address: `${ARCHIE}/tech`, exists: false, harness: "claude" },
+          { code: "conversation-missing", kind: "session", subject: "archie-gameplay" },
+          { code: "conversation-missing", kind: "session", subject: "archie-tech" },
         ],
         schema: 1,
+        sessions: [
+          { crew: `${ARCHIE}/art`, exists: true, harness: "claude", name: "archie-art" },
+          { exists: false, harness: "claude", name: "archie-gameplay" },
+          { exists: false, harness: "claude", name: "archie-tech" },
+        ],
         warnings: [],
       });
-      // Claude roles never reach the Codex socket.
+      // Claude sessions never reach the Codex socket.
       expect(socket.methods()).toEqual([]);
-      const codex = await run(ws, ["role", "check", ADA, `${CHIBI}/art`]);
-      expect(codex.code, codex.stderr).toBe(0);
-      expect(JSON.parse(codex.stdout).roles).toHaveLength(4);
+      const codex = await run(ws, ["crew", "check", ADA, `${CHIBI}/art`]);
+      expect(codex.code, codex.stdout).toBe(0);
+      expect(JSON.parse(codex.stdout).sessions).toHaveLength(4);
       expect(socket.callsOf("thread/read")).toHaveLength(4);
-      const all = await run(ws, ["role", "check"]);
+      const all = await run(ws, ["crew", "check"]);
       expect(all).toMatchObject({ code: 1, stderr: "" });
       expect(
         JSON.parse(all.stdout).problems.map((row: { code: string; subject: string }) => [
@@ -123,16 +111,16 @@ describe("mixed harness CLI", () => {
           row.code,
         ]),
       ).toEqual([
-        [`${ARCHIE}/gameplay`, "conversation-missing"],
-        [`${ARCHIE}/tech`, "conversation-missing"],
-        [`${CHIBI}/tech`, "conversation-unknown"],
+        ["archie-gameplay", "conversation-missing"],
+        ["archie-tech", "conversation-missing"],
+        ["chibi-tech", "conversation-unknown"],
       ]);
       expect(registryText(ws)).toBe(before);
     } finally {
       await socket.close();
     }
     delete ws.env.CODEX_CONTROL_SOCKET;
-    expect((await run(ws, ["role", "check", `${ADA}/art`])).stdout).toContain(
+    expect((await run(ws, ["crew", "check", `${ADA}/art`])).stdout).toContain(
       '"code":"codex-socket-unavailable"',
     );
   });

@@ -19,14 +19,7 @@ import {
 import type { Options } from "../core/cli/usage.ts";
 import type { Clock } from "../core/clock.ts";
 import { ConfigInvalid, ConfigMissing, UnknownApp } from "../core/configuration/layout.ts";
-import { UnknownRole } from "../registry/resolve.ts";
-import {
-  RegistryExists,
-  RegistryInvalid,
-  RegistryMissing,
-  RegistryRoleUnconfigured,
-  RevisionConflict,
-} from "../registry/store.ts";
+import { RegistryInvalid, RegistryRoleUnconfigured, RevisionConflict } from "../registry/store.ts";
 import { StatusUsageError } from "../status/collect.ts";
 import { DetailedStoreError, type JsonObject, reasonLine, StoreError } from "../store/types.ts";
 
@@ -352,15 +345,6 @@ function refusalOf(
   }
   if (error instanceof UnknownApp) {
     return { code: "app-unknown" };
-  }
-  if (error instanceof UnknownRole) {
-    return { code: "role-unregistered" };
-  }
-  if (error instanceof RegistryMissing) {
-    return { code: "registry-missing" };
-  }
-  if (error instanceof RegistryExists) {
-    return { code: "registry-exists" };
   }
   if (error instanceof RegistryRoleUnconfigured) {
     return REASON.test(error.key)

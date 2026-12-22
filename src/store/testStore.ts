@@ -1,9 +1,8 @@
 // Scratch coordinator trees with a registry for the store tests. Synthetic IDs only.
 import type { RpcClient } from "../adapters/codex/rpc.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
-import { makeFixture, TEST_CLOCK } from "../core/testFixtures.ts";
-import type { Registry } from "../registry/schema.ts";
-import { createRegistry } from "../registry/store.ts";
+import { makeFixture } from "../core/testFixtures.ts";
+import { registerSessions, type SessionInput } from "../registry/testRegistry.ts";
 
 export const COORDINATOR = "00000000-0000-4000-8000-0000000000c1";
 export const TECH = "00000000-0000-4000-8000-0000000000c2";
@@ -18,44 +17,18 @@ interface StoreFixture {
   readonly layout: Layout;
 }
 
-/**
- * Roles: game-coordinator and tech on Claude, art on Codex (an override), gameplay on Claude and
- * held. The registry default harness is Claude.
- */
-export function storeFixture(
-  change?: (roles: Record<string, Record<string, unknown>>) => void,
-): StoreFixture {
+/** Sessions: game-coordinator, tech and gameplay on Claude, and art on Codex. */
+export function storeFixture(change?: (sessions: SessionInput[]) => void): StoreFixture {
   const { base, root } = makeFixture();
   const layout = loadLayout(root);
-  const roles: Record<string, Record<string, unknown>> = {
-    [`${GAME}/art`]: {
-      conversations: { codex: ART },
-      harness: "codex",
-      ownership: "active",
-    },
-    [`${GAME}/gameplay`]: {
-      conversations: { claude: GAMEPLAY },
-      ownership: "active",
-      phase: "held",
-    },
-    [`${GAME}/tech`]: {
-      conversations: { claude: TECH, codex: TECH_CODEX },
-      ownership: "active",
-    },
-    "game-coordinator": {
-      conversations: { claude: COORDINATOR },
-      ownership: "active",
-    },
-  };
-  change?.(roles);
-  createRegistry(TEST_CLOCK, layout, {
-    harness: "claude",
-    host: { nativeProjectId: "project-1", root: "." },
-    operations: {},
-    roles,
-    schema: 1,
-    transfers: [],
-  } as unknown as Omit<Registry, "revision" | "updatedAt">);
+  const sessions: SessionInput[] = [
+    { conversation: COORDINATOR, crew: "game-coordinator" },
+    { conversation: TECH, crew: `${GAME}/tech` },
+    { conversation: ART, crew: `${GAME}/art`, harness: "codex" },
+    { conversation: GAMEPLAY, crew: `${GAME}/gameplay` },
+  ];
+  change?.(sessions);
+  registerSessions(layout, sessions);
   return { base, layout, root };
 }
 

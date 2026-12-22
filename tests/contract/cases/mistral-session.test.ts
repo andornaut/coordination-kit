@@ -16,7 +16,7 @@ const fixture = String.raw`
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
-const [cli, root, cwd, role, first, second, third, mode, childScript] = process.argv.slice(1);
+const [cli, root, cwd, role, first, second, third, childScript] = process.argv.slice(1);
 process.title = "vibe-rs";
 const markerPath = path.join(root, ".coordination-kit", "mistral-sessions", process.pid + ".json");
 const marker = () => fs.existsSync(markerPath) ? JSON.parse(fs.readFileSync(markerPath, "utf8")) : null;
@@ -25,32 +25,22 @@ const run = (args, input, shell = false, where = cwd) => {
   const result = spawnSync(process.execPath, [cli, "--root", root, ...args], { cwd: where, env, input: input ? JSON.stringify(input) : undefined, encoding: "utf8" });
   return { code: result.status, err: result.stderr, json: result.stdout ? JSON.parse(result.stdout) : null };
 };
-const start = (id, source, nativeCwd = cwd, address = role, replace = false) => run(["role", "join", address, "--mistral-hook", ...(replace ? ["--replace"] : [])], { hook_event_name: "session_start", parent_session_id: null, session_id: id, cwd: nativeCwd, source });
-const end = id => run(["role", "mistral-session-end", role], { hook_event_name: "session_end", parent_session_id: null, session_id: id, cwd, reason: "clear" });
+const start = (id, source, nativeCwd = cwd) => run(["crew", "join", role, "--mistral-hook"], { hook_event_name: "session_start", parent_session_id: null, session_id: id, cwd: nativeCwd, source });
+const end = id => run(["session", "end", role], { hook_event_name: "session_end", parent_session_id: null, session_id: id, cwd, reason: "clear" });
 const inbox = where => run(["msg", "inbox"], undefined, true, where);
 const report = {};
 report.before = inbox();
-if (mode === "replacement") {
-  report.refused = start(first, "startup");
-  report.inactive = marker();
-  report.refusedInbox = inbox();
-  report.start = start(first, "startup", cwd, role, true);
-  report.marker = marker();
-  report.inbox = inbox();
-  console.log(JSON.stringify(report));
-  process.exit(0);
-}
 report.start = start(first, "startup");
 report.marker = marker();
-report.child = run(["role", "join", role, "--mistral-hook"], { hook_event_name: "session_start", parent_session_id: first, session_id: third, cwd, source: "startup" });
+report.child = run(["crew", "join", role, "--mistral-hook"], { hook_event_name: "session_start", parent_session_id: first, session_id: third, cwd, source: "startup" });
 report.afterChild = marker();
-report.list = run(["role", "list", role]);
-report.check = run(["role", "check", role]);
+report.list = run(["crew", "list"]);
+report.check = run(["crew", "check", role]);
 const subdir = path.join(cwd, "subdir");
 fs.mkdirSync(subdir);
 report.inbox = inbox(subdir);
 report.outside = inbox(root);
-report.cross = run(["role", "join", role.replace("/tech", "/art"), "--replace"], undefined, true);
+report.cross = run(["crew", "join", role.replace("/tech", "/art")], undefined, true);
 fs.writeFileSync(markerPath, JSON.stringify({ ...marker(), startTime: "0" }));
 report.reused = inbox();
 fs.writeFileSync(markerPath, JSON.stringify(report.marker));
@@ -104,11 +94,11 @@ const { once } = require("node:events");
     report.duplicate = await ask("start");
     report.duplicateInbox = await ask("inbox");
     report.rejectedClear = await ask("clear");
-    report.afterRejectedClear = run(["role", "list", role]);
+    report.afterRejectedClear = run(["crew", "list"]);
     report.firstInbox = inbox();
     report.ambiguousChild = await ask("activate");
     report.ambiguousParent = inbox();
-    report.ambiguousList = run(["role", "list", role]);
+    report.ambiguousList = run(["crew", "list"]);
     report.childEnd = await ask("end");
     report.restoredParent = inbox();
     report.parentEnd = end(first);
@@ -121,17 +111,19 @@ const { once } = require("node:events");
 })().catch(error => { console.error(error); process.exitCode = 1; });
 `;
 
+/** The Mistral live session of the crew's first session in a `crew list` result. */
+function mistralSession(list: { json: { crews: Record<string, unknown>[] } }, crew: string) {
+  const found = list.json.crews.find(({ address }) => address === crew) as {
+    sessions: { mistralSession: Record<string, unknown> | null }[];
+  };
+  return found.sessions[0]!.mistralSession;
+}
+
 describe("Mistral native hook wire", () => {
   const workspace = workspaces();
-  it("binds startup, fences inactive and stale evidence, and rotates an exact same-process clear", () => {
+  it("joins on startup, fences inactive and stale evidence, and moves on an exact same-process clear", () => {
     const ws = workspace();
     const role = `${ws.game}/tech`;
-    ws.writeRegistry({
-      schema: 1,
-      revision: 1,
-      harness: "mistral",
-      roles: { [role]: { conversations: {} } },
-    });
     const result = spawnSync(
       process.execPath,
       [
@@ -157,7 +149,11 @@ describe("Mistral native hook wire", () => {
     expect(report.before.err).toContain("caller-unbound");
     expect(report.start).toMatchObject({
       code: 0,
-      json: { role, conversation: FIRST, harness: "mistral", bound: true },
+      json: {
+        crew: role,
+        joined: true,
+        session: { conversation: FIRST, harness: "mistral", name: "fixture-tech" },
+      },
     });
     expect(report.marker).toMatchObject({
       schema: 1,
@@ -170,70 +166,43 @@ describe("Mistral native hook wire", () => {
     });
     expect(report.child.err).toContain("caller-unbound");
     expect(report.afterChild).toEqual(report.marker);
-    expect(report.list.json.roles[0].mistralSession).toEqual({
+    expect(mistralSession(report.list, role)).toEqual({
       nativeId: FIRST,
       cwd: ws.repo,
       pid: report.marker.pid,
       startTime: report.marker.startTime,
     });
-    expect(report.check.json).toMatchObject({ ok: true, roles: [{ exists: true, socket: null }] });
+    expect(report.check.json).toMatchObject({
+      ok: true,
+      sessions: [{ exists: true, running: true, socket: null }],
+    });
     expect(report.inbox).toMatchObject({ code: 0, json: { role } });
     expect(report.outside.err).toContain("caller-unbound");
-    expect(report.cross.err).toContain("caller-bound");
+    expect(report.cross.err).toContain("session-in-crew");
     expect(report.reused.err).toContain("caller-unbound");
     expect(report.end.json).toMatchObject({ schema: 1, role, conversation: FIRST, retired: true });
     expect(report.inactive.active).toBe(false);
     expect(report.inactiveInbox.err).toContain("caller-unbound");
-    expect(report.clear.json).toMatchObject({ conversation: SECOND, replaced: { from: FIRST } });
+    expect(report.clear.json).toMatchObject({
+      cleared: { from: FIRST },
+      session: { conversation: SECOND },
+    });
     expect(report.staleEnd.json).toMatchObject({ conversation: FIRST, retired: false });
     expect(report.afterClear).toMatchObject({ nativeId: SECOND, active: true });
     expect(report.afterClearInbox.code).toBe(0);
     expect(report.badStart.err).toContain("caller-unbound");
     expect(report.afterFailedStart).toMatchObject({ nativeId: SECOND, active: false });
     expect(report.afterFailedInbox.err).toContain("caller-unbound");
-    expect(report.retry.json).toMatchObject({ conversation: THIRD, replaced: { from: SECOND } });
-    expect(report.final).toMatchObject({ nativeId: THIRD, active: true });
-    expect(ws.registry().roles[role]!.conversations.mistral).toBe(THIRD);
-  });
-  it("requires explicit hook replacement for an ended, bound Mistral role", () => {
-    const ws = workspace();
-    const role = `${ws.game}/tech`;
-    const cli = join(KIT_ROOT, "dist", "cli.js");
-    ws.writeRegistry({
-      schema: 1,
-      revision: 1,
-      harness: "mistral",
-      roles: { [role]: { conversations: { mistral: SECOND } } },
+    expect(report.retry.json).toMatchObject({
+      cleared: { from: SECOND },
+      session: { conversation: THIRD },
     });
-    const result = spawnSync(
-      process.execPath,
-      ["-e", fixture, cli, ws.coordinator, ws.repo, role, FIRST, SECOND, THIRD, "replacement"],
-      {
-        cwd: ws.repo,
-        env: { HOME: ws.home, PATH: process.env.PATH },
-        encoding: "utf8",
-        timeout: 60_000,
-      },
-    );
-    expect(result.status, result.stderr).toBe(0);
-    const report = JSON.parse(result.stdout);
-    expect(report.refused.err).toContain("role-bound");
-    expect(report.inactive).toBeNull();
-    expect(report.refusedInbox.err).toContain("caller-unbound");
-    expect(report.start.json).toMatchObject({ conversation: FIRST, replaced: { from: SECOND } });
-    expect(report.marker.active).toBe(true);
-    expect(report.inbox.code).toBe(0);
+    expect(report.final).toMatchObject({ nativeId: THIRD, active: true });
+    expect(ws.registry().sessions.map(({ conversation }) => conversation)).toEqual([THIRD]);
   });
-
   it("refuses duplicate live UUIDs for both callers and permits retry after the ambiguity clears", () => {
     const ws = workspace();
     const role = `${ws.game}/tech`;
-    ws.writeRegistry({
-      schema: 1,
-      revision: 1,
-      harness: "mistral",
-      roles: { [role]: { conversations: {} } },
-    });
     const result = spawnSync(
       process.execPath,
       [
@@ -246,7 +215,6 @@ describe("Mistral native hook wire", () => {
         FIRST,
         SECOND,
         THIRD,
-        "duplicate",
         duplicateChild,
       ],
       {
@@ -264,11 +232,11 @@ describe("Mistral native hook wire", () => {
     expect(report.duplicateInbox.reply.err).toContain("caller-unbound");
     expect(report.rejectedClear.reply.err).toContain("caller-unbound");
     expect(report.rejectedClear.marker).toBeNull();
-    expect(report.afterRejectedClear.json.roles[0].mistralSession.nativeId).toBe(FIRST);
+    expect(mistralSession(report.afterRejectedClear, role)!.nativeId).toBe(FIRST);
     expect(report.firstInbox.code).toBe(0);
     expect(report.ambiguousChild.reply.err).toContain("caller-unbound");
     expect(report.ambiguousParent.err).toContain("caller-unbound");
-    expect(report.ambiguousList.json.roles[0].mistralSession).toBeNull();
+    expect(mistralSession(report.ambiguousList, role)).toBeNull();
     expect(report.childEnd.reply.json.retired).toBe(true);
     expect(report.restoredParent.code).toBe(0);
     expect(report.parentEnd.json.retired).toBe(true);

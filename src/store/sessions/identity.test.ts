@@ -15,18 +15,20 @@ import {
 } from "./identity.ts";
 
 describe("identifyCaller", () => {
-  it("binds the role whose effective harness conversation equals the harness variable", () => {
+  it("is the session whose harness and conversation are the calling session's", () => {
     const { layout } = storeFixture();
     const roles = readRegistry(layout);
     expect(identifyCaller(roles, { CLAUDE_CODE_SESSION_ID: TECH }, layout)).toEqual({
       nativeId: TECH,
       role: "archies-dog-walks/tech",
+      session: "archie-tech",
     });
     expect(identifyCaller(roles, { CODEX_THREAD_ID: ART }, layout)).toEqual({
       nativeId: ART,
       role: "archies-dog-walks/art",
+      session: "archie-art",
     });
-    // Both variables set is ambiguous, whether or not each binds a role.
+    // Both variables set is ambiguous, whether or not each names a session.
     for (const codex of [TECH_CODEX, ART]) {
       expect(() =>
         identifyCaller(
@@ -44,10 +46,7 @@ describe("identifyCaller", () => {
     expect(identifyCaller(roles, {}, layout)).toEqual(OPERATOR_ACTOR);
     expect(identifyCaller(roles, { CLAUDE_CODE_SESSION_ID: "" }, layout)).toEqual(OPERATOR_ACTOR);
     expect(isOperator(identifyCaller(roles, {}, layout))).toBe(true);
-    // Tech's effective harness is Claude, so its Codex ID does not bind it; Art is on Codex.
-    expect(() => identifyCaller(roles, { CODEX_THREAD_ID: TECH_CODEX }, layout)).toThrow(
-      "caller-unbound",
-    );
+    // A conversation names a session only on its own harness: Art's is a Codex thread.
     expect(() => identifyCaller(roles, { CLAUDE_CODE_SESSION_ID: ART }, layout)).toThrow(
       "caller-unbound",
     );
@@ -55,18 +54,6 @@ describe("identifyCaller", () => {
     expect(identifySession(roles, { CLAUDE_CODE_SESSION_ID: TECH }, layout).role).toBe(
       "archies-dog-walks/tech",
     );
-  });
-
-  it("refuses an ID bound to more than one role", () => {
-    const { layout } = storeFixture((roles) => {
-      roles["archies-dog-walks/gameplay"] = {
-        ...roles["archies-dog-walks/gameplay"],
-        conversations: { claude: TECH },
-      };
-    });
-    expect(() =>
-      identifyCaller(readRegistry(layout), { CLAUDE_CODE_SESSION_ID: TECH }, layout),
-    ).toThrow("caller-ambiguous");
   });
 });
 
@@ -89,7 +76,7 @@ describe("identifyCaller for a Codex child thread", () => {
     return home;
   }
 
-  it("acts as its parent's role only when the parent is bound on Codex", () => {
+  it("acts as the session of its parent's Codex conversation", () => {
     const { layout } = storeFixture();
     const roles = readRegistry(layout);
     expect(
@@ -97,10 +84,11 @@ describe("identifyCaller for a Codex child thread", () => {
     ).toEqual({
       nativeId: ART,
       role: "archies-dog-walks/art",
+      session: "archie-art",
     });
-    // Tech's Codex conversation is not its effective binding, so its child stays unbound.
+    // No Codex session has the coordinator's Claude conversation.
     expect(() =>
-      identifyCaller(roles, { CODEX_HOME: codexHome(TECH_CODEX), CODEX_THREAD_ID: CHILD }, layout),
+      identifyCaller(roles, { CODEX_HOME: codexHome(COORDINATOR), CODEX_THREAD_ID: CHILD }, layout),
     ).toThrow("caller-unbound");
   });
 });

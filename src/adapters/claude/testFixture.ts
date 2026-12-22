@@ -1,14 +1,19 @@
-// Test scaffolding for the Claude adapter: a scratch game-coordinator, the app at `.` whose role
-// receives wake failure reports, with a registry. Used only by tests.
+// Test scaffolding for the Claude adapter: a scratch game-coordinator, the app at `.` whose crew
+// receives wake failure reports, with a registry, and wake servers that count as running. Used
+// only by tests.
+import { spawn } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+import { onTestFinished } from "vitest";
+
+import { SOURCE_DIGEST } from "../../core/cli/version.ts";
 import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
-import {
-  CLAUDE_COORDINATOR,
-  makeFixture,
-  registryInput,
-  TEST_CLOCK,
-} from "../../core/testFixtures.ts";
-import type { Registry } from "../../registry/schema.ts";
-import { createRegistry } from "../../registry/store.ts";
+import { CLAUDE_COORDINATOR, makeFixture, TEST_NOW } from "../../core/testFixtures.ts";
+import { sessionNamed } from "../../registry/crews.ts";
+import { readRegistry } from "../../registry/store.ts";
+import { fixtureSessions, registerSessions } from "../../registry/testRegistry.ts";
+import { type WakeServerStatus, writeWakeServerStatus } from "./wakeServer.ts";
 
 export const RECIPIENT = CLAUDE_COORDINATOR;
 
@@ -20,10 +25,43 @@ export interface ClaudeFixture {
 export function claudeFixture(): ClaudeFixture {
   const { base, root } = makeFixture();
   const layout = loadLayout(root);
-  createRegistry(
-    TEST_CLOCK,
-    layout,
-    registryInput() as unknown as Omit<Registry, "revision" | "updatedAt">,
-  );
+  registerSessions(layout, fixtureSessions());
   return { base, layout };
+}
+
+/**
+ * Record a running wake server for the registered `session`: a sleeping `node ENTRY wake serve`
+ * process, killed when the test ends. ENTRY, a script in the root by default, is written as the
+ * sleeping script. `status` overrides the recorded fields.
+ */
+export async function runningServer(
+  layout: Layout,
+  session: string,
+  status: Partial<WakeServerStatus> & { readonly entry?: string } = {},
+): Promise<WakeServerStatus> {
+  const { entry = join(layout.root, "wake-server.mjs"), ...fields } = status;
+  mkdirSync(dirname(entry), { recursive: true });
+  writeFileSync(entry, "setInterval(() => {}, 1000);\n");
+  const child = spawn(process.execPath, [entry, "wake", "serve"], { stdio: "ignore" });
+  onTestFinished(() => {
+    child.kill("SIGKILL");
+  });
+  await new Promise((resolve) => {
+    child.once("spawn", resolve);
+  });
+  const record = sessionNamed(readRegistry(layout), session)!;
+  const written: WakeServerStatus = {
+    argv: [process.execPath, entry, "wake", "serve"],
+    conversation: record.conversation,
+    crew: record.crew,
+    distSha256: SOURCE_DIGEST,
+    pid: child.pid!,
+    schema: 3,
+    session,
+    startedAt: TEST_NOW,
+    version: "0.0.0",
+    ...fields,
+  };
+  writeWakeServerStatus(layout, written);
+  return written;
 }

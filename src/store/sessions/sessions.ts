@@ -1,4 +1,4 @@
-// `session.started` records a role's startup or resume.
+// `session.started` records a session's startup or resume.
 import type { Harness } from "../../registry/schema.ts";
 import type { Store } from "../db.ts";
 import type { Actor, StoredEvent } from "../types.ts";
@@ -9,8 +9,9 @@ export function recordSession(
   input: {
     readonly key: string;
     readonly harness: Harness;
+    readonly session: string;
     readonly version: string;
-    /** The conversation this session's binding replaced, after /clear or `role join --replace`. */
+    /** The conversation this session moved from, after /clear or a Codex reset. */
     readonly replaced?: string;
   },
 ): StoredEvent {
@@ -23,6 +24,7 @@ export function recordSession(
       nativeId: actor.nativeId,
       ...(input.replaced === undefined ? {} : { replaced: input.replaced }),
       role: actor.role,
+      session: input.session,
       version: input.version,
     },
   }).event;

@@ -5,10 +5,10 @@ import { errorMessage, fail, Usage, usage } from "./commands/args.ts";
 import { check } from "./commands/check.ts";
 import { wakeServe } from "./commands/harness/channel.ts";
 import { init } from "./commands/project/init.ts";
-import { roleRename } from "./commands/rename.ts";
-import { roleRetire } from "./commands/retire.ts";
-import { roleCheckCommand } from "./commands/roleCheck.ts";
-import { roleListCommand, wakePause, wakeResume } from "./commands/roleList.ts";
+import { crewCheckCommand } from "./commands/crewCheck.ts";
+import { crewListCommand, wakePause, wakeResume } from "./commands/crewList.ts";
+import { appRename, crewRename } from "./commands/rename.ts";
+import { appRetire } from "./commands/retire.ts";
 import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
 import { status } from "./commands/status.ts";
 import { storeRebuildCommand } from "./commands/store/maintenance.ts";
@@ -23,7 +23,7 @@ import {
   questionList,
   questionOpen,
 } from "./commands/store/questions.ts";
-import { roleJoin, roleMistralSessionEnd, roleRebind } from "./commands/store/session.ts";
+import { crewJoin, crewLeave, sessionEnd, sessionRebind } from "./commands/store/session.ts";
 import {
   workAiReview,
   workBlock,
@@ -96,7 +96,7 @@ const USAGE = [
   "",
   "Examples:",
   "  coordination-kit init               Set up this Git repository as an app",
-  "  coordination-kit role join ADDRESS  Bind this agent session to its role",
+  "  coordination-kit crew join CREW     Join this agent session to a crew",
   "  coordination-kit work list          List work items and their milestones",
   "  coordination-kit check              Validate work files and documentation",
   "  coordination-kit msg inbox --peek   Read open messages without recording delivery",
@@ -106,7 +106,7 @@ const USAGE = [
   "  Setup               init",
   "  Work                work, check, status",
   "  Coordination        msg, question, hold",
-  "  Sessions            role, wake",
+  "  Sessions            crew, session, app, wake",
   "  Maintenance         store",
   "",
   "Use help TOPIC for a topic's verbs or help TOPIC VERB for one command's syntax.",
@@ -116,7 +116,14 @@ const USAGE = [
   "",
 ].join("\n");
 const HANDLERS: Readonly<Record<Command, Handler>> = {
+  "app rename": appRename,
+  "app retire": appRetire,
   check,
+  "crew check": crewCheckCommand,
+  "crew join": crewJoin,
+  "crew leave": crewLeave,
+  "crew list": crewListCommand,
+  "crew rename": crewRename,
   "hold list": holdList,
   "hold release": holdRelease,
   "hold set": holdSet,
@@ -130,13 +137,8 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "question cancel": questionCancel,
   "question list": questionList,
   "question open": questionOpen,
-  "role check": roleCheckCommand,
-  "role join": roleJoin,
-  "role list": roleListCommand,
-  "role mistral-session-end": roleMistralSessionEnd,
-  "role rebind": roleRebind,
-  "role rename": roleRename,
-  "role retire": roleRetire,
+  "session end": sessionEnd,
+  "session rebind": sessionRebind,
   status,
   "store prune": storePruneCommand,
   "store rebuild": storeRebuildCommand,

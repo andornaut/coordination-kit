@@ -22,10 +22,10 @@ recipient can run `ck msg inbox` at any time. Read the outcome with `ck msg show
 | Reason                                                     | Action                                                                                              |
 | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `recipient-question-pending`, `recipient-hold-active`      | None: the wake follows when the question is answered or cancelled, or the hold is released.         |
-| `recipient-unbound`                                        | Run `ck role join ADDRESS` in the role's session.                                                   |
+| `session-not-running`                                      | None: start a session of the crew, or wait for one; the messages wait in the inbox.                 |
 | `workspace-wake-paused`                                    | Run `ck wake resume` when wakes should start again.                                                 |
-| `channel-server-stale`                                     | Reconnect the channel with `/mcp`, or restart the Claude session.                                   |
-| `codex-replacement-missing`, `codex-replacement-ambiguous` | The bound Codex thread is archived: run `ck role join ADDRESS --replace` in the role's new session. |
+| `wake-server-stale`                                        | Reconnect the wake server with `/mcp`, or restart the Claude session.                               |
+| `codex-replacement-missing`, `codex-replacement-ambiguous` | The session's Codex thread is archived: run `ck crew leave SESSION`, then `ck crew join CREW`.      |
 
 An `accepted` wake stays outstanding until the recipient reads its inbox. Further originals from
 the senders it covers coalesce into it; an original from any other sender gets a new wake. After
@@ -42,20 +42,20 @@ Messages are still stored and inboxes stay readable. `ck wake resume` restarts w
 
 ## Rename an app or a role
 
-[`role rename`](../reference/commands.md#role-rename) renames an app, `ck role rename OLD NEW`, or
-one role of an app, `ck role rename APP/OLD APP/NEW`. Run it as the operator or from a session of that app. Commit `coordination-kit.json` and the work files whose `owner`
+[`app rename` and `crew rename`](../reference/commands.md#app-rename-and-crew-rename) rename an app, `ck app rename OLD NEW`, or
+one crew of an app, `ck crew rename APP/OLD APP/NEW`. Run it as the operator or from a session of that app. Commit `coordination-kit.json` and the work files whose `owner`
 it rewrote, then update the scripts, instructions and other kits' configuration that name the
-former ID: it no longer addresses anything. Bound sessions keep their bindings under the new name,
+former ID: it no longer addresses anything. Sessions keep their names and move to the new crew,
 and their history reads under it.
 
 To rename the workspace coordinator, the app at `.`, rename its app. It keeps receiving
 [wake failure reports](../reference/configuration.md#wake-failure-reports):
 
-1. From the coordinator's session, or a plain shell, run `ck role rename game-coordinator games-workspace`.
-   It renames the app in `coordination-kit.json`, records the rename in the store, renames the
-   registry key with its bindings and rewrites the work files owned by `game-coordinator`.
+1. From the coordinator's session, or a plain shell, run `ck app rename game-coordinator games-workspace`.
+   It renames the app in `coordination-kit.json`, records the rename in the store, moves its
+   sessions to the new crew and rewrites the work files owned by `game-coordinator`.
 2. Commit `coordination-kit.json` and the rewritten work files.
-3. Run `ck role join` in the coordinator's session: it prints the new role. Messages, questions,
+3. Run `ck crew join` in the coordinator's session: it prints the new crew. Messages, questions,
    holds and work recorded as `game-coordinator` read as `games-workspace`.
 
 ## Move an app to another root
@@ -64,23 +64,13 @@ An app belongs to [one root](../reference/configuration.md#one-root-per-app). To
 
 1. Settle what keeps it in this root: end its sessions, release the holds on it, answer or cancel
    its questions, close the messages to it, finish or cancel its
-   started work and commit the closing status of work files whose items are closed. `ck role retire APP` refuses with `retire-blocked` and lists each one left.
-2. From a plain shell or the coordinator's session, run `ck role retire APP`, then commit
+   started work and commit the closing status of work files whose items are closed. `ck app retire APP` refuses with `retire-blocked` and lists each one left.
+2. From a plain shell or the coordinator's session, run `ck app retire APP`, then commit
    `coordination-kit.json`. The app's history stays readable in this root's store.
-3. Add the app to the other root's `coordination-kit.json`, commit it, and run `ck role join ADDRESS`
+3. Add the app to the other root's `coordination-kit.json`, commit it, and run `ck crew join CREW`
    in each role's new session there. The app's work files stay in its checkout, so that root's
    `work list` reads them.
 4. Update the scripts, instructions and other kits' configuration that name the former root.
-
-## Fix the skill layout
-
-`role join` installs the managed skills only into the
-[project skill layout](getting-started.md#link-the-project-skills): `.agents/skills/` with the
-link `.claude/skills` to `../.agents/skills`. It refuses any other layout with
-`skills-layout-invalid`, whose `reason` names the path and the fix, and leaves the role unjoined.
-Move the project's own skills from `.claude/skills` or `.codex/skills` into `.agents/skills`,
-replace `.claude/skills` with the link, commit the result in each checkout, then run `role join`
-again.
 
 ## Back up and verify the store
 
@@ -112,7 +102,7 @@ needs it, keep the small durable evidence that verifies the result, then let the
 exact payload. The owner stays responsible until that release.
 
 Before removing a role's or a worker's resource, such as a worktree, branch or scratch folder, check
-`ck role list`, `ck work show ID` and wake receipts for a
+`ck crew list`, `ck work show ID` and wake receipts for a
 consumer. Close or continue each linked message as
 [read and close messages](../reference/messages.md#read-and-close-messages) describes.
 

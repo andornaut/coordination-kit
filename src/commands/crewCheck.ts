@@ -1,0 +1,201 @@
+// `crew check [CREW...]`: read-only facts per session, for operators and Workspace Kit. It needs no
+// session and sends nothing: whether each session's harness has its conversation and whether the
+// session runs. A session that does not run is not a problem.
+import { claudeProjectsDir, transcriptPath } from "../adapters/claude/lineage.ts";
+import type { RpcClient } from "../adapters/codex/rpc.ts";
+import { mistralSessionView } from "../adapters/mistral/session.ts";
+import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
+import { resolveTargetList } from "../core/address.ts";
+import { EXIT_INVALID, EXIT_OK, type Handler, jsonLine } from "../core/cli/io.ts";
+import { roleKeys } from "../core/configuration/config.ts";
+import { type Layout, loadLayout } from "../core/configuration/layout.ts";
+import { isRecord } from "../core/validate.ts";
+import { crewSessions } from "../registry/crews.ts";
+import type { Harness, Registry, SessionRecord } from "../registry/schema.ts";
+import { readRegistry } from "../registry/store.ts";
+import { codexClient, runningSessions } from "../store/sessions/running.ts";
+import { usage } from "./args.ts";
+import { crewAddresses, crewFailure } from "./crewList.ts";
+
+export const CREW_CHECK_OPTIONS = {} as const;
+
+export interface CrewProblem {
+  readonly code: string;
+  /** What `subject` names: a crew, a session or the Codex control socket. */
+  readonly kind: "crew" | "session" | "socket";
+  readonly subject: string;
+  readonly message: string;
+}
+
+export interface CrewCheckSession {
+  readonly name: string;
+  readonly crew: string;
+  readonly harness: Harness;
+  readonly conversation: string;
+  /** The harness has the conversation: a Claude transcript, a Codex thread. Null when unknown. */
+  readonly exists: boolean | null;
+  /** Whether the session runs; null when unknown. */
+  readonly running: boolean | null;
+  /** Codex only: whether the control socket answered. Null for the other harnesses. */
+  readonly socket: boolean | null;
+  readonly items: readonly string[];
+  readonly lost: readonly { readonly item: string; readonly session: string }[];
+}
+
+export interface CrewCheck {
+  readonly schema: 1;
+  readonly ok: boolean;
+  readonly revision: number;
+  readonly problems: readonly CrewProblem[];
+  readonly warnings: readonly CrewProblem[];
+  readonly sessions: readonly CrewCheckSession[];
+}
+
+function claudeExists(env: NodeJS.ProcessEnv, conversation: string): boolean | null {
+  const projects = claudeProjectsDir(env);
+  return projects === null ? null : transcriptPath(projects, conversation) !== null;
+}
+
+async function codexExists(client: RpcClient, conversation: string): Promise<boolean | null> {
+  try {
+    const result = await client.call("thread/read", {
+      includeTurns: false,
+      threadId: conversation,
+    });
+    const thread = isRecord(result) && isRecord(result.thread) ? result.thread : null;
+    return thread?.id === conversation;
+  } catch {
+    return null;
+  }
+}
+
+/** The Codex control socket's path, or a description of the setting when it is invalid. */
+function socketPath(env: NodeJS.ProcessEnv): string {
+  try {
+    return resolveCodexControlSocket({ env }).path;
+  } catch (error) {
+    if (error instanceof ControlSocketPathError) {
+      return `the ${error.source} Codex control socket path`;
+    }
+    throw error;
+  }
+}
+
+/**
+ * Check every session of the selected crews, or of every crew: does its harness have the
+ * conversation, and does it run. The Codex control socket is contacted only for a Codex session.
+ */
+export async function crewCheck(
+  env: NodeJS.ProcessEnv,
+  layout: Layout,
+  registry: Registry,
+  addresses: readonly string[],
+): Promise<CrewCheck> {
+  const crews =
+    addresses.length === 0
+      ? roleKeys(layout.config).sort()
+      : resolveTargetList(layout.config.apps, addresses);
+  const problems: CrewProblem[] = [];
+  const warnings: CrewProblem[] = [];
+  const sessions: SessionRecord[] = [];
+  for (const crew of crews) {
+    const members = crewSessions(registry, crew);
+    if (members.length === 0) {
+      warnings.push({
+        code: "crew-empty",
+        kind: "crew",
+        message: `${crew}: the crew has no sessions`,
+        subject: crew,
+      });
+    }
+    sessions.push(...members);
+  }
+  const context = { env, layout };
+  const client = sessions.some(({ harness }) => harness === "codex")
+    ? await codexClient(context)
+    : undefined;
+  const entries: CrewCheckSession[] = [];
+  try {
+    if (client === null) {
+      const path = socketPath(env);
+      problems.push({
+        code: "codex-socket-unavailable",
+        kind: "socket",
+        message: `${path}: the Codex control socket does not answer`,
+        subject: path,
+      });
+    }
+    const running = await runningSessions(context, sessions, client ?? null);
+    for (const session of sessions) {
+      const { conversation, harness, name } = session;
+      let exists: boolean | null;
+      if (harness === "claude") {
+        exists = claudeExists(env, conversation);
+      } else if (harness === "codex") {
+        // One serial call per session over the shared connection.
+        // eslint-disable-next-line no-await-in-loop
+        exists = client == null ? null : await codexExists(client, conversation);
+      } else {
+        exists = mistralSessionView(layout, session.crew, conversation) === null ? null : true;
+      }
+      if (exists === false) {
+        problems.push({
+          code: "conversation-missing",
+          kind: "session",
+          message: `${name}: its harness has no such conversation`,
+          subject: name,
+        });
+      } else if (exists === null && harness !== "mistral" && client !== null) {
+        problems.push({
+          code: "conversation-unknown",
+          kind: "session",
+          message: `${name}: whether its harness has the conversation cannot be read`,
+          subject: name,
+        });
+      }
+      entries.push({
+        conversation,
+        crew: session.crew,
+        exists,
+        harness,
+        items: [],
+        lost: [],
+        name,
+        running: running.get(name) ?? null,
+        socket: harness === "codex" ? client != null : null,
+      });
+    }
+  } finally {
+    client?.close();
+  }
+  return {
+    ok: problems.length === 0,
+    problems,
+    revision: registry.revision,
+    schema: 1,
+    sessions: entries,
+    warnings,
+  };
+}
+
+/**
+ * Exit 0 when nothing is a problem, else 1 after the report. An unknown app or crew refuses with
+ * `address-unknown`; a malformed address is usage.
+ */
+export const crewCheckCommand: Handler = async (io, root, args) => {
+  let positionals: string[];
+  try {
+    positionals = crewAddresses(args);
+  } catch (error) {
+    return usage(io, "crew check", {}, error);
+  }
+  let result: CrewCheck;
+  try {
+    const layout = loadLayout(root);
+    result = await crewCheck(io.env, layout, readRegistry(layout), positionals);
+  } catch (error) {
+    return crewFailure("crew check", io, error);
+  }
+  io.out(jsonLine(result));
+  return result.ok ? EXIT_OK : EXIT_INVALID;
+};

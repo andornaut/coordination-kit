@@ -41,8 +41,6 @@
     "docs/design/registry.md",
     "!docs/design/simplification.md",
     "docs/design/work-protocol.md",
-    "skills/coordination-lifecycle/SKILL.md",
-    "skills/coordination-session/SKILL.md",
     "LICENSE",
     "SOURCE_COMMIT"
   ],

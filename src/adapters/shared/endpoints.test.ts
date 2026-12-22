@@ -4,20 +4,20 @@ import { join } from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { roleCheck } from "../../commands/roleCheck.ts";
+import { crewCheck } from "../../commands/crewCheck.ts";
 import { type Layout, validateConfig } from "../../core/configuration/layout.ts";
-import { CODEX_TECH, coordinatorConfig, registryInput } from "../../core/testFixtures.ts";
+import { CODEX_TECH, coordinatorConfig, TEST_NOW } from "../../core/testFixtures.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { connectControl } from "../codex/rpc.ts";
 import { resolveCodexControlSocket } from "./endpoints.ts";
 
 const HOME = "/managed-home";
 const MANAGED = `${HOME}/.codex/app-server-control/app-server-control.sock`;
-const ROLES = ["archies-dog-walks/tech"];
+const CREWS = ["archies-dog-walks/tech"];
 const UNAVAILABLE = {
   ok: false,
-  problems: [{ code: "codex-socket-unavailable", subject: "archies-dog-walks/tech" }],
-  roles: [{ exists: null, socket: false }],
+  problems: [{ code: "codex-socket-unavailable", kind: "socket" }],
+  sessions: [{ exists: null, running: null, socket: false }],
 };
 const BASE = mkdtempSync(join(tmpdir(), "coordination-kit-"));
 mkdirSync(join(BASE, "archies-dog-walks"));
@@ -26,7 +26,20 @@ const LAYOUT = {
   config: validateConfig(coordinatorConfig()),
   root: join(BASE, "game-coordinator"),
 } as unknown as Layout;
-const REGISTRY = { ...registryInput(), harness: "codex" } as unknown as Registry;
+const REGISTRY = {
+  revision: 1,
+  schema: 2,
+  sessions: [
+    {
+      conversation: CODEX_TECH,
+      crew: "archies-dog-walks/tech",
+      harness: "codex",
+      joinedAt: TEST_NOW,
+      name: "sample-tech",
+    },
+  ],
+  updatedAt: TEST_NOW,
+} as Registry;
 
 vi.mock("node:fs", async (original) => ({
   ...(await original<typeof import("node:fs")>()),
@@ -81,15 +94,24 @@ describe("Codex endpoint selection", () => {
     );
   });
 
-  it("checks a Codex role over the managed socket", async () => {
+  it("checks a Codex session over the managed socket", async () => {
     const close = vi.fn();
-    const call = vi.fn(() => Promise.resolve({ thread: { id: CODEX_TECH } }));
+    const call = vi.fn((method: string) =>
+      Promise.resolve(
+        method === "thread/read"
+          ? { thread: { id: CODEX_TECH } }
+          : { data: [CODEX_TECH], nextCursor: null },
+      ),
+    );
     vi.mocked(connectControl).mockResolvedValueOnce({ call, close });
-    const result = await roleCheck({ HOME }, LAYOUT, REGISTRY, ROLES);
-    expect(result).toMatchObject({ ok: true, roles: [{ exists: true, socket: true }] });
+    const result = await crewCheck({ HOME }, LAYOUT, REGISTRY, CREWS);
+    expect(result).toMatchObject({
+      ok: true,
+      sessions: [{ exists: true, running: true, socket: true }],
+    });
     expect(statSync).toHaveBeenCalledExactlyOnceWith(MANAGED);
     expect(connectControl).toHaveBeenCalledExactlyOnceWith(expect.any(Number), MANAGED);
-    expect(call).toHaveBeenCalledExactlyOnceWith("thread/read", {
+    expect(call).toHaveBeenCalledWith("thread/read", {
       includeTurns: false,
       threadId: CODEX_TECH,
     });
@@ -98,7 +120,7 @@ describe("Codex endpoint selection", () => {
 
   it("refuses a socket override containing NUL without managed discovery", async () => {
     const env = { CODEX_CONTROL_SOCKET: "/explicit\0socket", HOME };
-    expect(await roleCheck(env, LAYOUT, REGISTRY, ROLES)).toMatchObject(UNAVAILABLE);
+    expect(await crewCheck(env, LAYOUT, REGISTRY, CREWS)).toMatchObject(UNAVAILABLE);
     expect(statSync).not.toHaveBeenCalled();
     expect(connectControl).not.toHaveBeenCalled();
   });
@@ -108,7 +130,7 @@ describe("Codex endpoint selection", () => {
       throw new Error("missing socket");
     });
     const env = { CODEX_CONTROL_SOCKET: "/explicit/missing.sock", HOME };
-    expect(await roleCheck(env, LAYOUT, REGISTRY, ROLES)).toMatchObject(UNAVAILABLE);
+    expect(await crewCheck(env, LAYOUT, REGISTRY, CREWS)).toMatchObject(UNAVAILABLE);
     expect(statSync).toHaveBeenCalledExactlyOnceWith("/explicit/missing.sock");
     expect(connectControl).not.toHaveBeenCalled();
   });
@@ -117,14 +139,14 @@ describe("Codex endpoint selection", () => {
     vi.mocked(statSync).mockImplementationOnce(() => {
       throw new Error("missing socket");
     });
-    expect(await roleCheck({ HOME }, LAYOUT, REGISTRY, ROLES)).toMatchObject(UNAVAILABLE);
+    expect(await crewCheck({ HOME }, LAYOUT, REGISTRY, CREWS)).toMatchObject(UNAVAILABLE);
     expect(statSync).toHaveBeenCalledExactlyOnceWith(MANAGED);
     expect(connectControl).not.toHaveBeenCalled();
   });
 
   it("does not fall back when the explicitly configured socket refuses a probe", async () => {
     const env = { CODEX_CONTROL_SOCKET: "/explicit/refused.sock", HOME };
-    expect(await roleCheck(env, LAYOUT, REGISTRY, ROLES)).toMatchObject(UNAVAILABLE);
+    expect(await crewCheck(env, LAYOUT, REGISTRY, CREWS)).toMatchObject(UNAVAILABLE);
     expect(connectControl).toHaveBeenCalledExactlyOnceWith(
       expect.any(Number),
       "/explicit/refused.sock",

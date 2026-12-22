@@ -27,7 +27,7 @@ Every role's session runs in the primary checkout on the default branch
 integrate, fast-forward only, and for bookkeeping; each change is made in a worker worktree at
 `.worktrees/<work-id>` on branch `<work-id>`.
 
-Bind each agent session with `ck role join APP` ([sessions](getting-started.md#start-or-resume-a-registered-session)).
+Join each agent session with `ck crew join APP` ([sessions](getting-started.md#start-or-resume-a-registered-session)).
 A command run from a plain shell acts as the operator, `coordination-kit/operator`, and is
 recorded as such. A session caller must be active and unheld. The owner verbs (`start`, `block`,
 `unblock`, `ready`, `verify`, `cancel`) refuse a session bound to another role with `not-owner`.
@@ -135,17 +135,16 @@ ck init --role maintainer --role implementation
 
 `init` writes `docs/roles/maintainer.md` and `docs/roles/implementation.md` and records the
 first role, `maintainer`, as the app's `defaultRole`, which
-`msg send --to ops --default-role` and `role join ops --default-role` use; elsewhere `ops` means both
+`msg send --to ops --default-role` and `crew join ops --default-role` use; elsewhere `ops` means both
 roles. Both agents use the same primary root and
-installed CLI. Each runs `role join` once in its own session, which also syncs the managed
-skills for its harness:
+installed CLI. Each runs `crew join` once in its own session:
 
 ```sh
-ck role join ops/maintainer
+ck crew join ops/maintainer
 ```
 
 ```sh
-ck role join ops/implementation
+ck crew join ops/implementation
 ```
 
 Without `--owner`, `work new` names the default role, `ops/maintainer`; pass

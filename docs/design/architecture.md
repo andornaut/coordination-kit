@@ -11,7 +11,7 @@ is, what it was asked and what it delivered, and builds on Git alone. The design
 | App       | The unit of identity: a product, a kit or a workspace at a directory inside a Git checkout. One checkout can hold several apps; a standalone project is one app at `.`. | [coordination](coordination.md)                            |
 | Role      | A position within an app, addressed as `APP` or `APP/ROLE`. Every command takes that one address shape.                                                                 | [coordination](coordination.md)                            |
 | Session   | A native Claude or Codex conversation. It acts as the role it joined; a plain shell is the operator.                                                                    | [coordination](coordination.md), [registry](registry.md)   |
-| Registry  | The binding of each role to its conversation on each harness.                                                                                                           | [registry](registry.md)                                    |
+| Registry  | The sessions of each crew, each a harness and a conversation.                                                                                                           | [registry](registry.md)                                    |
 | Store     | The append-only journal, outside Git, of messages, questions, holds, decisions, sessions and work transitions.                                                          | [messages](messages.md), [work protocol](work-protocol.md) |
 | Message   | An original the recipient collects from its inbox and closes once handled. Collection records delivery; handling is recorded separately.                                | [messages](messages.md)                                    |
 | Wake      | A notice without a payload that prompts a recipient to collect its inbox.                                                                                               | [messages](messages.md)                                    |
@@ -31,8 +31,8 @@ An app that sets `workSync` also shares its work records with its other clones o
 ## Kits in the stack
 
 Ownership between the kits follows what a fact needs. Anything that needs a conversation ID
-belongs to Coordination Kit: `role join`, `role list` and `role check`. Anything that needs a
-process or a terminal pane belongs to Workspace Kit, which reads role facts through `role list`
+belongs to Coordination Kit: `crew join`, `crew list` and `crew check`. Anything that needs a
+process or a terminal pane belongs to Workspace Kit, which reads crew facts through `crew list`
 and `question list` instead of the registry file.
 
 Delivery Kit owns delivery configuration, checks, deployment, runner state and its schedule. Its

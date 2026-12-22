@@ -2,7 +2,7 @@
 // `.`, when a role's wakes keep failing. The report ID derives from the role and pull epoch, so a
 // repeat stores nothing new. The sender is the reserved `coordination-kit/watchdog`.
 import { type Layout, rootApp } from "../../core/configuration/layout.ts";
-import { resolveRole, UnknownRole } from "../../registry/resolve.ts";
+import { crewLead } from "../../registry/crews.ts";
 import { readRegistry } from "../../registry/store.ts";
 import type { Store } from "../db.ts";
 import { WATCHDOG_ACTOR } from "../sessions/identity.ts";
@@ -15,23 +15,17 @@ export const WAKE_FAILURE_REPORT = "wake-failure-report";
 const LISTED = 20;
 
 /**
- * The role that receives wake failure reports: the default role of the app at `.` (its only role,
- * or its `defaultRole`), resolved through the registry. Null when no single app is at `.` or the
- * registry has no such role; a registry that cannot be read propagates.
+ * The crew that receives wake failure reports: the default crew of the app at `.` (its only crew,
+ * or its `defaultRole`). Null when no single app is at `.` or that crew has no session; a registry
+ * that cannot be read propagates.
  */
 export function workspaceCoordinator(layout: Layout): string | null {
   const app = rootApp(layout);
   if (app === null) {
     return null;
   }
-  try {
-    return resolveRole(readRegistry(layout), layout.config.apps[app]!.defaultRole);
-  } catch (error) {
-    if (error instanceof UnknownRole) {
-      return null;
-    }
-    throw error;
-  }
+  const crew = layout.config.apps[app]!.defaultRole;
+  return crewLead(readRegistry(layout), crew) === undefined ? null : crew;
 }
 
 function listed(ids: readonly string[]): string {

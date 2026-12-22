@@ -13,12 +13,14 @@ const PROBE_MS = 10_000;
 
 /** What a replaced server hands to the next one. Later releases must keep reading this format. */
 export interface ServerState {
-  /** The last binding the server proved, or null. */
+  /** The conversation the server was launched with, or null. */
   readonly conversation: string | null;
   /** Whether the client completed the MCP handshake, which it does once per connection. */
   readonly initialized: boolean;
   /** The last announced wake `seq`, or null before the first poll that read one. */
   readonly seen: number | null;
+  /** The session whose wake file `seen` counts; absent from a server of an earlier release. */
+  readonly session?: string;
 }
 
 /** The state a replaced server left in `env`, or null in a server that Claude started. */
@@ -39,6 +41,7 @@ export function inheritedState(env: NodeJS.ProcessEnv): ServerState | null {
     // The client sends no second handshake, so an unreadable state must not wait for one.
     initialized: state.initialized !== false,
     seen: Number.isSafeInteger(state.seen) ? (state.seen as number) : null,
+    ...(typeof state.session === "string" ? { session: state.session } : {}),
   };
 }
 

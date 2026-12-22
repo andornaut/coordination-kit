@@ -54,31 +54,6 @@ export function coordinatorConfig(): Record<string, unknown> {
   };
 }
 
-export function registryInput(): Record<string, unknown> {
-  return {
-    harness: "claude",
-    host: { nativeProjectId: "project-1", root: "." },
-    operations: {
-      "archies-dog-walks": { activation: { marker: "adopt-1" }, busOwner: "game-coordinator" },
-    },
-    roles: {
-      "archies-dog-walks/tech": {
-        activation: { marker: "tech-1" },
-        branch: "claude-tech",
-        conversations: { claude: CLAUDE_TECH, codex: CODEX_TECH },
-        ownership: "active",
-        phase: "active",
-      },
-      "game-coordinator": {
-        conversations: { claude: CLAUDE_COORDINATOR },
-        ownership: "active",
-      },
-    },
-    schema: 1,
-    transfers: [],
-  };
-}
-
 interface Fixture {
   /** The game-coordinator root. */
   readonly root: string;

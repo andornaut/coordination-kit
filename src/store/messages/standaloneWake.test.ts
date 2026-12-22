@@ -8,7 +8,9 @@ import { ControlSocketPathError } from "../../adapters/shared/endpoints.ts";
 import { init } from "../../commands/project/init.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
 import { scratchDirectory, TEST_CLOCK, TEST_CONTEXT, TEST_GIT } from "../../core/testFixtures.ts";
+import { sessionNamed } from "../../registry/crews.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
+import { registerSessions } from "../../registry/testRegistry.ts";
 import { Store } from "../db.ts";
 import { setHold } from "../decisions/questions.ts";
 import { ART, COORDINATOR, fakeCodex, TECH, TECH_CODEX } from "../testStore.ts";
@@ -16,12 +18,13 @@ import { sendMessage } from "./messages.ts";
 import { wakeRecipient, wakeState } from "./wake.ts";
 
 const role = "sample/builder";
+const SESSION = "sample-builder";
 const sender = { nativeId: COORDINATOR, role: "sample/reviewer" };
 const PROJECT = "00000000-0000-4000-8000-000000000071";
 const OTHER_PROJECT = "00000000-0000-4000-8000-000000000072";
 const OTHER_THREAD = "00000000-0000-4000-8000-000000000073";
 
-// One initialized project with both roles bound; each case works on its own copy.
+// One initialized project with a Codex session in each crew; each case works on its own copy.
 let template: string;
 
 beforeAll(async () => {
@@ -32,16 +35,21 @@ beforeAll(async () => {
   expect(
     await init(io, template, ["--app", "sample", "--role", "builder", "--role", "reviewer"]),
   ).toBe(0);
-  updateRegistry(TEST_CLOCK, loadLayout(template), 1, (draft) => {
-    draft.roles[role]!.conversations.codex = TECH;
-    draft.roles[sender.role]!.conversations.codex = COORDINATOR;
-  });
+  registerSessions(loadLayout(template), [
+    { conversation: TECH, crew: role, harness: "codex" },
+    { conversation: COORDINATOR, crew: sender.role, harness: "codex" },
+  ]);
 });
+
+/** The builder session's conversation. */
+function conversation(layout: ReturnType<typeof loadLayout>): string | undefined {
+  return sessionNamed(readRegistry(layout), SESSION)?.conversation;
+}
 
 function setup(unloaded?: "null" | "missing") {
   const root = scratchDirectory("standalone-wake-");
   cpSync(template, root, { recursive: true });
-  // The role's conversation runs in its app's directory in the primary checkout.
+  // The crew's conversation runs in its app's directory in the primary checkout.
   const cwd = root;
   const layout = loadLayout(root);
   const before = readRegistry(layout);
@@ -121,7 +129,7 @@ function setup(unloaded?: "null" | "missing") {
         });
       }
       if (method === "thread/queue/add") {
-        expect(readRegistry(layout).roles[role]?.conversations.codex).toBe(params.threadId);
+        expect(conversation(layout)).toBe(params.threadId);
       }
       return native.client.call(method, raw);
     },
@@ -135,7 +143,7 @@ function setup(unloaded?: "null" | "missing") {
 }
 
 describe("standalone Codex wake recovery", () => {
-  it("skips inventory until the outstanding recipient is unavailable, then rebinds", async () => {
+  it("skips inventory until the outstanding session is unavailable, then rebinds it", async () => {
     const { adds, before, layout, send, state, store, wake } = setup();
     const dir = join(layout.varDir, "checkpoints", role);
     mkdirSync(dir, { recursive: true });
@@ -153,10 +161,9 @@ describe("standalone Codex wake recovery", () => {
     expect(readRegistry(layout)).toEqual({
       ...before,
       revision: before.revision + 1,
-      roles: {
-        ...before.roles,
-        [role]: { ...before.roles[role], conversations: { codex: TECH_CODEX } },
-      },
+      sessions: before.sessions.map((session) =>
+        session.name === SESSION ? { ...session, conversation: TECH_CODEX } : session,
+      ),
     });
     expect(readFileSync(checkpoint, "utf8")).toBe("keep");
     expect(store.index.rows("holds")).toMatchObject([{ id: "independent", state: "active" }]);
@@ -172,22 +179,21 @@ describe("standalone Codex wake recovery", () => {
         thread("00000000-0000-4000-8000-000000000013"),
       );
       expect((await wake()).status).toBe("accepted");
-      expect(readRegistry(layout).roles[role]?.conversations.codex).toBe(TECH_CODEX);
+      expect(conversation(layout)).toBe(TECH_CODEX);
       expect(adds().map((p) => p.threadId)).toEqual([TECH_CODEX]);
     },
   );
   it.each([false, true])(
     "recovers the exact native group with refused predecessor read %s",
     async (refused) => {
-      const { adds, before, layout, state, thread, wake } = setup("null");
+      const { adds, layout, state, thread, wake } = setup("null");
       state.refused = refused;
       state.archived = [thread(TECH, PROJECT), thread(ART, OTHER_PROJECT)];
       state.live = [thread(OTHER_THREAD, OTHER_PROJECT), thread(TECH_CODEX, PROJECT)];
       state.readProjects.set(TECH, PROJECT);
       state.readProjects.set(TECH_CODEX, PROJECT);
       expect((await wake()).status).toBe("accepted");
-      expect(readRegistry(layout).roles[role]?.conversations.codex).toBe(TECH_CODEX);
-      expect(readRegistry(layout).host).toEqual(before.host);
+      expect(conversation(layout)).toBe(TECH_CODEX);
       expect(adds().map((p) => p.threadId)).toEqual([TECH_CODEX]);
     },
   );
@@ -304,11 +310,11 @@ describe("standalone Codex wake recovery", () => {
     state.onList = () => {
       state.onList = () => {};
       updateRegistry(TEST_CLOCK, layout, before.revision, (draft) => {
-        draft.roles[role]!.conversations.codex = ART;
+        draft.sessions.find(({ name }) => name === SESSION)!.conversation = ART;
       });
     };
     expect(await wake()).toMatchObject({ reason: "recipient-binding-changed" });
-    expect(readRegistry(layout).roles[role]?.conversations.codex).toBe(ART);
+    expect(conversation(layout)).toBe(ART);
     expect(wakeState(store, role)).toEqual({ pending: true, outstanding: null });
     expect(adds()).toEqual([]);
   });

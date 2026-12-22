@@ -43,19 +43,20 @@ export async function verifyResetThread(
   ) {
     return "thread is not loaded";
   }
-  const loaded = await threadLoaded(client, input.thread);
+  const loaded = await loadedThreads(client);
   return loaded === null
     ? "loaded thread inventory is unverified"
-    : loaded
+    : loaded.has(input.thread)
       ? null
       : "thread is absent from the loaded inventory";
 }
 
 /**
- * Whether the app server lists `thread` among its loaded threads, paging through the inventory;
- * null when the inventory cannot be verified.
+ * The threads the app server lists as loaded, paging through the inventory; null when the
+ * inventory cannot be verified.
  */
-export async function threadLoaded(client: RpcClient, thread: string): Promise<boolean | null> {
+export async function loadedThreads(client: RpcClient): Promise<Set<string> | null> {
+  const threads = new Set<string>();
   const cursors = new Set<string>();
   let cursor: string | null = null;
   for (let page = 0; page < 100; page++) {
@@ -74,12 +75,12 @@ export async function threadLoaded(client: RpcClient, thread: string): Promise<b
     ) {
       return null;
     }
-    if (result.data.includes(thread)) {
-      return true;
+    for (const thread of result.data) {
+      threads.add(thread);
     }
     const next: unknown = result.nextCursor;
     if (next === null) {
-      return false;
+      return threads;
     }
     if (typeof next !== "string" || next === "" || cursors.has(next)) {
       return null;

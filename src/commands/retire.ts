@@ -3,16 +3,10 @@
 // the journal. Store history stays; work files, instructions and the checkout are unchanged. The
 // operator or a session of the app at `.` may retire, and only an app with nothing in flight.
 import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, rmdirSync, rmSync, statSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { performance } from "node:perf_hooks";
 
-import { channelServerLive, channelStatusPath } from "../adapters/claude/channelStatus.ts";
-import { wakeFilePath } from "../adapters/claude/wakeFile.ts";
-import { threadLoaded } from "../adapters/codex/rebind.ts";
-import { connectControl, type RpcClient } from "../adapters/codex/rpc.ts";
-import { mistralSessionView } from "../adapters/mistral/session.ts";
-import { resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
+import { wakeFilePath, wakeServerPath } from "../adapters/claude/wakeFile.ts";
 import { OPERATOR, parseAddress } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { validateConfig } from "../core/configuration/config.ts";
@@ -22,7 +16,7 @@ import { holdLock } from "../core/files/lock.ts";
 import { type GitRunner, systemGit } from "../core/git.ts";
 import { isCanonicalUuid } from "../core/ids.ts";
 import { isRecord } from "../core/validate.ts";
-import { type Harness, type Registry, validateRegistry } from "../registry/schema.ts";
+import { type Registry, validateRegistry } from "../registry/schema.ts";
 import { appKey, checkRetirement, retireRegistry } from "../registry/store.ts";
 import { storeClosedItems } from "../status/collect.ts";
 import { type StoreServiceContext, withStore } from "../store/context.ts";
@@ -32,6 +26,7 @@ import { messageRows } from "../store/messages/messages.ts";
 import { OPEN_MESSAGE_STATES } from "../store/messages/states.ts";
 import { RETIRE_KIND, retireEventKey } from "../store/retirements.ts";
 import { identifyCaller, OPERATOR_ACTOR, sessionOf } from "../store/sessions/identity.ts";
+import { runningSessions } from "../store/sessions/running.ts";
 import {
   type Actor,
   DetailedStoreError,
@@ -45,9 +40,6 @@ import { Usage } from "./args.ts";
 import { storeVerb } from "./store/context.ts";
 
 export const RETIRE_OPTIONS = {} as const;
-
-/** How long the Codex control socket has to answer the liveness probe. */
-const PROBE_MS = 5000;
 
 /** One thing that keeps the app from retiring, and the command that settles it. */
 export interface Blocker {
@@ -65,12 +57,15 @@ interface Marker {
   readonly schema: 1;
   readonly app: string;
   readonly roles: readonly string[];
+  /** The names of the app's sessions, whose wake files the retirement removes. */
+  readonly sessions: readonly string[];
   readonly id: string;
 }
 
 interface Plan {
   readonly app: string;
   readonly roles: readonly string[];
+  readonly sessions: readonly string[];
   /** The marker of an interrupted retirement, which this run finishes without checks. */
   readonly marker: Marker | undefined;
   /** True when the configuration still names the app. */
@@ -88,6 +83,8 @@ function readMarker(layout: Layout, app: string): Marker | undefined {
     value.app === app &&
     Array.isArray(value.roles) &&
     value.roles.every((role) => typeof role === "string") &&
+    Array.isArray(value.sessions) &&
+    value.sessions.every((name) => typeof name === "string") &&
     isCanonicalUuid(value.id)
     ? (value as unknown as Marker)
     : undefined;
@@ -102,9 +99,10 @@ function writtenRegistry(layout: Layout): Registry | undefined {
 /**
  * What the retirement removes. A configured app retires afresh. An unconfigured app finishes an
  * interrupted retirement when its marker remains, else retires afresh when the registry still holds
- * its keys, as after a hand edit of the configuration. Anything else is `retire-unknown`.
+ * its sessions, as after a hand edit of the configuration. Anything else is `retire-unknown`.
  */
 function plan(layout: Layout, registry: Registry | undefined, app: string): Plan {
+  const sessions = (registry?.sessions ?? []).filter(({ crew }) => appKey(app, crew));
   const address = parseAddress(app);
   if (address.role !== null) {
     throw new Usage("retire takes an app, not APP/ROLE");
@@ -113,15 +111,22 @@ function plan(layout: Layout, registry: Registry | undefined, app: string): Plan
     if (rootApp(layout) === app) {
       throw new StoreError("retire-root-app");
     }
-    return { app, configured: true, marker: undefined, roles: appRoleKeys(layout.config, app) };
+    return {
+      app,
+      configured: true,
+      marker: undefined,
+      roles: appRoleKeys(layout.config, app),
+      sessions: sessions.map(({ name }) => name),
+    };
   }
   const marker = readMarker(layout, app);
   if (marker !== undefined) {
-    return { app, configured: false, marker, roles: marker.roles };
+    return { app, configured: false, marker, roles: marker.roles, sessions: marker.sessions };
   }
-  const roles = Object.keys(registry?.roles ?? {}).filter((key) => appKey(app, key));
-  if (roles.length > 0 || Object.hasOwn(registry?.operations ?? {}, app)) {
-    return { app, configured: false, marker: undefined, roles: roles.sort() };
+  if (sessions.length > 0) {
+    const roles = [...new Set(sessions.map(({ crew }) => crew))].sort();
+    const names = sessions.map(({ name }) => name);
+    return { app, configured: false, marker: undefined, roles, sessions: names };
   }
   throw new StoreError("retire-unknown");
 }
@@ -152,99 +157,33 @@ function authorize(
   return actor;
 }
 
-/** Refuse an app one of whose roles owns another app's bus. */
-function refuseBusOwner(registry: Registry | undefined, plan: Plan): void {
-  for (const [other, operation] of Object.entries(registry?.operations ?? {})) {
-    if (other !== plan.app && plan.roles.includes(operation.busOwner)) {
-      throw new ReasonedStoreError("retire-bus-owner", `${operation.busOwner} owns ${other}`);
-    }
-  }
-}
-
-type Liveness = "live" | "stopped" | "unknown";
-
-/** One control connection for every Codex role, or null when the socket does not answer. */
-async function codexClient(context: StoreServiceContext): Promise<RpcClient | null> {
-  try {
-    if (context.ports?.connect !== undefined) {
-      return await context.ports.connect();
-    }
-    const { path } = resolveCodexControlSocket({ env: context.env });
-    if (!statSync(path).isSocket()) {
-      return null;
-    }
-    return await connectControl(performance.now() + PROBE_MS, path);
-  } catch {
-    return null;
-  }
-}
-
-async function codexLiveness(client: RpcClient | null, thread: string): Promise<Liveness> {
-  if (client === null) {
-    return "unknown";
-  }
-  try {
-    const loaded = await threadLoaded(client, thread);
-    return loaded === null ? "unknown" : loaded ? "live" : "stopped";
-  } catch {
-    return "unknown";
-  }
-}
-
 /**
- * Probe each role's session on its effective harness: a Claude channel server that still runs, a
- * live Mistral marker, or a Codex thread loaded in the app server. An unanswered Codex socket
- * leaves the session unknown, never stopped.
+ * Each of the app's sessions that runs, or whose state is unknown because the Codex control socket
+ * does not answer.
  */
 async function sessionBlockers(
   context: StoreServiceContext,
   registry: Registry | undefined,
-  roles: readonly string[],
+  plan: Plan,
 ): Promise<Blocker[]> {
-  const { layout } = context;
-  const bound = roles.flatMap((role) => {
-    const record = registry?.roles[role];
-    if (record === undefined) {
-      return [];
+  const sessions = (registry?.sessions ?? []).filter(({ name }) => plan.sessions.includes(name));
+  const running = await runningSessions(context, sessions);
+  return sessions.flatMap(({ name }): Blocker[] => {
+    switch (running.get(name)) {
+      case true:
+        return [{ id: name, kind: "session", settle: `end the session ${name}` }];
+      case null:
+        return [
+          {
+            id: name,
+            kind: "session-unknown",
+            settle: "start the Codex app server at CODEX_CONTROL_SOCKET and run this again",
+          },
+        ];
+      default:
+        return [];
     }
-    const harness: Harness = record.harness ?? registry!.harness;
-    return [{ conversation: record.conversations[harness] ?? null, harness, role }];
   });
-  let client: Promise<RpcClient | null> | undefined;
-  const probes = bound.map(async ({ conversation, harness, role }): Promise<Liveness> => {
-    if (harness === "claude") {
-      return channelServerLive(layout, role) ? "live" : "stopped";
-    }
-    if (conversation === null) {
-      return "stopped";
-    }
-    if (harness === "mistral") {
-      return mistralSessionView(layout, role, conversation) === null ? "stopped" : "live";
-    }
-    client ??= codexClient(context);
-    return codexLiveness(await client, conversation);
-  });
-  try {
-    const results = await Promise.all(probes);
-    return bound.flatMap(({ role }, index): Blocker[] => {
-      switch (results[index]) {
-        case "live":
-          return [{ id: role, kind: "session", settle: `end the session of ${role}` }];
-        case "unknown":
-          return [
-            {
-              id: role,
-              kind: "session-unknown",
-              settle: "start the Codex app server at CODEX_CONTROL_SOCKET and run this again",
-            },
-          ];
-        default:
-          return [];
-      }
-    });
-  } finally {
-    (await client)?.close();
-  }
 }
 
 /** The store state that keeps the app from retiring. */
@@ -338,29 +277,21 @@ function configWithout(raw: Record<string, unknown>, app: string): Record<string
 const exists = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 
 /**
- * Remove the retired roles' channel status and wake files and their wake locks, derived state the
- * channel server and wakes write again for a configured role, and the per-app directories they
- * leave empty. Returns the files removed.
+ * Remove the retired sessions' wake files, wake server files and wake locks. Returns the files
+ * removed.
  */
-function removeDerived(layout: Layout, roles: readonly string[]): string[] {
+function removeDerived(layout: Layout, sessions: readonly string[]): string[] {
   const removed: string[] = [];
-  for (const role of roles) {
-    const wake = wakeFilePath(layout, role);
+  for (const name of sessions) {
+    const wake = wakeFilePath(layout, name);
     for (const path of [
-      channelStatusPath(layout, role),
+      wakeServerPath(layout, name),
       wake,
       `${wake.slice(0, -".json".length)}.lock`,
     ]) {
       if (exists(path)) {
         rmSync(path, { force: true });
         removed.push(path);
-      }
-      if (role.includes("/")) {
-        try {
-          rmdirSync(dirname(path));
-        } catch {
-          // Not empty, or already gone.
-        }
       }
     }
   }
@@ -391,11 +322,8 @@ export async function retireApp(context: StoreServiceContext, app: string): Prom
   const step = plan(layout, registry, app);
   const actor = authorize(context, registry, layout);
   const resumed = step.marker !== undefined;
-  if (!resumed) {
-    refuseBusOwner(registry, step);
-  }
   // The probe precedes the locks; the store blockers are read again inside the transaction.
-  const sessions = resumed ? [] : await sessionBlockers(context, registry, step.roles);
+  const sessions = resumed ? [] : await sessionBlockers(context, registry, step);
   const git = systemGit(context.env);
   const written = await withStore(context, (store) =>
     store.transaction(() => {
@@ -412,6 +340,7 @@ export async function retireApp(context: StoreServiceContext, app: string): Prom
         id: randomUUID(),
         roles: step.roles,
         schema: 1,
+        sessions: step.sessions,
       };
       if (!exists(layout.varDir)) {
         mkdirSync(layout.varDir, { mode: 0o700 });
@@ -470,7 +399,7 @@ export async function retireApp(context: StoreServiceContext, app: string): Prom
         }).event,
     ),
   );
-  const removed = removeDerived(layout, marker.roles);
+  const removed = removeDerived(layout, marker.sessions);
   rmSync(markerPath(layout, app), { force: true });
   return {
     app,
@@ -485,8 +414,8 @@ export async function retireApp(context: StoreServiceContext, app: string): Prom
 }
 
 /** `role retire APP`. */
-export const roleRetire: Handler = storeVerb(
-  "role retire",
+export const appRetire: Handler = storeVerb(
+  "app retire",
   RETIRE_OPTIONS,
   (context, _values, [app]) => retireApp(context, app!),
   1,

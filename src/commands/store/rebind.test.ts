@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { connectControl } from "../../adapters/codex/rpc.ts";
 import { main } from "../../cli.ts";
 import { TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
+import { sessionNamed } from "../../registry/crews.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { Store } from "../../store/db.ts";
 import {
@@ -24,19 +25,22 @@ vi.mock("../../adapters/codex/rpc.ts", async (original) => ({
 beforeEach(() => vi.resetAllMocks());
 
 const ROLE = `${GAME}/art`;
+const SESSION = "archie-art";
 const NEW = "00000000-0000-4000-8000-0000000000e1";
 const NEXT = "00000000-0000-4000-8000-0000000000e2";
 const REF = { repository: GAME, id: "ar-0001" };
 const PROJECT = "00000000-0000-4000-8000-000000000071";
 const OTHER_PROJECT = "00000000-0000-4000-8000-000000000072";
 
+/** The Codex session of `role` has the conversation ART. */
 function setup(role = ROLE) {
-  const fixture = storeFixture((roles) => {
+  const fixture = storeFixture((sessions) => {
+    sessions.push({ conversation: TECH_CODEX, crew: `${GAME}/tech`, harness: "codex" });
     if (role === "game-kit") {
-      roles[role] = { conversations: { codex: ART }, harness: "codex", ownership: "active" };
-      delete roles[ROLE];
+      sessions.find(({ crew }) => crew === ROLE)!.crew = role;
     }
   });
+  const name = role === "game-kit" ? role : SESSION;
   if (role === "game-kit") {
     mkdirSync(join(fixture.base, role), { recursive: true });
   }
@@ -86,7 +90,7 @@ function setup(role = ROLE) {
     return { code, err, json: out ? JSON.parse(out) : null };
   };
   const rebind = (from = ART, to = NEW, env: NodeJS.ProcessEnv = {}) =>
-    run(["role", "rebind", role, "--from", from, "--to", to], env);
+    run(["session", "rebind", name, "--from", from, "--to", to], env);
   const read = <T>(fn: (store: Store) => T): T => {
     const store = Store.forLayout(TEST_CONTEXT, fixture.layout);
     try {
@@ -95,12 +99,13 @@ function setup(role = ROLE) {
       store.close();
     }
   };
-  return { ...fixture, native, rebind, run, read };
+  const session = () => sessionNamed(readRegistry(fixture.layout), name)!;
+  return { ...fixture, native, read, rebind, run, session };
 }
 
-describe("role rebind", () => {
-  it("rebinds once and retains role-owned state and native question provenance", async () => {
-    const { layout, native, read, rebind, run } = setup();
+describe("session rebind", () => {
+  it("rebinds once and retains the crew's state and native question provenance", async () => {
+    const { layout, native, read, rebind, run, session } = setup();
     const actor = { role: ROLE, nativeId: ART };
     read((store) => {
       openQuestion(store, actor, {
@@ -123,9 +128,10 @@ describe("role rebind", () => {
     expect(result).toMatchObject({
       code: 0,
       json: {
-        schema: 1,
-        role: ROLE,
         conversation: NEW,
+        crew: ROLE,
+        schema: 1,
+        session: SESSION,
         bound: true,
         duplicate: false,
         replaced: { from: ART, revision: old.revision + 1 },
@@ -138,10 +144,10 @@ describe("role rebind", () => {
     ]);
     expect(rpc.close).toHaveBeenCalledOnce();
     const after = readRegistry(layout);
-    expect(after.roles[ROLE]).toEqual({
-      ...old.roles[ROLE],
-      conversations: { codex: NEW },
+    expect(session()).toEqual({
+      ...sessionNamed(old, SESSION),
       codexResetFrom: [ART],
+      conversation: NEW,
     });
     expect(
       read((store) => ({
@@ -151,11 +157,11 @@ describe("role rebind", () => {
       })),
     ).toEqual(before);
     expect(read((store) => store.event(`session.started:rebind:${NEW}`))).toMatchObject({
-      payload: { nativeId: NEW, replaced: ART, role: ROLE },
+      payload: { nativeId: NEW, replaced: ART, role: ROLE, session: SESSION },
     });
     expect((await rebind()).json).toMatchObject({
-      role: ROLE,
       conversation: NEW,
+      session: SESSION,
       bound: false,
       duplicate: true,
       seq: result.json.seq,
@@ -166,54 +172,43 @@ describe("role rebind", () => {
     });
     expect(readRegistry(layout)).toEqual(after);
     expect(connectControl).toHaveBeenCalledTimes(1);
-    expect((await run(["role", "list", ROLE])).json.roles[0]).toMatchObject({
-      codexResetFrom: [ART],
+    const listed = (await run(["crew", "list"])).json.crews;
+    expect(listed.find(({ address }: { address: string }) => address === ROLE)).toMatchObject({
+      sessions: [{ codexResetFrom: [ART], name: SESSION }],
     });
     expect((await run(["msg", "inbox"], { CODEX_THREAD_ID: ART })).err).toContain("caller-unbound");
     expect((await run(["msg", "inbox"], { CODEX_THREAD_ID: NEW })).code).toBe(0);
     native({ id: NEXT }, { data: [NEXT], nextCursor: null });
     expect((await rebind(NEW, NEXT, { CODEX_THREAD_ID: NEW })).code).toBe(0);
-    expect(readRegistry(layout).roles[ROLE]!.codexResetFrom).toEqual([ART, NEW]);
+    expect(session().codexResetFrom).toEqual([ART, NEW]);
     expect((await rebind(ART, NEXT)).err).toContain("rebind-source-mismatch");
   });
 
-  it("bounds lineage, preserves a held phase and clears lineage on unrelated replacement", async () => {
-    const { layout, native, rebind, run } = setup();
+  it("keeps the newest 16 reset predecessors", async () => {
+    const { layout, native, rebind, session } = setup();
     const chain = Array.from(
       { length: 16 },
       (_, n) => `00000000-0000-4000-8000-${String(900 + n).padStart(12, "0")}`,
     );
     updateRegistry(TEST_CLOCK, layout, readRegistry(layout).revision, (draft) => {
-      draft.roles[ROLE]!.codexResetFrom = chain;
-      draft.roles[ROLE]!.phase = "held";
+      draft.sessions.find(({ name }) => name === SESSION)!.codexResetFrom = chain;
     });
     native();
     expect((await rebind()).code).toBe(0);
-    expect(readRegistry(layout).roles[ROLE]).toMatchObject({
-      phase: "held",
-      codexResetFrom: [...chain.slice(1), ART],
-    });
-    updateRegistry(TEST_CLOCK, layout, readRegistry(layout).revision, (draft) => {
-      delete draft.roles[ROLE]!.phase;
-    });
-    expect((await run(["role", "join", ROLE, "--replace"], { CODEX_THREAD_ID: NEXT })).code).toBe(
-      0,
-    );
-    expect(readRegistry(layout).roles[ROLE]!.codexResetFrom).toBeUndefined();
-    expect((await run(["role", "list", ROLE])).json.roles[0]).toMatchObject({ codexResetFrom: [] });
+    expect(session().codexResetFrom).toEqual([...chain.slice(1), ART]);
   });
 
   it("reuses the current session when pruning removed the reset receipt", async () => {
     const { layout, native, read, rebind, run } = setup();
     native();
     expect((await rebind()).code).toBe(0);
-    const joined = await run(["role", "join", ROLE], { CODEX_THREAD_ID: NEW });
+    const joined = await run(["crew", "join", ROLE], { CODEX_THREAD_ID: NEW });
     expect(joined.code).toBe(0);
     expect((await run(["store", "prune"])).code).toBe(0);
     const before = read((store) => ({
       events: store.events(),
       head: store.head(),
-      latest: store.index.get("sessions", [ROLE]),
+      latest: store.index.get("sessions", [SESSION]),
     }));
     expect(read((store) => store.event(`session.started:rebind:${NEW}`))).toBeUndefined();
     expect(before.latest).toMatchObject({ harness: "codex", native_id: NEW });
@@ -230,7 +225,7 @@ describe("role rebind", () => {
       read((store) => ({
         events: store.events(),
         head: store.head(),
-        latest: store.index.get("sessions", [ROLE]),
+        latest: store.index.get("sessions", [SESSION]),
       })),
     ).toEqual(before);
     expect(readRegistry(layout)).toEqual(registry);
@@ -241,8 +236,9 @@ describe("role rebind", () => {
   it("repairs an interrupted session receipt only for the exact registry predecessor", async () => {
     const { layout, read, rebind } = setup();
     updateRegistry(TEST_CLOCK, layout, readRegistry(layout).revision, (draft) => {
-      draft.roles[ROLE]!.conversations.codex = NEW;
-      draft.roles[ROLE]!.codexResetFrom = [ART];
+      const record = draft.sessions.find(({ name }) => name === SESSION)!;
+      record.conversation = NEW;
+      record.codexResetFrom = [ART];
     });
     expect((await rebind(NEXT, NEW)).err).toContain("rebind-source-mismatch");
     expect((await rebind()).json).toMatchObject({ bound: false, duplicate: true });
@@ -275,26 +271,25 @@ describe("role rebind", () => {
   it.each([null, PROJECT])(
     "rebinds a grouped predecessor to target project %s",
     async (projectId) => {
-      const { layout, native, rebind } = setup();
-      const before = readRegistry(layout);
+      const { native, rebind, session } = setup();
       native({ projectId }, undefined, { projectId: PROJECT });
       expect((await rebind()).code).toBe(0);
-      expect(readRegistry(layout).host).toEqual(before.host);
-      expect(readRegistry(layout).roles[ROLE]?.conversations.codex).toBe(NEW);
+      expect(session().conversation).toBe(NEW);
     },
   );
 
-  it("rebinds a single-role app at the shared directory and preserves its checkout", async () => {
-    const { base, layout, native, rebind, root, run } = setup("game-kit");
-    const before = readRegistry(layout);
+  it("rebinds a single-crew app at the shared directory and preserves its checkout", async () => {
+    const { base, native, rebind, root, run, session } = setup("game-kit");
     native({ cwd: root }, undefined, { cwd: root, projectId: PROJECT });
     expect((await rebind()).code).toBe(0);
-    const { roles } = readRegistry(layout);
-    expect(roles["game-kit"]?.conversations.codex).toBe(NEW);
-    expect(roles[`${GAME}/tech`]).toEqual(before.roles[`${GAME}/tech`]);
-    expect((await run(["role", "list", "game-kit"])).json.roles).toMatchObject([
-      { cwd: join(base, "game-kit"), codexNativeCwd: root },
-    ]);
+    expect(session().conversation).toBe(NEW);
+    const listed = (await run(["crew", "list"])).json.crews;
+    expect(listed.find(({ address }: { address: string }) => address === "game-kit")).toMatchObject(
+      {
+        codexNativeCwd: root,
+        cwd: join(base, "game-kit"),
+      },
+    );
   });
 
   it.each([ROLE, "game-kit"])("refuses a directory outside the scope of %s", async (role) => {
@@ -341,7 +336,7 @@ describe("role rebind", () => {
     expect(read((store) => store.events())).toEqual([]);
   });
 
-  it("refuses stale, malformed, cross-role and unlisted threads", async () => {
+  it("refuses stale, malformed, another session's and unlisted threads", async () => {
     const { layout, native, rebind } = setup();
     const before = readRegistry(layout);
     expect((await rebind(NEXT, NEW)).err).toContain("rebind-source-mismatch");
@@ -356,7 +351,7 @@ describe("role rebind", () => {
   });
 
   it("rejects a registry revision change while proving the thread", async () => {
-    const { base, layout, read, rebind } = setup();
+    const { base, layout, read, rebind, session } = setup();
     vi.mocked(connectControl).mockResolvedValueOnce({
       call: async (method, params) => {
         if (method === "thread/read") {
@@ -376,7 +371,7 @@ describe("role rebind", () => {
       close: () => {},
     });
     expect((await rebind()).err).toContain("registry-conflict");
-    expect(readRegistry(layout).roles[ROLE]!.conversations.codex).toBe(ART);
+    expect(session().conversation).toBe(ART);
     expect(read((store) => store.events())).toEqual([]);
   });
 });

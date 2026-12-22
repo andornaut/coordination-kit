@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { bare, execute } from "../lib/adapter.ts";
 import { workspaces } from "../lib/cases.ts";
+import { Channel } from "../lib/claude-fixture.ts";
 import { CodexSocket } from "../lib/codex-socket.ts";
 import { NativeWorld } from "../lib/unblock-native.ts";
 import type { Workspace } from "../lib/workspace.ts";
@@ -16,17 +17,11 @@ const ART = "00000000-0000-4000-8000-0000000000a3";
 const BODY = "Store contract body.\n";
 
 function configure(ws: Workspace): void {
-  ws.writeRegistry({
-    harness: "claude",
-    revision: 1,
-    roles: {
-      [`${ws.game}/art`]: { conversations: { codex: ART }, harness: "codex" },
-      [`${ws.game}/tech`]: { conversations: { claude: TECH } },
-      "delivery-kit": { conversations: {} },
-      "game-coordinator": { conversations: { claude: COORDINATOR } },
-    },
-    schema: 1,
-  });
+  ws.writeSessions([
+    { conversation: ART, crew: `${ws.game}/art`, harness: "codex" },
+    { conversation: TECH, crew: `${ws.game}/tech`, harness: "claude" },
+    { conversation: COORDINATOR, crew: "game-coordinator", harness: "claude" },
+  ]);
   writeFileSync(join(ws.coordinator, "body.txt"), BODY);
 }
 
@@ -105,6 +100,7 @@ describe("store messages", () => {
       },
     }));
     ws.env.CODEX_CONTROL_SOCKET = socket.path;
+    const server = await Channel.serve(ws, TECH, "fixture-tech");
     try {
       const claude = await lifecycle(ws, `${ws.game}/tech`, { CLAUDE_CODE_SESSION_ID: TECH });
       const codex = await lifecycle(ws, `${ws.game}/art`, { CODEX_THREAD_ID: ART });
@@ -126,21 +122,14 @@ describe("store messages", () => {
       ]);
 
       // Each adapter woke its recipient once, with the fixed text and no payload.
-      const wakeFile = join(
-        ws.coordinator,
-        ".coordination-kit",
-        "wake",
-        "roles",
-        ws.game,
-        "tech.json",
-      );
-      expect(existsSync(wakeFile)).toBe(true);
+      const wakeFile = join(ws.coordinator, ".coordination-kit", "wake", "fixture-tech.json");
       expect(JSON.parse(readFileSync(wakeFile, "utf8"))).toEqual({
         count: 1,
-        role: `${ws.game}/tech`,
-        schema: 1,
+        schema: 2,
         seq: 1,
+        session: "fixture-tech",
       });
+      expect(server.channel()).toHaveLength(1);
       const adds = socket.callsOf("thread/queue/add");
       expect(adds.map((call) => call.params.input)).toEqual([
         [
@@ -156,6 +145,7 @@ describe("store messages", () => {
       expect(JSON.stringify(socket.calls)).not.toContain("Store contract body");
       expect(socket.methods().filter((method) => method.startsWith("turn/"))).toEqual([]);
     } finally {
+      await server.close();
       await socket.close();
     }
   });
@@ -178,7 +168,7 @@ describe("store messages", () => {
     writeFileSync(join(ws.repo, ".gitignore"), "/.*-kit/\n.worktrees/\n");
     expect((await inRepo({}, ["init", "--short", "fixture"])).code).toBe(0);
     const session = { CLAUDE_CODE_SESSION_ID: TECH };
-    await ok(session, ["role", "join", ws.game]);
+    await ok(session, ["crew", "join", ws.game]);
     // delivery-kit is neither configured nor registered here: a declared sender label.
     const send = [
       "msg",

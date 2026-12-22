@@ -29,28 +29,12 @@ export interface UpdateOptions {
   readonly held?: LockHandle;
 }
 
-export class RegistryMissing extends Error {
-  readonly path: string;
-
-  constructor(path: string) {
-    super(`${path}: registry does not exist`);
-    this.name = "RegistryMissing";
-    this.path = path;
-  }
-}
-
-/**
- * A registry role key the configuration no longer declares, such as an app ID after the app gained
- * `roles`. Renaming the key to the role it now names, such as `APP/ROLE`, repairs the registry.
- */
+/** A session of a crew the configuration no longer declares. */
 export class RegistryRoleUnconfigured extends Error {
   readonly key: string;
 
   constructor(path: string, key: string) {
-    super(
-      `${path}: role key ${key} is not a configured role; rename it to the role it now names, ` +
-        "such as APP/ROLE",
-    );
+    super(`${path}: crew ${key} is not a configured crew`);
     this.name = "RegistryRoleUnconfigured";
     this.key = key;
   }
@@ -61,16 +45,6 @@ export class RegistryInvalid extends ValidationError {
   constructor(path: string, issues: readonly string[]) {
     super(path, issues);
     this.name = "RegistryInvalid";
-  }
-}
-
-export class RegistryExists extends Error {
-  readonly path: string;
-
-  constructor(path: string) {
-    super(`${path}: registry already exists`);
-    this.name = "RegistryExists";
-    this.path = path;
   }
 }
 
@@ -88,6 +62,14 @@ export class RevisionConflict extends Error {
 
 const DEFAULT_TIMEOUT_SECONDS = 30;
 
+/** The registry of a root without a registry file: no sessions, at revision 0. */
+export const EMPTY_REGISTRY: Registry = {
+  revision: 0,
+  schema: 2,
+  sessions: [],
+  updatedAt: "1970-01-01T00:00:00Z",
+};
+
 function readValidated(layout: Layout): Registry | undefined {
   const path = layout.registryFile;
   let value: unknown;
@@ -101,11 +83,9 @@ function readValidated(layout: Layout): Registry | undefined {
   }
   try {
     const keys = new Set(roleKeys(layout.config));
-    const stale = Object.keys(validateRegistry(undefined, value).roles).find(
-      (key) => !keys.has(key),
-    );
+    const stale = validateRegistry(undefined, value).sessions.find(({ crew }) => !keys.has(crew));
     if (stale !== undefined) {
-      throw new RegistryRoleUnconfigured(path, stale);
+      throw new RegistryRoleUnconfigured(path, stale.crew);
     }
     return validateRegistry(layout.config, value);
   } catch (error) {
@@ -114,16 +94,13 @@ function readValidated(layout: Layout): Registry | undefined {
 }
 
 /**
- * A validated snapshot. Its `revision` is the expected revision for a later update. Throws
- * RegistryMissing without a registry file, RegistryInvalid when it does not parse or validate,
- * RegistryRoleUnconfigured for a stale role key and JsonFileError when it cannot be read.
+ * A validated snapshot, EMPTY_REGISTRY without a registry file. Its `revision` is the expected
+ * revision for a later update. Throws RegistryInvalid when it does not parse or validate,
+ * RegistryRoleUnconfigured for a session of an unconfigured crew and JsonFileError when it cannot
+ * be read.
  */
 export function readRegistry(layout: Layout): Registry {
-  const registry = readValidated(layout);
-  if (registry === undefined) {
-    throw new RegistryMissing(layout.registryFile);
-  }
-  return registry;
+  return readValidated(layout) ?? EMPTY_REGISTRY;
 }
 
 // Temp files from a writer that died before its rename. Removed only under the registry lock.
@@ -211,36 +188,9 @@ export function updateRegistry(
   });
 }
 
-/** Write the first registry at revision 1. Rejects with RegistryExists if one is present. */
-export function createRegistry(
-  clock: Clock,
-  layout: Layout,
-  initial: Omit<Registry, "revision" | "updatedAt">,
-  options: UpdateOptions = {},
-): Registry {
-  return lockAndWrite(layout, options, () => {
-    if (readJsonIfExists(layout.registryFile) !== undefined) {
-      throw new RegistryExists(layout.registryFile);
-    }
-    const next = validateRegistry(
-      layout.config,
-      structuredClone({ ...initial, revision: 1, updatedAt: clock().toISOString() }),
-    );
-    return persist(layout, options, next);
-  });
-}
-
-/** Current names for the role keys and app IDs a registry records. */
+/** Current names for the crews a registry records. */
 export interface RegistryRenames {
-  readonly app: (name: string) => string;
   readonly role: (name: string) => string;
-}
-
-function renamedKeys<T>(
-  record: Readonly<Record<string, T>>,
-  rename: (key: string) => string,
-): Record<string, T> {
-  return Object.fromEntries(Object.entries(record).map(([key, value]) => [rename(key), value]));
 }
 
 /**
@@ -276,10 +226,7 @@ function rewriteRegistry(
   });
 }
 
-/**
- * Rename registry role keys, app operations, bus owners and transfer roles under the registry lock,
- * once `layout.config` names them; see `rewriteRegistry`.
- */
+/** Rename the crews of sessions under the registry lock, once `layout.config` names them. */
 export function renameRegistry(
   clock: Clock,
   layout: Layout,
@@ -292,28 +239,22 @@ export function renameRegistry(
     layout,
     expectedRevision,
     (draft) => {
-      draft.roles = renamedKeys(draft.roles, renames.role);
-      draft.operations = renamedKeys(draft.operations, renames.app);
-      for (const operation of Object.values(draft.operations)) {
-        operation.busOwner = renames.role(operation.busOwner);
-      }
-      for (const transfer of draft.transfers) {
-        transfer.roles = transfer.roles.map(renames.role);
+      for (const session of draft.sessions) {
+        session.crew = renames.role(session.crew);
       }
     },
     options,
   );
 }
 
-/** Whether a registry role key belongs to `app`: the app itself or `APP/ROLE`. */
+/** Whether a crew address belongs to `app`: the app itself or `APP/CREW`. */
 export function appKey(app: string, key: string): boolean {
   return key === app || key.startsWith(`${app}/`);
 }
 
 /**
- * Remove an app's role keys and `operations` entry, and its roles from every transfer, under
- * the registry lock, once `layout.config` no longer names the app; see `rewriteRegistry`. A
- * transfer left without roles is removed.
+ * Remove the sessions of an app's crews under the registry lock, once `layout.config` no longer
+ * names the app; see `rewriteRegistry`.
  */
 export function retireRegistry(
   clock: Clock,
@@ -333,28 +274,20 @@ export function retireRegistry(
 
 /** Remove the app's entries from a registry draft, as `retireRegistry` does. */
 export function withoutApp(draft: RegistryDraft, app: string): RegistryDraft {
-  draft.roles = Object.fromEntries(
-    Object.entries(draft.roles).filter(([key]) => !appKey(app, key)),
-  );
-  draft.operations = Object.fromEntries(
-    Object.entries(draft.operations).filter(([name]) => name !== app),
-  );
-  draft.transfers = draft.transfers
-    .map((transfer) => ({ ...transfer, roles: transfer.roles.filter((key) => !appKey(app, key)) }))
-    .filter((transfer) => transfer.roles.length > 0);
+  draft.sessions = draft.sessions.filter(({ crew }) => !appKey(app, crew));
   return draft;
 }
 
 /**
  * Refuse, before anything is written, a registry that retiring `app` would leave invalid under
- * `layout.config`: RegistryRoleUnconfigured for another stale role key, else RegistryInvalid.
+ * `layout.config`: RegistryRoleUnconfigured for another stale crew, else RegistryInvalid.
  */
 export function checkRetirement(layout: Layout, registry: Registry, app: string): void {
   const draft = withoutApp(structuredClone(registry) as RegistryDraft, app);
   const keys = new Set(roleKeys(layout.config));
-  const stale = Object.keys(draft.roles).find((key) => !keys.has(key));
+  const stale = draft.sessions.find(({ crew }) => !keys.has(crew));
   if (stale !== undefined) {
-    throw new RegistryRoleUnconfigured(layout.registryFile, stale);
+    throw new RegistryRoleUnconfigured(layout.registryFile, stale.crew);
   }
   try {
     validateRegistry(layout.config, draft);

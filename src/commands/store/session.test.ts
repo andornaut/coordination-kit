@@ -1,38 +1,24 @@
-import { execFileSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { wakeFilePath, wakeServerPath } from "../../adapters/claude/wakeFile.ts";
 import { main } from "../../cli.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
 import { makeFixture, TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
+import { sessionNamed } from "../../registry/crews.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { Store } from "../../store/db.ts";
-import {
-  ART,
-  COORDINATOR,
-  GAME,
-  GAMEPLAY,
-  storeFixture,
-  TECH,
-  TECH_CODEX,
-} from "../../store/testStore.ts";
+import { ART, COORDINATOR, GAME, storeFixture, TECH, TECH_CODEX } from "../../store/testStore.ts";
 import type { Actor } from "../../store/types.ts";
 
 const KIT = "art-kit";
 const KIT_CLAUDE = "00000000-0000-4000-8000-0000000000c7";
 const KIT_CODEX = "00000000-0000-4000-8000-0000000000d7";
 const TECH_ROLE = "archies-dog-walks/tech";
+const CHIBI = "chibis-way-home/tech";
 const STRANGER = "00000000-0000-4000-8000-0000000000e9";
 const FRESH_CODEX = "00000000-0000-4000-8000-0000000000ea";
 const CLEARED = "00000000-0000-4000-8000-0000000000f1";
@@ -56,15 +42,14 @@ function cli(root: string, cwd: string, env: NodeJS.ProcessEnv) {
   };
 }
 
-/** The store fixture plus a kit role with a conversation on each harness. */
+/** The store fixture plus the kit crew's sessions: art-kit on Claude, then art-kit-2 on Codex. */
 function setup() {
-  const fixture = storeFixture((roles) => {
-    roles[KIT] = {
-      conversations: { claude: KIT_CLAUDE, codex: KIT_CODEX },
-      ownership: "active",
-    };
+  const fixture = storeFixture((sessions) => {
+    sessions.push(
+      { conversation: KIT_CLAUDE, crew: KIT },
+      { conversation: KIT_CODEX, crew: KIT, harness: "codex" },
+    );
   });
-  // Every role works in its app's directory, where `role join` installs its skills.
   for (const { path } of Object.values(fixture.layout.config.apps)) {
     mkdirSync(resolve(fixture.root, path), { recursive: true });
   }
@@ -72,35 +57,38 @@ function setup() {
     cli(fixture.root, fixture.base, { CLAUDE_CODE_SESSION_ID: id, PATH: process.env.PATH });
   const codex = (id: string) =>
     cli(fixture.root, fixture.base, { CODEX_THREAD_ID: id, PATH: process.env.PATH });
+  const read = <T>(body: (store: Store) => T): T => {
+    const store = Store.forLayout(TEST_CONTEXT, fixture.layout);
+    try {
+      return body(store);
+    } finally {
+      store.close();
+    }
+  };
   return {
     ...fixture,
     claude,
     codex,
     coordinator: claude(COORDINATOR),
-    gameplay: claude(GAMEPLAY),
     kit: claude(KIT_CLAUDE),
-    kitTarget: codex(KIT_CODEX),
     operator: cli(fixture.root, fixture.base, { PATH: process.env.PATH }),
+    read,
     stranger: claude(STRANGER),
     tech: claude(TECH),
-    techTarget: codex(TECH_CODEX),
     /** Append raw events, as any writer of the journal would have recorded them. */
     append(actor: Actor, events: readonly { kind: string; key: string; payload: object }[]) {
-      const store = Store.forLayout(TEST_CONTEXT, fixture.layout);
-      try {
+      read((store) => {
         for (const event of events) {
           store.append({ ...event, actor, payload: { ...event.payload } });
         }
-      } finally {
-        store.close();
-      }
+      });
     },
   };
 }
 
-describe("role join", () => {
-  it("records the session and prints binding and counts, repeatably", async () => {
-    const { append, base, coordinator, kit, layout, root } = setup();
+describe("crew join", () => {
+  it("resumes a member, records its start and prints counts, items and the next command", async () => {
+    const { append, coordinator, kit, read, root } = setup();
     append({ nativeId: KIT_CLAUDE, role: KIT }, [
       {
         key: "hold.set:k-1",
@@ -110,9 +98,6 @@ describe("role join", () => {
     ]);
     await kit("question", "open", "--title", "Ship it?");
     await coordinator("msg", "send", "--to", KIT, "--body", "Hello.");
-    // Every role works in its app's directory, which is where its skills land.
-    const app = join(base, "art-kit");
-    mkdirSync(app, { recursive: true });
     // A shared workspace has no managed standalone section to refresh.
     const managed = [
       "<!-- BEGIN coordination-kit: standalone -->",
@@ -121,41 +106,38 @@ describe("role join", () => {
       "",
     ].join("\n");
     writeFileSync(join(root, "AGENTS.md"), managed);
-    const first = await kit("role", "join");
+    const first = await kit("crew", "join");
     expect(first.code, first.err).toBe(EXIT_OK);
-    expect(first.json).toMatchObject({ instructions: { action: "skipped" } });
     expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toBe(managed);
-    expect(first.json).toMatchObject({
-      bound: false,
-      conversation: KIT_CLAUDE,
+    expect(first.json).toEqual({
       counts: { holds: 1, inbox: 1, questions: 1 },
-      harness: "claude",
-      registry: { ownership: "active", phase: null },
-      role: KIT,
+      crew: KIT,
+      instructions: { action: "skipped", path: expect.any(String) },
+      items: [],
+      joined: false,
+      lost: [],
+      next: "msg inbox",
       schema: 1,
-      session: { cwd: base, version: expect.any(String) },
-      skillSync: { linked: true },
-    });
-    expect(existsSync(join(app, ".claude/skills/coordination-lifecycle/SKILL.md"))).toBe(true);
-    expect(existsSync(join(root, ".claude/skills"))).toBe(false);
-    const store = Store.forLayout(TEST_CONTEXT, layout);
-    try {
-      const session = first.json!.session as { version: string };
-      expect(store.events().at(-1)?.payload).toEqual({
+      session: {
+        conversation: KIT_CLAUDE,
         harness: "claude",
-        nativeId: KIT_CLAUDE,
-        role: KIT,
-        version: session.version,
-      });
-    } finally {
-      store.close();
-    }
-    const second = await kit("role", "join", KIT);
+        joinedAt: expect.any(String),
+        lead: true,
+        name: KIT,
+      },
+    });
+    const starts = () =>
+      read((store) => store.events().filter(({ kind }) => kind === "session.started"));
+    expect(starts().at(-1)?.payload).toEqual({
+      harness: "claude",
+      nativeId: KIT_CLAUDE,
+      role: KIT,
+      session: KIT,
+      version: expect.any(String),
+    });
+    const second = await kit("crew", "join", KIT);
     expect(second.code, second.err).toBe(EXIT_OK);
-    expect(second.json).not.toHaveProperty("skillSync");
-    expect((second.json!.session as { seq: number }).seq).toBeGreaterThan(
-      (first.json!.session as { seq: number }).seq,
-    );
+    expect(starts()).toHaveLength(2);
   });
 
   it("counts active app holds", async () => {
@@ -169,93 +151,54 @@ describe("role join", () => {
         payload: { id: "historical", reason: "Earlier hold.", role: actor.role, scope },
       },
     ]);
-    expect((await tech("role", "join")).json).toMatchObject({ counts: { holds: 1 } });
+    expect((await tech("crew", "join")).json).toMatchObject({ counts: { holds: 1 }, next: null });
     append(actor, [
       { key: "hold.released:historical", kind: "hold.released", payload: { id: "historical" } },
     ]);
-    expect((await tech("role", "join")).json).toMatchObject({ counts: { holds: 0 } });
+    expect((await tech("crew", "join")).json).toMatchObject({ counts: { holds: 0 } });
   });
 
-  it("refuses a wrong skill layout before writing the registry, the store or any skill", async () => {
-    const { layout, stranger } = setup();
-    const app = join(layout.root, "..", "chibis-way-home");
-    mkdirSync(join(app, ".claude/skills/own-skill"), { recursive: true });
-    const events = () => {
-      const store = Store.forLayout(TEST_CONTEXT, layout);
-      try {
-        return store.events().length;
-      } finally {
-        store.close();
-      }
-    };
-    const registry = readRegistry(layout);
-    const recorded = events();
-    const refused = await stranger("role", "join", "chibis-way-home/tech");
-    expect(refused.code).toBe(EXIT_REFUSED);
-    expect(JSON.parse(refused.err)).toEqual({
-      error: "skills-layout-invalid",
-      reason: ".claude/skills is a folder: replace .claude/skills with a link to ../.agents/skills",
-    });
-    expect(readRegistry(layout)).toEqual(registry);
-    expect(events()).toBe(recorded);
-    expect(existsSync(join(app, ".agents"))).toBe(false);
-    expect(readdirSync(join(app, ".claude/skills"))).toEqual(["own-skill"]);
-  });
-
-  it("binds a configured role on the harness it first joins from", async () => {
-    const { claude, codex, layout, stranger } = setup();
+  it("adds a session under the next free name; the longest-joined is the lead", async () => {
+    const { codex, layout, stranger } = setup();
     const before = readRegistry(layout);
-    // A role's skills land in its app's directory.
-    const app = join(layout.root, "..", "chibis-way-home");
-    mkdirSync(app, { recursive: true });
-    const tech = await stranger("role", "join", "chibis-way-home/tech");
-    expect(tech.code, tech.err).toBe(EXIT_OK);
-    expect(tech.json).toMatchObject({
-      bound: true,
-      conversation: STRANGER,
-      harness: "claude",
-      registry: { revision: before.revision + 1 },
-      role: "chibis-way-home/tech",
-      skillSync: { linked: true },
+    const first = await stranger("crew", "join", CHIBI);
+    expect(first.code, first.err).toBe(EXIT_OK);
+    expect(first.json).toMatchObject({
+      crew: CHIBI,
+      joined: true,
+      session: { conversation: STRANGER, harness: "claude", lead: true, name: "chibi-tech" },
     });
-    expect(existsSync(join(app, ".claude/skills/coordination-session/SKILL.md"))).toBe(true);
-    const art = await codex(FRESH_CODEX)("role", "join", "chibis-way-home/art");
-    expect(art.json).toMatchObject({ bound: true, harness: "codex" });
-    const roles = readRegistry(layout).roles;
-    expect(roles["chibis-way-home/tech"]).toEqual({
-      conversations: { claude: STRANGER },
-      ownership: "active",
+    const second = await codex(FRESH_CODEX)("crew", "join", CHIBI);
+    expect(second.json).toMatchObject({
+      joined: true,
+      session: { harness: "codex", lead: false, name: "chibi-tech-2" },
     });
-    expect(roles["chibis-way-home/art"]).toMatchObject({
-      conversations: { codex: FRESH_CODEX },
-      harness: "codex",
+    expect(readRegistry(layout)).toMatchObject({
+      revision: before.revision + 2,
+      sessions: [
+        ...before.sessions,
+        { conversation: STRANGER, crew: CHIBI, harness: "claude", name: "chibi-tech" },
+        { conversation: FRESH_CODEX, crew: CHIBI, harness: "codex", name: "chibi-tech-2" },
+      ],
     });
-    expect((await stranger("role", "join")).json).toMatchObject({ bound: false });
-    const other = claude("00000000-0000-4000-8000-0000000000eb");
-    expect((await other("role", "join", "chibis-way-home/tech")).err).toBe(
-      '{"error":"role-bound","reason":"take it over with role join --replace"}\n',
-    );
-    const elsewhere = codex("00000000-0000-4000-8000-0000000000ec");
-    expect((await elsewhere("role", "join", "chibis-way-home/tech")).err).toBe(
-      '{"error":"role-bound","reason":"take it over with role join --replace"}\n',
+    expect((await stranger("crew", "join")).json).toMatchObject({ joined: false });
+    expect((await stranger("crew", "join", "chibis-way-home/art")).err).toBe(
+      `{"error":"session-in-crew","reason":"${CHIBI}"}\n`,
     );
   });
 
   it("writes the first registry when a workspace has none", async () => {
     const { root } = makeFixture();
-    const layout = loadLayout(root);
     const env = { CODEX_THREAD_ID: FRESH_CODEX, PATH: process.env.PATH };
-    const joined = await cli(root, root, env)("role", "join", "game-coordinator");
+    const joined = await cli(root, root, env)("crew", "join", "game-coordinator");
     expect(joined.code, joined.err).toBe(EXIT_OK);
-    expect(readRegistry(layout)).toMatchObject({
-      harness: "codex",
-      host: { root: "." },
+    expect(readRegistry(loadLayout(root))).toMatchObject({
       revision: 1,
-      roles: { "game-coordinator": { conversations: { codex: FRESH_CODEX } } },
+      sessions: [{ conversation: FRESH_CODEX, crew: "game-coordinator", harness: "codex" }],
     });
   });
 
-  it("names the stale registry key after a single-role app gains roles", async () => {
+  it("names the unconfigured crew after a single-crew app gains crews", async () => {
     const { kit, layout, operator, root } = setup();
     const configPath = join(root, "coordination-kit.json");
     const config = JSON.parse(readFileSync(configPath, "utf8")) as {
@@ -267,65 +210,156 @@ describe("role join", () => {
       roles: ["coordinator", "review"],
     };
     writeFileSync(configPath, `${JSON.stringify(config)}\n`);
-    expect(await kit("role", "join", `${KIT}/coordinator`)).toMatchObject({
+    const refusal = `{"error":"registry-role-unconfigured","reason":"${KIT}"}\n`;
+    expect(await kit("crew", "join", `${KIT}/coordinator`)).toMatchObject({
       code: EXIT_REFUSED,
-      err: `{"error":"registry-role-unconfigured","reason":"${KIT}"}\n`,
+      err: refusal,
     });
-    const listed = await operator("role", "list");
-    expect(listed.code).toBe(EXIT_REFUSED);
-    expect(listed.err).toBe(`{"error":"registry-role-unconfigured","reason":"${KIT}"}\n`);
+    expect(await operator("crew", "list")).toMatchObject({ code: EXIT_REFUSED, err: refusal });
     const registry = JSON.parse(readFileSync(layout.registryFile, "utf8")) as {
-      roles: Record<string, unknown>;
+      sessions: { crew: string }[];
     };
-    registry.roles[`${KIT}/coordinator`] = registry.roles[KIT];
-    delete registry.roles[KIT];
+    for (const session of registry.sessions.filter(({ crew }) => crew === KIT)) {
+      session.crew = `${KIT}/coordinator`;
+    }
     writeFileSync(layout.registryFile, `${JSON.stringify(registry)}\n`);
-    const joined = await kit("role", "join", `${KIT}/coordinator`);
+    const joined = await kit("crew", "join", `${KIT}/coordinator`);
     expect(joined.code, joined.err).toBe(EXIT_OK);
-    expect(joined.json).toMatchObject({ role: `${KIT}/coordinator` });
+    expect(joined.json).toMatchObject({ crew: `${KIT}/coordinator`, joined: false });
   });
 
-  it("refuses a plain shell, an unbound or held caller and a wrong target", async () => {
-    const { base, gameplay, kit, layout, operator, root, stranger } = setup();
+  it("refuses a plain shell, an unknown caller and a wrong target", async () => {
+    const { base, kit, layout, operator, root, stranger } = setup();
     const before = readRegistry(layout);
-    expect((await operator("role", "join", KIT)).err).toBe('{"error":"session-required"}\n');
-    expect((await stranger("role", "join")).err).toBe('{"error":"caller-unbound"}\n');
-    const held = await gameplay("role", "join");
-    expect(held.code).toBe(EXIT_REFUSED);
-    expect(held.err).toBe('{"error":"session-held","reason":"phase held"}\n');
-    expect((await stranger("role", "join", TECH_ROLE)).err).toBe(
-      '{"error":"role-bound","reason":"take it over with role join --replace"}\n',
-    );
-    expect((await stranger("role", "join", GAME)).err).toBe(
-      '{"error":"role-ambiguous","reason":"address one role as archies-dog-walks/ROLE or use --default-role"}\n',
-    );
-    expect((await stranger("role", "join", GAME, "--replace")).err).toBe(
-      '{"error":"role-ambiguous","reason":"address one role as archies-dog-walks/ROLE or use --default-role"}\n',
-    );
-    // --default-role resolves the app to its default role, here a bound one.
-    expect((await stranger("role", "join", GAME, "--default-role")).err).toBe(
-      '{"error":"role-bound","reason":"take it over with role join --replace"}\n',
-    );
-    expect((await stranger("role", "join", TECH_ROLE, "--default-role")).code).toBe(EXIT_USAGE);
-    expect((await stranger("role", "join", "--default-role")).code).toBe(EXIT_USAGE);
-    expect((await stranger("role", "join", "--replace")).code).toBe(EXIT_USAGE);
-    expect((await stranger("role", "join", "unknown-app")).err).toBe(
+    expect((await operator("crew", "join", KIT)).err).toBe('{"error":"session-required"}\n');
+    expect((await stranger("crew", "join")).err).toBe('{"error":"caller-unbound"}\n');
+    expect((await stranger("crew", "join", GAME)).err).toContain('"error":"role-ambiguous"');
+    expect((await stranger("crew", "join", TECH_ROLE, "--default-crew")).code).toBe(EXIT_USAGE);
+    expect((await stranger("crew", "join", "--default-crew")).code).toBe(EXIT_USAGE);
+    expect((await stranger("crew", "join", "unknown-app")).err).toBe(
       '{"error":"role-unconfigured"}\n',
     );
-    expect((await stranger("role", "join", `${KIT}/tech`)).err).toBe(
+    expect((await stranger("crew", "join", `${KIT}/tech`)).err).toBe(
       '{"error":"role-unconfigured"}\n',
     );
-    expect((await kit("role", "join", TECH_ROLE)).err).toBe('{"error":"caller-bound"}\n');
-    expect((await stranger("role", "join", "Bad App")).code).toBe(EXIT_USAGE);
-    expect((await stranger("role", "join", KIT, TECH_ROLE)).code).toBe(EXIT_USAGE);
-    expect((await stranger("role", "join", "--role", KIT)).code).toBe(EXIT_USAGE);
-    expect((await kit("role", "join", "--native-id", KIT_CLAUDE)).code).toBe(EXIT_USAGE);
+    expect((await kit("crew", "join", TECH_ROLE)).err).toBe(
+      `{"error":"session-in-crew","reason":"${KIT}"}\n`,
+    );
+    expect((await stranger("crew", "join", "Bad App")).code).toBe(EXIT_USAGE);
+    expect((await stranger("crew", "join", KIT, TECH_ROLE)).code).toBe(EXIT_USAGE);
+    expect((await stranger("crew", "join", KIT, "--mistral-hook", "--default-crew")).code).toBe(
+      EXIT_USAGE,
+    );
     const both = cli(root, base, {
       CLAUDE_CODE_SESSION_ID: KIT_CLAUDE,
       CODEX_THREAD_ID: TECH_CODEX,
     });
-    expect((await both("role", "join")).err).toBe('{"error":"caller-ambiguous"}\n');
+    expect((await both("crew", "join")).err).toBe('{"error":"caller-ambiguous"}\n');
     expect(readRegistry(layout)).toEqual(before);
+  });
+});
+
+describe("crew join for another session", () => {
+  const record = (...extra: string[]) => [
+    "crew",
+    "join",
+    CHIBI,
+    "--harness",
+    "codex",
+    "--conversation",
+    FRESH_CODEX,
+    ...extra,
+  ];
+
+  it("adds or resumes the session and records its start, as the operator or the root app", async () => {
+    const { coordinator, layout, operator, read } = setup();
+    const added = await operator(...record());
+    expect(added.code, added.err).toBe(EXIT_OK);
+    expect(added.json).toMatchObject({
+      crew: CHIBI,
+      items: [],
+      joined: true,
+      lost: [],
+      session: { conversation: FRESH_CODEX, harness: "codex", lead: true, name: "chibi-tech" },
+    });
+    expect(added.json).not.toHaveProperty("instructions");
+    expect(sessionNamed(readRegistry(layout), "chibi-tech")).toMatchObject({ crew: CHIBI });
+    expect((await coordinator(...record())).json).toMatchObject({ joined: false });
+    const starts = read((store) =>
+      store
+        .events()
+        .filter(
+          ({ kind, payload }) => kind === "session.started" && payload.session === "chibi-tech",
+        ),
+    );
+    expect(starts.map(({ payload }) => payload.nativeId)).toEqual([FRESH_CODEX, FRESH_CODEX]);
+  });
+
+  it("refuses another app's session, an unknown harness, a bad ID and a session of another crew", async () => {
+    const { layout, operator, tech } = setup();
+    const before = readRegistry(layout);
+    expect((await tech(...record())).err).toBe(
+      '{"error":"crew-not-authorized","reason":"run as the operator or a session of game-coordinator"}\n',
+    );
+    const bad = ["crew", "join", CHIBI, "--harness", "gemini", "--conversation", FRESH_CODEX];
+    expect(JSON.parse((await operator(...bad)).err)).toMatchObject({ error: "harness-unknown" });
+    expect(
+      (await operator("crew", "join", CHIBI, "--harness", "codex", "--conversation", "bad")).err,
+    ).toBe('{"error":"invalid-native-id"}\n');
+    expect((await operator("crew", "join", CHIBI, "--harness", "codex")).code).toBe(EXIT_USAGE);
+    expect(
+      (await operator("crew", "join", CHIBI, "--harness", "codex", "--conversation", ART)).err,
+    ).toBe(`{"error":"session-in-crew","reason":"${GAME}/art"}\n`);
+    expect(readRegistry(layout)).toEqual(before);
+  });
+});
+
+describe("crew leave", () => {
+  it("removes the session and its wake files, and the next session leads", async () => {
+    const { claude, kit, layout } = setup();
+    for (const path of [wakeFilePath(layout, KIT), wakeServerPath(layout, KIT)]) {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, "{}\n");
+    }
+    expect(await kit("crew", "leave")).toMatchObject({
+      code: EXIT_OK,
+      json: { crew: KIT, lead: "art-kit-2", schema: 1, session: KIT },
+    });
+    expect(sessionNamed(readRegistry(layout), KIT)).toBeUndefined();
+    expect(
+      [wakeFilePath(layout, KIT), wakeServerPath(layout, KIT)].map((path) => {
+        try {
+          return readFileSync(path, "utf8");
+        } catch {
+          return null;
+        }
+      }),
+    ).toEqual([null, null]);
+    expect((await kit("crew", "join")).err).toBe('{"error":"caller-unbound"}\n');
+    // Joining again takes the freed name behind the new lead.
+    expect((await claude(KIT_CLAUDE)("crew", "join", KIT)).json).toMatchObject({
+      joined: true,
+      session: { lead: false, name: KIT },
+    });
+  });
+
+  it("lets the operator or the root app remove another session", async () => {
+    const { coordinator, layout, operator, tech } = setup();
+    expect((await operator("crew", "leave")).err).toBe('{"error":"session-required"}\n');
+    expect((await tech("crew", "leave", KIT)).err).toBe(
+      '{"error":"crew-not-authorized","reason":"run as the operator or a session of game-coordinator"}\n',
+    );
+    expect((await operator("crew", "leave", "nobody")).err).toBe(
+      '{"error":"session-unknown","reason":"nobody"}\n',
+    );
+    expect((await operator("crew", "leave", "art-kit-2")).json).toEqual({
+      crew: KIT,
+      lead: KIT,
+      schema: 1,
+      session: "art-kit-2",
+    });
+    expect((await coordinator("crew", "leave", KIT)).json).toMatchObject({ lead: null });
+    expect(readRegistry(layout).sessions.filter(({ crew }) => crew === KIT)).toEqual([]);
   });
 });
 
@@ -365,53 +399,44 @@ function clearSetup() {
 
 type ClearSetup = ReturnType<typeof clearSetup>;
 
-describe("role join after /clear", () => {
-  it.each([[], [KIT]])(
-    "rebinds the cleared Claude role and names the rotation once %j",
-    async (...address) => {
+describe("the first command after /clear", () => {
+  it.each([[["crew", "join"]], [["crew", "join", KIT]], [["msg", "inbox"]]])(
+    "%j moves the cleared Claude session to the new conversation",
+    async (argv) => {
       const { cleared, kit, layout, transcript } = clearSetup();
       transcript(KIT_CLAUDE);
-      const revision = readRegistry(layout).revision + 1;
-      const started = await cleared("role", "join", ...address);
-      expect(started.code, started.err).toBe(EXIT_OK);
-      expect(started.json).toMatchObject({
-        bound: true,
+      const first = await cleared(...argv);
+      expect(first.code, first.err).toBe(EXIT_OK);
+      if (argv[0] === "crew") {
+        expect(first.json).toMatchObject({
+          cleared: { from: KIT_CLAUDE },
+          crew: KIT,
+          joined: false,
+          session: { conversation: CLEARED, name: KIT },
+        });
+      }
+      expect(sessionNamed(readRegistry(layout), KIT)).toMatchObject({
+        clearedFrom: [KIT_CLAUDE],
         conversation: CLEARED,
-        harness: "claude",
-        registry: { revision },
-        role: KIT,
-        rotation: { from: KIT_CLAUDE, revision },
       });
-      expect(readRegistry(layout).roles[KIT]!.conversations).toEqual({
-        claude: CLEARED,
-        codex: KIT_CODEX,
-      });
-      expect((await kit("role", "join")).err).toBe('{"error":"caller-unbound"}\n');
-      const again = await cleared("role", "join");
+      expect((await kit("crew", "join")).err).toBe('{"error":"caller-unbound"}\n');
+      const again = await cleared("crew", "join");
       expect(again.code, again.err).toBe(EXIT_OK);
-      expect(again.json).not.toHaveProperty("rotation");
+      expect(again.json).not.toHaveProperty("cleared");
     },
   );
 
-  it.each<{
-    name: string;
-    prepare: (setup: ClearSetup) => Promise<void> | void;
-    args?: readonly string[];
-    err: string;
-  }>([
-    { err: "caller-unbound", name: "a missing transcript", prepare: () => {} },
+  it.each<{ name: string; prepare: (setup: ClearSetup) => void }>([
+    { name: "a missing transcript", prepare: () => {} },
     {
-      err: "caller-unbound",
       name: "a fork",
       prepare: ({ transcript }) => transcript(KIT_CLAUDE, "project-a", "fork"),
     },
     {
-      err: "caller-unbound",
-      name: "a predecessor that is not a current binding",
+      name: "a predecessor no session has",
       prepare: ({ transcript }) => transcript(STRANGER),
     },
     {
-      err: "caller-unbound",
       name: "two transcripts for the ID",
       prepare: ({ transcript }) => {
         transcript(KIT_CLAUDE);
@@ -419,60 +444,39 @@ describe("role join after /clear", () => {
       },
     },
     {
-      args: [TECH_ROLE],
-      err: "role-bound: take it over with role join --replace",
-      name: "an address other than the cleared role",
-      prepare: ({ transcript }) => transcript(KIT_CLAUDE),
+      name: "a predecessor only a Codex session has",
+      prepare: ({ transcript }) => transcript(KIT_CODEX),
     },
-    {
-      err: "session-held: phase held",
-      name: "a held role",
-      prepare: ({ transcript }) => transcript(GAMEPLAY),
-    },
-    {
-      err: "caller-unbound",
-      name: "a Codex-harness role with that Claude ID",
-      prepare: ({ layout, transcript }) => {
-        transcript(TECH);
-        updateRegistry(TEST_CLOCK, layout, readRegistry(layout).revision, (draft) => {
-          draft.roles[TECH_ROLE]!.harness = "codex";
-        });
-      },
-    },
-  ])("refuses $name and leaves the registry unchanged", async ({ args = [], err, prepare }) => {
+  ])("refuses $name and leaves the registry unchanged", async ({ prepare }) => {
     const fixture = clearSetup();
-    await prepare(fixture);
+    prepare(fixture);
     const before = readRegistry(fixture.layout);
-    const refused = await fixture.cleared("role", "join", ...args);
-    expect(refused.code).toBe(EXIT_REFUSED);
-    const [error, reason] = err.split(": ");
-    expect(JSON.parse(refused.err)).toEqual(reason === undefined ? { error } : { error, reason });
+    expect((await fixture.cleared("crew", "join")).err).toBe('{"error":"caller-unbound"}\n');
     expect(readRegistry(fixture.layout)).toEqual(before);
   });
 
-  it("records each proven /clear in order and empties the chain on --replace", async () => {
-    const { base, claude, claudeAt, cleared, layout, root, transcript } = clearSetup();
+  it("records each proven /clear in order", async () => {
+    const { base, claudeAt, cleared, layout, root, transcript } = clearSetup();
     const operator = cli(root, base, {
       CODEX_CONTROL_SOCKET: "/run/fixture/codex.sock",
       PATH: process.env.PATH,
     });
-    const chain = () => readRegistry(layout).roles[KIT]!.clearedFrom;
     const listed = async () => {
-      const result = await operator("role", "list", KIT);
+      const result = await operator("crew", "list");
       expect(result.err).toBe("");
-      return (result.json as { roles: { clearedFrom: string[] }[] }).roles[0]!.clearedFrom;
+      const crews = result.json!.crews as {
+        address: string;
+        sessions: { clearedFrom: string[] }[];
+      }[];
+      return crews.find(({ address }) => address === KIT)!.sessions[0]!.clearedFrom;
     };
     expect(await listed()).toEqual([]);
     transcript(KIT_CLAUDE);
-    expect((await cleared("role", "join")).code).toBe(EXIT_OK);
-    expect(chain()).toEqual([KIT_CLAUDE]);
+    expect((await cleared("crew", "join")).code).toBe(EXIT_OK);
     transcript(CLEARED, "project-a", "clear", CLEARED_AGAIN);
-    expect((await claudeAt(CLEARED_AGAIN)("role", "join", KIT)).code).toBe(EXIT_OK);
-    expect(chain()).toEqual([KIT_CLAUDE, CLEARED]);
+    expect((await claudeAt(CLEARED_AGAIN)("msg", "inbox")).code).toBe(EXIT_OK);
     expect(await listed()).toEqual([KIT_CLAUDE, CLEARED]);
-    expect((await claude(STRANGER)("role", "join", KIT, "--replace")).code).toBe(EXIT_OK);
-    expect(Object.hasOwn(readRegistry(layout).roles[KIT]!, "clearedFrom")).toBe(false);
-    expect(await listed()).toEqual([]);
+    expect(sessionNamed(readRegistry(layout), KIT)?.conversation).toBe(CLEARED_AGAIN);
   });
 
   it("keeps the newest 16 predecessors", async () => {
@@ -482,150 +486,14 @@ describe("role join after /clear", () => {
       (_, n) => `00000000-0000-4000-8000-${String(900 + n).padStart(12, "0")}`,
     );
     updateRegistry(TEST_CLOCK, layout, readRegistry(layout).revision, (draft) => {
-      draft.roles[KIT]!.clearedFrom = older;
+      draft.sessions.find(({ name }) => name === KIT)!.clearedFrom = older;
     });
     transcript(KIT_CLAUDE);
-    expect((await cleared("role", "join")).code).toBe(EXIT_OK);
-    expect(readRegistry(layout).roles[KIT]!.clearedFrom).toEqual([...older.slice(1), KIT_CLAUDE]);
-  });
-});
-
-describe("role join --replace", () => {
-  it("takes over a role bound to another conversation on the same harness", async () => {
-    const { claude, kit, layout } = setup();
-    const replacement = claude(STRANGER);
-    const revision = readRegistry(layout).revision + 1;
-    const joined = await replacement("role", "join", KIT, "--replace");
-    expect(joined.code, joined.err).toBe(EXIT_OK);
-    expect(joined.json).toMatchObject({
-      bound: true,
-      conversation: STRANGER,
-      replaced: { from: KIT_CLAUDE, revision },
-      role: KIT,
-    });
-    expect(joined.json).not.toHaveProperty("rotation");
-    expect(readRegistry(layout).roles[KIT]!.conversations).toEqual({
-      claude: STRANGER,
-      codex: KIT_CODEX,
-    });
-    const store = Store.forLayout(TEST_CONTEXT, layout);
-    try {
-      expect(store.events().at(-1)).toMatchObject({
-        actor: { nativeId: STRANGER, role: KIT },
-        kind: "session.started",
-        payload: { nativeId: STRANGER, replaced: KIT_CLAUDE, role: KIT },
-      });
-    } finally {
-      store.close();
-    }
-    // The replaced conversation is fenced out; the replacement resumes without --replace.
-    expect((await kit("role", "join")).err).toBe('{"error":"caller-unbound"}\n');
-    expect((await replacement("role", "join", KIT, "--replace")).json).toMatchObject({
-      bound: false,
-    });
-    expect((await replacement("role", "join")).json).not.toHaveProperty("replaced");
-  });
-
-  it("binds an unbound role as a first bind", async () => {
-    const { stranger } = setup();
-    expect(
-      (await stranger("role", "join", "chibis-way-home/tech", "--replace")).json,
-    ).toMatchObject({
-      bound: true,
-      conversation: STRANGER,
-    });
-  });
-
-  it.each<{
-    name: string;
-    prepare?: (fixture: ReturnType<typeof setup>) => Promise<unknown>;
-    caller?: (fixture: ReturnType<typeof setup>) => ReturnType<typeof cli>;
-    address: string;
-    err: string;
-  }>([
-    {
-      address: `${GAME}/art`,
-      err: "replace-other-harness",
-      name: "a role on the other harness",
-    },
-    { address: `${GAME}/gameplay`, err: "session-held: phase held", name: "a held role" },
-    {
-      address: KIT,
-      caller: ({ tech }) => tech,
-      err: "caller-bound",
-      name: "a session bound to another role",
-    },
-  ])("refuses $name and leaves the registry unchanged", async (input) => {
-    const fixture = setup();
-    await input.prepare?.(fixture);
-    const before = readRegistry(fixture.layout);
-    const caller = input.caller?.(fixture) ?? fixture.stranger;
-    const refused = await caller("role", "join", input.address, "--replace");
-    expect(refused.code).toBe(EXIT_REFUSED);
-    const [error, reason] = input.err.split(": ");
-    expect(JSON.parse(refused.err)).toEqual(reason === undefined ? { error } : { error, reason });
-    expect(readRegistry(fixture.layout)).toEqual(before);
-  });
-});
-
-function git(cwd: string, ...args: string[]): void {
-  execFileSync("git", args, {
-    cwd,
-    env: {
-      GIT_AUTHOR_EMAIL: "fixture@example.invalid",
-      GIT_AUTHOR_NAME: "Fixture",
-      GIT_COMMITTER_EMAIL: "fixture@example.invalid",
-      GIT_COMMITTER_NAME: "Fixture",
-      GIT_CONFIG_GLOBAL: "/dev/null",
-      GIT_CONFIG_NOSYSTEM: "1",
-      HOME: tmpdir(),
-      PATH: process.env.PATH,
-    },
-  });
-}
-
-/** A repository at `repo` with `app/` committed and linked worktrees `.worktrees/<name>`. */
-function checkout(repo: string, app: string, ...worktrees: string[]): void {
-  mkdirSync(join(repo, app), { recursive: true });
-  writeFileSync(join(repo, app, "README.md"), "app\n");
-  git(repo, "init", "-q", "--initial-branch=main");
-  git(repo, "add", join(app, "README.md"));
-  git(repo, "commit", "-q", "-m", "Start");
-  for (const name of worktrees) {
-    git(repo, "worktree", "add", "-q", "-b", name, join(".worktrees", name));
-  }
-}
-
-describe("role join from a linked worktree", () => {
-  const APP = "chibis-way-home";
-  const ROLE = `${APP}/tech`;
-  const env = (id: string) => ({ CLAUDE_CODE_SESSION_ID: id, PATH: process.env.PATH });
-  const synced = (directory: string) =>
-    existsSync(join(directory, ".claude/skills/coordination-session/SKILL.md"));
-
-  it("syncs skills into the app's primary checkout from any directory, storing no worktree", async () => {
-    const { base, layout, root } = setup();
-    const repo = join(base, APP);
-    checkout(repo, ".", "chibis-0001");
-    const joined = await cli(root, join(repo, ".worktrees/chibis-0001"), env(STRANGER))(
-      "role",
-      "join",
-      ROLE,
-    );
-    expect(joined.json).toMatchObject({ bound: true, skillSync: { linked: true } });
-    expect(synced(repo)).toBe(true);
-    expect(synced(join(repo, ".worktrees/chibis-0001"))).toBe(false);
-    expect(readRegistry(layout).roles[ROLE]).not.toHaveProperty("worktree");
-  });
-
-  it("syncs a monorepo app's skills into its subdirectory of the primary checkout", async () => {
-    const { base, layout, root } = setup();
-    // base holds the app at chibis-way-home/ in its own repository.
-    checkout(base, APP);
-    const joined = await cli(root, base, env(STRANGER))("role", "join", ROLE);
-    expect(joined.json).toMatchObject({ bound: true, skillSync: { linked: true } });
-    expect(synced(join(base, APP))).toBe(true);
-    expect(readRegistry(layout).roles[ROLE]).not.toHaveProperty("worktree");
+    expect((await cleared("crew", "join")).code).toBe(EXIT_OK);
+    expect(sessionNamed(readRegistry(layout), KIT)?.clearedFrom).toEqual([
+      ...older.slice(1),
+      KIT_CLAUDE,
+    ]);
   });
 });
 
@@ -637,29 +505,34 @@ describe("Claude sessions launched at the root", () => {
       PATH: process.env.PATH,
     });
 
-  it("identifies each role by its conversation, through /clear and role check", async () => {
+  it("identifies each session by its conversation, through /clear and crew check", async () => {
     const fixture = clearSetup();
     const { base, layout, root, transcript } = fixture;
-    for (const [id, role] of [
+    for (const [id, crew] of [
       [COORDINATOR, "game-coordinator"],
       [KIT_CLAUDE, KIT],
     ] as const) {
       // Each join reads the registry the one before wrote.
       // eslint-disable-next-line no-await-in-loop
-      const joined = await atRoot(fixture, id)("role", "join");
-      expect(joined.json).toMatchObject({ conversation: id, role, session: { cwd: root } });
+      const joined = await atRoot(fixture, id)("crew", "join");
+      expect(joined.json).toMatchObject({ crew, session: { conversation: id } });
     }
-    // The directory names no role: an unbound session there must give an address.
-    expect((await atRoot(fixture, STRANGER)("role", "join")).code).toBe(EXIT_REFUSED);
+    // The directory names no crew: an unknown session there must give an address.
+    expect((await atRoot(fixture, STRANGER)("crew", "join")).code).toBe(EXIT_REFUSED);
 
     transcript(KIT_CLAUDE, "root");
     const cleared = atRoot(fixture, CLEARED);
-    expect((await cleared("role", "join")).json).toMatchObject({
-      role: KIT,
-      rotation: { from: KIT_CLAUDE },
+    expect((await cleared("crew", "join")).json).toMatchObject({
+      cleared: { from: KIT_CLAUDE },
+      crew: KIT,
     });
-    expect(readRegistry(layout).roles["game-coordinator"]!.conversations.claude).toBe(COORDINATOR);
-    expect((await cleared("role", "check", KIT)).json).toMatchObject({ ok: true });
+    expect(sessionNamed(readRegistry(layout), "game-coordinator")?.conversation).toBe(COORDINATOR);
+    // The kit's Claude session finds its cleared transcript.
+    const exists = async () =>
+      (
+        (await cleared("crew", "check", KIT)).json!.sessions as { exists: boolean; name: string }[]
+      ).find(({ name }) => name === KIT)!.exists;
+    expect(await exists()).toBe(true);
     // `/cd` moves the transcript to the checkout's project directory.
     const projects = join(base, "claude-config", "projects");
     mkdirSync(join(projects, "checkout"));
@@ -667,7 +540,7 @@ describe("Claude sessions launched at the root", () => {
       join(projects, "root", `${CLEARED}.jsonl`),
       join(projects, "checkout", `${CLEARED}.jsonl`),
     );
-    expect((await cleared("role", "check", KIT)).json).toMatchObject({ ok: true });
+    expect(await exists()).toBe(true);
   });
 });
 
@@ -693,7 +566,7 @@ describe("Codex child threads", () => {
     );
   }
 
-  it("act as the role whose bound Codex conversation spawned them", async () => {
+  it("act as the session whose Codex conversation spawned them", async () => {
     const { base, layout, root } = setup();
     const home = join(base, "codex-home");
     rollout(home, "2024/06/09", CHILD, ART);
@@ -706,11 +579,17 @@ describe("Codex child threads", () => {
         PATH: process.env.PATH,
       });
       // eslint-disable-next-line no-await-in-loop
-      const joined = await child("role", "join");
+      const joined = await child("crew", "join");
       expect(joined.code, joined.err).toBe(EXIT_OK);
-      expect(joined.json).toMatchObject({ bound: false, conversation: ART, role: `${GAME}/art` });
+      expect(joined.json).toMatchObject({
+        crew: `${GAME}/art`,
+        joined: false,
+        session: { conversation: ART, name: "archie-art" },
+      });
       // eslint-disable-next-line no-await-in-loop
-      expect((await child("role", "join", KIT)).err).toBe('{"error":"caller-bound"}\n');
+      expect((await child("crew", "join", KIT)).err).toBe(
+        `{"error":"session-in-crew","reason":"${GAME}/art"}\n`,
+      );
     }
     expect(readRegistry(layout)).toEqual(before);
     const orphan = cli(root, base, {
@@ -718,6 +597,6 @@ describe("Codex child threads", () => {
       CODEX_THREAD_ID: CHILD,
       PATH: process.env.PATH,
     });
-    expect((await orphan("role", "join")).err).toBe('{"error":"caller-unbound"}\n');
+    expect((await orphan("crew", "join")).err).toBe('{"error":"caller-unbound"}\n');
   });
 });

@@ -3,7 +3,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  readlinkSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -58,7 +57,7 @@ async function run(handler: Handler, root: string, ...args: string[]) {
   return { code, err, json: out === "" ? null : (JSON.parse(out) as unknown) };
 }
 
-/** `role join` through the CLI from `root` as the session `env` names. */
+/** `crew join` through the CLI from `root` as the session `env` names. */
 function joiner(root: string, env: NodeJS.ProcessEnv, cwd = root) {
   return (...args: string[]) =>
     run(
@@ -66,7 +65,7 @@ function joiner(root: string, env: NodeJS.ProcessEnv, cwd = root) {
       root,
       "--root",
       root,
-      "role",
+      "crew",
       "join",
       ...args,
     );
@@ -116,14 +115,14 @@ describe("standalone init", () => {
     expect(readFileSync(path, "utf8")).toBe(overlap);
   });
 
-  it("names role join and the work verbs in local instructions and preserves a tracked file", async () => {
+  it("names crew join and the work verbs in local instructions and preserves a tracked file", async () => {
     const root = fixture();
     expect(await run(init, root, "--app", "sample")).toMatchObject({
       code: EXIT_OK,
       json: { scaffold: { instructions: { action: "create" } } },
     });
     const instructions = readFileSync(join(root, "AGENTS.md"), "utf8");
-    expect(instructions).toContain("run `role join sample` once");
+    expect(instructions).toContain("run `crew join sample` once");
     expect(instructions).toContain(`\`coordination-kit --root ${root} COMMAND\``);
     for (const verb of ["new", "start", "ready", "ai-review", "verify", "list", "show"]) {
       expect(instructions).toContain(`\`work ${verb}`);
@@ -145,7 +144,7 @@ describe("standalone init", () => {
     expect(readFileSync(join(other, "AGENTS.md"), "utf8")).toBe("# Tracked instructions\n");
   });
 
-  it("infers the app ID and points the next steps at role join and work", async () => {
+  it("infers the app ID and points the next steps at crew join and work", async () => {
     const root = join(fixture(true), "sample-project");
     mkdirSync(root);
     git(root, ["init", "-q", "-b", "main"]);
@@ -163,7 +162,7 @@ describe("standalone init", () => {
         roles: [project],
         scaffold: {
           next: [
-            `coordination-kit --root ${root} role join ${project}`,
+            `coordination-kit --root ${root} crew join ${project}`,
             `coordination-kit --root ${root} work list`,
           ],
         },
@@ -177,7 +176,7 @@ describe("standalone init", () => {
       [],
     );
     expect(JSON.parse(out).scaffold.next).toEqual([
-      `node '/opt/kit'\\''s tools/dist/cli.js' --root ${root} role join ${project}`,
+      `node '/opt/kit'\\''s tools/dist/cli.js' --root ${root} crew join ${project}`,
       `node '/opt/kit'\\''s tools/dist/cli.js' --root ${root} work list`,
     ]);
     // Agent shells lose shell functions between commands, so the section names the exact prefix.
@@ -327,7 +326,7 @@ describe("standalone init", () => {
         app: "sample-project",
         defaultRole: "sample-project/maintainer",
         duplicate: false,
-        revision: 1,
+        revision: 0,
         roles,
       },
     });
@@ -345,24 +344,15 @@ describe("standalone init", () => {
       varDir: join(root, ".coordination-kit"),
     });
     expect(stateDirectory(layout)).toBe(layout.varDir);
-    expect(readRegistry(layout)).toMatchObject({
-      roles: {
-        "sample-project/maintainer": { conversations: {} },
-        "sample-project/reviewer": { conversations: {} },
-      },
-    });
+    expect(existsSync(layout.registryFile)).toBe(false);
     expect(git(root, ["ls-files", "--", "coordination-kit.json"])).toBe("");
-    const before = [layout.configFile, layout.registryFile, ignore].map((path) =>
-      readFileSync(path),
-    );
+    const before = [layout.configFile, ignore].map((path) => readFileSync(path));
     expect(await run(init, root, "--app", "sample-project")).toMatchObject({
       code: EXIT_OK,
-      json: { duplicate: true, revision: 1 },
+      json: { duplicate: true, revision: 0 },
     });
     expect(await run(init, root, "--app", "different")).toMatchObject({ code: EXIT_REFUSED });
-    expect(
-      [layout.configFile, layout.registryFile, ignore].map((path) => readFileSync(path)),
-    ).toEqual(before);
+    expect([layout.configFile, ignore].map((path) => readFileSync(path))).toEqual(before);
   });
 
   it("refuses a state folder Git does not ignore and never writes .gitignore", async () => {
@@ -425,7 +415,7 @@ describe("standalone init", () => {
     expect(existsSync(join(root, "coordination-kit.json"))).toBe(false);
   });
 
-  it("preserves a pending initial configuration and refuses independently tracked runtime paths", async () => {
+  it("accepts an existing matching configuration and refuses independently tracked runtime paths", async () => {
     const root = fixture();
     const configPath = join(root, "coordination-kit.json");
     const config = '{"schema":2,"apps":{"sample":{"path":"."}}}';
@@ -434,7 +424,7 @@ describe("standalone init", () => {
     expect(existsSync(join(root, ".coordination-kit"))).toBe(false);
     expect(await run(init, root, "--app", "sample")).toMatchObject({
       code: EXIT_OK,
-      json: { duplicate: false, revision: 1 },
+      json: { duplicate: true, revision: 0 },
     });
     expect(readFileSync(configPath, "utf8")).toBe(config);
 
@@ -450,50 +440,28 @@ describe("standalone init", () => {
   });
 });
 
-describe("standalone role join", () => {
+describe("standalone crew join", () => {
   it.each([
     ["CODEX_THREAD_ID", "codex"],
     ["CLAUDE_CODE_SESSION_ID", "claude"],
-  ])(
-    "binds the sole role from a %s session and syncs the same skills for either harness",
-    async (variable, harness) => {
-      const root = fixture();
-      await run(init, root, "--app", "sample");
-      const join_ = joiner(root, { [variable]: MAINTAINER });
-      expect(await join_("sample")).toMatchObject({
-        code: EXIT_OK,
-        json: {
-          bound: true,
-          conversation: MAINTAINER,
-          harness,
-          role: "sample",
-          skillSync: { linked: true },
-        },
-      });
-      for (const skill of ["coordination-lifecycle", "coordination-session"]) {
-        expect(existsSync(join(root, ".agents", "skills", skill, "SKILL.md"))).toBe(true);
-      }
-      expect(readlinkSync(join(root, ".claude", "skills"))).toBe("../.agents/skills");
-      expect(existsSync(join(root, ".codex"))).toBe(false);
-      expect(readRegistry(loadLayout(root)).roles.sample).toMatchObject({
-        conversations: { [harness]: MAINTAINER },
-      });
-      expect(await join_()).toMatchObject({ code: EXIT_OK, json: { bound: false } });
-    },
-  );
-
-  it("binds and overwrites a locally edited managed skill", async () => {
+  ])("joins the sole crew from a %s session, then resumes it", async (variable, harness) => {
     const root = fixture();
     await run(init, root, "--app", "sample");
-    const path = join(root, ".agents", "skills", "coordination-lifecycle");
-    mkdirSync(path, { recursive: true });
-    writeFileSync(join(path, "SKILL.md"), "Local lifecycle.\n");
-    const result = await joiner(root, { CODEX_THREAD_ID: MAINTAINER })("sample");
-    expect(result).toMatchObject({
+    const join_ = joiner(root, { [variable]: MAINTAINER });
+    expect(await join_("sample")).toMatchObject({
       code: EXIT_OK,
-      json: { conversation: MAINTAINER, skillSync: { linked: true } },
+      json: {
+        crew: "sample",
+        joined: true,
+        next: null,
+        session: { conversation: MAINTAINER, harness, lead: true, name: "sample" },
+      },
     });
-    expect(readFileSync(join(path, "SKILL.md"), "utf8")).not.toBe("Local lifecycle.\n");
+    expect(existsSync(join(root, ".agents"))).toBe(false);
+    expect(readRegistry(loadLayout(root)).sessions).toMatchObject([
+      { conversation: MAINTAINER, crew: "sample", harness, name: "sample" },
+    ]);
+    expect(await join_()).toMatchObject({ code: EXIT_OK, json: { joined: false } });
   });
 
   it("refuses a plain shell and an ambiguous session without changing the registry", async () => {
@@ -512,69 +480,44 @@ describe("standalone role join", () => {
       code: EXIT_REFUSED,
       err: '{"error":"invalid-native-id"}\n',
     });
-    expect(readRegistry(loadLayout(root)).revision).toBe(1);
+    expect(readRegistry(loadLayout(root)).revision).toBe(0);
   });
 
-  it("addresses each role of a project with several and binds one conversation per role", async () => {
+  it("addresses each crew of a project with several and keeps a session in one crew", async () => {
     const root = fixture();
     await run(init, root, "--app", "sample", "--role", "maintainer", "--role", "reviewer");
     const maintainer = joiner(root, { CODEX_THREAD_ID: MAINTAINER });
-    const reviewer = joiner(root, { CLAUDE_CODE_SESSION_ID: REVIEWER });
-    expect(await maintainer("sample")).toMatchObject({
-      code: EXIT_REFUSED,
-      err: '{"error":"role-ambiguous","reason":"address one role as sample/ROLE or use --default-role"}\n',
-    });
+    expect(await maintainer("sample")).toMatchObject({ code: EXIT_REFUSED });
     expect(await maintainer()).toMatchObject({ err: '{"error":"caller-unbound"}\n' });
-    // --default-role joins the app's default role, the first listed.
-    expect(await maintainer("sample", "--default-role")).toMatchObject({
+    // --default-crew joins the app's default crew, the first listed.
+    expect(await maintainer("sample", "--default-crew")).toMatchObject({
       code: EXIT_OK,
-      json: { bound: true, registry: { revision: 2 }, role: "sample/maintainer" },
+      json: { crew: "sample/maintainer", joined: true, session: { name: "sample-maintainer" } },
     });
     expect(await maintainer("sample/reviewer")).toMatchObject({
-      err: '{"error":"caller-bound"}\n',
+      err: '{"error":"session-in-crew","reason":"sample/maintainer"}\n',
     });
-    expect(await reviewer("sample/reviewer")).toMatchObject({
+    expect(
+      await joiner(root, { CLAUDE_CODE_SESSION_ID: REVIEWER })("sample/reviewer"),
+    ).toMatchObject({
       code: EXIT_OK,
-      json: { harness: "claude", registry: { revision: 3 } },
+      json: { session: { harness: "claude", name: "sample-reviewer" } },
     });
     expect(await joiner(root, { CODEX_THREAD_ID: OTHER })("sample/maintainer")).toMatchObject({
-      err: '{"error":"role-bound","reason":"take it over with role join --replace"}\n',
+      code: EXIT_OK,
+      json: { joined: true, session: { lead: false, name: "sample-maintainer-2" } },
     });
     expect(readRegistry(loadLayout(root))).toMatchObject({
       revision: 3,
-      roles: {
-        "sample/maintainer": { conversations: { codex: MAINTAINER } },
-        "sample/reviewer": { conversations: { claude: REVIEWER }, harness: "claude" },
-      },
+      sessions: [
+        { conversation: MAINTAINER, crew: "sample/maintainer" },
+        { conversation: REVIEWER, crew: "sample/reviewer" },
+        { conversation: OTHER, crew: "sample/maintainer" },
+      ],
     });
   });
 
-  it("binds a role added to an existing project configuration", async () => {
-    const root = fixture();
-    await run(init, root, "--app", "sample", "--role", "maintainer", "--role", "reviewer");
-    writeFileSync(
-      join(root, "coordination-kit.json"),
-      JSON.stringify({
-        apps: {
-          sample: {
-            defaultRole: "maintainer",
-            path: ".",
-            roles: ["maintainer", "reviewer", "constructor"],
-          },
-        },
-        schema: 2,
-      }),
-    );
-    expect(await joiner(root, { CODEX_THREAD_ID: REVIEWER })("sample/constructor")).toMatchObject({
-      code: EXIT_OK,
-      json: { registry: { revision: 2 }, role: "sample/constructor" },
-    });
-    expect(readRegistry(loadLayout(root)).roles["sample/constructor"]).toMatchObject({
-      conversations: { codex: REVIEWER },
-    });
-  });
-
-  it("joins from a linked worktree with the primary checkout as the root and syncs skills there", async () => {
+  it("joins from a linked worktree with the primary checkout as the root", async () => {
     const root = fixture();
     const identity = ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid"];
     git(root, [...identity, "commit", "--allow-empty", "-qm", "Initial"]);
@@ -583,18 +526,13 @@ describe("standalone role join", () => {
     git(root, ["worktree", "add", "-q", "--detach", linked, "HEAD"]);
     expect(await joiner(root, { CODEX_THREAD_ID: MAINTAINER }, linked)("sample")).toMatchObject({
       code: EXIT_OK,
-      json: { role: "sample", session: { cwd: linked }, skillSync: { linked: true } },
+      json: { crew: "sample", joined: true },
     });
-    expect(existsSync(join(root, ".agents", "skills", "coordination-session", "SKILL.md"))).toBe(
-      true,
-    );
-    expect(existsSync(join(linked, ".agents", "skills"))).toBe(false);
-    expect(readRegistry(loadLayout(root)).roles.sample).not.toHaveProperty("worktree");
     expect(await run(init, linked, "--app", "sample")).toMatchObject({ code: EXIT_REFUSED });
   });
 });
 
-describe("role join refreshes the managed instructions", () => {
+describe("crew join refreshes the managed instructions", () => {
   const BEGIN = "<!-- BEGIN coordination-kit: standalone -->";
   const END = "<!-- END coordination-kit: standalone -->";
   const stale = (text: string) =>

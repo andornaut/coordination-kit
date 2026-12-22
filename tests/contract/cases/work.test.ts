@@ -60,23 +60,8 @@ describe("work", () => {
     git(repo, "push", "-q", "origin", "main");
     // The remote's HEAD ref names each app's default branch.
     git(repo, "remote", "set-head", "origin", "main");
-    // A registry with no sessions: every caller here is the operator.
-    mkdirSync(join(repo, ".coordination-kit"));
-    writeFileSync(
-      join(repo, ".coordination-kit", "registry.json"),
-      `${JSON.stringify({
-        harness: "claude",
-        host: { nativeProjectId: "fixture-project", root: "." },
-        operations: {},
-        revision: 1,
-        roles: {},
-        schema: 1,
-        transfers: [],
-        updatedAt: "2026-11-04T03:00:00Z",
-      })}\n`,
-    );
-
-    const cli = appCommand(ws, ["role", "check"]).argv[1]!;
+    // No registry: every caller here is the operator.
+    const cli = appCommand(ws, ["crew", "check"]).argv[1]!;
     // Work commands read Git history, so they run with the real Git, not the fakes.
     const env = {
       ...ws.baseEnv(),

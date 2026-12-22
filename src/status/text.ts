@@ -71,12 +71,12 @@ export function renderText(report: StatusReport): string {
       ),
     ),
   );
-  if (report.staleChannels.length > 0) {
+  if (report.staleServers.length > 0) {
     section(
       out,
-      "Stale channel servers",
-      report.staleChannels.map(
-        ({ at, role }) => `- ${role} ${at}: reconnect its channel (/mcp) or restart the session.`,
+      "Stale wake servers",
+      report.staleServers.map(
+        ({ at, session }) => `- ${session} ${at}: reconnect its wake server (/mcp) or restart it.`,
       ),
     );
   }

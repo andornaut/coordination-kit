@@ -52,7 +52,7 @@ The default branch, the branch work items land on, is the one `refs/remotes/<rem
 
 A clone of a non-empty remote has its HEAD ref; a clone of an empty remote, or a checkout whose
 remote was added later, needs `set-head`.
-`status`, `work`, AI review and [role list](commands.md#role-list) use the same branch.
+`status`, `work`, AI review and [crew list](commands.md#crew-list) use the same branch.
 [work sync](commands.md#work-sync) refuses a checkout without a remote with `remote-missing` and
 one with several with `remote-ambiguous`. [work verify](commands.md#work-verify) skips the push
 check in both cases; for a `done` item it then has no CI to wait for without a remote, and refuses
@@ -68,14 +68,14 @@ Its key in `apps` is the app ID.
   such as `./`, is the app at `.` everywhere: for owners outside every app in `status` and for
   [wake failure reports](#wake-failure-reports).
 - `name`: display name of at most 32 letters, digits, spaces, `.`, `_` and `-`, starting with a
-  letter or digit. Defaults to the app ID if it fits; otherwise `name` is required. `role list` reports it.
+  letter or digit. Defaults to the app ID if it fits; otherwise `name` is required. `crew list` reports it.
 - `short`: a short name other tools use in labels, such as Workspace Kit's window names. It is a slug of
   at most eight characters. Defaults to the app ID if it fits; otherwise `short` is required. Two apps may not share one, and an app's `short` may not
   be another app's ID (`config-invalid`). Coordination Kit only reports it, in
-  [role list](commands.md#role-list); it is not an address.
+  [crew list](commands.md#crew-list); it is not an address.
 - `roles`: two or more role names. Omit it for a single-role app.
 - `defaultRole`: one of `roles`, required with `roles`, so adding a role means choosing one. It is
-  the role `msg send --to APP --default-role` and `role join APP --default-role` use, and the owner
+  the role `msg send --to APP --default-role` and `crew join APP --default-role` use, and the owner
   [work new](commands.md#work-new) names without `--owner`. A single-role app takes no `defaultRole`: its one role is the default.
 - `instructionsRoot`: the directory holding this app's [instructions](#instructions), relative to
   the root. It overrides the top-level `instructionsRoot` for this app.
@@ -117,10 +117,8 @@ For example:
 - `workspace`, a single-role app at `.`, works at the root.
 - `ada/tech` of an app at `games/ada` in the root's own repository works in `games/ada`.
 
-[role list](commands.md#role-list) reports the directory as each role's `cwd`.
-[role join](commands.md#role-join) syncs the role's skills into `.agents/skills/` there, which
-Claude Code reads through the link `.claude/skills`, and a [wake](store.md#wakes) looks for its
-Codex conversation there. A session may run commands from a linked worktree with the primary
+[crew list](commands.md#crew-list) reports the directory as each crew's `cwd`, and a
+[wake](store.md#wakes) looks for a Codex conversation there. A session may run commands from a linked worktree with the primary
 checkout as `--root`. To keep worker worktrees untracked, ignore them; see [state](#state).
 
 ### Instructions
@@ -171,7 +169,7 @@ be the file of an app's instructions, as when a role is named like an app ID in 
 - `coordination-kit` declares no roles and needs no role instructions.
 - `docs/roles/archies-dog-walks.md`, if present, applies to every role of `archies-dog-walks`.
 
-[role list](commands.md#role-list) reports each app's instructions and each declared role's own,
+[crew list](commands.md#crew-list) reports each app's instructions and each declared role's own,
 each an absolute path, or null when the file is missing. [check](commands.md#check) reports each
 declared role whose file is missing, including when the root directory is, as
 `instructions-missing`, and each whose file is an app's instructions as
@@ -185,7 +183,7 @@ its own `coordination-kit.json`, either in its directory or at the top of its ch
 make it a second root with its own journal and registry. [check](commands.md#check) reports such an
 app with an `app-root-conflict` problem naming it and exits 1. Remove the
 app's own file, or remove the app from one of the two roots with
-[role retire](commands.md#role-retire).
+[app retire](commands.md#app-retire).
 
 ## Wake failure reports
 
@@ -277,7 +275,7 @@ Registry files use durable file replacement, and locks use `flock(1)`.
 Kits share one root. Each kit keeps its configuration in `<root>/<kit>.json` and its state in its
 own sibling folder `<root>/.<kit>/`: `coordination-kit.json` and `.coordination-kit/`,
 `delivery-kit.json` and `.delivery-kit/`, `workspace-kit.json` and `.workspace-kit/`. Other kits
-derive their folder from the `root` that [role list](commands.md#role-list) reports, and keep
+derive their folder from the `root` that [crew list](commands.md#crew-list) reports, and keep
 per-app state inside it, such as Delivery Kit's `.delivery-kit/apps/<id>/bus/`. Coordination Kit
 reports no other kit's folder and creates, reads or moves nothing in it.
 

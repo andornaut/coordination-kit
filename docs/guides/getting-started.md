@@ -65,10 +65,6 @@ shell that runs the commands, including in a linked worktree. Every command take
 No kit writes `.gitignore`. In the primary checkout of an existing Git repository, ignore every
 kit's state folder, including `.coordination-kit/`, which the store requires ([why](../design/architecture.md#where-records-live)); `init` refuses with
 `state-not-ignored` otherwise. To keep worker worktrees untracked, also ignore `.worktrees/`.
-Commit the skills `role join` installs and the [skill link](#link-the-project-skills) it creates
-like the project's other skills. To ignore the rest of `.claude/` and `.agents/`, use `/.claude/*`
-with `!/.claude/skills`, which matches the link, and `/.agents/*` with `!/.agents/skills/`,
-instead of a plain `.claude/` entry, which would also ignore the link.
 Then use the helper with the verified archive and run [`init`](../reference/commands.md#init).
 
 ```sh
@@ -79,8 +75,8 @@ ck init
 `init` writes a schema 2 `coordination-kit.json` with one app at `.`, named after the checkout
 directory unless you pass `--app ID`. Supply `--short SHORT` for an ID over eight characters
 and `--name NAME` for an ID over 32 characters. For an app with several roles, pass `--role ROLE` once
-per role. It creates `docs/work/` and the local registry, and adds a managed section to an
-untracked `AGENTS.md` that gives agent sessions the exact CLI command prefix; each `role join`
+per role. It creates `docs/work/` and adds a managed section to an
+untracked `AGENTS.md` that gives agent sessions the exact CLI command prefix; each `crew join`
 refreshes that section, so it follows kit upgrades. With several roles
 it also writes placeholder [role instructions](../reference/configuration.md#instructions) for
 each role in the default instructions root, such as `docs/roles/maintainer.md`; a single-role
@@ -103,25 +99,6 @@ it and `.gitignore`. [Back up](operations.md#back-up-and-verify-the-store) the i
 `.coordination-kit/` directory separately. Start your
 agent session in the primary checkout, [join its role](#start-or-resume-a-registered-session) and
 follow the [standalone walkthrough](standalone.md#start-and-build).
-
-### Link the project skills
-
-Every harness reads project skills from `.agents/skills/`; Claude Code reads them through one
-committed relative link, `.claude/skills` to `../.agents/skills`. The first `role join` creates
-the link when `.claude/skills` is missing. Commit it with the installed and the project's own
-skills. Projects keep no `.codex/skills`.
-
-`role join` refuses with `skills-layout-invalid` and writes nothing while `.claude/skills` is a
-folder, a file or a link to anywhere else. To fix it, move the project's own skills into
-`.agents/skills`, then replace the folder with the link:
-
-```sh
-mkdir -p .agents/skills
-mv .claude/skills/* .agents/skills/
-rmdir .claude/skills
-ln -s ../.agents/skills .claude/skills
-git add .claude/skills .agents/skills
-```
 
 ## Set up an app workspace
 
@@ -148,30 +125,31 @@ Commands identify the caller from the session environment: `CLAUDE_CODE_SESSION_
 and `CODEX_THREAD_ID` for Codex. A plain shell without either is the operator. There are no
 identity flags.
 
-In a new agent session, bind the session to its role once with
-[`role join`](../reference/commands.md#role-join) and the role's address: `APP/ROLE`,
-`APP --default-role` for the app's `defaultRole`, or `APP` alone for a single-role app. A bare
-`APP` of an app with several roles is refused with `role-ambiguous`.
+In a new agent session started by hand, join the session to its crew once with
+[`crew join`](../reference/commands.md#crew-join) and the crew's address: `APP/CREW`,
+`APP --default-role` for the app's `defaultRole`, or `APP` alone for a single-crew app. A bare
+`APP` of an app with several crews is refused with `role-ambiguous`. A session a launcher such as
+Workspace Kit started is already joined.
 
 ```sh
-ck role join ops
+ck crew join ops
 ```
 
-The first bind registers the session for the role and records the session start. Later, run
-`role join` alone to resume the binding. It prints the role and its counts of open messages,
-questions and holds. Each `role join` overwrites the managed skills in `.agents/skills/`, which
-Claude Code reads through the [skill link](#link-the-project-skills), in the app's directory in its primary checkout, where every role works
-([role directories](../reference/configuration.md#role-directories)). After Claude `/clear`,
-`role join` rebinds the new conversation when its transcript proves the `/clear`.
+The first join adds the session to the crew under its own name and records the session start.
+Later, run `crew join` alone to resume the membership. It prints the session, the crew's counts of
+open messages, questions and holds, and the next command. Every crew works in the app's directory
+in its primary checkout ([role directories](../reference/configuration.md#role-directories)).
+After Claude `/clear`, the session's next command records the new conversation when its
+transcript proves the `/clear`.
 
 The kit keeps no role checkpoint. A starting or resumed session rebuilds its state from
 `git worktree list` (worktrees and their uncommitted work), `ck work list` (items, owners and
 evidence), `ck status ADDRESS` (pending questions, unread messages and holds) and the reasons of
 blocked items. Record a blocker with `ck work block ID --reason TEXT` so the next session finds it.
 
-`role join` refuses a plain shell with `session-required`, a role bound to another conversation with
-`role-bound` and a session bound to another role with `caller-bound`. When a role's session has
-ended, `role join ADDRESS --replace` from a new session on the same harness takes the role over.
+`crew join` refuses a plain shell with `session-required` and a member of another crew with
+`session-in-crew`. A crew takes any number of sessions; `ck crew leave SESSION` removes one that
+should not return.
 
 ### Join an existing workspace
 
@@ -179,7 +157,7 @@ Use the [CLI helper](#define-the-cli-helper) with the workspace's installed pin 
 checkout. In your agent session, run the following, with your role's address.
 
 ```sh
-ck role join dashboard/builder
+ck crew join dashboard/builder
 ck msg inbox
 ```
 

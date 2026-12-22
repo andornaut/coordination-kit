@@ -1,6 +1,6 @@
 # Coordination store
 
-The append-only journal behind `role join` and the `msg`, `question`, `hold` and `work`
+The append-only journal behind `crew join` and the `msg`, `question`, `hold` and `work`
 commands: where it lives, who writes to it, its events and projections, and wakes.
 
 The [operations guide](../guides/operations.md) covers day-to-day tasks such as wake recovery,
@@ -11,13 +11,13 @@ backups and pruning.
 The journal is authoritative. Each root keeps one journal at `.coordination-kit/coordination/` in
 its primary checkout, whether it configures one app or many. Read-only commands leave a fresh
 checkout untouched. The first write creates the journal and refuses with `state-not-ignored`
-unless Git ignores `.coordination-kit/coordination/`. Wake files, channel files
+unless Git ignores `.coordination-kit/coordination/`. Wake files, wake server files
 and Codex receipts are in the [state directory](configuration.md#state). Projections are rebuilt
 in memory from committed events whenever the store opens. Events keep the names they recorded.
 Projections and event reads map former app IDs and role keys through each later `name.renamed`
-event that [role rename](commands.md#role-rename) records, including names inside event keys such
+event that [app rename and crew rename](commands.md#app-rename-and-crew-rename) record, including names inside event keys such
 as `work.started:APP:WORK_ID`. An event recorded after a rename keeps the name it recorded.
-An `app.retired` event, which [role retire](commands.md#role-retire) records with the app and its
+An `app.retired` event, which [app retire](commands.md#app-retire) records with the app and its
 role keys, changes no projection: the retired app's history stays readable, and
 [work list](commands.md#work-list) omits its records while the app is not configured.
 
@@ -48,15 +48,15 @@ change coordination state. Keep the journal out of Git and keep backups outside 
 
 ## Writer fence
 
-Every write is attributed to the actual caller, which comes only from the session binding:
+Every write is attributed to the actual caller, which comes only from the registered session:
 
-- **Session caller.** The native ID is `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID`. The caller
-  is the registered role whose effective harness conversation equals that ID. An ID that binds no
-  role is `caller-unbound`. Both variables set, or an ID that matches several roles, is
-  `caller-ambiguous`.
+- **Session caller.** The native ID is `CLAUDE_CODE_SESSION_ID` on Claude or `CODEX_THREAD_ID` on
+  Codex. The caller is the session with that harness and conversation, acting for its crew. An ID
+  that no session has is `caller-unbound`, unless it is a proven [/clear](#rebind-after-clear).
+  Both variables set is `caller-ambiguous`.
 - **Subagents and child threads.** A Claude subagent shares its parent's session ID and so its
-  binding. A Codex child thread whose own ID binds no role acts as its nearest spawn ancestor
-  bound on Codex, recorded with that ancestor's native ID. The lineage comes from each thread's
+  session. A Codex child thread that is no session acts as its nearest spawn ancestor that is a
+  Codex session, recorded with that ancestor's native ID. The lineage comes from each thread's
   rollout `<sessions>/YYYY/MM/DD/rollout-*-<id>.jsonl`, where `<sessions>` is
   `$CODEX_HOME/sessions`, else `$HOME/.codex/sessions`: its first record is a `session_meta` for
   the thread whose `source.subagent.thread_spawn.parent_thread_id` names the parent, and whose
@@ -69,15 +69,15 @@ Coordination Kit sends its own reports as the reserved `coordination-kit/watchdo
 identities are roles of the `coordination-kit` app: no configuration or registry may declare or
 bind them, and neither can receive messages.
 
-Commands that ask who the caller is refuse a plain shell with `session-required`: `role join`,
+Commands that ask who the caller is refuse a plain shell with `session-required`: `crew join`,
 `msg inbox` and `question open`.
 Other writes accept
 the operator. Wrong-target guards apply to session callers: `not-recipient` for another role's
 message, `not-owner` for another role's question, hold or work item. The operator passes them, and its writes are recorded as the operator's. There are
 no identity flags.
 
-The fence reads `registry.json` on every command, so a harness switch or a rebind after `/clear`
-takes effect at once. Anyone with access to the workspace and its state can act as the operator:
+The fence reads `registry.json` on every command, so a join or a new conversation takes effect at
+once. Anyone with access to the workspace and its state can act as the operator:
 restrict filesystem access to the store and its backups accordingly. Locks, registry revisions,
 holds and wake guards still apply to the operator.
 
@@ -178,54 +178,56 @@ whose links include `event-kind:message-transfer-accepted`, `message:<original I
 
 ## Wakes
 
-A wake carries no message payload: it is a fixed [notice](messages.md#wake-notices) telling the
-role to collect its inbox, and it grants no authority. One adapter per harness delivers it to the
-role's current binding:
+A wake carries no message payload: it is a fixed [notice](messages.md#wake-notices) telling a
+session to collect its crew's inbox, and it grants no authority. It goes to one session of the
+crew: the lead when it runs, else the longest-joined session that runs, or may run when the Codex
+control socket cannot tell. With none running, the wake is `guarded` with `session-not-running`,
+which does not count toward the [failure streak](#wake-failure-reports), and the messages wait.
+While the workspace pause or the store guard withholds the crew's wakes, the lead stands in without
+the running check. One adapter per harness delivers the wake:
 
-- Claude: the role's [wake file](messages.md#wake-files) advances by one, and the
-  [wake channel](messages.md#wake-channel) serving the role announces it, whichever conversation
-  the role is bound to. When the role's [channel status file](messages.md#channel-status-file)
-  names a server that runs code other than the package installed at its `dist/cli.js` (the
-  version in the `package.json` beside it, or the file's digest, differs), the wake is `guarded`
-  with `channel-server-stale` and the wake file is not advanced, except in the first minute after an
-  install for a server that [replaces itself](messages.md#replacement-after-an-install).
+- Claude: the session's [wake file](messages.md#wake-files) advances by one, and the
+  [wake server](messages.md#wake-channel) serving the session announces it. When the session's
+  [wake server file](messages.md#channel-status-file) names a server that runs code other than the
+  package installed at its `dist/cli.js` (the version in the `package.json` beside it, or the
+  file's digest, differs), the wake is `guarded` with `wake-server-stale` and the wake file is not
+  advanced, except in the first minute after an install for a server that
+  [replaces itself](messages.md#replacement-after-an-install).
 - Codex: one control-socket `thread/queue/add`, with a receipt at `wake/codex/<wake-id>.json`
   in the state directory. Definitive outcomes also keep a compact proof in the journal. Once the
   completion is stored, the wake removes its receipt and the receipt's `.lock`: nothing sends that
   wake again, and a later read of it uses the journal proof. An `ambiguous` wake keeps both.
 
-A wake is attempted only when the recipient is wake-pending, has `sent` messages and has no
-outstanding wake for its current binding that covers them. An outstanding wake covers a later
+A wake is attempted only when the crew is wake-pending, has `sent` messages and has no
+outstanding wake for the chosen session's conversation that covers them. An outstanding wake covers a later
 original whose sender already sent one of the originals that wake was claimed or coalesced for.
-An original from any other sender, or any original while a Claude role's channel server is
+An original from any other sender, or any original while a Claude session's wake server is
 stale, gets a new wake, which becomes the outstanding one. A generated work notice whose block or ready transition
 is no longer current does not count as a `sent` message here. The store then checks, in order:
 
-1. The registry: an unregistered (`recipient-unregistered`), held (`recipient-held`: `ownership`
-   not `active`, or `phase` `held` or `source-held`) or unbound (`recipient-unbound`) recipient
-   gets no wake. A registry that cannot be read guards the wake with the code a command would
-   refuse with: `registry-missing`, `registry-invalid`, `registry-role-unconfigured` or
-   `registry-unavailable`.
+1. The registry: a crew with no running session (`session-not-running`) gets no wake. A registry
+   that cannot be read guards the wake with the code a command would refuse with:
+   `registry-invalid`, `registry-role-unconfigured` or `registry-unavailable`.
 2. The [workspace wake pause](#workspace-wake-pause).
 3. The store guard, `questionHoldGuard`: a pending question owned by the recipient
    (`recipient-question-pending`) or an active hold on the recipient's role or app
    (`recipient-hold-active`) withholds the wake.
 
 The guard is checked when claiming a wake and again before native delivery. For Codex the queue
-path also checks that the binding has not changed (`recipient-binding-changed`), that the thread
+path also checks that the session's conversation has not changed (`recipient-binding-changed`), that the thread
 takes direct input (`input-unavailable`) and waits on no question or approval
 (`state-unavailable`), and that no earlier notice for the role is still queued
 (`native-notice-already-queued`, or `native-notice-queue-*` when the queue cannot be read). A
 refusal is logged as `guarded` and leaves nothing outstanding.
 
-In a standalone project, whose one app is at `.`, a Codex wake first reads the bound thread. When
-that thread is archived, the wake looks for exactly one live root thread in the role's working
+In a standalone project, whose one app is at `.`, a Codex wake first reads the session's thread.
+When that thread is archived, the wake looks for exactly one live root thread in the crew's working
 directory, its app's directory ([role directories](configuration.md#role-directories)), with the
-archived thread's name and native project membership that takes direct input, rebinds the role's Codex conversation to
-it under a revision-checked registry write and wakes it. Project membership comes from the exact
+archived thread's name and native project membership that takes direct input, moves the session
+to it under a revision-checked registry write and wakes it. Project membership comes from the exact
 predecessor read or its verified archived inventory row. The complete inventory may contain other
 projects; only candidates in the predecessor's project count. Ungrouped predecessors match only
-ungrouped candidates. A contradictory read and archive membership guards recovery. Any doubt leaves the binding unchanged and
+ungrouped candidates. A contradictory read and archive membership guards recovery. Any doubt leaves the session unchanged and
 guards the wake with a `codex-*` reason, such as `codex-replacement-missing` or
 `codex-replacement-ambiguous`: `codex-inventory-unverified` when the control connection or a thread
 listing fails, `codex-control-socket-invalid` for an invalid socket path, `codex-project-unverified`
@@ -240,8 +242,8 @@ before anything reaches the harness is `failed`, with its cause as the reason: t
 error after the queue request may have gone out is `ambiguous`. A claim with no completion after
 10 minutes belongs to a process that stopped: the next wake attempt for the role records it as
 `failed` with `wake-claim-abandoned` and wakes again. An original covered by an outstanding wake
-records `wake.coalesced`. A rebind leaves the earlier binding's outstanding
-wake unmatched, so the next send wakes the new binding once.
+records `wake.coalesced`. A new conversation leaves the earlier conversation's outstanding
+wake unmatched, so the next send wakes the new one once.
 
 Answering or cancelling a question and releasing a hold each
 attempt one guarded wake of the affected role, since the write may clear its last guard. When that
@@ -330,7 +332,7 @@ with the form.
 - When visibility is unknown, check the question in its owning conversation and present the same
   record again. The CLI records no native request identity.
 
-`question list` and `role join` report recorded questions independently of native prompt visibility.
+`question list` and `crew join` report recorded questions independently of native prompt visibility.
 
 ### Decision lines
 
@@ -390,37 +392,26 @@ outcome and its decision. An absent store reads as empty.
 
 ## Sessions
 
-`role join [ADDRESS]` runs at a session's startup or resume:
+`crew join [CREW]` runs at a session's startup or resume, unless a launcher joined the session
+with `crew join CREW --harness HARNESS --conversation ID`:
 
-- A role with no conversation on its effective harness is bound to the session, which makes the
-  session's harness the role's harness. Without a registry, this writes the first one. The record
-  stores no directory: the role works in its app's directory
+- A session that is no member joins the addressed crew under the next free name. The record stores
+  no directory: the session works in its app's directory
   ([role directories](configuration.md#role-directories)).
-- A session already bound to the role resumes. A session bound to another role is
-  `caller-bound`; a role bound to another conversation is `role-bound`.
-- A Claude role cleared with `/clear` is rebound (below).
-- `role join ADDRESS --replace` takes over a role bound to another conversation on the session's
-  harness, for a session that has ended: it writes the session's ID under the registry revision it
-  read and adds `replaced` with the old ID and the new `revision` to the output. The role must not
-  be held (`session-held`); a role on the other harness is `replace-other-harness`. Nothing checks that the old conversation has ended; from then on
-  the fence refuses it.
+- A member resumes. An address of another crew is `session-in-crew`; without an address, a session
+  that is no member is `caller-unbound`.
+- A Claude session cleared with `/clear` keeps its membership (below).
 
-Without an address, `role join` resumes the session's existing binding or applies the `/clear` rebind
-(`caller-unbound` otherwise). A role whose phase is `held` or `source-held` is refused
-`session-held`. A started session appends `session.started` (role, harness, native ID and CLI
-version, plus `replaced`, the previous conversation, after a `/clear` rebind or `--replace`) and
-prints the binding, the registry revision, phase and ownership, counts of pending questions, active
-holds and open messages. `bound` is true when the command wrote the
-binding. `role join` also overwrites the managed skills in `.agents/skills/` in the app's
-directory in its primary checkout from the installed kit, creates the project link `.claude/skills` when it is missing and reports what it changed as
-`skillSync`. It does this before writing the registry or the store, so a wrong skill layout or a
-failed install refuses the join and leaves no binding or session. The kit keeps no role checkpoint; a session rebuilds its
-state from `git worktree list`, `work list`, `status ADDRESS` and the reasons of blocked items.
+Each join appends `session.started` (crew, session name, harness, conversation and CLI version,
+plus `replaced`, the previous conversation, after a `/clear` or a Codex reset) and prints the
+session, its items, the crew's counts of open messages, pending questions and active holds, and the
+next command. The kit keeps no checkpoint; a session rebuilds its state from `git worktree list`,
+`work list`, `status ADDRESS` and the reasons of blocked items.
 
 ### Rebind after /clear
 
-A Claude `/clear` starts a new conversation ID, which the fence refuses as `caller-unbound`. Run
-`role join` first after `/clear`. It rebinds the role only when every condition holds:
+A Claude `/clear` starts a new conversation ID. The first command of a conversation that no
+session has records it on a session when every condition holds:
 
 - `CLAUDE_CODE_SESSION_ID` is a canonical UUID, and exactly one transcript
   `<projects>/*/<id>.jsonl` exists, where `<projects>` is `$CLAUDE_CONFIG_DIR/projects`, else
@@ -428,34 +419,33 @@ A Claude `/clear` starts a new conversation ID, which the fence refuses as `call
 - The transcript header (records before the first `user` or `assistant` record, within 64 KiB)
   holds exactly one `derived-from` record for the caller whose single `sessions` entry has `type`
   `claude_code_session`, `via` `clear` and a valid `id`. Fork and resume lineage do not count.
-- That `id` is the effective Claude conversation of exactly one role, which is not held
-  (`session-held`).
+- That `id` is the conversation of a Claude session.
 
-The rebind writes `roles.<role>.conversations.claude` under the registry revision `role join` read,
-and appends the replaced ID to the role's [clear chain](registry.md#clear-chain); a
-changed revision is `registry-conflict`. The output adds `rotation` with the old ID (`from`) and
-the new `revision`.
+The command writes the new conversation under the registry revision it read, appends the replaced
+ID to the session's [clear chain](registry.md#clear-chain) and continues as that session. A
+changed revision is retried once, then `registry-conflict`. When the command is `crew join`, the
+output adds `cleared` with the old ID.
 
 ### Codex reset rebind
 
-`role rebind ADDRESS --from OLD_UUID --to NEW_UUID` records a `session.started` event with
+`session rebind SESSION --from OLD_UUID --to NEW_UUID` records a `session.started` event with
 `replaced` and key `session.started:rebind:NEW_UUID`. The registry's bounded `codexResetFrom`
-chain records the old ID alongside the binding update, under the same registry revision check.
-The exact source thread supplies its native project membership. The target must have the same
-membership or be ungrouped, and both roots must match the role's checkout.
-An exact retry can complete a missing event after an interrupted journal commit. If pruning
-removed the receipt, it reuses the latest session for the current Codex binding. Questions keep their original native prompt thread and role-owned state stays intact.
+chain records the old ID alongside the conversation update, under the same registry revision
+check. The exact source thread supplies its native project membership. The target must have the
+same membership or be ungrouped, and both roots must match the crew's checkout. An exact retry can
+complete a missing event after an interrupted journal commit. If pruning removed the receipt, it
+reuses the latest start of the session. Questions keep their original native prompt thread.
 
 ### Mistral harness
 
-Mistral roles use the same registry, work and inbox records. The native startup hook records one marker per live
-Vibe TUI PID in `.coordination-kit/mistral-sessions/<pid>.json` with schema 1, `pid`, `startTime`
-(decimal string), `nativeId`, `cwd`, `role` and `active` (Boolean). Ordinary calls verify the live
-ancestor and checkout. Markers are published after a successful join; inactive markers retain
-successful predecessors but convey no authority. A native UUID must identify
-exactly one live active marker throughout caller verification. A bound Mistral recipient with clear guards records
-`wake.guarded` with `manual-inbox-required`. This expected guard does not count toward the wake
-failure streak. There is no native delivery attempt.
+Mistral sessions use the same registry, work and inbox records. The native startup hook records one
+marker per live Vibe TUI PID in `.coordination-kit/mistral-sessions/<pid>.json` with schema 1,
+`pid`, `startTime` (decimal string), `nativeId`, `cwd`, `role` (the crew) and `active` (Boolean).
+Ordinary calls verify the live ancestor and checkout. Markers are published after a successful
+join; inactive markers retain successful predecessors but convey no authority. A conversation must
+identify exactly one live active marker throughout caller verification. A wake whose target is a
+Mistral session records `wake.guarded` with `manual-inbox-required`. This expected guard does not
+count toward the wake failure streak. There is no native delivery attempt.
 
 ## Work records
 

@@ -1,32 +1,40 @@
-// Per-role wake files. `.coordination-kit/wake/roles/<role>.json` holds
-// `{"schema":1,"seq":N,"role":ROLE,"count":C}` with a monotonic `seq`.
-// A game role's file is `<game>/<role>.json` under that directory. A writer replaces it
-// atomically; the Claude channel serving the role announces each increase once, whichever
-// conversation the role is bound to. A wake carries no payload: the recipient pulls its messages.
+// Per-session wake files. `.coordination-kit/wake/NAME.json` holds
+// `{"schema":2,"session":NAME,"seq":N,"count":C}` with a monotonic `seq`. A writer replaces it
+// atomically; the wake server of the session announces each increase once, whichever conversation
+// the session has. A wake carries no payload: the session pulls its messages.
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { ROLE_KEY_PATTERN } from "../../core/address.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { stateDirectory } from "../../core/configuration/stateDirectory.ts";
 import { readJsonIfExists, writeJsonDurable } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { isRecord } from "../../core/validate.ts";
+import { SESSION_NAME_PATTERN } from "../../registry/schema.ts";
 
 interface Wake {
   readonly seq: number;
-  readonly role: string;
+  readonly session: string;
   readonly count: number;
 }
 
-const KEYS = ["count", "role", "schema", "seq"];
+const KEYS = ["count", "schema", "seq", "session"];
 
-/** The wake file of `role`: under the state directory. */
-export function wakeFilePath(layout: Layout, role: string): string {
-  if (!ROLE_KEY_PATTERN.test(role)) {
-    throw new Error("wake needs a role name");
+function wakePath(layout: Layout, session: string, suffix: string): string {
+  if (!SESSION_NAME_PATTERN.test(session)) {
+    throw new Error("wake needs a session name");
   }
-  return join(stateDirectory(layout), "wake", "roles", `${role}.json`);
+  return join(stateDirectory(layout), "wake", `${session}${suffix}`);
+}
+
+/** The wake file of `session`: under the state directory. */
+export function wakeFilePath(layout: Layout, session: string): string {
+  return wakePath(layout, session, ".json");
+}
+
+/** The status file of the wake server of `session`. */
+export function wakeServerPath(layout: Layout, session: string): string {
+  return wakePath(layout, session, ".server.json");
 }
 
 function positive(value: unknown): value is number {
@@ -47,30 +55,30 @@ export function readWakeFile(path: string): Wake | "absent" | "invalid" {
   if (
     !isRecord(value) ||
     Object.keys(value).sort().join(",") !== KEYS.join(",") ||
-    value.schema !== 1 ||
+    value.schema !== 2 ||
     !positive(value.seq) ||
     !positive(value.count) ||
-    typeof value.role !== "string" ||
-    !ROLE_KEY_PATTERN.test(value.role)
+    typeof value.session !== "string" ||
+    !SESSION_NAME_PATTERN.test(value.session)
   ) {
     return "invalid";
   }
-  return { count: value.count, role: value.role, seq: value.seq };
+  return { count: value.count, seq: value.seq, session: value.session };
 }
 
 /**
- * Record a wake for `role`: replace its wake file atomically with the next `seq`,
- * under a per-role lock. Returns the new seq. A torn or malformed file is refused, because its
- * seq is unknown.
+ * Record a wake for `session`: replace its wake file atomically with the next `seq`, under a
+ * per-session lock. Returns the new seq. A torn or malformed file is refused, because its seq is
+ * unknown.
  */
 export function writeWakeFile(
   layout: Layout,
-  wake: { readonly role: string; readonly count: number },
+  wake: { readonly session: string; readonly count: number },
 ): number {
-  if (!ROLE_KEY_PATTERN.test(wake.role) || !positive(wake.count)) {
-    throw new Error("wake needs a role name and a positive message count");
+  if (!positive(wake.count)) {
+    throw new Error("wake needs a positive message count");
   }
-  const path = wakeFilePath(layout, wake.role);
+  const path = wakeFilePath(layout, wake.session);
   mkdirSync(dirname(path), { mode: 0o700, recursive: true });
   return withLock(`${path.slice(0, -".json".length)}.lock`, () => {
     const current = readWakeFile(path);
@@ -81,9 +89,9 @@ export function writeWakeFile(
     writeJsonDurable(
       path,
       Object.fromEntries([
-        ["schema", 1],
+        ["schema", 2],
+        ["session", wake.session],
         ["seq", seq],
-        ["role", wake.role],
         ["count", wake.count],
       ]),
     );

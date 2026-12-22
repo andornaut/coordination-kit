@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { runningServer } from "../../adapters/claude/testFixture.ts";
 import { wakeFilePath } from "../../adapters/claude/wakeFile.ts";
 import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
 import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
@@ -18,6 +19,7 @@ import { type WakePorts, wakeRecipient, wakeState } from "./wake.ts";
 const SENDER = { nativeId: COORDINATOR, role: "game-coordinator" };
 const TECH_ACTOR = { nativeId: TECH, role: "archies-dog-walks/tech" };
 const TECH_ROLE = TECH_ACTOR.role;
+const TECH_SESSION = "archie-tech";
 
 function uuid(n: number): string {
   return `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
@@ -39,13 +41,16 @@ function withoutRootApp(apps: Record<string, Record<string, unknown>>): void {
   apps["game-coordinator"] = { ...apps["game-coordinator"], path: "../game-coordinator" };
 }
 
-/** Make the role's Claude wake file unwritable, so each Claude wake fails. */
-function breakWakeFile(layout: Layout, role: string): void {
-  mkdirSync(wakeFilePath(layout, role), { recursive: true });
+/** Make the session's Claude wake file unwritable, so each Claude wake fails. */
+function breakWakeFile(layout: Layout, session: string): void {
+  mkdirSync(wakeFilePath(layout, session), { recursive: true });
 }
 
-function setup(options: { rootApp?: boolean; ports?: WakePorts } = {}) {
+/** The store fixture with running wake servers for the tech crew and the coordinator. */
+async function setup(options: { rootApp?: boolean; ports?: WakePorts } = {}) {
   const fixture = storeFixture();
+  await runningServer(fixture.layout, TECH_SESSION);
+  await runningServer(fixture.layout, "game-coordinator");
   let layout = options.rootApp === false ? configure(fixture.root, withoutRootApp) : fixture.layout;
   const store = Store.forLayout(TEST_CONTEXT, layout);
   let n = 0;
@@ -72,8 +77,8 @@ function setup(options: { rootApp?: boolean; ports?: WakePorts } = {}) {
 
 describe("wake recovery", () => {
   it("clears a failed Claude wake so the next stored original retries one wake", async () => {
-    const { layout, send, store } = setup();
-    breakWakeFile(layout, TECH_ROLE);
+    const { layout, send, store } = await setup();
+    breakWakeFile(layout, TECH_SESSION);
     expect(await send(TECH_ROLE)).toMatchObject({ status: "failed" });
     expect(wakeState(store, TECH_ROLE)).toEqual({ outstanding: null, pending: true });
     expect(await send(TECH_ROLE)).toMatchObject({ status: "failed" });
@@ -85,8 +90,8 @@ describe("wake recovery", () => {
     const clear: WakeGuard = { status: "clear" };
     let gate = clear;
     const storeGuard = (_store: Store, role: string) => (role === TECH_ROLE ? gate : clear);
-    const { layout, reports, send, store } = setup({ ports: { storeGuard } });
-    breakWakeFile(layout, TECH_ROLE);
+    const { layout, reports, send, store } = await setup({ ports: { storeGuard } });
+    breakWakeFile(layout, TECH_SESSION);
     const failed = [await send(TECH_ROLE), await send(TECH_ROLE)];
     expect(reports()).toEqual([]);
     // A wake guarded for a reason outside the recipient's own state counts toward the same streak.
@@ -140,7 +145,7 @@ describe("wake recovery", () => {
   });
 
   it("never counts wakes guarded by the recipient's own question, a covering hold or a wake pause", async () => {
-    const { layout, reports, send, store } = setup();
+    const { layout, reports, send, store } = await setup();
     const guarded = async (reason: string) =>
       expect(await send(TECH_ROLE)).toMatchObject({ reason, status: "guarded" });
     await setWorkspaceWakePaused(layout, true);
@@ -163,7 +168,7 @@ describe("wake recovery", () => {
   });
 
   it("never reports the recipient's own wakes", async () => {
-    const { layout, reports, send, store } = setup();
+    const { layout, reports, send, store } = await setup();
     breakWakeFile(layout, "game-coordinator");
     for (let n = 0; n < 4; n++) {
       // eslint-disable-next-line no-await-in-loop
@@ -174,9 +179,9 @@ describe("wake recovery", () => {
   });
 
   it("reports to the root app's default role and stores no report without a root app", async () => {
-    const { layout, reports, restoreRootApp, root, send, store } = setup({ rootApp: false });
+    const { layout, reports, restoreRootApp, root, send, store } = await setup({ rootApp: false });
     expect(workspaceCoordinator(layout)).toBeNull();
-    breakWakeFile(layout, TECH_ROLE);
+    breakWakeFile(layout, TECH_SESSION);
     for (let n = 0; n < 3; n++) {
       // eslint-disable-next-line no-await-in-loop
       await send(TECH_ROLE);

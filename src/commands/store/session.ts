@@ -1,30 +1,32 @@
-// `role join [ADDRESS] [--replace]`, `role rebind` and `role mistral-session-end`. Each prints one
-// JSON object on stdout. A refusal prints one `{"error":CODE}` line on stderr and exits 3, a
-// transient failure exits 1 and a usage error exits 2.
-import { readFileSync, realpathSync } from "node:fs";
+// `crew join`, `crew leave`, `session rebind` and `session end`. Each prints one JSON object on
+// stdout. A refusal prints one `{"error":CODE}` line on stderr and exits 3, a transient failure
+// exits 1 and a usage error exits 2.
+import { readFileSync } from "node:fs";
 
 import { parseAddress } from "../../core/address.ts";
 import type { Handler, Io } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
 import { systemGit } from "../../core/git.ts";
-import { roleWorkingDirectory } from "../../registry/roleDirectory.ts";
 import {
-  type SessionOutput,
+  type JoinOutput,
   storeJoin,
+  storeLeave,
   storeMistralEnd,
   storeMistralJoin,
-  storeRoleRebind,
+  storeRecordJoin,
+  storeSessionRebind,
 } from "../../store/sessions/service.ts";
-import { required, Usage, verbFamily } from "../args.ts";
-import { type SkillSync, syncJoinedSkills } from "../managedSkills.ts";
+import { required, text, Usage, verbFamily } from "../args.ts";
 import { type InstructionsRefresh, refreshInstructions } from "../project/instructions.ts";
 import { storeContext, storeVerb } from "./context.ts";
 
 export const JOIN_OPTIONS = {
-  "default-role": { type: "boolean" },
+  conversation: { type: "string" },
+  "default-crew": { type: "boolean" },
+  harness: { type: "string" },
   "mistral-hook": { type: "boolean" },
-  replace: { type: "boolean" },
 } as const;
+export const LEAVE_OPTIONS = {} as const;
 export const REBIND_OPTIONS = { from: { type: "string" }, to: { type: "string" } } as const;
 
 const joinVerb = verbFamily((io: Io, root: string) => ({
@@ -33,62 +35,72 @@ const joinVerb = verbFamily((io: Io, root: string) => ({
 }));
 
 /**
- * `role join [ADDRESS]` binds or resumes the calling session, `role join ADDRESS --replace` takes
- * a role over on the same harness; a plain shell is `session-required`.
+ * `crew join [CREW]` adds the calling session to a crew or resumes its membership; a plain shell is
+ * `session-required`. `crew join CREW --harness HARNESS --conversation ID` does the same for another
+ * session.
  */
-export const roleJoin: Handler = joinVerb(
-  "role join",
+export const crewJoin: Handler = joinVerb(
+  "crew join",
   JOIN_OPTIONS,
   async (
     context,
     values,
     [address],
-  ): Promise<SessionOutput & { instructions?: InstructionsRefresh; skillSync?: unknown }> => {
-    const replace = values.replace === true;
-    const defaultRole = values["default-role"] === true;
+  ): Promise<JoinOutput & { instructions?: InstructionsRefresh }> => {
+    const defaultRole = values["default-crew"] === true;
     const mistralHook = values["mistral-hook"] === true;
-    if (mistralHook && (address === undefined || defaultRole)) {
-      throw new Usage("--mistral-hook needs an exact ADDRESS without --default-role");
+    const harness = text(values, "harness");
+    const conversation = text(values, "conversation");
+    if ((harness === undefined) !== (conversation === undefined)) {
+      throw new Usage("--harness and --conversation go together");
+    }
+    if (mistralHook && (address === undefined || defaultRole || harness !== undefined)) {
+      throw new Usage("--mistral-hook needs an exact CREW without other options");
     }
     if (address === undefined) {
-      if (replace || defaultRole) {
-        throw new Usage(`--${replace ? "replace" : "default-role"} needs ADDRESS`);
+      if (defaultRole || harness !== undefined) {
+        throw new Usage(`--${defaultRole ? "default-crew" : "harness"} needs CREW`);
       }
-    } else {
-      const { role } = parseAddress(address);
-      if (defaultRole && role !== null) {
-        throw new Usage("--default-role needs APP, not APP/ROLE");
-      }
+    } else if (defaultRole && parseAddress(address).role !== null) {
+      throw new Usage("--default-crew needs APP, not APP/CREW");
     }
-    // The skills install before the join writes, so a refused install leaves no binding or session.
-    // The managed instructions of a standalone root refresh at the same point.
-    const sync: { value: SkillSync | null } = { value: null };
+    if (harness !== undefined) {
+      return storeRecordJoin(context, {
+        address: address!,
+        conversation: conversation!,
+        defaultRole,
+        harness,
+        version: VERSION,
+      });
+    }
+    // The managed instructions of a standalone root refresh before the join writes.
     const refreshed: { value?: InstructionsRefresh } = {};
     const request = {
       cwd: context.cwd,
       ...(defaultRole ? { defaultRole } : {}),
-      prepare: (role: string) => {
-        sync.value = syncJoinedSkills(
-          context.io,
-          roleWorkingDirectory(realpathSync(context.layout.root), context.layout.config, role),
-        );
+      prepare: () => {
         refreshed.value = refreshInstructions(
           systemGit(context.env),
           context.io.entry,
           context.layout,
         );
       },
-      replace,
       version: VERSION,
       ...(address === undefined ? {} : { address }),
     };
     const joined = mistralHook
       ? await storeMistralJoin(context, { ...request, address: address! }, hookInput())
       : await storeJoin(context, request);
-    const output =
-      refreshed.value === undefined ? joined : { ...joined, instructions: refreshed.value };
-    return sync.value === null ? output : { ...output, skillSync: sync.value };
+    return refreshed.value === undefined ? joined : { ...joined, instructions: refreshed.value };
   },
+  "optional",
+);
+
+/** `crew leave [SESSION]`: remove the calling session or the named one from its crew. */
+export const crewLeave: Handler = storeVerb(
+  "crew leave",
+  LEAVE_OPTIONS,
+  (context, _values, [name]) => storeLeave(context, name === undefined ? {} : { name }),
   "optional",
 );
 
@@ -101,25 +113,24 @@ function hookInput(): unknown {
   }
 }
 
-export const roleMistralSessionEnd: Handler = storeVerb(
-  "role mistral-session-end",
+/** `session end CREW`: the Mistral end hook. */
+export const sessionEnd: Handler = storeVerb(
+  "session end",
   {},
   (context, _values, [address]) => storeMistralEnd(context, address!, hookInput()),
   1,
 );
 
-/** The operator's exact reset transition, observed by Workspace Kit. */
-export const roleRebind: Handler = storeVerb(
-  "role rebind",
+/** `session rebind SESSION`: the exact Codex reset transition, observed by Workspace Kit. */
+export const sessionRebind: Handler = storeVerb(
+  "session rebind",
   REBIND_OPTIONS,
-  (context, values, [address]) => {
-    parseAddress(address!);
-    return storeRoleRebind(context, {
-      address: address!,
+  (context, values, [name]) =>
+    storeSessionRebind(context, {
       from: required(values, "from"),
+      name: name!,
       to: required(values, "to"),
       version: VERSION,
-    });
-  },
+    }),
   1,
 );

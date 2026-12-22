@@ -5,8 +5,8 @@ import { CHECK_OPTIONS } from "./check.ts";
 import { INIT_OPTIONS } from "./project/init.ts";
 import { RENAME_OPTIONS } from "./rename.ts";
 import { RETIRE_OPTIONS } from "./retire.ts";
-import { ROLE_CHECK_OPTIONS } from "./roleCheck.ts";
-import { ROLE_LIST_OPTIONS, WAKE_OPTIONS } from "./roleList.ts";
+import { CREW_CHECK_OPTIONS } from "./crewCheck.ts";
+import { CREW_LIST_OPTIONS, WAKE_OPTIONS } from "./crewList.ts";
 import { STATUS_SPEC } from "./status.ts";
 import { STORE_REBUILD_OPTIONS } from "./store/maintenance.ts";
 import {
@@ -26,7 +26,7 @@ import {
   QUESTION_LIST_OPTIONS,
   QUESTION_OPEN_OPTIONS,
 } from "./store/questions.ts";
-import { JOIN_OPTIONS, REBIND_OPTIONS } from "./store/session.ts";
+import { JOIN_OPTIONS, LEAVE_OPTIONS, REBIND_OPTIONS } from "./store/session.ts";
 import {
   WORK_BLOCK_OPTIONS,
   WORK_ITEM_OPTIONS,
@@ -76,7 +76,8 @@ interface GroupedSpec extends CommandSpec {
     | "status"
     | "work"
     | "check"
-    | "role"
+    | "crew"
+    | "app"
     | "wake";
 }
 const INBOX = {
@@ -210,61 +211,76 @@ export const SPECS = {
     summary: "list holds in setting order, optionally owned by or holding the addressed roles",
     values: { id: "ADDRESS", state: "active|released" },
   },
-  "role join": {
+  "crew join": {
     forms: [
-      ["[ADDRESS]"],
-      ["ADDRESS", "default-role"],
-      ["ADDRESS", "default-role?", "replace"],
-      ["ADDRESS", "mistral-hook", "replace?"],
+      ["[CREW]"],
+      ["CREW", "default-crew"],
+      ["CREW", "mistral-hook"],
+      ["CREW", "default-crew?", "harness", "conversation"],
     ],
-    group: "role",
+    group: "crew",
     options: JOIN_OPTIONS,
     summary:
-      "bind this session to a role, resume its binding or take over an ended session's role " +
-      "with --replace, then record the session start and sync managed skills",
+      "join this session to a crew or resume its membership and record its start; with " +
+      "--harness and --conversation, do so for another session",
+    values: { conversation: "ID", harness: "claude|codex|mistral" },
   },
-  "role mistral-session-end": {
-    forms: [["ADDRESS"]],
-    group: "role",
+  "crew leave": {
+    forms: [["[SESSION]"]],
+    group: "crew",
+    options: LEAVE_OPTIONS,
+    summary: "remove this session, or the named one, from its crew",
+  },
+  "crew list": {
+    forms: [[]],
+    group: "crew",
+    options: CREW_LIST_OPTIONS,
+    summary: "print every crew with its launch facts and sessions as JSON; needs no session",
+  },
+  "crew check": {
+    forms: [["[CREW...]"]],
+    group: "crew",
+    options: CREW_CHECK_OPTIONS,
+    summary:
+      "check each session's conversation on its harness and whether it runs; exit 1 unless all " +
+      "pass",
+  },
+  "crew rename": {
+    forms: [["APP/OLD", "APP/NEW"]],
+    group: "crew",
+    options: RENAME_OPTIONS,
+    summary:
+      "rename a crew of an app in the configuration, the registry, the store's history and the " +
+      "work files' owners",
+  },
+  "session rebind": {
+    forms: [["SESSION", "from", "to"]],
+    group: "session",
+    options: REBIND_OPTIONS,
+    summary: "move a Codex session to the thread a verified reset started",
+    values: { from: "OLD_UUID", to: "NEW_UUID" },
+  },
+  "session end": {
+    forms: [["CREW"]],
+    group: "session",
     options: {},
     summary: "retire the exact Vibe session marker from the native session_end hook on stdin",
   },
-  "role rebind": {
-    forms: [["ADDRESS", "from", "to"]],
-    group: "role",
-    options: REBIND_OPTIONS,
-    summary: "rebind a Codex role after a verified reset, as the operator",
-    values: { from: "OLD_UUID", to: "NEW_UUID" },
-  },
-  "role list": {
-    forms: [["[ADDRESS...]"]],
-    group: "role",
-    options: ROLE_LIST_OPTIONS,
-    summary: "print registered roles with their launch facts as JSON; needs no session",
-  },
-  "role rename": {
-    forms: [["FROM", "TO"]],
-    group: "role",
+  "app rename": {
+    forms: [["APP", "NEW"]],
+    group: "app",
     options: RENAME_OPTIONS,
     summary:
-      "rename an app (APP NEW) or one of its roles (APP/ROLE APP/NEW) in the configuration, " +
-      "the registry, the store's history and the work files' owners",
+      "rename an app in the configuration, the registry, the store's history and the work " +
+      "files' owners",
   },
-  "role retire": {
+  "app retire": {
     forms: [["APP"]],
-    group: "role",
+    group: "app",
     options: RETIRE_OPTIONS,
     summary:
       "remove an app with nothing in flight from the configuration and the registry, keeping " +
       "its store history",
-  },
-  "role check": {
-    forms: [["[ADDRESS...]"]],
-    group: "role",
-    options: ROLE_CHECK_OPTIONS,
-    summary:
-      "check each role's binding, its conversation on its harness and the Codex control socket; " +
-      "exit 1 unless all pass",
   },
   "wake pause": {
     forms: [[]],
@@ -283,7 +299,7 @@ export const SPECS = {
     group: "wake",
     options: { poll: { type: "string" } },
     summary:
-      "the stdio server your Claude session starts; emits one notification per wake of its role",
+      "the stdio server your Claude session starts; emits one notification per wake of the session",
   },
   status: STATUS_SPEC,
   check: {

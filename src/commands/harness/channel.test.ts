@@ -1,16 +1,20 @@
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { existsSync, writeFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { readChannelStatus } from "../../adapters/claude/channelStatus.ts";
 import { claudeFixture, RECIPIENT } from "../../adapters/claude/testFixture.ts";
-import { WAKE_TEXT, wakeFilePath, writeWakeFile } from "../../adapters/claude/wakeFile.ts";
+import {
+  WAKE_TEXT,
+  wakeFilePath,
+  wakeServerPath,
+  writeWakeFile,
+} from "../../adapters/claude/wakeFile.ts";
+import { readWakeServerStatus } from "../../adapters/claude/wakeServer.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE, type Io } from "../../core/cli/io.ts";
 import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import { TEST_CLOCK } from "../../core/testFixtures.ts";
+import type { Mutable, SessionRecord } from "../../registry/schema.ts";
 import { updateRegistry } from "../../registry/store.ts";
 import { wakeServe } from "./channel.ts";
 
@@ -49,12 +53,8 @@ function feed(lines: string[] = []) {
 }
 
 describe("wake serve options", () => {
-  it("serves the Claude recipient while the global default is Codex", async () => {
+  it("answers the MCP client", async () => {
     const fixture = claudeFixture();
-    updateRegistry(TEST_CLOCK, fixture.layout, 1, (draft) => {
-      draft.harness = "codex";
-      draft.roles["game-coordinator"]!.harness = "claude";
-    });
     const input = new PassThrough();
     const lines: string[] = [];
     const done = wakeServe(io(), fixture.layout.root, [], {
@@ -88,9 +88,8 @@ describe("wake serve options", () => {
 
   it("keeps a queued wake through a paused channel restart and announces it once after clear", async () => {
     const { layout } = claudeFixture();
-    const role = "game-coordinator";
     await setWorkspaceWakePaused(layout, true);
-    const seq = writeWakeFile(layout, { count: 1, role });
+    const seq = writeWakeFile(layout, { count: 1, session: "game-coordinator" });
     const lines: string[] = [];
     const start = () => {
       const { input, poll, write } = feed(lines);
@@ -132,7 +131,7 @@ describe("wake serve options", () => {
       await drain();
       expect(lines).toHaveLength(count);
     };
-    const wake = { count: 2, role: "game-coordinator" };
+    const wake = { count: 2, session: "game-coordinator" };
     try {
       await poll(0);
       writeWakeFile(fixture.layout, wake);
@@ -140,7 +139,7 @@ describe("wake serve options", () => {
       writeWakeFile(fixture.layout, wake);
       writeWakeFile(fixture.layout, { ...wake, count: 4 });
       await poll(2);
-      writeFileSync(wakeFilePath(fixture.layout, wake.role), '{"schema":1,"seq":');
+      writeFileSync(wakeFilePath(fixture.layout, wake.session), '{"schema":2,"seq":');
       await poll(2);
     } finally {
       input.end();
@@ -158,82 +157,24 @@ describe("wake serve options", () => {
       },
     ]);
   });
-
-  it("keys its status file by role, so it is still found after a /clear rebind", async () => {
-    const fixture = claudeFixture();
-    const input = new PassThrough();
-    const done = wakeServe(io(), fixture.layout.root, [], {
-      input,
-      write: () => undefined,
-    });
-    input.end();
-    expect(await done).toBe(EXIT_OK);
-    expect(readChannelStatus(fixture.layout, "game-coordinator")).toMatchObject({
-      conversation: RECIPIENT,
-      pid: process.pid,
-      role: "game-coordinator",
-      schema: 2,
-    });
-    updateRegistry(TEST_CLOCK, fixture.layout, 1, (draft) => {
-      draft.roles["game-coordinator"]!.conversations.claude =
-        "00000000-0000-4000-8000-0000000000f1";
-    });
-    // Status files are keyed by role, not by conversation. This channel ended before the
-    // rebind, so its file still names the earlier binding.
-    expect(readChannelStatus(fixture.layout, "game-coordinator")).toMatchObject({
-      conversation: RECIPIENT,
-    });
-    expect(readChannelStatus(fixture.layout, "archies-dog-walks/tech")).toBeNull();
-  });
 });
 
-describe("wake serve launched with a rotated conversation", () => {
-  const OLD = RECIPIENT;
-  const id = (n: number) => `00000000-0000-4000-8000-0000000000${n.toString(16).padStart(2, "0")}`;
-  const ROLE = "game-coordinator";
-  /** The role's channel status file without a configured state root. */
-  const statusFile = (layout: { readonly varDir: string }) =>
-    join(layout.varDir, "channel", "roles", `${ROLE}.json`);
+describe("wake serve session", () => {
+  const SESSION = "game-coordinator";
+  const NEXT = "00000000-0000-4000-8000-0000000000f1";
 
-  /** `[id, predecessor, via]`, with the project directory name, else `-home-user-project`. */
-  type Link = readonly [string, string, string] | readonly [string, string, string, string];
-
-  /** A projects directory with OLD's transcript and each link's header in its project. */
-  function transcripts(links: readonly Link[]): {
-    readonly dir: string;
-    add(link: Link): void;
-  } {
-    const dir = mkdtempSync(join(tmpdir(), "ck-channel-lineage-"));
-    const project = join(dir, "-home-user-project");
-    mkdirSync(project);
-    mkdirSync(join(dir, "-home-user-other"));
-    const user = JSON.stringify({ message: { content: "hi", role: "user" }, type: "user" });
-    writeFileSync(join(project, `${OLD}.jsonl`), `${user}\n`);
-    const add = ([session, from, via, name = "-home-user-project"]: Link) => {
-      mkdirSync(join(dir, name), { recursive: true });
-      writeFileSync(
-        join(dir, name, `${session}.jsonl`),
-        `${JSON.stringify({
-          sessionId: session,
-          sessions: [{ id: from, type: "claude_code_session", via }],
-          type: "derived-from",
-        })}\n${user}\n`,
-      );
-    };
-    links.forEach(add);
-    return { add, dir };
-  }
-
-  async function launch(bound: string, projectsDir: string, now: () => number = () => 0) {
+  /** A server launched by `launch` with the coordinator session's conversation set by `change`. */
+  async function launch(launchId: string, change?: (session: Mutable<SessionRecord>) => void) {
     const fixture = claudeFixture();
-    updateRegistry(TEST_CLOCK, fixture.layout, 1, (draft) => {
-      draft.roles[ROLE]!.conversations.claude = bound;
-    });
+    if (change !== undefined) {
+      updateRegistry(TEST_CLOCK, fixture.layout, 1, (draft) => {
+        change(draft.sessions.find(({ name }) => name === SESSION)!);
+      });
+    }
     const { input, lines, poll, write } = feed();
-    const done = wakeServe(io(OLD), fixture.layout.root, ["--poll", "1h"], {
+    const done = wakeServe(io(launchId), fixture.layout.root, ["--poll", "1h"], {
       input,
-      now,
-      projectsDir,
+      now: () => 0,
       write,
     });
     const stop = async () => {
@@ -243,34 +184,33 @@ describe("wake serve launched with a rotated conversation", () => {
     return { layout: fixture.layout, lines, poll, stop };
   }
 
-  it.each([
-    ["one /clear", [[id(0xe1), OLD, "clear"]], id(0xe1)],
-    [
-      "two /clear steps",
-      [
-        [id(0xe1), OLD, "clear"],
-        [id(0xe2), id(0xe1), "clear"],
-      ],
-      id(0xe2),
-    ],
-    [
-      "two /clear steps across project directories",
-      [
-        [id(0xe1), OLD, "clear", "-home-user-other"],
-        [id(0xe2), id(0xe1), "clear", "-home-user-link"],
-      ],
-      id(0xe2),
-    ],
-  ] as const)("follows %s to the role's current binding", async (_, links, bound) => {
-    const { dir } = transcripts(links);
-    const served = await launch(bound, dir);
+  it("writes its status file keyed by the session that has the launch conversation", async () => {
+    const served = await launch(RECIPIENT);
     try {
       await served.poll();
-      expect(readChannelStatus(served.layout, ROLE)).toMatchObject({
-        conversation: bound,
-        role: ROLE,
+      expect(readWakeServerStatus(served.layout, SESSION)).toMatchObject({
+        conversation: RECIPIENT,
+        crew: "game-coordinator",
+        pid: process.pid,
+        schema: 3,
+        session: SESSION,
+        startedAt: new Date(0).toISOString(),
       });
-      writeWakeFile(served.layout, { count: 2, role: ROLE });
+      expect(existsSync(wakeServerPath(served.layout, "archie-tech"))).toBe(false);
+    } finally {
+      await served.stop();
+    }
+  });
+
+  it("follows the session after /clear moved it to a new conversation", async () => {
+    const served = await launch(RECIPIENT, (session) => {
+      session.conversation = NEXT;
+      session.clearedFrom = [RECIPIENT];
+    });
+    try {
+      await served.poll();
+      expect(readWakeServerStatus(served.layout, SESSION)).toMatchObject({ conversation: NEXT });
+      writeWakeFile(served.layout, { count: 2, session: SESSION });
       await served.poll();
       expect(served.lines).toHaveLength(1);
     } finally {
@@ -278,99 +218,19 @@ describe("wake serve launched with a rotated conversation", () => {
     }
   });
 
-  it.each([
-    [
-      "two cleared descendants",
-      [
-        [id(0xe1), OLD, "clear"],
-        [id(0xe3), OLD, "clear"],
-      ],
-    ],
-    [
-      "two cleared descendants in different project directories",
-      [
-        [id(0xe1), OLD, "clear", "-home-user-other"],
-        [id(0xe3), OLD, "clear", "-home-user-link"],
-      ],
-    ],
-    ["a fork", [[id(0xe1), OLD, "fork"]]],
-  ] as const)("stays unresolved for %s", async (_, links) => {
-    const { dir } = transcripts(links);
-    const served = await launch(id(0xe1), dir);
+  it("serves nothing until a session has the launch conversation, then finds it", async () => {
+    const served = await launch(NEXT);
     try {
-      writeWakeFile(served.layout, { count: 1, role: ROLE });
-      await served.poll();
+      writeWakeFile(served.layout, { count: 1, session: SESSION });
       await served.poll();
       expect(served.lines).toEqual([]);
-      expect(existsSync(statusFile(served.layout))).toBe(false);
-    } finally {
-      await served.stop();
-    }
-  });
-
-  it("keeps its last proven status after an unrelated registry replacement", async () => {
-    const { dir } = transcripts([
-      [id(0xe1), OLD, "clear"],
-      [id(0xe2), id(0xe1), "resume"],
-    ]);
-    let clock = 1_000_000;
-    const served = await launch(id(0xe1), dir, () => clock);
-    try {
-      const first = readChannelStatus(served.layout, ROLE);
-      expect(first).toMatchObject({ conversation: id(0xe1) });
-      updateRegistry(TEST_CLOCK, served.layout, 2, (draft) => {
-        draft.roles[ROLE]!.conversations.claude = id(0xe2);
+      expect(existsSync(wakeServerPath(served.layout, SESSION))).toBe(false);
+      updateRegistry(TEST_CLOCK, served.layout, 1, (draft) => {
+        draft.sessions.find(({ name }) => name === SESSION)!.conversation = NEXT;
       });
-      clock += 60_000;
       await served.poll();
-      expect(readChannelStatus(served.layout, ROLE)).toEqual(first);
-    } finally {
-      await served.stop();
-    }
-  });
-
-  it("advances the status file once the registry replacement has verified /clear lineage", async () => {
-    const lineage = transcripts([[id(0xe1), OLD, "clear"]]);
-    let clock = 1_000_000;
-    const served = await launch(id(0xe1), lineage.dir, () => clock);
-    try {
-      await served.poll();
-      const first = readChannelStatus(served.layout, ROLE);
-      expect(first).toMatchObject({ conversation: id(0xe1) });
-      updateRegistry(TEST_CLOCK, served.layout, 2, (draft) => {
-        draft.roles[ROLE]!.conversations.claude = id(0xe2);
-      });
-      clock += 60_000;
-      await served.poll();
-      expect(readChannelStatus(served.layout, ROLE)).toEqual(first);
-      lineage.add([id(0xe2), id(0xe1), "clear", "-home-user-other"]);
-      clock += 60_000 - 1;
-      await served.poll();
-      expect(readChannelStatus(served.layout, ROLE)).toEqual(first);
-      clock += 1;
-      await served.poll();
-      expect(readChannelStatus(served.layout, ROLE)).toEqual({
-        ...first,
-        conversation: id(0xe2),
-      });
-    } finally {
-      await served.stop();
-    }
-  });
-
-  it("scans the lineage at most once per interval while unresolved", async () => {
-    const lineage = transcripts([]);
-    let clock = 1_000_000;
-    const served = await launch(id(0xe1), lineage.dir, () => clock);
-    try {
-      // The successor appears after the scan at start; the next scan waits for the interval.
-      lineage.add([id(0xe1), OLD, "clear"]);
-      clock += 60_000 - 1;
-      await served.poll();
-      expect(existsSync(statusFile(served.layout))).toBe(false);
-      clock += 1;
-      await served.poll();
-      expect(readChannelStatus(served.layout, ROLE)).toMatchObject({ conversation: id(0xe1) });
+      expect(served.lines).toHaveLength(1);
+      expect(readWakeServerStatus(served.layout, SESSION)).toMatchObject({ conversation: NEXT });
     } finally {
       await served.stop();
     }

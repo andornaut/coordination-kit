@@ -10,9 +10,8 @@ import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "./core/cli/io.ts";
 import { formOptions } from "./core/cli/usage.ts";
 import { VERSION } from "./core/cli/version.ts";
 import { loadLayout } from "./core/configuration/layout.ts";
-import { coordinatorConfig, makeFixture, registryInput, TEST_CLOCK } from "./core/testFixtures.ts";
-import type { Registry } from "./registry/schema.ts";
-import { createRegistry } from "./registry/store.ts";
+import { coordinatorConfig, makeFixture } from "./core/testFixtures.ts";
+import { fixtureSessions, registerSessions } from "./registry/testRegistry.ts";
 
 async function dispatch(...argv: string[]): Promise<{ code: number; out: string; err: string }> {
   let out = "";
@@ -29,11 +28,7 @@ function run(root: string, ...argv: string[]) {
 }
 
 function withRegistry(root: string): void {
-  createRegistry(
-    TEST_CLOCK,
-    loadLayout(root),
-    registryInput() as unknown as Omit<Registry, "revision" | "updatedAt">,
-  );
+  registerSessions(loadLayout(root), fixtureSessions());
 }
 
 describe("dispatcher", () => {
@@ -42,7 +37,7 @@ describe("dispatcher", () => {
     const help = await run(root, "--help");
     expect(help.code).toBe(EXIT_OK);
     expect(help.out).toContain("coordination-kit msg inbox --peek");
-    expect(help.out).toContain("coordination-kit role join ADDRESS");
+    expect(help.out).toContain("coordination-kit crew join CREW");
     expect(help.out).toContain("coordination-kit help work list");
     const topics = help.out.split("Topics:\n")[1]!.split("\n\n")[0]!;
     const listed = topics.split("\n").flatMap((line) => line.trim().split(/ {2,}/)[1]!.split(", "));
@@ -135,7 +130,7 @@ describe("dispatcher", () => {
     expect((await dispatch("msg", "close", "--help")).out).toContain(
       "--continue work:[APP:]WORK_ID|question:ID|message:ID",
     );
-    expect((await dispatch("help", "role")).out).toContain("role check [ADDRESS...]");
+    expect((await dispatch("help", "crew")).out).toContain("crew check [CREW...]");
     expect((await dispatch("help", "work")).out).toContain("work verify WORK [--ci-timeout ");
   });
 
@@ -177,7 +172,7 @@ describe("dispatcher", () => {
     expect(help.out).toContain("usage: coordination-kit msg send");
     expect(help.out).toContain("--to ADDRESS");
     expect(help.out).toContain("--root DIR");
-    expect(help.out).not.toContain("role check");
+    expect(help.out).not.toContain("crew check");
     for (const rest of [
       ["--help", "--help"],
       ["--help", "--unknown"],
@@ -230,27 +225,16 @@ describe("dispatcher", () => {
   });
 });
 
-describe("role check", () => {
-  it("refuses a missing registry, not as a usage error", async () => {
+describe("crew check", () => {
+  it("refuses an unknown app or crew with exit 3 and a malformed address as usage", async () => {
     const { root } = makeFixture();
-    const absent = await run(root, "role", "check");
-    expect(absent).toEqual({
-      code: EXIT_REFUSED,
-      err: '{"error":"registry-missing"}\n',
-      out: "",
-    });
-    expect((await run(root, "role", "check", "--harness", "claude")).code).toBe(EXIT_USAGE);
-    expect((await run(root, "role", "check", "Bad App")).code).toBe(EXIT_USAGE);
-  });
-
-  it("refuses an unknown app or role with exit 3 and a malformed address as usage", async () => {
-    const { root } = makeFixture();
-    withRegistry(root);
-    const unknown = await run(root, "role", "check", "nobody");
+    expect((await run(root, "crew", "check", "--harness", "claude")).code).toBe(EXIT_USAGE);
+    expect((await run(root, "crew", "check", "Bad App")).code).toBe(EXIT_USAGE);
+    const unknown = await run(root, "crew", "check", "nobody");
     expect(unknown).toEqual({ code: EXIT_REFUSED, err: '{"error":"address-unknown"}\n', out: "" });
-    const role = await run(root, "role", "check", "archies-dog-walks/nobody");
-    expect(role).toEqual({ code: EXIT_REFUSED, err: '{"error":"address-unknown"}\n', out: "" });
-    const malformed = await run(root, "role", "check", "a/b/c");
+    const crew = await run(root, "crew", "check", "archies-dog-walks/nobody");
+    expect(crew).toEqual({ code: EXIT_REFUSED, err: '{"error":"address-unknown"}\n', out: "" });
+    const malformed = await run(root, "crew", "check", "a/b/c");
     expect(malformed).toMatchObject({ code: EXIT_USAGE, out: "" });
     expect(malformed.err).toContain("must be APP or APP/ROLE");
   });
@@ -261,7 +245,7 @@ describe("configuration and registry refusals", () => {
     const { root } = makeFixture();
     const configFile = join(root, "coordination-kit.json");
     writeFileSync(configFile, "{");
-    expect(await run(root, "role", "list")).toEqual({
+    expect(await run(root, "crew", "list")).toEqual({
       code: EXIT_REFUSED,
       err: '{"error":"config-invalid","reason":"/: invalid JSON"}\n',
       out: "",
@@ -274,14 +258,9 @@ describe("configuration and registry refusals", () => {
     });
   });
 
-  it("refuses a missing or invalid registry instead of reporting it as transient", async () => {
+  it("refuses an invalid registry instead of reporting it as transient", async () => {
     const { root } = makeFixture();
     const send = () => run(root, "msg", "send", "--to", "game-coordinator", "--body", "Hi.");
-    expect(await send()).toEqual({
-      code: EXIT_REFUSED,
-      err: '{"error":"registry-missing"}\n',
-      out: "",
-    });
     withRegistry(root);
     const registryFile = loadLayout(root).registryFile;
     writeFileSync(registryFile, "{");
@@ -291,7 +270,7 @@ describe("configuration and registry refusals", () => {
       out: "",
     });
     writeFileSync(registryFile, "{}");
-    const invalid = await run(root, "role", "list");
+    const invalid = await run(root, "crew", "list");
     expect(invalid).toMatchObject({ code: EXIT_REFUSED, out: "" });
     expect(JSON.parse(invalid.err)).toMatchObject({
       error: "registry-invalid",

@@ -20,9 +20,9 @@ export interface CommandSpec {
 }
 
 function flag(placeholders: Readonly<Record<string, string>>, spec: CommandSpec, token: string) {
-  // An upper-case token such as `ID`, `ADDRESS...` or `[ADDRESS...]` names a positional argument and prints as
-  // written.
-  if (/^(?:[A-Z][A-Z_]*(?:\.\.\.)?|\[[A-Z][A-Z_]*(?:\.\.\.)?\])$/.test(token)) {
+  // An upper-case token such as `ID`, `APP/OLD`, `ADDRESS...` or `[ADDRESS...]` names a positional
+  // argument and prints as written.
+  if (/^(?:[A-Z][A-Z_/]*(?:\.\.\.)?|\[[A-Z][A-Z_/]*(?:\.\.\.)?\])$/.test(token)) {
     return token;
   }
   const optional = token.endsWith("?");

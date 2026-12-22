@@ -76,42 +76,24 @@ export function senderAddress(layout: Pick<Layout, "config">, value: string, cod
   return value;
 }
 
-/** `role` when the registry holds it, else the `code` refusal. */
-function registered(registry: Registry, code: string, role: string): string {
-  if (!Object.hasOwn(registry.roles, role)) {
-    throw new StoreError(code);
-  }
-  return role;
-}
-
 /**
- * The one registered role key `value` names: `APP/ROLE`, or `APP` of a single-role app. Anything
- * else, including `APP` of an app with several roles, is refused with `code`.
+ * The one configured crew `value` names: `APP/CREW`, or `APP` of a single-crew app. Anything
+ * else, including `APP` of an app with several crews, is refused with `code`.
  */
 export function registeredRole(
   layout: Pick<Layout, "config">,
-  registry: Registry,
   value: string,
   code: string,
 ): string {
-  return registered(
-    registry,
-    code,
-    refusing(code, () => resolveSingleRole(layout.config.apps, value)),
-  );
+  return refusing(code, () => resolveSingleRole(layout.config.apps, value));
 }
 
-/** The one registered recipient `value` names; see `resolveRecipient`. */
+/** The one configured recipient crew `value` names; see `resolveRecipient`. */
 export function registeredRecipient(
   layout: Pick<Layout, "config">,
-  registry: Registry,
   value: string,
   code: string,
   options: { readonly defaultRole?: boolean } = {},
 ): string {
-  return registered(
-    registry,
-    code,
-    refusing(code, () => resolveRecipient(layout.config.apps, value, options)),
-  );
+  return refusing(code, () => resolveRecipient(layout.config.apps, value, options));
 }

@@ -1,13 +1,14 @@
-// A durable send may wake its recipient with a fixed inbox notice. One adapter per harness
-// delivers the wake to the role's current binding: Claude through the role's wake file, which its
-// channel announces, and Codex through one guarded control-socket queue add.
+// A durable send may wake its recipient crew with a fixed inbox notice. The wake goes to one
+// session: the lead when it runs, else the longest-joined session that runs; with none running the
+// messages wait. One adapter per harness delivers it: Claude through the session's wake file, which
+// its wake server announces, and Codex through one guarded control-socket queue add.
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 
-import { channelServerStale } from "../../adapters/claude/channelStatus.ts";
 import { WAKE_TEXT, WAKE_TEXT_FORMAT, writeWakeFile } from "../../adapters/claude/wakeFile.ts";
+import { wakeServerStale } from "../../adapters/claude/wakeServer.ts";
 import {
   queueEntries,
   type QueueEntry,
@@ -38,20 +39,19 @@ import { JsonFileError } from "../../core/files/durable.ts";
 import { LockBusy } from "../../core/files/lock.ts";
 import { isCanonicalUuid, sha256Hex } from "../../core/ids.ts";
 import { isRecord } from "../../core/validate.ts";
-import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
+import { crewLead, crewSessions, sessionNamed, setLineage } from "../../registry/crews.ts";
 import { roleWorkingDirectory } from "../../registry/roleDirectory.ts";
 import type { Harness } from "../../registry/schema.ts";
-import { setCodexResetFrom } from "../../registry/selection.ts";
 import {
   readRegistry,
   RegistryInvalid,
-  RegistryMissing,
   RegistryRoleUnconfigured,
   RevisionConflict,
   updateRegistry,
 } from "../../registry/store.ts";
 import type { Store } from "../db.ts";
 import { questionHoldGuard } from "../decisions/questions.ts";
+import { runningSessions } from "../sessions/running.ts";
 import { blockerPayload, safeWakeBlocker, safeWakeReason } from "../projections/messageWake.ts";
 import {
   type Actor,
@@ -101,9 +101,12 @@ export interface WakeResult {
 
 interface Target {
   readonly revision: number;
+  readonly session: string;
   readonly harness: Harness;
   readonly conversation: string;
 }
+
+type Choice = Target | { readonly reason: string; readonly harness: Harness | null };
 
 interface WakeClaim {
   readonly count: number;
@@ -118,7 +121,7 @@ interface Delivery {
 }
 
 /**
- * Delivers one claimed wake to the role's current binding on one harness. An adapter sets
+ * Delivers one claimed wake to the target session on its harness. An adapter sets
  * `attempt.sending` before anything may reach the harness, so an error raised earlier is a plain
  * failure rather than an unknown outcome.
  */
@@ -136,33 +139,48 @@ type WakeAdapter = (
  */
 export const ABANDONED_CLAIM_MS = 10 * 60_000;
 
-/** The recipient's current binding, or the registry reason no wake may go to it. */
-function wakeTarget(
-  context: WakeContext,
-  role: string,
-): Target | { readonly reason: string; readonly harness: Harness | null } {
+/** The reason a crew's messages wait: no session of it runs. */
+export const SESSION_NOT_RUNNING = "session-not-running";
+
+/**
+ * The session a wake for `role` goes to: its lead when that runs, else the longest-joined session
+ * that runs, or may run when the Codex control socket cannot tell. With none, the messages wait.
+ * While a local guard holds the crew's wakes, the lead stands in unchecked: the guard refuses it.
+ */
+async function chooseTarget(context: WakeContext, role: string): Promise<Choice> {
+  let registry;
+  try {
+    registry = readRegistry(context.layout);
+  } catch (error) {
+    return { harness: null, reason: registryWakeReason(error) };
+  }
+  const sessions = crewSessions(registry, role);
+  const running =
+    sessions.length > 0 && localGuard(context, role).status !== "clear"
+      ? new Map([[sessions[0]!.name, true]])
+      : await runningSessions(context, sessions);
+  const session = sessions.find(({ name }) => running.get(name) !== false);
+  return session === undefined
+    ? { harness: crewLead(registry, role)?.harness ?? null, reason: SESSION_NOT_RUNNING }
+    : {
+        conversation: session.conversation,
+        harness: session.harness,
+        revision: registry.revision,
+        session: session.name,
+      };
+}
+
+/** The chosen target as the registry has it now: the same session with the same conversation. */
+function currentTarget(context: WakeContext, chosen: Choice): Choice {
+  if (!("session" in chosen)) {
+    return chosen;
+  }
   try {
     const registry = readRegistry(context.layout);
-    const record = registry.roles[role];
-    if (record === undefined) {
-      return { harness: null, reason: "recipient-unregistered" };
-    }
-    const harness = resolveHarness(registry, role);
-    if (
-      record.ownership !== "active" ||
-      record.phase === "held" ||
-      record.phase === "source-held"
-    ) {
-      return { harness, reason: "recipient-held" };
-    }
-    const conversation = resolveConversation(registry, role);
-    return conversation === null
-      ? { harness, reason: "recipient-unbound" }
-      : {
-          conversation,
-          harness,
-          revision: registry.revision,
-        };
+    const session = sessionNamed(registry, chosen.session);
+    return session?.conversation === chosen.conversation && session.harness === chosen.harness
+      ? { ...chosen, revision: registry.revision }
+      : { harness: chosen.harness, reason: "recipient-binding-changed" };
   } catch (error) {
     return { harness: null, reason: registryWakeReason(error) };
   }
@@ -173,9 +191,6 @@ function wakeTarget(
  * Any other error propagates.
  */
 function registryWakeReason(error: unknown): string {
-  if (error instanceof RegistryMissing) {
-    return "registry-missing";
-  }
   if (error instanceof RegistryInvalid) {
     return "registry-invalid";
   }
@@ -215,24 +230,24 @@ function nativeWakeReason(error: unknown): string {
   throw error;
 }
 
-function sameTarget(context: WakeContext, role: string, target: Target): boolean {
-  const current = wakeTarget(context, role);
-  return (
-    "conversation" in current &&
-    current.conversation === target.conversation &&
-    current.harness === target.harness
-  );
+function sameTarget(context: WakeContext, target: Target): boolean {
+  return "session" in currentTarget(context, target);
 }
 
 const WORKSPACE_WAKE_PAUSED = "workspace-wake-paused";
 const MANUAL_INBOX_REQUIRED = "manual-inbox-required";
 
-function checkStoreGuard(context: WakeContext, role: string, harness: Harness): WakeGuard {
+/** The workspace pause, then the crew's questions and holds. */
+function localGuard(context: WakeContext, role: string): WakeGuard {
   if (workspaceWakePaused(context.layout)) {
     return { reason: WORKSPACE_WAKE_PAUSED, status: "blocked" };
   }
   context.store.refresh();
-  const guard = (context.ports?.storeGuard ?? questionHoldGuard)(context.store, role);
+  return (context.ports?.storeGuard ?? questionHoldGuard)(context.store, role);
+}
+
+function checkStoreGuard(context: WakeContext, role: string, harness: Harness): WakeGuard {
+  const guard = localGuard(context, role);
   return harness === "mistral" && guard.status === "clear"
     ? { reason: MANUAL_INBOX_REQUIRED, status: "blocked" }
     : guard;
@@ -274,8 +289,8 @@ function outstandingWake(store: Store, role: string, target: Target | null) {
   return { id, seq: Number(current.seq) };
 }
 
-/** The guard reason of a Claude wake whose channel server runs code no longer installed. */
-export const CHANNEL_SERVER_STALE = "channel-server-stale";
+/** The guard reason of a Claude wake whose wake server runs code no longer installed. */
+export const WAKE_SERVER_STALE = "wake-server-stale";
 
 const claudeWake: WakeAdapter = (context, role, target, wake) => {
   const guard = checkStoreGuard(context, role, target.harness);
@@ -286,12 +301,12 @@ const claudeWake: WakeAdapter = (context, role, target, wake) => {
       outcome: "guarded",
     });
   }
-  if (channelServerStale(context.layout, role, Date.parse(context.store.now()))) {
+  if (wakeServerStale(context.layout, target.session, Date.parse(context.store.now()))) {
     // Its server would run code the installed package no longer has, so the wake waits for a
     // reconnected or restarted session rather than standing as an accepted wake it may drop.
-    return Promise.resolve({ blocker: null, detail: CHANNEL_SERVER_STALE, outcome: "guarded" });
+    return Promise.resolve({ blocker: null, detail: WAKE_SERVER_STALE, outcome: "guarded" });
   }
-  writeWakeFile(context.layout, { count: wake.count, role });
+  writeWakeFile(context.layout, { count: wake.count, session: target.session });
   return Promise.resolve({ blocker: null, detail: null, outcome: "accepted" });
 };
 
@@ -372,7 +387,7 @@ const codexWake: WakeAdapter = async (context, role, target, wake, attempt) => {
   const recipient = target.conversation;
   let refused: WakeGuard | undefined;
   const locallyClear = (): boolean => {
-    if (!sameTarget(context, role, target)) {
+    if (!sameTarget(context, target)) {
       refused = {
         blocker: { id: role, kind: "registry", owner: role },
         reason: "recipient-binding-changed",
@@ -504,7 +519,7 @@ async function checkStandaloneBinding(
     try {
       const root = realpathSync(layout.root);
       cwd = roleWorkingDirectory(root, layout.config, role);
-      if (resolve(root, registry.host.root) !== root || realpathSync(cwd) !== cwd) {
+      if (realpathSync(cwd) !== cwd) {
         return { reason: "codex-project-unverified" };
       }
     } catch (error) {
@@ -519,11 +534,7 @@ async function checkStandaloneBinding(
     }
     const { conversation } = result;
     if (conversation !== initial.conversation) {
-      if (
-        Object.values(registry.roles).some((entry) =>
-          Object.values(entry.conversations).includes(conversation),
-        )
-      ) {
+      if (registry.sessions.some((session) => session.conversation === conversation)) {
         return { reason: "codex-replacement-already-bound" };
       }
       const queue = await noticeQueueGuard(client, conversation);
@@ -542,10 +553,10 @@ async function checkStandaloneBinding(
 function applyBinding(
   context: WakeContext,
   role: string,
-  current: ReturnType<typeof wakeTarget>,
+  current: Choice,
   messages: string[],
   check: BindingCheck | undefined,
-): ReturnType<typeof wakeTarget> {
+): Choice {
   const { layout, store } = context;
   const blocked = (reason: string) => ({ harness: "codex" as const, reason });
   if (!check) {
@@ -584,8 +595,9 @@ function applyBinding(
         layout,
         initial.revision,
         (draft) => {
-          draft.roles[role]!.conversations.codex = conversation;
-          setCodexResetFrom(draft.roles[role]!, []);
+          const session = draft.sessions.find(({ name }) => name === initial.session)!;
+          session.conversation = conversation;
+          setLineage(session, "codexResetFrom", []);
         },
         { timeoutSeconds: 0 },
       ),
@@ -604,8 +616,8 @@ function applyBinding(
 
 /**
  * Whether a repeated send of the stored original `id` should attempt a wake: the original is
- * still unread and no wake, outstanding or completed, covers it for the recipient's current
- * binding. A guarded wake records no binding, so it covers the original whatever the binding. A
+ * still unread and no wake, outstanding or completed, covers it for a current conversation of the
+ * crew. A guarded wake records no conversation, so it covers the original whatever the sessions. A
  * first attempt that threw before recording anything leaves the retry to wake under the same
  * guards as a first send.
  */
@@ -615,8 +627,12 @@ export function retryWakeNeeded(context: WakeContext, role: string, id: string):
   if (message?.state !== "sent" || message.to_role !== role) {
     return false;
   }
-  const target = wakeTarget(context, role);
-  if (!("conversation" in target)) {
+  let conversations: Set<unknown>;
+  try {
+    conversations = new Set(
+      crewSessions(readRegistry(context.layout), role).map(({ conversation }) => conversation),
+    );
+  } catch {
     return true;
   }
   return !store.index.rows("message_wakes").some((link) => {
@@ -625,25 +641,27 @@ export function retryWakeNeeded(context: WakeContext, role: string, id: string):
     }
     const wake = store.index.get("wakes", [link.wake_id as string]);
     return (
-      wake?.role === role &&
-      (wake.conversation == null ||
-        (wake.harness === target.harness && wake.conversation === target.conversation))
+      wake?.role === role && (wake.conversation == null || conversations.has(wake.conversation))
     );
   });
 }
 
 /**
  * Attempt at most one wake for `role`, after the caller's send has committed. Nothing is sent
- * when no messages need a wake, when a prior wake for the same binding remains outstanding and
+ * when no messages need a wake, when a prior wake for the same session remains outstanding and
  * covers every sender of the later originals, or when a guard refuses the operation.
  */
 export async function wakeRecipient(context: WakeContext, role: string): Promise<WakeResult> {
   const { store } = context;
   const wake = randomUUID();
-  const initial = projectApp(context.layout) !== null ? wakeTarget(context, role) : undefined;
+  store.refresh();
+  if (!wakeState(store, role).pending || undeliveredIds(store, role).length === 0) {
+    return { status: "none" };
+  }
+  const chosen = await chooseTarget(context, role);
   const check =
-    initial?.harness === "codex" && "conversation" in initial
-      ? await checkStandaloneBinding(context, role, initial)
+    projectApp(context.layout) !== null && chosen.harness === "codex" && "session" in chosen
+      ? await checkStandaloneBinding(context, role, chosen)
       : undefined;
   const claim = store.transaction<(WakeResult & { reported?: string | null }) | WakeClaim>(() => {
     const state = wakeState(store, role);
@@ -652,12 +670,12 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
     if (!state.pending || count === 0) {
       return { status: "none" };
     }
-    const current = wakeTarget(context, role);
+    const current = currentTarget(context, chosen);
     const target = applyBinding(context, role, current, messages, check);
     let outstanding =
       check && "reason" in target
         ? null
-        : outstandingWake(store, role, "conversation" in target ? target : null);
+        : outstandingWake(store, role, "session" in target ? target : null);
     if (outstanding !== null && abandonedClaim(store, outstanding.id)) {
       // The claiming process stopped before completing: end its claim as failed and wake again.
       store.append({
@@ -677,11 +695,12 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
     if (
       outstanding !== null &&
       (newSender(store, role, outstanding) ||
-        (target.harness === "claude" &&
-          channelServerStale(context.layout, role, Date.parse(store.now()))))
+        ("session" in target &&
+          target.harness === "claude" &&
+          wakeServerStale(context.layout, target.session, Date.parse(store.now()))))
     ) {
       // An accepted wake may never have reached the conversation: a sender it does not cover, or
-      // a channel server left running older code, wakes the recipient again rather than waiting
+      // a wake server left running older code, wakes the recipient again rather than waiting
       // behind it.
       outstanding = null;
     }
@@ -739,6 +758,7 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
         harness: target.harness,
         messages,
         role,
+        session: target.session,
         ...(target.harness === "codex" ? { textFormat: WAKE_TEXT_FORMAT } : {}),
         wake,
       },

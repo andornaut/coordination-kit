@@ -52,7 +52,8 @@ interface ReviewInput {
   env: NodeJS.ProcessEnv;
   /** The item's work file, relative to the repository root: its content on `target` is the scope. */
   workFile: string;
-  effectiveHarness?: () => Harness;
+  /** The harness of the crew's lead, for an operator without a session; undefined without one. */
+  effectiveHarness?: () => Harness | undefined;
   layout?: Layout;
 }
 
@@ -149,8 +150,8 @@ type ReviewHarness = Exclude<Harness, "mistral">;
 
 function reviewHarness(input: ReviewInput): ReviewHarness {
   const session = sessionOf(input.env, input.layout);
-  ensure(session !== null || input.effectiveHarness !== undefined, "caller-unidentified");
-  const harness = session?.harness ?? input.effectiveHarness!();
+  const harness = session?.harness ?? input.effectiveHarness?.();
+  ensure(harness !== undefined, "caller-unidentified");
   if (harness === "mistral") {
     throw new ReasonedStoreError(
       "ai-review-harness-unsupported",

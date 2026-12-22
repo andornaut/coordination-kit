@@ -132,8 +132,9 @@ evidence.
 ## Wake notices
 
 `msg send` marks the recipient wake-pending and attempts at most one guarded wake. A wake outcome
-never changes message state. A wake for a Claude role writes its [wake file](#wake-files), which the
-[wake channel](#wake-channel) announces. A wake for a Codex role adds one guarded input to the
+never changes message state. A wake goes to one running session of the recipient crew; see
+[wakes](store.md#wakes). A wake for a Claude session writes its [wake file](#wake-files), which its
+[wake server](#wake-channel) announces. A wake for a Codex session adds one guarded input to the
 conversation's queue through the Codex control socket. Both carry the same fixed notice, text
 format `action-v4`:
 
@@ -152,20 +153,22 @@ latest outcome, reason, blocker and next safe action.
 
 ## Wake files
 
-A wake file tells a Claude session that messages wait, without carrying them. Each role has one,
-`.coordination-kit/wake/roles/<role>.json` in the [state directory](configuration.md#state), where
-`<role>` is the role key, so `dashboard/builder` uses `wake/roles/dashboard/builder.json`.
+A wake file tells a Claude session that messages wait, without carrying them. Each session has
+one, `.coordination-kit/wake/<name>.json` in the [state directory](configuration.md#state), named
+after the session, so the session `dashboard-builder` uses `wake/dashboard-builder.json`.
 
 ```json
-{ "schema": 1, "seq": 3, "role": "dashboard/builder", "count": 2 }
+{ "schema": 2, "seq": 3, "session": "dashboard-builder", "count": 2 }
 ```
 
 `seq` increases by one per write and `count` is the number of unread messages the wake covers.
-The file is replaced atomically under a per-role lock. A torn or malformed file, whose seq is
-unknown, is refused, and the wake fails. Because the file is keyed by role, a rebind changes
-nothing for the channel.
+The file is replaced atomically under a per-session lock. A torn or malformed file, whose seq is
+unknown, is refused, and the wake fails. Because the file is keyed by the session's name, a new
+conversation changes nothing for the server. [crew leave](commands.md#crew-leave) removes it.
 
 ## Wake channel
+
+<a id="wake-server"></a>
 
 [`wake serve`](commands.md#wake-serve) is the stdio MCP server a Claude session launches. Add it
 to the session's MCP configuration, as in the
@@ -193,38 +196,36 @@ the MCP configuration. A session reads its MCP configuration only at launch, and
 restarts the same command. The command names no kit version, and a running server
 [replaces itself](#replacement-after-an-install) after an upgrade.
 
-The channel takes its identity from the session: the role whose effective Claude conversation is
-the launching session's `CLAUDE_CODE_SESSION_ID`. A process without a Claude session is refused with
-`session-required`. Claude keeps a channel's environment for the life of the session, so after a
-`/clear` the channel still holds the old ID. When no role is bound to it, the channel follows the
-`/clear` lineage forward, by the same proof [role join](commands.md#role-join) uses: in every project
-directory under `$CLAUDE_CONFIG_DIR/projects` (else `$HOME/.claude/projects`), the one transcript
-whose header records a `clear` from that ID, for at most 16 steps. No successor, several, or a
-fork or resume leaves it unresolved; it never guesses. While unresolved it checks the binding on
-every poll and scans the lineage at most once a minute. Once resolved, the role stays fixed, so the
-channel keeps announcing the role's wakes after `role join` rebinds it. A role renamed in the
-configuration is resolved again under its new name.
+The server takes its identity from the session: the Claude session whose conversation, or a
+conversation in its [clear chain](registry.md#clear-chain), is the launching
+`CLAUDE_CODE_SESSION_ID`. A process without a Claude session is refused with `session-required`.
+Claude keeps a server's environment for the life of the session, so after a `/clear` the server
+still holds the launch ID, which the session's next command moves to its clear chain. The server
+finds its session again at every poll, so a session recorded after the server started, a new
+conversation and a renamed crew apply at once.
 
-After `notifications/initialized` the server polls the role's wake file after every client message
+After `notifications/initialized` the server polls its session's wake file after every client message
 and every 5 seconds (`--poll DURATION`). Each seq increase emits one notification with the
 [notice](#wake-notices) and `meta` `{"kind":"wake","seq":"N"}`. Increases between two polls
 coalesce, a seq is never announced twice and a lower seq is never announced. A wake present when
-the channel starts is announced once. A missing, torn or malformed file is skipped until a later
-poll. While [wakes are paused](commands.md#wake-pause) the channel announces nothing, and it
+the server starts is announced once. A missing, torn or malformed file is skipped until a later
+poll. While [wakes are paused](commands.md#wake-pause) the server announces nothing, and it
 announces a pending increase at the first poll after `wake resume`.
 
 ### Channel status file
 
-When it resolves its role, the channel writes `.coordination-kit/channel/roles/<role>.json`.
-`conversation` is the last binding the channel proved it serves; it is rewritten only after the
-channel verifies `/clear` lineage to a new binding, checked at most once a minute. A failed write
-never stops the channel. The file shows that a channel resolved its role, never that it is still
-connected.
+<a id="wake-server-file"></a>
+
+When it finds its session, the server writes `.coordination-kit/wake/<name>.server.json`, and
+rewrites it when the session's crew or conversation changes. A failed write never stops the
+server. While the recorded process runs and its command line is still the recorded server's, the
+session [runs](commands.md#crews-and-wakes) for Claude.
 
 ```json
 {
-  "schema": 2,
-  "role": "dashboard/builder",
+  "schema": 3,
+  "session": "dashboard-builder",
+  "crew": "dashboard/builder",
   "conversation": "UUID",
   "version": "VERSION",
   "distSha256": "HEX",
@@ -239,7 +240,7 @@ connected.
 
 ### Replacement after an install
 
-Claude keeps a channel server's process for the life of the session. On each timed poll the server
+Claude keeps a wake server's process for the life of the session. On each timed poll the server
 compares its own digest with the `dist/cli.js` at its `argv[1]`. When the file differs, is unchanged
 since the previous poll and reports its own digest through `--version --json`, the server runs it in
 place with Node's `process.execve`. The process ID, arguments, stdin and stdout stay, so the session
@@ -251,13 +252,15 @@ Servers before 24.7.0 do not do this and need a last reconnect or restart after 
 
 ### Stale channel server
 
+<a id="stale-wake-server"></a>
+
 A server that has not been replaced runs code that is no longer installed. Before each Claude wake, the sender
 compares the status file's `version` and `distSha256` with the package installed at its
 `argv[1]`: the `version` in the `package.json` beside `dist/cli.js`, and that file's digest. When
-either differs, the wake is `guarded` with `channel-server-stale`: the wake file does not advance
+either differs, the wake is `guarded` with `wake-server-stale`: the wake file does not advance
 and nothing stays outstanding, so the next send checks again. A server whose status has `replaces`
 is not stale for the first minute after the install: the wake file advances, and the new process
 announces it. A server run from source, or one
 whose installed package cannot be read, is never stale. [`status`](commands.md#status) lists each
-role whose latest wake was refused this way under `staleChannels`. Reconnect the channel with
+session whose latest wake was refused this way under `staleServers`. Reconnect the server with
 `/mcp`, or restart the session, so it records the installed version.

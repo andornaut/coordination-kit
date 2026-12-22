@@ -5,13 +5,14 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { runningServer } from "../../adapters/claude/testFixture.ts";
 import { wakeFilePath } from "../../adapters/claude/wakeFile.ts";
 import { main } from "../../cli.ts";
 import { OPERATOR } from "../../core/address.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
 import { TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
-import { updateRegistry } from "../../registry/store.ts";
+import { registerSessions } from "../../registry/testRegistry.ts";
 import { Store } from "../../store/db.ts";
 import { dependentQuestions } from "../../store/decisions/codexQuestions.ts";
 import { holdGuard } from "../../store/decisions/questions.ts";
@@ -102,6 +103,8 @@ function pendingHint(id: string, role = TECH_ROLE): string {
 function pendingRefusal(error: string, id: string, role = TECH_ROLE): string {
   return `${JSON.stringify({ error, pending: { question: id, wakeGuard: role } })}\n`;
 }
+
+const TECH_SESSION = "archie-tech";
 
 function setup() {
   const fixture = storeFixture();
@@ -271,8 +274,9 @@ describe("question commands", () => {
       },
     });
     await coordinator("msg", "send", "--to", ART_ROLE, "--body", "Independent work.");
-    expect((await art("role", "join")).json).toMatchObject({
-      questionRecovery: { pending: [{ id: "q-codex", title }], unread: 1 },
+    expect((await art("crew", "join")).json).toMatchObject({
+      counts: { inbox: 1, questions: 1 },
+      next: "msg inbox",
     });
     expect((await reader("question", "list", "--state", "pending")).json).toMatchObject({
       questions: [{ id: "q-codex", state: "pending" }],
@@ -314,19 +318,13 @@ describe("question commands", () => {
     });
   });
 
-  it("lets the owner answer or cancel Codex questions after moving", async () => {
+  it("lets another session of the crew answer or cancel its Codex questions", async () => {
     const { art, base, coordinator, layout, root } = setup();
     const open = (id: string) =>
       art("question", "open", id, "--title", `${id}?`, "--depends-on", `${GAME}:ag-0001`);
     const opened = await Promise.all(["q-answer", "q-cancel"].map(open));
     expect(opened.map(({ code }) => code)).toEqual([EXIT_OK, EXIT_OK]);
-    updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
-      draft.roles[ART_ROLE] = {
-        ...draft.roles[ART_ROLE]!,
-        conversations: { claude: ROTATED, codex: ART },
-        harness: "claude",
-      };
-    });
+    registerSessions(layout, [{ conversation: ROTATED, crew: ART_ROLE }]);
     const moved = cli(root, base, { CLAUDE_CODE_SESSION_ID: ROTATED, PATH: process.env.PATH });
     const verbs: readonly (readonly string[])[] = [
       ["answer", "q-answer", "--work", `${GAME}:ag-0001`, "--text", "Yes."],
@@ -475,13 +473,14 @@ describe("question commands", () => {
 
   it("closes an answer without work, wakes its owner and projects once a repeat supplies work", async () => {
     const { base, coordinator, layout, tech } = setup();
+    await runningServer(layout, TECH_SESSION);
     const repo = gameRepository(base);
     const path = join(repo, "docs", "work", "ag-0001.md");
     await tech("question", "open", "q-free", "--title", "Palette?");
     expect(
       (await coordinator("msg", "send", "--to", TECH_ROLE, "--body", "Queued work.")).json,
     ).toMatchObject({ wake: { status: "guarded" } });
-    expect(existsSync(wakeFilePath(layout, TECH_ROLE))).toBe(false);
+    expect(existsSync(wakeFilePath(layout, TECH_SESSION))).toBe(false);
     const answer = ["question", "answer", "q-free", "--text", "Use the warm palette."];
     const answered = await tech(...answer);
     expect(answered.code, answered.err).toBe(EXIT_OK);
@@ -491,7 +490,7 @@ describe("question commands", () => {
       wake: { status: "accepted" },
       workFile: { path: null, reason: "question-work-required", written: false },
     });
-    expect(existsSync(wakeFilePath(layout, TECH_ROLE))).toBe(true);
+    expect(existsSync(wakeFilePath(layout, TECH_SESSION))).toBe(true);
     expect(readFileSync(path, "utf8")).toBe(WORK_FILE);
 
     const project = (...rest: string[]) => tech("question", "answer", "q-free", ...rest);
@@ -875,7 +874,8 @@ describe("hold commands", () => {
   });
 
   it("guards the held role's wakes with the owner's hold and wakes it on release", async () => {
-    const { coordinator, reader, tech } = setup();
+    const { coordinator, layout, reader, tech } = setup();
+    await runningServer(layout, TECH_SESSION);
     expect((await coordinator("hold", "set", "h-tech", TECH_ROLE, "--reason", "Wait")).code).toBe(
       EXIT_OK,
     );
@@ -896,6 +896,7 @@ describe("hold commands", () => {
 describe("app holds", () => {
   it("holds every role of an app, including roles added later, and wakes each on release", async () => {
     const { coordinator, layout, reader } = setup();
+    await runningServer(layout, TECH_SESSION);
     expect(
       (await coordinator("hold", "set", "h-app", GAME, "--reason", "Cutover")).json,
     ).toMatchObject({ hold: { id: "h-app", role: "game-coordinator", scope: `app:${GAME}` } });

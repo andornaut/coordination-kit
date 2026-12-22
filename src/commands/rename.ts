@@ -162,10 +162,7 @@ function renameRegistryKeys(
     clock,
     layout,
     revision,
-    {
-      app: (name) => (step.kind === "app" && name === step.from ? step.to : name),
-      role: (name) => renamedKey(step, name),
-    },
+    { role: (name) => renamedKey(step, name) },
     { held: lock },
   );
 }
@@ -288,9 +285,28 @@ export async function renameIdentity(
 }
 
 /** `role rename FROM TO`. */
-export const roleRename: Handler = storeVerb(
-  "role rename",
+/** `app rename OLD NEW`: rename an app. */
+export const appRename: Handler = storeVerb(
+  "app rename",
   RENAME_OPTIONS,
-  (context, _values, [from, to]) => renameIdentity(context, from!, to!),
+  (context, _values, [from, to]) => {
+    if (from!.includes("/") || to!.includes("/")) {
+      throw new Usage("app rename takes app IDs; rename a crew with crew rename APP/OLD APP/NEW");
+    }
+    return renameIdentity(context, from!, to!);
+  },
+  2,
+);
+
+/** `crew rename APP/OLD APP/NEW`: rename one crew of an app. */
+export const crewRename: Handler = storeVerb(
+  "crew rename",
+  RENAME_OPTIONS,
+  (context, _values, [from, to]) => {
+    if (!from!.includes("/") || !to!.includes("/")) {
+      throw new Usage("crew rename takes APP/OLD APP/NEW; rename an app with app rename");
+    }
+    return renameIdentity(context, from!, to!);
+  },
   2,
 );

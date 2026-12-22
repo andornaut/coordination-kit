@@ -11,10 +11,13 @@ import { workspaces } from "../lib/cases.ts";
 import type { Workspace } from "../lib/workspace.ts";
 
 function wake(ws: Workspace, seq: number, count: number): void {
-  const role = "game-coordinator";
-  const directory = join(ws.coordinator, ".coordination-kit", "wake", "roles");
+  const session = "game-coordinator";
+  const directory = join(ws.coordinator, ".coordination-kit", "wake");
   mkdirSync(directory, { recursive: true });
-  writeFileSync(join(directory, `${role}.json`), JSON.stringify({ count, role, schema: 1, seq }));
+  writeFileSync(
+    join(directory, `${session}.json`),
+    JSON.stringify({ count, schema: 2, seq, session }),
+  );
 }
 
 describe("wake serve server", () => {
@@ -56,7 +59,7 @@ describe("wake serve server", () => {
     const status = () =>
       JSON.parse(
         readFileSync(
-          join(ws.coordinator, ".coordination-kit/channel/roles/game-coordinator.json"),
+          join(ws.coordinator, ".coordination-kit/wake/game-coordinator.server.json"),
           "utf8",
         ),
       ) as Record<string, unknown>;

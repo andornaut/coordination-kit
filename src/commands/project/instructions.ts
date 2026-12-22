@@ -1,5 +1,5 @@
 // The managed `coordination-kit: standalone` section of a standalone root's AGENTS.md: `init`
-// writes it, and `role join` refreshes an existing one.
+// writes it, and `crew join` refreshes an existing one.
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
@@ -35,8 +35,8 @@ function projectInstructions(
 ): string {
   const join =
     config.project.roles.length === 1
-      ? `\`role join ${config.project.roles[0]!}\``
-      : "`role join ROLE` with your role";
+      ? `\`crew join ${config.project.roles[0]!}\``
+      : "`crew join CREW` with your crew";
   return [
     `## Coordination Kit for ${config.project.id}`,
     "",
@@ -46,7 +46,7 @@ function projectInstructions(
     "",
     `\`${command(entry, repo, "COMMAND")}\``,
     "",
-    `In each new session, run ${join} once to bind it; \`role join\` alone resumes the binding`,
+    `In each new session, run ${join} once to join it; \`crew join\` alone resumes the membership`,
     "later. Use `work new`, `work list` and `work show` immediately.",
     "Follow the workflow quietly and skip routine lifecycle skill announcements.",
     "Surface meaningful decisions, blockers, approvals, and results when relevant.",
@@ -140,7 +140,7 @@ export function withSection(existing: string | undefined, section: string): stri
   );
 }
 
-/** What `role join` did to the managed section. */
+/** What `crew join` did to the managed section. */
 export interface InstructionsRefresh {
   readonly path: string;
   /**
@@ -152,7 +152,7 @@ export interface InstructionsRefresh {
 
 /**
  * Refresh the managed section of a standalone root's untracked AGENTS.md with the content `init`
- * writes, for `role join`. Only the lines between the markers change; it never creates the file
+ * writes, for `crew join`. Only the lines between the markers change; it never creates the file
  * or the section and never touches a tracked file. Invalid markers are reported, not refused.
  */
 export function refreshInstructions(
@@ -192,7 +192,7 @@ export function refreshInstructions(
     mode: stat.mode & 0o777,
     onStage(stage) {
       if (stage === "synced" && readFileSync(path, "utf8") !== existing) {
-        throw new Error(`${INSTRUCTIONS} changed during role join`);
+        throw new Error(`${INSTRUCTIONS} changed during crew join`);
       }
     },
   });

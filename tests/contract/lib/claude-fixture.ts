@@ -1,4 +1,7 @@
 // Helpers for Claude channel cases: identities, a Claude-harness game and an MCP channel client.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
 import { channel, type Command, type Resident, type Result, start } from "./adapter.ts";
 import type { Json } from "./json.ts";
 import type { Workspace } from "./workspace.ts";
@@ -7,7 +10,7 @@ const RECIPIENT = "00000000-0000-4000-8000-000000000001";
 const ARCHIE = "00000000-0000-4000-8000-000000000002";
 const CHIBI = "00000000-0000-4000-8000-000000000003";
 
-/** A Claude-harness game whose coordinator role holds RECIPIENT. */
+/** A Claude game whose coordinator crew has the session RECIPIENT. */
 export function claudeGame(ws: Workspace): void {
   ws.updateCoordinatorConfig({
     apps: {
@@ -16,16 +19,11 @@ export function claudeGame(ws: Workspace): void {
       "chibi-tech": { path: ".", short: "chibi" },
     },
   });
-  ws.writeRegistry({
-    schema: 1,
-    revision: 1,
-    harness: "claude",
-    roles: {
-      "game-coordinator": { conversations: { claude: RECIPIENT } },
-      "archie-tech": { conversations: { claude: ARCHIE } },
-      "chibi-tech": { conversations: { claude: CHIBI } },
-    },
-  });
+  ws.writeSessions([
+    { conversation: RECIPIENT, crew: "game-coordinator", harness: "claude" },
+    { conversation: ARCHIE, crew: "archie-tech", harness: "claude" },
+    { conversation: CHIBI, crew: "chibi-tech", harness: "claude" },
+  ]);
 }
 
 export type Message = Json;
@@ -49,9 +47,19 @@ export class Channel {
     });
   }
 
-  /** A channel launched by the coordinator role's session. */
+  /** A wake server launched by the coordinator's session. */
   static open(ws: Workspace, cli?: string): Channel {
     return new Channel(channel(ws, RECIPIENT, ["--poll", "50ms"], cli));
+  }
+
+  /** An initialized wake server of the session `name`, once it records that it runs. */
+  static async serve(ws: Workspace, conversation: string, name: string): Promise<Channel> {
+    const server = new Channel(channel(ws, conversation, ["--poll", "50ms"]));
+    server.initialize();
+    server.initialized();
+    const status = join(ws.coordinator, ".coordination-kit", "wake", `${name}.server.json`);
+    await server.waitFor(() => existsSync(status));
+    return server;
   }
 
   send(message: Message): void {
