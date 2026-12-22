@@ -34,7 +34,7 @@ export function terminalQuestion(
 export class Trust {
   readonly #ask: Ports["ask"];
   readonly #request: Request;
-  readonly #needed: string[];
+  #needed: string[];
   readonly #named: Set<string>;
   #answer: Promise<boolean> | undefined;
 
@@ -49,6 +49,11 @@ export class Trust {
         throw new UsageError(`--trust ${directory}: no selected session uses it`, "start");
       }
     }
+  }
+
+  /** Name only DIRECTORIES from now on, because the harness is known to trust the others. */
+  narrow(directories: string[]): void {
+    this.#needed = [...new Set(directories.map(realPath))];
   }
 
   /** Whether the user agrees to DIRECTORY. Asks once, for every directory that --trust did not name. */

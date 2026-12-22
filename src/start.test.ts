@@ -23,7 +23,6 @@ import { blockedProblems, confirmChannelPrompts, main as start, reconcileRunner 
 import { main as stop } from "./stop.ts";
 import { callsOf, crew } from "./testing/coordination-kit.ts";
 import { codes, id, SOCKET, workspace } from "./testing/workspace.ts";
-import { DirectoryNotTrusted } from "./trust.ts";
 import type { Env, Tmux } from "./types.ts";
 
 const root = "/workspace";
@@ -653,62 +652,130 @@ test("start, stop and regroup wait for a command that holds the lifecycle lock",
   }
 });
 
-test("a crew whose directory Codex does not trust gets no session without the user's yes", async (t) => {
-  const { clients, ports, root, run } = workspace(t, (dir) => [
-    crew("ada", { cwd: join(dir, "ada") }),
+test("Codex launches only where it trusts both directories or the user agrees", async (t) => {
+  const { clients, ports, root, run, state } = workspace(t, (dir) => [
+    // One crew needs a new conversation, and the other resumes one.
+    crew("ada", { cwd: join(dir, "ada"), codexNativeCwd: dir }),
+    crew("eve", { cwd: join(dir, "eve"), codexNativeCwd: dir }, { conversation: id(1) }),
     crew("ops", { cwd: join(dir, "ops") }),
   ]);
-  const ada = join(root, "ada");
-  const created: string[] = [];
-  ports.codexThreadStart = async (_socket, cwd, _name, trusted) => {
-    if (cwd === ada && !trusted) {
-      throw new DirectoryNotTrusted(`Codex does not trust ${cwd}`);
+  const [ada, eve, ops] = [join(root, "ada"), join(root, "eve"), join(root, "ops")];
+  const trusted = new Set([ops]);
+  const granted: string[] = [];
+  ports.codexTrust = async (_socket, directory, grant) => {
+    if (grant) {
+      granted.push(directory);
+      trusted.add(directory);
     }
+    return trusted.has(directory);
+  };
+  const created: string[] = [];
+  ports.codexThreadStart = async (_socket, cwd) => {
+    assert.ok(trusted.has(cwd));
     created.push(cwd);
     return id(900 + created.length);
   };
   ports.ask = undefined;
+  const command = [
+    `run workspace-kit start --harness codex --root '${root}'`,
+    ...[root, ada, eve].map((path) => `--trust '${path}'`),
+  ].join(" ");
   const first = await run(start, ...CODEX);
-  assert.deepEqual(codes(first.report), ["directory-not-trusted"]);
-  assert.equal(first.report.problems[0].subject, "ada");
-  assert.ok(
-    first.report.problems[0].message.endsWith(
-      `run workspace-kit start --harness codex --root '${root}' ` +
-        `--trust '${ada}' --trust '${join(root, "ops")}'`,
-    ),
+  assert.deepEqual(codes(first.report), ["directory-not-trusted", "directory-not-trusted"]);
+  for (const { message } of first.report.problems) {
+    assert.ok(message.endsWith(command), message);
+  }
+  assert.deepEqual([created, granted], [[ops], []]);
+  assert.deepEqual(
+    clients.map(({ process }) => process.cwd),
+    [ops],
+    "only the trusted crew starts",
   );
-  assert.deepEqual(created, [join(root, "ops")], "the other crew starts");
-  // Agreement to another directory is none to this one.
-  const other = await run(start, ...CODEX, "--trust", join(root, "ops"));
-  assert.deepEqual(codes(other.report), ["directory-not-trusted"]);
+  // The checkout needs its own agreement, and nothing is recorded without all of them.
+  const partial = await run(start, "ada", ...CODEX, "--trust", root);
+  assert.deepEqual(codes(partial.report), ["directory-not-trusted"]);
+  assert.ok(partial.report.problems[0].message.includes(`does not trust ${ada}. Ask the user`));
+  assert.deepEqual([created, granted, clients.length], [[ops], [], 1]);
   await assert.rejects(run(start, "ops", ...CODEX, "--trust", ada), /no selected session uses it/);
-  const agreed = await run(start, ...CODEX, "--trust", ada, "--trust", join(root, "ops"));
+  const questions: string[] = [];
+  ports.ask = async (question) => {
+    questions.push(question);
+    return "y";
+  };
+  const agreed = await run(start, ...CODEX, "--trust", root);
   assert.equal(agreed.code, 0, JSON.stringify(agreed.report.problems));
-  assert.deepEqual(created, [join(root, "ops"), ada]);
-  assert.equal(clients.length, 2);
+  assert.deepEqual(questions, [`Trust ${ada}, ${eve} for codex? [y/N] `]);
+  assert.deepEqual(granted, [root, ada, eve]);
+  assert.deepEqual(created, [ops, root]);
+  assert.equal(clients.length, 3);
+  // A running session needs no trust, and a grant that Codex does not keep starts nothing.
+  ports.codexTrust = async () => false;
+  assert.equal((await run(start, "eve", ...CODEX)).code, 0);
+  clients.find(({ pane }) => pane.window === "eve")!.exit();
+  const lost = await run(start, "eve", ...CODEX);
+  assert.match(lost.report.problems[0].message, /did not record that it trusts/);
+  ports.codexTrust = async () => {
+    throw new Error("no answer");
+  };
+  assert.match((await run(start, "eve", ...CODEX)).report.problems[0].message, /no answer/);
+  assert.equal(clients.filter(({ running: runs }) => runs).length, 2);
+  assert.equal(state.crews[0]!.sessions.length, 1);
 });
 
-test("a session renamed while it was stopped starts again in its pane, under its new name", async (t) => {
-  const { clients, launches, run, state } = workspace(t, (dir) => [
+test("sessions renamed while they were stopped start in their panes, under their new names", async (t) => {
+  const { client, clients, launches, ports, run, state } = workspace(t, (dir) => [
     crew("ada", { cwd: dir }, { conversation: id(1) }),
+    crew("ops", { cwd: dir }, { harness: "claude", conversation: id(2) }),
   ]);
-  assert.equal((await run(start, ...CODEX)).code, 0);
-  clients[0]!.exit();
-  state.crews = [crew("eve", { cwd: state.crews[0]!.cwd }, { conversation: id(1) })];
-  const stopping = await run(stop, "eve");
+  const threads: string[][] = [];
+  ports.codexThreadName = async (_socket, conversation, name) => {
+    threads.push([conversation, name]);
+    return "set";
+  };
+  for (const args of [
+    ["ada", ...CODEX],
+    ["ops", ...CLAUDE],
+  ]) {
+    // eslint-disable-next-line no-await-in-loop
+    await run(start, ...args);
+  }
+  const panes = clients.map(({ pane }) => pane.pane);
+  clients.forEach((found) => found.exit());
+  const { cwd } = state.crews[0]!;
+  state.crews = [
+    crew("eve", { cwd }, { conversation: id(1) }),
+    crew("eve/ops", { cwd }, { harness: "claude", conversation: id(2) }),
+  ];
+  const stopping = await run(stop, "--all");
   assert.equal(stopping.code, 0, JSON.stringify(stopping.report.problems));
-  assert.equal(stopping.report.sessions[0].action, "already-stopped");
-  const { code, report } = await run(start, ...CODEX);
-  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.ok(stopping.report.sessions.every(({ action }: any) => action === "already-stopped"));
+  threads.length = 0;
+  for (const args of [
+    ["eve", ...CODEX],
+    ["eve/ops", ...CLAUDE],
+  ]) {
+    // eslint-disable-next-line no-await-in-loop
+    const { code, report } = await run(start, ...args);
+    assert.equal(code, 0, JSON.stringify(report.problems));
+  }
   assert.deepEqual(
-    launches().map(([command]) => command),
-    ["new-session", "respawn-pane"],
+    clients.map(({ pane }) => [pane.pane, pane.window, pane.name]),
+    [
+      [panes[0], "eve", "eve"],
+      [panes[1], "eve-ops", "eve-ops"],
+    ],
   );
-  assert.deepEqual([clients[0]!.pane.window, clients[0]!.pane.name], ["eve", "eve"]);
+  assert.deepEqual(threads, [[id(1), "eve"]]);
+  const relaunched = launches().slice(2);
+  assert.deepEqual(
+    relaunched.map(([command]) => command),
+    ["respawn-pane", "respawn-pane"],
+  );
+  assert.ok(relaunched[1]!.at(-1)!.includes("'--name' 'eve-ops'"));
   // The dead pane of another conversation stays.
-  clients[0]!.exit();
-  Object.assign(clients[0]!.pane, { window: "other", conversation: id(2) });
-  assert.match((await run(start, ...CODEX)).report.problems[0].message, /does not belong/);
+  client("eve").exit();
+  Object.assign(client("eve").pane, { window: "other", conversation: id(9) });
+  assert.match((await run(start, "eve", ...CODEX)).report.problems[0].message, /does not belong/);
 });
 
 test("a blocked session without a reason still gets one in its problem", () => {

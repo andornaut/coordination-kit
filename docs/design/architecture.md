@@ -98,10 +98,8 @@ current conversation.
 `start` creates a conversation where a crew needs another session, and joins it
 to the crew before the launch. Claude and Vibe take a fresh ID with
 `--session-id`. For Codex, Workspace Kit creates the thread through the control
-socket without a model turn. It first reads with `config/read` that the user
-trusts the directory, because `thread/start` trusts it without asking. A
-directory that is not trusted needs the [user's yes](#directory-trust). Then
-it calls `thread/start`, then `thread/name/set`, because
+socket without a model turn, once Codex [trusts](#directory-trust) the crew's
+directories. It calls `thread/start`, then `thread/name/set`, because
 Codex saves only a thread that has content, and then a `thread/read` of its
 turns, which fails while it is not saved. When a step fails, no session is
 created and `start` reports `session-not-created`.
@@ -114,7 +112,13 @@ answers without one. The agreement covers the harness of that `start` and exactl
 the named directories, compared by real path. No other command answers a trust
 prompt.
 
-- **Codex** records the trust itself when `thread/start` creates the thread.
+- **Codex** must trust the conversation's own directory, which `thread/start`
+  would trust without asking, and the checkout, about which the client asks on
+  screen. Before each launch Workspace Kit reads the trust of both with
+  `config/read`. With the user's yes it records what is missing in the user's Codex
+  configuration with `config/value/write` and reads it back. It refuses a path with
+  a quote, a backslash or a control character, and never answers the client's
+  dialog.
 - **Claude** asks in its pane, at the launch and again after a `/cd` into a
   directory that it does not trust. Workspace Kit answers only the dialogs that
   it knows word for word, for the expected directory. Their first option
@@ -126,7 +130,7 @@ prompt.
 Workspace Kit does not read Claude's own trust records, so it cannot know which
 directories Claude will ask about. The question and the command in the
 `directory-not-trusted` problem therefore name every directory that the selected
-sessions of the harness use.
+Claude sessions use. For Codex they name only those that it does not trust.
 
 **Decision:** an agent can pass `--trust`, because the user often answers in the
 agent's conversation and not at a terminal. Workspace Kit cannot verify that the
@@ -314,8 +318,15 @@ half.
 3. After 10 seconds, send SIGTERM to the frontend.
 4. After 10 more seconds, send SIGKILL.
 
+The process alone identifies a session to stop: the only one of the harness whose
+command line names a conversation of the session. Its directory, the pane's title
+and a dialog do not matter. Without a known pane, `stop` skips the client's keys.
+A Vibe session after a reset is the exception, because only its hook names the new
+conversation. A session with several such processes, or with one that cannot be
+read, is `blocked`.
+
 A signal goes only to a process that was read again just before it and still has
-the PID, start time and conversation of the verified frontend. Drafts, open
+the same PID, start time and conversation. Drafts, open
 dialogs and pending questions do not delay the exit. The report says which step
 ended each session and whether a draft was lost, and never quotes one.
 
@@ -361,8 +372,14 @@ The instructions are in
 - its working directory;
 - the work items that it holds, and those that others took since its last start;
 - one line for each kit installed at the root: its purpose and exact command;
-- two rules: act only within the approved scope, and ask the user for their
-  decisions;
+- the rules:
+  - act only within the approved scope, and ask the user for their decisions;
+  - changes without a work item are normal, the user's own included. Build on
+    commits, never commit, stash, revert or tidy uncommitted changes that the
+    session did not make, adapt to them, and ask only when they conflict with the
+    work's intent;
+  - use a work item when work gets its own branch, goes to another agent or must
+    survive a restart. A small fix that the user asks for needs none;
 - the app instructions verbatim under `## App instructions: PATH`, and then the
   crew instructions verbatim under `## Crew instructions: PATH`, each when
   `crew list` reports its file.

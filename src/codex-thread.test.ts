@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { createThread, interruptTurn } from "./codex-thread.ts";
+import { createThread, interruptTurn, readTrust } from "./codex-thread.ts";
 import { controlSocket } from "./testing/control-socket.ts";
 
 const socket = "/run/codex/control.sock";
@@ -12,12 +12,11 @@ const trust = (level: string) => ({ config: { projects: { "/ada": { trust_level:
 
 /** A control socket that answers each method with the result, or the error message, of REPLIES. */
 function server(given: Record<string, (params: any) => object | string>) {
-  const replies = { "config/read": () => trust("trusted"), ...given };
   return controlSocket(({ id, method, params }) => {
     if (method === "initialize") {
       return [{ id, result: { userAgent: "codex-tui/0.179.0" } }];
     }
-    const reply = (replies as typeof given)[String(method)]?.(params);
+    const reply = given[String(method)]?.(params);
     if (reply === undefined) {
       return undefined;
     }
@@ -39,40 +38,51 @@ test("a new conversation is named and read back without a turn", async () => {
     },
     "thread/read": () => ({ thread: { id: threadId, cwd: "/ada" } }),
   });
-  assert.equal(
-    await createThread(() => fixture.transport, 1000, socket, "/ada", "ada", false),
-    threadId,
-  );
-  assert.deepEqual(methods(fixture), [
-    "config/read",
-    "thread/start",
-    "thread/name/set",
-    "thread/read",
-  ]);
+  assert.equal(await createThread(() => fixture.transport, 1000, socket, "/ada", "ada"), threadId);
+  assert.deepEqual(methods(fixture), ["thread/start", "thread/name/set", "thread/read"]);
   assert.ok(fixture.closed());
 });
 
-test("no conversation is created in a directory that the user has not trusted", async () => {
-  for (const config of [{ config: {} }, trust("untrusted"), {}]) {
+test("trust is read for exactly the directory, and recorded only when granted", async () => {
+  const read = async (config: object, directory = "/ada") => {
     const fixture = server({ "config/read": () => config });
+    const trusted = await readTrust(() => fixture.transport, 1000, socket, directory, false);
+    assert.deepEqual(methods(fixture), ["config/read"]);
+    return trusted;
+  };
+  assert.equal(await read(trust("trusted")), true);
+  assert.equal(await read(trust("trusted"), "/ada/sub"), false);
+  for (const config of [{ config: {} }, trust("untrusted"), {}]) {
+    // eslint-disable-next-line no-await-in-loop
+    assert.equal(await read(config), false);
+  }
+  for (const keeps of [true, false]) {
+    let level = "untrusted";
+    const fixture = server({
+      "config/read": () => trust(level),
+      "config/value/write": (params) => {
+        assert.deepEqual(params, {
+          keyPath: 'projects."/ada".trust_level',
+          value: "trusted",
+          mergeStrategy: "upsert",
+        });
+        level = keeps ? "trusted" : level;
+        return { status: "ok" };
+      },
+    });
+    // eslint-disable-next-line no-await-in-loop
+    assert.equal(await readTrust(() => fixture.transport, 1000, socket, "/ada", true), keeps);
+    assert.deepEqual(methods(fixture), ["config/value/write", "config/read"]);
+  }
+  for (const path of ['/a".b', "/a\\b", "/a\nb"]) {
+    const fixture = server({});
     // eslint-disable-next-line no-await-in-loop
     await assert.rejects(
-      createThread(() => fixture.transport, 1000, socket, "/ada", "ada", false),
-      /does not trust \/ada$/,
+      readTrust(() => fixture.transport, 1000, socket, path, true),
+      /cannot be recorded/,
     );
-    assert.deepEqual(methods(fixture), ["config/read"]);
+    assert.deepEqual(methods(fixture), []);
   }
-  // The user agreed, and Codex records the trust itself.
-  const agreed = server({
-    "config/read": () => trust("untrusted"),
-    "thread/start": () => ({ thread: { id: threadId } }),
-    "thread/name/set": () => ({}),
-    "thread/read": () => ({ thread: { id: threadId, cwd: "/ada" } }),
-  });
-  assert.equal(
-    await createThread(() => agreed.transport, 1000, socket, "/ada", "ada", true),
-    threadId,
-  );
 });
 
 test("a conversation that Codex does not save is a failure", async () => {
@@ -87,13 +97,13 @@ test("a conversation that Codex does not save is a failure", async () => {
     });
     // eslint-disable-next-line no-await-in-loop
     await assert.rejects(
-      createThread(() => fixture.transport, 1000, socket, "/ada", "ada", false),
+      createThread(() => fixture.transport, 1000, socket, "/ada", "ada"),
       reason,
     );
   }
   const unnamed = server({ "thread/start": () => ({ thread: { id: "x" } }) });
   await assert.rejects(
-    createThread(() => unnamed.transport, 1000, socket, "/ada", "ada", false),
+    createThread(() => unnamed.transport, 1000, socket, "/ada", "ada"),
     /no conversation ID/,
   );
 });

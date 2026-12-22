@@ -9,7 +9,7 @@ import {
   type PanePorts,
   StepFailed,
 } from "./claude-pane.ts";
-import { startCodexThread } from "./codex-thread.ts";
+import { codexTrust, startCodexThread } from "./codex-thread.ts";
 import { codexThreadName } from "./codex-thread-name.ts";
 import { EXIT_OK, EXIT_PROBLEMS, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
 import {
@@ -283,6 +283,7 @@ async function startSession(
   check: CrewCheckReport,
   name: string,
   fresh: boolean,
+  trust: Trust,
 ): Promise<SessionResult> {
   const entry = sessionEntry(context.crewList, name);
   const { crew, harness } = entry;
@@ -302,15 +303,20 @@ async function startSession(
     if (found) {
       return { ...label, created: create, state: "live", ...found };
     }
+    if (harness === "codex" && ["dead", "missing"].includes(context.observe(name)?.state ?? "")) {
+      await trustCodex(context.ports, context.crewList, crew, trust);
+    }
     session = await launchPlanned(context, { create, name });
   } catch (error) {
     return {
       ...label,
       state: "blocked",
       reason: errorMessage(error),
-      ...(error instanceof LaunchRefused && error.problemCode
-        ? { problemCode: error.problemCode }
-        : {}),
+      ...(error instanceof DirectoryNotTrusted
+        ? { problemCode: "directory-not-trusted" }
+        : error instanceof LaunchRefused && error.problemCode
+          ? { problemCode: error.problemCode }
+          : {}),
     };
   }
   const { action, groupingReason, groupingStatus, hookReason, launchCwd, orientation, work } =
@@ -333,6 +339,63 @@ async function startSession(
   };
 }
 
+/** The directories of CREW that Codex must trust: its conversations' own one, and the checkout. */
+const codexDirectories = (crewList: CrewList, crew: string): string[] => {
+  const { codexNativeCwd, cwd } = crewEntry(crewList, crew);
+  return [...new Set([codexNativeCwd, cwd])];
+};
+
+/** Those of DIRECTORIES that Codex does not trust, or cannot say so of. */
+async function untrustedByCodex(
+  ports: Ports,
+  { codexControlSocket: socket }: CrewList,
+  directories: string[],
+): Promise<string[]> {
+  const read = ports.codexTrust ?? codexTrust;
+  const trusted = await Promise.all(
+    directories.map((directory) =>
+      socket === null ? false : read(socket, directory, false).catch(() => false),
+    ),
+  );
+  return directories.filter((_directory, index) => !trusted[index]);
+}
+
+/**
+ * Make sure that Codex trusts the directories of CREW, or throw. Otherwise its client asks at the launch,
+ * and `thread/start` trusts without asking.
+ */
+async function trustCodex(
+  ports: Ports,
+  crewList: CrewList,
+  crew: string,
+  trust: Trust,
+): Promise<void> {
+  const socket = crewList.codexControlSocket;
+  if (socket === null) {
+    throw new Error("crew list reports no Codex control socket");
+  }
+  const call = ports.codexTrust ?? codexTrust;
+  const untrusted: string[] = [];
+  for (const directory of codexDirectories(crewList, crew)) {
+    // eslint-disable-next-line no-await-in-loop
+    if (!(await call(socket, directory, false))) {
+      untrusted.push(directory);
+    }
+  }
+  for (const directory of untrusted) {
+    // eslint-disable-next-line no-await-in-loop
+    if (!(await trust.allows(directory))) {
+      throw trust.refusal(directory);
+    }
+  }
+  for (const directory of untrusted) {
+    // eslint-disable-next-line no-await-in-loop
+    if (!(await call(socket, directory, true))) {
+      throw new Error(`Codex did not record that it trusts ${directory}`);
+    }
+  }
+}
+
 /** Choose the conversation of a new session of CREW, join it, and return the session's name. */
 async function addSession(
   ports: Ports,
@@ -348,18 +411,8 @@ async function addSession(
     if (socket === null) {
       throw new Error("crew list reports no Codex control socket");
     }
-    const create = ports.codexThreadStart ?? startCodexThread;
-    try {
-      conversation = await create(socket, codexNativeCwd, base, false);
-    } catch (error) {
-      if (!(error instanceof DirectoryNotTrusted)) {
-        throw error;
-      }
-      if (!(await trust.allows(codexNativeCwd))) {
-        throw trust.refusal(codexNativeCwd);
-      }
-      conversation = await create(socket, codexNativeCwd, base, true);
-    }
+    await trustCodex(ports, crewList, crew, trust);
+    conversation = await (ports.codexThreadStart ?? startCodexThread)(socket, codexNativeCwd, base);
   }
   return joinCrew(ports, crewList.root, { conversation, crew, harness }).name;
 }
@@ -644,14 +697,18 @@ export async function runStart(ports: Ports, request: Request): Promise<number> 
       (crew) => crewEntry(before, crew).address,
     );
     assertNotifyAddresses(before, settings.deliveryNotify);
-    const trust = new Trust(
-      "ask" in ports ? ports.ask : terminalQuestion(),
-      request,
-      crews.flatMap((crew) => {
-        const { claudeLaunchCwd, codexNativeCwd, cwd } = crewEntry(before, crew);
-        return { claude: [claudeLaunchCwd, cwd], codex: [codexNativeCwd], mistral: [] }[harness];
-      }),
-    );
+    const directories = crews.flatMap((crew) => {
+      const { claudeLaunchCwd, cwd } = crewEntry(before, crew);
+      return {
+        claude: [claudeLaunchCwd, cwd],
+        codex: codexDirectories(before, crew),
+        mistral: [],
+      }[harness];
+    });
+    const trust = new Trust("ask" in ports ? ports.ask : terminalQuestion(), request, directories);
+    if (harness === "codex") {
+      trust.narrow(await untrustedByCodex(ports, before, [...new Set(directories)]));
+    }
     const wakesWerePaused = wake.paused?.() === true;
     const { added, problems: notCreated } = await fillCrews(
       ports,
@@ -671,7 +728,7 @@ export async function runStart(ports: Ports, request: Request): Promise<number> 
     const launched: SessionResult[] = [];
     for (const name of names) {
       // eslint-disable-next-line no-await-in-loop
-      launched.push(await startSession(context, check, name, added.has(name)));
+      launched.push(await startSession(context, check, name, added.has(name), trust));
     }
     const prompts = await confirmChannelPrompts(
       context.ports,

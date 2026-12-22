@@ -380,8 +380,8 @@ for a Claude session that an earlier `start` left before its checkout.
 
 `--trust PATH` says that the user agreed that this harness trusts PATH. When Claude
 or Codex does not trust a directory that `--trust` did not name, `start` asks on
-stderr when stdin and stderr are a terminal. One question lists every directory
-of the selected sessions, and only `y` or `yes` agrees. Without a terminal the
+stderr when stdin and stderr are a terminal. One question lists the directories
+of the selected sessions, for Codex only those that it does not trust, and only `y` or `yes` agrees. Without a terminal the
 session is not started and `directory-not-trusted` gives the command to run once
 the user agrees. A PATH that no selected session uses is a usage error. Vibe asks
 nothing, so it takes no `--trust`. See the
@@ -462,8 +462,8 @@ in the tmux server does the whole stop, so that it outlives the turn. Every
 | `draftLost`   | `true` when Claude's prompt held text that was not submitted                        |
 | `itemsFree`   | For a stopped Codex session, when others can take its work items: within 90 seconds |
 
-A session whose process or pane cannot be verified is `blocked`, and gets no key
-and no signal. `runner` is `stopped`, `already-stopped`, or `blocked` with
+A session with several processes, or with one that cannot be read, is `blocked`,
+and gets no key and no signal. `runner` is `stopped`, `already-stopped`, or `blocked` with
 Delivery Kit's `reason`.
 
 ## project-check and project-assign

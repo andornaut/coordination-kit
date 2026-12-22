@@ -21,7 +21,6 @@ import { test, type TestContext } from "vitest";
 import { main as regroup } from "./regroup.ts";
 import { main as sessions } from "./sessions.ts";
 import { main as start } from "./start.ts";
-import { main as stop } from "./stop.ts";
 import { virtualClock } from "./testing/clock.ts";
 import { coordinationKit, crew, type FixtureState } from "./testing/coordination-kit.ts";
 import { FakeClaude } from "./testing/fake-claude.ts";
@@ -116,6 +115,7 @@ function workspace(t: TestContext, names = ["app"], directory = "workspace") {
   };
   let report: any;
   const ports: Ports = {
+    codexTrust: async () => true,
     env: { HOME: join(dir, "home") },
     ck: coordinationKit(state),
     dk: () => ({ status: 1, stdout: "", stderr: "unused" }),
@@ -857,7 +857,6 @@ test("a Codex frontend that waits at its trust prompt is blocked with that reaso
     [start, "codex", "--harness", "codex"],
     [start, "codex", "--harness", "codex"],
     [sessions, "status", "codex"],
-    [stop, "codex"],
     [regroup, "codex"],
   ] as [typeof start, ...string[]][]) {
     // eslint-disable-next-line no-await-in-loop

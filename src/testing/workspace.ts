@@ -231,6 +231,7 @@ export function workspace(
       signals.push([pid, signal]);
       clients.find((client) => client.running && client.process.pid === pid)!.receive(signal);
     },
+    codexTrust: async () => true,
     codexThreadStart: async () => id(900 + ++created),
     codexThreadName: async () => "unchanged",
     codexThreadGrouping: async () => "unchanged",
