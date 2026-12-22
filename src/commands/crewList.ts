@@ -1,8 +1,8 @@
 // `crew list` and `wake pause|resume`: read-only crew and session launch facts, and pausing or
 // resuming workspace wakes, as JSON for Workspace Kit and operators. Neither needs a session.
 // `status` reports whether wakes are paused.
-import { realpathSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 
 import { type MistralSessionView, mistralSessionView } from "../adapters/mistral/session.ts";
 import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
@@ -74,7 +74,7 @@ export interface CrewList {
   readonly revision: number;
   readonly root: string;
   readonly stateDir: string;
-  readonly codexControlSocket: string | null;
+  readonly codexControlSocket: string;
   readonly apps: readonly {
     readonly app: string;
     /** The app checkout's default branch, derived as `status` and `work` derive it. */
@@ -137,7 +137,6 @@ export function crewList(layout: Layout, registry: Registry, env: NodeJS.Process
         short: entry.short,
       };
     });
-  const codex = registry.sessions.some(({ harness }) => harness === "codex");
   return {
     apps: Object.keys(apps)
       .sort()
@@ -149,13 +148,16 @@ export function crewList(layout: Layout, registry: Registry, env: NodeJS.Process
         path: resolve(root, apps[app]!.path),
         short: apps[app]!.short,
       })),
-    codexControlSocket: codex ? controlSocket(env) : null,
+    codexControlSocket: controlSocket(env),
     crews,
     revision: registry.revision,
     root,
     schema: 1,
-    // Both directories resolve links the same way, so they agree on one path form.
-    stateDir: realpathSync(layout.varDir),
+    // Both directories resolve links the same way, so they agree on one path form. The state
+    // directory does not exist before the first write.
+    stateDir: existsSync(layout.varDir)
+      ? realpathSync(layout.varDir)
+      : join(root, relative(layout.root, layout.varDir)),
   };
 }
 

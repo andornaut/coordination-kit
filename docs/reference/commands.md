@@ -398,8 +398,10 @@ kits derive their state folders from `root` as `<root>/.<kit>/`
 - An app's `instructions` are its [app instructions](configuration.md#instructions), which apply
   to every crew of the app; a crew's are its own, null for the crew of an app without `roles`.
   Each is null when the file is missing.
-- `codexControlSocket` is the control socket path when any session is on Codex, else null; an
-  invalid [socket setting](#codex-control-socket) refuses `codex-control-socket-invalid`.
+- `codexControlSocket` is the control socket path, so a launcher can start the first Codex session;
+  an invalid [socket setting](#codex-control-socket) refuses `codex-control-socket-invalid`.
+  `stateDir` is reported before the state folder exists, and a root without a registry reads as
+  revision 0 with no sessions.
 - `clearedFrom` lists the conversations a Claude session was cleared from and `codexResetFrom` the
   proven Codex reset predecessors, oldest first, each at most 16. `mistralSession` is
   `{nativeId, cwd, pid, startTime}` for exactly one live active marker matching a Mistral session,

@@ -16,8 +16,10 @@ import {
   writeFixtureJson,
 } from "../core/testFixtures.ts";
 import { fixtureSessions, registerSessions } from "../registry/testRegistry.ts";
+import { crewCheckCommand } from "./crewCheck.ts";
 import { crewListCommand, wakePause, wakeResume } from "./crewList.ts";
 import { status } from "./status.ts";
+import { crewJoin } from "./store/session.ts";
 
 const SOCKET = "/run/fixture/codex.sock";
 
@@ -50,6 +52,33 @@ function fixture() {
 }
 
 describe("crew list", () => {
+  it("reads a new workspace without a state folder", async () => {
+    const { root: unresolved } = makeFixture();
+    const root = realpathSync(unresolved);
+    const list = await run(crewListCommand, root);
+    expect(list.code).toBe(0);
+    expect(list.json).toMatchObject({
+      codexControlSocket: SOCKET,
+      revision: 0,
+      stateDir: join(root, ".coordination-kit"),
+    });
+    expect(list.json.crews.every(({ sessions }: { sessions: unknown[] }) => !sessions.length)).toBe(
+      true,
+    );
+    expect(await run(crewCheckCommand, root)).toMatchObject({ code: 0, json: { ok: true } });
+    expect(await run(status, root)).toMatchObject({ code: 0, json: { unread: [] } });
+    const joined = await run(
+      crewJoin,
+      root,
+      "game-coordinator",
+      "--harness",
+      "codex",
+      "--conversation",
+      "00000000-0000-4000-8000-000000000001",
+    );
+    expect(joined).toMatchObject({ code: 0, json: { joined: true } });
+  });
+
   it("resolves links in the root and the state folder alike", async () => {
     const { base, root } = fixture();
     const link = join(base, "linked-root");
