@@ -19,13 +19,12 @@ A crew takes its own messages with `ck msg inbox` and closes each one once handl
 A wake only prompts a recipient: the message stays in its inbox whatever the outcome, and the
 recipient can run `ck msg inbox` at any time. Read the outcome with `ck msg show ID`.
 
-| Reason                                                | Action                                                                                         |
-| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `recipient-question-pending`, `recipient-hold-active` | None: the wake follows when the question is answered or cancelled, or the hold is released.    |
-| `session-not-running`                                 | None: start a session of the crew, or wait for one; the messages wait in the inbox.            |
-| `workspace-wake-paused`                               | Run `ck wake resume` when wakes should start again.                                            |
-| `wake-server-stale`                                   | Reconnect the wake server with `/mcp`, or restart the Claude session.                          |
-| `codex-thread-archived`                               | The session's Codex thread is archived: run `ck crew leave SESSION`, then `ck crew join CREW`. |
+| Reason                                                | Action                                                                                      |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `recipient-question-pending`, `recipient-hold-active` | None: the wake follows when the question is answered or cancelled, or the hold is released. |
+| `session-not-running`                                 | None: start a session of the crew, or wait for one; the messages wait in the inbox.         |
+| `workspace-wake-paused`                               | Run `ck wake resume` when wakes should start again.                                         |
+| `wake-server-stale`                                   | Reconnect the wake server with `/mcp`, or restart the Claude session.                       |
 
 An `accepted` wake stays outstanding until the recipient reads its inbox. Further messages from
 the senders it covers coalesce into it; a message from any other sender gets a new wake. After

@@ -1,6 +1,6 @@
 // The /clear lineage proof a Claude transcript carries. A cleared session's transcript
-// `<projects>/<project>/<id>.jsonl` opens with one `derived-from` record naming its predecessor.
-// Predecessor and successor are searched across every project directory.
+// `<projects>/<project>/<id>.jsonl` opens with one `derived-from` record naming its predecessors,
+// nearest first. The transcript is searched across every project directory.
 // Only the header is read: records before the first `user` or `assistant` record, within
 // HEADER_LIMIT bytes.
 import { closeSync, openSync, readdirSync, readSync, statSync } from "node:fs";
@@ -79,8 +79,11 @@ function headerRecords(path: string): Record<string, unknown>[] | null {
   return complete ? records : null;
 }
 
-/** The `derived-from` predecessor the transcript at `path` proves for `sessionId`, else null. */
-function predecessorAt(path: string | null, sessionId: string): string | null {
+/**
+ * The `sessions` entries of the one `derived-from` record for `sessionId` in the transcript at
+ * `path`, nearest first; null when the header has none, several or one for another session.
+ */
+function derivedEntries(path: string | null, sessionId: string): unknown[] | null {
   let records: Record<string, unknown>[] | null = null;
   try {
     records = path === null ? null : headerRecords(path);
@@ -91,40 +94,35 @@ function predecessorAt(path: string | null, sessionId: string): string | null {
   if (derived.length !== 1) {
     return null;
   }
-  const [record] = derived as [Record<string, unknown>];
-  const sessions = record.sessions;
-  if (record.sessionId !== sessionId || !Array.isArray(sessions) || sessions.length !== 1) {
-    return null;
-  }
-  const [entry] = sessions as [unknown];
-  if (typeof entry !== "object" || entry === null) {
-    return null;
-  }
-  const { id, type, via } = entry as { id?: unknown; type?: unknown; via?: unknown };
-  return type === "claude_code_session" &&
-    via === "clear" &&
-    typeof id === "string" &&
-    CONVERSATION_ID_PATTERN.test(id) &&
-    id !== sessionId
-    ? id
-    : null;
+  const [{ sessionId: owner, sessions }] = derived as [Record<string, unknown>];
+  return owner === sessionId && Array.isArray(sessions) ? sessions : null;
 }
 
-/**
- * The conversation ID `sessionId` was cleared from, proved by its one transcript: exactly one
- * `derived-from` record whose `sessionId` is the caller and whose single `sessions` entry is a
- * `claude_code_session` with `via` `clear` and a valid, different ID. Anything else is null.
- */
-export function clearPredecessor(projectsDir: string, sessionId: string): string | null {
-  return CONVERSATION_ID_PATTERN.test(sessionId)
-    ? predecessorAt(transcriptPath(projectsDir, sessionId), sessionId)
-    : null;
+/** The leading `clear` predecessors in `entries`: valid IDs other than `sessionId`, distinct. */
+function clears(entries: readonly unknown[], sessionId: string): string[] {
+  const ids: string[] = [];
+  for (const entry of entries) {
+    const { id, type, via } = (entry ?? {}) as { id?: unknown; type?: unknown; via?: unknown };
+    if (
+      type !== "claude_code_session" ||
+      via !== "clear" ||
+      typeof id !== "string" ||
+      !CONVERSATION_ID_PATTERN.test(id) ||
+      id === sessionId ||
+      ids.includes(id)
+    ) {
+      break;
+    }
+    ids.push(id);
+  }
+  return ids;
 }
 
 /**
  * The conversations `sessionId` was cleared from, oldest first, back to the first that `known`
- * accepts: several /clears without a command between them. At most `depth` steps; a cycle or a
- * break in the proof is null.
+ * accepts. A transcript after several /clears opens with one `derived-from` record listing the
+ * whole chain, nearest first; its leading `clear` entries form the chain, and later `compact` or
+ * `resume` entries end it. At most `depth` entries; no known conversation among them is null.
  */
 export function clearChain(
   projectsDir: string,
@@ -132,17 +130,11 @@ export function clearChain(
   known: (conversation: string) => boolean,
   depth: number,
 ): string[] | null {
-  const chain: string[] = [];
-  for (let id = sessionId; chain.length < depth;) {
-    const from = clearPredecessor(projectsDir, id);
-    if (from === null || from === sessionId || chain.includes(from)) {
-      return null;
-    }
-    chain.unshift(from);
-    if (known(from)) {
-      return chain;
-    }
-    id = from;
+  if (!CONVERSATION_ID_PATTERN.test(sessionId)) {
+    return null;
   }
-  return null;
+  const entries = derivedEntries(transcriptPath(projectsDir, sessionId), sessionId);
+  const chain = clears(entries ?? [], sessionId).slice(0, depth);
+  const end = chain.findIndex(known);
+  return end === -1 ? null : chain.slice(0, end + 1).reverse();
 }

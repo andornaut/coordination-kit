@@ -482,12 +482,12 @@ function clearSetup() {
         PATH: process.env.PATH,
       }),
     /** Write the transcript of `session`, CLEARED by default, in `project`, derived from `from`. */
-    transcript(from: string, project = "project-a", via = "clear", session = CLEARED) {
+    transcript(from: string | string[], project = "project-a", via = "clear", session = CLEARED) {
       const dir = join(config, "projects", project);
       mkdirSync(dir, { recursive: true });
       const header = {
         sessionId: session,
-        sessions: [{ id: from, type: "claude_code_session", via }],
+        sessions: [from].flat().map((id) => ({ id, type: "claude_code_session", via })),
         type: "derived-from",
         v: 1,
       };
@@ -531,8 +531,7 @@ describe("the first command after /clear", () => {
   it("follows several clears without a command between them", async () => {
     const MIDDLE = "00000000-0000-4000-8000-0000000000d9";
     const { cleared, layout, transcript } = clearSetup();
-    transcript(KIT_CLAUDE, "project-a", "clear", MIDDLE);
-    transcript(MIDDLE);
+    transcript([MIDDLE, KIT_CLAUDE]);
     const first = await cleared("crew", "join");
     expect(first.json).toMatchObject({ cleared: { from: KIT_CLAUDE }, session: { name: KIT } });
     expect(sessionNamed(readRegistry(layout), KIT)).toMatchObject({

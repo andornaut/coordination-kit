@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { claudeProjectsDir, clearChain, clearPredecessor } from "./lineage.ts";
+import { claudeProjectsDir, clearChain } from "./lineage.ts";
 
 const OLD = "00000000-0000-4000-8000-0000000000a1";
 const NEW = "00000000-0000-4000-8000-0000000000a2";
@@ -31,75 +31,84 @@ function projects(lines: readonly (string | Record<string, unknown>)[]): string 
   return dir;
 }
 
-describe("clearPredecessor", () => {
-  it.each<[string, readonly (string | Record<string, unknown>)[], string | null]>([
-    ["a clear header", [derived(NEW, clear), user], OLD],
-    ["a header that ends the file", [derived(NEW, clear)], OLD],
+describe("clearChain", () => {
+  const MID = "00000000-0000-4000-8000-0000000000a3";
+  const FIRST = "00000000-0000-4000-8000-0000000000a4";
+  const step = (id: string, via = "clear"): Entry => ({ id, type: "claude_code_session", via });
+  const knows = (id: string) => (conversation: string) => conversation === id;
+
+  it.each<[string, readonly (string | Record<string, unknown>)[], string, string[] | null]>([
+    ["one clear", [derived(NEW, clear), user], OLD, [OLD]],
+    ["a header that ends the file", [derived(NEW, clear)], OLD, [OLD]],
+    ["two clears, nearest first", [derived(NEW, step(MID), clear), user], OLD, [OLD, MID]],
+    ["two clears to the nearer one", [derived(NEW, step(MID), clear), user], MID, [MID]],
+    [
+      "a clear followed by a resume entry",
+      [derived(NEW, clear, step(NEW, "resume")), user],
+      OLD,
+      [OLD],
+    ],
+    [
+      "a compact entry before a known one",
+      [derived(NEW, step(MID), step(MID, "compact"), clear), user],
+      OLD,
+      null,
+    ],
+    [
+      "an invalid entry in the middle",
+      [derived(NEW, step(MID), step("not-a-uuid"), clear), user],
+      OLD,
+      null,
+    ],
     [
       "unparsable lines and unknown types",
       ["{not json", { type: "summary" }, derived(NEW, clear), user],
       OLD,
+      [OLD],
     ],
-    ["via fork", [derived(NEW, { ...clear, via: "fork" }), user], null],
-    ["via resume", [derived(NEW, { ...clear, via: "resume" }), user], null],
-    ["another session type", [derived(NEW, { ...clear, type: "codex_thread" }), user], null],
-    ["an invalid predecessor ID", [derived(NEW, { ...clear, id: "not-a-uuid" }), user], null],
-    ["the caller as its own predecessor", [derived(NEW, { ...clear, id: NEW }), user], null],
-    ["a record for another session", [derived(OLD, clear), user], null],
-    ["two sessions in the record", [derived(NEW, clear, clear), user], null],
-    ["two derived-from records", [derived(NEW, clear), derived(NEW, clear), user], null],
-    ["a record after the first user record", [user, derived(NEW, clear)], null],
+    ["via fork", [derived(NEW, step(OLD, "fork")), user], OLD, null],
+    ["another session type", [derived(NEW, { ...clear, type: "codex_thread" }), user], OLD, null],
+    ["the caller as its own predecessor", [derived(NEW, step(NEW), clear), user], OLD, null],
+    ["a repeated entry", [derived(NEW, step(MID), step(MID), clear), user], OLD, null],
+    ["a record for another session", [derived(OLD, clear), user], OLD, null],
+    ["two derived-from records", [derived(NEW, clear), derived(NEW, clear), user], OLD, null],
+    ["a record after the first user record", [user, derived(NEW, clear)], OLD, null],
     [
       "a record after the first assistant record",
       [{ type: "assistant" }, derived(NEW, clear)],
+      OLD,
       null,
     ],
     [
       "a long transcript after a short header",
       [derived(NEW, clear), user, { pad: "x".repeat(HEADER_LIMIT) }],
       OLD,
+      [OLD],
     ],
-    ["no derived-from record", [user], null],
+    ["no derived-from record", [user], OLD, null],
     [
       "a header longer than the limit",
       [{ pad: "x".repeat(HEADER_LIMIT), type: "summary" }, derived(NEW, clear), user],
+      OLD,
       null,
     ],
-  ])("reads %s", (_, lines, expected) => {
-    expect(clearPredecessor(projects(lines), NEW)).toBe(expected);
+  ])("reads %s", (_, lines, known, expected) => {
+    expect(clearChain(projects(lines), NEW, knows(known), 16)).toEqual(expected);
+  });
+
+  it("reads at most `depth` entries", () => {
+    const dir = projects([derived(NEW, step(FIRST), step(MID), clear), user]);
+    expect(clearChain(dir, NEW, knows(OLD), 3)).toEqual([OLD, MID, FIRST]);
+    expect(clearChain(dir, NEW, knows(OLD), 2)).toBeNull();
   });
 
   it("requires exactly one transcript for the ID", () => {
     const dir = projects([derived(NEW, clear), user]);
-    expect(clearPredecessor(join(dir, "absent"), NEW)).toBeNull();
-    expect(clearPredecessor(dir, OLD)).toBeNull();
+    expect(clearChain(join(dir, "absent"), NEW, knows(OLD), 16)).toBeNull();
+    expect(clearChain(dir, OLD, knows(OLD), 16)).toBeNull();
     mkdirSync(join(dir, "project-b"));
     writeFileSync(join(dir, "project-b", `${NEW}.jsonl`), JSON.stringify(derived(NEW, clear)));
-    expect(clearPredecessor(dir, NEW)).toBeNull();
-  });
-});
-
-describe("clearChain", () => {
-  const MID = "00000000-0000-4000-8000-0000000000a3";
-  /** NEW cleared from MID, MID from `from`. */
-  function chain(from: string): string {
-    const dir = projects([derived(NEW, { ...clear, id: MID }), user]);
-    writeFileSync(
-      join(dir, "project-a", `${MID}.jsonl`),
-      JSON.stringify(derived(MID, { ...clear, id: from })),
-    );
-    return dir;
-  }
-
-  it("follows several clears back to a known conversation, oldest first", () => {
-    expect(clearChain(chain(OLD), NEW, (id) => id === OLD, 16)).toEqual([OLD, MID]);
-    expect(clearChain(chain(OLD), NEW, (id) => id === MID, 16)).toEqual([MID]);
-  });
-
-  it("stops at the depth, a cycle and a conversation nobody knows", () => {
-    expect(clearChain(chain(OLD), NEW, (id) => id === OLD, 1)).toBeNull();
-    expect(clearChain(chain(NEW), NEW, () => false, 16)).toBeNull();
-    expect(clearChain(chain(OLD), NEW, () => false, 16)).toBeNull();
+    expect(clearChain(dir, NEW, knows(OLD), 16)).toBeNull();
   });
 });
 

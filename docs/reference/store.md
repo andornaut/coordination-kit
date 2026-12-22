@@ -229,9 +229,8 @@ is a root thread and takes direct input (`input-unavailable`) and waits on no qu
 refusal is logged as `refused` and leaves nothing outstanding.
 
 A wake never changes a Codex session's conversation; only
-[`session rebind`](commands.md#session-rebind) does. A thread that does not take a wake and is
-archived refuses it with `codex-thread-archived`: `thread/read` does not report archival, so the
-wake asks `thread/list` for archived root threads restricted to that one ID.
+[`session rebind`](commands.md#session-rebind) does. Archiving a thread unloads it, so its session
+does not run and the wake is `session-not-running`.
 
 An inbox read by the woken session clears the outstanding wake on either harness. A `refused` or
 `failed` wake leaves nothing outstanding, so the next stored message attempts one new wake. An
@@ -417,11 +416,12 @@ session has records it on a session when every condition holds:
   `<projects>/*/<id>.jsonl` exists, where `<projects>` is `$CLAUDE_CONFIG_DIR/projects`, else
   `$HOME/.claude/projects`.
 - The transcript header (records before the first `user` or `assistant` record, within 64 KiB)
-  holds exactly one `derived-from` record for the caller whose single `sessions` entry has `type`
-  `claude_code_session`, `via` `clear` and a valid `id`. Fork and resume lineage do not count.
-- That `id` is the conversation of a Claude session, or its transcript proves the same of it, and so
-  on back to a session's conversation: several `/clear`s without a command between them, at most
-  16 steps and without a cycle.
+  holds exactly one `derived-from` record for the caller. Its `sessions` list names the
+  conversations the caller was cleared from, nearest first: the leading entries with `type`
+  `claude_code_session`, `via` `clear` and a valid, distinct `id` other than the caller's, up to
+  the first entry that is anything else, such as a later `compact` or `resume` entry.
+- One of the first 16 of those is a Claude session's conversation; the chain ends at the first
+  such one.
 
 The command writes the new conversation under the registry revision it read, appends the replaced
 IDs, oldest first, to the session's [clear chain](registry.md#clear-chain) and continues as that session. A

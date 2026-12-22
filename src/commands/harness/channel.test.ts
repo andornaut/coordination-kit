@@ -1,4 +1,7 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 
@@ -11,7 +14,7 @@ import {
   wakeText,
   writeWakeFile,
 } from "../../adapters/claude/wakeFile.ts";
-import { readWakeServerStatus } from "../../adapters/claude/wakeServer.ts";
+import { readWakeServerStatus, writeWakeServerStatus } from "../../adapters/claude/wakeServer.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE, type Io } from "../../core/cli/io.ts";
 import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import { TEST_CLOCK } from "../../core/testFixtures.ts";
@@ -174,6 +177,7 @@ describe("wake serve options", () => {
 describe("wake serve session", () => {
   const SESSION = "game-coordinator";
   const NEXT = "00000000-0000-4000-8000-0000000000f1";
+  const OLDER = "00000000-0000-4000-8000-0000000000f3";
 
   /** A server launched by `launch` with the coordinator session's conversation set by `change`. */
   async function launch(launchId: string, change?: (session: Mutable<SessionRecord>) => void) {
@@ -256,17 +260,12 @@ describe("wake serve session", () => {
     const fixture = claudeFixture();
     const projects = join(fixture.base, "claude", "projects", "p");
     mkdirSync(projects, { recursive: true });
-    for (const [id, from] of [
-      [LATER, NEXT],
-      [NEXT, RECIPIENT],
-    ] as const) {
-      const header = {
-        sessionId: id,
-        sessions: [{ id: from, type: "claude_code_session", via: "clear" }],
-        type: "derived-from",
-      };
-      writeFileSync(join(projects, `${id}.jsonl`), `${JSON.stringify(header)}\n`);
-    }
+    const header = {
+      sessionId: LATER,
+      sessions: [NEXT, RECIPIENT].map((id) => ({ id, type: "claude_code_session", via: "clear" })),
+      type: "derived-from",
+    };
+    writeFileSync(join(projects, `${LATER}.jsonl`), `${JSON.stringify(header)}\n`);
     const { input, lines, poll, write } = feed();
     const env = { CLAUDE_CODE_SESSION_ID: LATER, CLAUDE_CONFIG_DIR: join(fixture.base, "claude") };
     const done = wakeServe({ ...io(LATER), env }, fixture.layout.root, ["--poll", "1h"], {
@@ -279,6 +278,43 @@ describe("wake serve session", () => {
     expect(lines).toHaveLength(1);
     input.end();
     expect(await done).toBe(EXIT_OK);
+  });
+
+  it("waits while another process serves the session, then takes over", async () => {
+    const served = await launch(RECIPIENT);
+    const dir = mkdtempSync(join(tmpdir(), "ck-other-server-"));
+    const entry = join(dir, "cli.mjs");
+    writeFileSync(entry, "setInterval(() => {}, 1000);\n");
+    const argv = [process.execPath, entry, "--root", served.layout.root, "wake", "serve"];
+    const other = spawn(argv[0]!, argv.slice(1), { stdio: "ignore" });
+    try {
+      await once(other, "spawn");
+      const status = {
+        argv,
+        conversation: OLDER,
+        crew: SESSION,
+        distSha256: "",
+        pid: other.pid!,
+        schema: 3 as const,
+        session: SESSION,
+        startedAt: new Date(0).toISOString(),
+        version: "",
+      };
+      writeWakeServerStatus(served.layout, status);
+      writeWakeFile(served.layout, { count: 1, session: SESSION });
+      await served.poll();
+      expect(served.lines).toEqual([]);
+      expect(readWakeServerStatus(served.layout, SESSION)).toEqual(status);
+      other.kill("SIGKILL");
+      await once(other, "exit");
+      await served.poll();
+      expect(served.lines).toHaveLength(1);
+      expect(readWakeServerStatus(served.layout, SESSION)).toMatchObject({ pid: process.pid });
+    } finally {
+      other.kill("SIGKILL");
+      rmSync(dir, { force: true, recursive: true });
+      await served.stop();
+    }
   });
 
   it("serves nothing until a session has the launch conversation, then finds it", async () => {

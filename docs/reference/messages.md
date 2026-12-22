@@ -227,7 +227,7 @@ only at launch, and `/mcp` reconnect restarts the same command. The command name
 
 The server takes its identity from the session: the Claude session whose conversation, or a
 conversation in its [clear chain](registry.md#clear-chain), is the launching
-`CLAUDE_CODE_SESSION_ID`, else the session the launch ID's transcripts prove it was
+`CLAUDE_CODE_SESSION_ID`, else the session the launch ID's transcript proves it was
 [cleared from](store.md#rebind-after-clear) before a command recorded it. A process without a Claude session is refused with `session-required`.
 Claude keeps a server's environment for the life of the session, so after a `/clear` the server
 still holds the launch ID, which the session's next command moves to its clear chain. The server
@@ -250,6 +250,11 @@ When it finds its session, the server writes `.coordination-kit/wake/<name>.serv
 rewrites it when the session's crew or conversation changes. A failed write never stops the
 server. While the recorded process runs and its command line is still the recorded server's, the
 session [runs](commands.md#crews-and-wakes) for Claude.
+
+One server serves a session. A server that finds the file naming another process's live server, for
+example after the user resumed an older conversation of the session, neither writes the file nor
+announces wakes, and checks again at each poll, so it takes over once the other one ends. A
+replacing server keeps the process ID and is unaffected.
 
 ```json
 {

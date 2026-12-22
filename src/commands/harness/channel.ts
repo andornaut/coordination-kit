@@ -16,7 +16,11 @@ import {
   replaceProcess,
 } from "../../adapters/claude/replacement.ts";
 import { wakeFilePath, WakeWatcher } from "../../adapters/claude/wakeFile.ts";
-import { writeWakeServerStatus } from "../../adapters/claude/wakeServer.ts";
+import {
+  readWakeServerStatus,
+  wakeServerLive,
+  writeWakeServerStatus,
+} from "../../adapters/claude/wakeServer.ts";
 import { command } from "../../core/cli/command.ts";
 import type { Io } from "../../core/cli/io.ts";
 import { cliIdentity, SOURCE_DIGEST } from "../../core/cli/version.ts";
@@ -156,6 +160,14 @@ export async function wakeServe(
     }
     name = session.name;
     known = session.conversation;
+    // One server per session: while another process's server lives, this one waits.
+    if (
+      readWakeServerStatus(layout, session.name)?.pid !== process.pid &&
+      wakeServerLive(layout, session.name)
+    ) {
+      reported = undefined;
+      throw new Error(`another wake server serves ${session.name}`);
+    }
     report(layout, session);
     return wakeFilePath(layout, session.name);
   };

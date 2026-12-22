@@ -273,6 +273,8 @@ describe("wake targets", () => {
 
   it("offers to and wakes a session known to run before a lead assumed to run", async () => {
     const { context, seq, store } = await crew(TECH_2);
+    // A question without a session withholds no session's wakes and leaves the choice alone.
+    openQuestion(store, { conversation: SECOND, crew: TECH_CREW }, { id: "q-c", title: "Crew?" });
     sendMessage(store, SENDER, { body: "Crew.", id: uuid(1), to: TECH_CREW });
     expect(await wakeRecipient(context, TECH_CREW)).toMatchObject({ status: "accepted" });
     expect([seq(TECH_SESSION), seq(TECH_2)]).toEqual([0, 1]);
@@ -721,27 +723,6 @@ describe("Codex wakes", () => {
     expect(await send(ART_CREW)).toMatchObject({ status: "refused" });
     expect(store.index.rows("wakes")[0]?.detail).toBe("input-unavailable");
     expect(codex.adds()).toEqual([]);
-  });
-
-  it("refuses a wake to an archived thread", async () => {
-    const codex = fakeCodex(ART);
-    const call = codex.client.call.bind(codex.client);
-    let listed: unknown;
-    codex.client.call = (method, params) => {
-      if (method === "thread/list") {
-        listed = params;
-        return Promise.resolve({ data: [{ id: ART }] });
-      }
-      return method === "thread/read"
-        ? Promise.resolve({
-            thread: { id: ART, parentThreadId: null, source: "cli", status: { type: "notLoaded" } },
-          })
-        : call(method, params);
-    };
-    const { send, store } = await setup({ connect: () => Promise.resolve(codex.client) });
-    expect(await send(ART_CREW)).toMatchObject({ status: "refused" });
-    expect(store.index.rows("wakes")[0]?.detail).toBe("codex-thread-archived");
-    expect(listed).toMatchObject({ archived: true, includedThreadIds: [ART] });
   });
 
   it("rechecks a crew hold set while a Codex wake is connecting", async () => {

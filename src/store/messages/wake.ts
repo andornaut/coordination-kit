@@ -24,7 +24,6 @@ import {
   codexQueueTransport,
   inputUnavailable,
   type QueueClearance,
-  threadArchived,
   type TransportReceipt,
 } from "../../adapters/codex/queue.ts";
 import {
@@ -44,7 +43,7 @@ import { crewLead, crewSessions, sessionNamed } from "../../registry/crews.ts";
 import type { Harness } from "../../registry/schema.ts";
 import { readRegistry, RegistryCrewUnconfigured, RegistryInvalid } from "../../registry/store.ts";
 import type { Store } from "../db.ts";
-import { questionHoldGuard } from "../decisions/questions.ts";
+import { holdGuard, questionHoldGuard } from "../decisions/questions.ts";
 import { blockerPayload, safeWakeBlocker, safeWakeReason } from "../projections/messageWake.ts";
 import { offerTarget, type RunState, sessionStates } from "../sessions/running.ts";
 import {
@@ -164,8 +163,8 @@ export interface WakeAim {
 /**
  * The session a wake for `crew` goes to: `session` alone, else the `offerTarget` of the preferred
  * session or the lead, which is the session the messages are offered to. A stopped target leaves
- * the messages waiting. While a guard holds the whole crew's wakes, the addressee stands in
- * unchecked: the guard refuses it.
+ * the messages waiting. While the workspace pause or a hold holds the whole crew's wakes, the
+ * addressee stands in unchecked: the guard refuses it.
  */
 async function chooseTarget(context: WakeContext, crew: string, aim: WakeAim): Promise<Choice> {
   let registry;
@@ -179,7 +178,7 @@ async function chooseTarget(context: WakeContext, crew: string, aim: WakeAim): P
   const addressee = aim.session ?? aim.prefer ?? names[0];
   let name = addressee;
   let state: RunState = true;
-  if (addressee !== undefined && localGuard(context, crew, null).status === "clear") {
+  if (addressee !== undefined && !crewWakesHeld(context, crew)) {
     const probed = aim.session === undefined ? members : members.filter((s) => s.name === name);
     const states = await sessionStates(context, probed);
     const of = (session: string): RunState => (states.has(session) ? states.get(session)! : false);
@@ -237,6 +236,15 @@ function sameTarget(context: WakeContext, target: Target): boolean {
 
 const WORKSPACE_WAKE_PAUSED = "workspace-wake-paused";
 const MANUAL_INBOX_REQUIRED = "manual-inbox-required";
+
+/** Whether the workspace pause or a hold withholds every wake of `crew`. */
+function crewWakesHeld(context: WakeContext, crew: string): boolean {
+  if (workspaceWakePaused(context.layout)) {
+    return true;
+  }
+  context.store.refresh();
+  return holdGuard(context.store, crew).status !== "clear";
+}
 
 /**
  * The workspace pause, then the crew's holds and, for a wake to `session`, its pending questions.
@@ -422,9 +430,6 @@ const codexWake: WakeAdapter = async (context, crew, target, wake, attempt) => {
         }
         const diagnostic = await inputUnavailable(client, recipient);
         if (diagnostic !== null) {
-          if (await threadArchived(client, recipient)) {
-            refused = { reason: "codex-thread-archived", status: "blocked" };
-          }
           return { diagnostic, status: "blocked" };
         }
         const queue = await noticeQueueGuard(client, recipient);
