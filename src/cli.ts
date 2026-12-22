@@ -20,6 +20,7 @@ import { runPick } from "./pick.ts";
 import { runProjectCommand } from "./project-command.ts";
 import { runRebind } from "./rebind.ts";
 import { Refusal } from "./refusal.ts";
+import { runRegroup } from "./regroup.ts";
 import { runSessionCommand } from "./sessions.ts";
 import { runStart } from "./start.ts";
 import { runStop } from "./stop.ts";
@@ -71,6 +72,9 @@ export async function main(args: string[], entry: string): Promise<number> {
     }
     if (request.command === "rebind") {
       return await runRebind({}, request);
+    }
+    if (request.command === "regroup") {
+      return await runRegroup({}, request);
     }
     if (request.command === "stop") {
       return await runStop({}, request);

@@ -52,20 +52,30 @@ prompt, then do one of these:
   message, after `/remote-control is active` shows when Remote Control is on.
   Submit or clear your own draft first. Then send its startup instructions with
   `workspace-kit instructions --send ADDRESS`. A held handoff target instead
-  gets its handoff prompt by itself when it moves within 300 seconds of its
+  gets its handoff prompt by itself when it moves within 600 seconds of its
   launch; after that, exit it and run `workspace-kit start --handoff ID` again.
 - Exit the session, then run `workspace-kit start ADDRESS`.
 
-### Move an existing conversation to the workspace group
+### Regroup a session in its native app
 
-Claude takes a session's group from the Git repository of its directory when it
-registers Remote Control. A session that registered under its checkout, or that
-`start` reports as `remote-control-not-registered`, needs a new registration
-from the workspace root:
+When a session is under the wrong heading in the Claude or Codex app, or
+`start` or `status` reports `group-unverified`, run:
 
-1. In the session, run `/remote-control` and choose "Disconnect this session".
-2. Run `workspace-kit stop ADDRESS`, or exit the session.
-3. Run `workspace-kit start ADDRESS`, which resumes the same conversation.
+```sh
+npx --no-install workspace-kit regroup ADDRESS --root .
+```
+
+It corrects live sessions without a restart; `--all` selects every role. It
+skips a session that is busy, holds a draft, shows a dialog or has a pending
+question, and reports it. A session can regroup itself: the work runs once its
+turn ends, and `status` shows the outcome as `regroup`. See
+[regroup](../reference/commands.md#regroup).
+
+By hand, in an idle Claude session: run `/remote-control` and choose
+"Disconnect this session", run `/cd` with the session's `launchCwd` from
+`status`, run `/remote-control` again, then run `/cd` with its `cwd`. The app
+then shows the right group, but `status` keeps reporting it as unverified,
+because Workspace Kit did not see the registration.
 
 Claude Remote Control refuses a root whose `origin` URL has a path segment
 named `.git`, which `check` and `status` report as
@@ -120,8 +130,8 @@ Each tmux frontend still launches in its registered checkout. Set that checkout
 explicitly for repository commands because the saved Codex working directory can
 be the workspace.
 
-Run `workspace-kit start ADDRESS` for an idle managed conversation to restore its
-grouping without restarting its frontend. A busy conversation defers the change.
+Run `workspace-kit regroup ADDRESS` for an idle managed conversation to restore its
+grouping without restarting its frontend. `start` does the same. A busy conversation defers the change.
 After `/clear` or `/new`, the managed pane hook reapplies grouping after verifying
 the new binding. Fresh manual Codex launches join first, then use the same
 `start` command once Workspace Kit can verify the managed frontend.

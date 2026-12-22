@@ -82,6 +82,10 @@ export const options: Record<string, OptionSpec> = {
       "Create each Claude or Mistral conversation with its registered ID instead of resuming it. " +
       "With --handoff, each Claude or Mistral target gets a fresh ID instead.",
   },
+  "when-idle": {
+    type: "boolean",
+    description: "Wait up to 10 minutes until each session is idle, then regroup it.",
+  },
   all: {
     type: "boolean",
     description: "Select every registered role instead of ADDRESS.",
@@ -161,6 +165,17 @@ export const commands: Record<string, CommandSpec> = {
       "instructions, marks each launched pane with the handoff ID and leaves the runner " +
       "and wakes alone. For completed Codex handoffs, relaunch only exact accepted targets " +
       "whose frontend needs the configured launch mode or remote socket.",
+  },
+  regroup: {
+    addresses: "all",
+    options: ["all", "when-idle"],
+    title: "Put live sessions under their group in the native app.",
+    description:
+      "Correct the group of each selected live Claude or Codex session without a launch, stop " +
+      "or restart, and print one JSON report. A session whose group is verified is left alone. " +
+      "A session that is busy, holds a draft, shows a dialog, has a pending question or cannot " +
+      "be verified is skipped. The session that runs the command is regrouped once it is idle. " +
+      "Exits 1 when a session is skipped or fails.",
   },
   "project-check": {
     addresses: "required",
@@ -423,6 +438,7 @@ function parseRequest(command: string, args: string[]): Request {
     newConversation: values.new === true,
     ...(typeof values.pane === "string" ? { pane: values.pane } : {}),
     ...(isHarness(values.harness) ? { harness: values.harness } : {}),
+    ...(values["when-idle"] === true ? { whenIdle: true } : {}),
     ...(typeof values.project === "string" ? { project: values.project } : {}),
   };
   if (request.help) {

@@ -156,17 +156,19 @@ without its contents.
 After `start` confirms the development-channels warning, it takes these steps
 for each session independently:
 
-1. With Remote Control on, wait up to 30 seconds for the pane to show
-   `/remote-control is active`. A session that does not show it is moved anyway
-   and reported as `remote-control-not-registered`.
+1. With Remote Control on, [verify the session's group](#session-groups) and
+   correct it.
 2. Type `/cd CHECKOUT` in the pane once, and submit it only when the prompt
-   holds exactly that command. `start` types only while the pane runs the
-   verified session in its launch directory, outside copy mode, with no dialog
+   holds exactly that command. Workspace Kit types only while the pane runs the
+   verified session in the expected directory, outside copy mode, with no dialog
    and an empty prompt; a dim suggestion counts as empty. It waits up to 30
    seconds for that, and never clears a draft.
 3. Wait up to 60 seconds for the frontend's process directory to be the
    checkout, and only then send the startup instructions through the inbox, as
    `instructions --send` does.
+
+A session that launches in its checkout skips step 2. With Remote Control on,
+its instructions also follow step 1, because they start a turn.
 
 Until it arrives, the session is `blocked` with the problem `checkout-not-reached`: it
 is preserved, receives no instructions and is not relaunched or stopped; see
@@ -175,7 +177,7 @@ is preserved, receives no instructions and is not relaunched or stopped; see
 A held handoff target gets its handoff prompt instead of an inbox orientation,
 because the role's inbox belongs to the source until the handoff completes.
 When it launches in the root, its settings file adds a background
-`SessionStart` hook (`asyncRewake`) that waits up to 300 seconds for the
+`SessionStart` hook (`asyncRewake`) that waits up to 600 seconds for the
 session's process to reach the checkout and then starts a turn with the prompt.
 The prompt is in the private file `<conversation>.prompt.txt` beside the
 settings file. The hook removes that file before it delivers the prompt, and
@@ -191,6 +193,50 @@ such as `allowManagedHooksOnly`, which stop the delivery.
 A session that runs in its checkout is live whichever
 directory it launched in, so the launch directory takes effect at the next
 launch.
+
+### Session groups
+
+Each harness decides how its native app groups a session, and Workspace Kit
+handles them behind one interface, `src/session-grouping.ts`, which reads a
+session's group and corrects it. `start`, `status` and
+[`regroup`](../reference/commands.md#regroup) use only that interface.
+
+| Harness | Group                                                                         | Correction                                                                                    |
+| ------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Claude  | The Git repository of the directory in which it registered Remote Control     | Disconnect and reconnect Remote Control in the launch directory, through the session's pane   |
+| Codex   | The conversation's native directory, which `role list` gives as its app needs | Set the directory through the control socket while the conversation is idle, and read it back |
+| Vibe    | None, reported as `unsupported`                                               | None                                                                                          |
+
+Claude shows a registration only in its pane, as the session URL in
+`/remote-control is active`. A resumed conversation reattaches to its earlier
+registration, wherever that was created. Workspace Kit therefore records each
+registration that it sees created, in the private file
+`.workspace-kit/session-frontends/<conversation>.registration.json`: the
+session part of the URL, the directory, the time and the frontend's process
+ID. It sees one created when `start --new` creates the conversation and when it
+reconnects a session itself.
+
+A Claude group is `verified` when the live process has a record for the role's
+launch directory and the pane shows no other registration and no later
+disconnection. Otherwise it is `unverified`.
+
+`start` waits up to 30 seconds for the registration. When it has no record, it
+disconnects Remote Control and connects it again in the launch directory. A
+session whose group it cannot verify still moves, works and gets its
+instructions, and `start` reports `group-unverified` and exits 1.
+
+`regroup` does the same in a live session, in its pane:
+
+1. `/remote-control`, then "Disconnect this session" in the menu.
+2. `/rename TITLE` with the session's [title](#session-names).
+3. `/cd LAUNCH-DIRECTORY`, when it is not the checkout.
+4. `/remote-control`, and wait for a registration that the pane has not shown.
+5. `/cd CHECKOUT`.
+
+Each step waits a bounded time for the exact screen state or process directory
+and is never repeated. A failed step stops the sequence. When the session is
+then in its launch directory, Workspace Kit tries once to return it to its
+checkout.
 
 ## Startup instructions
 
