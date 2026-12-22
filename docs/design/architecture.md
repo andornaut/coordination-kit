@@ -239,12 +239,25 @@ Each step waits a bounded time for the exact screen state or process directory
 and is never repeated. A failed step stops the sequence. When the session is
 then outside its checkout, Workspace Kit tries once to return it there.
 
-`.workspace-kit/group` is an empty private directory in the root's repository, so
-a registration made there has the same group, and its record names the launch
-directory. `regroup` does not use the root itself, because `/cd` adds the
-instruction files of a directory to the conversation, where the root's would
-stay after the move back. It refuses to run when the directory is not owned and
-empty, or belongs to another repository.
+`.workspace-kit/group` is a private directory in the root's repository, so a
+registration made there has the same group, and its record names the launch
+directory. `/cd` adds the instruction files of a directory and its parents to
+the conversation, where the root's would stay after the move back. The directory
+therefore holds one file, `.claude/settings.json`, which excludes them:
+
+```json
+{ "claudeMdExcludes": ["ROOT/**"] }
+```
+
+`regroup` writes the file before it types anything, and corrects other content.
+The setting applies only while the session is in that directory, because Claude
+[applies the settings of the new directory](https://code.claude.com/docs/en/permissions#move-the-session-to-another-directory)
+at each `/cd`, from version 2.1.246. A checkout inside the root keeps its own
+instructions.
+
+`regroup` skips the session when the directory is not owned, is or holds a
+symbolic link, holds any other entry or belongs to another repository. The root's
+path has the same limits as a checkout's, which leave no glob characters.
 
 A session that an interrupted `start` or `regroup` left in the root or in that
 directory is `blocked` as `checkout-not-reached`. `regroup` continues from there:

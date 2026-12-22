@@ -56,6 +56,10 @@ It moves the session to its checkout, corrects its group and sends its startup
 instructions. If it reports `instructions-not-sent`, run
 `workspace-kit instructions --send ADDRESS`.
 
+A session in the root that has run a turn there has already loaded the root's
+instruction files, and `regroup` cannot remove them. To drop them, start a new
+conversation.
+
 If `regroup` fails, exit the session and run `workspace-kit start ADDRESS`.
 
 A held handoff target is not its role's session yet, so `regroup` does not reach
@@ -81,9 +85,10 @@ turn ends, and `status` shows the outcome as `regroup`. See
 
 By hand, in an idle Claude session: run `/remote-control` and choose
 "Disconnect this session". If `status` gives the session a `launchCwd`, run
-`/cd ROOT/.workspace-kit/group`, an empty directory. Run `/remote-control` again,
-then run `/cd` with the session's `cwd`. The app
-then shows the right group, but `status` keeps reporting it as unverified,
+`/cd ROOT/.workspace-kit/group`, after checking that its `.claude/settings.json`
+has the [content that `regroup` writes](../design/architecture.md#session-groups).
+Run `/remote-control` again, then run `/cd` with the session's `cwd`. The app then
+shows the right group, but `status` keeps reporting it as unverified,
 because Workspace Kit did not see the registration.
 
 Claude Remote Control refuses a root whose `origin` URL has a path segment

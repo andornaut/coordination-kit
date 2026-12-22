@@ -72,9 +72,10 @@ export function quote(value: unknown): string {
 }
 
 /**
- * The empty directory through which `regroup` moves a Claude session that launches in LAUNCH-CWD. It
- * is in the same repository, so it gives the same group. The launch directory itself does not serve:
- * `/cd` adds its instruction files to the conversation, where they stay after the move back.
+ * The directory through which `regroup` moves a Claude session that launches in LAUNCH-CWD. It is in
+ * the same repository, so it gives the same group. The launch directory itself does not serve: `/cd`
+ * adds its instruction files to the conversation, where they stay after the move back. The settings
+ * in this directory exclude them.
  */
 export const groupDirectory = (launchCwd: string): string =>
   resolve(launchCwd, ".workspace-kit/group");

@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -35,11 +36,11 @@ const DIALOG = [
 ].join("\n");
 const conversation = (index: number) => `00000000-0000-4000-8000-00000000000${index}`;
 
-/** A workspace whose NAMES are single-role Claude apps that launch in the root. */
-function workspace(t: TestContext, names = ["app"]) {
+/** A workspace in DIRECTORY whose NAMES are single-role Claude apps that launch in the root. */
+function workspace(t: TestContext, names = ["app"], directory = "workspace") {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "session-grouping-")));
   t.onTestFinished(() => rmSync(dir, { recursive: true }));
-  const root = join(dir, "workspace");
+  const root = join(dir, directory);
   mkdirSync(root);
   symlinkSync(
     fileURLToPath(new URL("../node_modules", import.meta.url)),
@@ -572,7 +573,8 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
   const busy = await run(regroup, "codex");
   assert.equal(busy.code, 1);
   assert.equal(busy.report.sessions[0].action, "skipped");
-  assert.match(busy.report.sessions[0].reason, /busy/);
+  assert.match(busy.report.sessions[0].reason, /not report the conversation as idle/);
+  assert.doesNotMatch(busy.report.sessions[0].reason, /busy/);
   assert.deepEqual(writes, []);
   idle = true;
   const set = await run(regroup, "--all");
@@ -740,22 +742,52 @@ test("regroup does not touch a held handoff target", async (t) => {
   assert.deepEqual(app.submitted, []);
 });
 
-test("regroup refuses a group directory that is not its own empty one in the same repository", async (t) => {
+test("regroup excludes the root's instructions in the group directory before it types", async (t) => {
+  const { cwd, live, root, run } = workspace(t, ["app", "lib"]);
+  const settings = join(groupDir(root), ".claude/settings.json");
+  const expected = `{"claudeMdExcludes":["${root}/**"]}`;
+  const seen: string[] = [];
+  const app = live("app");
+  app.after = () => seen.push(readFileSync(settings, "utf8"));
+  assert.equal((await run(regroup, "app")).code, 0);
+  assert.equal(app.process.cwd, cwd("app"));
+  assert.ok(seen.length > 0 && seen.every((text) => text === expected));
+  for (const path of [groupDir(root), join(groupDir(root), ".claude")]) {
+    assert.equal(statSync(path).mode & 0o777, 0o700);
+  }
+  assert.equal(statSync(settings).mode & 0o777, 0o600);
+  // Equal content is left alone, and other content is corrected.
+  const { ino } = statSync(settings);
+  assert.equal((await run(regroup, "app")).report.sessions[0].action, "unchanged");
+  const lib = live("lib");
+  assert.equal((await run(regroup, "lib")).code, 0);
+  assert.equal(statSync(settings).ino, ino);
+  writeFileSync(settings, "{}");
+  lib.register("session_01Other");
+  const corrected: string[] = [];
+  lib.after = () => corrected.push(readFileSync(settings, "utf8"));
+  assert.equal((await run(regroup, "lib")).report.sessions[0].action, "regrouped");
+  assert.ok(corrected.length > 0 && corrected.every((text) => text === expected));
+});
+
+test("regroup refuses a group directory that is not its own in the same repository", async (t) => {
+  const inside = (path: string) => (dir: string) => {
+    mkdirSync(join(dir, path, ".."), { recursive: true });
+    writeFileSync(join(dir, path), "");
+  };
+  const linked = (path: string) => (dir: string, other: string) => {
+    mkdirSync(join(dir, path, ".."), { recursive: true });
+    symlinkSync(other, join(dir, path));
+  };
   for (const [prepare, reason] of [
+    [inside("AGENTS.md"), /group\/AGENTS\.md does not belong/],
     [
-      (dir) => {
-        mkdirSync(dir, { recursive: true });
-        writeFileSync(join(dir, "AGENTS.md"), "");
-      },
-      /not an owned, empty directory/,
+      inside(".claude/settings.local.json"),
+      /group\/\.claude\/settings\.local\.json does not belong/,
     ],
-    [
-      (dir, other) => {
-        mkdirSync(join(dir, ".."), { recursive: true });
-        symlinkSync(other, dir);
-      },
-      /not an owned, empty directory/,
-    ],
+    [linked("."), /group is not an owned directory/],
+    [linked(".claude"), /\.claude is not an owned directory/],
+    [linked(".claude/settings.json"), /settings\.json is not an owned file/],
     [
       (dir) => {
         mkdirSync(join(dir, ".."), { recursive: true });
@@ -772,7 +804,18 @@ test("regroup refuses a group directory that is not its own empty one in the sam
     assert.equal(report.sessions[0].action, "skipped");
     assert.match(report.sessions[0].reason, reason);
     assert.deepEqual(app.submitted, []);
+    assert.deepEqual(readdirSync(cwd("app")), []);
   }
+});
+
+test("regroup refuses a root whose path has glob characters", async (t) => {
+  const { live, root, run } = workspace(t, ["app"], "[a]*");
+  const app = live("app");
+  const { report } = await run(regroup, "app");
+  assert.equal(report.sessions[0].action, "skipped");
+  assert.match(report.sessions[0].reason, /cannot be moved to .*only letters, digits/);
+  assert.deepEqual(app.submitted, []);
+  assert.throws(() => statSync(groupDir(root)), /ENOENT/);
 });
 
 test("a Codex frontend that waits at its trust prompt is blocked with that reason everywhere", async (t) => {

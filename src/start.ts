@@ -36,7 +36,7 @@ import {
 import { classifyPane, PROMPT_REASONS } from "./frontend-stop.ts";
 import { BUNDLED_SKILLS, type SkillSync, startSkillSync } from "./managed-skills.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
-import { groupingFor, recordRegroup, scheduleRegroup } from "./session-grouping.ts";
+import { CODEX_NOT_IDLE, groupingFor, recordRegroup, scheduleRegroup } from "./session-grouping.ts";
 import { observeRegisteredSessions, runTmux } from "./session-observation.ts";
 import { modeMatches, remoteMatches, reportedSession } from "./session-plan.ts";
 import {
@@ -714,7 +714,7 @@ async function startWorkspace(
     ...blockedProblems(report, runner),
     ...unsentProblems(report),
     ...unverifiedGroupProblems(
-      // A Codex conversation that is busy at its launch keeps its earlier directory.
+      // A Codex conversation that is not idle at its launch keeps its earlier directory.
       report.map(({ action, group, groupingStatus, regroup, role }) =>
         action === "launch-requested" && groupingStatus === "deferred"
           ? {
@@ -722,7 +722,7 @@ async function startWorkspace(
               group: {
                 state: "unverified",
                 directory: null,
-                reason: "The Codex conversation is busy",
+                reason: CODEX_NOT_IDLE,
               },
             }
           : { role, ...(group ? { group } : {}), ...(regroup ? { regroup } : {}) },

@@ -2,7 +2,8 @@
 // Control. Claude reports the registration only in its pane, and a resumed conversation reattaches to
 // its earlier one, so Workspace Kit records each registration that it sees created.
 import { execFileSync } from "node:child_process";
-import { lstatSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 
 import {
   CHANNEL_SERVER,
@@ -249,23 +250,44 @@ function repository(directory: string): string | null {
   }
 }
 
-/** Create the group directory of LAUNCH-CWD if it is absent. Returns why it cannot serve, or null. */
+/**
+ * Prepare the group directory of LAUNCH-CWD. Its settings exclude the instruction files of LAUNCH-CWD,
+ * which Claude otherwise loads from the parents of a `/cd` target. LAUNCH-CWD is the resolved root, and
+ * the caller has checked the path with checkoutPathReason, so it holds no glob characters. Returns
+ * why the directory cannot serve, or null.
+ */
 function groupDirectoryReason(launchCwd: string): string | null {
   const directory = groupDirectory(launchCwd);
+  const claude = resolve(directory, ".claude");
+  const settings = resolve(claude, "settings.json");
+  const text = JSON.stringify({ claudeMdExcludes: [resolve(launchCwd, "**")] });
   try {
-    mkdirSync(directory, { recursive: true, mode: 0o700 });
-    const stat = lstatSync(directory);
-    if (
-      !stat.isDirectory() ||
-      stat.uid !== process.getuid?.() ||
-      realpathSync(directory) !== groupDirectory(realpathSync(launchCwd)) ||
-      readdirSync(directory).length > 0
-    ) {
-      return `${directory} is not an owned, empty directory`;
+    for (const [path, only] of [
+      [dirname(directory), null],
+      [directory, ".claude"],
+      [claude, "settings.json"],
+    ] as const) {
+      if (!lstatSync(path, { throwIfNoEntry: false })) {
+        mkdirSync(path, { mode: 0o700 });
+      }
+      const stat = lstatSync(path);
+      if (!stat.isDirectory() || stat.uid !== process.getuid?.()) {
+        return `${path} is not an owned directory`;
+      }
+      const other = only === null ? undefined : readdirSync(path).find((name) => name !== only);
+      if (other !== undefined) {
+        return `${resolve(path, other)} does not belong in the group directory; remove it`;
+      }
     }
-    return repository(directory) === repository(launchCwd)
-      ? null
-      : `${directory} is not in the Git repository of ${launchCwd}`;
+    if (repository(directory) !== repository(launchCwd)) {
+      return `${directory} is not in the Git repository of ${launchCwd}`;
+    }
+    const stat = lstatSync(settings, { throwIfNoEntry: false });
+    const owned = stat?.isFile() && stat.uid === process.getuid?.();
+    if (!owned || readFileSync(settings, "utf8") !== text) {
+      writePrivate(settings, text);
+    }
+    return null;
   } catch (error) {
     return `${directory} cannot be used: ${errorMessage(error)}`;
   }

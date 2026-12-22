@@ -75,7 +75,9 @@ const CODEX_NONE: Group = {
   directory: null,
   reason: "Coordination Kit reports no native Codex directory",
 };
-const CODEX_BUSY = "The Codex conversation is busy";
+/** Why a thread in any state but `idle` and `systemError` keeps its directory. */
+export const CODEX_NOT_IDLE =
+  "Codex does not report the conversation as idle: it runs a turn or is not loaded";
 
 async function applyCodex(context: GroupingContext, session: Session): Promise<Regrouped> {
   const found = codexTarget(context, session);
@@ -104,7 +106,7 @@ async function applyCodex(context: GroupingContext, session: Session): Promise<R
     const group = context.ports.codexThreadGrouping ?? codexThreadGrouping;
     const status = await group(socket, target, verifyBinding);
     return status === "deferred"
-      ? failure("skipped", CODEX_BUSY)
+      ? failure("skipped", CODEX_NOT_IDLE)
       : {
           action: status === "set" ? "regrouped" : "unchanged",
           group: { state: "verified", directory: target.nativeCwd },
@@ -141,7 +143,7 @@ const codex: HarnessGrouping = {
     }
     try {
       const read = context.ports.codexThreadGroup ?? codexThreadGroup;
-      return (await read(found.socket, found.target)).idle ? null : CODEX_BUSY;
+      return (await read(found.socket, found.target)).idle ? null : CODEX_NOT_IDLE;
     } catch (error) {
       return errorMessage(error);
     }
