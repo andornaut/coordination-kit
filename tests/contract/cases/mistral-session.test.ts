@@ -180,7 +180,12 @@ describe("Mistral native hook wire", () => {
     expect(report.outside.err).toContain("caller-unbound");
     expect(report.cross.err).toContain("session-in-crew");
     expect(report.reused.err).toContain("caller-unbound");
-    expect(report.end.json).toMatchObject({ conversation: FIRST, crew: role, retired: true, schema: 1 });
+    expect(report.end.json).toMatchObject({
+      conversation: FIRST,
+      crew: role,
+      retired: true,
+      schema: 1,
+    });
     expect(report.inactive.active).toBe(false);
     expect(report.inactiveInbox.err).toContain("caller-unbound");
     expect(report.clear.json).toMatchObject({
