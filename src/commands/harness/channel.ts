@@ -1,8 +1,10 @@
 // `coordination-kit wake serve`: the stdio MCP server that a Claude session launches from the
 // workspace's node_modules. It watches its session's wake file and emits one notification per seq
 // increase. The session is the registered Claude session whose conversation, or /clear chain, holds
-// the launching conversation (`CLAUDE_CODE_SESSION_ID`): Claude keeps a server's launch environment
-// for the session, so after /clear it still names the first conversation.
+// the conversation the server last found it by: first the launching conversation
+// (`CLAUDE_CODE_SESSION_ID`), which Claude keeps in a server's environment after /clear, then the
+// session's conversation at each poll, so the server keeps its session after the launching
+// conversation leaves the bounded chain, also through its self-replacement.
 import { writeSync } from "node:fs";
 
 import { type LineWriter, serve } from "../../adapters/claude/channel.ts";
@@ -29,12 +31,12 @@ import { SPECS } from "../spec.ts";
 
 const DEFAULT_POLL_SECONDS = 5;
 
-/** The Claude session whose conversation or /clear chain holds `launch`. */
-function launchedSession(registry: Registry, launch: string): SessionRecord | undefined {
+/** The Claude session whose conversation or /clear chain holds `known`. */
+function knownSession(registry: Registry, known: string): SessionRecord | undefined {
   return registry.sessions.find(
     (session) =>
       session.harness === "claude" &&
-      (session.conversation === launch || session.clearedFrom?.includes(launch) === true),
+      (session.conversation === known || session.clearedFrom?.includes(known) === true),
   );
 }
 
@@ -131,13 +133,15 @@ export async function wakeServe(
   };
   // The session is found again at every poll, so a rename, a /clear or a later join applies.
   let name: string | undefined;
+  let known = inherited?.conversation ?? launch;
   const locate = (): string => {
     const layout = loadLayout(root);
-    const session = launchedSession(readRegistry(layout), launch);
+    const session = knownSession(readRegistry(layout), known);
     if (session === undefined) {
-      throw new Error(`no Claude session has the conversation ${launch}`);
+      throw new Error(`no Claude session has the conversation ${known}`);
     }
     name = session.name;
+    known = session.conversation;
     report(layout, session);
     return wakeFilePath(layout, session.name);
   };
@@ -166,7 +170,7 @@ export async function wakeServe(
             replace: (initialized: boolean) => {
               if (replaceable()) {
                 replaceProcess(io.env, {
-                  conversation: launch,
+                  conversation: known,
                   initialized,
                   seen: wake.seen ?? null,
                   ...(name === undefined ? {} : { session: name }),

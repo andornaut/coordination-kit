@@ -230,6 +230,27 @@ describe("wake serve session", () => {
     }
   });
 
+  it("keeps its session after the launch conversation left the /clear chain", async () => {
+    const LATER = "00000000-0000-4000-8000-0000000000f2";
+    const served = await launch(RECIPIENT, (session) => {
+      session.conversation = NEXT;
+      session.clearedFrom = [RECIPIENT];
+    });
+    try {
+      await served.poll();
+      updateRegistry(TEST_CLOCK, served.layout, 2, (draft) => {
+        const session = draft.sessions.find(({ name }) => name === SESSION)!;
+        session.conversation = LATER;
+        session.clearedFrom = [NEXT];
+      });
+      writeWakeFile(served.layout, { count: 1, session: SESSION });
+      await served.poll();
+      expect(served.lines).toHaveLength(1);
+    } finally {
+      await served.stop();
+    }
+  });
+
   it("serves nothing until a session has the launch conversation, then finds it", async () => {
     const served = await launch(NEXT);
     try {
