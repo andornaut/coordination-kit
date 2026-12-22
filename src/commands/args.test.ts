@@ -60,9 +60,16 @@ describe("the verb wrapper", () => {
     });
   });
 
+  it("names a flag given a value without repeating it", async () => {
+    const { root } = makeFixture();
+    expect((await run({}, root, "msg", "inbox", "--peek=/DO_NOT_PRINT")).err).toBe(
+      "coordination-kit: --peek takes no value\nHint: run coordination-kit msg inbox --help\n",
+    );
+  });
+
   it.each([
     [["a", "/DO_NOT_PRINT"], "expected at most 1 positional argument(s)"],
-    [["--state"], "an option is missing its value or takes none"],
+    [["--state"], "--state needs a value"],
   ] as const)(
     "names the problem with malformed arguments %j without repeating them",
     async (args, message) => {

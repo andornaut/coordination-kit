@@ -57,8 +57,18 @@ function parserUsage(error: unknown): Usage {
   switch (code) {
     case "ERR_PARSE_ARGS_UNKNOWN_OPTION":
       return new Usage("unknown option", "unknown-option");
-    case "ERR_PARSE_ARGS_INVALID_OPTION_VALUE":
-      return new Usage("an option is missing its value or takes none", "option-value");
+    case "ERR_PARSE_ARGS_INVALID_OPTION_VALUE": {
+      // The parser's message names the option before any value: `Option '[-x, ]--NAME...`.
+      const name = /^Option '(?:-[A-Za-z], )?--([a-z][a-z0-9-]*)/.exec(
+        (error as Error).message,
+      )?.[1];
+      if (name === undefined) {
+        return new Usage("an option is missing its value or takes none", "option-value");
+      }
+      return /does not take an argument/.test((error as Error).message)
+        ? new Usage(`--${name} takes no value`, "option-value")
+        : new Usage(`--${name} needs a value`, "option-value");
+    }
     case "ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL":
       return new Usage("unexpected positional argument", "unexpected-positional");
     default:
