@@ -45,7 +45,7 @@
     "@andornaut/delivery-kit": ">=25.0.0 <26.0.0"
   },
   "devDependencies": {
-    "@andornaut/coordination-kit": "https://github.com/andornaut/coordination-kit/releases/download/v25.0.0/coordination-kit-25.0.0.tgz",
+    "@andornaut/coordination-kit": "https://github.com/andornaut/coordination-kit/releases/download/v25.1.0/coordination-kit-25.1.0.tgz",
     "@andornaut/delivery-kit": "https://github.com/andornaut/delivery-kit/releases/download/v25.0.0/delivery-kit-25.0.0.tgz",
     "@eslint/js": "^10.0.1",
     "@types/node": "^24.19.2",
