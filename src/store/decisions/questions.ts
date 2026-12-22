@@ -314,7 +314,7 @@ export interface OpenInput {
   readonly message?: string;
   readonly codex?: CodexQuestionInput;
   readonly dependsOn?: readonly WorkRef[];
-  /** The opener's effective harness, recorded on the event. */
+  /** The opener's harness, recorded on the event. */
   readonly harness?: Harness;
   readonly id?: string;
   readonly title: string;

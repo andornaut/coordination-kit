@@ -62,7 +62,7 @@ rounds and names three reviewers:
 ### Choose reviewers per harness
 
 A reviewer runs only in sessions of a harness its `model` names. The review's harness is the
-caller's session, else the owner's effective harness. In the example, a review from a Claude
+caller's session, else the session of the item's crew lead. In the example, a review from a Claude
 session runs `correctness` and `security` with `opus`, and one from a Codex session runs
 `correctness` and `tests` with `gpt-6.3-astra`. The result's `reviewers` lists each reviewer that
 ran with its harness and model.

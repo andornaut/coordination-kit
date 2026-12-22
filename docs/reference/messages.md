@@ -30,7 +30,7 @@ that runs may take it.
 
 Each message reports `senderVerification`:
 
-- `verified` when the sending session is bound to the sender crew, and for the watchdog's own
+- `verified` when the sending session is a member of the sender crew, and for the watchdog's own
   reports.
 - `declared` for a `--from` sender without that session, such as a delivery runner, and for the
   operator. See [declared senders](../design/messages.md) for how a recipient weighs it.

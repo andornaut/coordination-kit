@@ -53,7 +53,7 @@ interface ReviewInput {
   /** The item's work file, relative to the repository root: its content on `target` is the scope. */
   workFile: string;
   /** The harness of the crew's lead, for an operator without a session; undefined without one. */
-  effectiveHarness?: () => Harness | undefined;
+  leadHarness?: () => Harness | undefined;
   layout?: Layout;
 }
 
@@ -150,7 +150,7 @@ type ReviewHarness = Exclude<Harness, "mistral">;
 
 function reviewHarness(input: ReviewInput): ReviewHarness {
   const session = sessionOf(input.env, input.layout);
-  const harness = session?.harness ?? input.effectiveHarness?.();
+  const harness = session?.harness ?? input.leadHarness?.();
   ensure(harness !== undefined, "caller-unidentified");
   if (harness === "mistral") {
     throw new ReasonedStoreError(

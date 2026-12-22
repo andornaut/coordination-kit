@@ -141,9 +141,9 @@ describe("the verb wrapper", () => {
       [new StoreError("journal-busy"), EXIT_INVALID, "coordination-kit: journal-busy\n"],
       [new StoreError("not-owner"), EXIT_REFUSED, '{"error":"not-owner"}\n'],
       [
-        new ReasonedStoreError("session-held", "phase held"),
+        new ReasonedStoreError("session-unknown", "nobody"),
         EXIT_REFUSED,
-        '{"error":"session-held","reason":"phase held"}\n',
+        '{"error":"session-unknown","reason":"nobody"}\n',
       ],
       [
         new Usage("--example must be one of a, b", { kind: "missing", name: "example" }),

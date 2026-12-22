@@ -120,7 +120,7 @@ id: dash-0001
 title: Document how to open Dashboard
 status: approved
 approved: user, demo approval
-owner: dashboard/builder
+crew: dashboard/builder
 ---
 
 ## Scope

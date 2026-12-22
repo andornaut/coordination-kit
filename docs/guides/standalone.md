@@ -149,8 +149,8 @@ ck crew join ops/maintainer
 ck crew join ops/implementation
 ```
 
-Without `--owner`, `work new` names the default crew, `ops/maintainer`; pass
-`--owner ops/implementation` for the other crew. After reviewing the candidate evidence, the
+Without `--crew`, `work new` names the default crew, `ops/maintainer`; pass
+`--crew ops/implementation` for the other crew. After reviewing the candidate evidence, the
 maintainer can send a follow-up to implementation.
 
 ```sh
@@ -194,8 +194,8 @@ ck work sync
 The first sync validates existing local items and creates an ignored cursor. In a shared
 workspace, pass the app: `ck work sync dashboard`.
 
-With `workSync` set, every work command that records a change (`work new`, `start`, `block`,
-`unblock`, `ready`, `verify` and `cancel`) runs the sync after recording it and reports the result
+With `workSync` set, every work command that records a change (`work new`, `take`, `drop`, `block`,
+`unblock`, `ready` and `close`) runs the sync after recording it and reports the result
 as `sync` in its output. Work stays offline first: a failed sync never undoes the recorded change.
 A remote the sync cannot reach, a journal branch that keeps moving while it pushes, or another
 sync running at the same time leaves `sync.status` `pending` and the command exits as usual; the
@@ -206,7 +206,7 @@ need handling: `sync.status` is `problems` or `refused` and the command exits 1.
 Work files travel on the default branch like any source file. The journal carries what the store
 records about each work-file item: its start and parent, blocks, ready and finish, with the
 released commit of a done item. Sync accepts an item from another clone only when it matches the
-work file on this clone's default branch in owner and status, so pull the default branch before
+work file on this clone's default branch in crew and status, so pull the default branch before
 syncing; a mismatch is a conflict until the branches agree.
 
 `work sync` fetches and fast-forwards the app's journal branch on the checkout's only remote:
@@ -225,7 +225,7 @@ Read the JSON `conflicts` and `invalid` arrays when sync exits 1; unrelated item
 rejected push leaves the local journal intact. Retry `ck work sync` to fetch the winning commit.
 
 When this clone and the published journal both changed an item since this clone last synced, such
-as two offline starts where the other clone then cancelled the item, sync keeps the local form,
+as two offline takes where the other clone then closed the item as cancelled, sync keeps the local form,
 does not publish it and lists the item in `conflicts`; each item that depends on it is listed in
 `invalid` as `work-parent-conflict`. The item stays there on every sync until you settle it:
 
@@ -239,9 +239,9 @@ in place of the published one, and the other clone then reports the item as a co
 resolve. Neither removes a local entry. Only an item sync reported as a conflict can be resolved
 (`work-resolve-unneeded` otherwise), and it stays a conflict until the resolution is published.
 
-An item whose work file on main differs from the journal in owner or status is listed in
+An item whose work file on main differs from the journal in crew or status is listed in
 `invalid` as `work-file-mismatch` until the default branches agree: pull the default branch and
-sync again. A work file that breaks `check`'s field rules, such as an `owner` that names no crew
+sync again. A work file that breaks `check`'s field rules, such as a `crew` that names no crew
 of the app, is listed in `invalid` with the rule; fix the file and sync again. `--resolve` settles
 neither. An item whose work file is not on the default branch, such as one whose file was
 deleted, is not shared and not reported.

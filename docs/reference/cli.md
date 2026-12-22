@@ -32,19 +32,24 @@ No kit has a `migrate` command. A migration is a one-off script run in a planned
 
 ## Vocabulary
 
-| Concept                                   | Term               | Replaces                                     |
-| ----------------------------------------- | ------------------ | -------------------------------------------- |
-| Directory holding `coordination-kit.json` | root               | Coordination Kit root, workspace root        |
-| Registered unit of code and crews         | app                | project, delivery app                        |
-| `APP` or `APP/CREW`                       | address            | ADDR, crew key                               |
-| Persisted harness record                  | conversation       | session ID, thread, binding                  |
-| Running frontend in a tmux pane           | session            | pane, frontend, live session                 |
-| `claude`, `codex` or `mistral`            | harness            | positional `claude`, `codex` or `mistral`    |
-| The root's delivery process               | runner             | root, delivery or managed runner             |
-| One authorized delivery                   | delivery (`--key`) | departure, one-off delivery, request receipt |
-| Recorded withholding of wakes or work     | hold               | `--held`                                     |
-| Tracked unit of work                      | work item          | task, proposed item, work-file item          |
-| Failing validation result                 | problems           | findings, problem                            |
-| Non-failing note                          | warnings           | notes                                        |
-| Evidence pointer                          | `--evidence REF`   | `--evidence TEXT`                            |
-| Record reference                          | `KIND:ID`          | `KIND=REF`                                   |
+| Concept                                    | Term               | Replaces                                     |
+| ------------------------------------------ | ------------------ | -------------------------------------------- |
+| Directory holding `coordination-kit.json`  | root               | Coordination Kit root, workspace root        |
+| Registered unit of code and crews          | app                | project, delivery app                        |
+| `APP` or `APP/CREW`                        | address            | ADDR, crew key                               |
+| A position agents fill within an app       | crew               | role                                         |
+| One harness conversation                   | conversation       | session ID, thread, native ID                |
+| A named member of a crew                   | session            | pane, frontend, live session, binding        |
+| A stored message                           | message            | original                                     |
+| Recording a message's delivery             | take (`taken`)     | collect, deliver                             |
+| A wake a guard withholds                   | refused            | guarded                                      |
+| The MCP server that announces Claude wakes | wake server        | channel server                               |
+| `claude`, `codex` or `mistral`             | harness            | positional `claude`, `codex` or `mistral`    |
+| The root's delivery process                | runner             | root, delivery or managed runner             |
+| One authorized delivery                    | delivery (`--key`) | departure, one-off delivery, request receipt |
+| Recorded withholding of wakes or work      | hold               | `--held`                                     |
+| Tracked unit of work                       | work item          | task, proposed item, work-file item          |
+| Failing validation result                  | problems           | findings, problem                            |
+| Non-failing note                           | warnings           | notes                                        |
+| Evidence pointer                           | `--evidence REF`   | `--evidence TEXT`                            |
+| Record reference                           | `KIND:ID`          | `KIND=REF`                                   |

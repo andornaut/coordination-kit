@@ -86,7 +86,7 @@ describe("AI work review", () => {
       "caller-unbound",
     );
     expect(() =>
-      runAiReview({ ...input, env: {}, effectiveHarness: () => "mistral" }, provider),
+      runAiReview({ ...input, env: {}, leadHarness: () => "mistral" }, provider),
     ).toThrow("ai-review-harness-unsupported");
     expect(provider).not.toHaveBeenCalled();
   });
@@ -458,12 +458,12 @@ describe("exact review inputs", () => {
 
 describe("review harness", () => {
   const model = { codex: "gpt-6.3-astra", claude: "opus" };
-  it("binds READY to the model of the caller's harness, else of the owner's effective harness", () => {
+  it("binds READY to the model of the caller's harness, else of the lead's harness", () => {
     const { config, input } = setup(undefined, ["first"], undefined, model);
     const caller = {
       ...input,
       env: { CODEX_THREAD_ID: "child" },
-      effectiveHarness: () => "claude" as const,
+      leadHarness: () => "claude" as const,
     };
     const review = vi.fn(() => ({ findings: [] }));
     runAiReview(caller, review);
@@ -495,7 +495,7 @@ describe("review harness", () => {
     expect(() => requireAiReview(operator)).not.toThrow();
   });
 
-  it("requires valid models and an unambiguous caller or effective harness", () => {
+  it("requires valid models and a caller or lead harness", () => {
     for (const invalid of [{}, { ...model, claude: "" }, { ...model, other: "extra" }]) {
       const { input } = setup(undefined, ["first"], undefined, invalid);
       expect(() => runAiReview({ ...input, env: { CODEX_THREAD_ID: "child" } })).toThrow(
@@ -585,7 +585,7 @@ describe("review harness", () => {
   it("isolates partial retries and READY by harness even for identical model names", () => {
     const { input } = setup(undefined, undefined, undefined, { codex: "same", claude: "same" });
     const codex = { ...input, env: { CODEX_THREAD_ID: "child" } };
-    const claude = { ...input, env: {}, effectiveHarness: () => "claude" as const };
+    const claude = { ...input, env: {}, leadHarness: () => "claude" as const };
     const review = vi.fn().mockReturnValueOnce({ findings: [] }).mockReturnValueOnce({});
     expect(runAiReview(codex, review)).toMatchObject({ status: "provider-failure" });
     const success = vi.fn(() => ({ findings: [] }));

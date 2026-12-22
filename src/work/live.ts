@@ -628,8 +628,8 @@ function reviewCheckout(context: WorkContext, item: ItemRef): string {
 function reviewInput(context: WorkContext, at: Target, root: string) {
   const override = aiReviewOverride(at.file.fields["ai-review"]);
   return {
-    effectiveHarness: () => crewLead(at.registry, at.owner)?.harness,
     layout: context.layout,
+    leadHarness: () => crewLead(at.registry, at.owner)?.harness,
     ...(override === undefined ? {} : { override }),
     env: context.env,
     git: context.git,

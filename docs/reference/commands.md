@@ -66,8 +66,8 @@ remain in the inbox. Mistral AI review is unsupported; the review model map acce
 An address is `APP` or `APP/CREW`. `APP` means every crew of the app, including crews added to its
 configuration later; `APP/CREW` means that one crew. A single-crew app has one unnamed crew,
 addressed and stored as `APP`, so `APP/CREW` is refused for it. Where a value must name exactly one
-crew (`msg send --to` and `--from`, `crew join`, a work file's `owner` and
-`--owner`), `APP` of an app with several crews is refused: `msg send --to` and `crew join`
+crew (`msg send --to` and `--from`, `crew join`, a work file's `crew` and
+`work new --crew`), `APP` of an app with several crews is refused: `msg send --to` and `crew join`
 refuse it with `crew-ambiguous`, and `msg send --from` with `sender-invalid`.
 `msg send --to APP --default-crew` and `crew join APP --default-crew` name the app's
 [default crew](configuration.md#apps-and-crews), which for a single-crew app is its only crew;
@@ -81,7 +81,7 @@ declared sender label.
 A work item is `APP:WORK_ID`, or `WORK_ID` alone for the app holding the working directory, else the
 only app. Every work reference takes this form: the item of a `work` verb, `--work`, `--depends-on`,
 `--parent`, `--dependency`, `--replacement` and `msg close --continue work:...`. A hold target
-always names the app, because a bare slug is an address. A work file's `owner` and `--owner` are
+always names the app, because a bare slug is an address. A work file's `crew` and `work new --crew` are
 addresses of the item's app.
 
 ### Durations
@@ -114,7 +114,7 @@ stderr: [check](#check) and [crew check](#crew-check) with problems,
 [work sync](#work-sync) with conflicting or invalid items, and each
 [work transition](#sync-after-a-transition) whose sync needs handling. [status](#status) exits 0 whenever it prints a report and
 marks a partial one with `complete: false`. Retry only a transient exit 1, which prints on stderr. A refusal line may add
-`reason`, a short hint such as `{"error":"session-held","reason":"phase held"}`; `question answer`
+`reason`, a short hint such as `{"error":"session-unknown","reason":"nobody"}`; `question answer`
 also adds `pending`, and `app retire` adds `app` and `blockers`.
 
 These codes are transient and exit 1 rather than 3:
@@ -924,7 +924,7 @@ Prints a work-file item's store events in order.
 ### work new
 
 ```text
-coordination-kit work new WORK --title TEXT --scope TEXT [--owner ADDRESS] [--ai-review required|off] [--approved REF]
+coordination-kit work new WORK --title TEXT --scope TEXT [--crew ADDRESS] [--ai-review required|off] [--approved REF]
 ```
 
 Writes the work file of `WORK`, as `[APP:]PREFIX-NNNN`, at `docs/work/<id>.md` under the app's
@@ -933,8 +933,8 @@ as [work files](work-files.md#new-items) describes. It writes no other file and 
 commit the file and land the commit, and the item exists once the file is on the default branch.
 The file is
 `status: proposed`, or with `--approved REF` `status: approved` and `approved: REF`, such as
-`--approved "user, 2026-12-18"`. `--owner` takes one crew of the item's app, `APP/CREW`, or `APP`
-for a single-crew app; another value is `app-owner-unconfigured`. Without `--owner` the owner
+`--approved "user, 2026-12-18"`. `--crew` takes one crew of the item's app, `APP/CREW`, or `APP`
+for a single-crew app; another value is `app-owner-unconfigured`. Without `--crew` the item's crew
 is the app's default crew: its configured `defaultCrew`, or the only crew of a single-crew app.
 `--ai-review` overrides the configured
 [AI review](configuration.md#review) for this item. An ID with a work file on the default branch
