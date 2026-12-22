@@ -182,6 +182,10 @@ agrees, before it waits for the proof. It waits up to 30 seconds. `stop` waits
 for the turn and then sends SIGTERM, on which Pi ends its session cleanly; its
 exit keys can be bound differently.
 
+After `/fork` or `/clone` the pane runs a conversation that belongs to no crew,
+and the session is blocked as unverified. Run `stop` and then `start` to return
+to the session's own conversation.
+
 ### Working directories
 
 Every session works in its app's directory in the app's primary checkout, which
