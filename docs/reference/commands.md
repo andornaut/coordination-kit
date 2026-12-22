@@ -180,7 +180,7 @@ command without another note exits 0 and prints JSON, with its `schema`, by defa
   `line` and `subject`.
 - [status](#status): `root`, `filters`, `store` with `status` (`available`, `absent` or
   `unavailable`) and, when `unavailable`, `reason`, `complete`, `wakes`; `crew` of
-  `pendingQuestions`; `activeHolds`, always empty; `to` of `unread`; `session` of
+  `pendingQuestions`; `to` of `unread`; `session` of
   `staleServers`.
 - [question list](#question-list) with `--state pending`: `id`, `crew`, `session`, `state` of
   `questions`.
@@ -312,7 +312,6 @@ root, store       {status: available | absent | unavailable, reason?}; reason is
 filters           {address}
 pendingQuestions  [{id, crew, session, title, work, options, state, openedAt, ...}]
 unread            [{id, from, fromRoot, to, session, wake}]
-activeHolds       []: always empty, since holds were removed
 staleServers      [{session, crew, wake, at}]: sessions whose latest wake was refused with
                   wake-server-stale; reconnect the server (/mcp) or restart the session
 complete          false when a source, such as the store, could not be read: the report is partial

@@ -104,11 +104,6 @@ export interface StatusReport {
   readonly filters: { readonly address: string | null };
   readonly pendingQuestions: readonly QuestionView[];
   readonly unread: readonly UnreadMessage[];
-  /**
-   * Always empty: holds were removed.
-   * CLEANUP (added 2026-12-22): remove once no caller of interface 1 requires the field.
-   */
-  readonly activeHolds: readonly never[];
   readonly staleServers: StoreWorkSnapshot["staleServers"];
   /** False when a source, such as the store, could not be read and the report is partial. */
   readonly complete: boolean;
@@ -363,10 +358,9 @@ function storeViews(
   scope: Scope,
   storeWork: StoreWorkSnapshot,
   configured: ReadonlySet<string>,
-): Pick<StatusReport, "activeHolds" | "pendingQuestions" | "staleServers" | "unread"> {
+): Pick<StatusReport, "pendingQuestions" | "staleServers" | "unread"> {
   const { inScope } = scope;
   return {
-    activeHolds: [],
     pendingQuestions: storeWork.questions.filter(
       ({ crew, state }) => state === "pending" && inScope(crew),
     ),

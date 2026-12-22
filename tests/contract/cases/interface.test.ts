@@ -133,8 +133,7 @@ it("prints every field that interface 1 covers", async () => {
     );
     const report = [
       ...["root", "filters.address", "store.status", "complete", "wakes.paused", "staleServers"],
-      // Always empty: holds were removed.
-      ...["pendingQuestions[].crew", "activeHolds", "unread[].to"],
+      ...["pendingQuestions[].crew", "unread[].to"],
     ];
     expect(await covers(["status"], report)).toMatchObject({ store: { status: "available" } });
     await covers(["status", "--format", "json"], report);

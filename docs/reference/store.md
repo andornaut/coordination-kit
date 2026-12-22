@@ -248,8 +248,7 @@ payloads.
 Each failed wake counts toward its recipient's streak since its last inbox read, and so does each
 refused wake except one withheld by the recipient's own pending question
 (`recipient-question-pending`) or a [workspace wake pause](#workspace-wake-pause)
-(`workspace-wake-paused`), which are expected to wait, as is `recipient-hold-active` in older
-journals. When the streak reaches 3, the watchdog stores one message to the
+(`workspace-wake-paused`), which are expected to wait. When the streak reaches 3, the watchdog stores one message to the
 [report recipient](configuration.md#wake-failure-reports), the default crew of the app at `.`. It
 names the crew, its latest 20 wake IDs and up
 to 20 of its unread message IDs, and links them as `crew`, `wake` and `message` with

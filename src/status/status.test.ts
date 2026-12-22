@@ -128,7 +128,6 @@ describe("status", () => {
     expect(json.code, json.err).toBe(EXIT_OK);
     const status = JSON.parse(json.out) as StatusReport;
     expect(Object.keys(status).sort()).toEqual([
-      "activeHolds",
       "complete",
       "filters",
       "pendingQuestions",
@@ -156,9 +155,8 @@ describe("status", () => {
     expect(tech.unread).toMatchObject([
       { id: UNREAD, to: TECH_CREW, wake: { outcome: "unknown" } },
     ]);
-    expect(tech.activeHolds).toEqual([]);
     const kit = run(fixture, KIT);
-    expect([kit.pendingQuestions, kit.unread, kit.activeHolds]).toEqual([[], [], []]);
+    expect([kit.pendingQuestions, kit.unread]).toEqual([[], []]);
     expect(() => run(fixture, "nowhere")).toThrow("unknown app: nowhere");
     expect(() => run(fixture, "No/where")).toThrow(StatusUsageError);
   });

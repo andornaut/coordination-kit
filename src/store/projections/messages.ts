@@ -116,12 +116,10 @@ const RECENT_FAILURES = 20;
 
 /**
  * Guard reasons the recipient's own state explains: its pending question, no running session and
- * a workspace wake pause. These wakes are expected to wait, so they never count. Older journals
- * also record `recipient-hold-active`, from holds.
+ * a workspace wake pause. These wakes are expected to wait, so they never count.
  */
 const EXPECTED_GUARDS: ReadonlySet<string | null> = new Set([
   "manual-inbox-required",
-  "recipient-hold-active",
   "recipient-question-pending",
   "session-not-running",
   "workspace-wake-paused",
