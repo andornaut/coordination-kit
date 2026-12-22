@@ -492,4 +492,24 @@ export const workList = work(
   },
   "optional",
   (result) => (result.complete ? undefined : incompleteFailure(result[statusStoreFailure])),
+  (result) => workListText(result),
 );
+
+/** The `work list --format text` report: one line per item, then what could not be read. */
+function workListText(result: {
+  readonly complete: boolean;
+  readonly items: readonly ReturnType<ReturnType<typeof shown>>[];
+}): string {
+  const lines = result.items.map(({ app, assignee, blocked, id, milestone, title }) => {
+    const holder =
+      assignee === null ? "" : `, ${assignee.session}${assignee.running === false ? " (stopped)" : ""}`;
+    return `- ${app}:${id} ${milestone}${blocked ? ", blocked" : ""}${holder}: ${title}`;
+  });
+  return [
+    `# Work items (${result.items.length})`,
+    "",
+    ...(lines.length === 0 ? ["None."] : lines),
+    ...(result.complete ? [] : ["", "Incomplete: some apps or the store could not be read."]),
+    "",
+  ].join("\n");
+}

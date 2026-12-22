@@ -91,8 +91,8 @@ such as `30s`, `15m` or `2h`, or `0`. Any other value is a usage error.
 
 ### Output and exit status
 
-Commands print one JSON object on stdout, whose first key is `schema`, with three exceptions: `status --format text`, the
-one form for people; [work file](#work-file), which prints a work file's path; and `--version` without `--json`, which prints the
+Commands print one JSON object on stdout, whose first key is `schema`, with three exceptions: `--format text`
+on `status` and `work list`, the forms for people; [work file](#work-file), which prints a work file's path; and `--version` without `--json`, which prints the
 version. Validation results, from [check](#check) and [crew check](#crew-check), report
 `{schema, ok, problems, warnings}` plus their own facts. `problems` and `warnings` are lists of
 `{code, message, path?, line?, subject?}`: `subject` is the app or address concerned, `path` is
@@ -859,6 +859,10 @@ reference that starts with `user`). Prints `{schema, status, since, audit, items
 complete}`, with `since` normalized to UTC (null without `--since`). `--state` is `open` (the
 default) or `closed`; `TEXT` takes no `--state`, and `--since` and `--audit` need
 `--state closed`.
+
+`--format text` prints the same items for a person: a count, then one line per item with its app,
+ID, milestone, `blocked`, assignee (marked `stopped` when it does not run) and title, and a closing
+line when some apps or the store could not be read.
 
 `commit` is the released commit [work close](#work-close) recorded for a done item, else null.
 `apps` lists every configured app as `{app, name, path, checkout, crews, status, reason, main}`,

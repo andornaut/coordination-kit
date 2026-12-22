@@ -198,16 +198,16 @@ export type Outcome = "problems" | Error | undefined;
  * `outcome`: 1 with nothing on stderr for `"problems"`, or an error reported by `fail`. A `Usage`
  * error prints through `usage` and exits 2; any other error goes to `fail`.
  */
-export function verbFamily<C>(
-  contextOf: (io: Io, root: string) => C,
-): <Result>(
+export function verbFamily<C>(contextOf: (io: Io, root: string) => C): <Result>(
   command: string,
   options: Options,
   action: (context: C, values: Values, positionals: readonly string[]) => Result,
   positionals?: number | "optional",
   outcome?: (result: Awaited<Result>) => Outcome,
+  /** The text form `--format text` prints in place of the JSON line. */
+  render?: (result: Awaited<Result>) => string,
 ) => Handler {
-  return (command, options, action, positionals = 0, outcome) =>
+  return (command, options, action, positionals = 0, outcome, render) =>
     async (io, root, args) => {
       let parsed;
       try {
@@ -230,7 +230,13 @@ export function verbFamily<C>(
           parsed.values as Values,
           parsed.positionals,
         );
-        io.out(typeof result === "string" ? result : jsonLine(result));
+        io.out(
+          typeof result === "string"
+            ? result
+            : io.format === "text" && render !== undefined
+              ? render(result)
+              : jsonLine(result),
+        );
         const after = outcome?.(result);
         if (after === undefined) {
           return EXIT_OK;

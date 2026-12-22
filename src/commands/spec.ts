@@ -318,6 +318,7 @@ export const SPECS = {
     summary:
       "list the open work items with their milestones, the items whose ID or title " +
       "matches TEXT, or the closed ones, since a date or timestamp with --since",
+    text: true,
     values: { state: "open|closed" },
   },
   "work show": {

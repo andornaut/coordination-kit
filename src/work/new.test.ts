@@ -32,7 +32,9 @@ it("writes a new item's work file for its owner and refuses a linked root", asyn
         },
         args,
       );
-      return { code, err, json: out === "" ? null : (JSON.parse(out) as unknown) };
+      // A text report stays as printed.
+      const json = out === "" ? null : out.startsWith("{") ? (JSON.parse(out) as unknown) : out;
+      return { code, err, json };
     };
     const scope = ["--title", "Review", "--scope", "Check."];
     // The first crew is the app's default crew.
@@ -122,6 +124,11 @@ it("writes a new item's work file for its owner and refuses a linked root", asyn
         ],
       },
     });
+    // The report for a person lists the same items.
+    expect((await run(repo, "work", "list", "--format", "text")).json).toBe(
+      "# Work items (2)\n\n- sample:sample-0001 proposed: Review\n" +
+        "- sample:sample-0002 approved: Review\n",
+    );
     expect(await run(repo, "work", "new", "sample-0001", ...scope)).toMatchObject({
       code: 3,
       err: '{"error":"work-file-exists","reason":"the item has a work file on the default branch"}\n',
