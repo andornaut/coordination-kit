@@ -827,6 +827,64 @@ test("completed Codex handoff relaunches its exact target once and preserves a c
   await assert.rejects(start(ports, args), /no exact accepted target/);
 });
 
+test("a first Codex handoff target of a single-role app gets its plain name and workspace group", async (t) => {
+  const layout = workspace(t);
+  const { root } = layout;
+  const id = "12345678-1234-1234-1234-123456789abc";
+  const cwd = join(root, "faramir");
+  mkdirSync(cwd);
+  installMessagingFixture(layout, "24.6.0");
+  writeFileSync(
+    join(root, "workspace-kit.json"),
+    JSON.stringify({ schema: 6, tmuxSessionSuffix: "fixture" }),
+  );
+  const frontend: ProcessInfo = {
+    pid: 42,
+    harness: "codex",
+    id,
+    cwd,
+    remoteRequested: true,
+    mode: "auto",
+  };
+  const named: string[] = [];
+  const grouped: unknown[] = [];
+  const ports: Ports = {
+    ck: coordinationKit({
+      revision: 4,
+      roles: [
+        roleEntry("faramir", {
+          cwd,
+          codexNativeCwd: root,
+          claudeLaunchCwd: root,
+          conversations: { codex: id },
+        }),
+      ],
+      handoffs: {
+        "ho-1": { state: "completed", to: "codex", roles: ["faramir"], targets: { faramir: id } },
+      },
+      codexControlSocket: "/tmp/control.sock",
+    }),
+    processes: () => [frontend],
+    panes: () => [{ pane: "%1", session: "codex-fixture", name: "faramir", frontends: [frontend] }],
+    tmux: () => "",
+    wakePaused: () => false,
+    sleep: async () => {},
+    startupWait: async () => {},
+    codexThreadName: async (_socket, _id, name) => {
+      named.push(name);
+      return "set";
+    },
+    codexThreadGrouping: async (_socket, target) => {
+      grouped.push(target);
+      return "set";
+    },
+    output: () => {},
+  };
+  assert.equal(await start(ports, ["--root", root, "--handoff", "ho-1"]), 0);
+  assert.deepEqual(named, ["faramir"]);
+  assert.deepEqual(grouped, [{ threadId: id, cwd, nativeCwd: root }]);
+});
+
 test("Mistral startup orientation reports manual collection after an exact pending store receipt", () => {
   const session = {
     role: "kit",

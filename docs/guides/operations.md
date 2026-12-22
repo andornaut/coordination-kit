@@ -69,6 +69,14 @@ Claude Remote Control refuses a root whose `origin` URL has a path segment
 named `.git`, which `check` and `status` report as
 `remote-control-origin-rejected`. Set an `origin` URL without that segment.
 
+### Rename a session in the Claude app
+
+A registered session keeps its name in the Claude app when it restarts with
+another [title](../design/architecture.md#session-names). Run `/rename TITLE` in
+the session with the `title` that `status` reports. The app shows the new name
+without a restart. A session that registers Remote Control again takes the new
+title itself.
+
 ### Verify native project membership
 
 After startup, recovery or handoff, check the exact conversation in its native
