@@ -32,7 +32,6 @@ import {
   countCoordination,
   errorMessage,
   exactFreshTargetBinding,
-  launchDirectory,
   pendingQuestionRoles,
   readCoordinationStore,
   readRoleList,
@@ -520,7 +519,7 @@ async function sessionReport(
   // Hooks deliver the prompt of a held target that launches outside its checkout.
   const withoutHooks = roles.filter((role) => {
     const entry = roleEntry(roleList, role);
-    if (!held || handoff.to !== "claude" || launchDirectory(entry) === entry.cwd) {
+    if (!held || handoff.to !== "claude" || entry.claudeLaunchCwd === entry.cwd) {
       return false;
     }
     try {

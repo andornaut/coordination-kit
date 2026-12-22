@@ -157,8 +157,8 @@ export function instructionsPath(entry: Record<string, unknown>): string | null 
  * instructions, for every role of the app, and a role's `instructions` are the declared role's own
  * role instructions, null for the role of an app without declared roles; see instructionsPath.
  * A role's `clearedFrom` lists the distinct Claude conversations its binding was cleared from with
- * `/clear`, oldest first, and is empty for none. The optional `claudeLaunchCwd` is the root or the
- * role's `cwd`, and the root only for the role of a single-role app; see launchDirectory.
+ * `/clear`, oldest first, and is empty for none. `claudeLaunchCwd` is the root or the role's
+ * `cwd`, and the root only for the role of a single-role app.
  * Workspace Kit ignores `name`, `path`, `branch` and `default`. Returns the fields with
  * `apps` keyed by app and `roles` keyed by address.
  */
@@ -242,9 +242,7 @@ export function normaliseRoleList(raw: unknown): RoleList {
       (entry.codexNativeCwd !== undefined &&
         entry.codexNativeCwd !== entry.cwd &&
         entry.codexNativeCwd !== root) ||
-      (entry.claudeLaunchCwd !== undefined &&
-        entry.claudeLaunchCwd !== entry.cwd &&
-        entry.claudeLaunchCwd !== root)
+      (entry.claudeLaunchCwd !== entry.cwd && entry.claudeLaunchCwd !== root)
     ) {
       throw invalid(address);
     }
@@ -295,9 +293,7 @@ export function normaliseRoleList(raw: unknown): RoleList {
         : { codexResetFrom: [...(entry.codexResetFrom as string[])] }),
       cwd: entry.cwd,
       ...(typeof entry.codexNativeCwd === "string" ? { codexNativeCwd: entry.codexNativeCwd } : {}),
-      ...(typeof entry.claudeLaunchCwd === "string"
-        ? { claudeLaunchCwd: entry.claudeLaunchCwd }
-        : {}),
+      claudeLaunchCwd: entry.claudeLaunchCwd,
       roleInstructions,
     };
   }
@@ -313,7 +309,7 @@ export function normaliseRoleList(raw: unknown): RoleList {
     ) {
       throw invalid(`${role.address}: shared Codex directory requires a single-role app`);
     }
-    if (launchDirectory(role) !== role.cwd && counts.get(role.app) !== 1) {
+    if (role.claudeLaunchCwd !== role.cwd && counts.get(role.app) !== 1) {
       throw invalid(`${role.address}: shared Claude directory requires a single-role app`);
     }
   }
@@ -385,11 +381,6 @@ export function roleEntry(roleList: RoleList, role: string): RoleEntry {
     throw new Error(`Unknown ADDRESS ${role}`);
   }
   return entry;
-}
-
-/** The directory a role's Claude session launches in. A role list without one gives the checkout. */
-export function launchDirectory(entry: RoleEntry): string {
-  return entry.claudeLaunchCwd ?? entry.cwd;
 }
 
 /**

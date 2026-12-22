@@ -193,7 +193,7 @@ test("only Claude sessions get a wake channel, which needs the installed CLI", (
   assert.throws(() => roleChannel(layout, true, session), /Workspace Coordination Kit CLI/);
 });
 
-function installMessagingFixture(layout: Pick<Layout, "root">, version = "24.2.1") {
+function installMessagingFixture(layout: Pick<Layout, "root">, version = "24.6.0") {
   const dependency = join(layout.root, "node_modules/@andornaut/coordination-kit");
   const cli = join(dependency, "lib/entry.mjs");
   mkdirSync(join(dependency, "lib"), { recursive: true });
@@ -211,7 +211,7 @@ function installMessagingFixture(layout: Pick<Layout, "root">, version = "24.2.1
 
 test("messaging discovers stable Coordination Kit CLIs in the declared peer range", (t) => {
   const layout = workspace(t);
-  for (const version of ["24.2.1", "24.4.2"]) {
+  for (const version of ["24.6.0", "24.7.2"]) {
     const cli = installMessagingFixture(layout, version);
     assert.deepEqual(installedMessaging(layout.root), {
       status: "available",
@@ -224,8 +224,8 @@ test("messaging discovers stable Coordination Kit CLIs in the declared peer rang
     "24.0.0",
     "24.1.0",
     "24.1.9",
-    "24.2.0",
-    "24.2.0-rc.1",
+    "24.5.9",
+    "24.6.0-rc.1",
     "25.0.0",
     "024.0.0",
     "24",
@@ -233,7 +233,7 @@ test("messaging discovers stable Coordination Kit CLIs in the declared peer rang
     installMessagingFixture(layout, version);
     const messaging = installedMessaging(layout.root);
     assert.equal(messaging.status, "missing");
-    assert.match(String(messaging.reason), /stable peer range >=24\.2\.1 <25\.0\.0/);
+    assert.match(String(messaging.reason), /stable peer range >=24\.6\.0 <25\.0\.0/);
   }
   // The lookup applies the whole peer range, not only its major versions.
   const floor = { ...coordinationCli, range: ">=24.4.0 <25.0.0" };
@@ -302,7 +302,7 @@ test("check validates configuration and kit installs without inspecting sessions
   const { root } = layout;
   const write = (value: unknown) =>
     writeFileSync(join(root, "workspace-kit.json"), JSON.stringify(value));
-  installMessagingFixture(layout, "24.2.1");
+  installMessagingFixture(layout, "24.6.0");
   installPackage(root, "@andornaut/workspace-kit", "0.5.1");
   let report: any;
   const dkCalls: string[][] = [];
@@ -349,7 +349,7 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.equal(report.schema, 2);
   assert.deepEqual(report.warnings, []);
   assert.equal(report.ok, false);
-  assert.equal(report.kits.installed.coordinationKit, "24.2.1");
+  assert.equal(report.kits.installed.coordinationKit, "24.6.0");
   assert.equal(report.kits.installed.deliveryKit, null);
   assert.equal(report.kits.installed.workspaceKit, "0.5.1");
 
@@ -502,7 +502,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
     join(root, "workspace-kit.json"),
     JSON.stringify({ schema: 6, delivery: { managed: true } }),
   );
-  installMessagingFixture(layout, "24.2.1");
+  installMessagingFixture(layout, "24.6.0");
   let output: any;
   let runnerFields = true;
   let notify: unknown = ["games-workspace", "example/tech"];
@@ -745,7 +745,7 @@ test("completed Codex handoff relaunches its exact target once and preserves a c
   const layout = workspace(t);
   const { root } = layout;
   const id = "12345678-1234-1234-1234-123456789abc";
-  installMessagingFixture(layout, "24.2.1");
+  installMessagingFixture(layout, "24.6.0");
   writeFileSync(
     join(root, "workspace-kit.json"),
     JSON.stringify({ schema: 6, tmuxSessionSuffix: "fixture" }),

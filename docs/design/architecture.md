@@ -125,7 +125,7 @@ A Claude session keeps the group it had when it registered Remote Control, and
 one that registers while launching from the workspace root is grouped under the
 workspace. Coordination Kit owns the launch directory: the workspace root for an app with one role and the
 role's checkout for an app with several, which `role list` reports as
-`claudeLaunchCwd`. A role list without the field gives the checkout.
+`claudeLaunchCwd`.
 
 When the launch directory is the checkout, the session starts there. Otherwise
 Workspace Kit launches Claude in the root with `/cd CHECKOUT` as its launch
@@ -327,17 +327,17 @@ Workspace Kit runs the workspace's installed Coordination Kit CLI with
 Coordination Kit treats it as the reserved `operator` identity. Workspace Kit
 imports no Coordination Kit modules and reads none of its files.
 
-| Command                         | Workspace Kit uses                                                                                                                                                                                                                                      |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `role list`                     | Revision, workspace root, state directory, Codex control socket, each app's short name and app instructions, and each role's app, short name, role, harness, conversations, `clearedFrom`, `cwd`, `claudeLaunchCwd` when reported and role instructions |
-| `check`                         | Part of `check`: each app's work files and documentation, whose problems and warnings `check` lists                                                                                                                                                     |
-| `role check [ADDRESS...]`       | The identity part of `status`, whose problems `status` lists, and the guard before each launch by `start` and each `instructions --send`: the role is bound, its conversation exists on its harness and the Codex socket answers                        |
-| `question list --state pending` | Roles whose frontends `stop` must leave open                                                                                                                                                                                                            |
-| `wake pause`, `wake resume`     | Around `stop --all` and `start --all`                                                                                                                                                                                                                   |
-| `status --format json`          | The wake pause in `status` and `start --all`, and each selected role's pending questions, active holds, unread messages and stale wake channel in `status`                                                                                              |
-| `handoff show ID`               | For `--handoff ID`, the handoff's state, target harness and roles                                                                                                                                                                                       |
-| `msg send --key KEY`            | Startup instructions for launched sessions and `instructions --send`, keyed so a retry returns the stored original                                                                                                                                      |
-| `wake serve`                    | The MCP channel server in each Claude frontend's launch configuration                                                                                                                                                                                   |
+| Command                         | Workspace Kit uses                                                                                                                                                                                                                        |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `role list`                     | Revision, workspace root, state directory, Codex control socket, each app's short name and app instructions, and each role's app, short name, role, harness, conversations, `clearedFrom`, `cwd`, `claudeLaunchCwd` and role instructions |
+| `check`                         | Part of `check`: each app's work files and documentation, whose problems and warnings `check` lists                                                                                                                                       |
+| `role check [ADDRESS...]`       | The identity part of `status`, whose problems `status` lists, and the guard before each launch by `start` and each `instructions --send`: the role is bound, its conversation exists on its harness and the Codex socket answers          |
+| `question list --state pending` | Roles whose frontends `stop` must leave open                                                                                                                                                                                              |
+| `wake pause`, `wake resume`     | Around `stop --all` and `start --all`                                                                                                                                                                                                     |
+| `status --format json`          | The wake pause in `status` and `start --all`, and each selected role's pending questions, active holds, unread messages and stale wake channel in `status`                                                                                |
+| `handoff show ID`               | For `--handoff ID`, the handoff's state, target harness and roles                                                                                                                                                                         |
+| `msg send --key KEY`            | Startup instructions for launched sessions and `instructions --send`, keyed so a retry returns the stored original                                                                                                                        |
+| `wake serve`                    | The MCP channel server in each Claude frontend's launch configuration                                                                                                                                                                     |
 
 `start`, `stop`, `status` and `instructions` read `role list` again before each
 change and refuse when its revision has changed.
@@ -358,7 +358,7 @@ Ignore the state folders in Git. Configuration stays tracked:
 
 ## Compatibility
 
-Package peers are Coordination Kit `>=24.2.1 <25.0.0` and Delivery Kit
+Package peers are Coordination Kit `>=24.6.0 <25.0.0` and Delivery Kit
 `>=24.0.0 <25.0.0`. Workspace Kit finds each kit's CLI through the `bin` entry
 of the package installed at the workspace root. It runs Coordination Kit only
 inside the peer range, so commands and startup instructions fail with a

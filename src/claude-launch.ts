@@ -13,7 +13,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 
-import { errorMessage, isObject, launchDirectory } from "./coordination-cli.ts";
+import { errorMessage, isObject } from "./coordination-cli.ts";
 import { type Problem, problem } from "./problems.ts";
 import { checkoutPathReason, quote } from "./session-plan.ts";
 import type { Env, Layout, RoleEntry, Session, SessionSettings } from "./types.ts";
@@ -376,9 +376,13 @@ export function claudeLaunchProblems(
   const claude = entries.filter((entry) => entry.harness === "claude");
   return [
     ...claude
-      .filter((entry) => launchDirectory(entry) !== entry.cwd)
+      .filter((entry) => entry.claudeLaunchCwd !== entry.cwd)
       .map((entry) => checkoutProblem(entry.address, entry.cwd, env))
       .filter((found) => found !== null),
-    ...remoteOriginProblems(settings, root, claude.map(launchDirectory)),
+    ...remoteOriginProblems(
+      settings,
+      root,
+      claude.map((entry) => entry.claudeLaunchCwd),
+    ),
   ];
 }

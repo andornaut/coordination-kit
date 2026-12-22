@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { codexTitleMatches } from "./codex-title.ts";
-import { launchDirectory, resolveAddresses, roleEntry } from "./coordination-cli.ts";
+import { resolveAddresses, roleEntry } from "./coordination-cli.ts";
 import { coordinationCommand } from "./installed-kits.ts";
 import { sessionGroup } from "./session-group.ts";
 import type {
@@ -368,9 +368,9 @@ export function plan(
     const freshId = options.fresh?.[role];
     const id = freshId ?? record.conversations[harness];
     const { cwd } = record;
-    const moves = harness === "claude" && launchDirectory(record) !== cwd;
+    const moves = harness === "claude" && record.claudeLaunchCwd !== cwd;
     const hooksOff = options.hooksDisabled?.has(role) === true;
-    const launchCwd = moves && !hooksOff ? launchDirectory(record) : undefined;
+    const launchCwd = moves && !hooksOff ? record.claudeLaunchCwd : undefined;
     const appId = appForRole(record);
     const tmuxSession = `${harness}-${tmuxSessionSuffix}`;
     const name = sessionName(record);

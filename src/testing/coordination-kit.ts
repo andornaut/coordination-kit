@@ -5,8 +5,8 @@ import type { CkPort, ProcessResult } from "../types.ts";
 
 /**
  * A role list entry. Tests may set any field, including invalid values. `short` defaults to the
- * app ID, and `instructions`, the role instructions file, to null, a role without role
- * instructions.
+ * app ID, `claudeLaunchCwd` to `cwd`, and `instructions`, the role instructions file, to null, a
+ * role without role instructions.
  */
 export interface FixtureRole {
   address: string;
@@ -15,6 +15,7 @@ export interface FixtureRole {
   role: string | null;
   harness: string;
   cwd: string;
+  claudeLaunchCwd: string;
   instructions: string | null;
   conversations: Record<string, string | null>;
   clearedFrom: string[];
@@ -37,6 +38,7 @@ export function roleEntry(
     clearedFrom: [],
     mistralSession: null,
     ...fields,
+    claudeLaunchCwd: String(fields.claudeLaunchCwd ?? fields.cwd ?? "/workspace"),
     short: String(fields.short ?? fields.app ?? address),
     conversations: { claude: null, codex: null, mistral: null, ...fields.conversations },
   };

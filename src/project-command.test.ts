@@ -220,6 +220,7 @@ test("each changed assignment revalidates revision, socket, effective harness, I
     },
     (state: FixtureState) => {
       state.roles![1]!.cwd = "/changed";
+      state.roles![1]!.claudeLaunchCwd = "/changed";
     },
     (state: FixtureState) => {
       state.roles![1]!.conversations.codex = "00000000-0000-4000-8000-000000000004";

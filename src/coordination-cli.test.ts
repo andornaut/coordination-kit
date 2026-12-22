@@ -8,7 +8,6 @@ import {
   coordinationCheck,
   countCoordination,
   exactFreshTargetBinding,
-  launchDirectory,
   normaliseCoordinationStatus,
   normaliseHandoff,
   normaliseQuestionList,
@@ -122,6 +121,7 @@ function currentRoleListFixture(raw: unknown): unknown {
       ...role,
       conversations: { ...role.conversations, mistral: null },
       mistralSession: null,
+      claudeLaunchCwd: role.cwd,
     })),
   };
 }
@@ -324,14 +324,13 @@ test("an unavailable or unexpected Coordination Kit status leaves the store unkn
   assert.equal(store({ status: 1, stderr: "coordination-kit: journal-busy\n" }).paused, null);
 });
 
-test("a Claude launch directory is optional and is the checkout or a single-role app's root", () => {
+test("a Claude launch directory is the checkout or a single-role app's root", () => {
   const [kit, tech] = output().roles as FixtureRole[];
   const read = (...roles: unknown[]) => normaliseRoleList(output({ roles })).roles;
-  const launch = (...roles: unknown[]) => launchDirectory(Object.values(read(...roles)).at(-1)!);
-  assert.equal(launch(tech), "/ada");
+  const launch = (...roles: unknown[]) => Object.values(read(...roles)).at(-1)!.claudeLaunchCwd;
   assert.equal(launch({ ...tech, claudeLaunchCwd: "/ada" }), "/ada");
   assert.equal(launch({ ...tech, claudeLaunchCwd: "/games" }), "/games");
-  for (const claudeLaunchCwd of ["/other", "", ".", null, 1]) {
+  for (const claudeLaunchCwd of ["/other", "", ".", null, 1, undefined]) {
     assert.throws(() => read(kit, { ...tech, claudeLaunchCwd }), /ada\/tech/);
   }
   assert.throws(
@@ -734,9 +733,13 @@ test("real Coordination Kit 24.2.0 role list records exact Vibe proof across han
       new URL("./testing/coordination-kit-24.2.0-role-list.json", import.meta.url),
       "utf8",
     ),
-  ) as Record<string, unknown>;
+  ) as Record<string, { roles: FixtureRole[] }>;
+  // Add the launch directory that the current contract requires.
   const stages = ["initial", "held", "active", "cleared", "inactive"].map((stage) =>
-    normaliseRoleList(raw[stage]),
+    normaliseRoleList({
+      ...raw[stage],
+      roles: raw[stage]!.roles.map((role) => ({ ...role, claudeLaunchCwd: role.cwd })),
+    }),
   );
   const [initial, held, active, cleared, inactive] = stages.map(
     (stage) => stage.roles["vibe-fixture"]!,

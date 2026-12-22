@@ -261,23 +261,14 @@ test("a live session without its instructions is a problem that does not block i
   );
 });
 
-test("a role list without a separate launch directory launches in the checkout as before", async (t) => {
-  for (const claudeLaunchCwd of ["absent", "checkout"]) {
-    const { cwd, launches, run, sent, state } = workspace(t);
-    const [role] = state.roles;
-    if (claudeLaunchCwd === "absent") {
-      delete role!.claudeLaunchCwd;
-    } else {
-      role!.claudeLaunchCwd = cwd;
-    }
-    // eslint-disable-next-line no-await-in-loop
-    const { code } = await run(start, "app");
-    assert.equal(code, 0);
-    const [launch] = launches();
-    assert.equal(launch![launch!.indexOf("-c") + 1], cwd);
-    assert.doesNotMatch(launch!.at(-1)!, /\/cd |--settings|'--'/);
-    assert.equal(sent.length, 1);
-  }
+test("a role whose launch directory is its checkout launches there without a move", async (t) => {
+  const { cwd, launches, run, sent, state } = workspace(t);
+  state.roles[0]!.claudeLaunchCwd = cwd;
+  assert.equal((await run(start, "app")).code, 0);
+  const [launch] = launches();
+  assert.equal(launch![launch!.indexOf("-c") + 1], cwd);
+  assert.doesNotMatch(launch!.at(-1)!, /\/cd |--settings|'--'/);
+  assert.equal(sent.length, 1);
 });
 
 /** Hand the role from Codex to Claude; TARGET is its registered Claude conversation. */
