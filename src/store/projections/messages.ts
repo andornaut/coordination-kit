@@ -155,7 +155,6 @@ function closed(index: ProjectionIndex, event: StoredEvent): void {
     evidence: json(p, "evidence"),
     state: "closed",
     superseded_by: text(p, "supersededBy"),
-    ...(p.transfer === undefined ? {} : { transfer: json(p, "transfer") }),
     work: text(p, "work"),
   });
 }

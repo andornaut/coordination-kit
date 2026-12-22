@@ -214,7 +214,7 @@ function mapList(renames: Renames, value: readonly Json[], field: string, endpoi
   return changed ? next : value;
 }
 
-/** A link or transfer to a work item names it in `ref`. */
+/** A link to a work item, or a transfer of a release before 27.0.0, names it in `ref`. */
 function mapObject(renames: Renames, value: JsonObject, endpoints: boolean): JsonObject {
   let changed = false;
   const next: Record<string, Json> = {};

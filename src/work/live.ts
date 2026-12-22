@@ -137,12 +137,11 @@ function isOpen(status: string | null | undefined): boolean {
   return (OPEN_STATUSES as readonly (string | null | undefined)[]).includes(status);
 }
 
-/** The crew that owns an open work item; a missing or closed item refuses with `code`. */
+/** The crew that owns an open work item; a missing or closed item is `work-not-open`. */
 export function openWorkTarget(
   git: GitRunner,
   layout: Layout,
   ref: WorkRef,
-  code = "work-not-open",
 ): { owner: string; ref: WorkRef } {
   let app: App;
   try {
@@ -153,7 +152,7 @@ export function openWorkTarget(
   appCheckout(app);
   const file = readMainWorkFile(git, app, ref.id);
   if (file === null || !isOpen(file.status)) {
-    throw new StoreError(code);
+    throw new StoreError("work-not-open");
   }
   const owner = workOwner(app, file.fields);
   if (owner === null) {

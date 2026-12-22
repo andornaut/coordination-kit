@@ -31,8 +31,8 @@ the work. A taken proposed item's `supersedes` counts as an approved one's does.
 ## Work references
 
 A work reference is `APP:WORK_ID`, such as `dashboard:dash-0001`, wherever a command names an
-item: `work` verbs, `--depends-on`, `--parent`, `--work`, hold
-targets and `msg close --continue work:...`. Every one of them also accepts a bare ID, which resolves
+item: `work` verbs, `--depends-on`, `--parent`, `--work` and hold
+targets. Every one of them also accepts a bare ID, which resolves
 to the app whose directory holds the working directory, else to the only configured app, except a
 hold target, where a bare slug is an address. A bare ID outside every app, with several apps, is
 `work-app-required`. A reference to an unconfigured app is `app-unknown`.

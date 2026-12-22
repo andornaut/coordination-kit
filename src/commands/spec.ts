@@ -122,18 +122,13 @@ export const SPECS = {
     forms: [
       ["ID", "work?", "superseded-by?", "question?", "evidence?"],
       ["ID", "superseded-by", "also", "work?", "evidence?"],
-      ["ID", "continue", "evidence", "acceptance?"],
     ],
     group: "msg",
     options: MSG_CLOSE_OPTIONS,
     summary:
       "close as handled or superseded, optionally citing the linked user answer as question:ID " +
-      "evidence, or continue a taken message in live work, a pending decision or a successor",
-    values: {
-      acceptance: "MESSAGE_ID",
-      continue: "work:[APP:]WORK_ID|question:ID|message:ID",
-      question: "SAFE_ID",
-    },
+      "evidence and recording the work item it continues in",
+    values: { question: "SAFE_ID" },
   },
   "msg history": {
     forms: [["id?", "since?", "limit?"]],

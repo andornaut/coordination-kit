@@ -103,13 +103,6 @@ export interface MessageLink {
   readonly ref: string;
 }
 
-export interface MessageTransfer {
-  readonly kind: "work" | "question" | "message";
-  readonly ref: string;
-  readonly owner: string;
-  readonly acceptance: string | null;
-}
-
 /** A message as every read prints it. Bodies appear where the read includes them. */
 export interface MessageView {
   readonly id: string;
@@ -141,7 +134,6 @@ export interface MessageView {
   readonly work: string | null;
   readonly supersededBy: string | null;
   readonly evidence: readonly string[];
-  readonly transfer?: MessageTransfer;
   readonly body?: string;
 }
 

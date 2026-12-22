@@ -4,18 +4,15 @@ import { describe, expect, it } from "vitest";
 
 import type { Clock } from "../../core/clock.ts";
 import { MEMORY, Store } from "../db.ts";
-import { openQuestion, recordQuestionAnswer } from "../decisions/questions.ts";
+import { openQuestion } from "../decisions/questions.ts";
 import { SECRET_SHAPES, secretShape } from "../secrets.ts";
 import type { RunState } from "../sessions/running.ts";
-import { takeAs } from "../work-records/testWork.ts";
-import { finishWork } from "../work-records/work.ts";
 import {
   closeMessage,
   messageStatus,
   messageWithBody,
   sendMessage,
   takeInbox,
-  transferMessage,
 } from "./messages.ts";
 import { takeAll } from "./testInbox.ts";
 
@@ -49,150 +46,6 @@ function send(store: Store, id = ID, body = "Please review.\n") {
   });
 }
 
-it("transfers a taken message to live work with addressed acceptance", () => {
-  const store = open();
-  const recipient = { conversation: null, crew: TECH.crew };
-  const owner = { conversation: null, crew: ART.crew };
-  const ref = { id: "adw-0020", repository: "archies-dog-walks" };
-  const authority = { registeredCrews: new Set([TECH.crew, ART.crew]), workOwner: () => ART.crew };
-  const target = {
-    evidence: ["evidence:review"],
-    kind: "work" as const,
-    ref: "archies-dog-walks:adw-0020",
-  };
-  sendMessage(
-    store,
-    { conversation: null, crew: COORDINATOR.crew },
-    {
-      body: "Please review.",
-      id: ID,
-      to: TECH.crew,
-    },
-  );
-  expect(() => transferMessage(store, recipient, authority, ID, target)).toThrow(
-    "message-not-taken",
-  );
-  takeAll(store, recipient);
-  expect(messageStatus(store, ID).state).toBe("taken");
-  takeAs(store, owner, { owner: ART.crew, parent: null, ref });
-  takeAll(store, recipient);
-  expect(() => transferMessage(store, recipient, authority, ID, target)).toThrow(
-    "message-transfer-acceptance-required",
-  );
-  sendMessage(store, owner, {
-    body: "The exact action is now tracked in my work item.",
-    id: OTHER,
-    links: [
-      { kind: "event-kind", ref: "message-transfer-accepted" },
-      { kind: "work", ref: target.ref },
-      { kind: "message", ref: ID },
-    ],
-    to: TECH.crew,
-  });
-  const question = "q-before-transfer";
-  openQuestion(store, recipient, { id: question, message: ID, title: "Inspect?" });
-  const accepted = { ...target, acceptance: OTHER };
-  expect(() => transferMessage(store, recipient, authority, ID, accepted)).toThrow(
-    "message-transfer-acceptance-required",
-  );
-  takeAll(store, recipient);
-  const head = store.head().seq;
-  expect(transferMessage(store, recipient, authority, ID, accepted)).toMatchObject({
-    duplicate: false,
-    message: {
-      state: "closed",
-      transfer: { acceptance: OTHER, kind: "work", owner: ART.crew, ref: target.ref },
-    },
-  });
-  expect(store.head().seq).toBe(head + 1);
-  expect(transferMessage(store, recipient, authority, ID, accepted).duplicate).toBe(true);
-  expect(transferMessage(store, recipient, authority, ID, accepted).message.state).toBe("closed");
-  expect(() => transferMessage(store, recipient, authority, ID, target)).toThrow("already-closed");
-  const reopened = Store.fromEvents(clock(), store.events());
-  try {
-    expect(transferMessage(reopened, recipient, authority, ID, accepted).duplicate).toBe(true);
-    recordQuestionAnswer("fixture", reopened, recipient, question, { text: "Inspect only." });
-    expect(() => closeMessage(reopened, recipient, ID, { question })).toThrow("already-closed");
-    expect(() => closeMessage(reopened, owner, ID, { question })).toThrow("not-recipient");
-    expect(messageStatus(reopened, ID).transfer?.owner).toBe(ART.crew);
-  } finally {
-    reopened.close();
-  }
-  finishWork(store, ART, { owner: ART.crew, ref });
-  expect(transferMessage(store, recipient, authority, ID, accepted).duplicate).toBe(true);
-  store.close();
-});
-
-it("transfers to live work whoever started it, and refuses finished work", () => {
-  const store = open();
-  try {
-    const operator = { conversation: null, crew: "coordination-kit/operator" };
-    const authority = { registeredCrews: new Set([TECH.crew]), workOwner: () => TECH.crew };
-    const starters = [
-      ["adw-0030", operator],
-      ["adw-0031", ART],
-    ] as const;
-    for (const [n, [work, starter]] of starters.entries()) {
-      const id = `00000000-0000-4000-8000-00000000011${n}`;
-      sendMessage(store, COORDINATOR, { body: "Track this.", id, to: TECH.crew });
-      takeAll(store, TECH);
-      const ref = { id: work, repository: "archies-dog-walks" };
-      const target = {
-        evidence: ["evidence:tracked"],
-        kind: "work" as const,
-        ref: `archies-dog-walks:${work}`,
-      };
-      takeAs(store, starter, { owner: TECH.crew, parent: null, ref });
-      expect(transferMessage(store, TECH, authority, id, target).message).toMatchObject({
-        state: "closed",
-        transfer: { kind: "work", owner: TECH.crew, ref: target.ref },
-      });
-    }
-    const ref = { id: "adw-0032", repository: "archies-dog-walks" };
-    sendMessage(store, COORDINATOR, { body: "Too late.", id: OTHER, to: TECH.crew });
-    takeAll(store, TECH);
-    takeAs(store, operator, { owner: TECH.crew, parent: null, ref });
-    finishWork(store, operator, { owner: TECH.crew, ref });
-    expect(() =>
-      transferMessage(store, TECH, authority, OTHER, {
-        evidence: ["evidence:tracked"],
-        kind: "work",
-        ref: "archies-dog-walks:adw-0032",
-      }),
-    ).toThrow("message-transfer-target-not-live");
-  } finally {
-    store.close();
-  }
-});
-
-it("transfers a taken declared message to a live declared successor", () => {
-  const store = open();
-  try {
-    const sender = { conversation: null, crew: COORDINATOR.crew };
-    sendMessage(store, sender, { body: "Hello", id: ID, to: TECH.crew });
-    sendMessage(store, sender, {
-      body: "Follow-up",
-      id: OTHER,
-      links: [{ kind: "reply", ref: ID }],
-      to: TECH.crew,
-    });
-    takeAll(store, TECH);
-    const authority = { registeredCrews: new Set([TECH.crew]), workOwner: () => TECH.crew };
-    expect(
-      transferMessage(store, TECH, authority, ID, {
-        evidence: ["evidence:follow-up"],
-        kind: "message",
-        ref: OTHER,
-      }),
-    ).toMatchObject({
-      duplicate: false,
-      message: { senderVerification: "declared", state: "closed", supersededBy: OTHER },
-    });
-  } finally {
-    store.close();
-  }
-});
-
 it("allows routine closure while a linked question remains pending", () => {
   const store = open();
   try {
@@ -201,28 +54,6 @@ it("allows routine closure while a linked question remains pending", () => {
     openQuestion(store, TECH, { id: "q-pending", message: ID, title: "Which follow-up?" });
     expect(closeMessage(store, TECH, ID).message.state).toBe("closed");
     expect(store.index.get("questions", ["q-pending"])?.state).toBe("pending");
-  } finally {
-    store.close();
-  }
-});
-
-it("transfers to an exact pending question without changing the decision", () => {
-  const store = open();
-  try {
-    const recipient = { conversation: null, crew: TECH.crew };
-    send(store);
-    takeAll(store, recipient);
-    const question = "q-transfer-pending";
-    openQuestion(store, recipient, { id: question, title: "Which policy applies?" });
-    const authority = { registeredCrews: new Set([TECH.crew]), workOwner: () => TECH.crew };
-    expect(
-      transferMessage(store, recipient, authority, ID, {
-        evidence: ["evidence:pending-question"],
-        kind: "question",
-        ref: question,
-      }).message,
-    ).toMatchObject({ state: "closed", transfer: { ref: question } });
-    expect(store.index.get("questions", [question])?.state).toBe("pending");
   } finally {
     store.close();
   }
@@ -498,6 +329,28 @@ describe("message lifecycle", () => {
     ).toBe(true);
     expect(store.head()).toEqual(head);
     expect(() => closeMessage(store, TECH, ID, { work: "ck-0018" })).toThrow("already-closed");
+  });
+
+  it("replays a close that continued the message under an earlier release", () => {
+    const store = open();
+    send(store);
+    takeAll(store, TECH);
+    const transfer = { acceptance: null, kind: "work", owner: TECH.crew, ref: "game:ck-0017" };
+    store.append({
+      actor: TECH,
+      key: `msg.closed:${ID}`,
+      kind: "msg.closed",
+      payload: {
+        evidence: ["commit:abc123"],
+        id: ID,
+        supersededBy: null,
+        transfer,
+        work: "game:ck-0017",
+      },
+    });
+    store.rebuild();
+    expect(messageStatus(store, ID)).toMatchObject({ state: "closed", work: "game:ck-0017" });
+    expect(messageStatus(store, ID)).not.toHaveProperty("transfer");
   });
 
   it("refuses a close whose key is already used", () => {

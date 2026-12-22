@@ -85,7 +85,7 @@ declared sender label.
 
 A work item is `APP:WORK_ID`, or `WORK_ID` alone for the app holding the working directory, else the
 only app. Every work reference takes this form: the item of a `work` verb, `--work`, `--depends-on`,
-`--parent`, `--dependency`, `--replacement` and `msg close --continue work:...`. A hold target
+`--parent`, `--dependency` and `--replacement`. A hold target
 always names the app, because a bare slug is an address. A work file's `crew` and `work new --crew` are
 addresses of the item's app.
 
@@ -716,23 +716,15 @@ Prints one message with its body, its first wake and its latest wake diagnostics
 ```text
 coordination-kit msg close ID [--work [APP:]WORK_ID] [--superseded-by ID] [--question SAFE_ID] [--evidence REF ...]
 coordination-kit msg close ID --superseded-by ID --also ID ... [--work [APP:]WORK_ID] [--evidence REF ...]
-coordination-kit msg close ID --continue work:[APP:]WORK_ID|question:ID|message:ID --evidence REF ... [--acceptance MESSAGE_ID]
 ```
 
-Closes a message, taken or not, recording `--superseded-by` and `--work` as `APP:WORK_ID`. Any
+Closes a message, taken or not, recording `--superseded-by` and `--work` as `APP:WORK_ID`, the
+item the message continues in, which need not exist or be open. Any
 session of the message's crew, or the operator, closes it (`not-recipient`). `--question` cites the
 crew's answered question linked to this message as `question:ID` evidence. `--also` closes further
 messages with the same
 successor and evidence in one transaction that writes nothing if any of them fails; it prints
 `{schema, results}` in input order. Repeating the same close is a no-op.
-
-`--continue` closes a taken message (`message-not-taken` otherwise) and records where it continues, in one write: a started
-work item that is open on the default branch, whose owner becomes the new owner, a pending question
-or an open successor message that links this one. It needs `--evidence` and does not combine with
-`--work`, `--superseded-by`, `--question` or `--also`. A target that is not live is
-`message-transfer-target-not-live`. When the new owner is not the recipient, `--acceptance` names
-the owner's later message to the recipient accepting the transfer
-(`message-transfer-acceptance-required` otherwise).
 
 ### msg history
 

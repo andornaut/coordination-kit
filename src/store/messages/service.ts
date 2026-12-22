@@ -3,7 +3,6 @@
 // or registered; recipients act as their session.
 import { randomUUID } from "node:crypto";
 
-import { crewKeys } from "../../core/configuration/config.ts";
 import { isCanonicalUuid, NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
 import { sessionNamed } from "../../registry/crews.ts";
 import type { Registry } from "../../registry/schema.ts";
@@ -17,7 +16,6 @@ import {
   type MessageWakeView,
   ReasonedStoreError,
   StoreError,
-  type WorkRef,
 } from "../types.ts";
 import {
   type CloseInput,
@@ -30,8 +28,6 @@ import {
   offeredIds,
   sendMessage,
   takeInbox,
-  type TransferInput,
-  transferMessage,
   type WriteResult,
 } from "./messages.ts";
 import { retryWakeNeeded, wakeContext, wakeRecipient, type WakeStatus } from "./wake.ts";
@@ -278,24 +274,6 @@ export async function storeClose(
       };
     }),
   );
-}
-
-export async function storeTransfer(
-  context: StoreServiceContext,
-  workTarget: (ref: WorkRef) => { owner: string; ref: WorkRef },
-  id: string,
-  input: TransferInput,
-): Promise<WriteOutput> {
-  const crews = registry(context);
-  const actor = identifyCaller(crews, context.env, context.layout);
-  const authority = {
-    registeredCrews: new Set(crewKeys(context.layout.config)),
-    workOwner: workTarget,
-  };
-  return withStore(context, (store) => ({
-    ...transferMessage(store, actor, authority, id, input),
-    schema: 1 as const,
-  }));
 }
 
 /** Message events in seq order, metadata only, optionally touching one of `crews`. */

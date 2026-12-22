@@ -112,7 +112,7 @@ every message. Restrict filesystem access to the store instead.
 
 A message is `sent`, then `taken` when a session takes it with `msg inbox`, then `closed`. It stays
 open until a session of the crew, or the operator, runs [`msg close`](commands.md#msg-close), with
-`--continue` when it continues elsewhere; an untaken message may be closed too. A taken message
+`--work` when it continues in a work item; an untaken message may be closed too. A taken message
 stays with its session while that session runs; track a wait in the work item, question or hold it
 depends on. [`crew leave`](commands.md#crew-leave) closes the open messages sent to the leaving
 session alone and returns the ones it had taken to `sent`, waking a running session of the crew.

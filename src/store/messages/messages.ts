@@ -7,7 +7,7 @@ import { crewSessions } from "../../registry/crews.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { crewNames } from "../../registry/store.ts";
 import type { Store } from "../db.ts";
-import { RECORD_ID, requireMessageAnswer } from "../decisions/questions.ts";
+import { requireMessageAnswer } from "../decisions/questions.ts";
 import { canonicalJson, normalizeLinks, REF, sha256 } from "../eventCodec.ts";
 import type { Cell, ProjectionRow } from "../projectionIndex.ts";
 import { secretShape } from "../secrets.ts";
@@ -27,13 +27,10 @@ import {
   type JsonObject,
   type MessageLink,
   type MessageState,
-  type MessageTransfer,
   type MessageView,
   type StoredEvent,
-  type WorkRef,
 } from "../types.ts";
-import { checkRef } from "../work-records/work.ts";
-import { isOpenMessageState, OPEN_MESSAGE_STATES } from "./states.ts";
+import { OPEN_MESSAGE_STATES } from "./states.ts";
 
 export const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -84,7 +81,6 @@ function rowView(store: Reader, row: Row, includeBody: boolean): MessageView {
     takenAt: nullable("taken_at"),
     takenBy: nullable("taken_by"),
     to: row.to_crew as string,
-    ...(row.transfer == null ? {} : { transfer: parse<MessageTransfer>(row.transfer) }),
     work: nullable("work"),
     ...(includeBody ? { body: row.body as string } : {}),
   };
@@ -385,8 +381,7 @@ export function closeMessage(
     };
     if (row.state === "closed") {
       ensure(
-        row.transfer == null &&
-          ((row.work as string | null) ?? null) === payload.work &&
+        ((row.work as string | null) ?? null) === payload.work &&
           ((row.superseded_by as string | null) ?? null) === payload.supersededBy &&
           canonicalJson(parse(row.evidence ?? "[]")) === canonicalJson(evidence),
         "already-closed",
@@ -401,155 +396,6 @@ export function closeMessage(
     }
     return appendClose(store, actor, row, payload);
   });
-}
-
-export interface TransferInput {
-  readonly kind: MessageTransfer["kind"];
-  readonly ref: string;
-  readonly evidence: readonly string[];
-  readonly acceptance?: string;
-}
-
-interface TransferAuthority {
-  readonly registeredCrews: ReadonlySet<string>;
-  readonly workOwner: (ref: WorkRef, store: Store) => string | { owner: string; ref: WorkRef };
-}
-
-function transferOwner(
-  store: Store,
-  authority: TransferAuthority,
-  id: string,
-  target: TransferInput,
-): string {
-  let owner;
-  if (target.kind === "work") {
-    const [requestedRepository, work, ...rest] = target.ref.split(":");
-    ensure(
-      requestedRepository !== undefined && work !== undefined && rest.length === 0,
-      "invalid-transfer-target",
-    );
-    const ref = checkRef({ id: work, repository: requestedRepository });
-    const resolved = authority.workOwner(ref, store);
-    owner = typeof resolved === "string" ? resolved : resolved.owner;
-    const { repository } = typeof resolved === "string" ? ref : resolved.ref;
-    // Liveness is the item's state, whoever started it: the owner, another crew or the operator.
-    const record = store.index.get("work", [repository, work]);
-    ensure(
-      record?.started_at != null && record.finished_at == null && record.owner === owner,
-      "message-transfer-target-not-live",
-    );
-  } else if (target.kind === "question") {
-    ensure(RECORD_ID.test(target.ref), "invalid-transfer-target");
-    const row = store.index.get("questions", [target.ref]);
-    owner = row?.crew;
-    const opening = store.event(`question.opened:${target.ref}`);
-    ensure(
-      row?.state === "pending" &&
-        opening?.kind === "question.opened" &&
-        opening.actor.crew === owner &&
-        opening.payload.crew === owner &&
-        opening.payload.id === target.ref,
-      "message-transfer-target-not-live",
-    );
-  } else {
-    ensure(isCanonicalUuid(target.ref) && target.ref !== id, "invalid-transfer-target");
-    const row = messageRow(store, target.ref);
-    ensure(
-      row !== undefined &&
-        isOpenMessageState(row.state) &&
-        parse<MessageLink[]>(row.links).some(
-          (link) => (link.kind === "reply" || link.kind === "message") && link.ref === id,
-        ),
-      "message-transfer-target-not-live",
-    );
-    owner = row.to_crew;
-  }
-  ensure(
-    typeof owner === "string" && authority.registeredCrews.has(owner),
-    "message-transfer-owner-unregistered",
-  );
-  return owner;
-}
-
-/** Atomically close a taken message with its live destination and owner acceptance. */
-export function transferMessage(
-  store: Store,
-  actor: Actor,
-  authority: TransferAuthority,
-  id: string,
-  input: TransferInput,
-): WriteResult {
-  const evidence = evidenceRefs(input.evidence);
-  ensure(evidence.length > 0, "message-transfer-evidence-required");
-  ensure(input.acceptance === undefined || isCanonicalUuid(input.acceptance), "invalid-id");
-  const target = { acceptance: input.acceptance ?? null, kind: input.kind, ref: input.ref };
-  return store.transaction(() => {
-    const row = recipientRow(store, actor, id);
-    if (!isOpenMessageState(row.state)) {
-      const previous = row.transfer == null ? null : parse<MessageTransfer>(row.transfer);
-      ensure(
-        previous !== null &&
-          previous.acceptance === target.acceptance &&
-          previous.kind === target.kind &&
-          previous.ref === target.ref &&
-          canonicalJson(parse(row.evidence ?? "[]")) === canonicalJson(evidence),
-        "already-closed",
-      );
-      return { duplicate: true, message: rowView(store, row, false) };
-    }
-    const recipient = row.to_crew as string;
-    ensure(row.taken_seq != null, "message-not-taken");
-    const owner = transferOwner(store, authority, id, input);
-    if (owner !== recipient) {
-      verifyTransferAcceptance(store, recipient, owner, row, target);
-    } else {
-      ensure(target.acceptance === null, "unexpected-transfer-acceptance");
-    }
-    const transfer = { ...target, owner };
-    const successor = input.kind === "message" ? input.ref : null;
-    return appendClose(store, actor, row, {
-      evidence,
-      id,
-      supersededBy: successor,
-      transfer,
-      work: input.kind === "work" ? input.ref : null,
-    });
-  });
-}
-
-function verifyTransferAcceptance(
-  store: Store,
-  recipient: string,
-  owner: string,
-  message: Row,
-  target: Omit<MessageTransfer, "owner">,
-): void {
-  const row = target.acceptance === null ? undefined : messageRow(store, target.acceptance);
-  ensure(
-    row !== undefined &&
-      row.id !== message.id &&
-      row.id !== target.ref &&
-      row.from_crew === owner &&
-      row.to_crew === recipient &&
-      Number(row.sent_seq) > Number(message.sent_seq) &&
-      row.taken_seq != null,
-    "message-transfer-acceptance-required",
-  );
-  const event = store.eventAt(Number(row.sent_seq));
-  const links = parse<MessageLink[]>(row.links);
-  ensure(
-    event?.kind === "msg.sent" &&
-      event.actor.crew === owner &&
-      event.payload.id === row.id &&
-      event.payload.from === owner &&
-      event.payload.to === recipient &&
-      links.some(
-        (link) => link.kind === "event-kind" && link.ref === "message-transfer-accepted",
-      ) &&
-      links.some((link) => link.kind === "message" && link.ref === message.id) &&
-      links.some((link) => link.kind === target.kind && link.ref === target.ref),
-    "message-transfer-acceptance-required",
-  );
 }
 
 /** One message's metadata, without its body. */

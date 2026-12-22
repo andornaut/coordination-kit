@@ -108,14 +108,14 @@ Coordination Kit writes these kinds:
 
 A kind without a projection is still stored and chained, so a later projection can read it on its
 next rebuild. Journals of releases before 27.0.0 also hold `app.retired`, which projects
-nothing, and `question.answer-work`, `question.answered` and `question.projection`, from which the
+nothing, `msg.closed` events with a `transfer`, which the projection ignores, and `question.answer-work`, `question.answered` and `question.projection`, from which the
 `questions` projection reads the answers they record.
 
 Projections, rebuilt from the events:
 
 - `messages`: one row per message: sender, crew, the session or item it was sent to, body and
   `body_sha256`, links, state (`sent`, `taken` or `closed`), the
-  session that took it, take and close times, work ID, successor, evidence and transfer.
+  session that took it, take and close times, work ID, successor and evidence.
 - `wake_state`, `wake_failures`, `wakes` and `message_wakes`: per session, the wake it has not
   read since; per crew, the refused and failed wakes since the last inbox read; the wake log; the
   wake evidence of each message.
@@ -133,8 +133,7 @@ Projections, rebuilt from the events:
 2. It then attempts its [wakes](#wakes). The wake outcome never changes the message.
 3. A session's `msg inbox` takes the messages offered to it in one `msg.taken` event, which also
    clears a wake that went to that session. A read with nothing new writes nothing.
-4. The message stays open until a session of the crew closes it with `msg close` or
-   `msg close --continue`.
+4. The message stays open until a session of the crew closes it with `msg close`.
 5. `crew leave` records `session.left`: the open messages sent to that session alone close, the
    messages it had taken return to `sent`, and its pending questions pass
    to the lead.
@@ -162,21 +161,6 @@ no secret.
 | `jwt`             | Three dot-separated base64url segments, the first two starting `eyJ`.                    |
 | `bearer-token`    | `Bearer` followed by 24 or more token characters.                                        |
 | `url-credentials` | A URL with a `user:password@` part of 6 or more password characters.                     |
-
-### Continuing an unresolved message
-
-Use `msg close ID --continue TARGET --evidence REF` once a session has taken the message
-(`message-not-taken` otherwise) and the remaining action has a live home:
-
-- `work:APP:WORK_ID`: started, unfinished work, whoever started it;
-- `question:ID`: a pending question;
-- `message:ID`: an open successor that links the message as `message:ID` or `reply:ID`.
-
-Anything else is `message-transfer-target-not-live`. The close event records the destination, its
-owner and the evidence. When the destination belongs to another crew, pass `--acceptance` with a
-message from that owner to the recipient crew, sent after the message and taken there, whose links
-include `event-kind:message-transfer-accepted`, `message:<message ID>` and the target
-(`message-transfer-acceptance-required` otherwise). An identical retry after closure is a no-op.
 
 ## Wakes
 

@@ -17,7 +17,6 @@ import {
   storeInbox,
   storePeekMessage,
   storeSend,
-  storeTransfer,
 } from "../../store/messages/service.ts";
 import { type MessageLink, StoreError } from "../../store/types.ts";
 import { openWorkTarget } from "../../work/live.ts";
@@ -46,9 +45,7 @@ export const MSG_SEND_OPTIONS = {
 } as const;
 
 export const MSG_CLOSE_OPTIONS = {
-  acceptance: { type: "string" },
   also: { multiple: true, type: "string" },
-  continue: { type: "string" },
   evidence: { multiple: true, type: "string" },
   question: { type: "string" },
   "superseded-by": { type: "string" },
@@ -181,62 +178,10 @@ export const msgSend: Handler = async (io, root, args) => {
   }
 };
 
-/**
- * `msg close ID --continue KIND:REF`: continue a taken message in live work, a pending
- * question or a successor message.
- */
-function continueMessage(
-  context: ReturnType<typeof storeContext>,
-  id: string,
-  values: Values,
-  target: string,
-) {
-  const split = target.indexOf(":");
-  const kind = target.slice(0, split);
-  const ref = target.slice(split + 1);
-  const evidence = values.evidence as string[] | undefined;
-  if (split <= 0 || ref === "" || (kind !== "work" && kind !== "question" && kind !== "message")) {
-    throw new Usage("--continue must be work:[APP:]WORK_ID, question:ID or message:ID");
-  }
-  for (const name of ["work", "superseded-by", "question", "also"]) {
-    if (values[name] !== undefined) {
-      throw new Usage(`--continue cannot be combined with --${name}`);
-    }
-  }
-  if (evidence === undefined || evidence.length === 0) {
-    throw new Usage("--continue needs --evidence", { kind: "missing", name: "evidence" });
-  }
-  const acceptance = text(values, "acceptance");
-  return storeTransfer(
-    context,
-    (work) =>
-      openWorkTarget(
-        systemGit(context.env),
-        context.layout,
-        work,
-        "message-transfer-target-not-live",
-      ),
-    id,
-    {
-      ...(acceptance === undefined ? {} : { acceptance }),
-      evidence,
-      kind,
-      ref: kind === "work" ? workReference(context, ref) : ref,
-    },
-  );
-}
-
 export const msgClose: Handler = storeVerb(
   "msg close",
   MSG_CLOSE_OPTIONS,
   (context, values, [id]) => {
-    const target = text(values, "continue");
-    if (target !== undefined) {
-      return continueMessage(context, id!, values, target);
-    }
-    if (values.acceptance !== undefined) {
-      throw new Usage("--acceptance needs --continue", { kind: "missing", name: "continue" });
-    }
     const work = text(values, "work");
     const supersededBy = text(values, "superseded-by");
     const question = text(values, "question");

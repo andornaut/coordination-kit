@@ -14,6 +14,7 @@ import { keyedMessageId } from "../../store/messages/service.ts";
 import {
   ART,
   COORDINATOR,
+  GAME,
   GAMEPLAY,
   storeFixture,
   TECH,
@@ -212,11 +213,10 @@ describe("msg send", () => {
 });
 
 describe("store message commands", () => {
-  it("continues a taken message in its pending decision without closing that decision", async () => {
+  it("records the work item a close names without checking that it exists", async () => {
     const { base, root } = storeFixture();
     const coordinator = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
     const tech = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
-    const question = "q-transfer-fixture";
     const sent = await coordinator(
       "msg",
       "send",
@@ -225,41 +225,15 @@ describe("store message commands", () => {
       "--to",
       TECH_CREW,
       "--body",
-      "Resolve the policy choice.",
+      "Go.",
     );
     expect(sent.code, sent.err).toBe(EXIT_OK);
-    expect((await tech("msg", "inbox")).code).toBe(EXIT_OK);
-    const transfer = [
-      "msg",
-      "close",
-      ID,
-      "--continue",
-      `question:${question}`,
-      "--evidence",
-      "recorded:policy-choice",
-    ];
-    expect(await tech(...transfer)).toMatchObject({
-      code: EXIT_REFUSED,
-      err: expect.stringContaining("message-transfer-target-not-live"),
-    });
-    expect(
-      (await tech("question", "open", question, "--title", "Which policy applies?")).code,
-    ).toBe(EXIT_OK);
-    expect(await tech(...transfer)).toMatchObject({
+    const close = ["msg", "close", ID, "--work", `${GAME}:adw-9999`];
+    expect(await tech(...close)).toMatchObject({
       code: EXIT_OK,
-      json: {
-        duplicate: false,
-        message: {
-          state: "closed",
-          transfer: { kind: "question", owner: TECH_CREW, ref: question },
-        },
-      },
+      json: { duplicate: false, message: { state: "closed", work: `${GAME}:adw-9999` } },
     });
-    expect(await cli(root, base, {})(...transfer)).toMatchObject({
-      code: EXIT_OK,
-      json: { duplicate: true },
-    });
-    expect((await tech("question", "list", "--state", "pending")).out).toContain(question);
+    expect((await tech(...close)).json).toMatchObject({ duplicate: true });
   });
 
   it("keeps an unwoken message unread with its wake diagnostics in msg show", async () => {
@@ -688,9 +662,7 @@ describe("store message commands", () => {
       ["msg", "history", "Bad Crew"],
       ["msg", "show"],
       ["msg", "close", ID, "--acceptance", ID],
-      ["msg", "close", ID, "--continue", "message:x", "--evidence", "e", "--work", "x"],
-      ["msg", "close", ID, "--continue", "message:x"],
-      ["msg", "close", ID, "--continue", "thread:x", "--evidence", "e"],
+      ["msg", "close", ID, "--continue", "work:x", "--evidence", "e"],
       ["msg", "send", "--to", TECH_CREW, "--body", "x", "--link", "work=ck-0001"],
       ["msg", "history", "--since", "yesterday"],
       ["msg", "history", "--limit", "0"],
@@ -712,7 +684,7 @@ describe("store message commands", () => {
       expect(help.out).not.toContain(retired);
     }
     expect(help.out).toContain("msg show ID");
-    expect(help.out).toContain("msg close ID --continue work:[APP:]WORK_ID|question:ID|message:ID");
+    expect(help.out).not.toContain("--continue");
     expect(help.out).not.toContain("msg peek");
     expect(help.out).not.toContain("msg transfer");
     expect((await command("msg", "send", "--help")).out).toContain(

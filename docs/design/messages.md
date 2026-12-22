@@ -29,7 +29,7 @@ its inbox rather than receiving a payload.
   duplicating a message. A refusal exits 3 and a transient failure 1, so a runner knows when a
   retry can help.
 - **Explicit disposition.** A message stays open until its recipient closes it as handled or
-  superseded, or transfers it to live work, a pending question or a successor. There is no
+  superseded, optionally naming the work item it continues in. There is no
   deferral state: a wait belongs to the work item, question or hold it depends on. An inbox read
   prints every open message, so its output depends only on the open set.
 - **No read access control.** The journal is plain files, so a CLI check would not stop a reader
