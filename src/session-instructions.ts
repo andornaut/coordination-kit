@@ -69,6 +69,11 @@ export function startupInstructions(
     ...(harness === "mistral" ? ["Messages do not wake you: collect them with msg inbox."] : []),
     "",
     "Act only within the approved scope. Ask the user for their decisions.",
+    "Changes without a work item are normal, the user's own included. Build on commits. Never " +
+      "commit, stash, revert or tidy uncommitted changes you did not make. Adapt your work to them, " +
+      "and ask only when they conflict with its intent.",
+    "Use a work item when work gets its own branch, goes to another agent or must survive a " +
+      "restart. A small fix the user asks for needs none.",
     "",
   ].join("\n");
   const text =
