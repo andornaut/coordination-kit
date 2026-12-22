@@ -24,7 +24,9 @@ The sections are Scope (`--scope`), Decisions (`None yet.`), References (`None y
 Verification and Outcome. The file passes [`check`](#check) as written, and it is the only file
 `work new` writes. Commit it to the default branch; until then the item does not exist for the
 other `work` verbs. Approve a `proposed` item by setting
-`status: approved` and `approved` on the default branch, or start it, which approves it.
+`status: approved` and `approved` on the default branch, or take it with
+[work take](commands.md#work-take): a take approves the item, and the file's status changes with
+the work. A taken proposed item's `supersedes` counts as an approved one's does.
 
 ## Work references
 

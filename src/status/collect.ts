@@ -200,8 +200,11 @@ function appItems(
       return { fields, id: text(fields.id) ?? basename(path, ".md") };
     });
   const supersededBy = new Set<string>();
-  for (const { fields } of works) {
-    if (!["proposed", "declined", "cancelled"].includes(text(fields.status) ?? "proposed")) {
+  // A proposed file supersedes once a take started its item: the take approves it.
+  const started = (id: string) => storeWork.records.get(`${app.id}\n${id}`)?.startedAt != null;
+  for (const { fields, id } of works) {
+    const status = text(fields.status) ?? "proposed";
+    if (!["declined", "cancelled"].includes(status) && (status !== "proposed" || started(id))) {
       for (const id of fieldIds(fields.supersedes)) {
         supersededBy.add(id);
       }

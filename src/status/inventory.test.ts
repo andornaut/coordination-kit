@@ -76,12 +76,16 @@ describe("work inventory", () => {
         "sk-0010": workFile("sk-0010", "Successor", "approved", { supersedes: "sk-0009" }),
         "sk-0011": workFile("sk-0011", "Released", "done"),
         "sk-0012": workFile("sk-0012", "Removed after start", "approved"),
+        "sk-0013": workFile("sk-0013", "Replaced by a taken proposal", "approved"),
+        "sk-0014": workFile("sk-0014", "Taken proposal", "proposed", { supersedes: "sk-0013" }),
+        "sk-0015": workFile("sk-0015", "Replaced by a proposal", "approved"),
+        "sk-0016": workFile("sk-0016", "Proposal", "proposed", { supersedes: "sk-0015" }),
       },
     });
     const kit = live(fixture, IDS.kit, fixture.kit);
     const item = (id: string) => itemOf(kit, KIT, id);
     await Promise.all(
-      ["sk-0003", "sk-0004", "sk-0005", "sk-0012"].map((id) => workTake(kit, item(id))),
+      ["sk-0003", "sk-0004", "sk-0005", "sk-0012", "sk-0014"].map((id) => workTake(kit, item(id))),
     );
     workReady(kit, item("sk-0004"));
     workBlock(kit, item("sk-0005"), { reason: "Waiting" });
@@ -109,6 +113,10 @@ describe("work inventory", () => {
         "sk-0010": "approved",
         "sk-0011": "done",
         "sk-0012": "in-progress",
+        "sk-0013": "superseded",
+        "sk-0014": "in-progress",
+        "sk-0015": "approved",
+        "sk-0016": "proposed",
       },
     );
     expect(items["sk-0005"]!.blocked).toBe(true);
