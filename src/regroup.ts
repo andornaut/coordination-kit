@@ -10,21 +10,23 @@ import {
   roleEntry,
   workspaceLayout,
 } from "./coordination-cli.ts";
-import { frontendFile, writePrivate } from "./private-file.ts";
+import { namePrompt } from "./frontend-stop.ts";
 import { type Problem, problem } from "./problems.ts";
 import {
   type GroupingContext,
   groupingFor,
   groupingPorts,
-  inspectGroup,
+  isStranded,
   readLastRegroup,
+  recordRegroup,
+  scheduleRegroup,
 } from "./session-grouping.ts";
 import { observeRegisteredSessions, processes } from "./session-observation.ts";
-import { quote } from "./session-plan.ts";
-import { resumeLock } from "./sessions.ts";
+import { instructMoved, resumeLock, unsentProblem } from "./sessions.ts";
 import type {
   Group,
   Harness,
+  Orientation,
   Ports,
   ProcessInfo,
   Regrouped,
@@ -42,7 +44,12 @@ const CONCURRENCY = 4;
 /** How long a scheduled regroup waits for another Workspace Kit command. */
 const LOCK_WAIT_SECONDS = 60;
 
-interface Result extends Regrouped {
+interface Outcome extends Regrouped {
+  /** The startup instructions of a session that was outside its checkout. */
+  orientation?: Orientation;
+}
+
+interface Result extends Outcome {
   role: string;
   harness: Harness;
 }
@@ -136,7 +143,7 @@ class Regroup {
     return pending.has(session.role) ? "The role has a pending question" : null;
   }
 
-  async #regroup(role: string, schedule: boolean): Promise<Regrouped> {
+  async #regroup(role: string, schedule: boolean): Promise<Outcome> {
     const session = this.#context.observe(role);
     if (!session || ["dead", "missing", "unbound"].includes(session.state ?? "")) {
       const reason = "The session is not running";
@@ -147,15 +154,18 @@ class Regroup {
       reason,
       group,
     });
-    const group = await inspectGroup(this.#context, session);
-    if (session.state !== "live") {
-      return skipped(session.reason ?? "The session could not be verified", group);
+    const stranded = isStranded(session);
+    if (session.state !== "live" && !stranded) {
+      const reason =
+        namePrompt(this.#context.ports.tmux, session).reason ?? "The session could not be verified";
+      return skipped(reason, { state: "unverified", directory: null, reason });
     }
-    if (group.state !== "unverified") {
+    const group = await groupingFor(session.harness).inspect(this.#context, session);
+    if (group.state !== "unverified" && !stranded) {
       return { action: "unchanged", ...(group.reason ? { reason: group.reason } : {}), group };
     }
     if (schedule && this.#own(session)) {
-      this.#schedule(role);
+      scheduleRegroup(this.#context.ports.tmux, this.#root, role);
       const reason = "This session runs the command, so it is regrouped once it is idle";
       return { action: "scheduled", reason, group };
     }
@@ -166,7 +176,17 @@ class Regroup {
     if (this.#context.current() === null) {
       return skipped("The registry changed; retry regroup", group);
     }
-    return groupingFor(session.harness).apply(this.#context, session);
+    const applied = await groupingFor(session.harness).apply(this.#context, session);
+    if (!stranded || this.#context.observe(role)?.state !== "live") {
+      return applied;
+    }
+    // An interrupted start did not send them.
+    const { ports, roleList } = this.#context;
+    return {
+      reason: "The session was outside its checkout and moved there",
+      ...applied,
+      orientation: await instructMoved({ ...this.#ports, sleep: ports.sleep }, roleList, role),
+    };
   }
 
   /** Regroup ROLE. SCHEDULE is whether the caller's own session is handed to a detached process. */
@@ -190,7 +210,7 @@ class Regroup {
       const last = now() >= deadline;
       const session = this.#context.observe(role);
       const ready =
-        session?.state === "live"
+        session && (session.state === "live" || isStranded(session))
           ? // eslint-disable-next-line no-await-in-loop
             (await this.#obstacle(session)) === null
           : session?.state !== "blocked";
@@ -207,7 +227,7 @@ class Regroup {
   }
 
   /** Name the result, and record it for status unless nothing was to do. */
-  #finish(role: string, regrouped: Regrouped): Result {
+  #finish(role: string, regrouped: Outcome): Result {
     const { ports, roleList, stateDir } = this.#context;
     const { conversations, harness } = roleEntry(roleList, role);
     const { action, reason } = regrouped;
@@ -215,10 +235,7 @@ class Regroup {
     if (id !== null) {
       const at = new Date(ports.now()).toISOString();
       if (action !== "unchanged" || readLastRegroup(stateDir, id)) {
-        writePrivate(
-          frontendFile(stateDir, id, "regroup.json"),
-          `${JSON.stringify({ at, action, reason }, null, 2)}\n`,
-        );
+        recordRegroup(stateDir, id, { at, action, ...(reason ? { reason } : {}) });
       }
     }
     return { role, harness, ...regrouped };
@@ -234,36 +251,17 @@ class Regroup {
       (session.harness === "codex" && session.id !== null && env.CODEX_THREAD_ID === session.id)
     );
   }
-
-  /** The tmux server runs the command, so it outlives this session's turn. */
-  #schedule(role: string): void {
-    const command = [
-      process.execPath,
-      resolve(this.#root, "node_modules/@andornaut/workspace-kit/dist/cli.js"),
-      "--root",
-      this.#root,
-      "regroup",
-      "--when-idle",
-      role,
-    ]
-      .map(quote)
-      .join(" ")
-      // tmux expands formats in the command.
-      .replaceAll("#", "##");
-    this.#context.ports.tmux(["run-shell", "-b", `${command} >/dev/null 2>&1`]);
-  }
 }
 
 function regroupProblems(results: Result[]): Problem[] {
-  return results
-    .filter(({ action }) => action === "skipped" || action === "failed")
-    .map(({ action, reason, role }) =>
-      problem(
-        action === "skipped" ? "regroup-skipped" : "regroup-failed",
-        `${role}: ${String(reason)}`,
-        role,
-      ),
-    );
+  return results.flatMap(({ action, orientation, reason, role }) => [
+    ...(action === "skipped" || action === "failed"
+      ? [problem(`regroup-${action}`, `${role}: ${String(reason)}`, role)]
+      : []),
+    ...(["not-sent", "unavailable"].includes(orientation?.state ?? "")
+      ? [unsentProblem(role, orientation)]
+      : []),
+  ]);
 }
 
 export async function main(

@@ -45,16 +45,24 @@ state and wake outcome.
 A Claude session that launches in the workspace root moves to its checkout; see
 [Claude launch directory](../design/architecture.md#claude-launch-directory).
 When it stays in the root, `start`, `status`, `stop` and `instructions` report
-`checkout-not-reached` and leave it running. In its tmux pane, answer any
-prompt, then do one of these:
+`checkout-not-reached` and leave it running. Answer any prompt in its tmux pane
+and submit or clear your own draft, then run:
 
-- If the session did not move, type `/cd CHECKOUT` with the checkout from the
-  message, after `/remote-control is active` shows when Remote Control is on.
-  Submit or clear your own draft first. Then send its startup instructions with
-  `workspace-kit instructions --send ADDRESS`. A held handoff target instead
-  gets its handoff prompt by itself when it moves within 600 seconds of its
-  launch; after that, exit it and run `workspace-kit start --handoff ID` again.
-- Exit the session, then run `workspace-kit start ADDRESS`.
+```sh
+npx --no-install workspace-kit regroup ADDRESS --root .
+```
+
+It moves the session to its checkout, corrects its group and sends its startup
+instructions. If it reports `instructions-not-sent`, run
+`workspace-kit instructions --send ADDRESS`.
+
+If `regroup` fails, exit the session and run `workspace-kit start ADDRESS`.
+
+A held handoff target is not its role's session yet, so `regroup` does not reach
+it. Type `/cd CHECKOUT` in it with the checkout from the message, after
+`/remote-control is active` shows when Remote Control is on. It gets its handoff
+prompt by itself when it moves within 600 seconds of its launch; after that, exit
+it and run `workspace-kit start --handoff ID` again.
 
 ### Regroup a session in its native app
 
@@ -72,8 +80,9 @@ turn ends, and `status` shows the outcome as `regroup`. See
 [regroup](../reference/commands.md#regroup).
 
 By hand, in an idle Claude session: run `/remote-control` and choose
-"Disconnect this session", run `/cd` with the session's `launchCwd` from
-`status`, run `/remote-control` again, then run `/cd` with its `cwd`. The app
+"Disconnect this session". If `status` gives the session a `launchCwd`, run
+`/cd ROOT/.workspace-kit/group`, an empty directory. Run `/remote-control` again,
+then run `/cd` with the session's `cwd`. The app
 then shows the right group, but `status` keeps reporting it as unverified,
 because Workspace Kit did not see the registration.
 

@@ -1,6 +1,9 @@
 // The group of a Claude session: the repository of the directory in which it registered Remote
 // Control. Claude reports the registration only in its pane, and a resumed conversation reattaches to
 // its earlier one, so Workspace Kit records each registration that it sees created.
+import { execFileSync } from "node:child_process";
+import { lstatSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
+
 import {
   CHANNEL_SERVER,
   ClaudePane,
@@ -12,7 +15,7 @@ import {
 import { errorMessage, isObject, roleEntry } from "./coordination-cli.ts";
 import { frontendFile, readPrivateJson, writePrivate } from "./private-file.ts";
 import type { GroupingContext } from "./session-grouping.ts";
-import { checkoutPathReason } from "./session-plan.ts";
+import { checkoutPathReason, groupDirectory } from "./session-plan.ts";
 import type { Group, Regrouped, Session } from "./types.ts";
 
 /** How long `start` waits for Claude to report its registration. */
@@ -227,18 +230,60 @@ export async function moveSession(
   }
 }
 
+/** The top directory of the Git repository of DIRECTORY, or null without one. */
+function repository(directory: string): string | null {
+  const env = { ...process.env };
+  delete env.GIT_DIR;
+  delete env.GIT_WORK_TREE;
+  try {
+    return execFileSync("git", ["-C", directory, "rev-parse", "--show-toplevel"], {
+      encoding: "utf8",
+      env,
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      throw new Error("git is not installed or not on PATH", { cause: error });
+    }
+    return null;
+  }
+}
+
+/** Create the group directory of LAUNCH-CWD if it is absent. Returns why it cannot serve, or null. */
+function groupDirectoryReason(launchCwd: string): string | null {
+  const directory = groupDirectory(launchCwd);
+  try {
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    const stat = lstatSync(directory);
+    if (
+      !stat.isDirectory() ||
+      stat.uid !== process.getuid?.() ||
+      realpathSync(directory) !== groupDirectory(realpathSync(launchCwd)) ||
+      readdirSync(directory).length > 0
+    ) {
+      return `${directory} is not an owned, empty directory`;
+    }
+    return repository(directory) === repository(launchCwd)
+      ? null
+      : `${directory} is not in the Git repository of ${launchCwd}`;
+  } catch (error) {
+    return `${directory} cannot be used: ${errorMessage(error)}`;
+  }
+}
+
 /**
- * Give the session a new registration, created in its launch directory, and record it. With a TITLE,
- * rename the session and move it to its launch directory first. The session stays there.
+ * Give the session a new registration, created in the directory VIA, and record it for the launch
+ * directory, which is in the same repository. With a TITLE, rename the session and move it to VIA
+ * first. The session stays there.
  */
 async function reconnect(
   context: GroupingContext,
   pane: ClaudePane,
   session: Session,
   readyMs: number,
+  via: string,
   title?: string,
 ): Promise<void> {
-  const directory = launchDirectory(session);
   const before = registrations(pane.history());
   let ready = readyMs;
   if (before.at(-1)?.state !== "disconnected") {
@@ -248,11 +293,11 @@ async function reconnect(
   if (title !== undefined) {
     await step("Rename the session", () => rename(pane, title, ready));
     ready = IDLE_TIMEOUT_MS;
-    await step("Move to the launch directory", () => moveSession(pane, directory, ready, true));
+    await step("Move to the group directory", () => moveSession(pane, via, ready, true));
   }
   await step("Reconnect Remote Control", async () => {
-    if (pane.directory() !== directory) {
-      throw new StepFailed(`The session is not in ${directory}`);
+    if (pane.directory() !== via) {
+      throw new StepFailed(`The session is not in ${via}`);
     }
     const known = new Set(before.map((shown) => (shown.state === "active" ? shown.id : undefined)));
     await pane.submit("/remote-control", ready, { idle: true });
@@ -264,10 +309,10 @@ async function reconnect(
       pane.closeMenu(MENU_ITEM);
       throw new StepFailed("Claude showed no new registration");
     }
-    if (pane.directory() !== directory) {
-      throw new StepFailed(`The session left ${directory} while it registered`);
+    if (pane.directory() !== via) {
+      throw new StepFailed(`The session left ${via} while it registered`);
     }
-    writeRecord(context, pane.session!, created, directory);
+    writeRecord(context, pane.session!, created, launchDirectory(session));
   });
 }
 
@@ -280,20 +325,33 @@ export async function applyClaude(context: GroupingContext, session: Session): P
     reason,
     group: inspectClaude(context, session),
   });
-  const unsupported =
-    directory === cwd ? null : (checkoutPathReason(directory) ?? checkoutPathReason(cwd));
-  if (unsupported) {
-    return skipped(unsupported);
-  }
   let returning = false;
   try {
-    if (pane.directory() !== cwd) {
-      return skipped("The session could not be verified in its checkout");
+    const from = pane.directory();
+    if (from === null) {
+      return skipped("The session could not be verified");
     }
-    await reconnect(context, pane, session, 0, session.title ?? role);
+    let group = inspectClaude(context, session);
+    const reconnects = group.state === "unverified";
+    // A stranded session is already in the repository of its group.
+    const moves = reconnects && from === cwd && directory !== cwd;
+    const via = moves ? groupDirectory(directory) : from;
+    const unsupported =
+      from === cwd && !moves
+        ? null
+        : (checkoutPathReason(cwd) ??
+          (moves ? (checkoutPathReason(via) ?? groupDirectoryReason(directory)) : null));
+    if (unsupported) {
+      return skipped(unsupported);
+    }
+    if (reconnects) {
+      await reconnect(context, pane, session, 0, via, session.title ?? role);
+      group = { state: "verified", directory };
+    }
     returning = true;
-    await step("Return to the checkout", () => moveSession(pane, cwd, IDLE_TIMEOUT_MS, true));
-    return { action: "regrouped", group: { state: "verified", directory } };
+    const readyMs = pane.touched ? IDLE_TIMEOUT_MS : 0;
+    await step("Move to the checkout", () => moveSession(pane, cwd, readyMs, true));
+    return { action: "regrouped", group };
   } catch (error) {
     if (!pane.touched && error instanceof StepFailed) {
       return skipped(error.message);
@@ -305,23 +363,31 @@ export async function applyClaude(context: GroupingContext, session: Session): P
     let at: string | null = null;
     try {
       at = pane.directory();
-      if (at === directory && at !== cwd && !returning) {
+      if (at !== null && at !== cwd && !returning) {
         await moveSession(pane, cwd, IDLE_TIMEOUT_MS, true);
         at = cwd;
       }
     } catch {
       // The first failure is the one to report, with the last known directory.
     }
-    const move = at === cwd ? "" : `type \`/cd ${cwd}\` in it, then `;
     const reason =
       `${errorMessage(error)}. The session is in ${at ?? "an unverified directory"}. ` +
-      `To finish, ${move}run workspace-kit regroup ${role} once it is idle`;
+      `To finish, run workspace-kit regroup ${role} once it is idle`;
     const now = context.observe(role);
     return {
       action: "failed",
       reason,
-      group: now?.state === "live" ? inspectClaude(context, now) : unverified(reason),
+      group: now?.frontendPid !== undefined ? inspectClaude(context, now) : unverified(reason),
     };
+  }
+}
+
+/** Whether a turn runs in the session. */
+function showsBusy(pane: ClaudePane): boolean {
+  try {
+    return pane.view().busy;
+  } catch {
+    return false;
   }
 }
 
@@ -336,18 +402,20 @@ export async function establishClaude(
   const directory = launchDirectory(session);
   const pane = openPane(context, session);
   const verified: Group = { state: "verified", directory };
+  let shown = false;
   try {
     // Only the visible screen counts: an earlier process can have left its registration in the
     // scrollback of a relaunched pane.
-    const shown = await pane.until(REGISTRATION_TIMEOUT_MS, () =>
+    const active = await pane.until(REGISTRATION_TIMEOUT_MS, () =>
       pane.directory() === null
         ? null
         : registrations(pane.view().lines).findLast((found) => found.state === "active"),
     );
-    if (!shown) {
+    if (!active) {
       throw new StepFailed("Claude did not report Remote Control within 30 seconds");
     }
-    const { id } = shown;
+    shown = true;
+    const { id } = active;
     const known = readRecords(context, session).find(
       (record) => record.registration === id && record.directory === directory,
     );
@@ -355,13 +423,19 @@ export async function establishClaude(
       writeRecord(context, pane.session!, id, directory, known?.at);
       return { action: "unchanged", group: verified };
     }
-    await reconnect(context, pane, session, READY_TIMEOUT_MS);
+    await reconnect(context, pane, session, READY_TIMEOUT_MS, directory);
     return { action: "regrouped", group: verified };
   } catch (error) {
     if (error instanceof FrontendExited) {
       throw error;
     }
     const reason = errorMessage(error);
-    return { action: "failed", reason, group: unverified(reason) };
+    const busy = shown && !pane.touched ? showsBusy(pane) : false;
+    return {
+      action: busy ? "skipped" : "failed",
+      reason,
+      ...(busy ? { busy: true as const } : {}),
+      group: unverified(reason),
+    };
   }
 }

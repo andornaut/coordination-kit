@@ -9,7 +9,13 @@ import { parseCommand } from "./command-line.ts";
 import { normaliseRoleList, selectedRoles } from "./coordination-cli.ts";
 import { assertNotifyAddresses, workspaceDk } from "./delivery-runner.ts";
 import { launchSession } from "./sessions.ts";
-import { classifyPane, confirmChannelPrompts, main, reconcileRunner } from "./start.ts";
+import {
+  blockedProblems,
+  classifyPane,
+  confirmChannelPrompts,
+  main,
+  reconcileRunner,
+} from "./start.ts";
 import {
   coordinationKit,
   failingRoleCheck,
@@ -918,4 +924,9 @@ test("an inactive bound Vibe session reaches the exact resume planner with its r
   const failed = JSON.parse(output[1]!);
   assert.equal(failed.sessions[0].reason, reason);
   assert.equal(failed.problems[0].message, `vibe: ${reason}`);
+});
+
+test("a blocked session without a reason still gets one in its problem", () => {
+  const [found] = blockedProblems([{ role: "app", state: "blocked" }], null);
+  assert.equal(found!.message, "app: The session could not be verified. Inspect its pane");
 });

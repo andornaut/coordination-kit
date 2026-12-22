@@ -1,20 +1,24 @@
 // The group of a session in its native app, behind one interface per harness.
+import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { applyClaude, establishClaude, inspectClaude, obstacleClaude } from "./claude-grouping.ts";
 import type { PanePorts } from "./claude-pane.ts";
 import { codexThreadGroup, codexThreadGrouping } from "./codex-grouping.ts";
 import { errorMessage, isObject } from "./coordination-cli.ts";
-import { frontendFile, readPrivateJson } from "./private-file.ts";
+import { frontendFile, readPrivateJson, writePrivate } from "./private-file.ts";
 import { runTmux } from "./session-observation.ts";
+import { quote } from "./session-plan.ts";
 import type {
   Group,
   Harness,
+  LastRegroup,
   Ports,
   Regrouped,
   RoleList,
   Session,
   SessionSettings,
+  Tmux,
 } from "./types.ts";
 
 export interface GroupingContext {
@@ -29,13 +33,19 @@ export interface GroupingContext {
   current: () => RoleList | null;
 }
 
-/** What each harness implements. SESSION is a live session, verified in its checkout. */
+/**
+ * What each harness implements. SESSION is verified in its checkout, or stranded on its way there;
+ * see isStranded.
+ */
 export interface HarnessGrouping {
   /** The session's group, without a change. */
   inspect: (context: GroupingContext, session: Session) => Promise<Group>;
   /** Why the session cannot be regrouped now, or null. */
   obstacle: (context: GroupingContext, session: Session) => Promise<string | null>;
-  /** Put the session under its group. It never launches, stops or restarts a session. */
+  /**
+   * Put the session under its group and in its checkout. It never launches, stops or restarts a
+   * session.
+   */
   apply: (context: GroupingContext, session: Session) => Promise<Regrouped>;
   /**
    * Verify the group of a session that `start` just launched, and correct it. SESSION is in its
@@ -171,12 +181,35 @@ export async function inspectGroup(context: GroupingContext, session: Session): 
     : { state: "none", directory: null, reason: "The session is not live" };
 }
 
-/** The last regroup of a conversation, as status shows it. */
-export interface LastRegroup {
-  at: string;
-  action: string;
-  reason?: string;
+/** Record the last regroup of conversation ID for status. */
+export function recordRegroup(stateDir: string, id: string, last: LastRegroup): void {
+  writePrivate(frontendFile(stateDir, id, "regroup.json"), `${JSON.stringify(last, null, 2)}\n`);
 }
+
+/**
+ * Have the tmux server run `regroup --when-idle` for ROLE, so that it outlives the caller and the
+ * turn that the session runs.
+ */
+export function scheduleRegroup(tmux: Tmux, root: string, role: string): void {
+  const command = [
+    process.execPath,
+    resolve(root, "node_modules/@andornaut/workspace-kit/dist/cli.js"),
+    "--root",
+    root,
+    "regroup",
+    "--when-idle",
+    role,
+  ]
+    .map(quote)
+    .join(" ")
+    // tmux expands formats in the command.
+    .replaceAll("#", "##");
+  tmux(["run-shell", "-b", `${command} >/dev/null 2>&1`]);
+}
+
+/** Whether SESSION is verified outside its checkout, where an interrupted command left it. */
+export const isStranded = (session: Session): boolean =>
+  session.state === "blocked" && session.problemCode === "checkout-not-reached";
 
 export function readLastRegroup(stateDir: string, id: string | null): LastRegroup | null {
   const found = id === null ? null : readPrivateJson(frontendFile(stateDir, id, "regroup.json"));

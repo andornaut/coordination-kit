@@ -8,7 +8,6 @@ import {
   ClaudePane,
   FrontendExited,
   type PanePorts,
-  PROMPT_REASONS,
   StepFailed,
   TYPED_TIMEOUT_MS,
 } from "./claude-pane.ts";
@@ -34,17 +33,18 @@ import {
   startRunner,
   workspaceDk,
 } from "./delivery-runner.ts";
-import { classifyPane } from "./frontend-stop.ts";
+import { classifyPane, PROMPT_REASONS } from "./frontend-stop.ts";
 import { BUNDLED_SKILLS, type SkillSync, startSkillSync } from "./managed-skills.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
-import { groupingFor } from "./session-grouping.ts";
+import { groupingFor, recordRegroup, scheduleRegroup } from "./session-grouping.ts";
 import { observeRegisteredSessions, runTmux } from "./session-observation.ts";
 import { modeMatches, remoteMatches, reportedSession } from "./session-plan.ts";
 import {
+  instructMoved,
   LaunchRefused,
   launchSessions,
   resumeLock,
-  sendInstructions,
+  unsentProblem,
   unverifiedGroupProblems,
 } from "./sessions.ts";
 import type {
@@ -53,10 +53,12 @@ import type {
   Env,
   Group,
   Json,
+  LastRegroup,
   Layout,
   NameStatus,
   Orientation,
   Ports,
+  Regrouped,
   Request,
   ResolvedRequest,
   RoleList,
@@ -119,11 +121,7 @@ function promptStep(ports: PanePorts, item: PromptItem): PromptItem {
     ports.tmux(["send-keys", "-t", item.pane, "Enter"]);
     return { ...item, confirmed: true };
   }
-  const reason = PROMPT_REASONS[kind];
-  if (reason) {
-    return { ...item, done: true, blocked: reason };
-  }
-  return item;
+  return kind === "none" ? item : { ...item, done: true, blocked: PROMPT_REASONS[kind] };
 }
 
 export async function confirmChannelPrompts(
@@ -171,6 +169,9 @@ export interface RoleResult {
   launchReason?: string;
   /** The group of a launched Claude session. */
   group?: Group;
+  /** A turn kept the session from being regrouped. */
+  busy?: true;
+  regroup?: LastRegroup;
   roleCheck?: unknown;
   prompt?: string | undefined;
   conversation?: string | null;
@@ -266,12 +267,15 @@ export async function launchRole(
         : {}),
     };
   }
+  const state = session.observedState ?? session.state;
   return {
     role,
     harness: session.harness,
-    state: session.observedState ?? session.state,
+    state,
     action: session.action,
     pane: session.pane,
+    ...(state !== "live" && session.reason ? { reason: session.reason } : {}),
+    ...(state === "blocked" && !session.reason ? { reason: UNEXPLAINED } : {}),
     ...(session.launchCwd ? { launchCwd: session.launchCwd } : {}),
     ...(session.launchReason ? { launchReason: session.launchReason } : {}),
     ...((session.launchCwd || session.remoteControl) &&
@@ -286,7 +290,6 @@ export async function launchRole(
     ...(session.initialPrompt ? { initialPrompt: session.initialPrompt } : {}),
     ...(session.harness === "mistral"
       ? {
-          ...(session.reason ? { reason: session.reason } : {}),
           ...(session.instructions !== undefined ? { instructions: session.instructions } : {}),
           ...(session.orientation ? { orientation: session.orientation } : {}),
         }
@@ -362,6 +365,9 @@ export function formatReport(
   );
 }
 
+/** The reason of a blocked session that has no other. */
+const UNEXPLAINED = "The session could not be verified. Inspect its pane";
+
 /** A problem for each blocked session and a blocked runner, as start and stop report them. */
 export function blockedProblems(
   sessions: {
@@ -378,7 +384,7 @@ export function blockedProblems(
       .map((session) =>
         problem(
           session.problemCode ?? "session-blocked",
-          `${session.role}: ${String(session.reason)}`,
+          `${session.role}: ${session.reason ?? UNEXPLAINED}`,
           session.role,
         ),
       ),
@@ -415,7 +421,6 @@ function mergePrompts(roles: RoleResult[], prompts: PromptItem[]): RoleResult[] 
 
 /** How long start waits for a prompt it can type in. */
 const READY_TIMEOUT_MS = 30000;
-const INSTRUCTION_ATTEMPTS = 30;
 /** The longest wait between the launch prompt and the checkout. */
 export const MOVE_TIMEOUT_MS =
   ESTABLISH_TIMEOUT_MS + READY_TIMEOUT_MS + TYPED_TIMEOUT_MS + MOVE_STEP_TIMEOUT_MS;
@@ -462,7 +467,7 @@ async function reachCheckout(
       (session) => session.role === role.role,
     );
   const pane = new ClaudePane(ports, String(role.pane), CHANNEL_SERVER, observe);
-  let group: Group | undefined;
+  let established: Regrouped | undefined;
   try {
     const session = await pane.until(READY_TIMEOUT_MS, () =>
       pane.directory() === null ? null : pane.session,
@@ -478,13 +483,14 @@ async function reachCheckout(
       observe,
       current: () => roleList,
     };
-    ({ group } = await groupingFor("claude").establish(context, session, fresh));
+    established = await groupingFor("claude").establish(context, session, fresh);
     await moveSession(pane, cwd, READY_TIMEOUT_MS, false);
   } catch (error) {
     const exited = error instanceof FrontendExited;
     return {
       ...role,
-      ...(group ? { group } : {}),
+      ...(established ? { group: established.group } : {}),
+      ...(established?.busy ? { busy: true } : {}),
       state: "blocked",
       problemCode:
         exited && role.launchCwd
@@ -500,37 +506,42 @@ async function reachCheckout(
         .join(". "),
     };
   }
-  const moved: RoleResult = { ...role, group, state: "live" };
+  const launched = { ...role };
+  delete launched.reason;
+  const moved: RoleResult = {
+    ...launched,
+    group: established.group,
+    ...(established.busy ? { busy: true } : {}),
+    state: "live",
+  };
   if (handoff) {
     return moved;
   }
-  return { ...moved, ...(await instruct(ports, roleList, role)) };
+  const orientation = await instructMoved(ports, roleList, role.role, role.orientation);
+  return { ...moved, orientation };
 }
 
-/**
- * Send ROLE its startup instructions. One that was not stored is retried for a bounded time, because
- * Claude moves the transcript that the role check reads.
- */
-async function instruct(
-  ports: PanePorts & Ports,
-  { revision, root }: RoleList,
-  role: RoleResult,
-): Promise<Pick<RoleResult, "orientation">> {
-  let { orientation } = role;
-  for (let attempt = 0; attempt < INSTRUCTION_ATTEMPTS; attempt++) {
+/** Schedule the regroup of each session that a turn kept from it. A failure leaves it to the user. */
+function scheduleBusy(ports: PanePorts, roleList: RoleList, roles: RoleResult[]): RoleResult[] {
+  const { root, stateDir } = workspaceLayout(roleList);
+  return roles.map((result) => {
+    const id = roleEntry(roleList, result.role).conversations.claude;
+    if (!result.busy || id === null) {
+      return result;
+    }
+    const regroup: LastRegroup = {
+      at: new Date(ports.now()).toISOString(),
+      action: "scheduled",
+      reason: "The session was busy during start",
+    };
     try {
-      // eslint-disable-next-line no-await-in-loop
-      orientation = (await sendInstructions(ports, root, role.role, revision)) ?? orientation;
-    } catch (error) {
-      orientation = orientation && { ...orientation, reason: errorMessage(error) };
+      scheduleRegroup(ports.tmux, root, result.role);
+      recordRegroup(stateDir, id, regroup);
+      return { ...result, regroup };
+    } catch {
+      return result;
     }
-    if (orientation?.state !== "not-sent") {
-      break;
-    }
-    // eslint-disable-next-line no-await-in-loop
-    await ports.sleep(1000);
-  }
-  return orientation ? { orientation } : {};
+  });
 }
 
 /** Each launched Claude session that is live without its startup instructions, which blocks nothing. */
@@ -543,13 +554,7 @@ function unsentProblems(roles: RoleResult[]): Problem[] {
         orientation !== undefined &&
         ["not-sent", "unavailable"].includes(orientation.state),
     )
-    .map(({ orientation, role }) =>
-      problem(
-        "instructions-not-sent",
-        `${role}: startup instructions not sent: ${String(orientation?.reason)}`,
-        role,
-      ),
-    );
+    .map(({ orientation, role }) => unsentProblem(role, orientation));
 }
 
 type StartPorts = Ports &
@@ -694,7 +699,7 @@ async function startWorkspace(
     options.handoff,
     options.newConversation,
   );
-  const report = prompted.map(
+  const settled = prompted.map(
     (result) => moved.find((candidate) => candidate.role === result.role) ?? result,
   );
   const runnerPorts: RunnerPorts = {
@@ -702,12 +707,15 @@ async function startWorkspace(
     env: ports.env,
   };
   const runner = manageRunner ? reconcileRunner(runnerPorts, root, deliveryNotify) : null;
+  // Last, because a scheduled regroup waits only a bounded time for the locks of start. A held
+  // handoff target is not its role's session yet.
+  const report = options.handoff ? settled : scheduleBusy(ports, confirmedRoleList, settled);
   const problems = [
     ...blockedProblems(report, runner),
     ...unsentProblems(report),
     ...unverifiedGroupProblems(
       // A Codex conversation that is busy at its launch keeps its earlier directory.
-      report.map(({ action, group, groupingStatus, role }) =>
+      report.map(({ action, group, groupingStatus, regroup, role }) =>
         action === "launch-requested" && groupingStatus === "deferred"
           ? {
               role,
@@ -717,7 +725,7 @@ async function startWorkspace(
                 reason: "The Codex conversation is busy",
               },
             }
-          : { role, ...(group ? { group } : {}) },
+          : { role, ...(group ? { group } : {}), ...(regroup ? { regroup } : {}) },
       ),
     ),
     ...threadNameProblems(report),

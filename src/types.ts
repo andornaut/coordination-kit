@@ -195,11 +195,13 @@ export interface Session {
   groupingReason?: string;
   group?: Group;
   /** The last regroup of the conversation. */
-  regroup?: { at: string; action: string; reason?: string };
+  regroup?: LastRegroup;
   missingMarkers?: boolean;
   pane?: string;
   /** The process of a session verified in its checkout or launch directory. */
   frontendPid?: number;
+  /** The directory of that process. */
+  frontendCwd?: string;
   shell?: boolean;
   marker?: string;
   create?: boolean;
@@ -229,10 +231,19 @@ export interface Group {
   reason?: string;
 }
 
+/** `busy` marks a session that was skipped only because a turn runs. */
 export interface Regrouped {
+  busy?: true;
   action: "regrouped" | "unchanged" | "skipped" | "failed" | "scheduled";
   reason?: string;
   group: Group;
+}
+
+/** The last regroup of a conversation, as status shows it. */
+export interface LastRegroup {
+  at: string;
+  action: string;
+  reason?: string;
 }
 
 /** A parsed command line. */

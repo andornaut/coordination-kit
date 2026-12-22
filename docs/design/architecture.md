@@ -201,11 +201,11 @@ handles them behind one interface, `src/session-grouping.ts`, which reads a
 session's group and corrects it. `start`, `status` and
 [`regroup`](../reference/commands.md#regroup) use only that interface.
 
-| Harness | Group                                                                         | Correction                                                                                    |
-| ------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Claude  | The Git repository of the directory in which it registered Remote Control     | Disconnect and reconnect Remote Control in the launch directory, through the session's pane   |
-| Codex   | The conversation's native directory, which `role list` gives as its app needs | Set the directory through the control socket while the conversation is idle, and read it back |
-| Vibe    | None, reported as `unsupported`                                               | None                                                                                          |
+| Harness | Group                                                                         | Correction                                                                                                        |
+| ------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Claude  | The Git repository of the directory in which it registered Remote Control     | Disconnect and reconnect Remote Control in the launch directory, through the session's pane                       |
+| Codex   | The conversation's native directory, which `role list` gives as its app needs | Set the directory through the control socket while no turn runs (state `idle` or `systemError`), and read it back |
+| Vibe    | None, reported as `unsupported`                                               | None                                                                                                              |
 
 Claude shows a registration only in its pane, as the session URL in
 `/remote-control is active`. A resumed conversation reattaches to its earlier
@@ -223,20 +223,34 @@ disconnection. Otherwise it is `unverified`.
 `start` waits up to 30 seconds for the registration. When it has no record, it
 disconnects Remote Control and connects it again in the launch directory. A
 session whose group it cannot verify still moves, works and gets its
-instructions, and `start` reports `group-unverified` and exits 1.
+instructions, and `start` reports `group-unverified` and exits 1. When a turn
+that a wake started was the cause, `start` also schedules a
+[`regroup --when-idle`](../reference/commands.md#regroup) for the session.
 
 `regroup` does the same in a live session, in its pane:
 
 1. `/remote-control`, then "Disconnect this session" in the menu.
 2. `/rename TITLE` with the session's [title](#session-names).
-3. `/cd LAUNCH-DIRECTORY`, when it is not the checkout.
+3. `/cd ROOT/.workspace-kit/group`, when the session launches in the root.
 4. `/remote-control`, and wait for a registration that the pane has not shown.
 5. `/cd CHECKOUT`.
 
 Each step waits a bounded time for the exact screen state or process directory
 and is never repeated. A failed step stops the sequence. When the session is
-then in its launch directory, Workspace Kit tries once to return it to its
-checkout.
+then outside its checkout, Workspace Kit tries once to return it there.
+
+`.workspace-kit/group` is an empty private directory in the root's repository, so
+a registration made there has the same group, and its record names the launch
+directory. `regroup` does not use the root itself, because `/cd` adds the
+instruction files of a directory to the conversation, where the root's would
+stay after the move back. It refuses to run when the directory is not owned and
+empty, or belongs to another repository.
+
+A session that an interrupted `start` or `regroup` left in the root or in that
+directory is `blocked` as `checkout-not-reached`. `regroup` continues from there:
+it reconnects Remote Control when the group is not verified, moves the session to
+its checkout and sends its startup instructions, whose message key keeps them
+from being sent twice.
 
 ## Startup instructions
 

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { resolve } from "node:path";
 
 import { codexTitleMatches } from "./codex-title.ts";
 import { resolveAddresses, roleEntry } from "./coordination-cli.ts";
@@ -71,13 +72,21 @@ export function quote(value: unknown): string {
 }
 
 /**
+ * The empty directory through which `regroup` moves a Claude session that launches in LAUNCH-CWD. It
+ * is in the same repository, so it gives the same group. The launch directory itself does not serve:
+ * `/cd` adds its instruction files to the conversation, where they stay after the move back.
+ */
+export const groupDirectory = (launchCwd: string): string =>
+  resolve(launchCwd, ".workspace-kit/group");
+
+/**
  * Why `/cd CWD` cannot name a checkout, or null. Claude documents no quoting for `/cd`, so only
  * characters that no parser treats specially are accepted.
  */
 export function checkoutPathReason(cwd: string): string | null {
   return cwd.length <= 200 && /^(?:\/[A-Za-z0-9._+-]+)+$/.test(cwd)
     ? null
-    : `Claude cannot be moved to the checkout ${JSON.stringify(cwd)}: its path must have at most ` +
+    : `Claude cannot be moved to ${JSON.stringify(cwd)}: its path must have at most ` +
         "200 characters, only letters, digits, `.`, `_`, `+`, `-` and `/`";
 }
 
@@ -203,6 +212,8 @@ export function modeMatches(
 
 /** Session fields Workspace Kit uses internally and leaves out of reports. */
 const INTERNAL_FIELDS = new Set([
+  "busy",
+  "frontendCwd",
   "frontendPid",
   "missingMarkers",
   "problemCode",
@@ -548,6 +559,13 @@ export function plan(
       if (state === "blocked" && launchCwd !== undefined && runsIn(launchCwd)) {
         problemCode = "checkout-not-reached";
         reason = `Frontend is in its launch directory ${launchCwd}, not its checkout ${cwd}; preserve it`;
+      } else if (
+        state === "blocked" &&
+        launchCwd !== undefined &&
+        runsIn(groupDirectory(launchCwd))
+      ) {
+        problemCode = "checkout-not-reached";
+        reason = `Frontend is in ${groupDirectory(launchCwd)}, not its checkout ${cwd}; preserve it`;
       } else if (state === "blocked") {
         reason =
           harness === "mistral"
@@ -570,7 +588,11 @@ export function plan(
       ...(reason ? { reason } : {}),
       ...(problemCode ? { problemCode } : {}),
       ...((state === "live" || problemCode) && first?.frontends[0]?.pid !== undefined
-        ? { frontendPid: first.frontends[0].pid }
+        ? {
+            frontendPid: first.frontends[0].pid,
+            frontendCwd: String(first.frontends[0].cwd),
+            remoteRequested: first.frontends[0].remoteRequested === true,
+          }
         : {}),
       ...(state === "live" && first
         ? {

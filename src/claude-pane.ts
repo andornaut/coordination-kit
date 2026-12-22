@@ -1,16 +1,11 @@
 // Drive one live Claude session through its tmux pane. Every step waits for an exact screen state,
 // and keys go only to the verified process.
 import { errorMessage } from "./coordination-cli.ts";
-import { classifyPane, type PaneKind } from "./frontend-stop.ts";
+import { classifyPane, PROMPT_REASONS } from "./frontend-stop.ts";
 import type { Session, Sleep, Tmux } from "./types.ts";
 
 /** The MCP server name of the wake channel in each Claude frontend. */
 export const CHANNEL_SERVER = "coordination-kit";
-
-export const PROMPT_REASONS: Partial<Record<PaneKind, string>> = {
-  trust: "Directory-trust prompt is waiting for the user",
-  "other-prompt": "An unrecognized prompt is waiting for the user",
-};
 
 /** One captured character with the attributes that tell a draft from Claude's own text. */
 interface Cell {
@@ -123,7 +118,7 @@ export function viewPane(tmux: Tmux, pane: string, channel: string): PaneView {
   if (mode !== "0") {
     obstacle = "The pane is in copy mode";
   } else if (kind !== "none") {
-    obstacle = PROMPT_REASONS[kind] ?? "The development-channels prompt is waiting";
+    obstacle = PROMPT_REASONS[kind];
   } else if (typed === null) {
     obstacle = "The pane shows no Claude prompt";
   }
@@ -166,7 +161,8 @@ export class ClaudePane {
   }
 
   /**
-   * The directory of the verified session: its checkout or its launch directory. Null when the
+   * The directory of the verified session: its checkout, its launch directory or the group
+   * directory. Null when the
    * identity is not verified. Throws when the frontend ended or another process replaced it.
    */
   directory(): string | null {
@@ -175,12 +171,7 @@ export class ClaudePane {
     if (session?.state === "dead" || session?.state === "missing") {
       throw new FrontendExited("Frontend exited");
     }
-    const directory =
-      session?.state === "live"
-        ? session.cwd
-        : session?.problemCode === "checkout-not-reached"
-          ? session.launchCwd
-          : undefined;
+    const directory = session?.frontendCwd;
     if (directory === undefined || session?.pane !== this.#pane) {
       return null;
     }

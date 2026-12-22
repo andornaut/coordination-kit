@@ -7,6 +7,12 @@ const OPTION = "1. I am using this for local development";
 
 export type PaneKind = "channels" | "other-prompt" | "trust" | "none";
 
+export const PROMPT_REASONS: Record<Exclude<PaneKind, "none">, string> = {
+  channels: "The development-channels prompt is waiting for the user",
+  trust: "Directory-trust prompt is waiting for the user",
+  "other-prompt": "An unrecognized prompt is waiting for the user",
+};
+
 // Classifies captured pane text; only the exact development channel dialog is confirmable.
 export function classifyPane(text: string, channel: string | undefined): PaneKind {
   const lines = text.split("\n").map((line) => line.trim());
@@ -26,6 +32,25 @@ export function classifyPane(text: string, channel: string | undefined): PaneKin
     return "other-prompt";
   }
   return "none";
+}
+
+/** SESSION with the prompt that its pane shows added to its reason, when it is blocked. */
+export function namePrompt<S extends Pick<Session, "pane" | "reason" | "state">>(
+  tmux: Tmux,
+  session: S,
+): S {
+  if (session.state !== "blocked" || !session.pane) {
+    return session;
+  }
+  let kind: PaneKind;
+  try {
+    kind = classifyPane(tmux(["capture-pane", "-p", "-t", session.pane]), "coordination-kit");
+  } catch {
+    return session;
+  }
+  return kind === "none"
+    ? session
+    : { ...session, reason: [session.reason, PROMPT_REASONS[kind]].filter(Boolean).join(". ") };
 }
 
 function hasVisiblePrompt(tmux: Tmux, session: Session, channel: string | undefined): boolean {
@@ -53,7 +78,7 @@ export async function stopFrontend(
   ports: Ports,
   pending: Set<string>,
 ): Promise<StopResult> {
-  const { harness, id, pane, reason, role, state } = session;
+  const { harness, id, pane, role, state } = session;
   const label = { role, harness };
   if (state === "missing" || state === "dead") {
     return { ...label, state: "stopped", action: "already-stopped" };
@@ -65,7 +90,7 @@ export async function stopFrontend(
     return {
       ...label,
       state: "blocked",
-      reason,
+      reason: namePrompt(ports.tmux ?? runTmux, session).reason,
       ...(session.problemCode ? { problemCode: session.problemCode } : {}),
     };
   }

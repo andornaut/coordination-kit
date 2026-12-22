@@ -44,7 +44,7 @@ import {
   workspaceLayout,
 } from "./coordination-cli.ts";
 import { deliveryDiagnostics } from "./delivery-runner.ts";
-import { stopFrontend } from "./frontend-stop.ts";
+import { namePrompt, stopFrontend } from "./frontend-stop.ts";
 import { installedMessaging } from "./installed-kits.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
 import {
@@ -78,6 +78,7 @@ import type {
   Request,
   ResolvedRequest,
   RoleCheckResult,
+  RoleList,
   Session,
   Sleep,
   StartupInstructions,
@@ -451,6 +452,45 @@ export async function sendInstructions(
   return sessions[0]?.orientation;
 }
 
+const INSTRUCTION_ATTEMPTS = 30;
+
+/**
+ * Send ROLE, which just moved to its checkout, its startup instructions. One that was not stored is
+ * retried for a bounded time, because Claude moves the transcript that the role check reads. The
+ * message has a key, so a session that has its instructions does not get them again. BEFORE is the
+ * orientation to report when no attempt gives another.
+ */
+export async function instructMoved(
+  ports: Ports & { sleep: Sleep },
+  { revision, root }: Pick<RoleList, "revision" | "root">,
+  role: string,
+  before: Orientation = { id: "unknown", state: "not-sent" },
+): Promise<Orientation> {
+  let orientation = before;
+  for (let attempt = 0; attempt < INSTRUCTION_ATTEMPTS; attempt++) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      orientation = (await sendInstructions(ports, root, role, revision)) ?? orientation;
+    } catch (error) {
+      orientation = { ...orientation, reason: errorMessage(error) };
+    }
+    if (orientation.state !== "not-sent") {
+      break;
+    }
+    // eslint-disable-next-line no-await-in-loop
+    await ports.sleep(1000);
+  }
+  return orientation;
+}
+
+export const unsentProblem = (role: string, orientation: Orientation | undefined): Problem =>
+  problem(
+    "instructions-not-sent",
+    `${role}: startup instructions not sent: ${String(orientation?.reason)}. ` +
+      `Run workspace-kit instructions --send ${role}`,
+    role,
+  );
+
 const CHECKOUT_PROBLEMS: ProblemCode[] = [
   "checkout-not-reached",
   "checkout-path-unsupported",
@@ -469,14 +509,19 @@ export class LaunchRefused extends Error {
 }
 
 /** A problem for each of SESSIONS whose group is not verified. */
-export function unverifiedGroupProblems(sessions: Pick<Session, "group" | "role">[]): Problem[] {
+export function unverifiedGroupProblems(
+  sessions: Pick<Session, "group" | "regroup" | "role">[],
+): Problem[] {
   return sessions
     .filter(({ group }) => group?.state === "unverified")
-    .map(({ group, role }) =>
+    .map(({ group, regroup, role }) =>
       problem(
         "group-unverified",
-        `${role}: the session's group in its app is not verified: ${String(group?.reason)}. ` +
-          `Run workspace-kit regroup ${role}`,
+        `${role}: the session's group in its app is not verified: ${String(group?.reason)}. ${
+          regroup?.action === "scheduled"
+            ? "A regroup is scheduled for when the session is idle"
+            : `Run workspace-kit regroup ${role}`
+        }`,
         role,
       ),
     );
@@ -614,7 +659,9 @@ async function sessionReport(
     throw new Error("Registry changed; re-plan");
   }
   let sessions: Session[] =
-    inspection.failure === undefined ? planned : unreadablePanes(planned, inspection.failure);
+    inspection.failure === undefined
+      ? planned.map((session) => namePrompt(ports.tmux ?? runTmux, session))
+      : unreadablePanes(planned, inspection.failure);
   if (request.newConversation && sessions.some((session) => session.harness === "codex")) {
     throw new Error("--new creates only Claude and Mistral conversations");
   }
@@ -893,12 +940,15 @@ async function sessionReport(
             : {}),
           instructions,
           orientation,
-          ...(fresh.harness === "mistral" && observed?.state !== "live"
-            ? {
+          ...(observed?.state === "live"
+            ? {}
+            : {
                 reason:
-                  observed?.reason ?? "Vibe native session could not be verified after launch",
-              }
-            : {}),
+                  (observed && namePrompt(tmux, observed).reason) ??
+                  (fresh.harness === "mistral"
+                    ? "Vibe native session could not be verified after launch"
+                    : "The session could not be verified after launch"),
+              }),
           observedState: observed?.state ?? "unverified",
         };
       }

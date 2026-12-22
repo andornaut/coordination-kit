@@ -250,7 +250,11 @@ test("a session that stays in its launch directory is reported, preserved and no
   const stopped = await run(stop, "app");
   assert.equal(stopped.code, 1);
   blocked(stopped.report);
-  assert.deepEqual(tmuxCalls, [], "stop sends no key to it");
+  assert.deepEqual(
+    tmuxCalls.map(([name]) => name),
+    ["capture-pane"],
+    "stop sends no key to it",
+  );
   const unsent = await run(sessions, "instructions", "--send", "app");
   assert.equal(unsent.code, 1);
   blocked({ ...unsent.report });
