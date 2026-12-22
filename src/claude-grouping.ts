@@ -5,13 +5,7 @@ import { execFileSync } from "node:child_process";
 import { lstatSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-import {
-  CHANNEL_SERVER,
-  ClaudePane,
-  FrontendExited,
-  idleObstacle,
-  StepFailed,
-} from "./claude-pane.ts";
+import { ClaudePane, FrontendExited, idleObstacle, StepFailed } from "./claude-pane.ts";
 import { errorMessage, isObject, sessionEntry } from "./coordination-cli.ts";
 import { frontendFile, readPrivateJson, writePrivate } from "./private-file.ts";
 import type { GroupingContext } from "./session-grouping.ts";
@@ -120,8 +114,11 @@ const unverified = (reason: string, directory: string | null = null): Group => (
   reason,
 });
 
-function openPane({ observe, ports }: GroupingContext, session: Session): ClaudePane {
-  return new ClaudePane(ports, String(session.pane), CHANNEL_SERVER, () => observe(session.name));
+export function openPane(
+  { observe, ports }: GroupingContext,
+  { name, pane }: Pick<Session, "name" | "pane">,
+): ClaudePane {
+  return new ClaudePane(ports, String(pane), () => observe(name));
 }
 
 export function inspectClaude(context: GroupingContext, session: Session): Group {
@@ -246,8 +243,7 @@ export async function moveSession(
   idle: boolean,
   trust?: Trust,
 ): Promise<void> {
-  const arrived = () => pane.directory() === directory;
-  await pane.submit(`/cd ${directory}`, readyMs, { idle, needless: arrived });
+  await pane.submit(`/cd ${directory}`, readyMs, { idle, unlessIn: directory });
   await arriveIn(pane, directory, trust);
 }
 
@@ -433,6 +429,10 @@ function showsBusy(pane: ClaudePane): boolean {
   }
 }
 
+/**
+ * Verify the group of a session that `start` just launched, and correct it. SESSION is in its launch
+ * directory. FRESH is whether the launch created the conversation.
+ */
 export async function establishClaude(
   context: GroupingContext,
   session: Session,

@@ -20,7 +20,6 @@ export type CkPort = (root: string, args: string[], env?: Env) => ProcessResult;
 export type DkPort = (args: string[], env?: Env) => ProcessResult;
 
 export interface AppEntry {
-  app: string;
   /** The absolute path of the app instructions, `null` when the file is missing. */
   instructions: string | null;
 }
@@ -219,7 +218,6 @@ export interface Session {
   marker?: string;
   create?: boolean;
   channelConfig?: string;
-  channelServer?: string;
   /** The `--settings` file of a session with a `launchCwd`. */
   settingsFile?: string;
   /** The work items at the launch. */

@@ -4,6 +4,7 @@ import { isAbsolute, resolve, sep } from "node:path";
 
 import workspacePackage from "../package.json" with { type: "json" };
 import { type Problem, problem } from "./problems.ts";
+import { quote } from "./shell-quote.ts";
 
 const coordinationKit = "@andornaut/coordination-kit";
 const deliveryKit = "@andornaut/delivery-kit";
@@ -249,9 +250,12 @@ const workspaceCli: KitCli = {
   label: "Workspace Kit",
 };
 
+/** The CLI of the Workspace Kit installed at ROOT, for a command that runs later. */
+export const workspaceCliPath = (root: string): string =>
+  resolve(root, "node_modules/@andornaut/workspace-kit/dist/cli.js");
+
 /** One line for each kit installed at ROOT: its purpose and its exact command. */
 export function kitCommands(root: string): string[] {
-  const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
   return (
     [
       [coordinationCli, "messages, questions and work items"],

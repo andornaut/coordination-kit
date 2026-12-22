@@ -1,8 +1,7 @@
 // The group of a session in its native app, behind one interface per harness.
-import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { applyClaude, establishClaude, inspectClaude, obstacleClaude } from "./claude-grouping.ts";
+import { applyClaude, inspectClaude, obstacleClaude } from "./claude-grouping.ts";
 import type { PanePorts } from "./claude-pane.ts";
 import { codexThreadGroup, codexThreadGrouping } from "./codex-grouping.ts";
 import {
@@ -12,9 +11,10 @@ import {
   sameSession,
   workspaceLayout,
 } from "./coordination-cli.ts";
+import { workspaceCliPath } from "./installed-kits.ts";
 import { frontendFile, readPrivateJson, writePrivate } from "./private-file.ts";
-import { observeSessions, processes, runTmux } from "./session-observation.ts";
-import { quote } from "./session-plan.ts";
+import { observeSessions, readProcesses, runTmux } from "./session-observation.ts";
+import { quote } from "./shell-quote.ts";
 import type {
   CrewList,
   Group,
@@ -78,18 +78,12 @@ export interface HarnessGrouping {
    * session.
    */
   apply: (context: GroupingContext, session: Session) => Promise<Regrouped>;
-  /**
-   * Verify the group of a session that `start` just launched, and correct it. SESSION is in its
-   * launch directory. FRESH is whether the launch created the conversation.
-   */
-  establish: (context: GroupingContext, session: Session, fresh: boolean) => Promise<Regrouped>;
 }
 
 const claude: HarnessGrouping = {
   inspect: async (context, session) => inspectClaude(context, session),
   obstacle: async (context, session) => obstacleClaude(context, session),
   apply: applyClaude,
-  establish: establishClaude,
 };
 
 /** The control socket and target of a Codex session, or null without a control socket. */
@@ -180,7 +174,6 @@ const codex: HarnessGrouping = {
     }
   },
   apply: applyCodex,
-  establish: applyCodex,
 };
 
 const VIBE_GROUP: Group = {
@@ -192,7 +185,6 @@ const vibe: HarnessGrouping = {
   inspect: async () => VIBE_GROUP,
   obstacle: async () => null,
   apply: async () => ({ action: "unchanged", group: VIBE_GROUP }),
-  establish: async () => ({ action: "unchanged", group: VIBE_GROUP }),
 };
 
 const GROUPINGS: Record<Harness, HarnessGrouping> = { claude, codex, mistral: vibe };
@@ -228,14 +220,15 @@ function runsUnder(all: ProcessInfo[], pid: number, session: Session): boolean {
   return false;
 }
 
-/** Whether SESSION runs the present command. */
-export function ownsCaller({ crewList, ports }: GroupingContext, session: Session): boolean {
-  const all = (ports.processes ?? (() => processes("/proc", crewList.codexControlSocket)))();
-  return (
-    runsUnder(all, ports.pid ?? process.pid, session) ||
-    // The app server, not the frontend, runs the commands of a Codex session.
-    (session.harness === "codex" &&
-      (ports.env ?? process.env).CODEX_THREAD_ID === session.conversation)
+/** Whether one of SESSIONS runs the present command. */
+export function ownsCaller({ crewList, ports }: GroupingContext, sessions: Session[]): boolean {
+  const all = readProcesses(ports, crewList);
+  return sessions.some(
+    (session) =>
+      runsUnder(all, ports.pid ?? process.pid, session) ||
+      // The app server, not the frontend, runs the commands of a Codex session.
+      (session.harness === "codex" &&
+        (ports.env ?? process.env).CODEX_THREAD_ID === session.conversation),
   );
 }
 
@@ -247,7 +240,7 @@ export function runDetached(tmux: Tmux, root: string, args: string[]): void {
     "-u",
     "CODEX_THREAD_ID",
     process.execPath,
-    resolve(root, "node_modules/@andornaut/workspace-kit/dist/cli.js"),
+    workspaceCliPath(root),
     "--root",
     root,
     ...args,

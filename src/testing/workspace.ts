@@ -206,13 +206,13 @@ export function workspace(
       case "capture-pane":
         return clientOf(target)!.screen();
       case "display-message":
-        return "0";
+        return `0\n${clientOf(target)!.screen()}`;
       case "send-keys":
         clientOf(target)!.receive(args.at(-1)!);
         return "";
       case "if-shell":
-        clientOf(target)!.receive(args.at(-1)!.split(" ").at(-1)!);
-        return "";
+        clientOf(target)!.receive(/ (\S+) ;/.exec(args.at(-1)!)![1]!);
+        return "sent";
       default:
         return "";
     }

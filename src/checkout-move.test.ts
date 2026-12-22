@@ -8,14 +8,21 @@ import { join } from "node:path";
 
 import { test, type TestContext } from "vitest";
 
-import { main as check } from "./check.ts";
+import { runCheck } from "./check.ts";
 import { trustSelection } from "./pane-prompt.ts";
-import { main as regroup } from "./regroup.ts";
-import { main as sessions } from "./sessions.ts";
-import { main as startCommand } from "./start.ts";
+import { runRegroup } from "./regroup.ts";
+import { runSessionCommand } from "./sessions.ts";
+import { runStart } from "./start.ts";
+import { command } from "./testing/command.ts";
 import { coordinationKit, crew, type FixtureState } from "./testing/coordination-kit.ts";
 import { installKit } from "./testing/installed-kit.ts";
 import type { Pane, Ports, ProcessInfo } from "./types.ts";
+
+const check = command(runCheck, "check");
+const regroup = command(runRegroup, "regroup");
+const sessions = command(runSessionCommand);
+/** start for the Claude sessions of the crews in ARGV. */
+const start = command(runStart, "start", "--harness", "claude");
 
 /** The literal text that a guarded send types, or the name of its key. */
 const typedKeys = (args: string[]): string => {
@@ -23,9 +30,6 @@ const typedKeys = (args: string[]): string => {
   return / -l "(.*)" ;/.exec(command)?.[1] ?? / (\w+) ;/.exec(command)![1]!;
 };
 
-/** start for the Claude sessions of the crews in ARGV. */
-const start = (ports: Ports, argv: string[]) =>
-  startCommand(ports, ["--harness", "claude", ...argv]);
 const id = "12345678-1234-1234-1234-123456789abc";
 const dialog = [
   "WARNING: Loading development channels",
@@ -92,7 +96,14 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
     /** Whether Down changes the highlighted option. */
     selects: true,
   };
-  const screen = () => [world.screen, promptOf(world.prompt)].join("\n");
+  const shown = () => {
+    const { question } = world;
+    return question
+      ? `Welcome back\n${trustDialog(question.name, question.directory, question.yes)}\n\n`
+      : world.confirmed
+        ? [world.screen, promptOf(world.prompt)].join("\n")
+        : dialog;
+  };
   const process: ProcessInfo = {
     pid: 42,
     harness: "claude",
@@ -142,18 +153,13 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
         return "%1";
       }
       if (args[0] === "capture-pane") {
-        const { question } = world;
-        return question
-          ? `Welcome back\n${trustDialog(question.name, question.directory, question.yes)}\n\n`
-          : world.confirmed
-            ? screen()
-            : dialog;
+        return shown();
       }
       if (args[0] === "send-keys") {
         world.confirmed = true;
       }
       if (args[0] === "display-message") {
-        return world.copyMode ? "1" : "0";
+        return `${world.copyMode ? "1" : "0"}\n${shown()}`;
       }
       if (args[0] === "if-shell") {
         const text = typedKeys(args);
@@ -370,7 +376,7 @@ test("a rejected root origin is reported only for Remote Control launches from t
   const { configure, cwd, root, run, state } = workspace(t);
   const codes = async () => {
     const status = await run(sessions, "status", "app");
-    const checked = await run((ports, args) => check(ports, args), "app");
+    const checked = await run(check, "app");
     return [status, checked].map(({ report }) =>
       report.problems
         .filter((found: any) => found.code === "remote-control-origin-rejected")

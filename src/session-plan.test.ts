@@ -13,13 +13,13 @@ import {
 } from "./session-plan.ts";
 import { launchSession, markPane } from "./sessions.ts";
 import { coordinationKit, crew, type FixtureCrew } from "./testing/coordination-kit.ts";
+import { id } from "./testing/workspace.ts";
 import type { Harness, Pane, ProcessInfo, Session, SessionSettings } from "./types.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 const root = "/fixture";
 const socket = "/tmp/control.sock";
 const cwd = "/fixture/ada";
-const id = (index: number) => `10000000-0000-4000-8000-00000000000${index}`;
 // Resolved settings, as readWorkspaceSettings returns them for a root named "workspace".
 const workspaceDefaults: SessionSettings & { stopTimeoutSeconds: number } = {
   tmuxSessionSuffix: "workspace",
@@ -220,7 +220,7 @@ test("a Claude session on a cleared conversation is still the session", () => {
   // A live frontend still resumed on the cleared ID is live; its markers move to the current ID.
   const live = observe([{ pane, process }], list)[0]!;
   assert.deepEqual([live.state, live.conversation, live.missingMarkers], ["live", id(5), true]);
-  assert.equal(launchSession(live, socket, tmux).action, "markers-repaired");
+  assert.equal(launchSession(live, socket, tmux, root).action, "markers-repaired");
   assert.deepEqual(
     calls.find((args) => args.includes("@session-conversation")),
     ["set-option", "-p", "-t", "%1", "@session-conversation", id(5)],
@@ -231,7 +231,7 @@ test("a Claude session on a cleared conversation is still the session", () => {
   const dead = observe([shell], list)[0]!;
   assert.equal(dead.state, "dead");
   calls.length = 0;
-  launchSession(dead, socket, tmux);
+  launchSession(dead, socket, tmux, root);
   assert.equal(calls[0]![0], "respawn-pane");
   assert.match(calls[0]!.at(-1)!, new RegExp(`'--resume' '${id(5)}'`));
   assert.ok(!calls[0]!.at(-1)!.includes(id(1)));
@@ -407,7 +407,6 @@ test("launches each harness in its mode, with explicit Claude features", () => {
         harness: "claude",
         remoteControl: true,
         channelConfig: "/fixture/channel.json",
-        channelServer: "coordination",
       },
       socket,
     ),
@@ -418,7 +417,7 @@ test("launches each harness in its mode, with explicit Claude features", () => {
       "--mcp-config",
       "/fixture/channel.json",
       "--dangerously-load-development-channels",
-      "server:coordination",
+      "server:coordination-kit",
     ],
   );
 });

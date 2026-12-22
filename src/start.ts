@@ -1,17 +1,12 @@
 import { randomUUID } from "node:crypto";
 
-import { arriveIn, moveSession } from "./claude-grouping.ts";
-import {
-  CHANNEL_SERVER,
-  ClaudePane,
-  FrontendExited,
-  type PanePorts,
-  StepFailed,
-} from "./claude-pane.ts";
+import { arriveIn, establishClaude, moveSession, openPane } from "./claude-grouping.ts";
+import { FrontendExited, type PanePorts, StepFailed } from "./claude-pane.ts";
 import { codexTrust, startCodexThread } from "./codex-thread.ts";
 import { codexThreadName } from "./codex-thread-name.ts";
-import { EXIT_OK, EXIT_PROBLEMS, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
+import { EXIT_OK, EXIT_PROBLEMS, workspaceRoot } from "./command-line.ts";
 import {
+  codexSocket,
   crewCheck,
   crewEntry,
   errorMessage,
@@ -37,7 +32,6 @@ import {
   CODEX_NOT_IDLE,
   type GroupingContext,
   groupingContext,
-  groupingFor,
   recordRegroup,
   scheduleRegroup,
 } from "./session-grouping.ts";
@@ -72,11 +66,11 @@ import type {
 import { withWorkspaceLifecycle, workspaceWakeControl } from "./workspace-lifecycle.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
-export function runnerRunning(status: RunnerStatus): boolean {
+function runnerRunning(status: RunnerStatus): boolean {
   return status.runnerLockHeld || status.loopLockHeld;
 }
 
-export function verifyStarted(status: RunnerStatus, expectedPid: number | undefined): string[] {
+function verifyStarted(status: RunnerStatus, expectedPid: number | undefined): string[] {
   const problems = [];
   if (!status.running) {
     problems.push("runner is not running");
@@ -96,17 +90,24 @@ export function verifyStarted(status: RunnerStatus, expectedPid: number | undefi
   return problems;
 }
 
+/** The problem code that ERROR has of its own. */
+const problemCodeOf = (error: unknown): ProblemCode | undefined =>
+  error instanceof DirectoryNotTrusted || error instanceof LaunchRefused
+    ? error.problemCode
+    : undefined;
+
+/** The outcome of an answered channels prompt. */
+const CONFIRMED = "channel prompt confirmed";
+
 export interface PromptItem {
   name: string;
   pane: string;
-  channel?: string | undefined;
   /** Answer the directory-trust prompt, or throw why not. Without it, the prompt blocks the session. */
   answerTrust?: () => Promise<void>;
   confirmed?: boolean;
   done?: boolean;
   blocked?: string;
-  problemCode?: ProblemCode;
-  result?: string;
+  problemCode?: ProblemCode | undefined;
 }
 
 async function promptStep(ports: PanePorts, item: PromptItem): Promise<PromptItem> {
@@ -116,9 +117,9 @@ async function promptStep(ports: PanePorts, item: PromptItem): Promise<PromptIte
   } catch {
     return { ...item, done: true, blocked: "Launched pane is unavailable" };
   }
-  const kind = classifyPane(text, item.channel);
+  const kind = classifyPane(text);
   if (item.confirmed) {
-    return kind === "channels" ? item : { ...item, done: true, result: "channel prompt confirmed" };
+    return kind === "channels" ? item : { ...item, done: true };
   }
   if (kind === "channels") {
     ports.tmux(["send-keys", "-t", item.pane, "Enter"]);
@@ -129,12 +130,8 @@ async function promptStep(ports: PanePorts, item: PromptItem): Promise<PromptIte
       await item.answerTrust();
       return item;
     } catch (error) {
-      return {
-        ...item,
-        done: true,
-        blocked: errorMessage(error),
-        ...(error instanceof DirectoryNotTrusted ? { problemCode: "directory-not-trusted" } : {}),
-      };
+      const problemCode = problemCodeOf(error);
+      return { ...item, done: true, blocked: errorMessage(error), problemCode };
     }
   }
   return kind === "none" ? item : { ...item, done: true, blocked: PROMPT_REASONS[kind] };
@@ -222,10 +219,7 @@ async function nameThread(
     return {};
   }
   try {
-    const socket = crewList.codexControlSocket;
-    if (socket === null) {
-      throw new Error("crew list reports no Codex control socket");
-    }
+    const socket = codexSocket(crewList);
     return {
       nameStatus: await (ports.codexThreadName ?? codexThreadName)(socket, conversation, name),
     };
@@ -251,7 +245,7 @@ function unfinished(
   }
   const { launchCwd, pane } = session;
   const text = ports.tmux(["capture-pane", "-p", "-J", "-t", pane]);
-  const kind = classifyPane(text, CHANNEL_SERVER);
+  const kind = classifyPane(text);
   const launching = kind === "channels" || trustSelection(text, launchCwd ?? cwd) !== null;
   const stranded =
     session.frontendCwd !== cwd && (kind === "none" || trustSelection(text, cwd) !== null);
@@ -262,7 +256,7 @@ function unfinished(
         pane,
         work,
         ...(launchCwd ? { launchCwd } : {}),
-        ...(launching ? {} : { prompt: "channel prompt confirmed" }),
+        ...(launching ? {} : { prompt: CONFIRMED }),
       }
     : null;
 }
@@ -301,15 +295,12 @@ async function startSession(
     }
     session = await launchPlanned(context, { create, name });
   } catch (error) {
+    const problemCode = problemCodeOf(error);
     return {
       ...label,
       state: "blocked",
       reason: errorMessage(error),
-      ...(error instanceof DirectoryNotTrusted
-        ? { problemCode: "directory-not-trusted" }
-        : error instanceof LaunchRefused && error.problemCode
-          ? { problemCode: error.problemCode }
-          : {}),
+      ...(problemCode ? { problemCode } : {}),
     };
   }
   const { action, groupingReason, groupingStatus, hookReason, launchCwd, orientation, work } =
@@ -363,10 +354,7 @@ async function trustCodex(
   crew: string,
   trust: Trust,
 ): Promise<void> {
-  const socket = crewList.codexControlSocket;
-  if (socket === null) {
-    throw new Error("crew list reports no Codex control socket");
-  }
+  const socket = codexSocket(crewList);
   const call = ports.codexTrust ?? codexTrust;
   const untrusted: string[] = [];
   for (const directory of codexDirectories(crewList, crew)) {
@@ -400,10 +388,7 @@ async function addSession(
   let conversation: string = randomUUID();
   if (harness === "codex") {
     const { base, codexNativeCwd } = crewEntry(crewList, crew);
-    const socket = crewList.codexControlSocket;
-    if (socket === null) {
-      throw new Error("crew list reports no Codex control socket");
-    }
+    const socket = codexSocket(crewList);
     await trustCodex(ports, crewList, crew, trust);
     conversation = await (ports.codexThreadStart ?? startCodexThread)(socket, codexNativeCwd, base);
   }
@@ -433,7 +418,7 @@ async function fillCrews(
     } catch (error) {
       problems.push(
         problem(
-          error instanceof DirectoryNotTrusted ? "directory-not-trusted" : "session-not-created",
+          problemCodeOf(error) ?? "session-not-created",
           `${crew}: no ${harness} session created: ${errorMessage(error)}`,
           crew,
         ),
@@ -482,7 +467,7 @@ export function reconcileRunner(ports: RunnerPorts, root: string, notify: string
  * when stop left the wake pause alone.
  */
 export function formatReport(
-  sessions: unknown[],
+  sessions: object[],
   runner: RunnerResult | null,
   wakes: Json | null,
   problems: Problem[],
@@ -490,7 +475,7 @@ export function formatReport(
   return JSON.stringify(
     {
       schema: 3,
-      sessions: sessions.map(reportedSession),
+      sessions: sessions.map((session) => reportedSession(session)),
       runner,
       wakes,
       problems,
@@ -557,7 +542,7 @@ function mergePrompts(results: SessionResult[], prompts: PromptItem[]): SessionR
           reason: prompt.blocked,
           ...(prompt.problemCode ? { problemCode: prompt.problemCode } : {}),
         }
-      : { ...result, ...(prompt.result ? { prompt: prompt.result } : {}) };
+      : { ...result, prompt: CONFIRMED };
   });
 }
 
@@ -577,9 +562,7 @@ async function reachCheckout(
 ): Promise<SessionResult> {
   const { launchCwd, name, work } = result;
   const { cwd } = sessionEntry(context.crewList, name);
-  const pane = new ClaudePane(context.ports, String(result.pane), CHANNEL_SERVER, () =>
-    context.observe(name),
-  );
+  const pane = openPane(context, result);
   let established: Regrouped | undefined;
   try {
     const session = await pane.until(READY_TIMEOUT_MS, () =>
@@ -592,11 +575,11 @@ async function reachCheckout(
     if (continued && pane.trustSelection(cwd)) {
       await arriveIn(pane, cwd, trust);
     }
-    established = await groupingFor("claude").establish(context, session, result.created);
+    established = await establishClaude(context, session, result.created);
     await moveSession(pane, cwd, READY_TIMEOUT_MS, continued, trust);
   } catch (error) {
     const exited = error instanceof FrontendExited;
-    const untrusted = error instanceof DirectoryNotTrusted;
+    const ownCode = problemCodeOf(error);
     return {
       ...result,
       ...(established ? { group: established.group } : {}),
@@ -605,14 +588,12 @@ async function reachCheckout(
       problemCode:
         exited && launchCwd
           ? "checkout-not-reached"
-          : untrusted
-            ? "directory-not-trusted"
-            : (pane.session?.problemCode ?? "session-blocked"),
+          : (ownCode ?? pane.session?.problemCode ?? "session-blocked"),
       reason: [
         exited
           ? `Frontend exited before it ${launchCwd ? "reached its checkout" : "was ready"}. ` +
             `Run workspace-kit start ${result.crew} --harness claude`
-          : untrusted
+          : ownCode
             ? ""
             : pane.session?.reason,
         exited ? "" : errorMessage(error),
@@ -656,18 +637,6 @@ function scheduleBusy(
   } catch {
     return result;
   }
-}
-
-export async function main(
-  ports: Ports = {},
-  argv: string[] = process.argv.slice(2),
-): Promise<number> {
-  const request = parseCommand(["start", ...argv]);
-  if (request.help) {
-    (ports.output ?? console.log)(helpText("start"));
-    return EXIT_OK;
-  }
-  return runStart(ports, request);
 }
 
 /**
@@ -732,11 +701,9 @@ export async function runStart(ports: Ports, request: Request): Promise<number> 
           return [];
         }
         const directory = launchCwd ?? sessionEntry(crewList, name).cwd;
-        const claude = new ClaudePane(context.ports, pane, CHANNEL_SERVER, () =>
-          context.observe(name),
-        );
+        const claude = openPane(context, { name, pane });
         const answerTrust = () => claude.answerTrust(trust, directory);
-        return [{ name, pane, channel: CHANNEL_SERVER, answerTrust }];
+        return [{ name, pane, answerTrust }];
       }),
     );
     const settled = await Promise.all(

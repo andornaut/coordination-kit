@@ -5,21 +5,25 @@ import { join } from "node:path";
 
 import { test, vi } from "vitest";
 
+import { main } from "./cli.ts";
 import { queueOrientation } from "./session-instructions.ts";
 import { inspectPanes, processes } from "./session-observation.ts";
 import { marker } from "./session-plan.ts";
 import {
   launchSession,
   lockFailure,
-  main as sessions,
   resumeLock,
+  runSessionCommand,
   wakeServer,
 } from "./sessions.ts";
-import { main as start } from "./start.ts";
+import { runStart } from "./start.ts";
+import { command } from "./testing/command.ts";
 import { crew } from "./testing/coordination-kit.ts";
 import { codes, id, SOCKET, workspace } from "./testing/workspace.ts";
 import type { CkPort, Ports, ProcessInfo, Session } from "./types.ts";
 
+const sessions = command(runSessionCommand);
+const start = command(runStart, "start");
 const frontend: ProcessInfo = {
   pid: 42,
   ppid: 41,
@@ -216,17 +220,22 @@ test("a lock failure tells contention from a missing or failing flock", () => {
 test("a new window takes its alphabetical place and existing windows stay put", () => {
   const launchInto = (windows: string) => {
     const calls: string[][] = [];
-    launchSession({ ...session(), name: "coordinator" }, "/managed/socket", (args) => {
-      calls.push(args);
-      if (args[0] === "list-sessions") {
-        return "codex-fixture";
-      }
-      if (args[0] === "list-windows") {
-        assert.deepEqual(args.slice(1, 3), ["-t", "codex-fixture"]);
-        return windows;
-      }
-      return args[0] === "new-window" ? "%9" : "";
-    });
+    launchSession(
+      { ...session(), name: "coordinator" },
+      "/managed/socket",
+      (args) => {
+        calls.push(args);
+        if (args[0] === "list-sessions") {
+          return "codex-fixture";
+        }
+        if (args[0] === "list-windows") {
+          assert.deepEqual(args.slice(1, 3), ["-t", "codex-fixture"]);
+          return windows;
+        }
+        return args[0] === "new-window" ? "%9" : "";
+      },
+      "/fixture",
+    );
     const created = calls.find((args) => args[0] === "new-window") as string[];
     assert.equal(
       calls.some((args) => ["swap-window", "move-window", "respawn-pane"].includes(args[0] ?? "")),
@@ -307,10 +316,15 @@ test("dead resume uses new quoted command and exact markers, never kill or send-
     pane: "%1",
     cwd: "/repo/it's here",
   };
-  launchSession(current, "/managed/socket", (args) => {
-    calls.push(args);
-    return "";
-  });
+  launchSession(
+    current,
+    "/managed/socket",
+    (args) => {
+      calls.push(args);
+      return "";
+    },
+    "/fixture",
+  );
   assert.deepEqual(calls[0].slice(0, 5), ["respawn-pane", "-t", "%1", "-c", current.cwd]);
   assert.match(calls[0][5], /CODEX_CONTROL_SOCKET=/);
   assert.match(calls[0][5], /^tmux set-option -p -t "\$TMUX_PANE" remain-on-exit on && exec /);
@@ -322,10 +336,15 @@ test("dead resume uses new quoted command and exact markers, never kill or send-
 
 test("a missing session joins its existing tmux session", () => {
   const calls: any[] = [];
-  const result = launchSession(session(), "/managed/socket", (args) => {
-    calls.push(args);
-    return args[0] === "list-sessions" ? "codex-fixture" : args[0] === "new-window" ? "%2" : "";
-  });
+  const result = launchSession(
+    session(),
+    "/managed/socket",
+    (args) => {
+      calls.push(args);
+      return args[0] === "list-sessions" ? "codex-fixture" : args[0] === "new-window" ? "%2" : "";
+    },
+    "/fixture",
+  );
   assert.equal(result.action, "launch-requested");
   const created = calls.find((args) => args[0] === "new-window");
   assert.equal(created.includes("codex-fixture:"), true);
@@ -463,11 +482,20 @@ test("instructions --send reaches only a session that is live as its settings sa
   assert.equal(sent.length, 1);
 });
 
-test("help comes from the command table without inspecting the workspace", async () => {
-  await assert.rejects(sessions({}, ["check", "--send"]), /Unknown option --send for check/);
+test("help comes from the command table without inspecting the workspace", async ({
+  onTestFinished,
+}) => {
   let output = "";
+  const print = (value: string) => void (output = value);
+  const spies = [
+    vi.spyOn(console, "log").mockImplementation(print),
+    vi.spyOn(console, "error").mockImplementationOnce(print),
+  ];
+  onTestFinished(() => spies.forEach((spy) => spy.mockRestore()));
+  assert.equal(await main(["check", "--send"], ""), 2);
+  assert.match(output, /Unknown option --send for check/);
   const help = async (...args: string[]) => {
-    await sessions({ output: (value) => (output = value) }, args);
+    assert.equal(await main(args, ""), 0);
     return output;
   };
   const top = await help("--help", "--root", "/nonexistent");

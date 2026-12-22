@@ -1,9 +1,9 @@
 // `workspace-kit stop`: end sessions within a bounded time, by the client's own exit, then SIGTERM, then
 // SIGKILL. The membership and the conversation stay, so the next start resumes them.
-import { CHANNEL_SERVER, viewPane } from "./claude-pane.ts";
+import { sendKeys, viewPane } from "./claude-pane.ts";
 import { interruptCodexTurn } from "./codex-thread.ts";
-import { EXIT_OK, EXIT_PROBLEMS, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
-import { errorMessage, readCrewList, selectedSessions } from "./coordination-cli.ts";
+import { EXIT_OK, EXIT_PROBLEMS, workspaceRoot } from "./command-line.ts";
+import { codexSocket, errorMessage, readCrewList, selectedSessions } from "./coordination-cli.ts";
 import { stopCommandTimeout, stopManagedRunner, workspaceDk } from "./delivery-runner.ts";
 import { namePrompt } from "./pane-prompt.ts";
 import { problem } from "./problems.ts";
@@ -13,7 +13,7 @@ import {
   ownsCaller,
   runDetached,
 } from "./session-grouping.ts";
-import { observeSessions, processes } from "./session-observation.ts";
+import { observeSessions, readProcesses } from "./session-observation.ts";
 import { blockedProblems, formatReport } from "./start.ts";
 import type { Ports, ProcessInfo, Request, Session } from "./types.ts";
 import { withWorkspaceLifecycle, workspaceWakeControl } from "./workspace-lifecycle.ts";
@@ -56,7 +56,7 @@ function show({ ports }: GroupingContext, { harness, pane }: Session): Shown {
   }
   try {
     if (harness === "claude") {
-      const { busy, obstacle, typed } = viewPane(ports.tmux, pane, CHANNEL_SERVER);
+      const { busy, obstacle, typed } = viewPane(ports.tmux, pane);
       return { busy, draft: Boolean(typed), dialog: obstacle !== null };
     }
     const text = ports.tmux(["capture-pane", "-p", "-t", pane]);
@@ -66,21 +66,9 @@ function show({ ports }: GroupingContext, { harness, pane }: Session): Shown {
   }
 }
 
-/** Send KEY while the harness runs in the foreground of its pane outside copy mode. */
 function press({ ports }: GroupingContext, { harness, pane }: Session, key: string): void {
-  const running =
-    harness === "mistral"
-      ? "#{||:#{==:#{pane_current_command},vibe},#{==:#{pane_current_command},vibe-rs}}"
-      : `#{==:#{pane_current_command},${harness}}`;
   try {
-    ports.tmux([
-      "if-shell",
-      "-F",
-      "-t",
-      String(pane),
-      `#{&&:${running},#{==:#{pane_in_mode},0}}`,
-      `send-keys -t ${pane} ${key}`,
-    ]);
+    sendKeys(ports.tmux, String(pane), harness, key);
   } catch {
     // The signals follow.
   }
@@ -116,8 +104,7 @@ class Stopper {
     const at = ports.now();
     // The sessions that stop at the same time share one reading of the process table.
     if (fresh || !this.#snapshot || at - this.#snapshot.at >= POLL_MS / 2) {
-      const read = ports.processes ?? (() => processes("/proc", crewList.codexControlSocket));
-      this.#snapshot = { at, all: read() };
+      this.#snapshot = { at, all: readProcesses(ports, crewList) };
     }
     return this.#snapshot.all.find(
       (process) =>
@@ -240,11 +227,8 @@ class Stopper {
       itemsFree: "Within 90 seconds, when the Codex app server has unloaded the conversation",
     };
     try {
-      if (crewList.codexControlSocket === null) {
-        throw new Error("crew list reports no Codex control socket");
-      }
       const interrupt = ports.codexInterrupt ?? interruptCodexTurn;
-      return (await interrupt(crewList.codexControlSocket, conversation))
+      return (await interrupt(codexSocket(crewList), conversation))
         ? { ...result, interrupted: true }
         : result;
     } catch (error) {
@@ -263,18 +247,6 @@ class Stopper {
   }
 }
 
-export async function main(
-  ports: Ports = {},
-  argv: string[] = process.argv.slice(2),
-): Promise<number> {
-  const request = parseCommand(["stop", ...argv]);
-  if (request.help) {
-    (ports.output ?? console.log)(helpText("stop"));
-    return EXIT_OK;
-  }
-  return runStop(ports, request);
-}
-
 /** Run a parsed `stop` and return its exit code. */
 export async function runStop(ports: Ports, request: Request): Promise<number> {
   const env = ports.env ?? process.env;
@@ -284,7 +256,7 @@ export async function runStop(ports: Ports, request: Request): Promise<number> {
   const context = groupingContext(ports, settings, crewList);
   const names = selectedSessions(crewList, request);
   const selected = observeSessions(crewList, settings, ports, names);
-  if (selected.some((session) => ownsCaller(context, session))) {
+  if (ownsCaller(context, selected)) {
     // The stop would end its own command with the turn that runs it.
     runDetached(context.ports.tmux, root, [
       "stop",

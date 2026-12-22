@@ -4,11 +4,13 @@ import { realpathSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 
 import { UsageError } from "./command-line.ts";
-import { quote } from "./session-plan.ts";
+import { quote } from "./shell-quote.ts";
 import type { Ports, Request } from "./types.ts";
 
 /** The harness does not trust a directory, and the user has not agreed to it. */
-export class DirectoryNotTrusted extends Error {}
+export class DirectoryNotTrusted extends Error {
+  readonly problemCode = "directory-not-trusted";
+}
 
 /** Ask at the terminal, or undefined unless both STDIN and STDERR are one. */
 export function terminalQuestion(

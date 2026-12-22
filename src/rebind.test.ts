@@ -7,10 +7,10 @@ import { test } from "vitest";
 
 import { installCodexPaneHook } from "./codex-pane.ts";
 import { codexTitleMatches, unnamedCodexTitle } from "./codex-title.ts";
-import { parseCommand } from "./command-line.ts";
 import { normaliseCrewList } from "./coordination-cli.ts";
 import { runRebind } from "./rebind.ts";
 import { marker, plan } from "./session-plan.ts";
+import { parseCommand } from "./testing/command.ts";
 import { coordinationKit, crew, type FixtureSession } from "./testing/coordination-kit.ts";
 import type { Pane, Ports, ProcessInfo } from "./types.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";

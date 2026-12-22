@@ -1,5 +1,6 @@
 import { isAbsolute } from "node:path";
 
+import { requireQualified } from "./codex-grouping.ts";
 import { codexProxy, type Transport, withCodexControl } from "./codex-thread-name.ts";
 
 interface ThreadTarget {
@@ -41,15 +42,8 @@ export async function projectCodexThreads(
     }
     ids.add(threadId);
   }
-  return withCodexControl(open, timeoutMs, socket, true, async (client, initialized) => {
-    const userAgent = (initialized as { userAgent?: unknown } | null)?.userAgent;
-    // The qualified server identifies its originator as workspace-kit or codex-tui.
-    if (
-      typeof userAgent !== "string" ||
-      !/^(?:workspace-kit|codex-tui)\/0\.179\.0(?:\s|$)/.test(userAgent)
-    ) {
-      throw new Error("Codex project operations require the qualified app-server 0.179.0");
-    }
+  return withCodexControl(open, timeoutMs, socket, true, async (client, server) => {
+    requireQualified(server);
     const result = await client.call("project/read", { projectId });
     const project = (result as { project?: { id?: unknown; name?: unknown } } | null)?.project;
     if (project?.id !== projectId || typeof project.name !== "string") {

@@ -2,6 +2,8 @@ import { homedir } from "node:os";
 
 import type { Session, Tmux } from "./types.ts";
 
+/** The MCP server name of the wake server in each Claude frontend. */
+export const CHANNEL_SERVER = "coordination-kit";
 const OPTION = "1. I am using this for local development";
 
 /** Claude's question whether to trust a directory, as Claude 2.1.354 shows it. */
@@ -38,13 +40,13 @@ export const PROMPT_REASONS: Record<Exclude<PaneKind, "none">, string> = {
 };
 
 // Classifies captured pane text; only the exact development channel dialog is confirmable.
-export function classifyPane(text: string, channel: string | undefined): PaneKind {
+export function classifyPane(text: string): PaneKind {
   const lines = text.split("\n").map((line) => line.trim());
   if (lines.some((line) => line.includes("Loading development channels"))) {
     const highlighted = lines.some((line) => line === `❯ ${OPTION}`);
     const channels = lines.filter((line) => line.startsWith("Channels:"));
     const exactChannel =
-      channel && channels.length === 1 && channels[0] === `Channels: server:${channel}`;
+      channels.length === 1 && channels[0] === `Channels: server:${CHANNEL_SERVER}`;
     const pointers = lines.filter((line) => line.includes("❯")).length;
     const draft = lines.some((line) => /^[│|]?\s*>\s*\S/.test(line));
     return highlighted && exactChannel && pointers === 1 && !draft ? "channels" : "other-prompt";
@@ -106,7 +108,7 @@ export function namePrompt<S extends Pick<Session, "pane" | "reason" | "state">>
   }
   let kind: PaneKind;
   try {
-    kind = classifyPane(tmux(["capture-pane", "-p", "-t", session.pane]), "coordination-kit");
+    kind = classifyPane(tmux(["capture-pane", "-p", "-t", session.pane]));
   } catch {
     return session;
   }

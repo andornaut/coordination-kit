@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { parseCommand, UsageError } from "./command-line.ts";
+import { UsageError } from "./command-line.ts";
 import { runProjectCommand } from "./project-command.ts";
 import { Refusal } from "./refusal.ts";
+import { parseCommand } from "./testing/command.ts";
 import { coordinationKit, crew, type FixtureState } from "./testing/coordination-kit.ts";
 
 const root = process.cwd();

@@ -3,10 +3,7 @@
 import { errorMessage } from "./coordination-cli.ts";
 import { classifyPane, PROMPT_REASONS, trustSelection } from "./pane-prompt.ts";
 import type { Trust } from "./trust.ts";
-import type { Session, Sleep, Tmux } from "./types.ts";
-
-/** The MCP server name of the wake server in each Claude frontend. */
-export const CHANNEL_SERVER = "coordination-kit";
+import type { Harness, Session, Sleep, Tmux } from "./types.ts";
 
 /** One captured character with the attributes that tell a draft from Claude's own text. */
 interface Cell {
@@ -108,12 +105,14 @@ const DRAFT = "The prompt holds a draft, which Workspace Kit does not clear";
 export const idleObstacle = (view: PaneView): string | null =>
   view.obstacle ?? (view.busy ? "The session is busy" : view.typed ? DRAFT : null);
 
-/** Read a Claude pane. CHANNEL is the wake channel's server name; see classifyPane. */
-export function viewPane(tmux: Tmux, pane: string, channel: string): PaneView {
-  const mode = tmux(["display-message", "-p", "-t", pane, "#{pane_in_mode}"]);
-  const cells = styledLines(tmux(["capture-pane", "-e", "-p", "-t", pane]));
+/** Read a Claude pane. */
+export function viewPane(tmux: Tmux, pane: string): PaneView {
+  const inMode = ["display-message", "-p", "-t", pane, "#{pane_in_mode}"];
+  const capture = ["capture-pane", "-e", "-p", "-t", pane];
+  const [mode, ...screen] = tmux([...inMode, ";", ...capture]).split("\n");
+  const cells = styledLines(screen.join("\n"));
   const lines = cells.map(plain);
-  const kind = classifyPane(lines.join("\n"), channel);
+  const kind = classifyPane(lines.join("\n"));
   const typed = typedText(cells);
   let obstacle: string | null = null;
   if (mode !== "0") {
@@ -124,6 +123,24 @@ export function viewPane(tmux: Tmux, pane: string, channel: string): PaneView {
     obstacle = "The pane shows no Claude prompt";
   }
   return { lines, obstacle, typed, busy: showsTurn(lines) };
+}
+
+/** Send KEYS only while HARNESS runs in the foreground of PANE outside copy mode. Whether they were sent. */
+export function sendKeys(tmux: Tmux, pane: string, harness: Harness, keys: string): boolean {
+  const running =
+    harness === "mistral"
+      ? "#{||:#{==:#{pane_current_command},vibe},#{==:#{pane_current_command},vibe-rs}}"
+      : `#{==:#{pane_current_command},${harness}}`;
+  return (
+    tmux([
+      "if-shell",
+      "-F",
+      "-t",
+      pane,
+      `#{&&:${running},#{==:#{pane_in_mode},0}}`,
+      `send-keys -t ${pane} ${keys} ; display-message -p sent`,
+    ]) === "sent"
+  );
 }
 
 /** A step that did not reach its expected screen state. The message says why. */
@@ -149,7 +166,6 @@ const ANSWERED_TIMEOUT_MS = 2000;
 export class ClaudePane {
   readonly #ports: PanePorts;
   readonly #pane: string;
-  readonly #channel: string;
   readonly #observe: () => Session | undefined;
   #pid: number | undefined;
   /** Whether any key was sent. */
@@ -157,10 +173,9 @@ export class ClaudePane {
   /** The last observation, for reports. */
   session: Session | undefined;
 
-  constructor(ports: PanePorts, pane: string, channel: string, observe: () => Session | undefined) {
+  constructor(ports: PanePorts, pane: string, observe: () => Session | undefined) {
     this.#ports = ports;
     this.#pane = pane;
-    this.#channel = channel;
     this.#observe = observe;
   }
 
@@ -187,7 +202,7 @@ export class ClaudePane {
   }
 
   view(): PaneView {
-    return viewPane(this.#ports.tmux, this.#pane, this.#channel);
+    return viewPane(this.#ports.tmux, this.#pane);
   }
 
   /** Probe until PROBE returns a value or TIMEOUT-MS passes, which gives null. */
@@ -311,17 +326,9 @@ export class ClaudePane {
     throw new StepFailed(PROMPT_REASONS.trust);
   }
 
-  /** Send KEYS only while Claude runs in the foreground outside copy mode. Whether they were sent. */
+  /** See sendKeys. */
   #send(keys: string): boolean {
-    const sent =
-      this.#ports.tmux([
-        "if-shell",
-        "-F",
-        "-t",
-        this.#pane,
-        "#{&&:#{==:#{pane_current_command},claude},#{==:#{pane_in_mode},0}}",
-        `send-keys -t ${this.#pane} ${keys} ; display-message -p sent`,
-      ]) === "sent";
+    const sent = sendKeys(this.#ports.tmux, this.#pane, "claude", keys);
     this.touched ||= sent;
     return sent;
   }
@@ -329,20 +336,22 @@ export class ClaudePane {
   /**
    * Submit COMMAND at an empty prompt, waiting up to READY-MS for one. It is typed once, and Enter
    * is sent once, only when the prompt holds exactly COMMAND. With IDLE, a session that is busy is
-   * not ready. Returns false without typing when NEEDLESS says that nothing is left to do.
+   * not ready. Returns false without typing when the session is in the directory UNLESS-IN.
    */
   async submit(
     command: string,
     readyMs: number,
-    { idle, needless = () => false }: { idle: boolean; needless?: () => boolean },
+    { idle, unlessIn }: { idle: boolean; unlessIn?: string },
   ): Promise<boolean> {
     // tmux parses the text between double quotes.
     if (!/^[A-Za-z0-9 ./_+-]+$/.test(command)) {
       throw new StepFailed("The command has characters that Workspace Kit does not type");
     }
     let obstacle = "The session could not be verified";
+    let directory: string | null = null;
     const look = (): PaneView | null => {
-      if (this.directory() === null) {
+      directory = this.directory();
+      if (directory === null) {
         obstacle = "The session could not be verified";
         return null;
       }
@@ -358,7 +367,7 @@ export class ClaudePane {
     };
     const typed = await this.until(readyMs, () => {
       const view = look();
-      if (needless()) {
+      if (directory !== null && directory === unlessIn) {
         return "needless";
       }
       if (!view) {

@@ -5,10 +5,10 @@
 import { spawn } from "node:child_process";
 import { readlinkSync } from "node:fs";
 import { constants } from "node:os";
-import { resolve } from "node:path";
 
 import { EXIT_PROBLEMS } from "./command-line.ts";
 import { isObject } from "./coordination-cli.ts";
+import { workspaceCliPath } from "./installed-kits.ts";
 import { groupDirectory } from "./session-plan.ts";
 
 /** The hidden command that runs the filter. It is not in the command table or the help. */
@@ -19,7 +19,7 @@ const SIGNALS = ["SIGHUP", "SIGINT", "SIGTERM"] as const;
 
 /** The arguments of node that run COMMAND behind the filter of a session launched in LAUNCH-CWD. */
 export const wakeFilterArgs = (root: string, launchCwd: string, command: string[]): string[] => [
-  resolve(root, "node_modules/@andornaut/workspace-kit/dist/cli.js"),
+  workspaceCliPath(root),
   WAKE_FILTER,
   launchCwd,
   ...command,

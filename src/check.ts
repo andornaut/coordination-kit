@@ -6,7 +6,7 @@
 import { existsSync } from "node:fs";
 
 import { claudeLaunchProblems } from "./claude-launch.ts";
-import { EXIT_OK, EXIT_PROBLEMS, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
+import { EXIT_OK, EXIT_PROBLEMS, workspaceRoot } from "./command-line.ts";
 import {
   coordinationCheck,
   errorMessage,
@@ -21,15 +21,6 @@ import { type Problem, problem, type ProblemCode } from "./problems.ts";
 import { Refusal } from "./refusal.ts";
 import type { Ports, Request, WorkspaceSettings } from "./types.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
-
-export function main(ports: Ports = {}, argv: string[] = process.argv.slice(2)): number {
-  const request = parseCommand(["check", ...argv]);
-  if (request.help) {
-    (ports.output ?? console.log)(helpText("check"));
-    return EXIT_OK;
-  }
-  return runCheck(ports, request);
-}
 
 /** Run a parsed `check`: print its report and return 1 when it lists problems. */
 export function runCheck(ports: Ports, request: Request): number {

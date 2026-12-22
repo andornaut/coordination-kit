@@ -5,7 +5,7 @@ import { codexTitleMatches, unnamedCodexTitle } from "./codex-title.ts";
 import { EXIT_OK, EXIT_PROBLEMS, workspaceRoot } from "./command-line.ts";
 import { ckJson, crewCheck, isObject, readCrewList, workspaceLayout } from "./coordination-cli.ts";
 import { queueOrientation, startupInstructions } from "./session-instructions.ts";
-import { inspectPanes, processes, runTmux } from "./session-observation.ts";
+import { inspectPanes, readProcesses, runTmux } from "./session-observation.ts";
 import { conversationsOf, managedPane, marker } from "./session-plan.ts";
 import { markPane } from "./sessions.ts";
 import type {
@@ -39,7 +39,7 @@ function observe(
 ): Observation | null {
   const crewList = readCrewList(ports, root);
   const socket = crewList.codexControlSocket;
-  const all = (ports.processes ?? (() => processes("/proc", socket)))();
+  const all = readProcesses(ports, crewList);
   const panes = (ports.panes ?? inspectPanes)(all);
   const pane = panes.find((candidate) => candidate.pane === paneId);
   const entry = pane?.name ? crewList.sessions[pane.name] : undefined;
@@ -102,7 +102,7 @@ function sendInstructions(
   if (!work) {
     throw new Error("Coordination Kit did not report the reset session");
   }
-  const instructions = startupInstructions(workspaceLayout(crewList), crewList, entry, work);
+  const instructions = startupInstructions(crewList, entry, work);
   return queueOrientation(ports, root, entry, instructions);
 }
 
@@ -197,12 +197,13 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
           }
           id = candidate;
         }
-        const current = observe(ports, root, selectedSettings, paneId);
+        const current =
+          id === conversation ? original : observe(ports, root, selectedSettings, paneId);
         if (!samePane(original, current, id) || !verifiedCurrent(ports, root, current)) {
           hide();
           return finish("unverified", EXIT_PROBLEMS);
         }
-        await (ports.codexThreadName ?? codexThreadName)(
+        const nameStatus = await (ports.codexThreadName ?? codexThreadName)(
           current.crewList.codexControlSocket!,
           id,
           name,
@@ -211,7 +212,8 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
         const own = marker(name, "codex", id);
         // Until the marker changes, a repeat still sees the reset and sends the instructions.
         const reset = current.pane.marker !== own;
-        if (reset || current.pane.conversation !== id) {
+        const repaired = reset || current.pane.conversation !== id;
+        if (repaired) {
           markPane(
             {
               ...current.entry,
@@ -223,11 +225,12 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
             tmux,
           );
         }
-        const verified = observe(ports, root, selectedSettings, paneId);
+        const changed = repaired || nameStatus === "set";
+        const verified = changed ? observe(ports, root, selectedSettings, paneId) : current;
         if (
           !samePane(original, verified, id) ||
           verified.pane.conversation !== id ||
-          !verifiedCurrent(ports, root, verified)
+          (changed && !verifiedCurrent(ports, root, verified))
         ) {
           hide();
           return finish("unverified", EXIT_PROBLEMS);

@@ -66,9 +66,15 @@ export function runKit(
 
 /** The default CLI port: run the workspace's installed Coordination Kit. */
 // `wake pause` waits up to 30 seconds for in-flight wakes before it answers.
-export function installedCk(timeout = 60000): CkPort {
-  return (root, args, env) =>
-    runKit(installedMessaging(root), ["--root", root, ...args], env, timeout);
+const installedCk: CkPort = (root, args, env) =>
+  runKit(installedMessaging(root), ["--root", root, ...args], env, 60000);
+
+/** The control socket of the Codex app server, or throw without one. */
+export function codexSocket({ codexControlSocket }: Pick<CrewList, "codexControlSocket">): string {
+  if (codexControlSocket === null) {
+    throw new Error("crew list reports no Codex control socket");
+  }
+  return codexControlSocket;
 }
 
 /** Workspace Kit acts for the workspace, never as the calling conversation. */
@@ -82,7 +88,7 @@ export function operatorEnv(env: Env): Env {
 }
 
 function runCk(ports: Ports, root: string, args: string[]): ProcessResult {
-  return (ports.ck ?? installedCk())(root, args, operatorEnv(ports.env ?? process.env));
+  return (ports.ck ?? installedCk)(root, args, operatorEnv(ports.env ?? process.env));
 }
 
 /**
@@ -93,30 +99,22 @@ export function processFailure(result: ProcessResult, fallback = `exit ${result.
   return result.stderr?.trim() || result.error?.message || fallback;
 }
 
-export function ckJson(ports: Ports, root: string, args: string[]): unknown {
+/** The JSON of a Coordination Kit command, which must exit with one of ACCEPTED. */
+function ckOutput(ports: Ports, root: string, args: string[], accepted: number[]) {
   const command = `coordination-kit ${args.slice(0, 2).join(" ")}`;
   const result = runCk(ports, root, args);
-  if (result.error || result.status !== 0) {
+  if (result.error || !accepted.includes(result.status ?? -1)) {
     throw new Error(`${command} failed: ${processFailure(result)}`);
   }
   try {
-    return JSON.parse(result.stdout ?? "");
+    return { output: JSON.parse(result.stdout ?? "") as unknown, status: result.status };
   } catch {
     throw new Error(`${command} printed invalid JSON`);
   }
 }
 
-/**
- * The instructions file of an app or crew entry of `crew list`: an absolute path, or `null` when
- * the file is missing or none applies. Throws on any other value, including a missing field.
- */
-export function instructionsPath(entry: Record<string, unknown>): string | null {
-  const value = entry.instructions;
-  if (value === null || absolute(value)) {
-    return value;
-  }
-  throw new Error("invalid instructions path");
-}
+export const ckJson = (ports: Ports, root: string, args: string[]): unknown =>
+  ckOutput(ports, root, args, [0]).output;
 
 const isConversation = (value: unknown): value is string =>
   typeof value === "string" && CONVERSATION_ID.test(value);
@@ -177,12 +175,12 @@ export function normaliseCrewList(raw: unknown): CrewList {
   if (codexControlSocket !== null && !absolute(codexControlSocket)) {
     throw invalid("codexControlSocket");
   }
-  const instructionsOf = (entry: Record<string, unknown>, name: string) => {
-    try {
-      return instructionsPath(entry);
-    } catch (error) {
-      throw invalid(`${name}: ${errorMessage(error)}`);
+  /** The instructions file of an app or crew, null when it is missing or none applies. */
+  const instructionsOf = ({ instructions }: Record<string, unknown>, name: string) => {
+    if (instructions === null || absolute(instructions)) {
+      return instructions;
     }
+    throw invalid(`${name}: invalid instructions path`);
   };
   if (!Array.isArray(raw.apps)) {
     throw invalid("apps");
@@ -193,7 +191,7 @@ export function normaliseCrewList(raw: unknown): CrewList {
       throw invalid(`app ${isObject(entry) ? String(entry.app) : undefined}`);
     }
     const { app } = entry;
-    apps[app] = { app, instructions: instructionsOf(entry, `app ${app}`) };
+    apps[app] = { instructions: instructionsOf(entry, `app ${app}`) };
   }
   if (!Array.isArray(raw.crews)) {
     throw invalid("crews");
@@ -493,17 +491,8 @@ function normaliseCrewCheck(raw: unknown, passed: boolean): CrewCheckReport {
  * other exits and unexpected output throw.
  */
 export function crewCheck(ports: Ports, root: string, crews: string[]): CrewCheckReport {
-  const result = runCk(ports, root, ["crew", "check", ...crews]);
-  if (result.error || (result.status !== 0 && result.status !== 1)) {
-    throw new Error(`coordination-kit crew check failed: ${processFailure(result)}`);
-  }
-  let output: unknown;
-  try {
-    output = JSON.parse(result.stdout ?? "");
-  } catch {
-    throw new Error("coordination-kit crew check printed invalid JSON");
-  }
-  return normaliseCrewCheck(output, result.status === 0);
+  const { output, status } = ckOutput(ports, root, ["crew", "check", ...crews], [0, 1]);
+  return normaliseCrewCheck(output, status === 0);
 }
 
 /** A `coordination-kit check` report, or {error} when the call failed or printed anything else. */

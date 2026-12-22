@@ -2,18 +2,10 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 
-import { ckJson, crewEntry, errorMessage, isObject } from "./coordination-cli.ts";
+import { ckJson, crewEntry, errorMessage, isObject, workspaceLayout } from "./coordination-cli.ts";
 import { kitCommands } from "./installed-kits.ts";
 import { writePrivate } from "./private-file.ts";
-import type {
-  CrewList,
-  Layout,
-  Orientation,
-  Ports,
-  Session,
-  StartupInstructions,
-  Work,
-} from "./types.ts";
+import type { CrewList, Orientation, Ports, Session, StartupInstructions, Work } from "./types.ts";
 
 /** A path relative to the workspace root when it lies below the root, else the path. */
 function fromRoot(root: string, path: string): string {
@@ -43,12 +35,11 @@ function instructionsSection(root: string, kind: "App" | "Crew", path: string | 
  * instructions follow verbatim, each when Coordination Kit reports it.
  */
 export function startupInstructions(
-  layout: Layout,
   crewList: CrewList,
   session: Pick<Session, "conversation" | "crew" | "cwd" | "harness" | "lead" | "name">,
   { items, lost }: Work,
 ): StartupInstructions {
-  const { root, stateDir } = layout;
+  const { root, stateDir } = workspaceLayout(crewList);
   const { conversation, cwd, harness, lead, name } = session;
   const crew = crewEntry(crewList, session.crew);
   const taken = lost.map(({ item, session: taker }) => `${item} (${taker})`);

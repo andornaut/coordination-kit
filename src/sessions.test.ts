@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { test, type TestContext } from "vitest";
 
 import workspacePackage from "../package.json" with { type: "json" };
-import { main as check } from "./check.ts";
+import { runCheck } from "./check.ts";
 import {
   coordinationCli,
   deliveryCli,
@@ -33,11 +33,15 @@ import {
   orientationKey,
   queueOrientation,
 } from "./session-instructions.ts";
-import { main as sessions, wakeServer } from "./sessions.ts";
+import { runSessionCommand, wakeServer } from "./sessions.ts";
+import { command } from "./testing/command.ts";
 import { coordinationKit, crew, type FixtureState } from "./testing/coordination-kit.ts";
 import { installKit } from "./testing/installed-kit.ts";
 import type { Harness, Ports } from "./types.ts";
 import { ConfigMissing } from "./workspace-settings.ts";
+
+const check = command(runCheck, "check");
+const sessions = command(runSessionCommand);
 
 function workspace(test: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "workspace-kit-session-"));
@@ -623,7 +627,6 @@ test("the wake server runs the exact installed CLI for the workspace root", (t) 
   const session = { harness: "claude" as Harness, conversation: "registered-conversation" };
   const server = "coordination-kit";
   const ready = wakeServer(layout, true, session);
-  assert.equal(ready.channelServer, server);
   assert.deepEqual(JSON.parse(readFileSync(String(ready.channelConfig), "utf8")), {
     mcpServers: {
       [server]: {

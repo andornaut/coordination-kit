@@ -3,11 +3,15 @@ import { join } from "node:path";
 
 import { test, type TestContext } from "vitest";
 
-import { main as start } from "./start.ts";
-import { main as stop } from "./stop.ts";
+import { runStart } from "./start.ts";
+import { runStop } from "./stop.ts";
+import { command } from "./testing/command.ts";
 import { crew } from "./testing/coordination-kit.ts";
 import { type Client, codes, id, SOCKET, workspace } from "./testing/workspace.ts";
 import type { ProcessInfo } from "./types.ts";
+
+const start = command(runStart, "start");
+const stop = command(runStop, "stop");
 
 /** Two Claude sessions and one Codex session that run in one checkout. */
 async function running(t: TestContext, settings: Record<string, unknown> = {}) {

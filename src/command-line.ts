@@ -525,12 +525,3 @@ export function parseCommandLine(argv: string[]): Invocation {
   const request = parseRequest(command, args);
   return request.help ? { kind: "help", command } : { kind: "command", request };
 }
-
-/** Parse a command line that names a command. Unknown commands and options are usage errors. */
-export function parseCommand(argv: string[]): Request {
-  const { at } = scan(argv);
-  if (at === -1) {
-    throw new UsageError("Missing COMMAND");
-  }
-  return parseRequest(argv[at] as string, argv.toSpliced(at, 1));
-}

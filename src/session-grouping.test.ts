@@ -18,10 +18,11 @@ import { join } from "node:path";
 
 import { test, type TestContext } from "vitest";
 
-import { main as regroup } from "./regroup.ts";
-import { main as sessions } from "./sessions.ts";
-import { main as start } from "./start.ts";
+import { runRegroup } from "./regroup.ts";
+import { runSessionCommand } from "./sessions.ts";
+import { runStart } from "./start.ts";
 import { virtualClock } from "./testing/clock.ts";
+import { command } from "./testing/command.ts";
 import { coordinationKit, crew, type FixtureState } from "./testing/coordination-kit.ts";
 import { FakeClaude } from "./testing/fake-claude.ts";
 import { installKit } from "./testing/installed-kit.ts";
@@ -33,9 +34,11 @@ const DIALOG = [
   "❯ 1. I am using this for local development",
   "  2. Exit",
 ].join("\n");
+const regroup = command(runRegroup, "regroup");
+const sessions = command(runSessionCommand);
+const start = command(runStart, "start");
 /** start for the Claude sessions of the crews in ARGV. */
-const startClaude = (ports: Ports, argv: string[]) =>
-  start(ports, ["--harness", "claude", ...argv]);
+const startClaude = command(runStart, "start", "--harness", "claude");
 const conversation = (index: number) => `00000000-0000-4000-8000-00000000000${index}`;
 
 /** A workspace in DIRECTORY whose NAMES are single-crew apps, each with a Claude session that launches in the root. */
@@ -647,7 +650,7 @@ test("no menu key reaches the prompt when a message closes the menu", async (t) 
   const { tmux } = ports;
   ports.tmux = (args) => {
     const text = tmux!(args);
-    if (args[0] === "capture-pane" && app.menu !== null) {
+    if (args[0] === "display-message" && app.menu !== null) {
       app.menu = null;
     }
     return text;

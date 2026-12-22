@@ -46,7 +46,7 @@ export class FakeClaude {
   /** The tmux calls that read or type in the pane. */
   tmux(args: string[]): string {
     if (args[0] === "display-message") {
-      return this.copyMode ? "1" : "0";
+      return `${this.copyMode ? "1" : "0"}\n${this.screen(false)}`;
     }
     if (args[0] === "capture-pane") {
       return this.screen(args.includes("-S"));

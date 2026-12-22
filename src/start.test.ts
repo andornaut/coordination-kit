@@ -17,14 +17,19 @@ import { test } from "vitest";
 
 import { workspaceDk } from "./delivery-runner.ts";
 import { classifyPane } from "./pane-prompt.ts";
-import { main as regroup } from "./regroup.ts";
-import { main as sessions } from "./sessions.ts";
-import { blockedProblems, confirmChannelPrompts, main as start, reconcileRunner } from "./start.ts";
-import { main as stop } from "./stop.ts";
+import { runRegroup } from "./regroup.ts";
+import { runSessionCommand } from "./sessions.ts";
+import { blockedProblems, confirmChannelPrompts, reconcileRunner, runStart } from "./start.ts";
+import { runStop } from "./stop.ts";
+import { command } from "./testing/command.ts";
 import { callsOf, crew } from "./testing/coordination-kit.ts";
 import { codes, id, SOCKET, workspace } from "./testing/workspace.ts";
 import type { Env, Tmux } from "./types.ts";
 
+const regroup = command(runRegroup, "regroup");
+const sessions = command(runSessionCommand);
+const start = command(runStart, "start");
+const stop = command(runStop, "stop");
 const root = "/workspace";
 const notify = ["games-workspace"];
 const atRoot = ["--root", root];
@@ -145,7 +150,7 @@ const dialog = (option = "❯ 1. I am using this for local development") =>
     "",
     " --dangerously-load-development-channels is for local channel development only.",
     "",
-    " Channels: server:fixture-monitor",
+    " Channels: server:coordination-kit",
     "",
     ` ${option}`,
     "   2. Exit",
@@ -153,31 +158,22 @@ const dialog = (option = "❯ 1. I am using this for local development") =>
     " Enter to confirm · Esc to cancel",
   ].join("\n");
 
-const channel = "fixture-monitor";
-const classifyDeliveryChannel = (text: string) => classifyPane(text, channel);
-
 test("only the exact highlighted channel dialog is confirmable", () => {
-  assert.equal(classifyDeliveryChannel(dialog()), "channels");
+  assert.equal(classifyPane(dialog()), "channels");
+  assert.equal(classifyPane(dialog("  1. I am using this for local development")), "other-prompt");
   assert.equal(
-    classifyDeliveryChannel(dialog("  1. I am using this for local development")),
+    classifyPane(dialog().replace("server:coordination-kit", "server:other")),
     "other-prompt",
   );
+  assert.equal(classifyPane(`${dialog()}\n> draft text`), "other-prompt");
+  assert.equal(classifyPane("Do you trust the files in this folder?\n❯ 1. Yes\n  2. No"), "trust");
   assert.equal(
-    classifyDeliveryChannel(dialog().replace("fixture-monitor", "other")),
-    "other-prompt",
-  );
-  assert.equal(classifyDeliveryChannel(`${dialog()}\n> draft text`), "other-prompt");
-  assert.equal(
-    classifyDeliveryChannel("Do you trust the files in this folder?\n❯ 1. Yes\n  2. No"),
-    "trust",
-  );
-  assert.equal(
-    classifyDeliveryChannel(
+    classifyPane(
       "WARNING: Claude Code running in Bypass Permissions mode\n❯ 1. No, exit\n  2. Yes, I accept",
     ),
     "other-prompt",
   );
-  assert.equal(classifyDeliveryChannel("Welcome back\n"), "none");
+  assert.equal(classifyPane("Welcome back\n"), "none");
 });
 
 function fakeClock() {
@@ -200,13 +196,13 @@ test("channel confirmation sends one Enter and never answers other prompts", asy
     return queue.length > 1 ? queue.shift() : queue[0];
   }) as Tmux;
   const results = await confirmChannelPrompts({ tmux, ...fakeClock() }, 5000, [
-    { name: "a", pane: "%1", channel },
-    { name: "b", pane: "%2", channel },
-    { name: "c", pane: "%3", channel },
+    { name: "a", pane: "%1" },
+    { name: "b", pane: "%2" },
+    { name: "c", pane: "%3" },
   ]);
   assert.deepEqual(sent, [["send-keys", "-t", "%1", "Enter"]]);
   const byName = Object.fromEntries(results.map((r) => [r.name, r]));
-  assert.equal(byName.a?.result, "channel prompt confirmed");
+  assert.deepEqual([byName.a?.done, byName.a?.blocked], [true, undefined]);
   assert.match(String(byName.b?.blocked), /Directory-trust/);
   assert.match(String(byName.c?.blocked), /not observed/);
 });

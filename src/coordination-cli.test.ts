@@ -23,9 +23,9 @@ import {
   workspaceLayout,
 } from "./coordination-cli.ts";
 import { coordinationKit, crew } from "./testing/coordination-kit.ts";
+import { id } from "./testing/workspace.ts";
 import type { CrewCheckEntry, Env, ProcessResult } from "./types.ts";
 
-const id = (index: number) => `10000000-0000-4000-8000-00000000000${index}`;
 /** Three sessions of ada/tech share one directory, and games is the crew of the root's own app. */
 const fixture = () => ({
   revision: 7,
@@ -53,8 +53,8 @@ test("the crew list is keyed by crew and session and supplies the layout", () =>
   assert.equal(found.codexControlSocket, "/run/codex.sock");
   assert.deepEqual(workspaceLayout(found), { root: "/games", stateDir: "/games/.workspace-kit" });
   assert.deepEqual(found.apps, {
-    games: { app: "games", instructions: null },
-    ada: { app: "ada", instructions: "/ada/docs/crews/ada.md" },
+    games: { instructions: null },
+    ada: { instructions: "/ada/docs/crews/ada.md" },
   });
   assert.deepEqual(found.crews["ada/tech"]?.sessions, ["ada-tech", "ada-tech-2", "ada-tech-3"]);
   assert.equal(found.crews["ada/tech"]?.instructions, "/ada/docs/crews/tech.md");

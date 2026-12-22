@@ -85,6 +85,12 @@ export function processes(proc: string, socket: string | null): ProcessInfo[] {
   return all;
 }
 
+/** The process table now. */
+export const readProcesses = (
+  ports: Pick<Ports, "processes">,
+  { codexControlSocket }: Pick<CrewList, "codexControlSocket">,
+): ProcessInfo[] => (ports.processes ?? (() => processes("/proc", codexControlSocket)))();
+
 const SHELLS = new Set(["bash", "dash", "fish", "sh", "zsh"]);
 const PANE_FIELDS = [
   "pane_id",
@@ -173,12 +179,11 @@ export function observeSessions(
   settings: SessionSettings,
   ports: Pick<Ports, "panes" | "processes">,
   names: string[],
-  previous?: Session,
 ): Session[] {
   if (!names.length) {
     return [];
   }
-  const all = (ports.processes ?? (() => processes("/proc", crewList.codexControlSocket)))();
+  const all = readProcesses(ports, crewList);
   const panes = (ports.panes ?? inspectPanes)(all);
-  return plan(crewList, { names, settings, previous }, panes, all);
+  return plan(crewList, { names, settings }, panes, all);
 }

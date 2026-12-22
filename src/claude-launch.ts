@@ -8,7 +8,8 @@ import { dirname, resolve } from "node:path";
 import { errorMessage, isObject } from "./coordination-cli.ts";
 import { frontendFile, writePrivate } from "./private-file.ts";
 import { type Problem, problem } from "./problems.ts";
-import { checkoutPathReason, quote } from "./session-plan.ts";
+import { checkoutPathReason } from "./session-plan.ts";
+import { quote } from "./shell-quote.ts";
 import type { Env, Layout, Session, SessionEntry, SessionSettings } from "./types.ts";
 
 /** The settings Workspace Kit reads from one file. Its other content never leaves the reader. */

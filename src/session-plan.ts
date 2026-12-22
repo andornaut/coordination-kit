@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 
 import { codexTitleMatches } from "./codex-title.ts";
-import { sessionEntry } from "./coordination-cli.ts";
+import { CONVERSATION_ID, sessionEntry } from "./coordination-cli.ts";
+import { CHANNEL_SERVER } from "./pane-prompt.ts";
 import type {
   CrewList,
   Harness,
@@ -50,10 +51,6 @@ export function managedPane(
       (conversation) => pane.marker === marker(name, harness, conversation),
     )
   );
-}
-
-export function quote(value: unknown): string {
-  return `'${String(value).replaceAll("'", "'\\''")}'`;
 }
 
 /**
@@ -141,15 +138,12 @@ export function launchArgs(session: LaunchTarget, socket: string | null): string
   if (session.settingsFile) {
     args.push("--settings", session.settingsFile);
   }
-  if (session.channelConfig || session.channelServer) {
-    if (!session.channelConfig || !session.channelServer) {
-      throw new Error("Claude channel needs a configuration and server name");
-    }
+  if (session.channelConfig) {
     args.push(
       "--mcp-config",
       session.channelConfig,
       "--dangerously-load-development-channels",
-      `server:${session.channelServer}`,
+      `server:${CHANNEL_SERVER}`,
     );
   }
   return args;
@@ -195,12 +189,8 @@ const INTERNAL_FIELDS = new Set([
 ]);
 
 /** A session as reports show it: without the internal fields. */
-export function reportedSession(session: unknown): unknown {
-  if (typeof session !== "object" || session === null || Array.isArray(session)) {
-    return session;
-  }
-  return Object.fromEntries(Object.entries(session).filter(([key]) => !INTERNAL_FIELDS.has(key)));
-}
+export const reportedSession = <S extends object>(session: S): S =>
+  Object.fromEntries(Object.entries(session).filter(([key]) => !INTERNAL_FIELDS.has(key))) as S;
 
 export interface FrontendIdentity {
   harness: Harness;
@@ -250,7 +240,7 @@ export function identity(socket: string | null, argv: string[]): FrontendIdentit
     const fresh = optionValue(argv, "--session-id");
     const resume = optionValue(argv, "--resume");
     const id = fresh ?? resume;
-    if ((fresh && resume) || !id || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) {
+    if ((fresh && resume) || !id || !CONVERSATION_ID.test(id)) {
       return null;
     }
     const approval = optionValue(argv, "--approval-policy");
@@ -304,8 +294,6 @@ export const conversationsOf = ({
 export interface PlanOptions {
   names: string[];
   settings: SessionSettings;
-  /** The session as it was observed live before its exit. Its pane stays its own. */
-  previous?: Session | undefined;
 }
 
 /**
@@ -314,19 +302,16 @@ export interface PlanOptions {
  */
 export function plan(
   crewList: CrewList,
-  { names, previous, settings }: PlanOptions,
+  { names, settings }: PlanOptions,
   panes: Pane[],
   processes: ProcessInfo[],
 ): Session[] {
-  return names.map((name) =>
-    planSession(sessionEntry(crewList, name), settings, previous, panes, processes),
-  );
+  return names.map((name) => planSession(sessionEntry(crewList, name), settings, panes, processes));
 }
 
 function planSession(
   entry: SessionEntry,
   settings: SessionSettings,
-  previous: Session | undefined,
   panes: Pane[],
   processes: ProcessInfo[],
 ): Session {
@@ -369,12 +354,9 @@ function planSession(
     (own(frontend.conversation) ||
       (frontend.conversation !== undefined && marked.has(frontend.conversation)) ||
       panes.some((pane) => proven(pane, frontend)));
-  const isPrevious = (pane: Pane) =>
-    previous?.state === "live" && previous.name === name && previous.pane === pane.pane;
   const candidates = panes.filter(
     (pane) =>
       own(pane.conversation) ||
-      isPrevious(pane) ||
       inWindow(pane) ||
       (pane.tmuxSession === tmuxSession && pane.name === name && pane.harness === harness) ||
       pane.frontends.some(ownFrontend),
@@ -389,11 +371,7 @@ function planSession(
     (exited.name === name && exited.harness === harness && own(exited.conversation)) ||
     // A dead pane in the session's window, or with its conversation under an earlier name, has nothing
     // left to preserve.
-    (exited.dead === true && (inWindow(exited) || own(exited.conversation))) ||
-    (isPrevious(exited) &&
-      (!exited.name || exited.name === name) &&
-      (!exited.harness || exited.harness === harness) &&
-      (!exited.conversation || own(exited.conversation)));
+    (exited.dead === true && (inWindow(exited) || own(exited.conversation)));
   /** Whether the one frontend of the live pane is verified in DIRECTORY. */
   const runsIn = (directory: string): boolean =>
     first?.frontends.length === 1 &&

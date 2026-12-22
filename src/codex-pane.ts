@@ -1,7 +1,6 @@
-import { resolve } from "node:path";
-
 import { CODEX_ID } from "./codex-title.ts";
-import { quote } from "./session-plan.ts";
+import { workspaceCliPath } from "./installed-kits.ts";
+import { quote } from "./shell-quote.ts";
 import type { Tmux } from "./types.ts";
 
 const SHORT = "@codex_thread_short";
@@ -20,7 +19,7 @@ function hookCommand(pane: string, root: string) {
   }
   const shell = `${[
     process.execPath,
-    resolve(root, "node_modules/@andornaut/workspace-kit/dist/cli.js"),
+    workspaceCliPath(root),
     "--root",
     root,
     "rebind",

@@ -3,8 +3,8 @@ import { realpathSync } from "node:fs";
 
 import { test } from "vitest";
 
-import { parseCommand } from "./command-line.ts";
 import { runPick } from "./pick.ts";
+import { parseCommand } from "./testing/command.ts";
 import { coordinationKit, crew } from "./testing/coordination-kit.ts";
 import type { Pane, Ports } from "./types.ts";
 

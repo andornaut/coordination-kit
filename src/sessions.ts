@@ -12,16 +12,8 @@ import { dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { checkoutProblem, remoteOriginProblems, writeLaunchSettings } from "./claude-launch.ts";
-import { CHANNEL_SERVER } from "./claude-pane.ts";
 import { installCodexPaneHook, setCodexThreadShort } from "./codex-pane.ts";
-import {
-  EXIT_OK,
-  EXIT_PROBLEMS,
-  helpText,
-  parseCommandLine,
-  UsageError,
-  workspaceRoot,
-} from "./command-line.ts";
+import { EXIT_OK, EXIT_PROBLEMS, workspaceRoot } from "./command-line.ts";
 import {
   countCoordination,
   crewCheck,
@@ -32,11 +24,10 @@ import {
   selectedCrews,
   selectedSessions,
   staleServerProblems,
-  workspaceLayout,
 } from "./coordination-cli.ts";
 import { deliveryDiagnostics } from "./delivery-runner.ts";
 import { installedMessaging } from "./installed-kits.ts";
-import { namePrompt } from "./pane-prompt.ts";
+import { CHANNEL_SERVER, namePrompt } from "./pane-prompt.ts";
 import { frontendFile, writePrivate } from "./private-file.ts";
 import { type Problem, problem, type ProblemCode, restartCommands } from "./problems.ts";
 import {
@@ -47,20 +38,15 @@ import {
   readLastRegroup,
 } from "./session-grouping.ts";
 import { orientationId, queueOrientation, startupInstructions } from "./session-instructions.ts";
-import {
-  inspectPanes,
-  missingTmuxServer,
-  observeSessions,
-  runTmux,
-} from "./session-observation.ts";
+import { inspectPanes, missingTmuxServer, observeSessions } from "./session-observation.ts";
 import {
   launchArgs,
   modeMatches,
-  quote,
   remoteMatches,
   reportedSession,
   verification,
 } from "./session-plan.ts";
+import { quote } from "./shell-quote.ts";
 import type {
   CrewCheckReport,
   Layout,
@@ -155,11 +141,10 @@ export function wakeServer<S extends Pick<Session, "conversation" | "harness" | 
   { root, stateDir }: Pick<Layout, "root" | "stateDir">,
   write: boolean,
   session: S,
-): S & Pick<Session, "channelConfig" | "channelServer"> {
+): S & Pick<Session, "channelConfig"> {
   if (session.harness !== "claude") {
     return session;
   }
-  const server = CHANNEL_SERVER;
   const messaging = installedMessaging(root);
   if (messaging.cli === undefined) {
     throw new Error(messaging.reason);
@@ -169,7 +154,7 @@ export function wakeServer<S extends Pick<Session, "conversation" | "harness" | 
   const content = `${JSON.stringify(
     {
       mcpServers: {
-        [server]: {
+        [CHANNEL_SERVER]: {
           command: process.execPath,
           args: session.launchCwd
             ? wakeFilterArgs(root, session.launchCwd, [process.execPath, ...serve])
@@ -187,7 +172,7 @@ export function wakeServer<S extends Pick<Session, "conversation" | "harness" | 
   if (write && !(stat && readFileSync(path, "utf8") === content)) {
     writePrivate(path, content);
   }
-  return { ...session, channelConfig: path, channelServer: server };
+  return { ...session, channelConfig: path };
 }
 
 function paneMarkers(session: Session) {
@@ -199,7 +184,7 @@ function paneMarkers(session: Session) {
   };
 }
 
-export function markPane(session: Session, tmux: Tmux = runTmux): void {
+export function markPane(session: Session, tmux: Tmux): void {
   for (const [key, value] of Object.entries(paneMarkers(session))) {
     tmux(["set-option", "-p", "-t", String(session.pane), `@${key}`, String(value)]);
   }
@@ -249,15 +234,15 @@ function prepareCodexPaneHook(
 export function launchSession(
   session: Session,
   socket: string | null,
-  tmux: Tmux = runTmux,
-  root?: string,
+  tmux: Tmux,
+  root: string,
 ): Session {
   if (session.state === "live") {
     if (session.missingMarkers) {
       markPane(session, tmux);
     }
     const hookReason =
-      root && session.harness === "codex" && session.threadTitleConfigured && session.pane
+      session.harness === "codex" && session.threadTitleConfigured && session.pane
         ? prepareCodexPaneHook(root, session.pane, tmux, false)
         : undefined;
     return {
@@ -271,7 +256,7 @@ export function launchSession(
   }
   // Quote every token, including the working directory and exact native ID.
   const launchEnv =
-    session.harness === "mistral" && root
+    session.harness === "mistral"
       ? [
           "-u",
           "CODEX_THREAD_ID",
@@ -342,7 +327,7 @@ export function launchSession(
   }
   markPane({ ...session, pane }, tmux);
   const hookReason =
-    root && session.harness === "codex" ? prepareCodexPaneHook(root, pane, tmux, true) : undefined;
+    session.harness === "codex" ? prepareCodexPaneHook(root, pane, tmux, true) : undefined;
   tmux(["set-option", "-w", "-t", pane, "automatic-rename", "off"]);
   tmux(["set-option", "-w", "-t", pane, "allow-rename", "off"]);
   return {
@@ -354,25 +339,9 @@ export function launchSession(
 }
 
 /**
- * Run `status` or `instructions`. Both print one JSON report and exit 0, except that
+ * Run a parsed `status` or `instructions`. Both print one JSON report and exit 0, except that
  * `instructions --send` exits 1 when it reports an orientation as not-sent or unavailable.
  */
-export async function main(
-  ports: Ports = {},
-  argv: string[] = process.argv.slice(2),
-): Promise<number> {
-  const invocation = parseCommandLine(argv);
-  if (invocation.kind === "help") {
-    (ports.output ?? console.log)(helpText(invocation.command));
-    return EXIT_OK;
-  }
-  if (invocation.kind === "version") {
-    throw new UsageError("--version is handled by the CLI");
-  }
-  return runSessionCommand(ports, invocation.request);
-}
-
-/** Run a parsed `status` or `instructions` and return its exit code. */
 export async function runSessionCommand(ports: Ports, request: Request): Promise<number> {
   const { command } = request;
   if (command !== "status" && command !== "instructions") {
@@ -506,7 +475,7 @@ function sendInstructions(context: GroupingContext, name: string, work: Work): O
   if (!session) {
     return { id: "unknown", state: "not-sent", reason: RECORD_CHANGED };
   }
-  const instructions = startupInstructions(workspaceLayout(crewList), crewList, session, work);
+  const instructions = startupInstructions(crewList, session, work);
   const problems = sessionProblems(context, session).map(({ message }) => message);
   if (session.state !== "live" || problems.length) {
     return {
@@ -582,7 +551,7 @@ export async function launchPlanned(
     target = writeLaunchSettings(
       { stateDir },
       wakeServer({ root, stateDir }, true, { ...planned, ...(create ? { create } : {}) }),
-      startupInstructions({ root, stateDir }, crewList, planned, work).path,
+      startupInstructions(crewList, planned, work).path,
       ports.env ?? process.env,
     );
   }
@@ -599,7 +568,7 @@ export async function launchPlanned(
     observed.harness === "codex" &&
     codexControlSocket
   ) {
-    const grouped = await groupingFor("codex").establish(context, observed, false);
+    const grouped = await groupingFor("codex").apply(context, observed);
     const statuses = {
       regrouped: "set",
       unchanged: "unchanged",
@@ -661,8 +630,8 @@ function instructionsReport(context: GroupingContext, request: Request) {
   const sessions = observed.map((session): Session => {
     const work = workOf(check, session.name);
     return {
-      ...(reportedSession(session) as Session),
-      instructions: startupInstructions(workspaceLayout(crewList), crewList, session, work),
+      ...reportedSession(session),
+      instructions: startupInstructions(crewList, session, work),
       ...(request.send ? { orientation: sendInstructions(context, session.name, work) } : {}),
     };
   });
@@ -776,7 +745,7 @@ async function statusReport(context: GroupingContext, request: Request) {
     wakes: { paused },
     coordination,
     delivery: { managed: settings.deliveryManaged, ...delivery },
-    sessions: sessions.map((session) => reportedSession(session) as Session),
+    sessions: sessions.map((session) => reportedSession(session)),
     problems,
     warnings,
   };

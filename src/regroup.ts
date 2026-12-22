@@ -1,5 +1,5 @@
 // `workspace-kit regroup`: put live sessions under their group in the native app, without a restart.
-import { EXIT_OK, EXIT_PROBLEMS, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
+import { EXIT_OK, EXIT_PROBLEMS, workspaceRoot } from "./command-line.ts";
 import {
   crewCheck,
   errorMessage,
@@ -113,7 +113,7 @@ class Regroup {
     if (group.state !== "unverified" && !stranded) {
       return { action: "unchanged", ...(group.reason ? { reason: group.reason } : {}), group };
     }
-    if (schedule && ownsCaller(this.#context, session)) {
+    if (schedule && ownsCaller(this.#context, [session])) {
       scheduleRegroup(this.#context.ports.tmux, this.#context.crewList.root, name);
       const reason = "This session runs the command, so it is regrouped once it is idle";
       return { action: "scheduled", reason, group };
@@ -196,18 +196,6 @@ function regroupProblems(results: Result[]): Problem[] {
       : []),
     ...(isUnsent(orientation) ? [unsentProblem(name, orientation)] : []),
   ]);
-}
-
-export async function main(
-  ports: Ports = {},
-  argv: string[] = process.argv.slice(2),
-): Promise<number> {
-  const request = parseCommand(["regroup", ...argv]);
-  if (request.help) {
-    (ports.output ?? console.log)(helpText("regroup"));
-    return EXIT_OK;
-  }
-  return runRegroup(ports, request);
 }
 
 /** Run a parsed `regroup` and return its exit code. */
