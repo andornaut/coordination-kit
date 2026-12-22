@@ -193,6 +193,9 @@ export interface Session {
   hookReason?: string;
   groupingStatus?: "unchanged" | "set" | "deferred" | "failed";
   groupingReason?: string;
+  group?: Group;
+  /** The last regroup of the conversation. */
+  regroup?: { at: string; action: string; reason?: string };
   missingMarkers?: boolean;
   pane?: string;
   /** The process of a session verified in its checkout or launch directory. */
@@ -215,6 +218,23 @@ export interface Session {
   roleCheck?: unknown;
 }
 
+/**
+ * The group of a session in its native app. `none` is a session without a group: not live, or not
+ * configured for one.
+ */
+export interface Group {
+  state: "verified" | "unverified" | "none" | "unsupported";
+  /** The directory that decides the group, null when it is not known. */
+  directory: string | null;
+  reason?: string;
+}
+
+export interface Regrouped {
+  action: "regrouped" | "unchanged" | "skipped" | "failed" | "scheduled";
+  reason?: string;
+  group: Group;
+}
+
 /** A parsed command line. */
 export interface Request {
   command: string;
@@ -230,6 +250,8 @@ export interface Request {
   pane?: string;
   /** project-check and project-assign: the exact native Codex project ID. */
   project?: string;
+  /** regroup: wait until each session is idle. */
+  whenIdle?: boolean;
   /** handoff-open: the explicit target harness. */
   harness?: Harness;
 }
@@ -314,6 +336,13 @@ export interface Ports {
     target: { threadId: string; cwd: string; nativeCwd: string },
     verifyBinding: () => void,
   ) => Promise<"unchanged" | "set" | "deferred">;
+  /** Read where a Codex thread is, without a change. */
+  codexThreadGroup?: (
+    socket: string,
+    target: { threadId: string; cwd: string; nativeCwd: string },
+  ) => Promise<{ directory: string; idle: boolean }>;
+  /** This process, whose ancestors show which session runs the command. */
+  pid?: number;
   /** Launch the sessions `start` selected; see launchSessions. */
   launchSessions?: (
     ports: Ports,

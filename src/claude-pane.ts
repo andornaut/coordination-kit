@@ -4,6 +4,9 @@ import { errorMessage } from "./coordination-cli.ts";
 import { classifyPane, type PaneKind } from "./frontend-stop.ts";
 import type { Session, Sleep, Tmux } from "./types.ts";
 
+/** The MCP server name of the wake channel in each Claude frontend. */
+export const CHANNEL_SERVER = "coordination-kit";
+
 export const PROMPT_REASONS: Partial<Record<PaneKind, string>> = {
   trust: "Directory-trust prompt is waiting for the user",
   "other-prompt": "An unrecognized prompt is waiting for the user",
@@ -88,11 +91,26 @@ export interface PaneView {
   obstacle: string | null;
   /** See typedText. */
   typed: string | null;
+  /** Claude is working on a turn. */
+  busy: boolean;
 }
 
-/** Whether LINES show that Claude registered Remote Control. A conversation can quote the message. */
-export const showsRegistration = (lines: string[]): boolean =>
-  lines.some((line) => /^\s*(?:[^\s\w/"'`]\s+)?\/remote-control is active\b/.test(line));
+const promptIndex = (lines: string[]): number =>
+  lines.findLastIndex((line) => line.startsWith(PROMPT));
+
+/** Whether the footer below the prompt, or the status just above it, says that a turn runs. */
+function showsTurn(lines: string[]): boolean {
+  const prompt = promptIndex(lines);
+  return lines
+    .slice(Math.max(0, prompt - 6))
+    .some((line, index) => index !== Math.min(prompt, 6) && /\besc to interrupt\b/.test(line));
+}
+
+const DRAFT = "The prompt holds a draft, which Workspace Kit does not clear";
+
+/** Why an idle session with an empty prompt is not what VIEW shows, or null. */
+export const idleObstacle = (view: PaneView): string | null =>
+  view.obstacle ?? (view.busy ? "The session is busy" : view.typed ? DRAFT : null);
 
 /** Read a Claude pane. CHANNEL is the wake channel's server name; see classifyPane. */
 export function viewPane(tmux: Tmux, pane: string, channel: string): PaneView {
@@ -109,7 +127,7 @@ export function viewPane(tmux: Tmux, pane: string, channel: string): PaneView {
   } else if (typed === null) {
     obstacle = "The pane shows no Claude prompt";
   }
-  return { lines, obstacle, typed };
+  return { lines, obstacle, typed, busy: showsTurn(lines) };
 }
 
 /** A step that did not reach its expected screen state. The message says why. */
@@ -135,6 +153,8 @@ export class ClaudePane {
   readonly #channel: string;
   readonly #observe: () => Session | undefined;
   #pid: number | undefined;
+  /** Whether any key was sent. */
+  touched = false;
   /** The last observation, for reports. */
   session: Session | undefined;
 
@@ -191,9 +211,67 @@ export class ClaudePane {
     }
   }
 
+  /** The pane's text with its scrollback. */
+  history(): string[] {
+    const { tmux } = this.#ports;
+    return tmux(["capture-pane", "-p", "-J", "-S", "-", "-t", this.#pane]).split("\n");
+  }
+
+  /** How many lines of the pane and its scrollback match PATTERN. */
+  count(pattern: RegExp): number {
+    return this.history().filter((line) => pattern.test(line)).length;
+  }
+
+  /** Wait until more than BEFORE lines match PATTERN, which is Claude's confirmation of WHAT. */
+  async expectMore(
+    pattern: RegExp,
+    before: number,
+    timeoutMs: number,
+    what: string,
+  ): Promise<void> {
+    if (!(await this.until(timeoutMs, () => (this.count(pattern) > before ? true : null)))) {
+      throw new StepFailed(`Claude did not confirm ${what}`);
+    }
+  }
+
+  /** The selected item of the open menu that contains ITEM, or null when that menu is not open. */
+  menuSelection(item: string): string | null {
+    const lines = this.view().lines;
+    // A conversation can quote the menu, but only above the prompt.
+    const menu = lines
+      .slice(promptIndex(lines) + 1)
+      .map((line) => line.replaceAll(/^[\s│|]+|[\s│|]+$/g, ""));
+    const at = menu.findIndex((line) => line.replace(/^❯ +/, "") === item);
+    if (at < 0) {
+      return null;
+    }
+    // Claude can echo the command that opened the menu just above it.
+    const start = menu.findLastIndex((line, index) => index < at && line === "") + 1;
+    const end = menu.findIndex((line, index) => index > at && line === "");
+    const selected = menu
+      .slice(start, end < 0 ? menu.length : end)
+      .map((line) => /^❯ +([^\s/].*)$/.exec(line)?.[1])
+      .filter((line) => line !== undefined);
+    return selected.length === 1 ? selected[0]! : null;
+  }
+
+  /** Send KEY to the open menu that contains ITEM while SELECTED is selected. */
+  menuKey(item: string, selected: string, key: "Up" | "Enter"): void {
+    if (this.directory() === null || this.menuSelection(item) !== selected || !this.#send(key)) {
+      throw new StepFailed("The Remote Control menu changed");
+    }
+  }
+
+  /** Close the menu that contains ITEM if it is open. */
+  closeMenu(item: string): void {
+    if (this.directory() !== null && this.menuSelection(item) !== null) {
+      this.#send("Escape");
+    }
+  }
+
   /** Send KEYS only while Claude runs in the foreground outside copy mode. Whether they were sent. */
   #send(keys: string): boolean {
-    return (
+    const sent =
       this.#ports.tmux([
         "if-shell",
         "-F",
@@ -201,19 +279,20 @@ export class ClaudePane {
         this.#pane,
         "#{&&:#{==:#{pane_current_command},claude},#{==:#{pane_in_mode},0}}",
         `send-keys -t ${this.#pane} ${keys} ; display-message -p sent`,
-      ]) === "sent"
-    );
+      ]) === "sent";
+    this.touched ||= sent;
+    return sent;
   }
 
   /**
    * Submit COMMAND at an empty prompt, waiting up to READY-MS for one. It is typed once, and Enter
-   * is sent once, only when the prompt holds exactly COMMAND. Returns false without typing when
-   * NEEDLESS says that the command has nothing left to do.
+   * is sent once, only when the prompt holds exactly COMMAND. With IDLE, a session that is busy is
+   * not ready. Returns false without typing when NEEDLESS says that nothing is left to do.
    */
   async submit(
     command: string,
     readyMs: number,
-    needless: () => boolean = () => false,
+    { idle, needless = () => false }: { idle: boolean; needless?: () => boolean },
   ): Promise<boolean> {
     // tmux parses the text between double quotes.
     if (!/^[A-Za-z0-9 ./_+-]+$/.test(command)) {
@@ -232,7 +311,7 @@ export class ClaudePane {
         obstacle = `The pane cannot be read: ${errorMessage(error)}`;
         return null;
       }
-      obstacle = view.obstacle ?? "";
+      obstacle = view.obstacle ?? (idle && view.busy ? "The session is busy" : "");
       return obstacle ? null : view;
     };
     const typed = await this.until(readyMs, () => {
@@ -244,7 +323,7 @@ export class ClaudePane {
         return null;
       }
       if (view.typed) {
-        obstacle = "The prompt holds a draft, which Workspace Kit does not clear";
+        obstacle = DRAFT;
         return null;
       }
       obstacle = "tmux did not accept the keys";

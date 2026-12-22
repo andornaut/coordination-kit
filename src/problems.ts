@@ -36,12 +36,16 @@ export type ProblemCode =
   // status, instructions, start, stop
   | "session-blocked"
   | "checkout-not-reached"
+  // status, start
+  | "group-unverified"
+  // regroup
+  | "regroup-skipped"
+  | "regroup-failed"
   // start, stop
   | "runner-blocked"
   // start
   | "skills-install-failed"
   | "instructions-not-sent"
-  | "remote-control-not-registered"
   | "codex-thread-name-failed"
   | "codex-thread-grouping-failed"
   | "codex-pane-hook-failed"

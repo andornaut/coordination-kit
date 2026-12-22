@@ -1,19 +1,12 @@
 // What a Claude session launched outside its checkout needs: the settings that `/cd` does not load,
 // and the checks of the checkout and the workspace root before the launch.
 import { execFileSync } from "node:child_process";
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 
 import { errorMessage, isObject } from "./coordination-cli.ts";
+import { frontendFile, writePrivate } from "./private-file.ts";
 import { type Problem, problem } from "./problems.ts";
 import { checkoutPathReason, quote } from "./session-plan.ts";
 import type { Env, Layout, RoleEntry, Session, SessionSettings } from "./types.ts";
@@ -184,7 +177,7 @@ export function hooksDisabled(root: string, cwd: string, env: Env): boolean {
 }
 
 /** Longer than start's waits for the launch prompt, 60 seconds, and the move, MOVE_TIMEOUT_MS. */
-const PROMPT_WAIT_SECONDS = 300;
+const PROMPT_WAIT_SECONDS = 600;
 
 /**
  * The SessionStart group that gives a session PROMPT-FILE's text once its process is in CWD. Claude
@@ -279,22 +272,6 @@ export function checkoutProblem(
   }
 }
 
-/** Replace an owned private file, or create it. */
-function writePrivate(path: string, text: string): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const stat = lstatSync(path, { throwIfNoEntry: false });
-  if (stat && (!stat.isFile() || stat.uid !== process.getuid?.())) {
-    throw new Error("Claude launch file is not an owned file");
-  }
-  const temporary = `${path}.${process.pid}.tmp`;
-  try {
-    writeFileSync(temporary, text, { flag: "wx", mode: 0o600 });
-    renameSync(temporary, path);
-  } finally {
-    rmSync(temporary, { force: true });
-  }
-}
-
 /**
  * Write the settings file of a Claude session that launches outside its checkout, and with a PROMPT
  * the file that its hook delivers. Both are private: hook commands are the user's. Each launch
@@ -311,8 +288,8 @@ export function writeLaunchSettings<
   if (session.harness !== "claude") {
     return session;
   }
-  const path = resolve(stateDir, "session-frontends", `${session.id}.settings.json`);
-  const promptFile = resolve(stateDir, "session-frontends", `${session.id}.prompt.txt`);
+  const path = frontendFile(stateDir, String(session.id), "settings.json");
+  const promptFile = frontendFile(stateDir, String(session.id), "prompt.txt");
   rmSync(promptFile, { force: true });
   const settings = session.launchCwd ? checkoutSettings(session.cwd, env) : {};
   if (session.launchCwd && prompt !== undefined) {

@@ -2,12 +2,13 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { ESTABLISH_TIMEOUT_MS, MOVE_STEP_TIMEOUT_MS, moveSession } from "./claude-grouping.ts";
 import {
+  CHANNEL_SERVER,
   ClaudePane,
   FrontendExited,
   type PanePorts,
   PROMPT_REASONS,
-  showsRegistration,
   StepFailed,
   TYPED_TIMEOUT_MS,
 } from "./claude-pane.ts";
@@ -36,19 +37,21 @@ import {
 import { classifyPane } from "./frontend-stop.ts";
 import { BUNDLED_SKILLS, type SkillSync, startSkillSync } from "./managed-skills.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
+import { groupingFor } from "./session-grouping.ts";
 import { observeRegisteredSessions, runTmux } from "./session-observation.ts";
 import { modeMatches, remoteMatches, reportedSession } from "./session-plan.ts";
 import {
-  CHANNEL_SERVER,
   LaunchRefused,
   launchSessions,
   resumeLock,
   sendInstructions,
+  unverifiedGroupProblems,
 } from "./sessions.ts";
 import type {
   CodexThreadNamePort,
   DkPort,
   Env,
+  Group,
   Json,
   Layout,
   NameStatus,
@@ -166,8 +169,8 @@ export interface RoleResult {
   /** The directory a Claude session launched in before moving to its checkout. */
   launchCwd?: string;
   launchReason?: string;
-  /** The session moved before Claude reported that it registered Remote Control. */
-  unregistered?: boolean;
+  /** The group of a launched Claude session. */
+  group?: Group;
   roleCheck?: unknown;
   prompt?: string | undefined;
   conversation?: string | null;
@@ -271,7 +274,7 @@ export async function launchRole(
     pane: session.pane,
     ...(session.launchCwd ? { launchCwd: session.launchCwd } : {}),
     ...(session.launchReason ? { launchReason: session.launchReason } : {}),
-    ...(session.launchCwd &&
+    ...((session.launchCwd || session.remoteControl) &&
     session.action === "launch-requested" &&
     session.orientation &&
     !options.handoff
@@ -410,24 +413,21 @@ function mergePrompts(roles: RoleResult[], prompts: PromptItem[]): RoleResult[] 
   });
 }
 
-/** How long start waits for Claude to register Remote Control before it moves the session anyway. */
-const REGISTRATION_TIMEOUT_MS = 30000;
 /** How long start waits for a prompt it can type in. */
 const READY_TIMEOUT_MS = 30000;
-/** How long a session may take to move to its checkout once its command is submitted. */
-const CHECKOUT_TIMEOUT_MS = 60000;
 const INSTRUCTION_ATTEMPTS = 30;
 /** The longest wait between the launch prompt and the checkout. */
 export const MOVE_TIMEOUT_MS =
-  REGISTRATION_TIMEOUT_MS + READY_TIMEOUT_MS + TYPED_TIMEOUT_MS + CHECKOUT_TIMEOUT_MS;
+  ESTABLISH_TIMEOUT_MS + READY_TIMEOUT_MS + TYPED_TIMEOUT_MS + MOVE_STEP_TIMEOUT_MS;
 
 /**
- * Move each launched session that starts outside its checkout there, then send it its startup
- * instructions. Claude groups a session by the repository of its directory when it registers Remote
- * Control, so the move waits for the registration. Sessions proceed independently.
+ * Verify the group of each launched session, move it to its checkout, and then send it its startup
+ * instructions. The group is the repository of the directory in which the session registers, so it
+ * comes before the move. Sessions proceed independently. FRESH is whether the launch created the
+ * conversations.
  *
  * A held target of HANDOFF gets no instructions: its launch settings deliver its prompt. A session
- * that does not arrive is blocked and preserved.
+ * that does not arrive is blocked and preserved. One whose group is not verified still moves.
  */
 export function reachCheckouts(
   ports: PanePorts & Ports,
@@ -435,8 +435,11 @@ export function reachCheckouts(
   settings: WorkspaceSettings,
   roles: RoleResult[],
   handoff: ResolvedRequest["handoff"],
+  fresh: boolean,
 ): Promise<RoleResult[]> {
-  return Promise.all(roles.map((role) => reachCheckout(ports, roleList, settings, role, handoff)));
+  return Promise.all(
+    roles.map((role) => reachCheckout(ports, roleList, settings, role, handoff, fresh)),
+  );
 }
 
 async function reachCheckout(
@@ -445,6 +448,7 @@ async function reachCheckout(
   settings: WorkspaceSettings,
   role: RoleResult,
   handoff: ResolvedRequest["handoff"],
+  fresh: boolean,
 ): Promise<RoleResult> {
   const { cwd } = roleEntry(roleList, role.role);
   const target = handoff
@@ -453,47 +457,50 @@ async function reachCheckout(
         fresh: role.conversation ? { [role.role]: role.conversation } : {},
       }
     : {};
-  const pane = new ClaudePane(ports, String(role.pane), CHANNEL_SERVER, () =>
+  const observe = () =>
     observeRegisteredSessions(roleList, settings, ports, undefined, target).find(
       (session) => session.role === role.role,
-    ),
-  );
-  const arrived = () => pane.directory() === cwd;
-  let unregistered = false;
+    );
+  const pane = new ClaudePane(ports, String(role.pane), CHANNEL_SERVER, observe);
+  let group: Group | undefined;
   try {
-    if (settings.claude.remoteControl) {
-      const seen = await pane.until(REGISTRATION_TIMEOUT_MS, () =>
-        arrived() || (pane.directory() !== null && showsRegistration(pane.view().lines))
-          ? true
-          : null,
-      );
-      unregistered = seen === null;
+    const session = await pane.until(READY_TIMEOUT_MS, () =>
+      pane.directory() === null ? null : pane.session,
+    );
+    if (!session) {
+      throw new StepFailed("The session could not be verified");
     }
-    await pane.submit(`/cd ${cwd}`, READY_TIMEOUT_MS, () => pane.session?.state === "live");
-    if (!(await pane.until(CHECKOUT_TIMEOUT_MS, () => arrived() || null))) {
-      throw new StepFailed(pane.view().obstacle ?? "");
-    }
+    const context = {
+      ports,
+      settings,
+      roleList,
+      stateDir: workspaceLayout(roleList).stateDir,
+      observe,
+      current: () => roleList,
+    };
+    ({ group } = await groupingFor("claude").establish(context, session, fresh));
+    await moveSession(pane, cwd, READY_TIMEOUT_MS, false);
   } catch (error) {
     const exited = error instanceof FrontendExited;
     return {
       ...role,
+      ...(group ? { group } : {}),
       state: "blocked",
-      problemCode: exited
-        ? "checkout-not-reached"
-        : (pane.session?.problemCode ?? "session-blocked"),
+      problemCode:
+        exited && role.launchCwd
+          ? "checkout-not-reached"
+          : (pane.session?.problemCode ?? "session-blocked"),
       reason: [
-        exited ? "Frontend exited before it reached its checkout" : pane.session?.reason,
+        exited
+          ? `Frontend exited before it ${role.launchCwd ? "reached its checkout" : "was ready"}`
+          : pane.session?.reason,
         exited ? "" : errorMessage(error),
       ]
         .filter(Boolean)
         .join(". "),
     };
   }
-  const moved: RoleResult = {
-    ...role,
-    state: "live",
-    ...(unregistered ? { unregistered } : {}),
-  };
+  const moved: RoleResult = { ...role, group, state: "live" };
   if (handoff) {
     return moved;
   }
@@ -526,27 +533,12 @@ async function instruct(
   return orientation ? { orientation } : {};
 }
 
-/** Each session that moved before Claude reported Remote Control, which blocks nothing. */
-function unregisteredProblems(roles: RoleResult[]): Problem[] {
-  return roles
-    .filter(({ unregistered }) => unregistered)
-    .map(({ role }) =>
-      problem(
-        "remote-control-not-registered",
-        `${role}: Claude did not report Remote Control before the move, so the Claude app may ` +
-          "group the session under its checkout; see Move an existing conversation to the " +
-          "workspace group in docs/guides/operations.md",
-        role,
-      ),
-    );
-}
-
-/** Each moved session that is live without its startup instructions, which blocks nothing. */
+/** Each launched Claude session that is live without its startup instructions, which blocks nothing. */
 function unsentProblems(roles: RoleResult[]): Problem[] {
   return roles
     .filter(
-      ({ launchCwd, orientation, state }) =>
-        launchCwd !== undefined &&
+      ({ harness, orientation, state }) =>
+        harness === "claude" &&
         state === "live" &&
         orientation !== undefined &&
         ["not-sent", "unavailable"].includes(orientation.state),
@@ -695,9 +687,12 @@ async function startWorkspace(
     settings,
     prompted.filter(
       (result) =>
-        result.launchCwd && result.action === "launch-requested" && result.prompt !== undefined,
+        (result.launchCwd || (settings.claude.remoteControl && result.harness === "claude")) &&
+        result.action === "launch-requested" &&
+        result.prompt !== undefined,
     ),
     options.handoff,
+    options.newConversation,
   );
   const report = prompted.map(
     (result) => moved.find((candidate) => candidate.role === result.role) ?? result,
@@ -710,7 +705,21 @@ async function startWorkspace(
   const problems = [
     ...blockedProblems(report, runner),
     ...unsentProblems(report),
-    ...unregisteredProblems(report),
+    ...unverifiedGroupProblems(
+      // A Codex conversation that is busy at its launch keeps its earlier directory.
+      report.map(({ action, group, groupingStatus, role }) =>
+        action === "launch-requested" && groupingStatus === "deferred"
+          ? {
+              role,
+              group: {
+                state: "unverified",
+                directory: null,
+                reason: "The Codex conversation is busy",
+              },
+            }
+          : { role, ...(group ? { group } : {}) },
+      ),
+    ),
     ...threadNameProblems(report),
     ...report
       .filter((result) => result.groupingStatus === "failed")

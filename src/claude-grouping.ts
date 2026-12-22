@@ -1,0 +1,367 @@
+// The group of a Claude session: the repository of the directory in which it registered Remote
+// Control. Claude reports the registration only in its pane, and a resumed conversation reattaches to
+// its earlier one, so Workspace Kit records each registration that it sees created.
+import {
+  CHANNEL_SERVER,
+  ClaudePane,
+  FrontendExited,
+  idleObstacle,
+  StepFailed,
+  TYPED_TIMEOUT_MS,
+} from "./claude-pane.ts";
+import { errorMessage, isObject, roleEntry } from "./coordination-cli.ts";
+import { frontendFile, readPrivateJson, writePrivate } from "./private-file.ts";
+import type { GroupingContext } from "./session-grouping.ts";
+import { checkoutPathReason } from "./session-plan.ts";
+import type { Group, Regrouped, Session } from "./types.ts";
+
+/** How long `start` waits for Claude to report its registration. */
+const REGISTRATION_TIMEOUT_MS = 30000;
+/** How long `start` waits for a session to be idle before the first step. */
+const READY_TIMEOUT_MS = 30000;
+/** How long a sequence that has begun waits for the session to be idle again. */
+const IDLE_TIMEOUT_MS = 120000;
+/** How long one step may take to show its result. */
+const STEP_TIMEOUT_MS = 15000;
+const CONNECT_TIMEOUT_MS = 30000;
+/** How long a session may take to change its directory. */
+export const MOVE_STEP_TIMEOUT_MS = 60000;
+const MENU_ITEM = "Disconnect this session";
+/** The most items between the menu's first selection and MENU_ITEM. */
+const MENU_PRESSES = 3;
+/** The longest that establishClaude takes. */
+export const ESTABLISH_TIMEOUT_MS =
+  REGISTRATION_TIMEOUT_MS +
+  READY_TIMEOUT_MS +
+  (2 + MENU_PRESSES) * STEP_TIMEOUT_MS +
+  IDLE_TIMEOUT_MS +
+  2 * TYPED_TIMEOUT_MS +
+  CONNECT_TIMEOUT_MS;
+
+// Claude prints a result with at most one symbol before it. Quoted text does not match.
+const RESULT = String.raw`^\s*(?:[^\s\w/"'\x60]\s+)?`;
+const ACTIVE = new RegExp(String.raw`${RESULT}/remote-control is active\b`);
+const DISCONNECTED = new RegExp(String.raw`${RESULT}Remote Control disconnected\b`);
+
+type Shown = { state: "active"; id: string | undefined } | { state: "disconnected" };
+
+/** The session ID in the URL of the registration message at INDEX, which can wrap. */
+function registrationId(lines: string[], index: number): string | undefined {
+  let text = lines[index]!.trimEnd();
+  for (const line of lines.slice(index + 1, index + 5)) {
+    const next = line.trim();
+    if (!next || (text.includes("session_") && !/^[A-Za-z0-9]+$/.test(next))) {
+      break;
+    }
+    text += next;
+  }
+  return /session_[A-Za-z0-9]+/.exec(text)?.[0];
+}
+
+/** Each registration change that LINES show, oldest first. */
+function registrations(lines: string[]): Shown[] {
+  return lines.flatMap((line, index): Shown[] => {
+    if (ACTIVE.test(line)) {
+      return [{ state: "active", id: registrationId(lines, index) }];
+    }
+    return DISCONNECTED.test(line) ? [{ state: "disconnected" }] : [];
+  });
+}
+
+interface Registration {
+  /** The session ID in the registration's URL. */
+  registration: string;
+  /** Where Claude created it. */
+  directory: string;
+  at: string;
+  /** The frontend that last showed it. Another process can have another registration. */
+  pid: number;
+}
+
+/** The records of the role's conversation and of those it was cleared from. */
+function readRecords({ roleList, stateDir }: GroupingContext, session: Session): Registration[] {
+  const { clearedFrom } = roleEntry(roleList, session.role);
+  return [String(session.id), ...clearedFrom.toReversed()].flatMap((id) => {
+    const record = readPrivateJson(frontendFile(stateDir, id, "registration.json"));
+    return isObject(record) &&
+      typeof record.registration === "string" &&
+      typeof record.directory === "string" &&
+      typeof record.at === "string" &&
+      typeof record.pid === "number"
+      ? [record as unknown as Registration]
+      : [];
+  });
+}
+
+/** Record a registration of SESSION, which AT says was created earlier. */
+function writeRecord(
+  { ports, stateDir }: GroupingContext,
+  session: Session,
+  registration: string,
+  directory: string,
+  at = new Date(ports.now()).toISOString(),
+): void {
+  const record = { registration, directory, at, pid: session.frontendPid };
+  writePrivate(
+    frontendFile(stateDir, String(session.id), "registration.json"),
+    `${JSON.stringify(record, null, 2)}\n`,
+  );
+}
+
+const launchDirectory = (session: Session): string => session.launchCwd ?? session.cwd;
+const none = (reason: string): Group => ({ state: "none", directory: null, reason });
+const unverified = (reason: string, directory: string | null = null): Group => ({
+  state: "unverified",
+  directory,
+  reason,
+});
+
+function openPane({ observe, ports }: GroupingContext, session: Session): ClaudePane {
+  return new ClaudePane(ports, String(session.pane), CHANNEL_SERVER, () => observe(session.role));
+}
+
+export function inspectClaude(context: GroupingContext, session: Session): Group {
+  if (!context.settings.claude.remoteControl) {
+    return none("Remote Control is off");
+  }
+  if (!session.remoteRequested) {
+    return none("The session was launched without Remote Control");
+  }
+  let shown: Shown | undefined;
+  try {
+    shown = registrations(openPane(context, session).history()).at(-1);
+  } catch (error) {
+    return unverified(`The pane cannot be read: ${errorMessage(error)}`);
+  }
+  if (shown?.state === "disconnected") {
+    return unverified("Remote Control is disconnected");
+  }
+  const record = readRecords(context, session).find(({ pid }) => pid === session.frontendPid);
+  if (!record || (shown?.id !== undefined && shown.id !== record.registration)) {
+    return unverified("Workspace Kit has no record of where this session registered");
+  }
+  const { directory } = record;
+  return directory === launchDirectory(session)
+    ? { state: "verified", directory }
+    : unverified(`The session registered in ${directory}`, directory);
+}
+
+export function obstacleClaude(context: GroupingContext, session: Session): string | null {
+  try {
+    return idleObstacle(openPane(context, session).view());
+  } catch (error) {
+    return `The pane cannot be read: ${errorMessage(error)}`;
+  }
+}
+
+/** Run one named step, so that a failure says where the sequence stopped. */
+async function step<T>(name: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    throw error instanceof StepFailed
+      ? new StepFailed(`${name}: ${error.message}`, { cause: error })
+      : error;
+  }
+}
+
+async function disconnect(pane: ClaudePane, readyMs: number): Promise<void> {
+  const disconnected = pane.count(DISCONNECTED);
+  const active = pane.count(ACTIVE);
+  await pane.submit("/remote-control", readyMs, { idle: true });
+  const opened = await pane.until(
+    STEP_TIMEOUT_MS,
+    () =>
+      pane.menuSelection(MENU_ITEM) ??
+      (pane.count(ACTIVE) > active ? ("connected" as const) : null),
+  );
+  if (opened === null) {
+    throw new StepFailed("The Remote Control menu did not open");
+  }
+  if (opened === "connected") {
+    throw new StepFailed(
+      "Remote Control was off, and Claude connected it in the current directory",
+    );
+  }
+  let selected: string = opened;
+  try {
+    for (let press = 0; press < MENU_PRESSES && selected !== MENU_ITEM; press++) {
+      const previous = selected;
+      pane.menuKey(MENU_ITEM, previous, "Up");
+      // eslint-disable-next-line no-await-in-loop
+      const moved = await pane.until(STEP_TIMEOUT_MS, () => {
+        const now = pane.menuSelection(MENU_ITEM);
+        return now === previous ? null : now;
+      });
+      if (moved === null) {
+        throw new StepFailed("The selection in the Remote Control menu did not move");
+      }
+      selected = moved;
+    }
+    pane.menuKey(MENU_ITEM, MENU_ITEM, "Enter");
+  } catch (error) {
+    pane.closeMenu(MENU_ITEM);
+    throw error;
+  }
+  await pane.expectMore(DISCONNECTED, disconnected, STEP_TIMEOUT_MS, "the disconnection");
+}
+
+async function rename(pane: ClaudePane, title: string, readyMs: number): Promise<void> {
+  const renamed = new RegExp(String.raw`${RESULT}Session renamed to:?\s*${title}(?:\s|$)`);
+  const before = pane.count(renamed);
+  await pane.submit(`/rename ${title}`, readyMs, { idle: true });
+  await pane.expectMore(renamed, before, STEP_TIMEOUT_MS, "the name");
+}
+
+/** Type `/cd DIRECTORY` once and wait for the process to be there. */
+export async function moveSession(
+  pane: ClaudePane,
+  directory: string,
+  readyMs: number,
+  idle: boolean,
+): Promise<void> {
+  const arrived = () => pane.directory() === directory;
+  await pane.submit(`/cd ${directory}`, readyMs, { idle, needless: arrived });
+  if (!(await pane.until(MOVE_STEP_TIMEOUT_MS, () => (arrived() ? true : null)))) {
+    throw new StepFailed(pane.view().obstacle ?? "The session did not change its directory");
+  }
+}
+
+/**
+ * Give the session a new registration, created in its launch directory, and record it. With a TITLE,
+ * rename the session and move it to its launch directory first. The session stays there.
+ */
+async function reconnect(
+  context: GroupingContext,
+  pane: ClaudePane,
+  session: Session,
+  readyMs: number,
+  title?: string,
+): Promise<void> {
+  const directory = launchDirectory(session);
+  const before = registrations(pane.history());
+  let ready = readyMs;
+  if (before.at(-1)?.state !== "disconnected") {
+    await step("Disconnect Remote Control", () => disconnect(pane, ready));
+    ready = IDLE_TIMEOUT_MS;
+  }
+  if (title !== undefined) {
+    await step("Rename the session", () => rename(pane, title, ready));
+    ready = IDLE_TIMEOUT_MS;
+    await step("Move to the launch directory", () => moveSession(pane, directory, ready, true));
+  }
+  await step("Reconnect Remote Control", async () => {
+    if (pane.directory() !== directory) {
+      throw new StepFailed(`The session is not in ${directory}`);
+    }
+    const known = new Set(before.map((shown) => (shown.state === "active" ? shown.id : undefined)));
+    await pane.submit("/remote-control", ready, { idle: true });
+    const created = await pane.until(CONNECT_TIMEOUT_MS, () => {
+      const shown = registrations(pane.history()).at(-1);
+      return shown?.state === "active" && !known.has(shown.id) ? shown.id : null;
+    });
+    if (created === null) {
+      pane.closeMenu(MENU_ITEM);
+      throw new StepFailed("Claude showed no new registration");
+    }
+    if (pane.directory() !== directory) {
+      throw new StepFailed(`The session left ${directory} while it registered`);
+    }
+    writeRecord(context, pane.session!, created, directory);
+  });
+}
+
+export async function applyClaude(context: GroupingContext, session: Session): Promise<Regrouped> {
+  const { cwd, role } = session;
+  const directory = launchDirectory(session);
+  const pane = openPane(context, session);
+  const skipped = (reason: string): Regrouped => ({
+    action: "skipped",
+    reason,
+    group: inspectClaude(context, session),
+  });
+  const unsupported =
+    directory === cwd ? null : (checkoutPathReason(directory) ?? checkoutPathReason(cwd));
+  if (unsupported) {
+    return skipped(unsupported);
+  }
+  let returning = false;
+  try {
+    if (pane.directory() !== cwd) {
+      return skipped("The session could not be verified in its checkout");
+    }
+    await reconnect(context, pane, session, 0, session.title ?? role);
+    returning = true;
+    await step("Return to the checkout", () => moveSession(pane, cwd, IDLE_TIMEOUT_MS, true));
+    return { action: "regrouped", group: { state: "verified", directory } };
+  } catch (error) {
+    if (!pane.touched && error instanceof StepFailed) {
+      return skipped(error.message);
+    }
+    if (error instanceof FrontendExited) {
+      const reason = "The frontend exited";
+      return { action: "failed", reason, group: none(reason) };
+    }
+    let at: string | null = null;
+    try {
+      at = pane.directory();
+      if (at === directory && at !== cwd && !returning) {
+        await moveSession(pane, cwd, IDLE_TIMEOUT_MS, true);
+        at = cwd;
+      }
+    } catch {
+      // The first failure is the one to report, with the last known directory.
+    }
+    const move = at === cwd ? "" : `type \`/cd ${cwd}\` in it, then `;
+    const reason =
+      `${errorMessage(error)}. The session is in ${at ?? "an unverified directory"}. ` +
+      `To finish, ${move}run workspace-kit regroup ${role} once it is idle`;
+    const now = context.observe(role);
+    return {
+      action: "failed",
+      reason,
+      group: now?.state === "live" ? inspectClaude(context, now) : unverified(reason),
+    };
+  }
+}
+
+export async function establishClaude(
+  context: GroupingContext,
+  session: Session,
+  fresh: boolean,
+): Promise<Regrouped> {
+  if (!context.settings.claude.remoteControl) {
+    return { action: "unchanged", group: none("Remote Control is off") };
+  }
+  const directory = launchDirectory(session);
+  const pane = openPane(context, session);
+  const verified: Group = { state: "verified", directory };
+  try {
+    // Only the visible screen counts: an earlier process can have left its registration in the
+    // scrollback of a relaunched pane.
+    const shown = await pane.until(REGISTRATION_TIMEOUT_MS, () =>
+      pane.directory() === null
+        ? null
+        : registrations(pane.view().lines).findLast((found) => found.state === "active"),
+    );
+    if (!shown) {
+      throw new StepFailed("Claude did not report Remote Control within 30 seconds");
+    }
+    const { id } = shown;
+    const known = readRecords(context, session).find(
+      (record) => record.registration === id && record.directory === directory,
+    );
+    if (id !== undefined && (known || (fresh && pane.directory() === directory))) {
+      writeRecord(context, pane.session!, id, directory, known?.at);
+      return { action: "unchanged", group: verified };
+    }
+    await reconnect(context, pane, session, READY_TIMEOUT_MS);
+    return { action: "regrouped", group: verified };
+  } catch (error) {
+    if (error instanceof FrontendExited) {
+      throw error;
+    }
+    const reason = errorMessage(error);
+    return { action: "failed", reason, group: unverified(reason) };
+  }
+}

@@ -209,7 +209,6 @@ const INTERNAL_FIELDS = new Set([
   "remoteRequested",
   "requestedMode",
   "threadTitleConfigured",
-  "unregistered",
 ]);
 
 /** A session as reports show it: without the internal fields. */

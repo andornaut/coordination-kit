@@ -19,11 +19,9 @@ import { fileURLToPath } from "node:url";
 import { test, type TestContext } from "vitest";
 
 import { main as check } from "./check.ts";
-import { normaliseRoleList } from "./coordination-cli.ts";
 import { main as sessions } from "./sessions.ts";
-import { main as start, reachCheckouts } from "./start.ts";
+import { main as start } from "./start.ts";
 import { main as stop } from "./stop.ts";
-import { virtualClock } from "./testing/clock.ts";
 import { coordinationKit, roleEntry, sendingKit } from "./testing/coordination-kit.ts";
 import type { Pane, Ports, ProcessInfo } from "./types.ts";
 
@@ -44,11 +42,10 @@ const dialog = [
 
 /** Claude's prompt as `capture-pane -e -p` prints it, holding TEXT, between its rules. */
 const promptOf = (text = "") => `────\n\u001b[39m❯\u00a0${text}\n────\n  ? for shortcuts`;
-const ACTIVE = "  /remote-control is active · Continue here, on your phone, or at https://example";
 
 /**
  * `moves` is whether a submitted `/cd` works, and `exits` whether the frontend exits once the channel
- * dialog is confirmed. world.registersAt is when Remote Control registers.
+ * dialog is confirmed.
  */
 function workspace(t: TestContext, { exits = false, moves = false } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "checkout-move-")));
@@ -89,15 +86,13 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
     confirmed: false,
     now: 0,
     screen: "Welcome back",
-    registersAt: Infinity,
     /** What the prompt holds, in capture-pane form. */
     prompt: "",
     copyMode: false,
     /** When `/cd` was submitted. */
     submitted: 0,
   };
-  const screen = () =>
-    [world.screen, world.now >= world.registersAt ? ACTIVE : "", promptOf(world.prompt)].join("\n");
+  const screen = () => [world.screen, promptOf(world.prompt)].join("\n");
   const process: ProcessInfo = { pid: 42, harness: "claude", id, mode: "auto", cwd: root };
   const pane: Pane = {
     pane: "%1",
@@ -440,37 +435,6 @@ test("a rejected root origin is reported only for Remote Control launches from t
   assert.deepEqual(await codes(), [[], []], "an accepted origin");
 });
 
-test("the move waits for Remote Control to register", async (t) => {
-  const { configure, ports, process, run, typed, world } = workspace(t, { moves: true });
-  configure(true);
-  process.remoteRequested = true;
-  world.registersAt = 12000;
-  const { tmux } = ports;
-  ports.tmux = (args) => {
-    assert.ok(args[0] !== "if-shell" || world.now >= 12000, "typed before the registration");
-    return tmux!(args);
-  };
-  const { code, report } = await run(start, "app");
-  assert.equal(code, 0, JSON.stringify(report.problems));
-  assert.equal(typed().length, 2);
-});
-
-test("a quoted registration message does not count, and the session still moves", async (t) => {
-  const { configure, process, run, world } = workspace(t, { moves: true });
-  configure(true);
-  process.remoteRequested = true;
-  world.screen = 'the pane shows /remote-control is active\n"/remote-control is active"';
-  const { code, report } = await run(start, "app");
-  assert.equal(code, 1);
-  assert.ok(world.submitted >= 30000 && world.submitted < 33000, String(world.submitted));
-  assert.equal(report.sessions[0].state, "live");
-  assert.equal(Object.hasOwn(report.sessions[0], "unregistered"), false);
-  assert.deepEqual(
-    report.problems.map((found: any) => found.code),
-    ["remote-control-not-registered"],
-  );
-});
-
 test("the move is typed at an empty prompt or over a suggestion, whatever draws the cursor", async (t) => {
   for (const prompt of [
     "",
@@ -599,92 +563,4 @@ test("a start interrupted before the move leaves a session that every command re
   assert.equal(launches().length, 1);
   assert.deepEqual(typed(), []);
   assert.deepEqual(sent, []);
-});
-
-test("a slow session does not delay another", async () => {
-  const root = "/workspace";
-  const names = ["fast", "slow"];
-  const ids: Record<string, string> = { fast: id, slow: fresh };
-  const processes = names.map((_, index): ProcessInfo => {
-    return { pid: index + 1, harness: "claude", id: ids[names[index]!]!, mode: "auto", cwd: root };
-  });
-  const clock = virtualClock();
-  const prompts = ["", ""];
-  const movedAt: number[] = [];
-  const roleList = normaliseRoleList({
-    schema: 1,
-    revision: 1,
-    root,
-    stateDir: `${root}/.coordination-kit`,
-    codexControlSocket: null,
-    apps: names.map((app) => ({ app, short: app, instructions: null })),
-    roles: names.map((name) =>
-      roleEntry(name, {
-        harness: "claude",
-        conversations: { claude: ids[name]! },
-        cwd: `/${name}`,
-        claudeLaunchCwd: root,
-      }),
-    ),
-  });
-  const panes = names.map((name, index): Pane => {
-    return {
-      pane: `%${index}`,
-      session: "claude-fixture",
-      name,
-      role: name,
-      harness: "claude",
-      id: ids[name]!,
-      frontends: [processes[index]!],
-    };
-  });
-  const results = await reachCheckouts(
-    {
-      ...clock,
-      processes: () => processes,
-      panes: () => panes,
-      tmux: (args) => {
-        const index = Number(args[args.indexOf("-t") + 1]!.slice(1));
-        if (args[0] === "display-message") {
-          return "0";
-        }
-        if (args[0] === "capture-pane") {
-          const active = index === 0 || clock.now() >= 20000;
-          return `${active ? ACTIVE : ""}\n${promptOf(prompts[index])}`;
-        }
-        if (typedKeys(args) === "Enter") {
-          processes[index]!.cwd = `/${names[index]}`;
-          movedAt[index] = clock.now();
-        } else {
-          prompts[index] = typedKeys(args);
-        }
-        return "sent";
-      },
-    },
-    roleList,
-    {
-      tmuxSessionSuffix: "fixture",
-      claude: { mode: "auto", remoteControl: true },
-      codex: { mode: "auto" },
-      mistral: { mode: "auto" },
-      deliveryManaged: false,
-      deliveryNotify: [],
-    },
-    names.map((role, index) => ({
-      role,
-      harness: "claude",
-      state: "blocked",
-      pane: `%${index}`,
-    })),
-    { id: "ho-1", state: "preparing", to: "claude", roles: names },
-  );
-  assert.deepEqual(
-    results.map(({ role, state, unregistered }) => [role, state, unregistered]),
-    [
-      ["fast", "live", undefined],
-      ["slow", "live", undefined],
-    ],
-  );
-  assert.ok(movedAt[0]! < 2000);
-  assert.ok(movedAt[1]! >= 20000 && movedAt[1]! < 23000);
 });

@@ -18,7 +18,7 @@ import {
   remoteOriginProblems,
   writeLaunchSettings,
 } from "./claude-launch.ts";
-import { codexThreadGrouping } from "./codex-grouping.ts";
+import { CHANNEL_SERVER } from "./claude-pane.ts";
 import { installCodexPaneHook, setCodexThreadShort } from "./codex-pane.ts";
 import {
   EXIT_OK,
@@ -47,6 +47,13 @@ import { deliveryDiagnostics } from "./delivery-runner.ts";
 import { stopFrontend } from "./frontend-stop.ts";
 import { installedMessaging } from "./installed-kits.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
+import {
+  type GroupingContext,
+  groupingFor,
+  groupingPorts,
+  inspectGroup,
+  readLastRegroup,
+} from "./session-grouping.ts";
 import {
   handoffLaunchPrompt,
   orientationId,
@@ -146,9 +153,6 @@ async function observeStartup(
   }
   return observed;
 }
-
-/** The MCP server name of the wake channel in each Claude frontend. */
-export const CHANNEL_SERVER = "coordination-kit";
 
 /**
  * The launch configuration of a Claude frontend's wake channel, which runs
@@ -464,6 +468,20 @@ export class LaunchRefused extends Error {
   }
 }
 
+/** A problem for each of SESSIONS whose group is not verified. */
+export function unverifiedGroupProblems(sessions: Pick<Session, "group" | "role">[]): Problem[] {
+  return sessions
+    .filter(({ group }) => group?.state === "unverified")
+    .map(({ group, role }) =>
+      problem(
+        "group-unverified",
+        `${role}: the session's group in its app is not verified: ${String(group?.reason)}. ` +
+          `Run workspace-kit regroup ${role}`,
+        role,
+      ),
+    );
+}
+
 type SessionMode = "status" | "instructions" | "launch";
 
 /**
@@ -583,6 +601,14 @@ async function sessionReport(
   };
   const observeSession = (role: string, previous?: Session) =>
     snapshot(previous)?.find((session) => session.role === role);
+  const grouper: GroupingContext = {
+    ports: groupingPorts(ports),
+    settings,
+    roleList,
+    stateDir: layout.stateDir,
+    observe: (role) => observeSession(role),
+    current: exactRoleList,
+  };
   const planned = snapshot();
   if (!planned) {
     throw new Error("Registry changed; re-plan");
@@ -665,6 +691,22 @@ async function sessionReport(
           .map((session) => session.launchCwd ?? session.cwd),
       ),
     );
+  }
+  if (command === "status") {
+    const grouped = await Promise.all(
+      sessions.map(async (session) => {
+        const regroup = readLastRegroup(layout.stateDir, session.id);
+        return {
+          ...session,
+          group: await inspectGroup(grouper, session),
+          ...(regroup ? { regroup } : {}),
+        };
+      }),
+    );
+    problems.push(...unverifiedGroupProblems(grouped));
+    for (const [index, session] of grouped.entries()) {
+      sessions[index] = session;
+    }
   }
   if (command === "instructions" && request.send) {
     for (const [index, session] of sessions.entries()) {
@@ -769,9 +811,11 @@ async function sessionReport(
           fresh.launchCwd ? undefined : initialPrompt,
         );
         const observe = () => observeSession(session.role);
-        // A session that moves to its checkout answers a client prompt first. Start confirms the
-        // prompt, verifies the move and then sends the instructions; see reachCheckouts.
-        const moving = result.action === "launch-requested" && fresh.launchCwd !== undefined;
+        // Start confirms a client prompt of these sessions, verifies their group, moves them to
+        // their checkout and then sends the instructions; see reachCheckouts.
+        const moving =
+          result.action === "launch-requested" &&
+          (fresh.launchCwd !== undefined || fresh.remoteControl === true);
         const started = result.action === "launch-requested" && !held && !moving;
         const waitForVibeTarget =
           held && result.action === "launch-requested" && fresh.harness === "mistral";
@@ -792,28 +836,18 @@ async function sessionReport(
           nativeCwd &&
           socketPath
         ) {
-          const verifyBinding = () => {
-            const current = observe();
-            if (
-              current?.state !== "live" ||
-              current.id !== observed.id ||
-              current.pane !== observed.pane ||
-              current.cwd !== observed.cwd ||
-              exactRoleList()?.roles[session.role]?.codexNativeCwd !== nativeCwd
-            ) {
-              throw new Error("Exact live Codex binding changed during grouping");
-            }
-          };
-          try {
-            // eslint-disable-next-line no-await-in-loop
-            grouping.groupingStatus = await (ports.codexThreadGrouping ?? codexThreadGrouping)(
-              socketPath,
-              { threadId: observed.id, cwd: observed.cwd, nativeCwd },
-              verifyBinding,
-            );
-          } catch (error) {
-            grouping.groupingStatus = "failed";
-            grouping.groupingReason = errorMessage(error);
+          // eslint-disable-next-line no-await-in-loop
+          const grouped = await groupingFor("codex").establish(grouper, observed, false);
+          const statuses = {
+            regrouped: "set",
+            unchanged: "unchanged",
+            skipped: "deferred",
+            scheduled: "deferred",
+            failed: "failed",
+          } as const;
+          grouping.groupingStatus = statuses[grouped.action];
+          if (grouped.action === "failed") {
+            grouping.groupingReason = String(grouped.reason);
           }
         }
         const orientation =
@@ -833,7 +867,7 @@ async function sessionReport(
                 reason: held
                   ? "Handoff startup instructions are stored; inbox orientation stays held"
                   : moving
-                    ? "The session has not reached its checkout"
+                    ? "The session was not ready in its checkout"
                     : started
                       ? "Fresh frontend or unchanged binding could not be verified"
                       : "Existing owner preserved",

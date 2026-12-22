@@ -9,13 +9,17 @@ interface Target {
   nativeCwd: string;
 }
 
-export async function groupCodexThread(
+type Read = () => Promise<Record<string, unknown> & { cwd: string }>;
+type Call = (method: string, params: Record<string, unknown>) => Promise<unknown>;
+
+/** Run ACTION with a verified reader of the exact root conversation. */
+function withThread<T>(
   open: (socket: string) => Transport,
   timeoutMs: number,
   socket: string,
   { cwd, nativeCwd, threadId }: Target,
-  verifyBinding: () => void,
-): Promise<"unchanged" | "set" | "deferred"> {
+  action: (read: Read, call: Call) => Promise<T>,
+): Promise<T> {
   return withCodexControl(open, timeoutMs, socket, true, async (client, server) => {
     if (
       !isObject(server) ||
@@ -24,7 +28,7 @@ export async function groupCodexThread(
     ) {
       throw new Error("Codex grouping requires the qualified app-server 0.179.0");
     }
-    const read = async () => {
+    const read: Read = async () => {
       const result = await client.call("thread/read", { threadId, includeTurns: false });
       const thread = isObject(result) ? result.thread : null;
       if (
@@ -38,17 +42,33 @@ export async function groupCodexThread(
       ) {
         throw new Error(`Codex did not confirm the exact root conversation ${threadId}`);
       }
-      return thread;
+      return { ...thread, cwd: thread.cwd as string };
     };
+    return action(read, (method, params) => client.call(method, params));
+  });
+}
+
+const isIdle = ({ status }: Record<string, unknown>): boolean =>
+  isObject(status) && status.type === "idle";
+
+export async function groupCodexThread(
+  open: (socket: string) => Transport,
+  timeoutMs: number,
+  socket: string,
+  target: Target,
+  verifyBinding: () => void,
+): Promise<"unchanged" | "set" | "deferred"> {
+  const { nativeCwd, threadId } = target;
+  return withThread(open, timeoutMs, socket, target, async (read, call) => {
     const before = await read();
     if (before.cwd === nativeCwd) {
       return "unchanged";
     }
-    if (!isObject(before.status) || before.status.type !== "idle") {
+    if (!isIdle(before)) {
       return "deferred";
     }
     verifyBinding();
-    await client.call("thread/settings/update", { threadId, cwd: nativeCwd });
+    await call("thread/settings/update", { threadId, cwd: nativeCwd });
     for (let attempt = 0; attempt < 20; attempt++) {
       // Readback can lag the successful settings response.
       // eslint-disable-next-line no-await-in-loop
@@ -65,6 +85,23 @@ export async function groupCodexThread(
     }
     throw new Error(`Codex conversation ${threadId} did not confirm its grouping directory`);
   });
+}
+
+/** Read where the thread is and whether it is idle, without a change. */
+export function readCodexThreadGroup(
+  open: (socket: string) => Transport,
+  timeoutMs: number,
+  socket: string,
+  target: Target,
+): Promise<{ directory: string; idle: boolean }> {
+  return withThread(open, timeoutMs, socket, target, async (read) => {
+    const thread = await read();
+    return { directory: thread.cwd, idle: isIdle(thread) };
+  });
+}
+
+export function codexThreadGroup(socket: string, target: Target) {
+  return readCodexThreadGroup(codexProxy, 15000, socket, target);
 }
 
 export function codexThreadGrouping(socket: string, target: Target, verifyBinding: () => void) {
