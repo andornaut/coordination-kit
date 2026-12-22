@@ -655,6 +655,19 @@ test("start continues a session at the channels dialog or in its launch director
   assert.equal(launches().length, 1);
 });
 
+test("start submits the move that an interrupted one typed, and no other text", async (t) => {
+  const { cwd, run, typed, world } = workspace(t, { moves: true });
+  world.prompt = "a question";
+  assert.equal((await run(start, "app")).code, 1);
+  world.prompt = `/cd ${cwd}x`;
+  assert.equal((await run(start, "app")).code, 1);
+  assert.deepEqual(typed(), []);
+  world.prompt = `/cd ${cwd}`;
+  const { code, report } = await run(start, "app");
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.deepEqual(typed(), ["Enter"]);
+});
+
 test("a stranded session that is busy is not typed in", async (t) => {
   const { run, sent, typed, world } = workspace(t);
   await run(start, "app");

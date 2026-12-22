@@ -360,6 +360,10 @@ export class ClaudePane {
       if (!view) {
         return null;
       }
+      // A command that was interrupted before its Enter left exactly this text.
+      if (view.typed === compact(command)) {
+        return "typed";
+      }
       if (view.typed) {
         obstacle = DRAFT;
         return null;
