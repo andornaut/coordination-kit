@@ -185,6 +185,22 @@ export interface CrewState {
   readonly running: ReadonlyMap<string, RunState>;
 }
 
+/**
+ * The state of `name` among the crew's `sessions`: stopped for one not in the crew, which left,
+ * else as probed, else unknown for one the probe lacks, which joined since.
+ */
+export function crewRunState(
+  members: CrewState,
+  sessions: readonly string[],
+): (name: string) => RunState {
+  return (name) =>
+    !sessions.includes(name)
+      ? false
+      : members.running.has(name)
+        ? members.running.get(name)!
+        : null;
+}
+
 /** The state of `crew` for its session `self`, which runs this command: the others are probed. */
 export async function crewState(
   context: RunningContext,
@@ -222,17 +238,15 @@ function offered(
   return addressee !== undefined && offerTarget(sessions, state, addressee) === caller;
 }
 
-/**
- * The open messages of `crew` offered to `session` that it has not taken: what its next inbox read
- * takes, by the crew's `sessions` and their `state`.
- */
+/** The open messages of `crew` offered to `session` that it has not taken: its next read takes them. */
 export function offeredIds(
   store: Reader,
   crew: string,
   session: string,
-  sessions: readonly string[],
-  state: (name: string) => RunState,
+  members: CrewState,
 ): string[] {
+  const sessions = members.sessions();
+  const state = crewRunState(members, sessions);
   return messageRows(store, crew, OPEN_MESSAGE_STATES)
     .filter((row) => row.taken_by !== session && offered(store, row, session, sessions, state))
     .map(({ id }) => id as string);
@@ -268,12 +282,7 @@ export function takeInbox(
   const { crew, session } = actor;
   return store.transaction(() => {
     const sessions = members.sessions();
-    const state = (name: string): RunState =>
-      !sessions.includes(name)
-        ? false
-        : members.running.has(name)
-          ? members.running.get(name)!
-          : null;
+    const state = crewRunState(members, sessions);
     const open = messageRows(store, crew, OPEN_MESSAGE_STATES);
     const mine = open.filter((row) => offered(store, row, session, sessions, state));
     const taking = mine.filter((row) => row.taken_by !== session).map((row) => row.id as string);

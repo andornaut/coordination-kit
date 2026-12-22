@@ -50,7 +50,7 @@ import {
 } from "../types.ts";
 import { codexReceiptDirectory, removeCompletedCodexReceipt } from "./codexReceipts.ts";
 import { codexWakeProof } from "./codexWakeProof.ts";
-import { messageRows, offeredIds } from "./messages.ts";
+import { crewRunState, type CrewState, messageRows, offeredIds } from "./messages.ts";
 import { reportWakeFailures } from "./recovery.ts";
 import { isCurrentWorkAction } from "./workActions.ts";
 
@@ -97,9 +97,8 @@ interface Target {
   readonly conversation: string;
   /** A Claude session without a wake server: it reads its inbox by hand. */
   readonly manual?: true;
-  /** The crew's sessions in joining order and the state of each as the choice probed it. */
-  readonly sessions: readonly string[];
-  readonly state: (name: string) => RunState;
+  /** The crew as the choice probed it. */
+  readonly members: CrewState;
 }
 
 type Choice = Target | { readonly reason: string; readonly harness: Harness | null };
@@ -165,15 +164,16 @@ async function chooseTarget(context: WakeContext, crew: string, aim: WakeAim): P
   const addressee = aim.session ?? aim.prefer ?? names[0];
   let name = addressee;
   // Unprobed: the addressee stands in, and the others' states are unknown.
-  let states = new Map<string, RunState>(addressee === undefined ? [] : [[addressee, true]]);
+  let running = new Map<string, RunState>(addressee === undefined ? [] : [[addressee, true]]);
   if (addressee !== undefined && !crewWakesHeld(context, crew)) {
     const probed = aim.session === undefined ? members : members.filter((s) => s.name === name);
-    states = await sessionStates(context, probed);
-    const of = (session: string): RunState => (states.has(session) ? states.get(session)! : false);
-    name = aim.session ?? offerTarget(names, of, addressee);
+    running = await sessionStates(context, probed);
   }
-  const state = (session: string): RunState =>
-    states.has(session) ? states.get(session)! : names.includes(session) ? null : false;
+  const crewState: CrewState = { running, sessions: () => names };
+  const state = crewRunState(crewState, names);
+  if (addressee !== undefined && aim.session === undefined) {
+    name = offerTarget(names, state, addressee);
+  }
   const session = members.find((member) => member.name === name);
   return session === undefined || state(session.name) === false
     ? { harness: crewLead(registry, crew)?.harness ?? null, reason: SESSION_NOT_RUNNING }
@@ -181,10 +181,9 @@ async function chooseTarget(context: WakeContext, crew: string, aim: WakeAim): P
         conversation: session.conversation,
         harness: session.harness,
         ...(state(session.name) === "assumed" ? { manual: true } : {}),
+        members: crewState,
         revision: registry.revision,
         session: session.name,
-        sessions: names,
-        state,
       };
 }
 
@@ -511,7 +510,7 @@ export async function wakeRecipient(
     // A wake to a session counts what its next read takes, less work notices no longer current.
     const messages =
       "session" in chosen
-        ? offeredIds(store, crew, chosen.session, chosen.sessions, chosen.state).filter((id) =>
+        ? offeredIds(store, crew, chosen.session, chosen.members).filter((id) =>
             isCurrentWorkAction(store, store.index.get("messages", [id])!),
           )
         : untakenIds(store, crew, aim.session ?? null);
