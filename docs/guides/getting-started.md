@@ -2,8 +2,8 @@
 
 ## Prerequisites
 
-- Node.js 24.24 or later, Git, tmux, `flock` and the agent harnesses the roles use.
-- A Coordination Kit workspace: apps, roles and registry bindings. See
+- Node.js 24.24 or later, Git, tmux, `flock` and the agent harnesses that you use.
+- A Coordination Kit workspace with its apps and crews. See
   [Coordination Kit's getting started](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md).
 - Delivery Kit, which Workspace Kit requires. See
   [Delivery Kit's getting started](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/getting-started.md).
@@ -14,27 +14,27 @@ Run the setup from the workspace's primary Git checkout.
 
 1. Choose the workspace root. For one app, use the app's primary checkout and
    register the app at `.`. For a shared workspace, use its coordinator
-   checkout and configure each app's path and roles there.
+   checkout and configure each app's path and crews there.
 2. Install the exact Coordination Kit, Delivery Kit and Workspace Kit
-   releases at the workspace root. This example uses Coordination Kit 24.7.0,
-   Delivery Kit 24.1.0 and Workspace Kit 2.9.1. Use the existing pins when
+   releases at the workspace root. This example uses Coordination Kit 25.0.0,
+   Delivery Kit 24.1.0 and Workspace Kit 3.0.0. Use the existing pins when
    joining a configured workspace.
 
    ```sh
    npm install --save-dev --strict-peer-deps \
-     https://github.com/andornaut/coordination-kit/releases/download/v24.7.0/coordination-kit-24.7.0.tgz \
+     https://github.com/andornaut/coordination-kit/releases/download/v25.0.0/coordination-kit-25.0.0.tgz \
      https://github.com/andornaut/delivery-kit/releases/download/v24.1.0/delivery-kit-24.1.0.tgz \
-     https://github.com/andornaut/workspace-kit/releases/download/v2.9.1/workspace-kit-2.9.1.tgz
+     https://github.com/andornaut/workspace-kit/releases/download/v3.0.0/workspace-kit-3.0.0.tgz
    ```
 
 3. Follow [Coordination Kit's app workspace setup](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md#set-up-an-app-workspace)
-   for app configuration and registry bindings, and its
+   for the app configuration, and its
    [work-file guide](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/work-files.md)
    for work records. In `coordination-kit.json`:
    - set `short` and `name` as required by Coordination Kit; see
      [Session names](../design/architecture.md#session-names);
-   - give each declared role its role instructions in the directory that
-     `instructionsRoot` names, by default `docs/roles`; see
+   - give each declared crew its instructions in the directory that
+     `instructionsRoot` names; see
      [Startup instructions](../design/architecture.md#startup-instructions).
 4. Create `workspace-kit.json` at the workspace root with `"schema": 6` and any
    [settings](../reference/configuration.md) the workspace needs. Ignore the
@@ -57,18 +57,18 @@ prints one report and exits 1 if it finds problems.
 npx --no-install workspace-kit check --root .
 ```
 
-Start the registered sessions and, when the workspace manages it, the missing
-runner. Each session runs in its app's
+Start a session of the harness in each crew and, when the workspace manages it,
+the missing runner. Each session runs in its app's
 [working directory](../design/architecture.md#working-directories).
 
 ```sh
-npx --no-install workspace-kit start --all --root .
+npx --no-install workspace-kit start --harness claude --root .
 ```
 
-`workspace-kit status --root .` then reports the sessions, role checks, the
+`workspace-kit status --root .` then reports the sessions, their crews, the
 wake pause and the runner. `workspace-kit stop --all --root .` pauses wakes
-and stops the workspace, and a verified `start --all` resumes wakes. See
-[Operations](operations.md) for recovery, handoffs and stopping, and
+and stops the workspace, and the next verified `start` resumes both. See
+[Operations](operations.md) for daily use, and
 [Commands](../reference/commands.md) for every command and report.
 
 ## Next step

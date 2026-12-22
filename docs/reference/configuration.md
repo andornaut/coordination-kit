@@ -2,7 +2,7 @@
 
 `workspace-kit.json` at the workspace root holds all Workspace Kit
 configuration. Every command reads it, and a missing file exits 3; see
-[exit status](commands.md#output-and-exit-status). Apps, roles, short names
+[exit status](commands.md#output-and-exit-status). Apps, crews, short names
 and the instructions directory, `instructionsRoot`, are set in
 `coordination-kit.json`; see Coordination Kit's
 [configuration](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/configuration.md).
@@ -10,7 +10,7 @@ and the instructions directory, `instructionsRoot`, are set in
 ## Example
 
 This example names the tmux sessions `claude-games`, `codex-games` and
-`mistral-games`, titles sessions such as `ada-tech`, launches Claude, Codex and Vibe in `auto` mode
+`mistral-games`, launches Claude, Codex and Vibe in `auto` mode
 and Claude with Remote Control, and lets Workspace Kit start and stop the
 workspace's Delivery Kit runner.
 
@@ -18,6 +18,7 @@ workspace's Delivery Kit runner.
 {
   "schema": 6,
   "tmuxSessionSuffix": "games",
+  "stopTimeoutSeconds": 60,
   "harnesses": {
     "claude": { "mode": "auto", "remoteControl": true },
     "codex": { "mode": "auto" },
@@ -34,19 +35,18 @@ workspace's Delivery Kit runner.
 
 `schema` must be 6. Every other key is optional. An unknown key at the top
 level, in `harnesses`, in any harness or in `delivery` is refused.
-To upgrade from schema 5, rename `namespace` to `tmuxSessionSuffix` and set
-`schema` to 6, preserving the suffix value.
 
 | Key                              | Default                   | Meaning                                                                         |
 | -------------------------------- | ------------------------- | ------------------------------------------------------------------------------- |
 | `schema`                         | None, required            | `6`.                                                                            |
 | `tmuxSessionSuffix`              | The root's directory name | The tmux sessions `claude-SUFFIX`, `codex-SUFFIX` and `mistral-SUFFIX`.         |
+| `stopTimeoutSeconds`             | `60`                      | How long [`stop`](#stoptimeoutseconds) waits for a running turn.                |
 | `harnesses.claude.mode`          | `auto`                    | The Claude [launch mode](#launch-modes): `bypass` or `auto`.                    |
 | `harnesses.claude.remoteControl` | `false`                   | `true` launches Claude with `--remote-control`. Other harnesses are unaffected. |
 | `harnesses.codex.mode`           | `auto`                    | The Codex [launch mode](#launch-modes): `bypass` or `auto`.                     |
 | `harnesses.mistral.mode`         | `auto`                    | The Vibe [launch mode](#launch-modes): `bypass` or `auto`.                      |
 | `delivery.managed`               | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner. |
-| `delivery.notify`                | `[]`                      | Distinct extra app or role addresses for runner reports, one `--notify` each.   |
+| `delivery.notify`                | `[]`                      | Distinct extra app or crew addresses for runner reports, one `--notify` each.   |
 
 ### tmuxSessionSuffix
 
@@ -55,16 +55,21 @@ digits, hyphens or underscores. Any other character, including `.`, is a
 settings error, which `check` reports. Without `tmuxSessionSuffix`, Workspace Kit
 takes the root's directory name and replaces every other character with a
 hyphen, so `my.app` becomes `my-app`. It uses `workspace` when the result does
-not start with a letter or digit. Window names come from
-`coordination-kit.json`; see
-[Session names](../design/architecture.md#session-names).
+not start with a letter or digit. The windows are named after the
+[sessions](../design/architecture.md#session-names).
+
+### stopTimeoutSeconds
+
+A whole number from 0 to 3600: how long [`stop`](commands.md#stop) waits for a
+running turn to end before it interrupts the turn. The steps after it take up to
+25 seconds more, and for Codex another 10. `stop --now` does not wait.
 
 ### harnesses
 
 `harnesses` holds one object per harness, `claude`, `codex` and `mistral`
 (Vibe).
-`harnesses.claude.remoteControl: true` adds `--remote-control TITLE` to each
-Claude launch, with the title described under
+`harnesses.claude.remoteControl: true` adds `--remote-control NAME` to each
+Claude launch, with the name described under
 [Session names](../design/architecture.md#session-names). A live Claude
 frontend must match it; see [Remote configuration](#remote-configuration).
 When a session's
@@ -75,7 +80,7 @@ named `.git`.
 Workspace Kit does not configure:
 
 - Codex Remote Control, a property of the Codex app-server daemon that serves
-  every Codex role. Manage it on the daemon, for example with
+  every Codex session. Manage it on the daemon, for example with
   `codex app-server daemon enable-remote-control`.
 - The Claude model. Set it in Claude's own settings or with `/model`.
 
@@ -101,7 +106,7 @@ Workspace Kit never adds `--trust`. A live frontend must match its mode; see
 Set `delivery.managed` to `true` for a runner that Workspace Kit starts and
 stops, or leave it `false` for a runner managed elsewhere or no runner; see
 [Runner lifecycle](../design/architecture.md#runner-lifecycle). Each
-`delivery.notify` entry must be an app or role address in `role list`, and
+`delivery.notify` entry must be an app or crew address in `crew list`, and
 `check` reports any other. `start` passes one `--notify ADDRESS` for each
 entry.
 
@@ -113,19 +118,18 @@ remote option its launch would give it:
 | Harness          | Matches when                                                                                                           |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Claude           | `harnesses.claude.remoteControl` is `false` or omitted, or it is `true` and the frontend runs with `--remote-control`. |
-| Codex            | The frontend runs with `--remote unix://SOCKET`, where `SOCKET` is the Codex control socket that `role list` reports.  |
+| Codex            | The frontend runs with `--remote unix://SOCKET`, where `SOCKET` is the Codex control socket that `crew list` reports.  |
 | Vibe (`mistral`) | Local frontend only. Remote Control and automatic native inbox wakes are unavailable.                                  |
 
 Workspace Kit keeps a live frontend that does not match and never restarts it:
 
 - `status` and `instructions` add the problem
-  `ROLE: live frontend lacks matching remote configuration; preserved`.
-- `start` reports the role as blocked with that reason, and `start --all`
-  keeps the wake pause.
+  `NAME: live frontend lacks matching remote configuration; preserved`.
+- `start` reports the session as blocked with that reason and keeps the wake pause.
 - `instructions --send` reports the orientation as `not-sent`.
 
-To apply the setting, exit the session with `workspace-kit stop ADDRESS`, then
-run `workspace-kit start ADDRESS`. The match covers the command line only; the
+To apply the setting, run `workspace-kit stop NAME` and then
+`workspace-kit start CREW --harness H`. The match covers the command line only; the
 Remote Control connection itself needs the caller's own verification. A Claude
 session launched while `harnesses.claude.remoteControl` is `false` or omitted
 receives its startup instructions without Remote Control.
@@ -146,10 +150,9 @@ neither. Workspace Kit keeps a live frontend that does not match and never
 restarts it:
 
 - `status` and `instructions` add the problem `mode-mismatch`:
-  `ROLE: live frontend does not run in the configured MODE mode; preserved`.
-- `start` reports the role as blocked with that reason, and `start --all`
-  keeps the wake pause.
+  `NAME: live frontend does not run in the configured MODE mode; preserved`.
+- `start` reports the session as blocked with that reason and keeps the wake pause.
 - `instructions --send` reports the orientation as `not-sent`.
 
-To apply the setting, exit the session with `workspace-kit stop ADDRESS`, then
-run `workspace-kit start ADDRESS`.
+To apply the setting, run `workspace-kit stop NAME` and then
+`workspace-kit start CREW --harness H`.

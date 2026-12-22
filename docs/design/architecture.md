@@ -1,93 +1,116 @@
 # Architecture
 
-Workspace Kit runs each registered role of a Coordination Kit workspace as an
-agent session in tmux, sends it its startup instructions and, when the
-workspace manages it, starts and stops the Delivery Kit runner. It is a CLI
-only: the package exports no modules.
+Workspace Kit runs the sessions of a Coordination Kit workspace's crews in tmux,
+sends each its startup instructions and, when the workspace manages it, starts
+and stops the Delivery Kit runner. It is a CLI only: the package exports no
+modules.
 
 ## Ownership
 
-| Owner            | Owns                                                                                                                                                                                                                                                                      |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Coordination Kit | Identity, the [registry](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/registry.md), messages, questions, holds, wake delivery and [work records](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/store.md#work-records). |
-| Delivery Kit     | The [resident runner](https://github.com/andornaut/delivery-kit/blob/main/docs/reference/runner.md) and the delivery of each app.                                                                                                                                         |
-| Workspace Kit    | Processes: tmux, launching and stopping frontends, startup instructions, Delivery Kit runner startup and the [managed skills](#managed-skills).                                                                                                                           |
+| Owner            | Owns                                                                                                                                                                                                                                                                                      |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Coordination Kit | Crews and their sessions, the [registry](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/registry.md), messages, questions, holds, wake delivery and [work records](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/store.md#work-records). |
+| Delivery Kit     | The [resident runner](https://github.com/andornaut/delivery-kit/blob/main/docs/reference/runner.md) and the delivery of each app.                                                                                                                                                         |
+| Workspace Kit    | Processes: tmux, launching, stopping and grouping frontends, startup instructions and Delivery Kit runner startup.                                                                                                                                                                        |
 
 A question that needs a conversation ID is Coordination Kit's, and one that
 needs a process or pane is Workspace Kit's.
 
 Each app is declared under `apps` in `coordination-kit.json`; a standalone
-project is one app at `.`. Workspace Kit takes the roles, their harnesses,
+project is one app at `.`. Workspace Kit takes the crews, their sessions,
 conversations, working directories and instructions files from Coordination
-Kit's [`role list`](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#role-list),
-and commands select them by [address](../reference/commands.md#addresses).
+Kit's `crew list`.
 
-## Sessions
+Every action is a command. The package ships no agent skill, and the
+[startup instructions](#startup-instructions) name each kit's command.
 
-Each role runs one frontend for its registered harness (Claude, Codex or
-Vibe, selected as `mistral`) in a tmux window.
+## Crews and sessions
+
+A crew is the scope that sessions join: an inbox, a queue of work items and a
+lead, which is the first session. Any number of sessions can join a crew, from
+any harness (Claude, Codex or Vibe, selected as `mistral`), and several from
+one harness. All sessions of a crew work in the same checkout.
+
+A session is one conversation of one harness. It keeps its crew while it is
+stopped, and [`start`](../reference/commands.md#start) resumes it. A work item
+belongs to a session only while that session runs, so another session can take
+the items of one that stopped or crashed. Coordination Kit decides that, and
+Workspace Kit does nothing about items when it stops or starts a session.
+
+No harness is a default: `start` names the harness each time.
+
+### Session identity
+
+Sessions share a directory, so a directory never identifies one. A frontend
+belongs to a session when its command line names the session's conversation, or
+one that it was [cleared or reset from](#cleared-and-reset-sessions). Its tmux
+pane must agree: its markers, when it has them, name the session, its harness
+and that conversation, and a Codex pane's title shows the current conversation.
+A session whose frontend or pane does not agree is `blocked` and left alone. A
+frontend that the user starts in the checkout for another conversation is no
+session of the crew.
+
+A frontend whose command line cannot be read blocks a session when it runs in
+the session's pane, or in its checkout while no other process has the session's
+conversation.
+
+| State     | Meaning                                                      |
+| --------- | ------------------------------------------------------------ |
+| `live`    | One verified frontend runs in one verified pane.             |
+| `missing` | No pane and no frontend.                                     |
+| `dead`    | The frontend has ended and its pane can launch it again.     |
+| `blocked` | The session cannot be verified. `reason` says what is wrong. |
 
 ### Session names
 
-A role of an app with named roles is named `<short>-<role>`, such as
-`ada-tech`, using the `short` from `coordination-kit.json` that `role list`
-reports. A single-role app, such as a kit or the workspace role, uses its
-app ID, such as `workspace-kit`.
+Coordination Kit names each session. The first session of a crew has the
+crew's name, such as `ada-tech` for the crew `tech` of the app with the short
+name `ada`, or the app's ID for an app with one crew, such as `workspace-kit`.
+Each later one adds a number, such as `ada-tech-2`.
 
-```json
-{
-  "schema": 2,
-  "instructionsRoot": "docs/roles",
-  "apps": {
-    "ada-the-navigator": {
-      "path": "../ada-the-navigator",
-      "short": "ada",
-      "roles": ["art", "gameplay", "tech"],
-      "defaultRole": "tech"
-    }
-  }
-}
-```
+The name is the tmux window in `claude-SUFFIX`, `codex-SUFFIX` or
+`mistral-SUFFIX`, with the suffix from
+[`tmuxSessionSuffix`](../reference/configuration.md#tmuxsessionsuffix). It is
+also the Claude launch and Remote Control title and the Codex thread name. With
+the suffix `games`, the Claude session `ada-tech` runs in the window `ada-tech`
+of `claude-games`, and the Codex session `ada-tech-2` in the window
+`ada-tech-2` of `codex-games`.
 
-The session name names the role's tmux window in `claude-SUFFIX`,
-`codex-SUFFIX` or `mistral-SUFFIX`, with the suffix from
-[`tmuxSessionSuffix`](../reference/configuration.md#tmuxsessionsuffix). The window name
-is also the Codex thread name and the Claude launch and Remote Control title, so a handoff keeps it.
+Vibe keeps the managed tmux window name. To give a Vibe conversation a
+searchable display title, use its native
+[`/rename`](https://docs.mistral.ai/vibe/code/cli/commands-shortcuts) command.
 
-With the suffix `games`, the role `ada-the-navigator/tech` runs in the
-window `ada-tech` of `claude-games` with the title `ada-tech`.
-The single-role app `workspace-kit` runs in the window `workspace-kit` with the title
-`workspace-kit`. Workspace Kit keeps verified live sessions in their panes.
+### Cleared and reset sessions
 
-Vibe keeps the managed tmux window name. To give a Vibe conversation a searchable display title,
-use its native [`/rename`](https://docs.mistral.ai/vibe/code/cli/commands-shortcuts) command in that
-conversation with the same title as a Claude session.
+`/clear` gives a Claude session a new conversation, which Coordination Kit
+records by itself. The frontend keeps its launch ID in its command line, and
+`crew list` reports that ID in the session's `clearedFrom`. A live session is
+kept, `start` rewrites its markers to the current ID, and a relaunch resumes the
+current ID.
 
-### Cleared Claude sessions
+A Codex reset is recorded by [`rebind`](../reference/commands.md#rebind), which
+a pane hook runs, and `crew list` reports the earlier IDs in `codexResetFrom`.
+Such a session is verified only when the pane's title and markers also show the
+current conversation.
 
-After `/clear`, a Claude frontend keeps its launch ID in its command line and
-its pane markers name that ID, while `role join` binds the role to the new
-conversation and `role list` reports the old ID in the role's `clearedFrom`.
-A Claude frontend, pane marker or exited shell's marker whose ID is the
-registered conversation or in `clearedFrom` belongs to the role's session: a
-live session is kept and its markers are rewritten to the registered ID, and a
-relaunch resumes the registered ID. Any other ID still blocks the role. Codex
-sessions recognize a previous resume ID only when it is in Coordination Kit's
-`codexResetFrom` lineage and the exact managed pane corroborates the current
-registered thread with its title and markers.
+### New conversations
 
-`check` reports two selected roles whose names collide in one tmux session.
-`start` places a new window at its alphabetical place; see
-[start](../reference/commands.md#start).
+`start` creates a conversation where a crew needs another session, and joins it
+to the crew before the launch. Claude and Vibe take a fresh ID with
+`--session-id`. For Codex, Workspace Kit creates the thread through the control
+socket without a model turn: `thread/start`, then `thread/name/set`, because
+Codex saves only a thread that has content, and then a `thread/read` of its
+turns, which fails while it is not saved. When a step fails, no session is
+created and `start` reports `session-not-created`.
 
 ### Codex thread names
 
-`start` gives the thread of each selected Codex role that it launches or keeps
-live the role's session title. It runs `codex app-server proxy --sock SOCKET`
-with the control socket that `role list` reports, upgrades the connection to a
+`start` gives the thread of each Codex session that it launches or keeps live
+the session's name. It runs `codex app-server proxy --sock SOCKET`
+with the control socket that `crew list` reports, upgrades the connection to a
 WebSocket, sends `initialize` and the `initialized` notification, reads the
 thread with `thread/read` and sends `thread/name/set` only when the thread has
-another name. Workspace Kit cannot create a Codex thread.
+another name.
 
 Codex launches request `tui.terminal_title=["thread-title","thread-id"]`.
 An unnamed `/clear` or `/new` target emits its full UUID and the independent
@@ -109,13 +132,11 @@ replacement is accepted. See [Vibe hook setup](../guides/operations.md).
 
 ### Working directories
 
-Every role session, in a single-role or multi-role app, works in its app's
-directory in the app's primary checkout: the app's `path`, which `role list`
-reports as each role's `cwd`. Roles of one app share that directory. Changes
-happen in worker worktrees, which the roles create for their workers;
-Workspace Kit creates no worktree or branch.
+Every session works in its app's directory in the app's primary checkout, which
+`crew list` reports as each crew's `cwd`. Changes happen in worktrees, which the
+sessions create; Workspace Kit creates no worktree or branch.
 
-`start` reports a role whose working directory is missing as blocked without
+`start` reports a session whose working directory is missing as blocked without
 launching it. `check`, `status` and `instructions` report it as a problem.
 
 ### Claude launch directory
@@ -123,8 +144,8 @@ launching it. `check`, `status` and `instructions` report it as a problem.
 Claude groups a session in its app by the Git repository of the session's
 directory at the time it registers Remote Control, and the session keeps that
 group when it moves. Coordination Kit owns the launch directory: the workspace
-root for an app with one role and the role's checkout for an app with several,
-which `role list` reports as `claudeLaunchCwd`.
+root for an app with one crew and the checkout for an app with several, which
+`crew list` reports as `claudeLaunchCwd`.
 
 When the launch directory is the checkout, the session starts there. Otherwise
 Workspace Kit launches Claude in the root without a prompt and moves the session
@@ -170,25 +191,9 @@ for each session independently:
 A session that launches in its checkout skips step 2. With Remote Control on,
 its instructions also follow step 1, because they start a turn.
 
-Until it arrives, the session is `blocked` with the problem `checkout-not-reached`: it
-is preserved, receives no instructions and is not relaunched or stopped; see
-[Recover a session that did not reach its checkout](../guides/operations.md#recover-a-session-that-did-not-reach-its-checkout).
-
-A held handoff target gets its handoff prompt instead of an inbox orientation,
-because the role's inbox belongs to the source until the handoff completes.
-When it launches in the root, its settings file adds a background
-`SessionStart` hook (`asyncRewake`) that waits up to 600 seconds for the
-session's process to reach the checkout and then starts a turn with the prompt.
-The prompt is in the private file `<conversation>.prompt.txt` beside the
-settings file. The hook removes that file before it delivers the prompt, and
-each launch of the conversation removes or replaces it, so a prompt is
-delivered at most once and only for its launch.
-
-When `disableAllHooks` is `true` in the user's, the root's or the checkout's
-Claude settings, a held target launches in its checkout with the handoff prompt
-as its launch prompt, and the report gives the reason as `launchReason`.
-Workspace Kit does not detect hook restrictions in managed Claude settings,
-such as `allowManagedHooksOnly`, which stop the delivery.
+Until it arrives, the session is `blocked` with the problem
+`checkout-not-reached`: it is preserved and receives no instructions.
+[`regroup`](../reference/commands.md#regroup) finishes the move.
 
 A session that runs in its checkout is live whichever
 directory it launched in, so the launch directory takes effect at the next
@@ -204,7 +209,7 @@ session's group and corrects it. `start`, `status` and
 | Harness | Group                                                                         | Correction                                                                                                        |
 | ------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | Claude  | The Git repository of the directory in which it registered Remote Control     | Disconnect and reconnect Remote Control in the launch directory, through the session's pane                       |
-| Codex   | The conversation's native directory, which `role list` gives as its app needs | Set the directory through the control socket while no turn runs (state `idle` or `systemError`), and read it back |
+| Codex   | The conversation's native directory, which `crew list` gives as its app needs | Set the directory through the control socket while no turn runs (state `idle` or `systemError`), and read it back |
 | Vibe    | None, reported as `unsupported`                                               | None                                                                                                              |
 
 Claude shows a registration only in its pane, as the session URL in
@@ -213,11 +218,11 @@ registration, wherever that was created. Workspace Kit therefore records each
 registration that it sees created, in the private file
 `.workspace-kit/session-frontends/<conversation>.registration.json`: the
 session part of the URL, the directory, the time and the frontend's process
-ID. It sees one created when `start --new` creates the conversation and when it
+ID. It sees one created when `start` creates the conversation and when it
 reconnects a session itself.
 
-A Claude group is `verified` when the live process has a record for the role's
-launch directory and the pane shows no other registration and no later
+A Claude group is `verified` when the live process, by its ID and start time,
+has a record for the crew's launch directory and the pane shows no other registration and no later
 disconnection. Otherwise it is `unverified`.
 
 `start` waits up to 30 seconds for the registration. When it has no record, it
@@ -230,7 +235,7 @@ that a wake started was the cause, `start` also schedules a
 `regroup` does the same in a live session, in its pane:
 
 1. `/remote-control`, then "Disconnect this session" in the menu.
-2. `/rename TITLE` with the session's [title](#session-names).
+2. `/rename NAME` with the session's [name](#session-names).
 3. `/cd ROOT/.workspace-kit/group`, when the session launches in the root.
 4. `/remote-control`, and wait for a registration that the pane has not shown.
 5. `/cd CHECKOUT`.
@@ -265,69 +270,86 @@ it reconnects Remote Control when the group is not verified, moves the session t
 its checkout and sends its startup instructions, whose message key keeps them
 from being sent twice.
 
-`start --handoff ID` continues for a held Claude target in the same way. It
-accepts only the role's registered conversation, or before the target joins, the
-one frontend in the role's window whose pane markers name the role, its
-conversation and the handoff. The launch hook then delivers the handoff prompt.
-It removes the prompt's file first, so a file that remains 10 seconds after the
-move is reported as not delivered.
+### Stopping a session
+
+`stop` always ends, like SIGTERM followed by SIGKILL. It handles all selected
+sessions at the same time, so the default limits add up to about a minute and a
+half.
+
+1. Wait for a running turn to end, for up to
+   [`stopTimeoutSeconds`](../reference/configuration.md#stoptimeoutseconds), or
+   not at all with `--now`.
+2. Interrupt a turn that still runs, and exit the client with its own keys.
+3. After 10 seconds, send SIGTERM to the frontend.
+4. After 10 more seconds, send SIGKILL.
+
+A signal goes only to a process that was read again just before it and still has
+the PID, start time and conversation of the verified frontend. Drafts, open
+dialogs and pending questions do not delay the exit. The report says which step
+ended each session and whether a draft was lost, and never quotes one.
+
+Codex runs turns in its app server, where they outlive the frontend. `stop`
+therefore interrupts a turn that still runs there through the control socket. It
+does not unload the thread.
+
+**Decision:** the work items of a stopped Codex session are documented as free
+within 90 seconds. The app server unloads a conversation after 60 seconds
+without a client, and the rest is margin. `stop` does not wait for it.
+
+### Recovery
+
+`start` is the only recovery after a crash or a power loss. Nothing that an
+earlier process left behind blocks it:
+
+| Left behind                                 | Handling                                                           |
+| ------------------------------------------- | ------------------------------------------------------------------ |
+| A dead pane in a session's window           | The session launches in it again, also when it has no markers yet. |
+| A lock file                                 | A lock is held by a process, not by its file.                      |
+| A launch or instructions file cut short     | Each launch writes it again.                                       |
+| The registration record of an ended process | It counts only for the process with its PID and start time.        |
+| A scheduled `regroup`                       | The launch removes its record and verifies the group itself.       |
 
 ## Startup instructions
 
-`start` writes the startup instructions for each role it launches and sends
-them to the new session after verifying the exact live binding.
-`instructions` writes them, and `instructions --send` sends them to a verified
-live session; see [instructions](../reference/commands.md#instructions). Both
-send only to a frontend that matches its
+`start` writes the startup instructions of each session that it launches and
+sends them once the session is verified. `instructions --send` sends them to a
+live session again. Both send only to a frontend that matches its
 [remote configuration](../reference/configuration.md#remote-configuration) and
 [launch mode](../reference/configuration.md#launch-mode-match).
 
-Workspace Kit writes the startup instructions to
-`.workspace-kit/session-instructions/<conversation>-<hash>.md`. They carry
-only live facts:
+Just before each launch, Workspace Kit runs
+`coordination-kit crew join CREW --harness H --conversation ID`, which counts as
+the start of the session and reports its work items. The session does not join
+by itself.
 
-- the role, its harness, its conversation and the registry revision;
-- the exact Coordination Kit command, `node 'CLI' --root 'ROOT'`;
-- where the role rebuilds its state: `git worktree list`, `work list` and
-  `status ROLE`;
+The instructions are in
+`.workspace-kit/session-instructions/<conversation>-<hash>.md`. They carry:
+
+- the session's name, crew, harness and conversation, and which session leads;
 - its working directory;
-- for a held handoff target, the instruction to preserve the hold, and for a
-  fresh target with no registered conversation, the `role join` to run first.
+- the work items that it holds, and those that others took since its last start;
+- one line for each kit installed at the root: its purpose and exact command;
+- two rules: act only within the approved scope, and ask the user for their
+  decisions;
+- the app instructions verbatim under `## App instructions: PATH`, and then the
+  crew instructions verbatim under `## Crew instructions: PATH`, each when
+  `crew list` reports its file.
 
-For Vibe, the orientation is stored in the durable inbox and the session must
-collect it manually.
-
-The startup instructions list no other roles; a session reads them from
-`coordination-kit role list`.
-
-After these facts come the app instructions verbatim under the heading
-`## App instructions: PATH`, then the role instructions verbatim under
-`## Role instructions: PATH`, with `PATH` relative to the workspace root when
-it lies below it. Each section appears only when `role list` reports its file,
-in the field `instructions` of the app or role entry. Coordination Kit resolves
-both from the app's instructions root, `instructionsRoot`, by default
-`docs/roles`: `<app id>.md` for the optional app instructions and `<role>.md`
-for each declared role; see its
+Coordination Kit resolves and checks the instructions files; see its
 [instructions](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/configuration.md#instructions).
+A reported file that cannot be read fails the startup instructions.
 
-- A missing file is reported as `null`, and the startup instructions omit that
-  section.
-- `check` fails with Coordination Kit's `instructions-missing` problem for a
-  declared role without its role instructions, and with
-  `instructions-name-conflict` when a role's file is also an app's
-  instructions. An app without declared roles needs none.
-- A reported file that cannot be read fails the startup instructions.
-
-The text of the startup instructions identifies them: a changed fact produces
-new startup instructions and a new orientation message.
+The message key covers the session, its conversation and the text, so a repeated
+send returns the stored message and a changed fact sends a new one. A Vibe
+session collects its messages itself.
 
 ## Wakes
 
 Each Claude frontend receives wakes through an MCP server named
 `coordination-kit`, which runs Coordination Kit's
 [`wake serve`](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#wake-serve).
-The channel takes its role from the Claude session that starts it. Workspace
-Kit writes the launch configuration under `.workspace-kit/`. The channel
+The server takes its session from the Claude conversation that starts it.
+Workspace Kit writes the launch configuration under `.workspace-kit/`. The channel
 survives the move to the [checkout](#claude-launch-directory).
 
 `wake serve` announces an outstanding wake when it starts. For a session that
@@ -341,31 +363,23 @@ its input or the session. A session that stays in the root, or that its user
 moves there, gets its wakes when it leaves. A session that launches in its
 checkout runs `wake serve` directly.
 
-Claude keeps the configuration that it started with. A session launched by
-Workspace Kit 2.8 or earlier has no filter until its next restart, so a wake
-during a `regroup` can start a turn in `.workspace-kit/group`, where the root's
-instructions are excluded.
-
 `stop --all` pauses automatic wakes with
 `coordination-kit wake pause`, which wake publishers and Claude channels of
-the same workspace observe. A verified `start --all` resumes them. Selected-role
-starts, `--handoff` starts and failed starts keep the pause.
+the same workspace observe. A verified `start` without a crew resumes them. A
+`start` of selected crews and a failed one keep the pause.
 
-### Stale wake channels
+### Stale wake servers
 
-A wake channel server started by Coordination Kit 24.7.0 or later replaces
-itself after an install, and the Claude session keeps its connection. An
-earlier server stays on the code it started with. Coordination Kit refuses the
-wakes of a server that has not been replaced and, once it has refused one, lists
-the role under `staleChannels` in its `status`. Workspace Kit's `status` reports each such
-role as a problem and restarts nothing; the
-[package set change](../guides/operations.md#change-the-package-set) restarts
-or reconnects the frontend.
+A wake server replaces itself after an install of Coordination Kit, and the
+Claude session keeps its connection. Coordination Kit refuses the wakes of a
+server that has not been replaced and lists it under `staleServers` in its
+`status`. Workspace Kit's `status` reports each such session as
+`wake-server-stale` with the commands that restart it.
 
 ## Runner lifecycle
 
 A workspace has one Delivery Kit runner, which schedules every delivery app.
-Delivery Kit decides which apps deliver: the `role list` apps whose checkout
+Delivery Kit decides which apps deliver: the `crew list` apps whose checkout
 has a `delivery-kit.json`. With [`delivery.managed`](../reference/configuration.md#delivery)
 `true`, Workspace Kit starts and stops the runner; otherwise it is managed
 elsewhere.
@@ -379,54 +393,32 @@ the runner's pushes use the repository's SSH configuration, such as a key or an
 `IdentityAgent` in the SSH config. A missing install fails each call, and
 `check` reports it as a problem.
 
-| Command                                            | Delivery Kit call                                               |
-| -------------------------------------------------- | --------------------------------------------------------------- |
-| `check` unless `delivery.managed` is `false`       | `check --root ROOT`                                             |
-| `status`                                           | `status --root ROOT`                                            |
-| `start --all`                                      | `status --root ROOT`, then `runner start --root ROOT` if needed |
-| `stop --all`                                       | `runner stop --root ROOT`                                       |
-| `start ADDRESS`, `start --handoff`, `stop ADDRESS` | None                                                            |
+| Command                                      | Delivery Kit call                                               |
+| -------------------------------------------- | --------------------------------------------------------------- |
+| `check` unless `delivery.managed` is `false` | `check --root ROOT`                                             |
+| `status`                                     | `status --root ROOT`                                            |
+| `start --harness H`                          | `status --root ROOT`, then `runner start --root ROOT` if needed |
+| `stop --all`                                 | `runner stop --root ROOT`                                       |
+| `start CREW`, `stop` without `--all`         | None                                                            |
 
 `ROOT` is the workspace root. `start` and `stop` manage the runner only when
 `delivery.managed` is `true`.
 
-- `start` adds one `--notify ADDRESS` for each `delivery.notify` entry. The
-  runner always messages each app's default role; without entries it has no
+- `start` without a crew adds one `--notify ADDRESS` for each `delivery.notify` entry. The
+  runner always messages each app's default crew; without entries it has no
   other recipients. `status` reports the running runner's addresses.
 - `start` keeps a verified running runner. When Delivery Kit refuses
   `runner start` with `runner-active` because a runner already holds the
   root's locks, or with another refusal code, `start` reports `blocked` with
   that reason. Delivery Kit starts nothing while its root check reports a
   problem, and `start` reports `blocked` with the problems Delivery Kit prints.
-- `stop` keeps the default 15-minute wait of `runner stop` for every app to be
+- `stop --all` ends the sessions first. It keeps the default 15-minute wait of `runner stop` for every app to be
   idle and waits up to 1080 seconds for the command. A stop that Delivery Kit
   blocks, such as for an invalid deployment receipt, is reported as `blocked`
   with each problem it reports.
 
 The runner reports are described under [status](../reference/commands.md#status),
 [start](../reference/commands.md#start) and [stop](../reference/commands.md#stop).
-
-## Managed skills
-
-Workspace Kit ships agent skills in its package under `skills/`, and every
-`start` installs them in the workspace root before launching sessions:
-
-| Skill               | Covers                                                                                                                                                    |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `workspace-handoff` | Moving roles between harnesses in the phases prepare, send, complete and cancel, with Coordination Kit, Delivery Kit and Workspace Kit commands together. |
-
-Recovering a role on its current harness is not part of it; see
-[Recover a role](../guides/operations.md#recover-a-role) and Coordination
-Kit's `coordination-session` skill.
-
-The sync copies each managed skill into `.agents/skills/NAME/` at the
-workspace root, creating `.agents/skills` when it is missing. Coordination
-Kit's `role join` at the root creates the `.claude/skills` link to that
-folder, through which Claude Code reads it, and checks the layout, so
-Workspace Kit only copies its skill folders. The managed skills are
-kit-owned: each sync overwrites them from the installed package. Edit a
-managed skill only in the Workspace Kit repository.
-See [start](../reference/commands.md#managed-skills) for the report.
 
 ## Coordination Kit interface
 
@@ -435,25 +427,27 @@ Workspace Kit runs the workspace's installed Coordination Kit CLI with
 Coordination Kit treats it as the reserved `operator` identity. Workspace Kit
 imports no Coordination Kit modules and reads none of its files.
 
-| Command                         | Workspace Kit uses                                                                                                                                                                                                                        |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `role list`                     | Revision, workspace root, state directory, Codex control socket, each app's short name and app instructions, and each role's app, short name, role, harness, conversations, `clearedFrom`, `cwd`, `claudeLaunchCwd` and role instructions |
-| `check`                         | Part of `check`: each app's work files and documentation, whose problems and warnings `check` lists                                                                                                                                       |
-| `role check [ADDRESS...]`       | The identity part of `status`, whose problems `status` lists, and the guard before each launch by `start` and each `instructions --send`: the role is bound, its conversation exists on its harness and the Codex socket answers          |
-| `question list --state pending` | Roles whose frontends `stop` must leave open                                                                                                                                                                                              |
-| `wake pause`, `wake resume`     | Around `stop --all` and `start --all`                                                                                                                                                                                                     |
-| `status --format json`          | The wake pause in `status` and `start --all`, and each selected role's pending questions, active holds, unread messages and stale wake channel in `status`                                                                                |
-| `handoff show ID`               | For `--handoff ID`, the handoff's state, target harness and roles                                                                                                                                                                         |
-| `msg send --key KEY`            | Startup instructions for launched sessions and `instructions --send`, keyed so a retry returns the stored original                                                                                                                        |
-| `wake serve`                    | The MCP channel server in each Claude frontend's launch configuration, behind the [filter](#wakes) when it launches in the root                                                                                                           |
+| Command                                        | Workspace Kit uses                                                                                                                                                                                                      |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crew list`                                    | Revision, workspace root, state directory, Codex control socket, each app's instructions, and each crew's directories, instructions and sessions with their name, harness, conversation, lead and earlier conversations |
+| `crew join CREW --harness H --conversation ID` | Adding a session, and before each launch its start, whose reply gives the held and lost work items                                                                                                                      |
+| `crew check [CREW...]`                         | In `status`, whose problems it lists, and before the launches of `start`: whether each conversation exists on its harness and the Codex socket answers                                                                  |
+| `session rebind NAME --from ID --to ID`        | A Codex thread change that `rebind` observed                                                                                                                                                                            |
+| `check`                                        | Part of `check`: each app's work files and documentation                                                                                                                                                                |
+| `question list --state pending`                | Sessions that `regroup` must leave alone                                                                                                                                                                                |
+| `wake pause`, `wake resume`                    | Around `stop --all` and `start` without a crew                                                                                                                                                                          |
+| `status --format json`                         | The wake pause, and each crew's pending questions, active holds and unread messages and stale wake servers                                                                                                              |
+| `msg send --session NAME --key KEY`            | Startup instructions, keyed so a retry returns the stored original                                                                                                                                                      |
+| `wake serve`                                   | The MCP server in each Claude frontend's launch configuration, behind the [filter](#wakes) when it launches in the root                                                                                                 |
 
-`start`, `stop`, `status` and `instructions` read `role list` again before each
-change and refuse when its revision has changed.
+Before each change to a session, Workspace Kit reads `crew list` again and
+refuses when that session's record has changed. Other sessions can join, leave
+or clear meanwhile.
 
 ## State and configuration
 
 Each kit keeps its configuration in `<root>/<kit>.json` and its state in
-`<root>/.<kit>/`, where the root is the workspace root from `role list`.
+`<root>/.<kit>/`, where the root is the workspace root from `crew list`.
 
 | Kit           | State                                                                                     |
 | ------------- | ----------------------------------------------------------------------------------------- |
@@ -466,7 +460,7 @@ Ignore the state folders in Git. Configuration stays tracked:
 
 ## Compatibility
 
-Package peers are Coordination Kit `>=24.6.0 <25.0.0` and Delivery Kit
+Package peers are Coordination Kit `>=25.0.0 <26.0.0` and Delivery Kit
 `>=24.0.0 <25.0.0`. Workspace Kit finds each kit's CLI through the `bin` entry
 of the package installed at the workspace root. It runs Coordination Kit only
 inside the peer range, so commands and startup instructions fail with a

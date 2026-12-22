@@ -1,23 +1,23 @@
 # Workspace Kit
 
-Workspace Kit runs the registered agent sessions of a Coordination Kit workspace in tmux, sends each its startup instructions and can start and stop the workspace's Delivery Kit runner.
+Workspace Kit runs crews of agent sessions of a Coordination Kit workspace in tmux, sends each its startup instructions and can start and stop the workspace's Delivery Kit runner.
 
 ## Stack
 
 | Layer | Project                                                           | Builds on                                     | Provides                                                                  |
 | ----- | ----------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------- |
-| 4     | [Games Workspace](https://github.com/andornaut/games-workspace)   | Workspace Kit, Delivery Kit, Coordination Kit | The games workspace: roles, shared policies and operations                |
+| 4     | [Games Workspace](https://github.com/andornaut/games-workspace)   | Workspace Kit, Delivery Kit, Coordination Kit | The games workspace: crews, shared policies and operations                |
 | **3** | **[Workspace Kit](https://github.com/andornaut/workspace-kit)**   | **Delivery Kit, Coordination Kit**            | **Agent sessions in tmux, startup instructions and the runner lifecycle** |
 | 2     | [Delivery Kit](https://github.com/andornaut/delivery-kit)         | Coordination Kit                              | Scheduled, gated delivery of each app                                     |
-| 1     | [Coordination Kit](https://github.com/andornaut/coordination-kit) | None                                          | Roles, registry, messages, wakes and work records                         |
+| 1     | [Coordination Kit](https://github.com/andornaut/coordination-kit) | None                                          | Crews, registry, messages, wakes and work records                         |
 
 ## Get started
 
-Install Coordination Kit, Delivery Kit and Workspace Kit at the workspace root, create `workspace-kit.json`, then check and start the registered sessions:
+Install Coordination Kit, Delivery Kit and Workspace Kit at the workspace root, create `workspace-kit.json`, then check it and start a session in each crew:
 
 ```sh
 npx --no-install workspace-kit check --root .
-npx --no-install workspace-kit start --all --root .
+npx --no-install workspace-kit start --harness claude --root .
 ```
 
 [Getting started](docs/guides/getting-started.md) lists the prerequisites and the full setup.

@@ -3,27 +3,26 @@
 ## Usage
 
 ```text
-workspace-kit COMMAND [ADDRESS...] [options]
+workspace-kit COMMAND [ARGUMENT...] [options]
 workspace-kit help [COMMAND]
 workspace-kit COMMAND --help
 workspace-kit --help
 workspace-kit --version [--json]
 ```
 
-| Command                                                                       | Does                                                          | Without `ADDRESS`                                                                                                                                                            |
-| ----------------------------------------------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`check [ADDRESS...]`](#check)                                                | Checks the configuration and kit installs                     | Checks the session name and working directory of every registered role. With `ADDRESS`, only those roles'.                                                                   |
-| [`status [ADDRESS...]`](#status)                                              | Reports sessions, role checks, wakes and the runner           | Reports every registered role, including unbound ones, or with `--handoff ID` the handoff's roles.                                                                           |
-| [`pick [ADDRESS...]`](#pick)                                                  | Switches to a verified existing tmux pane                     | Lists every registered role.                                                                                                                                                 |
-| [`instructions ADDRESS...`](#instructions)                                    | Writes, and with `--send` sends, startup instructions         | A usage error. `--handoff ID` selects the handoff's roles.                                                                                                                   |
-| [`start ADDRESS...\|--all`](#start)                                           | Launches sessions                                             | A usage error. `--all` selects every registered role and the workspace-managed runner, and resumes wakes after a verified start. `--handoff ID` selects the handoff's roles. |
-| [`handoff-open --harness HARNESS ADDRESS...`](#handoff-open)                  | Opens an explicitly scoped target pull                        | A usage error.                                                                                                                                                               |
-| [`project-check --project ID ADDRESS...`](#project-check-and-project-assign)  | Checks selected Codex sessions' native project membership     | A usage error.                                                                                                                                                               |
-| [`project-assign --project ID ADDRESS...`](#project-check-and-project-assign) | Assigns selected Codex sessions to an existing native project | A usage error.                                                                                                                                                               |
-| [`rebind --pane %ID`](#rebind)                                                | Reconciles a managed Codex thread change                      | Requires the exact tmux pane ID.                                                                                                                                             |
-| [`regroup ADDRESS...\|--all`](#regroup)                                       | Corrects the group of live sessions in their native app       | A usage error. `--all` selects every registered role.                                                                                                                        |
-| [`stop ADDRESS...\|--all`](#stop)                                             | Exits sessions                                                | A usage error. `--all` pauses wakes, stops the managed runner and exits every session.                                                                                       |
-| [`help [COMMAND]`](#help)                                                     | Prints help                                                   | Prints the top-level help.                                                                                                                                                   |
+| Command                                                                    | Does                                                    | Without a selection                             |
+| -------------------------------------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------- |
+| [`check [NAME...]`](#check)                                                | Checks the configuration and kit installs               | Checks every crew                               |
+| [`status [NAME...]`](#status)                                              | Reports sessions, crews, wakes and the runner           | Reports every session                           |
+| [`pick [NAME...]`](#pick)                                                  | Switches to a verified live session in tmux             | Lists every session                             |
+| [`instructions NAME...`](#instructions)                                    | Writes, and with `--send` sends, startup instructions   | A usage error                                   |
+| [`start [CREW...] --harness HARNESS`](#start)                              | Starts the sessions of a harness                        | Starts every crew, the managed runner and wakes |
+| [`stop NAME...`](#stop)                                                    | Ends sessions within a bounded time                     | A usage error                                   |
+| [`regroup NAME...`](#regroup)                                              | Corrects the group of live sessions in their native app | A usage error                                   |
+| [`project-check --project ID NAME...`](#project-check-and-project-assign)  | Checks the native project of Codex sessions             | A usage error                                   |
+| [`project-assign --project ID NAME...`](#project-check-and-project-assign) | Assigns Codex sessions to an existing native project    | A usage error                                   |
+| [`rebind --pane %ID`](#rebind)                                             | Reconciles a managed Codex thread change                | A usage error                                   |
+| [`help [COMMAND]`](#help)                                                  | Prints help                                             | Prints the top-level help                       |
 
 `workspace-kit --help` lists the commands and `workspace-kit COMMAND --help`
 lists each command's options. An unknown command or option is a usage error.
@@ -35,27 +34,34 @@ pass `--root DIR`. `--root` takes precedence over the variable, and the
 variable over the current directory. Every command reads
 [`workspace-kit.json`](configuration.md) at the root.
 
-### Addresses
+### Selection
 
-Pass addresses as positional `ADDRESS` arguments, as
-`coordination-kit role list` prints them: `APP` selects all of the app's
-roles and `APP/ROLE` selects one role. See Coordination Kit's
-[addresses](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#addresses).
+`start` takes crew addresses, `APP` or `APP/CREW`, as
+`coordination-kit crew list` prints them. The other commands take sessions, in
+one of three ways:
+
+- `NAME...`: [session names](../design/architecture.md#session-names);
+- `--crew CREW`, `--harness HARNESS` or both: the sessions that match;
+- `--all`: every session.
+
+`project-check` and `project-assign` select only Codex sessions and take no
+`--harness`.
 
 ### Options
 
-| Option              | Commands                          | Meaning                                                                                                                                                                                               |
-| ------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--root DIR`        | All                               | The workspace root; see [Root](#root).                                                                                                                                                                |
-| `--format json`     | All                               | The output format. JSON is the only format, so it changes nothing. Any other value is a usage error.                                                                                                  |
-| `-h`, `--help`      | All                               | Show the command's help, or the top-level help without a command.                                                                                                                                     |
-| `--all`             | `start`, `regroup`, `stop`        | Select every registered role instead of `ADDRESS`.                                                                                                                                                    |
-| `--handoff ID`      | `status`, `instructions`, `start` | Select the target sessions of a Coordination Kit handoff; see [Handoff targets](#handoff-targets).                                                                                                    |
-| `--when-idle`       | `regroup`                         | Wait up to 10 minutes until each session is idle, then regroup it.                                                                                                                                    |
-| `--project ID`      | `project-check`, `project-assign` | The existing native Codex project UUID.                                                                                                                                                               |
-| `--harness HARNESS` | `handoff-open`                    | Target harness: claude, codex or mistral.                                                                                                                                                             |
-| `--send`            | `instructions`                    | Send the startup instructions after verifying the exact live session. Not with `--handoff`.                                                                                                           |
-| `--new`             | `start`                           | Create each Claude or Vibe conversation with its registered ID instead of resuming it. With `--handoff`, each Claude or Vibe target gets a fresh ID instead; see [Handoff targets](#handoff-targets). |
+| Option                 | Commands                                                                          | Meaning                                                                                              |
+| ---------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `--root DIR`           | All                                                                               | The workspace root; see [Root](#root).                                                               |
+| `--format json`        | All                                                                               | The output format. JSON is the only format, so it changes nothing. Any other value is a usage error. |
+| `-h`, `--help`         | All                                                                               | Show the command's help, or the top-level help without a command.                                    |
+| `--crew CREW`, `--all` | All that select sessions                                                          | See [Selection](#selection).                                                                         |
+| `--harness HARNESS`    | `start`, and all that select sessions except `project-check` and `project-assign` | `claude`, `codex` or `mistral`. `start` requires it, and elsewhere it limits the selection.          |
+| `--count N`            | `start`                                                                           | The least number of sessions of the harness in each crew, from 1 to 99. Defaults to 1.               |
+| `--now`                | `stop`                                                                            | Interrupt a running turn at once instead of waiting for its end.                                     |
+| `--when-idle`          | `regroup`                                                                         | Wait up to 10 minutes until each session is idle, then regroup it.                                   |
+| `--send`               | `instructions`                                                                    | Send the startup instructions to each verified live session.                                         |
+| `--project ID`         | `project-check`, `project-assign`                                                 | The UUID of an existing native Codex project.                                                        |
+| `--pane %ID`           | `rebind`                                                                          | The tmux pane of the managed Codex frontend.                                                         |
 
 `--root`, `--format`, `--help` and `--version` are global: they may come
 before or after the command, anywhere before `--`.
@@ -63,90 +69,11 @@ before or after the command, anywhere before `--`.
 the same. Each other option belongs to the commands listed above.
 `--version` takes only `--json`.
 
-### Handoff-open
-
-```text
-workspace-kit handoff-open --harness HARNESS ADDRESS... [--root DIR]
-```
-
-Internal workflow command for a target pull authorized by the operator.
-The handoff skill expands the requested scope to exact roles.
-The command requires an explicit target and scope, resolves addresses using
-the installed Coordination Kit, opens the handoff through Workspace Kit's
-operator context and prints the Coordination Kit receipt unchanged.
-Existing open handoffs conflict with a new open; read the existing handoff
-before retrying. The command never selects implicit scope.
-
-### Handoff targets
-
-`--handoff ID` selects the target sessions of the Coordination Kit handoff
-`ID`, which Workspace Kit reads with `coordination-kit handoff show ID`. The
-sessions are on the handoff's target harness. Without `ADDRESS`, the command
-selects every role of the handoff. Each `ADDRESS` must name only roles of the
-handoff.
-
-A target of a `preparing` or `sent` handoff is held. `start --handoff` skips
-the role check, leaves the runner and wakes alone and records the handoff ID
-on each launched pane as `@session-handoff-marker`. The startup instructions
-that `start --handoff` and `instructions --handoff` write tell the session to
-keep the handoff hold. A newly launched target receives one handoff
-prompt with the handoff ID, role and instructions path: as its native initial
-prompt, or for a Claude target that launches in the workspace root, after it
-[reaches its checkout](../design/architecture.md#claude-launch-directory).
-`initialPrompt: "requested"` in its start result reports that the delivery was
-requested, not that it happened; the target must still join and
-verify the recorded conversation. A Claude target that launches in its checkout
-because settings disable hooks reports `launchReason`. The held target receives no inbox orientation.
-A live target is preserved without another prompt. `status --handoff` and
-`instructions --handoff` do not invoke the target.
-
-A Claude target that an interrupted start left outside its checkout is
-[finished](../design/architecture.md#session-groups) by `start --handoff ID`
-without `--new`, even before it joins. Its `action` is `moved`, and
-`handoffPrompt` says what its launch hook did with the handoff prompt:
-`collected`, `not-collected`, which is also the problem
-`handoff-prompt-not-delivered`, or `none` when no prompt was waiting.
-
-`start --handoff ID --new` gives every Claude target a fresh conversation ID,
-whether or not the role has a registered Claude conversation. It launches the
-session with `claude --session-id NEW` and reports the role with
-`conversation` and its observed `registered` state. Its handoff prompt tells the
-session to run `role join ADDRESS`, which registers the new conversation
-before the handoff is sent.
-A Mistral target (`vibe`) also receives a fresh UUID with `--session-id NEW`;
-its configured native `session_start` hook joins the role.
-`status --handoff` verifies the hook-reported native ID, process start time and
-checkout against the exact target pane.
-Workspace Kit cannot create a Codex thread: `--new` reports a Codex target
-with no registered conversation as blocked with the command to run, and any
-other Codex target as blocked with `--new creates only Claude and Mistral conversations`.
-
-For a completed Codex handoff, `start --handoff ID [ADDRESS...]` requires
-a recorded accepted target conversation
-for each role. Each selected target must still match its effective Codex
-binding. The command keeps an exact live frontend with the configured
-remote socket and launch mode, or exits an exact incompatible frontend
-through the same guards as `stop` and resumes the accepted conversation in
-its named window. Missing or exited targets are launched normally. A pending
-prompt, ambiguous frontend or unexpected tmux window blocks relaunch.
-The command leaves the runner and wakes alone. Invoke it from outside the
-selected target panes at an idle boundary; see
-[Prepare a handoff target](../guides/operations.md#prepare-a-handoff-target).
-Use `status ADDRESS...` after completion.
-
-The handoff commands refuse with exit 3:
-
-| Refusal                                                                                   | When                                                                                                                 |
-| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `{"error": "handoff-closed", "handoff": ID, "state": STATE, "reason": TEXT}`              | The handoff is cancelled, or completed except for `start --handoff ID` without `--new` on a completed Codex handoff. |
-| `{"error": "handoff-target-unverified", "handoff": ID}`                                   | A completed Codex handoff lacks exact accepted target conversation IDs.                                              |
-| `{"error": "address-not-in-handoff", "address": ADDRESS, "handoff": ID}`                  | An `ADDRESS` names a role outside the handoff.                                                                       |
-| `{"error": CODE, "handoff": ID}`, with Coordination Kit's code, such as `handoff-missing` | Coordination Kit refuses `handoff show ID`.                                                                          |
-
 ### Output and exit status
 
-Commands that report results print one JSON report on stdout, with `schema: 3` for
-`instructions`, `schema: 1` for `project-check`, `project-assign` and Coordination Kit's `handoff-open` receipt, and `schema: 2` for the others. `pick`, `help`, `--help` and
+Commands that report results print one JSON report on stdout. Its `schema` is 4
+for `instructions`, 2 for `project-check`, `project-assign` and `rebind`, and 3
+for the others. `pick`, `help`, `--help` and
 `--version` print text. A usage error prints two lines on stderr, the message
 and a hint, and never the full usage:
 
@@ -159,56 +86,52 @@ The hint names the command when one is known, else it is
 `Hint: run workspace-kit --help`. A failure prints `workspace-kit: MESSAGE`
 on stderr, and a refusal prints one JSON line on stderr.
 
-| Exit | Meaning                                                                                                                                                                                                                                                                                                    |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | Success. `status` always exits 0 after printing its report, even with `complete: false`, and `instructions` does unless `--send` reports an orientation as `not-sent` or `unavailable`.                                                                                                                    |
-| 1    | `check`, `start`, `regroup` or `stop` lists [problems](#problems), `instructions --send` reports an orientation as `not-sent` or `unavailable`, a `project-check` reports a membership mismatch, or a command failed.                                                                                      |
-| 2    | Usage error.                                                                                                                                                                                                                                                                                               |
-| 3    | Refusal: `workspace-kit.json` is missing (`{"error": "config-missing", "path": PATH}` on stderr), an `ADDRESS` is unknown (`{"error": "unknown-address", "address": ADDRESS}`) or a `--handoff` cannot be prepared ([Handoff targets](#handoff-targets)), the shape Coordination Kit and Delivery Kit use. |
+| Exit | Meaning                                                                                                                                                                                                                                                                                                                       |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Success. `status` always exits 0 after printing its report, even with `complete: false`, and `instructions` does unless `--send` reports an orientation as `not-sent` or `unavailable`.                                                                                                                                       |
+| 1    | `check`, `start`, `regroup` or `stop` lists [problems](#problems), `instructions --send` reports an orientation as `not-sent` or `unavailable`, a `project-check` reports a membership mismatch, or a command failed.                                                                                                         |
+| 2    | Usage error.                                                                                                                                                                                                                                                                                                                  |
+| 3    | Refusal, as one JSON line on stderr: `workspace-kit.json` is missing (`{"error": "config-missing", "path": PATH}`), a session is unknown (`{"error": "unknown-session", "session": NAME}`), a crew is unknown (`{"error": "unknown-crew", "crew": CREW}`), or a [project command](#project-check-and-project-assign) refuses. |
 
 | Command                           | Report                                                                                                                                                                                 |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `check`                           | `ok`, `revision`, `kits`, `coordination.check`, `delivery` (`managed` and `check`), `problems` and `warnings`                                                                          |
-| `status`                          | `complete`, `revision`, `verification`, `codexControlSocket`, `roleCheck`, `wakes`, `coordination`, `delivery` (`managed`, `runner` and `apps`), `sessions`, `problems` and `warnings` |
-| `instructions`                    | `revision`, `verification`, `codexControlSocket`, `sessions` with each role's `instructions` (`path` and `hash`) and, with `--send`, its `orientation`, `problems` and `warnings`      |
-| `start`                           | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`), `skillSync`, `problems` and `warnings`                                                                           |
+| `status`                          | `complete`, `revision`, `verification`, `codexControlSocket`, `crewCheck`, `wakes`, `coordination`, `delivery` (`managed`, `runner` and `apps`), `sessions`, `problems` and `warnings` |
+| `instructions`                    | `revision`, `verification`, `codexControlSocket`, `sessions` with each session's `instructions` (`path` and `hash`) and, with `--send`, its `orientation`, `problems` and `warnings`   |
+| `start`                           | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`), `problems` and `warnings`                                                                                        |
 | `project-check`, `project-assign` | `revision`, `project`, `threads`, `ok`                                                                                                                                                 |
-| `regroup`                         | `sessions` (`role`, `harness`, `action`, `reason`, `group` and any `orientation`), `problems` and `warnings`                                                                           |
+| `regroup`                         | `sessions` (`name`, `harness`, `action`, `reason`, `group` and any `orientation`), `problems` and `warnings`                                                                           |
 | `stop`                            | `sessions`, `runner`, `wakes`, `problems` and `warnings`                                                                                                                               |
 
 `verification` in the `status` and `instructions` reports is a fixed note:
 the native project, pending questions, quota, HOLD and Remote Control
 connection need separate verification. For Codex project membership, use
-[`project-check`](#project-check-and-project-assign). In both reports, each `sessions` entry
-includes the role's working directory, `cwd`, the directory a Claude session
-launches in when it differs, `launchCwd`, its tmux window, `name`, its
-[session title](../design/architecture.md#session-names), `title`: the Claude
-`--name` or the Codex thread name, and its harness's
-[launch mode](configuration.md#launch-modes), `mode`. While
-[`harnesses.claude.remoteControl`](configuration.md#harnesses) is `true`, each Claude session
-carries `remoteControl: true` and its Remote Control title,
-`remoteControlTitle`, which is its title. Codex sessions carry neither.
+[`project-check`](#project-check-and-project-assign). In both reports, each
+`sessions` entry has the session's `name`, `crew`, `lead`, `harness`,
+`conversation`, `state`, tmux session and pane, working directory `cwd`, launch
+[mode](configuration.md#launch-modes) and, for a Claude session that launches
+elsewhere, `launchCwd`. A blocked session has a `reason`.
 
 ### Problems
 
 `problems` and `warnings` are lists of `{code, message, subject, path, line}`
-objects. `code` is stable, `message` is for people, and `subject` is the role
-address or app the entry concerns, absent when it concerns none. `path` and
+objects. `code` is stable, `message` is for people, and `subject` is the
+session, crew or app the entry concerns, absent when it concerns none. `path` and
 `line` appear only on entries from Coordination Kit or Delivery Kit that give
 them:
 
 ```json
 {
   "code": "working-directory-missing",
-  "message": "example/tech: working directory missing: /workspace/tech",
-  "subject": "example/tech"
+  "message": "example-tech: working directory missing: /workspace/tech",
+  "subject": "example-tech"
 }
 ```
 
 `check` lists the problems and warnings of
 [`coordination-kit check`](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#check),
 and `status` those of
-[`coordination-kit role check`](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#role-check),
+`coordination-kit crew check`,
 as Coordination Kit reports them, with Coordination Kit's codes. `check` also
 lists the [problems](https://github.com/andornaut/delivery-kit/blob/main/docs/reference/commands.md#problems)
 and warnings of `delivery-kit check`, with Delivery Kit's codes, absolute
@@ -218,44 +141,44 @@ Workspace Kit's own codes.
 | Code                             | Commands                                   | Meaning                                                                                                                                                                                                                                                                    |
 | -------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `settings-invalid`               | `check`                                    | `workspace-kit.json` is invalid.                                                                                                                                                                                                                                           |
-| `role-list-unavailable`          | `check`                                    | `coordination-kit role list` failed.                                                                                                                                                                                                                                       |
+| `crew-list-unavailable`          | `check`                                    | `coordination-kit crew list` failed.                                                                                                                                                                                                                                       |
 | `kit-missing`                    | `check`                                    | A kit is not installed at the workspace root.                                                                                                                                                                                                                              |
 | `kit-unreadable`                 | `check`                                    | A kit's installed `package.json` cannot be read.                                                                                                                                                                                                                           |
 | `kit-peer-range`                 | `check`                                    | An installed kit is outside its peer range.                                                                                                                                                                                                                                |
-| `session-name-collision`         | `check`                                    | Two selected roles use one tmux window. The subject is the second role.                                                                                                                                                                                                    |
-| `notify-address-unknown`         | `check`                                    | A `delivery.notify` entry is neither a role address nor an app.                                                                                                                                                                                                            |
+| `notify-address-unknown`         | `check`                                    | A `delivery.notify` entry is neither a crew address nor an app.                                                                                                                                                                                                            |
 | `coordination-check-failed`      | `check`                                    | `coordination-kit check` did not run.                                                                                                                                                                                                                                      |
 | `delivery-check-failed`          | `check`                                    | `delivery-kit check` did not run.                                                                                                                                                                                                                                          |
-| `working-directory-missing`      | `check`, `status`, `instructions`          | A selected role's working directory is missing.                                                                                                                                                                                                                            |
+| `working-directory-missing`      | `check`, `status`, `instructions`          | A working directory is missing.                                                                                                                                                                                                                                            |
 | `checkout-path-unsupported`      | `check`, `status`, `instructions`, `start` | `/cd` cannot safely name the checkout. Its path must have at most 200 characters, only letters, digits, `.`, `_`, `+`, `-` and `/`.                                                                                                                                        |
 | `checkout-settings-invalid`      | `check`, `status`, `instructions`, `start` | A user or checkout Claude settings file that a [launch from the root](../design/architecture.md#claude-launch-directory) needs is unreadable or invalid, or has an unsupported `SessionStart` hook or `autoMemoryDirectory`. The message names the file, not its contents. |
-| `remote-control-origin-rejected` | `check`, `status`                          | Claude Remote Control is on, a selected Claude role launches in the workspace root, and the root's `origin` URL has a path segment named `.git`, which Remote Control refuses.                                                                                             |
+| `remote-control-origin-rejected` | `check`, `status`                          | Claude Remote Control is on, a selected Claude session launches in the workspace root, and the root's `origin` URL has a path segment named `.git`, which Remote Control refuses.                                                                                          |
 | `remote-configuration-mismatch`  | `status`, `instructions`                   | A live frontend lacks its [remote configuration](configuration.md#remote-configuration).                                                                                                                                                                                   |
 | `mode-mismatch`                  | `status`, `instructions`                   | A live frontend does not run in its [launch mode](configuration.md#launch-mode-match).                                                                                                                                                                                     |
-| `wake-channel-invalid`           | `status`, `instructions`                   | A role's wake channel cannot be built for its conversation.                                                                                                                                                                                                                |
+| `wake-server-invalid`            | `status`, `instructions`                   | A session's wake server cannot be configured.                                                                                                                                                                                                                              |
 | `tmux-unavailable`               | `status`                                   | tmux inspection failed, so each selected session is blocked.                                                                                                                                                                                                               |
 | `session-blocked`                | `status`, `instructions`, `start`, `stop`  | A session is blocked. The message gives the reason and names a prompt that waits in the pane.                                                                                                                                                                              |
-| `checkout-not-reached`           | `status`, `instructions`, `start`, `stop`  | A Claude session launched in the workspace root is not in its [checkout](../design/architecture.md#claude-launch-directory). It is preserved without instructions. Run `regroup ADDRESS`, or `start --handoff ID` for a held handoff target.                               |
-| `role-check-unavailable`         | `status`                                   | `coordination-kit role check` did not run.                                                                                                                                                                                                                                 |
+| `checkout-not-reached`           | `status`, `instructions`, `start`          | A Claude session launched in the workspace root is not in its [checkout](../design/architecture.md#claude-launch-directory).                                                                                                                                               |
+| `crew-check-unavailable`         | `status`                                   | `coordination-kit crew check` did not run.                                                                                                                                                                                                                                 |
 | `wakes-unavailable`              | `status`                                   | The wake pause could not be read.                                                                                                                                                                                                                                          |
 | `coordination-unavailable`       | `status`                                   | The Coordination Kit store could not be read.                                                                                                                                                                                                                              |
 | `delivery-unavailable`           | `status`                                   | `delivery-kit status` did not describe the runner.                                                                                                                                                                                                                         |
-| `wake-channel-stale`             | `status`                                   | A role's wake channel runs a Coordination Kit that is no longer installed.                                                                                                                                                                                                 |
+| `wake-server-stale`              | `status`                                   | A session's wake server runs a Coordination Kit that is no longer installed.                                                                                                                                                                                               |
 | `runner-blocked`                 | `start`, `stop`                            | Delivery Kit's runner is blocked.                                                                                                                                                                                                                                          |
-| `skills-install-failed`          | `start`                                    | The [skill sync](#managed-skills) failed. The message gives the reason.                                                                                                                                                                                                    |
-| `instructions-not-sent`          | `start`, `regroup`                         | A session reached its checkout, but its startup instructions were not sent. The session stays live. Run `instructions --send ADDRESS`.                                                                                                                                     |
-| `handoff-prompt-not-delivered`   | `start`                                    | A held handoff target was moved to its checkout, but its handoff prompt still waits. The message names the command to run after you exit the session.                                                                                                                      |
-| `group-unverified`               | `status`, `start`                          | Workspace Kit cannot verify the [group](../design/architecture.md#session-groups) of a live session in its native app. The session works. Run `regroup ADDRESS`, unless the message says that one is scheduled.                                                            |
+| `session-not-created`            | `start`                                    | A crew got no new session. Its other sessions still start.                                                                                                                                                                                                                 |
+| `instructions-not-sent`          | `start`, `regroup`                         | A session is live, but its startup instructions were not sent.                                                                                                                                                                                                             |
+| `group-unverified`               | `status`, `start`                          | Workspace Kit cannot verify the [group](../design/architecture.md#session-groups) of a live session in its native app. The session works.                                                                                                                                  |
 | `regroup-skipped`                | `regroup`                                  | A session was not ready, and nothing was changed. The message gives the reason.                                                                                                                                                                                            |
 | `regroup-failed`                 | `regroup`                                  | A step failed. The message names the step, where the session is and how to finish.                                                                                                                                                                                         |
 | `codex-pane-hook-failed`         | `start`                                    | A Codex title event hook could not be installed. The live frontend is preserved.                                                                                                                                                                                           |
 | `codex-thread-name-failed`       | `start`                                    | A Codex thread was not named.                                                                                                                                                                                                                                              |
-| `wakes-not-resumed`              | `start`                                    | `start --all` kept the wake pause because it could not verify every session or the runner.                                                                                                                                                                                 |
+| `codex-thread-grouping-failed`   | `start`                                    | A Codex conversation was not moved to its group's directory.                                                                                                                                                                                                               |
+| `codex-turn-not-interrupted`     | `stop`                                     | A stopped session's turn can still run in the Codex app server.                                                                                                                                                                                                            |
+| `wakes-not-resumed`              | `start`                                    | `start` kept the wake pause because it could not verify every session or the runner.                                                                                                                                                                                       |
 
 ## check
 
 ```text
-workspace-kit check [ADDRESS...] [--root DIR]
+workspace-kit check [NAME...|--crew C|--harness H] [--root DIR]
 ```
 
 Checks configuration. It validates `workspace-kit.json`, including its
@@ -264,19 +187,17 @@ Checks configuration. It validates `workspace-kit.json`, including its
 - Coordination Kit, Delivery Kit and Workspace Kit are installed and readable
   at the workspace root and inside the
   [peer ranges](../design/architecture.md#compatibility);
-- no two selected roles share a
-  [session name](../design/architecture.md#session-names) in one tmux session;
-- each selected role's working directory exists;
-- each selected Claude role that launches in the workspace root has a checkout
+- the working directory of each selected session's crew exists;
+- each selected Claude session that launches in the workspace root has a checkout
   path and Claude settings that the launch can use, and the root's `origin` is
   one that Remote Control accepts when it is on;
-- each `delivery.notify` entry is a registered address.
+- each `delivery.notify` entry is a crew address or an app.
 
 It then runs `coordination-kit check` and, unless `delivery.managed` is
 `false`, `delivery-kit check --root ROOT`, and lists their problems and
 warnings. `check` reads no runtime state: no
 process, pane, conversation or Coordination Kit store. `status` reports
-runtime state, including stale wake channels.
+runtime state.
 
 | Field      | Value                                                                                                                                                                                                                                                                                                                                                 |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -293,39 +214,32 @@ with a check report, or 1 without one on a runtime error, which is reported as
 ## pick
 
 ```text
-workspace-kit pick [ADDRESS...] [--root DIR]
+workspace-kit pick [NAME...|--crew C|--harness H] [--root DIR]
 ```
 
-Run this in an attached tmux terminal. The picker groups single-role apps under the
-workspace and multi-role apps under their app. An address filters the rows, and each
-app keeps its grouping when the filter selects just one role.
+Run this in an attached tmux terminal. The picker lists the crews of single-crew
+apps under the workspace and the others under their app.
 
-Enter a number to switch to its verified live pane. Dormant, unbound, and unverified
-sessions appear without a number. Press Enter on an empty line to cancel. The picker
-rechecks the selected role and pane before switching and starts no sessions.
-
-The picker prints an interactive terminal list rather than a JSON report.
+Enter a number to switch to its verified live pane. Crews without a session and
+sessions that are not live appear without a number. Press Enter on an empty line
+to cancel. The picker checks the session and pane again before it switches, and
+starts no session. It prints a list rather than a JSON report.
 
 ## status
 
 ```text
-workspace-kit status [ADDRESS...] [--handoff ID] [--root DIR]
+workspace-kit status [NAME...|--crew C|--harness H] [--root DIR]
 ```
 
 Reports runtime only and changes nothing: each selected session's tmux pane,
-frontend and conversation, `coordination-kit role check` with its problems, the
-workspace wake pause, each role's [coordination counts](#coordination-counts), and
+conversation and group, `coordination-kit crew check` with its problems, the
+workspace wake pause, each crew's [coordination counts](#coordination-counts), and
 `delivery-kit status --root ROOT` for the runner and each delivery app.
 
 Each delivery app reports its configured `deliveryMode` (`scheduled` or `one-off`),
 `initialEnabled` setting, persisted `desiredState` (`enabled` or `paused`), and
 last `outcome` where available. Mode and control fields are `null` when unavailable.
 An initially paused app may have an enabled persisted control after resuming.
-
-`status --handoff ID` reports the handoff's
-[target sessions](#handoff-targets) as they would launch on its target
-harness. A role without a conversation on its harness is reported as
-`unbound`. `start --all` skips it and `stop` leaves it alone.
 
 `delivery.runner` has `status`, `runnerLockHeld`, `loopLockHeld`, `idle`,
 `notify` (the runner's `--notify` addresses, or `null` unless its identity is
@@ -334,11 +248,10 @@ version, or `null`). When the Delivery Kit status call fails, `runner` is
 `{"status": "unavailable", "reason": REASON}` and `problems` adds
 `delivery-kit status unavailable: REASON`.
 
-`complete` is `false` when `status` could not read a source for the selected
-roles, and `true` otherwise:
+`complete` is `false` when `status` could not read a source, and `true` otherwise:
 
-- `coordination-kit role check` fails or prints unexpected output, so
-  `roleCheck` is `null`. A role check that runs and reports failing roles is
+- `coordination-kit crew check` fails or prints unexpected output, so
+  `crewCheck` is `null`. A check that runs and reports failing sessions is
   a complete read;
 - `coordination-kit status` fails or prints unexpected output, so
   `wakes.paused` is `null` and `coordination.status` is `unavailable`;
@@ -347,26 +260,19 @@ roles, and `true` otherwise:
   read;
 - `delivery-kit status` fails or does not describe the runner, so
   `delivery.runner.status` is `unavailable`;
-- tmux pane inspection fails, other than finding no tmux server, while a
-  selected role is bound. Each bound session is then reported as `blocked`
+- tmux pane inspection fails, other than finding no tmux server. Each selected
+  session is then reported as `blocked`
   with the failure as its `reason`, such as `tmux inspection unavailable`.
 
 Each of these also adds a problem. When `workspace-kit.json` or
-`coordination-kit role list` cannot be read, `status` prints no report and
+`coordination-kit crew list` cannot be read, `status` prints no report and
 exits 1, or 3 when `workspace-kit.json` is missing.
 
-These add a problem:
-
-- a live frontend without its
-  [remote configuration](configuration.md#remote-configuration):
-  `ROLE: live frontend lacks matching remote configuration; preserved`;
-- a live frontend outside its
-  [launch mode](configuration.md#launch-mode-match):
-  `ROLE: live frontend does not run in the configured MODE mode; preserved`;
-- a [stale wake channel](../design/architecture.md#stale-wake-channels):
-  `ROLE: wake channel runs a Coordination Kit that is no longer installed; reconnect /mcp or restart the session`;
-- a live session whose [group](../design/architecture.md#session-groups) is not
-  verified: `group-unverified`.
+A live session also adds a problem when it lacks its
+[remote configuration](configuration.md#remote-configuration) or
+[launch mode](configuration.md#launch-mode-match), when its
+[wake server](../design/architecture.md#stale-wake-servers) is stale, and when its
+[group](../design/architecture.md#session-groups) is not verified.
 
 Each session has a `group`:
 
@@ -386,22 +292,23 @@ the `at`, `action` and `reason` of the conversation's last
 workspace. It reads only Coordination Kit's store and configuration and runs no
 Git command, and also gives the wake pause, `wakes.paused`. The report's
 `coordination` field has `status`, Coordination Kit's store status, and
-`roles`, three counts for each selected role:
+`crews`, three counts for the crew of each selected session, and without a
+selection for every crew:
 
-| Count              | Coordination Kit entries                                                                                                                                        |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pendingQuestions` | `pendingQuestions` whose `role`, the role that opened the question, is the role                                                                                 |
-| `activeHolds`      | `activeHolds` that hold the role, as Coordination Kit's wake guard decides: scope `role` owned by the role, `role:ADDRESS` of the role, or `app:APP` of its app |
-| `unread`           | `unread` originals whose `to` is the role                                                                                                                       |
+| Count              | Coordination Kit entries                                                                                        |
+| ------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `pendingQuestions` | `pendingQuestions` of the crew                                                                                  |
+| `activeHolds`      | `activeHolds` that hold the crew: scope `crew` of the crew, `crew:ADDRESS` of the crew, or `app:APP` of its app |
+| `unread`           | `unread` messages to the crew                                                                                   |
 
-A hold that the role set on another role counts for the held role, not for
-its owner. A work hold holds no role and is not counted.
+A hold that one crew set on another counts for the held crew. A work hold holds
+no crew and is not counted.
 
 ```json
 {
   "coordination": {
     "status": "available",
-    "roles": {
+    "crews": {
       "ada/art": { "pendingQuestions": 0, "activeHolds": 1, "unread": 0 },
       "ada/tech": { "pendingQuestions": 1, "activeHolds": 0, "unread": 1 }
     }
@@ -415,113 +322,73 @@ unavailable, `status` is `unavailable` with a `reason`, every count is `null`,
 and the report adds the problem `coordination-kit status unavailable: REASON`.
 An unavailable store's reason is its refusal code, such as `store-unreadable`
 or `journal-corrupt`. The counts come from Coordination Kit's records;
-Workspace Kit does not read prompts from panes. A stale wake channel does not
-change the counts.
+Workspace Kit does not read prompts from panes.
 
 ## instructions
 
 ```text
-workspace-kit instructions ADDRESS... [--send] [--root DIR]
-workspace-kit instructions [ADDRESS...] --handoff ID [--root DIR]
+workspace-kit instructions NAME...|--crew C|--harness H|--all [--send] [--root DIR]
 ```
 
 Writes the [startup instructions](../design/architecture.md#startup-instructions)
-of each selected role and reports them. `--handoff` writes the startup
-instructions of each [handoff target](#handoff-targets), as `start --handoff`
-does.
+of each selected session and reports their path and hash.
 
-`--send` sends the startup instructions to each verified live session whose
-frontend matches its
+`--send` sends them to each session that is live, verified, and in its
 [remote configuration](configuration.md#remote-configuration) and
-[launch mode](configuration.md#launch-mode-match). It is all or nothing
-across the selected roles. When the report lists any problem, such as a
-blocked session, a missing working directory, or a live frontend without its
-remote configuration or launch mode, it sends nothing: every selected role
-reports its orientation as `not-sent`, and the command exits 1. Fix the problem, or select
-only the ready roles, and run it again.
-
-Before each send, `instructions --send` runs
-`coordination-kit role check ADDRESS`. A role that fails it blocks only
-itself: its orientation is reported as `not-sent` and the command exits 1.
-When the send itself fails, the orientation is reported as `unavailable` and
-the command exits 1, since its outcome is unverified.
+[launch mode](configuration.md#launch-mode-match). Any other session reports its
+`orientation` as `not-sent` with the reason. When the send itself fails, its
+outcome is unverified and the orientation is `unavailable`. Both exit 1.
 
 ## start
 
 ```text
-workspace-kit start ADDRESS... [--new] [--root DIR]
-workspace-kit start --all [--new] [--root DIR]
-workspace-kit start [ADDRESS...] --handoff ID [--new] [--root DIR]
+workspace-kit start [CREW...] --harness HARNESS [--count N] [--root DIR]
 ```
 
-Keeps live sessions and launches missing or exited ones. It needs `ADDRESS`,
-`--all` or `--handoff`, and `--all` combines with neither. `--all` selects every registered role, starts the workspace's Delivery Kit runner when
-the workspace [manages it](../design/architecture.md#runner-lifecycle) and it
-is missing, and resumes wakes after verifying every session. With `ADDRESS` it
-leaves the runner alone and keeps the wake pause.
+In each selected crew, launches the harness's sessions that do not run, which
+resumes their conversations, and [creates](../design/architecture.md#new-conversations)
+sessions until the crew has at least `--count` of that harness. Running sessions
+and those of other harnesses are left alone, so repeating it changes nothing. It
+is the command after a reboot, a crash or a power loss, and the one that brings a
+second harness into running crews.
 
-| Step                      | Behaviour                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Live session              | Kept. One whose frontend lacks its [remote configuration](configuration.md#remote-configuration) or [launch mode](configuration.md#launch-mode-match) is reported as blocked, and `start --all` keeps the wake pause.                                                                                                                                                                                                                                                                                   |
-| Guard                     | Runs `coordination-kit role check ADDRESS` before each launch. A role that fails it, or whose working directory is missing, is reported as blocked without launching it.                                                                                                                                                                                                                                                                                                                                |
-| Launch                    | In the role's [working directory](../design/architecture.md#working-directories), or for Claude its [launch directory](../design/architecture.md#claude-launch-directory), and its tmux window named after its [session name](../design/architecture.md#session-names), with `claude --resume`, `codex resume` or `vibe --resume`, and the option of its [launch mode](configuration.md#launch-modes). Codex uses the control socket that `coordination-kit role list` reports.                         |
-| Window placement          | A session missing from an existing tmux session gets a new window at its alphabetical place by window name: before the first window, in index order, whose name sorts after it, or after the last window. Existing windows are never moved or renumbered. A completed Codex handoff may relaunch its exact target.                                                                                                                                                                                      |
-| Claude prompt             | Watches each launched Claude pane for up to 60 seconds for Claude's development-channels warning ("Loading development channels"). When the warning names exactly the `coordination-kit` server and has the local-development option selected, sends Enter to confirm it.                                                                                                                                                                                                                               |
-| Claude group and checkout | With Remote Control on, verifies the [group](../design/architecture.md#session-groups) of each launched session and reconnects it when needed, and reports `group`. A session launched in the workspace root then moves to its [checkout](../design/architecture.md#claude-launch-directory): `start` types `/cd CHECKOUT` at an empty prompt, waits a bounded time, and reports `launchCwd` and `orientation`. A session that does not arrive, or exits first, is blocked with `checkout-not-reached`. |
-| Codex thread name         | Names the thread of each launched or kept Codex session with its [session title](../design/architecture.md#codex-thread-names). Each such role reports `nameStatus`: `set`, `unchanged`, or `failed` with `nameReason`.                                                                                                                                                                                                                                                                                 |
-| Instructions              | Sends each launched session its [startup instructions](../design/architecture.md#startup-instructions) after verifying the exact live binding.                                                                                                                                                                                                                                                                                                                                                          |
+Without `CREW` it selects every crew, also starts the workspace's Delivery Kit
+runner when the workspace [manages it](../design/architecture.md#runner-lifecycle)
+and it is not running, and resumes wakes after verifying every session. With
+`CREW` it leaves the runner and the wake pause alone.
+
+| Step                      | Behaviour                                                                                                                                                                                                                                                                                                                                                  |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Live session              | Kept. One whose frontend lacks its [remote configuration](configuration.md#remote-configuration) or [launch mode](configuration.md#launch-mode-match) is reported as blocked, and wakes stay paused.                                                                                                                                                       |
+| Guard                     | Runs `coordination-kit crew check` once before the launches. A session that fails it, or whose working directory is missing, is blocked without a launch.                                                                                                                                                                                                  |
+| Join                      | Runs `coordination-kit crew join` just before each launch, which gives the session's work items for its instructions.                                                                                                                                                                                                                                      |
+| Launch                    | In the crew's [working directory](../design/architecture.md#working-directories), or for Claude its [launch directory](../design/architecture.md#claude-launch-directory), in a tmux window with the session's [name](../design/architecture.md#session-names) and the option of its [launch mode](configuration.md#launch-modes).                         |
+| Window placement          | A new window goes before the first window, in index order, whose name sorts after it, or after the last window. Existing windows are never moved or renumbered.                                                                                                                                                                                            |
+| Claude prompt             | Watches each launched Claude pane for up to 60 seconds for Claude's development-channels warning ("Loading development channels"). When the warning names exactly the `coordination-kit` server and has the local-development option selected, sends Enter to confirm it.                                                                                  |
+| Claude group and checkout | With Remote Control on, verifies the [group](../design/architecture.md#session-groups) of each launched session, reconnects it when needed and reports `group`. A session launched in the workspace root then moves to its [checkout](../design/architecture.md#claude-launch-directory). One that does not arrive is blocked with `checkout-not-reached`. |
+| Codex thread              | Gives each launched or kept thread the session's [name](../design/architecture.md#codex-thread-names), and reports `nameStatus`: `set`, `unchanged`, or `failed` with `nameReason`.                                                                                                                                                                        |
+| Instructions              | Sends each launched session its [startup instructions](../design/architecture.md#startup-instructions) once it is verified.                                                                                                                                                                                                                                |
+
+Each entry of `sessions` has `name`, `crew`, `harness`, `state`, and `created`,
+which is `true` when the launch began a new Claude or Vibe conversation. Its
+`action` is `launch-requested`, `preserved` or `markers-repaired`.
 
 The development-channels warning is the only prompt Workspace Kit answers. A
-launched Claude role is reported as blocked when the pane shows a
-directory-trust prompt or any other prompt, when the pane is unavailable, when
-no warning appears within 60 seconds, or when the warning is still shown at
-the timeout. A Codex thread name failure never blocks the launch: `start` adds
-a `codex-thread-name-failed` problem with the message
-`ROLE: Codex thread name not set: REASON` and exits 1.
+launched Claude session is blocked when the pane shows a directory-trust prompt
+or any other prompt, when the pane is unavailable, or when the warning does not
+appear, or is still shown, after 60 seconds.
 
-`--handoff ID` prepares held [handoff targets](#handoff-targets) or relaunches
-accepted targets of a completed Codex handoff when needed. `--new` creates each Claude or Vibe conversation with its
-registered ID, launched with `--session-id`; with `--handoff`, each Claude or Vibe
-target gets a fresh ID instead, as [Handoff targets](#handoff-targets)
-describes. Without both `--handoff` and `--new`, a role with no conversation on
-the target harness is reported as blocked. `--new` never creates a Codex
-thread and reports each Codex session as blocked; see
-[Prepare a handoff target](../guides/operations.md#prepare-a-handoff-target).
-
-Vibe startup reports its instructions and orientation. An existing exact Vibe binding
-with unknown existence may resume, and the live `session_start` hook must verify its
-new frontend. A failed native verification reports the observed reason. A pending orientation
-stored for Vibe with no accepted wake recommends manual `coordination-kit msg inbox`.
-A held launch requests its handoff prompt and writes an instructions
-artifact; inbox orientation stays held until handoff completion.
+A Vibe session is live only when its
+[hook](../guides/operations.md#configure-mistral-vibes-identity-hooks) has proven
+it. It gets no wake, so its orientation names `coordination-kit msg inbox`.
 
 `runner` is a single entry, `kept`, `started` or `blocked`, or `null` when
-`start` left the runner alone; see
-[Runner lifecycle](../design/architecture.md#runner-lifecycle). `wakes`
-reports `paused`, `resumed` and any `reason`.
-
-### Managed skills
-
-Before launching anything, every `start` syncs Workspace Kit's
-[managed skills](../design/architecture.md#managed-skills) into the workspace
-root and reports the result as `skillSync`:
-
-| Field     | Meaning                                 |
-| --------- | --------------------------------------- |
-| `updated` | The managed skills whose files changed. |
-
-The sync only copies skill folders into `.agents/skills`, creating it when it
-is missing; Coordination Kit's `role join` at the root creates the
-`.claude/skills` link and checks the layout. When a write fails, `start`
-reports `skillSync: null`, no sessions and a `skills-install-failed` problem
-with the reason, launches nothing and exits 1. `check` does not sync or
-inspect the skills.
+`start` left the runner alone. `wakes` has `paused`, `resumed` and any `reason`.
 
 ## regroup
 
 ```text
-workspace-kit regroup ADDRESS... [--when-idle] [--root DIR]
-workspace-kit regroup --all [--when-idle] [--root DIR]
+workspace-kit regroup NAME...|--crew C|--harness H|--all [--when-idle] [--root DIR]
 ```
 
 Puts live sessions under their [group](../design/architecture.md#session-groups)
@@ -548,42 +415,52 @@ locks as `start` and `stop`, so it fails while one of them runs. With
 ## stop
 
 ```text
-workspace-kit stop ADDRESS... [--root DIR]
-workspace-kit stop --all [--root DIR]
+workspace-kit stop NAME...|--crew C|--harness H|--all [--now] [--root DIR]
 ```
 
-`stop` needs `ADDRESS` or `--all`, not both. `--all` pauses automatic wakes, asks Delivery Kit to stop the
-runner once every app is idle when the workspace manages it, and exits every
-registered session. With `ADDRESS`, exits only the selected sessions, with the
-same pending-prompt guard, and leaves wakes and the runner alone; the report
-then has `runner` and `wakes` set to `null`.
+Ends the selected sessions at the same time, in at most about a minute and a half
+with the default [`stopTimeoutSeconds`](configuration.md#stoptimeoutseconds):
 
-`stop` requests a normal exit from each verified frontend on the role's
-effective harness. A verified exit is reported as stopped. Registered IDs,
-queued input, recorded questions and delivery controls are preserved. Known
-pending prompts stay open: frontends of roles with a question in
-`coordination-kit question list --state pending`, and panes that show a
-prompt. `runner` is `stopped`, `already-stopped` or `blocked`, or `null` when
-`stop` leaves the runner alone, and a blocked `stop` names the Delivery Kit
-failure in its `reason`.
+1. Waits for a running turn to end, or with `--now` does not wait.
+2. Interrupts a turn that still runs, and exits the client.
+3. Sends SIGTERM after 10 seconds, and SIGKILL after 10 more.
+
+[Stopping a session](../design/architecture.md#stopping-a-session) describes the
+steps. The sessions stay in their crews, and the next `start` resumes their
+conversations. No model turn is needed, so it works without quota.
+
+`--all` pauses wakes first, and after the sessions stops the runner when the
+workspace manages it, which waits until every app is idle. Otherwise `runner` and
+`wakes` are `null`.
+
+| Field         | Value                                                                               |
+| ------------- | ----------------------------------------------------------------------------------- |
+| `state`       | `stopped`, or `blocked` with a `reason`                                             |
+| `action`      | `already-stopped` when the session did not run                                      |
+| `endedBy`     | The step that ended the client: `exit`, `sigterm` or `sigkill`                      |
+| `interrupted` | `true` when a turn still ran and was interrupted                                    |
+| `draftLost`   | `true` when Claude's prompt held text that was not submitted                        |
+| `itemsFree`   | For a stopped Codex session, when others can take its work items: within 90 seconds |
+
+A session whose process or pane cannot be verified is `blocked`, and gets no key
+and no signal. `runner` is `stopped`, `already-stopped`, or `blocked` with
+Delivery Kit's `reason`.
 
 ## project-check and project-assign
 
 ```text
-workspace-kit project-check --project ID ADDRESS... [--root DIR]
-workspace-kit project-assign --project ID ADDRESS... [--root DIR]
+workspace-kit project-check --project ID NAME...|--crew C|--all [--root DIR]
+workspace-kit project-assign --project ID NAME...|--crew C|--all [--root DIR]
 ```
 
-Inspect or assign the native Codex project of explicitly selected sessions.
-Both commands require the UUID of an existing native project and one or more
-registered role addresses on their effective Codex harness. Each selected role
-must have a distinct registered thread ID on the workspace's Codex control
-socket. The commands support the native project API in Codex 0.179.0.
+Check or assign the native project of the selected Codex sessions, through the
+workspace's Codex control socket. The project must exist. The commands support
+the native project API in Codex 0.179.0.
 
 `project-check` reads the project and each exact thread, including its saved
 working directory and project ID. It exits 1 for a membership mismatch.
-`project-assign` requires an explicit assignment request. It checks the full selection first, then
-rechecks the registered bindings before changing the project ID of each
+`project-assign` checks the full selection first, and
+checks the sessions again before changing the project ID of each
 selected thread as needed. It verifies the native thread ID, project ID and
 working directory after the update. A failure after an earlier change may
 leave a partially assigned selection. Repeat `project-check` on the same
@@ -592,19 +469,18 @@ explicit scope to inspect it, then retry `project-assign` if needed.
 A completed native check or assignment prints one JSON report:
 
 ```text
-{schema: 1, revision, project: {id, name},
- threads: [{role, threadId, cwd, projectId, previousProjectId}], ok}
+{schema: 2, revision, project: {id, name},
+ threads: [{name, threadId, cwd, projectId, previousProjectId}], ok}
 ```
 
 Exit 0 confirms the selection matches the requested project. Exit 1 indicates
-an observed mismatch or a native API failure. Exit 3 reports a structured refusal on stderr: `project-role-unverified`,
-`project-thread-ambiguous`, `project-socket-unavailable` or `project-registry-changed`. The common
-`unknown-address` refusal applies to address selection.
+an observed mismatch or a native API failure. Exit 3 is a refusal:
+`project-session-unsupported` for a `NAME` of another harness,
+`project-socket-unavailable` or `project-sessions-changed`.
 
-These commands leave the registered checkouts, conversation IDs, tmux windows
-and all other projects and sessions intact. `start` and `rebind` leave native
+`start` and `rebind` leave native
 project membership as it is. See
-[Verify native project membership](../guides/operations.md#verify-native-project-membership).
+[Codex projects](../guides/operations.md#codex-projects).
 
 ## rebind
 
@@ -614,12 +490,11 @@ workspace-kit rebind --pane %ID [--root DIR]
 
 Reconciles a Codex thread change in one verified managed pane. `start` installs a
 pane-local title event hook and invokes the same command for the initial attach.
-The command needs Coordination Kit 24.1 or later for a new binding.
 
 A fresh unnamed thread must expose the full UUID and matching truncated ID in
-its pane title. The command checks the exact pane, registered role, process,
+its pane title. The command checks the exact pane, session, process,
 control socket, checkout and recorded reset lineage, then calls Coordination
-Kit's `role rebind`. Coordination Kit owns native verification and the binding
+Kit's `session rebind`. Coordination Kit owns native verification and the binding
 change. Workspace Kit repairs the pane markers and thread name and sets
 `@codex_thread_short` to the final 12 hexadecimal digits of the verified ID.
 The option is empty when the current ID is unknown. A tmux title format should also
@@ -627,7 +502,7 @@ hide the option for a dead pane (`#{?pane_dead,,#{@codex_thread_short}}`) becaus
 a process can die without emitting a final title. Coordination Kit retains at most
 16 prior reset IDs. If the original resume ID falls outside that lineage, the
 command refuses further changes in that frontend. Exit it at an idle boundary
-and resume the current registered ID with `start ADDRESS`. The hook keeps other local
+and resume the current ID with `start CREW --harness codex`. The hook keeps other local
 hook entries and reports a conflict if installation would shadow an inherited
 hook. A hook failure appears in the `start` report while the frontend and other
 selected launches continue. `status` reads these facts without rebinding.
