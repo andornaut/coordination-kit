@@ -164,16 +164,70 @@ function chosenMemory({ autoMemoryDirectory, file }: CheckoutSettings): string {
   return autoMemoryDirectory;
 }
 
+const configDirectory = (env: Env): string =>
+  resolve(env.CLAUDE_CONFIG_DIR || resolve(env.HOME || homedir(), ".claude"));
+
+const userSettings = (env: Env): string => resolve(configDirectory(env), "settings.json");
+const projectSettings = (directory: string): string[] => [
+  resolve(directory, ".claude/settings.local.json"),
+  resolve(directory, ".claude/settings.json"),
+];
+
+/**
+ * Whether any settings file that applies during a launch from ROOT to CWD disables hooks. It ignores
+ * which file takes precedence, because a handoff prompt that a hook does not deliver is lost.
+ */
+export function hooksDisabled(root: string, cwd: string, env: Env): boolean {
+  return [userSettings(env), ...projectSettings(root), ...projectSettings(cwd)]
+    .map(readSettings)
+    .some((settings) => settings.disableAllHooks === true);
+}
+
+/** Longer than start's waits for the launch prompt and the move, 60 seconds each. */
+const PROMPT_WAIT_SECONDS = 300;
+
+/**
+ * The SessionStart group that gives a session PROMPT-FILE's text once its process is in CWD. Claude
+ * runs an asyncRewake hook in the background and starts a turn with its stderr when it exits 2. The
+ * hook removes the file first, so the prompt is delivered at most once, and exits 0 when the file is
+ * gone, the session ended or the wait expired.
+ */
+export function promptHook(
+  cwd: string,
+  promptFile: string,
+  waitSeconds = PROMPT_WAIT_SECONDS,
+): { matcher: string; hooks: Record<string, unknown>[] } {
+  const command = `claude=$PPID
+file=${quote(promptFile)}
+waited=0
+while [ "$waited" -lt ${waitSeconds} ]; do
+  cwd=$(readlink "/proc/$claude/cwd" 2>/dev/null) || exit 0
+  if [ "$cwd" = ${quote(cwd)} ]; then
+    { prompt=$(cat "$file") && rm "$file"; } 2>/dev/null || exit 0
+    printf '%s\\n' "$prompt" >&2
+    exit 2
+  fi
+  waited=$((waited + 1))
+  sleep 1
+done
+exit 0`;
+  return {
+    matcher: LAUNCH_SOURCES.join("|"),
+    hooks: [{ type: "command", command, asyncRewake: true, timeout: waitSeconds + 60 }],
+  };
+}
+
 /**
  * The settings that `/cd CWD` does not load: the checkout's auto memory directory and its
  * SessionStart hooks for the launch. The directory is the one the checkout's settings choose, else
  * the repository's default. It is omitted when every launch directory has the same one.
  */
 export function checkoutSettings(cwd: string, env: Env): Record<string, unknown> {
-  const configDir = resolve(env.CLAUDE_CONFIG_DIR || resolve(env.HOME || homedir(), ".claude"));
-  const user = readSettings(resolve(configDir, "settings.json"));
-  const project = readSettings(resolve(cwd, ".claude/settings.json"));
-  const local = readSettings(resolve(cwd, ".claude/settings.local.json"));
+  const user = readSettings(userSettings(env));
+  const [local, project] = projectSettings(cwd).map(readSettings) as [
+    CheckoutSettings,
+    CheckoutSettings,
+  ];
   const memorySource = [local, project].find((file) => file.autoMemoryDirectory !== undefined);
   // The user's choice and a named project directory apply to every launch directory.
   const sharedMemory =
@@ -190,7 +244,7 @@ export function checkoutSettings(cwd: string, env: Env): Record<string, unknown>
         ? {}
         : {
             autoMemoryDirectory: resolve(
-              configDir,
+              configDirectory(env),
               "projects",
               repositoryRoot(cwd).replaceAll(/[^a-zA-Z0-9]/g, "-"),
               "memory",
@@ -200,50 +254,77 @@ export function checkoutSettings(cwd: string, env: Env): Record<string, unknown>
   };
 }
 
-/** Why a Claude session cannot launch outside CWD and move there, or null. */
-export function checkoutProblem(role: string, cwd: string, env: Env): Problem | null {
+/**
+ * Why a Claude session cannot launch outside CWD and move there, or null. A held handoff target
+ * gives HELD-ROOT, whose settings can also disable the hook that delivers its prompt.
+ */
+export function checkoutProblem(
+  role: string,
+  cwd: string,
+  env: Env,
+  heldRoot?: string,
+): Problem | null {
   const reason = checkoutPathReason(cwd);
   if (reason) {
     return problem("checkout-path-unsupported", `${role}: ${reason}`, role);
   }
   try {
     checkoutSettings(cwd, env);
+    if (heldRoot !== undefined) {
+      hooksDisabled(heldRoot, cwd, env);
+    }
     return null;
   } catch (error) {
     return problem("checkout-settings-invalid", `${role}: ${errorMessage(error)}`, role);
   }
 }
 
-/**
- * Write the settings file of a session that launches outside its checkout. It is private because
- * hook commands are the user's.
- */
-export function writeLaunchSettings<S extends Pick<Session, "cwd" | "id" | "launchCwd">>(
-  { stateDir }: Pick<Layout, "stateDir">,
-  session: S,
-  env: Env,
-): S & Pick<Session, "settingsFile"> {
-  if (!session.launchCwd) {
-    return session;
-  }
-  const settings = checkoutSettings(session.cwd, env);
-  if (!Object.keys(settings).length) {
-    return session;
-  }
-  const directory = resolve(stateDir, "session-frontends");
-  const path = resolve(directory, `${session.id}.settings.json`);
-  mkdirSync(directory, { recursive: true });
+/** Replace an owned private file, or create it. */
+function writePrivate(path: string, text: string): void {
+  mkdirSync(dirname(path), { recursive: true });
   const stat = lstatSync(path, { throwIfNoEntry: false });
   if (stat && (!stat.isFile() || stat.uid !== process.getuid?.())) {
-    throw new Error("Claude launch settings file is not an owned file");
+    throw new Error("Claude launch file is not an owned file");
   }
   const temporary = `${path}.${process.pid}.tmp`;
   try {
-    writeFileSync(temporary, `${JSON.stringify(settings, null, 2)}\n`, { flag: "wx", mode: 0o600 });
+    writeFileSync(temporary, text, { flag: "wx", mode: 0o600 });
     renameSync(temporary, path);
   } finally {
     rmSync(temporary, { force: true });
   }
+}
+
+/**
+ * Write the settings file of a Claude session that launches outside its checkout, and with a PROMPT
+ * the file that its hook delivers. Both are private: hook commands are the user's. Each launch
+ * replaces or removes both files, so no launch reuses an earlier one's prompt.
+ */
+export function writeLaunchSettings<
+  S extends Pick<Session, "cwd" | "harness" | "id" | "launchCwd">,
+>(
+  { stateDir }: Pick<Layout, "stateDir">,
+  session: S,
+  env: Env,
+  prompt?: string,
+): S & Pick<Session, "settingsFile"> {
+  if (session.harness !== "claude") {
+    return session;
+  }
+  const path = resolve(stateDir, "session-frontends", `${session.id}.settings.json`);
+  const promptFile = resolve(stateDir, "session-frontends", `${session.id}.prompt.txt`);
+  rmSync(promptFile, { force: true });
+  const settings = session.launchCwd ? checkoutSettings(session.cwd, env) : {};
+  if (session.launchCwd && prompt !== undefined) {
+    const { SessionStart = [] } = (settings.hooks ?? {}) as { SessionStart?: unknown[] };
+    settings.hooks = { SessionStart: [...SessionStart, promptHook(session.cwd, promptFile)] };
+    writePrivate(promptFile, prompt);
+  }
+  if (!Object.keys(settings).length) {
+    rmSync(path, { force: true });
+    return session;
+  }
+  writePrivate(path, `${JSON.stringify(settings, null, 2)}\n`);
   return { ...session, settingsFile: path };
 }
 

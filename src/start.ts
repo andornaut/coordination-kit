@@ -169,6 +169,7 @@ export interface RoleResult {
   problemCode?: ProblemCode | undefined;
   /** The directory a Claude session launched in before moving to its checkout. */
   launchCwd?: string;
+  launchReason?: string;
   roleCheck?: unknown;
   prompt?: string | undefined;
   conversation?: string | null;
@@ -271,7 +272,11 @@ export async function launchRole(
     action: session.action,
     pane: session.pane,
     ...(session.launchCwd ? { launchCwd: session.launchCwd } : {}),
-    ...(session.launchCwd && session.action === "launch-requested" && session.orientation
+    ...(session.launchReason ? { launchReason: session.launchReason } : {}),
+    ...(session.launchCwd &&
+    session.action === "launch-requested" &&
+    session.orientation &&
+    !options.handoff
       ? { orientation: session.orientation }
       : {}),
     ...(session.hookReason ? { hookReason: session.hookReason } : {}),
@@ -412,7 +417,8 @@ const CHECKOUT_TIMEOUT_MS = 60000;
 
 /**
  * Wait for each launched session that starts outside its checkout to move there, then send it its
- * startup instructions. A session that does not arrive is blocked and preserved. An orientation
+ * startup instructions. A held target of HANDOFF gets none: its launch settings deliver its prompt.
+ * A session that does not arrive is blocked and preserved. An orientation
  * that was not stored is retried until the timeout, because Claude moves the transcript that the
  * role check reads.
  */
@@ -421,6 +427,7 @@ export async function reachCheckouts(
   roleList: RoleList,
   settings: WorkspaceSettings,
   roles: RoleResult[],
+  handoff: ResolvedRequest["handoff"],
 ): Promise<RoleResult[]> {
   const { revision, root } = roleList;
   const deadline = ports.now() + CHECKOUT_TIMEOUT_MS;
@@ -428,13 +435,20 @@ export async function reachCheckouts(
     let session: Session | undefined;
     let failure = "Frontend could not be verified in its checkout";
     try {
-      session = observeRegisteredSessions(roleList, settings, ports).find(
+      const target = handoff && {
+        harness: handoff.to,
+        fresh: role.conversation ? { [role.role]: role.conversation } : {},
+      };
+      session = observeRegisteredSessions(roleList, settings, ports, undefined, target ?? {}).find(
         (candidate) => candidate.role === role.role,
       );
     } catch (error) {
       failure = errorMessage(error);
     }
     if (session?.state === "live" && session.pane === role.pane) {
+      if (handoff) {
+        return { ...role, state: "live" };
+      }
       let { orientation } = role;
       try {
         orientation = (await sendInstructions(ports, root, role.role, revision)) ?? orientation;
@@ -649,6 +663,7 @@ async function startWorkspace(
       (result) =>
         result.launchCwd && result.action === "launch-requested" && result.prompt !== undefined,
     ),
+    options.handoff,
   );
   const report = prompted.map(
     (result) => moved.find((candidate) => candidate.role === result.role) ?? result,

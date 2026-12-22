@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -98,6 +99,12 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
       }
       if (args[0] === "new-session" || args[0] === "respawn-pane") {
         running = true;
+        pane.dead = false;
+        const launchedId = /'(?:--resume|--session-id)' '([^']+)'/.exec(args.at(-1)!)![1]!;
+        process.id = launchedId;
+        pane.id = launchedId;
+        pane.frontends = [process];
+        world.confirmed = false;
         process.cwd = args[args.indexOf("-c") + 1]!;
         return "%1";
       }
@@ -113,9 +120,7 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
     sleep: async (ms) => {
       world.now += ms;
       if (world.confirmed && world.exits) {
-        running = false;
-        pane.dead = true;
-        pane.frontends = [];
+        exit();
       } else if (world.confirmed && world.moves) {
         process.cwd = cwd;
       }
@@ -124,6 +129,11 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
     pendingRoles: () => new Set(),
     setWakePaused: () => {},
     output: (text) => (report = JSON.parse(text)),
+  };
+  const exit = () => {
+    running = false;
+    pane.dead = true;
+    pane.frontends = [];
   };
   const run = async (
     command: (ports: Ports, argv: string[]) => number | Promise<number>,
@@ -135,6 +145,7 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
     configure,
     cwd,
     dir,
+    exit,
     launches,
     ports,
     process,
@@ -269,12 +280,77 @@ test("a role list without a separate launch directory launches in the checkout a
   }
 });
 
-test("a held handoff target launches in its checkout with its own prompt", async (t) => {
-  const { cwd, launches, run, sent, state } = workspace(t);
+/** Hand the role from Codex to Claude; TARGET is its registered Claude conversation. */
+function handoff({ state }: ReturnType<typeof workspace>, target: string | null) {
   state.roles[0]!.harness = "codex";
-  state.roles[0]!.conversations = { claude: fresh, codex: id, mistral: null };
+  state.roles[0]!.conversations = { claude: target, codex: fresh, mistral: null };
   state.handoffs = { "ho-1": { state: "preparing", to: "claude", roles: ["app"] } };
-  await run(start, "--handoff", "ho-1");
+}
+
+test("a held handoff target launches in the root and gets its prompt from its launch settings", async (t) => {
+  const fixture = workspace(t, { moves: true });
+  const { cwd, launches, root, run, sent, state } = fixture;
+  handoff(fixture, id);
+  const { code, report } = await run(start, "--handoff", "ho-1");
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  const [session] = report.sessions;
+  assert.equal(session.state, "live");
+  assert.equal(session.launchCwd, root);
+  assert.equal(session.initialPrompt, "requested");
+  assert.equal(session.orientation, undefined);
+  assert.deepEqual(sent, []);
+  const [launch] = launches();
+  assert.equal(launch![launch!.indexOf("-c") + 1], root);
+  assert.ok(launch!.at(-1)!.endsWith(`'--' '/cd ${cwd}'`));
+  assert.doesNotMatch(launch!.at(-1)!, /Prepare handoff/);
+  const files = join(root, ".workspace-kit/session-frontends");
+  const settings = () => readFileSync(join(files, `${id}.settings.json`), "utf8");
+  assert.match(readFileSync(join(files, `${id}.prompt.txt`), "utf8"), /^Prepare handoff ho-1 /);
+  assert.match(settings(), /asyncRewake/);
+  // After completion the same conversation starts as an ordinary role session.
+  state.handoffs = {};
+  state.roles[0]!.harness = "claude";
+  fixture.exit();
+  assert.equal((await run(start, "app")).code, 0);
+  assert.equal(launches().length, 2);
+  assert.doesNotMatch(settings(), /asyncRewake/);
+  assert.equal(existsSync(join(files, `${id}.prompt.txt`)), false);
+  assert.equal(sent.length, 1);
+});
+
+test("a fresh held target is verified by its new conversation, and reported when it does not move", async (t) => {
+  for (const moves of [true, false]) {
+    const fixture = workspace(t, { moves });
+    handoff(fixture, null);
+    // eslint-disable-next-line no-await-in-loop
+    const { code, report } = await fixture.run(start, "--handoff", "ho-1", "--new");
+    const [session] = report.sessions;
+    assert.equal(session.registered, false);
+    assert.equal(session.initialPrompt, "requested");
+    assert.equal(session.state, moves ? "live" : "blocked");
+    assert.equal(code, moves ? 0 : 1);
+    assert.deepEqual(
+      report.problems.map((found: any) => found.code),
+      moves ? [] : ["checkout-not-reached"],
+    );
+    assert.deepEqual(fixture.sent, []);
+  }
+});
+
+test("a held target launches in its checkout when settings disable hooks", async (t) => {
+  const fixture = workspace(t);
+  const { cwd, launches, root, run, sent } = fixture;
+  handoff(fixture, id);
+  mkdirSync(join(root, ".claude"));
+  writeFileSync(join(root, ".claude/settings.json"), "{");
+  const refused = await run(start, "--handoff", "ho-1");
+  assert.equal(refused.report.problems[0].code, "checkout-settings-invalid");
+  assert.deepEqual(launches(), []);
+  writeFileSync(join(root, ".claude/settings.json"), JSON.stringify({ disableAllHooks: true }));
+  const { code, report } = await run(start, "--handoff", "ho-1");
+  assert.equal(code, 0);
+  assert.match(report.sessions[0].launchReason, /settings disable the hooks/);
+  assert.equal(report.sessions[0].launchCwd, undefined);
   const [launch] = launches();
   assert.equal(launch![launch!.indexOf("-c") + 1], cwd);
   assert.match(launch!.at(-1)!, /'--' 'Prepare handoff ho-1 /);

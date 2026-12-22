@@ -161,9 +161,23 @@ arrives, the session is `blocked` with the problem `checkout-not-reached`: it
 is preserved, receives no instructions and is not relaunched or stopped; see
 [Recover a session that did not reach its checkout](../guides/operations.md#recover-a-session-that-did-not-reach-its-checkout).
 
-A held handoff target launches in its checkout instead. Its handoff prompt must
-be the launch prompt, because the role's inbox belongs to the source until the
-handoff completes. A session that runs in its checkout is live whichever
+A held handoff target gets its handoff prompt instead of an inbox orientation,
+because the role's inbox belongs to the source until the handoff completes.
+When it launches in the root, its settings file adds a background
+`SessionStart` hook (`asyncRewake`) that waits up to 300 seconds for the
+session's process to reach the checkout and then starts a turn with the prompt.
+The prompt is in the private file `<conversation>.prompt.txt` beside the
+settings file. The hook removes that file before it delivers the prompt, and
+each launch of the conversation removes or replaces it, so a prompt is
+delivered at most once and only for its launch.
+
+When `disableAllHooks` is `true` in the user's, the root's or the checkout's
+Claude settings, a held target launches in its checkout with the handoff prompt
+as its launch prompt, and the report gives the reason as `launchReason`.
+Workspace Kit does not detect hook restrictions in managed Claude settings,
+such as `allowManagedHooksOnly`, which stop the delivery.
+
+A session that runs in its checkout is live whichever
 directory it launched in, so the launch directory takes effect at the next
 launch.
 

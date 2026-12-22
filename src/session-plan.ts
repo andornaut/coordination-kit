@@ -139,7 +139,8 @@ export function launchArgs(
 
   const { cwd, launchCwd } = session;
   if (launchCwd !== undefined) {
-    // `/cd` takes the one prompt, so other text goes through the inbox after the move.
+    // `/cd` takes the one prompt, so other text follows the move: through the inbox, or for a held
+    // handoff target through its launch settings.
     const reason =
       initialPrompt === undefined ? checkoutPathReason(cwd) : "/cd is the launch prompt";
     if (reason) {
@@ -327,6 +328,10 @@ export function isSessionConversation(
   );
 }
 
+const HOOKS_DISABLED_REASON =
+  "Launches in its checkout: Claude settings disable the hooks that deliver a handoff prompt " +
+  "after a launch from the workspace root";
+
 export interface PlanOptions {
   roles?: string[];
   /** The target harness of a --handoff; each role's registered harness without one. */
@@ -338,11 +343,8 @@ export interface PlanOptions {
   settings: SessionSettings;
   previousSession?: Session | undefined;
   requireNamedPane?: boolean;
-  /**
-   * The sessions are held handoff targets, which launch in their checkout: their prompt must be the
-   * launch prompt, because the inbox of a held role still belongs to its source.
-   */
-  held?: boolean;
+  /** Held Claude handoff targets that launch in their checkout because settings disable hooks. */
+  hooksDisabled?: ReadonlySet<string>;
 }
 
 export function plan(
@@ -366,10 +368,9 @@ export function plan(
     const freshId = options.fresh?.[role];
     const id = freshId ?? record.conversations[harness];
     const { cwd } = record;
-    const launchCwd =
-      harness === "claude" && !options.held && launchDirectory(record) !== cwd
-        ? launchDirectory(record)
-        : undefined;
+    const moves = harness === "claude" && launchDirectory(record) !== cwd;
+    const hooksOff = options.hooksDisabled?.has(role) === true;
+    const launchCwd = moves && !hooksOff ? launchDirectory(record) : undefined;
     const appId = appForRole(record);
     const tmuxSession = `${harness}-${tmuxSessionSuffix}`;
     const name = sessionName(record);
@@ -392,6 +393,7 @@ export function plan(
       id: id ?? null,
       cwd,
       ...(launchCwd === undefined ? {} : { launchCwd }),
+      ...(moves && hooksOff ? { launchReason: HOOKS_DISABLED_REASON } : {}),
       tmuxSession,
       name,
       title,

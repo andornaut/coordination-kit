@@ -50,7 +50,9 @@ prompt, then do one of these:
 
 - If the session did not move, run `/cd CHECKOUT` with the checkout from the
   message. Then send its startup instructions with
-  `workspace-kit instructions --send ADDRESS`.
+  `workspace-kit instructions --send ADDRESS`. A held handoff target instead
+  gets its handoff prompt by itself when it moves within 300 seconds of its
+  launch; after that, exit it and run `workspace-kit start --handoff ID` again.
 - Exit the session, then run `workspace-kit start ADDRESS`.
 
 ### Move an existing conversation to the workspace group
@@ -229,7 +231,11 @@ override those defaults.
    targets with `--session-id`. The start report names the new conversation.
    For Codex, follow the steps below.
 3. The launcher passes held startup instructions as an initial prompt to
-   newly started Claude, Vibe and registered Codex targets. A Claude or Codex
+   newly started Claude, Vibe and registered Codex targets. A Claude target
+   that launches in the workspace root receives them once it reaches its
+   checkout. If it is live there without the prompt, managed Claude settings
+   may restrict hooks: ask it in its pane to prepare the handoff with the
+   workspace-handoff skill. A Claude or Codex
    target runs `coordination-kit role join ADDRESS` in its native session; a
    managed Vibe target joins through its configured native session-start hook.
    An already-running exact target follows the handoff skill when it receives

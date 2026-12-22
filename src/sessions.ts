@@ -12,7 +12,12 @@ import {
 import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { checkoutProblem, remoteOriginProblems, writeLaunchSettings } from "./claude-launch.ts";
+import {
+  checkoutProblem,
+  hooksDisabled,
+  remoteOriginProblems,
+  writeLaunchSettings,
+} from "./claude-launch.ts";
 import { codexThreadGrouping } from "./codex-grouping.ts";
 import { installCodexPaneHook, setCodexThreadShort } from "./codex-pane.ts";
 import {
@@ -27,6 +32,7 @@ import {
   countCoordination,
   errorMessage,
   exactFreshTargetBinding,
+  launchDirectory,
   pendingQuestionRoles,
   readCoordinationStore,
   readRoleList,
@@ -510,6 +516,20 @@ async function sessionReport(
       fresh[role] = randomUUID();
     }
   }
+  const env = ports.env ?? process.env;
+  // Hooks deliver the prompt of a held target that launches outside its checkout.
+  const withoutHooks = roles.filter((role) => {
+    const entry = roleEntry(roleList, role);
+    if (!held || handoff.to !== "claude" || launchDirectory(entry) === entry.cwd) {
+      return false;
+    }
+    try {
+      return hooksDisabled(root, entry.cwd, env);
+    } catch {
+      // checkoutProblem reports the invalid settings.
+      return false;
+    }
+  });
   const options = {
     roles,
     create,
@@ -519,7 +539,7 @@ async function sessionReport(
     harness: handoff?.to,
     settings,
     requireNamedPane: relaunch,
-    held,
+    hooksDisabled: new Set(withoutHooks),
   };
   if (expectedRevision !== undefined && roleList.revision !== expectedRevision) {
     throw new Error("Registry changed; re-plan");
@@ -630,7 +650,7 @@ async function sessionReport(
       problems.push(problem("wake-channel-invalid", errorMessage(error), session.role));
     }
     const found = session.launchCwd
-      ? checkoutProblem(session.role, session.cwd, ports.env ?? process.env)
+      ? checkoutProblem(session.role, session.cwd, env, held ? root : undefined)
       : null;
     if (found) {
       problems.push(found);
@@ -734,24 +754,20 @@ async function sessionReport(
           }
         }
         const instructions = startupInstructions(layout, roleList, fresh, held, true);
-        if (fresh.state !== "live") {
-          fresh = writeLaunchSettings(
-            layout,
-            roleChannel(layout, true, fresh),
-            ports.env ?? process.env,
-          );
-        }
         const initialPrompt =
           held && handoff && fresh.state !== "live"
             ? handoffLaunchPrompt(root, fresh, handoff.id, instructions)
             : undefined;
+        if (fresh.state !== "live") {
+          fresh = writeLaunchSettings(layout, roleChannel(layout, true, fresh), env, initialPrompt);
+        }
         const result = launchSession(
           request.newConversation ? { ...fresh, create: true } : fresh,
           socketPath,
           held ? handoff?.id : null,
           tmux,
           root,
-          initialPrompt,
+          fresh.launchCwd ? undefined : initialPrompt,
         );
         const observe = () => observeSession(session.role);
         // A session that moves to its checkout answers a client prompt first. Start confirms the
@@ -833,6 +849,7 @@ async function sessionReport(
               };
         sessions[index] = {
           ...result,
+          ...(initialPrompt === undefined ? {} : { initialPrompt: "requested" as const }),
           ...grouping,
           ...(held &&
           create &&

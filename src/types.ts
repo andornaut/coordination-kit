@@ -169,6 +169,8 @@ export interface Session {
   cwd: string;
   /** Claude only: the directory the session launches in before it moves to `cwd`, when it differs. */
   launchCwd?: string;
+  /** Why a held Claude handoff target launches in its checkout instead of its launch directory. */
+  launchReason?: string;
   tmuxSession?: string;
   /** The tmux window name. */
   name?: string;
@@ -206,7 +208,7 @@ export interface Session {
   /** The `--settings` file of a session with a `launchCwd`. */
   settingsFile?: string;
   action?: string;
-  /** A positional initial native user prompt was requested on a held target launch. */
+  /** The delivery of the handoff prompt was requested on a held target launch. */
   initialPrompt?: "requested";
   instructions?: StartupInstructions | null;
   orientation?: Orientation;

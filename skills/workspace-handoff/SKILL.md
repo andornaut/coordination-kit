@@ -44,7 +44,8 @@ Open, join, ready, send and complete are internal steps of that request.
    `wk start --handoff ID --new` starts fresh Claude or Vibe targets. Prepare a fresh Codex target
    as the handoff target steps describe. Reuse an already-running exact target. Start the workspace
    coordinator's target, the root app's role, last when launching several roles.
-4. Newly launched targets receive the held startup instructions as a native initial prompt.
+4. Newly launched targets receive the held startup instructions as their first prompt, a Claude
+   target once it reaches its checkout.
    Use the current agent when the request is already in the exact target. For a fresh Codex target,
    prepare and start its native client with the initial prompt as the handoff target steps describe.
    A Claude or Codex target runs `ck role join ADDRESS` before send. A managed Vibe target joins
