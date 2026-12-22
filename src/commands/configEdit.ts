@@ -1,0 +1,42 @@
+// The configuration edits of `app rename`, `crew rename` and `app retire`: each rewrites
+// coordination-kit.json and the registry under the registry lock, once the file is as it was read.
+import { lstatSync, mkdirSync, readFileSync } from "node:fs";
+
+import type { Layout } from "../core/configuration/layout.ts";
+import { writeDurable } from "../core/files/durable.ts";
+import { holdLock, type LockHandle } from "../core/files/lock.ts";
+import { StoreError } from "../store/types.ts";
+
+/** Whether anything, a dangling link included, is at `path`. */
+export const exists = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+
+/**
+ * Run `edit` under the registry lock with the configuration as raw JSON, refusing
+ * `config-conflict` when its bytes are no longer `before`.
+ */
+export function withUnchangedConfig<T>(
+  layout: Layout,
+  before: Buffer,
+  edit: (raw: Record<string, unknown>, lock: LockHandle) => T,
+): T {
+  if (!exists(layout.varDir)) {
+    mkdirSync(layout.varDir, { mode: 0o700 });
+  }
+  const lock = holdLock(layout.registryLock, { timeoutSeconds: 30 });
+  try {
+    const current = readFileSync(layout.configFile);
+    if (!current.equals(before)) {
+      throw new StoreError("config-conflict");
+    }
+    return edit(JSON.parse(current.toString("utf8")) as Record<string, unknown>, lock);
+  } finally {
+    lock.release();
+  }
+}
+
+/** Write the configuration `next`, keeping the file's mode. */
+export function writeConfig(layout: Layout, next: Record<string, unknown>): void {
+  writeDurable(layout.configFile, `${JSON.stringify(next, null, 2)}\n`, {
+    mode: lstatSync(layout.configFile).mode & 0o777,
+  });
+}

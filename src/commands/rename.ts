@@ -2,22 +2,20 @@
 // records the rename in the store's journal, renames the registry's crew keys and the sessions of
 // each crew whose session base changes, and rewrites the work files whose `owner` names it. Store
 // history recorded under a former name, session names included, reads under the new one. The
-// operator or a session of the renamed app may rename, while none of the renamed sessions runs.
-import { lstatSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+// operator or a session of a renamed crew may rename, while none of the renamed sessions runs.
+import { existsSync, lstatSync, readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { wakeFilePath, wakeServerPath } from "../adapters/claude/wakeFile.ts";
-import { OPERATOR, parseAddress, RESERVED_CREWS } from "../core/address.ts";
+import { sessionWakeFiles } from "../adapters/claude/wakeFile.ts";
+import { parseAddress, RESERVED_CREWS } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
-import type { Clock } from "../core/clock.ts";
 import { validateConfig, type WorkspaceConfig } from "../core/configuration/config.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
-import { readJsonIfExists, writeDurable } from "../core/files/durable.ts";
-import { holdLock, type LockHandle } from "../core/files/lock.ts";
+import { writeDurable } from "../core/files/durable.ts";
 import { sessionBase } from "../registry/crews.ts";
-import { type Registry, validateRegistry } from "../registry/schema.ts";
-import { renameRegistry } from "../registry/store.ts";
-import { optionalRegistry, type StoreServiceContext, withStore } from "../store/context.ts";
+import type { Registry } from "../registry/schema.ts";
+import { renameRegistry, writtenRegistry } from "../registry/store.ts";
+import { registry as readRegistry, type StoreServiceContext, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
 import {
   RENAME_KIND,
@@ -27,11 +25,12 @@ import {
   type SessionMove,
 } from "../store/renames.ts";
 import { retiredApps } from "../store/retirements.ts";
-import { identifyCaller, OPERATOR_ACTOR, sessionOf } from "../store/sessions/identity.ts";
+import { authorizeCaller, callerIn } from "../store/sessions/identity.ts";
 import { reachable, sessionStates } from "../store/sessions/running.ts";
 import { type Actor, ReasonedStoreError, StoreError } from "../store/types.ts";
 import { renamedOwners } from "../workfiles/owner.ts";
 import { Usage } from "./args.ts";
+import { withUnchangedConfig, writeConfig } from "./configEdit.ts";
 import { storeVerb } from "./store/context.ts";
 
 export const RENAME_OPTIONS = {} as const;
@@ -194,8 +193,6 @@ function renamedConfig(raw: Record<string, unknown>, step: RenameStep): Record<s
   return next;
 }
 
-const exists = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
-
 /** Every app directory once, for the work files whose owner a rename changes. */
 function ownerEdits(layout: Layout, rename: (key: string) => string) {
   const roots = new Set(
@@ -229,51 +226,19 @@ function recordRename(store: Store, actor: Actor, step: RenameStep): void {
   });
 }
 
-/** Rename the registry's keys for one step under the held registry lock. */
-function renameRegistryKeys(
-  clock: Clock,
-  layout: Layout,
-  revision: number | undefined,
-  step: RenameStep,
-  lock: LockHandle,
-) {
-  return renameRegistry(
-    clock,
-    layout,
-    revision,
-    {
-      crew: (name) => renamedKey(step, name),
-      session: (name) => step.sessions?.find(({ from }) => from === name)?.to ?? name,
-    },
-    { held: lock },
-  );
-}
-
-function formerRegistry(layout: Layout): Registry | undefined {
-  const value = readJsonIfExists(layout.registryFile);
-  return value === undefined ? undefined : validateRegistry(undefined, value);
-}
-
-/** Only the operator or a session bound to a crew of the renamed app may rename. */
+/** Only the operator or a session bound to a renamed crew may rename. */
 function authorize(
   context: StoreServiceContext,
   registry: Registry | undefined,
   step: Plan,
 ): Actor {
-  if (registry === undefined) {
-    if (sessionOf(context.env, context.layout) !== null) {
-      throw new StoreError("caller-unbound");
-    }
-    return OPERATOR_ACTOR;
-  }
-  const actor = identifyCaller(registry, context.env, context.layout);
-  const own = step.crews.some((move) => move.from === actor.crew || move.to === actor.crew);
-  if (actor.crew !== OPERATOR && !own) {
-    throw new ReasonedStoreError(
-      "rename-not-authorized",
-      `run as the operator or a session of ${step.app}`,
-    );
-  }
+  const actor = callerIn(registry, context.env, context.layout);
+  authorizeCaller(
+    actor,
+    (crew) => step.crews.some((move) => move.from === crew || move.to === crew),
+    "rename-not-authorized",
+    step.app,
+  );
   return actor;
 }
 
@@ -309,7 +274,11 @@ export async function renameIdentity(
   const output = await withStore(context, async (store) => {
     const planned = plan(layout.config, store.renameSteps(), retiredApps(store), from, to);
     // A resumed rename reads a registry that may still hold the former keys.
-    const registry = planned.resumed ? formerRegistry(layout) : optionalRegistry(context);
+    const registry = planned.resumed
+      ? writtenRegistry(layout)
+      : existsSync(layout.registryFile)
+        ? readRegistry(context)
+        : undefined;
     const actor = authorize(context, registry, planned);
     const sessions = sessionMoves(layout.config, registry, planned);
     await checkSessions(context, registry, planned, sessions);
@@ -317,34 +286,26 @@ export async function renameIdentity(
     recorded = { actor, step };
     return store.transaction(() => {
       const edits = ownerEdits(layout, (key) => renamedKey(step, key));
-      if (!exists(layout.varDir)) {
-        mkdirSync(layout.varDir, { mode: 0o700 });
-      }
-      const lock = holdLock(layout.registryLock, { timeoutSeconds: 30 });
-      try {
-        const current = readFileSync(layout.configFile);
-        if (!current.equals(configBytes)) {
-          throw new StoreError("config-conflict");
-        }
+      return withUnchangedConfig(layout, configBytes, (raw, lock) => {
         let config = layout.config;
         if (!step.resumed) {
-          const raw = JSON.parse(current.toString("utf8")) as Record<string, unknown>;
           const next = renamedConfig(raw, step);
           config = validateConfig(next, layout.configFile);
-          writeDurable(layout.configFile, `${JSON.stringify(next, null, 2)}\n`, {
-            mode: lstatSync(layout.configFile).mode & 0o777,
-          });
+          writeConfig(layout, next);
         }
-        const written = renameRegistryKeys(
+        const written = renameRegistry(
           context.clock,
           { ...layout, config },
           step.resumed ? undefined : registry?.revision,
-          step,
-          lock,
+          {
+            crew: (name) => renamedKey(step, name),
+            session: (name) => sessions.find(({ from: former }) => former === name)?.to ?? name,
+          },
+          { held: lock },
         );
         writeOwnerEdits(edits);
         for (const { from: name } of sessions) {
-          for (const path of [wakeFilePath(layout, name), wakeServerPath(layout, name)]) {
+          for (const path of sessionWakeFiles(layout, name, false)) {
             rmSync(path, { force: true });
           }
         }
@@ -364,9 +325,7 @@ export async function renameIdentity(
             to: renamed,
           })),
         };
-      } finally {
-        lock.release();
-      }
+      });
     });
   });
   // The journal records the rename once the files name TO, from a store that reads them; a rerun

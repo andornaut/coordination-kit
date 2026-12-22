@@ -159,19 +159,51 @@ export function isOperator(actor: Actor): boolean {
 }
 
 /**
+ * The caller under `registry`; without a registry, the operator, and a session is `caller-unbound`.
+ */
+export function callerIn(
+  registry: Registry | undefined,
+  env: NodeJS.ProcessEnv,
+  layout: Layout,
+): Actor {
+  if (registry !== undefined) {
+    return identifyCaller(registry, env, layout);
+  }
+  if (sessionOf(env, layout) !== null) {
+    throw new StoreError("caller-unbound");
+  }
+  return OPERATOR_ACTOR;
+}
+
+/**
+ * Refuse with `code` unless `actor` is the operator or a session of a crew `allowed` accepts; the
+ * reason names the operator and `app`, when there is one.
+ */
+export function authorizeCaller(
+  actor: Actor,
+  allowed: (crew: string) => boolean,
+  code: string,
+  app: string | null,
+): void {
+  if (isOperator(actor) || (actor.crew !== null && allowed(actor.crew))) {
+    return;
+  }
+  throw new ReasonedStoreError(
+    code,
+    app === null ? "run as the operator" : `run as the operator or a session of ${app}`,
+  );
+}
+
+/**
  * Refuse a caller that may not act on another session: only the operator or a session of the app
  * at `.` may. Any other caller is refused with `crew-not-authorized`.
  */
 export function rootCaller(layout: Layout, actor: Actor): void {
   const root = rootApp(layout);
-  if (
-    isOperator(actor) ||
-    (root !== null && actor.crew !== null && parseAddress(actor.crew).app === root)
-  ) {
-    return;
-  }
-  throw new ReasonedStoreError(
+  authorizeCaller(
+    actor,
+    (crew) => root !== null && parseAddress(crew).app === root,
     "crew-not-authorized",
-    root === null ? "run as the operator" : `run as the operator or a session of ${root}`,
+    root,
   );
 }

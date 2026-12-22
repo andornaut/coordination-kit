@@ -4,7 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { realpathSync, rmSync } from "node:fs";
 
-import { wakeFilePath, wakeServerPath } from "../../adapters/claude/wakeFile.ts";
+import { sessionWakeFiles } from "../../adapters/claude/wakeFile.ts";
 import { verifyResetThread } from "../../adapters/codex/rebind.ts";
 import {
   MistralHookError,
@@ -405,7 +405,7 @@ export async function storeRecordJoin(
 
 /** Remove a session's wake file and wake server file. */
 function removeWakeFiles(context: StoreServiceContext, name: string): void {
-  for (const path of [wakeFilePath(context.layout, name), wakeServerPath(context.layout, name)]) {
+  for (const path of sessionWakeFiles(context.layout, name, false)) {
     rmSync(path, { force: true });
   }
 }

@@ -108,6 +108,15 @@ export function readRegistry(layout: Layout): Registry {
   return value === undefined ? EMPTY_REGISTRY : validateConfigured(layout, value);
 }
 
+/**
+ * The registry as written, without the configuration check, which a rename or retirement in
+ * progress may fail; undefined without a registry file.
+ */
+export function writtenRegistry(layout: Layout): Registry | undefined {
+  const value = readJsonIfExists(layout.registryFile);
+  return value === undefined ? undefined : validateRegistry(undefined, value);
+}
+
 /** The names of the crew's sessions in joining order, as the registry has them now. */
 export function crewNames(layout: Layout, crew: string): string[] {
   return crewSessions(readRegistry(layout), crew).map(({ name }) => name);
@@ -209,11 +218,10 @@ function rewriteRegistry(
   options: UpdateOptions,
 ): Registry | undefined {
   return lockAndWrite(layout, options, () => {
-    const value = readJsonIfExists(layout.registryFile);
-    if (value === undefined) {
+    const current = writtenRegistry(layout);
+    if (current === undefined) {
       return undefined;
     }
-    const current = validateRegistry(undefined, value);
     if (expectedRevision !== undefined && current.revision !== expectedRevision) {
       throw new RevisionConflict(expectedRevision, current.revision);
     }

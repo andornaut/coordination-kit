@@ -1,5 +1,3 @@
-import { existsSync } from "node:fs";
-
 import { claudeProjectsDir, clearChain } from "../adapters/claude/lineage.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { JsonFileError } from "../core/files/durable.ts";
@@ -139,9 +137,4 @@ export function journalRenames(env: NodeJS.ProcessEnv, layout: Layout): () => Re
     }
     return renames;
   };
-}
-
-/** The registry, or undefined when none has been created yet. */
-export function optionalRegistry(context: StoreServiceContext): Registry | undefined {
-  return existsSync(context.layout.registryFile) ? registry(context) : undefined;
 }

@@ -37,6 +37,20 @@ export function wakeServerPath(layout: Layout, session: string): string {
   return wakePath(layout, session, ".server.json");
 }
 
+/** The lock that serialises writes of the wake file of `session`. */
+function wakeLockPath(layout: Layout, session: string): string {
+  return wakePath(layout, session, ".lock");
+}
+
+/**
+ * The wake files of `session`: its wake server's status, its wake file and, with `lock`, that
+ * file's lock.
+ */
+export function sessionWakeFiles(layout: Layout, session: string, lock = true): string[] {
+  const files = [wakeServerPath(layout, session), wakeFilePath(layout, session)];
+  return lock ? [...files, wakeLockPath(layout, session)] : files;
+}
+
 function positive(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) > 0;
 }
@@ -80,7 +94,7 @@ export function writeWakeFile(
   }
   const path = wakeFilePath(layout, wake.session);
   mkdirSync(dirname(path), { mode: 0o700, recursive: true });
-  return withLock(`${path.slice(0, -".json".length)}.lock`, () => {
+  return withLock(wakeLockPath(layout, wake.session), () => {
     const current = readWakeFile(path);
     if (current === "invalid") {
       throw new Error(`wake file is unreadable: ${path}`);

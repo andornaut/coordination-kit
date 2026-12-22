@@ -3,21 +3,20 @@
 // history stays; work files, instructions and the checkout are unchanged. The operator or a session
 // of the app at `.` may retire, and only an app with nothing in flight.
 import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-import { wakeFilePath, wakeServerPath } from "../adapters/claude/wakeFile.ts";
-import { OPERATOR, parseAddress } from "../core/address.ts";
+import { sessionWakeFiles } from "../adapters/claude/wakeFile.ts";
+import { parseAddress } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { validateConfig } from "../core/configuration/config.ts";
 import { appCrewKeys, type Layout, loadLayout, rootApp } from "../core/configuration/layout.ts";
-import { readJsonIfExists, writeDurable, writeJsonDurable } from "../core/files/durable.ts";
-import { holdLock } from "../core/files/lock.ts";
+import { readJsonIfExists, writeJsonDurable } from "../core/files/durable.ts";
 import { type GitRunner, systemGit } from "../core/git.ts";
 import { isCanonicalUuid } from "../core/ids.ts";
 import { isRecord } from "../core/validate.ts";
-import { type Registry, validateRegistry } from "../registry/schema.ts";
-import { appKey, checkRetirement, retireRegistry } from "../registry/store.ts";
+import type { Registry } from "../registry/schema.ts";
+import { appKey, checkRetirement, retireRegistry, writtenRegistry } from "../registry/store.ts";
 import { storeClosedItems } from "../status/collect.ts";
 import { type StoreServiceContext, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
@@ -25,18 +24,13 @@ import { holdsCrew, listHolds, listQuestions } from "../store/decisions/question
 import { messageRows } from "../store/messages/messages.ts";
 import { OPEN_MESSAGE_STATES } from "../store/messages/states.ts";
 import { RETIRE_KIND, retireEventKey } from "../store/retirements.ts";
-import { identifyCaller, OPERATOR_ACTOR, sessionOf } from "../store/sessions/identity.ts";
+import { authorizeCaller, callerIn } from "../store/sessions/identity.ts";
 import { sessionStates } from "../store/sessions/running.ts";
-import {
-  type Actor,
-  DetailedStoreError,
-  ReasonedStoreError,
-  reasonLine,
-  StoreError,
-} from "../store/types.ts";
+import { type Actor, DetailedStoreError, reasonLine, StoreError } from "../store/types.ts";
 import { readWorkRecords } from "../store/work-records/work.ts";
 import { type App, appCheckout, appGitFailed, defaultBranchRef, listApps } from "../work/apps.ts";
 import { Usage } from "./args.ts";
+import { exists, withUnchangedConfig, writeConfig } from "./configEdit.ts";
 import { storeVerb } from "./store/context.ts";
 
 export const RETIRE_OPTIONS = {} as const;
@@ -90,12 +84,6 @@ function readMarker(layout: Layout, app: string): Marker | undefined {
     : undefined;
 }
 
-/** The registry as written, without the configuration check: it may hold the app's keys. */
-function writtenRegistry(layout: Layout): Registry | undefined {
-  const value = readJsonIfExists(layout.registryFile);
-  return value === undefined ? undefined : validateRegistry(undefined, value);
-}
-
 /**
  * What the retirement removes. A configured app retires afresh. An unconfigured app finishes an
  * interrupted retirement when its marker remains, else retires afresh when the registry still holds
@@ -137,23 +125,14 @@ function authorize(
   registry: Registry | undefined,
   layout: Layout,
 ): Actor {
-  if (registry === undefined) {
-    if (sessionOf(context.env, layout) !== null) {
-      throw new StoreError("caller-unbound");
-    }
-    return OPERATOR_ACTOR;
-  }
-  const actor = identifyCaller(registry, context.env, layout);
+  const actor = callerIn(registry, context.env, layout);
   const root = rootApp(layout);
-  if (
-    actor.crew !== OPERATOR &&
-    (root === null || !appCrewKeys(layout.config, root).includes(actor.crew!))
-  ) {
-    throw new ReasonedStoreError(
-      "retire-not-authorized",
-      root === null ? "run as the operator" : `run as the operator or a session of ${root}`,
-    );
-  }
+  authorizeCaller(
+    actor,
+    (crew) => root !== null && appCrewKeys(layout.config, root).includes(crew),
+    "retire-not-authorized",
+    root,
+  );
   return actor;
 }
 
@@ -274,26 +253,11 @@ function configWithout(raw: Record<string, unknown>, app: string): Record<string
   return { ...raw, apps };
 }
 
-const exists = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
-
-/**
- * Remove the retired sessions' wake files, wake server files and wake locks. Returns the files
- * removed.
- */
+/** Remove the retired sessions' wake files. Returns the files removed. */
 function removeDerived(layout: Layout, sessions: readonly string[]): string[] {
-  const removed: string[] = [];
-  for (const name of sessions) {
-    const wake = wakeFilePath(layout, name);
-    for (const path of [
-      wakeServerPath(layout, name),
-      wake,
-      `${wake.slice(0, -".json".length)}.lock`,
-    ]) {
-      if (exists(path)) {
-        rmSync(path, { force: true });
-        removed.push(path);
-      }
-    }
+  const removed = sessions.flatMap((name) => sessionWakeFiles(layout, name)).filter(exists);
+  for (const path of removed) {
+    rmSync(path, { force: true });
   }
   return removed;
 }
@@ -342,24 +306,9 @@ export async function retireApp(context: StoreServiceContext, app: string): Prom
         schema: 1,
         sessions: step.sessions,
       };
-      if (!exists(layout.varDir)) {
-        mkdirSync(layout.varDir, { mode: 0o700 });
-      }
-      const lock = holdLock(layout.registryLock, { timeoutSeconds: 30 });
-      try {
-        const current = readFileSync(layout.configFile);
-        if (!current.equals(configBytes)) {
-          throw new StoreError("config-conflict");
-        }
-        let config = layout.config;
-        let next: Record<string, unknown> | undefined;
-        if (step.configured) {
-          next = configWithout(
-            JSON.parse(current.toString("utf8")) as Record<string, unknown>,
-            app,
-          );
-          config = validateConfig(next, layout.configFile);
-        }
+      return withUnchangedConfig(layout, configBytes, (raw, lock) => {
+        const next = step.configured ? configWithout(raw, app) : undefined;
+        const config = next === undefined ? layout.config : validateConfig(next, layout.configFile);
         if (registry !== undefined) {
           checkRetirement({ ...layout, config }, registry, app);
         }
@@ -368,9 +317,7 @@ export async function retireApp(context: StoreServiceContext, app: string): Prom
           writeJsonDurable(markerPath(layout, app), marker);
         }
         if (next !== undefined) {
-          writeDurable(layout.configFile, `${JSON.stringify(next, null, 2)}\n`, {
-            mode: lstatSync(layout.configFile).mode & 0o777,
-          });
+          writeConfig(layout, next);
         }
         const revised = retireRegistry(
           context.clock,
@@ -380,9 +327,7 @@ export async function retireApp(context: StoreServiceContext, app: string): Prom
           { held: lock },
         );
         return { marker, registry: revised };
-      } finally {
-        lock.release();
-      }
+      });
     }),
   );
   // The journal records the retirement once the files no longer name the app; a rerun finishes an

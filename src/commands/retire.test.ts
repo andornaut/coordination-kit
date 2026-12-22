@@ -577,7 +577,7 @@ describe("app retire interruptions", () => {
     ],
     ["the configuration", () => once(vi.spyOn(registryStore, "retireRegistry")), true],
     ["the registry", () => once(vi.spyOn(retirements, "retireEventKey")), true],
-    ["the journal", () => once(vi.spyOn(wakeFiles, "wakeFilePath")), true],
+    ["the journal", () => once(vi.spyOn(wakeFiles, "sessionWakeFiles")), true],
   ])("finishes a retirement interrupted after %s", async (_after, interrupt, resumed) => {
     const { layout, root } = claudeFixture();
     const operator = cli(root);
