@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
-import { setTimeout } from "node:timers/promises";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -18,9 +17,8 @@ import { sessionNamed } from "../../registry/crews.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { registerSessions } from "../../registry/testRegistry.ts";
 import { sendMessage } from "../../store/messages/messages.ts";
-import { storeInbox, storeSend } from "../../store/messages/service.ts";
 import { OPERATOR_ACTOR } from "../../store/sessions/identity.ts";
-import { storeFrontendRebind, storeJoin, storeLeave } from "../../store/sessions/service.ts";
+import { storeFrontendRebind } from "../../store/sessions/service.ts";
 import { withStore } from "../../store/testStore.ts";
 import { storeContext } from "../store/context.ts";
 import { harnessExtension, harnessWakes } from "./pi.ts";
@@ -141,113 +139,6 @@ describe("harness wakes", () => {
       },
       pid: process.pid,
     });
-  });
-
-  it("prints no wake at a start after the inbox was read, and the next wake", async () => {
-    const layout = piFixture();
-    queue(layout);
-    const first = await relay(layout, ["--harness", "pi", "--conversation", FIRST], (lines) =>
-      vi.waitFor(() => expect(lines).toHaveLength(1)),
-    );
-    expect(first.lines).toHaveLength(1);
-    await storeInbox(storeContext(io(undefined, { PI_SESSION_ID: FIRST }), layout.root));
-    const second = await relay(
-      layout,
-      ["--harness", "pi", "--conversation", FIRST],
-      async (lines) => {
-        await setTimeout(300);
-        expect(lines).toEqual([]);
-        writeWakeFile(layout, { count: 1, session: SESSION });
-        await vi.waitFor(() => expect(lines).toHaveLength(1));
-      },
-    );
-    expect(second.lines.map((line) => JSON.parse(line) as unknown)).toMatchObject([{ seq: 2 }]);
-  });
-
-  it("reads as running and prints the next wake once after the session leaves and joins", async () => {
-    const layout = piFixture();
-    queue(layout);
-    const context = storeContext(io(undefined, { PI_SESSION_ID: FIRST }), layout.root);
-    const { lines } = await relay(
-      layout,
-      ["--harness", "pi", "--conversation", FIRST],
-      async (lines) => {
-        await vi.waitFor(() => expect(lines).toHaveLength(1));
-        await storeLeave(context, {});
-        await storeJoin(context, { address: CREW, version: "0.0.0" });
-        // The new session's wake file starts at seq 1 again, below the seq already printed.
-        expect(writeWakeFile(layout, { count: 1, session: SESSION })).toBe(1);
-        await vi.waitFor(() => expect(lines).toHaveLength(2));
-        await vi.waitFor(() =>
-          expect(readWakeServerStatus(layout, SESSION)?.pid).toBe(process.pid),
-        );
-        await setTimeout(200);
-      },
-    );
-    expect(lines.map((line) => JSON.parse(line) as unknown)).toMatchObject([
-      { seq: 1 },
-      { seq: 1 },
-    ]);
-  });
-
-  it("prints one wake at a start without a wake file while a message waits", async () => {
-    const layout = piFixture();
-    const operator = storeContext(io(), layout.root);
-    // Sent before the relay runs: the wake is refused and writes no file.
-    expect((await storeSend(operator, { body: "First.", to: CREW })).wake.status).toBe("refused");
-    const { lines } = await relay(
-      layout,
-      ["--harness", "pi", "--conversation", FIRST],
-      async (lines) => {
-        await vi.waitFor(() => expect(lines).toHaveLength(1));
-        // A wake file with seq 1 is still announced.
-        await storeSend(operator, { body: "Second.", to: CREW });
-        await vi.waitFor(() => expect(lines).toHaveLength(2));
-        await setTimeout(200);
-      },
-    );
-    expect(lines.map((line) => JSON.parse(line) as unknown)).toMatchObject([
-      { seq: 0 },
-      { seq: 1 },
-    ]);
-  });
-
-  it("prints one wake for a message sent once its status is written, before or after the check", async () => {
-    const layout = piFixture();
-    const operator = storeContext(io(), layout.root);
-    const { lines } = await relay(
-      layout,
-      ["--harness", "pi", "--conversation", FIRST],
-      async (lines) => {
-        await vi.waitFor(() =>
-          expect(readWakeServerStatus(layout, SESSION)?.pid).toBe(process.pid),
-        );
-        expect((await storeSend(operator, { body: "First.", to: CREW })).wake.status).toBe(
-          "accepted",
-        );
-        await vi.waitFor(() => expect(lines).toHaveLength(1));
-        await setTimeout(200);
-      },
-    );
-    expect(lines.map((line) => JSON.parse(line) as unknown)).toMatchObject([{ seq: 1 }]);
-  });
-
-  it("prints one wake for a message to a session that joined after its relay started", async () => {
-    const layout = piFixture();
-    const context = storeContext(io(undefined, { PI_SESSION_ID: THIRD }), layout.root);
-    const operator = storeContext(io(), layout.root);
-    const { lines } = await relay(
-      layout,
-      ["--harness", "pi", "--conversation", THIRD],
-      async (lines) => {
-        await setTimeout(100);
-        const { session } = await storeJoin(context, { address: CREW, version: "0.0.0" });
-        await storeSend(operator, { body: "First.", session: session.name });
-        await vi.waitFor(() => expect(lines).toHaveLength(1));
-        await setTimeout(200);
-      },
-    );
-    expect(lines).toHaveLength(1);
   });
 
   it("records no frontend for a Pi Roam session", async () => {

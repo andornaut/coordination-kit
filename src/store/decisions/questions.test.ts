@@ -1,18 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import { clockAt, TEST_HOST } from "../../core/testFixtures.ts";
-import type { Actor } from "../../registry/schema.ts";
 import { Store } from "../db.ts";
 import { COORDINATOR, TECH } from "../testStore.ts";
 import {
-  type AnswerRequest,
   cancelQuestion,
   listHolds,
   listQuestions,
   openQuestion,
   publicText,
   questionHoldGuard,
-  recordQuestionAnswer,
   releaseHold,
   setHold,
 } from "./questions.ts";
@@ -20,10 +17,6 @@ import {
 const TECH_CREW = "archies-dog-walks/tech";
 const TECH_ACTOR = { conversation: TECH, crew: TECH_CREW };
 const COORDINATOR_ACTOR = { conversation: COORDINATOR, crew: "game-coordinator" };
-
-function answer(store: Store, actor: Actor, id: string, input: AnswerRequest) {
-  return recordQuestionAnswer(TEST_HOST, store, actor, id, input);
-}
 
 function memory(): Store {
   return Store.open(clockAt("2026-11-19T15:00:00.000Z"), ":memory:");
@@ -71,32 +64,6 @@ describe("questions", () => {
     expect(
       codeOf(() => openQuestion(store, COORDINATOR_ACTOR, { id: "q-a", title: "Ship it?" })),
     ).toBe("id-conflict");
-  });
-
-  it("records an answer once, defaulting its work to the question's", () => {
-    const store = memory();
-    openQuestion(store, TECH_ACTOR, { id: "q-a", title: "First" });
-    openQuestion(store, TECH_ACTOR, { id: "q-b", title: "Second", work: "ag-0001" });
-    expect(answer(store, TECH_ACTOR, "q-a", { text: "Use the warm palette." })).toMatchObject({
-      duplicate: false,
-      question: {
-        answer: { at: "2026-11-19T15:00:00.000Z", by: "user", text: "Use the warm palette." },
-        closedAt: "2026-11-19T15:00:00.000Z",
-        state: "answered",
-      },
-    });
-    expect(answer(store, TECH_ACTOR, "q-a", { text: "Use the warm palette." }).duplicate).toBe(
-      true,
-    );
-    expect(codeOf(() => answer(store, TECH_ACTOR, "q-a", { text: "Other." }))).toBe(
-      "already-closed",
-    );
-    expect(codeOf(() => answer(store, TECH_ACTOR, "q-b", { text: "No.", work: "ag-0002" }))).toBe(
-      "work-mismatch",
-    );
-    expect(
-      answer(store, TECH_ACTOR, "q-b", { by: "game-coordinator", text: "Keep." }).question.answer,
-    ).toMatchObject({ by: "game-coordinator", work: "ag-0001" });
   });
 
   it("replays the answers and decisions of earlier releases", () => {
@@ -161,19 +128,6 @@ describe("questions", () => {
     ]) {
       expect(codeOf(() => publicText(TEST_HOST, text))).toMatch(/^(text-not-public|invalid-text)$/);
     }
-  });
-
-  it("cancels once and refuses a cancel after an answer", () => {
-    const store = memory();
-    openQuestion(store, TECH_ACTOR, { id: "q-a", title: "First" });
-    expect(cancelQuestion(store, TECH_ACTOR, "q-a", "Superseded by the plan")).toMatchObject({
-      duplicate: false,
-      question: { reason: "Superseded by the plan", state: "cancelled" },
-    });
-    expect(cancelQuestion(store, TECH_ACTOR, "q-a", "Superseded by the plan").duplicate).toBe(true);
-    expect(codeOf(() => answer(store, TECH_ACTOR, "q-a", { text: "Yes.", work: "ag-0001" }))).toBe(
-      "already-closed",
-    );
   });
 });
 

@@ -382,7 +382,7 @@ function ownQuestion(store: Store, actor: Actor, id: string): Row {
 }
 
 /** An answer to an owned question; its work item defaults to the question's. */
-export interface AnswerRequest {
+interface AnswerRequest {
   readonly work?: string;
   readonly text: string;
   /** `user` unless another decider is named. */
