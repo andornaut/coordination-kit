@@ -12,7 +12,7 @@ import {
 
 const CODE = /^[a-z][a-z0-9-]{0,95}$/;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/;
-const BLOCKER_KINDS = ["question", "hold", "registry", "wake"];
+const BLOCKER_KINDS = ["question", "registry", "wake"];
 
 function record(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)

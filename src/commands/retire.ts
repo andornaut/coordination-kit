@@ -2,7 +2,7 @@
 // its sessions, then the app from coordination-kit.json, so an interrupted run leaves a valid state
 // that a rerun finishes. It refuses while a session of the app runs or its state is unknown, and
 // while work of the app is started, which `work close` settles only for a configured app. It prints
-// the holds, questions and messages the app leaves open with the command that settles each. Store
+// the questions and messages the app leaves open with the command that settles each. Store
 // history stays; work files, instructions and the checkout are unchanged. The operator or a session
 // of the app at `.` may retire.
 import { readFileSync, rmSync } from "node:fs";
@@ -16,7 +16,7 @@ import { appCrewKeys, rootApp } from "../core/configuration/layout.ts";
 import { appKey, retireRegistry, writtenRegistry } from "../registry/store.ts";
 import { type StoreServiceContext, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
-import { holdsCrew, listHolds, listQuestions } from "../store/decisions/questions.ts";
+import { listQuestions } from "../store/decisions/questions.ts";
 import { messageRows } from "../store/messages/messages.ts";
 import { OPEN_MESSAGE_STATES } from "../store/messages/states.ts";
 import { callerIn, rootCaller } from "../store/sessions/identity.ts";
@@ -36,7 +36,7 @@ interface Entry {
 }
 
 /**
- * What the app has open in the store: holds, pending questions, open messages, started work.
+ * What the app has open in the store: pending questions, open messages, started work.
  * `configured` names the apps whose work `work close` can settle.
  */
 function openItems(
@@ -46,16 +46,6 @@ function openItems(
   configured: (app: string) => boolean,
 ): Entry[] {
   const open: Entry[] = [];
-  for (const hold of listHolds(store, { states: ["active"] })) {
-    if (
-      (hold.crew !== null && crews.includes(hold.crew)) ||
-      crews.some((crew) => holdsCrew({ crew: hold.crew, scope: hold.scope }, crew)) ||
-      hold.scope === `app:${app}` ||
-      hold.scope.startsWith(`work:${app}:`)
-    ) {
-      open.push({ id: hold.id, kind: "hold", settle: `hold release ${hold.id}` });
-    }
-  }
   for (const { id } of listQuestions(store, { crews, states: ["pending"] })) {
     open.push({ id, kind: "question", settle: `question answer ${id}, or question cancel ${id}` });
   }
@@ -92,7 +82,7 @@ export interface RetireOutput {
   readonly registry: { readonly revision: number } | null;
   /** The wake files removed. */
   readonly removed: readonly string[];
-  /** The holds, questions and messages the app leaves open, and the command that settles each. */
+  /** The questions and messages the app leaves open, and the command that settles each. */
   readonly open: readonly Entry[];
 }
 

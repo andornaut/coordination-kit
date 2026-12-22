@@ -1,12 +1,7 @@
 // Read the coordinator's status projections in one consistent, read-only snapshot.
 import type { Layout } from "../core/configuration/layout.ts";
 import { Store } from "../store/db.ts";
-import {
-  type HoldView,
-  listHolds,
-  listQuestions,
-  type QuestionView,
-} from "../store/decisions/questions.ts";
+import { listQuestions, type QuestionView } from "../store/decisions/questions.ts";
 import { type StaleServer, staleServers, unreadMessages } from "../store/messages/wakeEvidence.ts";
 import { StoreError, type UnreadMessage } from "../store/types.ts";
 import { readWorkRecords, type WorkRecord } from "../store/work-records/work.ts";
@@ -21,7 +16,6 @@ export interface StoreWorkSnapshot {
   /** Work records keyed by their stored app name and ID: `app\nid`. */
   readonly records: ReadonlyMap<string, WorkRecord>;
   readonly questions: readonly QuestionView[];
-  readonly holds: readonly HoldView[];
   readonly unread: readonly UnreadMessage[];
   /** Crews whose latest wake was refused because their wake server is stale. */
   readonly staleServers: readonly StaleServer[];
@@ -37,7 +31,6 @@ export function storeUnavailableReason(error: unknown): string {
 function empty(state: StoreSourceState, failure?: unknown): StoreWorkSnapshot {
   return {
     ...(failure === undefined ? {} : { failure }),
-    holds: [],
     questions: [],
     records: new Map(),
     staleServers: [],
@@ -48,7 +41,6 @@ function empty(state: StoreSourceState, failure?: unknown): StoreWorkSnapshot {
 
 export function snapshotStoreWork(store: Store): StoreWorkSnapshot {
   return {
-    holds: listHolds(store, { states: ["active"] }),
     questions: listQuestions(store),
     records: readWorkRecords(store),
     staleServers: staleServers(store),

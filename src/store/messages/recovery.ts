@@ -65,7 +65,7 @@ export function reportWakeFailures(store: Store, layout: Layout, crew: string): 
     header,
     `Wakes: ${listed(wakes)}.`,
     `Unread messages: ${unread.length === 0 ? "none" : listed(unread)}.`,
-    "Check the crew's sessions and holds, then have it read its inbox.",
+    "Check the crew's sessions, then have it read its inbox.",
   ].join("\n");
   const notice = {
     body,

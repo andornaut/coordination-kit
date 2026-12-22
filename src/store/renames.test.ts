@@ -68,14 +68,6 @@ describe("renameEvent", () => {
       links: [{ kind: "work", ref: "games-workspace:gc-0001" }],
       to: "games-workspace",
     });
-    const hold = renameEvent(
-      renames,
-      event("hold.set", "hold.set:x", { crew: "dogs/art", scope: "work:game-coordinator:gc-1" }),
-    );
-    expect(hold.payload.scope).toBe("work:games-workspace:gc-1");
-    expect(
-      renameEvent(renames, event("hold.policy-set", "k", { scope: "crew:dogs/tech" })).payload,
-    ).toEqual({ scope: "crew:dogs/eng" });
     const answer = renameEvent(
       renames,
       event("question.answered", "k2", { by: "user", crew: "game-coordinator" }),
@@ -122,6 +114,7 @@ describe("renameEvent", () => {
 
 describe("recorded renames", () => {
   const actor = { conversation: null, crew: "coordination-kit/operator" };
+  // Events of holds, which an older release recorded: read under renames, they project nothing.
   const hold = (id: string, crew: string) => ({
     actor,
     key: `hold.set:${id}`,
@@ -148,16 +141,16 @@ describe("recorded renames", () => {
       store.append(renamed("dogs", "cats"));
       store.append(renamed("cats", "birds"));
       store.append(hold("h-2", "dogs/tech"));
-      expect(store.index.get("holds", ["h-1"])).toMatchObject({ crew: "birds/tech" });
-      expect(store.index.get("holds", ["h-2"])).toMatchObject({ crew: "dogs/tech" });
+      expect(store.event("hold.set:h-1")?.payload.crew).toBe("birds/tech");
+      expect(store.event("hold.set:h-2")?.payload.crew).toBe("dogs/tech");
       expect(store.renames()?.crew("dogs/art")).toBe("birds/art");
     } finally {
       store.close();
     }
     const reopened = open();
     try {
-      expect(reopened.index.get("holds", ["h-1"])).toMatchObject({ crew: "birds/tech" });
-      expect(reopened.index.get("holds", ["h-2"])).toMatchObject({ crew: "dogs/tech" });
+      expect(reopened.event("hold.set:h-1")?.payload.crew).toBe("birds/tech");
+      expect(reopened.event("hold.set:h-2")?.payload.crew).toBe("dogs/tech");
       expect(reopened.renameSteps()).toEqual([
         { from: "dogs", kind: "app", to: "cats" },
         { from: "cats", kind: "app", to: "birds" },
@@ -172,12 +165,17 @@ describe("recorded renames", () => {
     const reader = open();
     const writer = open();
     try {
-      writer.append(hold("h-1", "dogs/tech"));
+      writer.append({
+        actor,
+        key: "question.opened:q-1",
+        kind: "question.opened",
+        payload: { crew: "dogs/tech", id: "q-1", session: null, title: "Ship it?" },
+      });
       reader.refresh();
-      expect(reader.index.get("holds", ["h-1"])).toMatchObject({ crew: "dogs/tech" });
+      expect(reader.index.get("questions", ["q-1"])).toMatchObject({ crew: "dogs/tech" });
       writer.append(renamed("dogs", "cats"));
       reader.refresh();
-      expect(reader.index.get("holds", ["h-1"])).toMatchObject({ crew: "cats/tech" });
+      expect(reader.index.get("questions", ["q-1"])).toMatchObject({ crew: "cats/tech" });
     } finally {
       reader.close();
       writer.close();
@@ -192,11 +190,11 @@ describe("recorded renames", () => {
       expect(() =>
         store.transaction(() => {
           store.append(renamed("dogs", "cats"));
-          expect(store.index.get("holds", ["h-1"])).toMatchObject({ crew: "cats/tech" });
+          expect(store.event("hold.set:h-1")?.payload.crew).toBe("cats/tech");
           throw new Error("stop");
         }),
       ).toThrow("stop");
-      expect(store.index.get("holds", ["h-1"])).toMatchObject({ crew: "dogs/tech" });
+      expect(store.event("hold.set:h-1")?.payload.crew).toBe("dogs/tech");
       expect(store.renameSteps()).toEqual([]);
       expect(store.events().map(({ seq }) => seq)).toEqual([1]);
       expect(store.eventAt(1)?.payload.crew).toBe("dogs/tech");

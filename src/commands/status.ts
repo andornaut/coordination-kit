@@ -1,6 +1,6 @@
 // `coordination-kit status [ADDRESS]`: what needs attention, read from the store and the
-// configuration alone with no Git: pending questions, unread messages, active holds, stale
-// wake servers and whether wakes are paused, as JSON or, with `--format text`, a digest for
+// configuration alone with no Git: pending questions, unread messages, stale wake servers and
+// whether wakes are paused, as JSON or, with `--format text`, a digest for
 // people. Work items are `work list`. A printed report exits 0; `complete` is false when a source
 // could not be read.
 import { EXIT_OK, type Handler, type Io, jsonLine } from "../core/cli/io.ts";
@@ -16,7 +16,7 @@ export const STATUS_SPEC = {
   group: "status",
   options: STATUS_OPTIONS,
   summary:
-    "pending questions, unread messages, active holds, stale wake servers and the wake pause " +
+    "pending questions, unread messages, stale wake servers and the wake pause " +
     "of every app, or of one app (APP) or crew (APP/CREW)",
   text: true,
 } as const satisfies CommandSpec & { group: "status" };

@@ -4,7 +4,7 @@ Use Coordination Kit in one Git repository to record what a person approved, wha
 which revision passed the project's checks. A standalone project is one app at `.`. For an
 Ansible control repository, the work file travels with the playbook or role change in Git, and
 the store records the start, candidate evidence and landing evidence. The project's own checks,
-CI and rollout procedures remain in charge. Delivery Kit is optional.
+CI and rollout procedures remain in charge.
 
 ## Install and initialize
 
@@ -30,7 +30,7 @@ branch, goes to another agent or must survive a restart.
 
 Join each agent session with `ck crew join APP` ([sessions](getting-started.md#start-or-resume-a-registered-session)).
 A command run from a plain shell acts as the operator, `coordination-kit/operator`, and is
-recorded as such. A session caller must be unheld. The item verbs (`take`, `drop`, `block`,
+recorded as such. The item verbs (`take`, `drop`, `block`,
 `unblock`, `ready`, `close`) refuse a session of another crew with `not-owner`.
 
 ## Find an existing item
@@ -39,8 +39,8 @@ Use `ck work list` for the open items with their milestones, and `ck work show I
 owner, state, candidate and evidence. If you only know the title or scope, use
 `ck work list "Validate input"`: it matches an exact ID first, then a normalized title, then
 every query word in the ID or title, among open and closed items. Resolve several matches to an
-exact ID before acting. `ck status` reports the pending questions, unread messages and holds that
-need attention. See [`work list`](../reference/commands.md#work-list).
+exact ID before acting. `ck status` reports the pending questions and unread messages that need
+attention. See [`work list`](../reference/commands.md#work-list).
 
 ## Start and build
 

@@ -1,6 +1,7 @@
-// The private socket of Workspace Kit: it creates, lists, names, archives and restores the sessions
-// of this server. The socket lies in the server's data folder, which only its user can open. A
-// connection sends one JSON line and gets one back: {"ok":true,"root",...} or {"ok":false,"error"}.
+// The private socket for a session launcher: it creates, lists, names, archives and restores the
+// sessions of this server. The socket lies in the server's data folder, which only its user can
+// open. A connection sends one JSON line and gets one back: {"ok":true,"root",...} or
+// {"ok":false,"error"}.
 //
 //   {"op":"create","project","folder","name"}   {"session"}: a session in FOLDER, in the project
 //                                               PROJECT, with its default model or the server's;

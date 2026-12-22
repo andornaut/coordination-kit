@@ -28,15 +28,12 @@ An app that sets `workSync` also shares its work records with its other clones o
 [journal branch](../reference/work-files.md#journal-branch). See
 [state](../reference/configuration.md#state) for the directory layout.
 
-## Kits in the stack
+## Boundaries
 
-Ownership between the kits follows what a fact needs. Anything that needs a conversation ID
-belongs to Coordination Kit: `crew join`, `crew list` and `crew check`. Anything that needs a
-process or a terminal pane belongs to Workspace Kit, which reads crew facts through `crew list`
+Coordination Kit owns what needs a conversation ID: `crew join`, `crew list` and `crew check`. It
+starts no process and manages no terminal pane; a launcher reads crew facts through `crew list`
 and `question list` instead of the registry file.
 
-Delivery Kit owns delivery configuration, checks, deployment, runner state and its schedule. Its
-runner sends notices with `msg send --from delivery-kit --key KEY`. Coordination Kit records no
-deployment: an item is done once `work close` sees it released. Coordination Kit reads no Delivery Kit
-configuration or runner state. Project maintainers own configuration and pins. Each kit supports
-standalone installation.
+Coordination Kit records no deployment: an item is done once `work close` sees it released. A
+delivery runner sends notices with `msg send --from NAME --key KEY`, and Coordination Kit reads
+none of its configuration or state. Project maintainers own configuration and pins.

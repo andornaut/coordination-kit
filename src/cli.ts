@@ -16,9 +16,6 @@ import { storeRebuildCommand } from "./commands/store/maintenance.ts";
 import { inbox, msgClose, msgHistory, msgSend, msgShow } from "./commands/store/messages.ts";
 import { storePruneCommand } from "./commands/store/prune.ts";
 import {
-  holdList,
-  holdRelease,
-  holdSet,
   questionAnswer,
   questionCancel,
   questionList,
@@ -107,7 +104,7 @@ const USAGE = [
   "Topics:",
   "  Setup               init",
   "  Work                work, check, status",
-  "  Coordination        msg, question, hold",
+  "  Coordination        msg, question",
   "  Sessions            crew, session, app, wake, harness",
   "  Maintenance         store",
   "",
@@ -128,9 +125,6 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "crew rename": crewRename,
   "harness extension": harnessExtension,
   "harness wakes": harnessWakes,
-  "hold list": holdList,
-  "hold release": holdRelease,
-  "hold set": holdSet,
   init,
   "msg close": msgClose,
   "msg history": msgHistory,

@@ -1,5 +1,5 @@
 // The `status --format text` digest: whether wakes are paused, then the store sections: pending
-// questions, unread messages, active holds and any stale wake servers.
+// questions, unread messages and any stale wake servers.
 import type { StatusReport } from "./collect.ts";
 
 function inline(text: string): string {
@@ -58,16 +58,6 @@ export function renderText(report: StatusReport): string {
       report.unread.map(
         ({ id, to, wake }) =>
           `- ${id} (${to}) ${wake.outcome}${wake.reason === null ? "" : ` (${wake.reason})`}. ${wake.nextAction}.`,
-      ),
-    ),
-  );
-  section(
-    out,
-    "Active holds",
-    fromStore(
-      report.activeHolds.map(
-        ({ crew, id, reason, scope }) =>
-          `- ${id} (${crew ?? "owner unknown"}, ${scope}) ${inline(reason)}`,
       ),
     ),
   );

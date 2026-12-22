@@ -103,7 +103,7 @@ describe("crew join", () => {
     expect(first.code, first.err).toBe(EXIT_OK);
     expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toContain("## Coordination Kit for ");
     expect(first.json).toEqual({
-      counts: { holds: 1, inbox: 1, questions: 1 },
+      counts: { inbox: 1, questions: 1 },
       crew: KIT,
       instructions: [{ action: "update", path: join(realpathSync(root), "AGENTS.md") }],
       items: [],
@@ -168,24 +168,6 @@ describe("crew join", () => {
         { items: [`${KIT}:ak-0001`], lost: [], name: "art-kit-2" },
       ],
     });
-  });
-
-  it("counts active app holds", async () => {
-    const { append, tech } = setup();
-    const actor = { conversation: COORDINATOR, crew: "game-coordinator" };
-    const scope = `app:${GAME}`;
-    append(actor, [
-      {
-        key: "hold.set:historical",
-        kind: "hold.set",
-        payload: { id: "historical", reason: "Earlier hold.", crew: actor.crew, scope },
-      },
-    ]);
-    expect((await tech("crew", "join")).json).toMatchObject({ counts: { holds: 1 }, next: null });
-    append(actor, [
-      { key: "hold.released:historical", kind: "hold.released", payload: { id: "historical" } },
-    ]);
-    expect((await tech("crew", "join")).json).toMatchObject({ counts: { holds: 0 } });
   });
 
   it("adds a session under the next free name; the longest-joined is the lead", async () => {

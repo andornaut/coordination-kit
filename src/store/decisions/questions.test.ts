@@ -5,13 +5,10 @@ import { Store } from "../db.ts";
 import { COORDINATOR, TECH } from "../testStore.ts";
 import {
   cancelQuestion,
-  listHolds,
   listQuestions,
   openQuestion,
   publicText,
-  questionHoldGuard,
-  releaseHold,
-  setHold,
+  questionGuard,
 } from "./questions.ts";
 
 const TECH_CREW = "archies-dog-walks/tech";
@@ -131,70 +128,18 @@ describe("questions", () => {
   });
 });
 
-const AG_WORK = "work:art-kit:ag-0001";
-
-describe("holds", () => {
-  it("sets holds owned by the caller and lets only the owner release them", () => {
-    const store = memory();
-    expect(
-      setHold(store, TECH_ACTOR, { id: "h-1", reason: "Waiting on art", scope: AG_WORK }),
-    ).toMatchObject({ duplicate: false, hold: { crew: TECH_CREW, state: "active" } });
-    setHold(store, TECH_ACTOR, { id: "h-2", reason: "Paused", scope: "crew" });
-    setHold(store, COORDINATOR_ACTOR, {
-      id: "h-3",
-      reason: "Cutover",
-      scope: "app:archies-dog-walks",
-    });
-    expect(
-      setHold(store, TECH_ACTOR, { id: "h-1", reason: "Waiting on art", scope: AG_WORK }).duplicate,
-    ).toBe(true);
-    for (const scope of ["team", "work:ag-0001"]) {
-      expect(codeOf(() => setHold(store, TECH_ACTOR, { id: "h-4", reason: "x", scope }))).toBe(
-        "invalid-scope",
-      );
-    }
-    expect(codeOf(() => releaseHold(store, COORDINATOR_ACTOR, "h-1"))).toBe("not-owner");
-    expect(releaseHold(store, TECH_ACTOR, "h-1")).toMatchObject({
-      duplicate: false,
-      hold: { state: "released" },
-    });
-    expect(releaseHold(store, TECH_ACTOR, "h-1").duplicate).toBe(true);
-    expect(
-      codeOf(() =>
-        setHold(store, TECH_ACTOR, { id: "h-1", reason: "Waiting on art", scope: AG_WORK }),
-      ),
-    ).toBe("id-conflict");
-    expect(listHolds(store, { states: ["active"] }).map((hold) => hold.id)).toEqual(["h-2", "h-3"]);
-    // The app hold holds every crew of the app, so it is listed for Tech too.
-    expect(listHolds(store, { crews: [TECH_CREW] }).map((hold) => hold.id)).toEqual([
-      "h-1",
-      "h-2",
-      "h-3",
-    ]);
-  });
-});
-
 describe("wake guard", () => {
-  it("blocks the asker on its pending question and the crew on a crew hold, then clears", () => {
+  it("blocks the asker on its pending question, then clears", () => {
     const store = memory();
     const asker = { ...TECH_ACTOR, session: "tech-2" };
     openQuestion(store, asker, { id: "q-a", title: "Ship it?" });
-    expect(questionHoldGuard(store, TECH_CREW, "tech-2")).toEqual({
+    expect(questionGuard(store, TECH_CREW, "tech-2")).toEqual({
       blocker: { id: "q-a", kind: "question", owner: TECH_CREW },
       reason: "recipient-question-pending",
       status: "blocked",
     });
-    expect(questionHoldGuard(store, TECH_CREW, "tech")).toEqual({ status: "clear" });
+    expect(questionGuard(store, TECH_CREW, "tech")).toEqual({ status: "clear" });
     cancelQuestion(store, TECH_ACTOR, "q-a", "Answered in the plan");
-    setHold(store, TECH_ACTOR, { id: "h-work", reason: "Scoped", scope: AG_WORK });
-    expect(questionHoldGuard(store, TECH_CREW, null)).toEqual({ status: "clear" });
-    setHold(store, TECH_ACTOR, { id: "h-crew", reason: "Paused", scope: "crew" });
-    expect(questionHoldGuard(store, TECH_CREW, null)).toEqual({
-      blocker: { id: "h-crew", kind: "hold", owner: TECH_CREW },
-      reason: "recipient-hold-active",
-      status: "blocked",
-    });
-    releaseHold(store, TECH_ACTOR, "h-crew");
-    expect(questionHoldGuard(store, TECH_CREW, null)).toEqual({ status: "clear" });
+    expect(questionGuard(store, TECH_CREW, "tech-2")).toEqual({ status: "clear" });
   });
 });

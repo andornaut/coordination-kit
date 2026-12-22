@@ -95,7 +95,6 @@ it("prints every field that interface 1 covers", async () => {
     await covers([...send, "--from", "delivery-kit", "--to", ws.game, "--default-crew"], sent);
     const asker = { env: { CLAUDE_CODE_SESSION_ID: TECH } };
     await covers(["question", "open", "--title", "Proceed?"], [], asker);
-    await covers(["hold", "set", tech, "--reason", "Pause"], []);
 
     const list = await covers(
       ["crew", "list"],
@@ -134,7 +133,8 @@ it("prints every field that interface 1 covers", async () => {
     );
     const report = [
       ...["root", "filters.address", "store.status", "complete", "wakes.paused", "staleServers"],
-      ...["pendingQuestions[].crew", "activeHolds[].crew", "activeHolds[].scope", "unread[].to"],
+      // Always empty: holds were removed.
+      ...["pendingQuestions[].crew", "activeHolds", "unread[].to"],
     ];
     expect(await covers(["status"], report)).toMatchObject({ store: { status: "available" } });
     await covers(["status", "--format", "json"], report);

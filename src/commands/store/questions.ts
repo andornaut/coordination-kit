@@ -1,4 +1,4 @@
-// The question and hold verbs: `question open|answer|cancel|list` and `hold set|release|list`.
+// The question verbs: `question open|answer|cancel|list`.
 // Writes record the caller: the session, or the operator at a plain shell; `question
 // open` needs a session. Each prints one JSON object on stdout. A refused `question answer` on a
 // pending question adds `pending` to its refusal line: the question and the crew whose wakes it
@@ -13,8 +13,6 @@ import { splitCrewKey } from "../../core/address.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE, type Handler } from "../../core/cli/io.ts";
 import { systemGit } from "../../core/git.ts";
 import {
-  HOLD_STATES,
-  type HoldState,
   normalizeOptions,
   QUESTION_STATES,
   type QuestionState,
@@ -22,9 +20,6 @@ import {
 } from "../../store/decisions/questions.ts";
 import {
   type AnswerContext,
-  storeHoldList,
-  storeHoldRelease,
-  storeHoldSet,
   storePendingQuestionOwner,
   storeQuestionAnswer,
   storeQuestionCancel,
@@ -34,7 +29,7 @@ import {
 import { appCheckout, appNamed, listApps, workFilePath } from "../../work/apps.ts";
 import { parseDecisions } from "../../workfiles/decisions.ts";
 import { required, text, Usage, type Values } from "../args.ts";
-import { storeContext, storeVerb, workItem, workReference } from "./context.ts";
+import { storeContext, storeVerb, workItem } from "./context.ts";
 import { wellFormedAddress } from "./messages.ts";
 
 export const QUESTION_OPEN_OPTIONS = {
@@ -64,16 +59,6 @@ export const QUESTION_LIST_OPTIONS = {
   id: { type: "string" },
   state: { type: "string" },
 } as const;
-
-/** `id` is the optional hold ID before the TARGET positional. */
-export const HOLD_SET_OPTIONS = {
-  id: { type: "string" },
-  reason: { type: "string" },
-} as const;
-
-export const HOLD_RELEASE_OPTIONS = { id: { type: "string" } } as const;
-
-export const HOLD_LIST_OPTIONS = QUESTION_LIST_OPTIONS;
 
 function state<T extends string>(values: Values, states: readonly T[]): T[] | undefined {
   const value = text(values, "state");
@@ -243,30 +228,3 @@ export const questionList: Handler = storeVerb(
     });
   },
 );
-
-export const holdSet: Handler = storeVerb(
-  "hold set",
-  HOLD_SET_OPTIONS,
-  (context, values, [target]) =>
-    storeHoldSet(context, {
-      reason: required(values, "reason"),
-      // A work target always names its app: a bare slug is an address.
-      target: target!.includes(":") ? workReference(context, target!) : wellFormedAddress(target!),
-      ...optional("id", text(values, "id")),
-    }),
-  1,
-);
-
-export const holdRelease: Handler = storeVerb(
-  "hold release",
-  HOLD_RELEASE_OPTIONS,
-  (context, values) => storeHoldRelease(context, required(values, "id")),
-);
-
-export const holdList: Handler = storeVerb("hold list", HOLD_LIST_OPTIONS, (context, values) => {
-  const states = state<HoldState>(values, HOLD_STATES);
-  return storeHoldList(context, {
-    addresses: addresses(values),
-    ...(states === undefined ? {} : { states }),
-  });
-});

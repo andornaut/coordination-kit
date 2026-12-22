@@ -5,7 +5,7 @@ for the current model.
 
 ## Trust and metadata
 
-Coordination Kit, Delivery Kit and Workspace Kit run inside a trusted workspace.
+Coordination Kit runs inside a trusted workspace.
 Access to send a message or write workspace state is sufficient authorization for
 that operation. Routine commands need no separate crew grants, agent identity
 proof or confirmation. A crew identifies who acted, where a message goes or who
@@ -27,7 +27,7 @@ unless a migration ships with the change.
 Validate metadata at the command boundary and before committing state. Required
 fields must be present, valid and unambiguous. Missing required metadata is a
 correctness error. Return a specific error before any side effect. Optional
-fields can be omitted. Preserve explicit decisions, holds, and the state checks
+fields can be omitted. Preserve explicit decisions and the state checks
 that make an operation correct. Native conversation identifiers route native
 effects. Repository, CI and deployment credentials remain at their external
 service boundaries.

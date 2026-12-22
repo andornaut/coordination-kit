@@ -106,26 +106,14 @@ follow the [standalone walkthrough](standalone.md#start-and-build).
 Follow [Demo 1](shared-workspace-demo.md#demo-1-set-up-the-workspace-and-exchange-a-message)
 to install the verified archive, configure an app with two crews, join two sessions and
 exchange a first message. Use the [CLI helper](#define-the-cli-helper) with the workspace's
-primary checkout as the root. The demo uses Coordination Kit alone. Add
-[Workspace Kit](https://github.com/andornaut/workspace-kit/blob/main/docs/guides/getting-started.md#install-and-register-the-workspace) to plan,
-start and stop sessions, and [Delivery Kit](https://github.com/andornaut/delivery-kit) for
-gates and coordinated delivery.
+primary checkout as the root.
 
 Once `coordination-kit.json` lists the apps, run `ck init` in the workspace's primary checkout. It
 leaves the configuration alone and writes the managed section to the untracked `AGENTS.md` of the
-root and of each app's checkout, naming the crews that work there and each kit's command with the
-workspace's `--root`. An app whose checkout is missing is listed in `unavailable`. Each
+root and of each app's checkout, naming the crews that work there and the command with the workspace's
+`--root`. An app whose checkout is missing is listed in `unavailable`. Each
 `crew join` refreshes the root's section and that of the joining crew's checkout
 ([init](../reference/commands.md#init)).
-
-### Add Delivery Kit to an existing standalone project
-
-Keep the existing configuration, registry and coordination state. The standalone app ID
-identifies the Delivery Kit app. Follow the
-[Delivery Kit setup guide](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/getting-started.md#an-existing-coordination-kit-workspace)
-to configure its runner. Delivery Kit sends its notices with
-[`msg send`](../reference/messages.md#send-a-message), so `coordination-kit.json` needs no
-delivery settings.
 
 ## Start or resume a registered session
 
@@ -146,8 +134,8 @@ with `pi-roam --pi NAME`; see [Pi wake relay](../reference/messages.md#pi-wake-r
 In a new agent session started by hand, join the session to its crew once with
 [`crew join`](../reference/commands.md#crew-join) and the crew's address: `APP/CREW`,
 `APP --default-crew` for the app's `defaultCrew`, or `APP` alone for a single-crew app. A bare
-`APP` of an app with several crews is refused with `crew-ambiguous`. A session a launcher such as
-Workspace Kit started is already joined.
+`APP` of an app with several crews is refused with `crew-ambiguous`. A session a launcher started is
+already joined.
 
 ```sh
 ck crew join ops
@@ -155,14 +143,14 @@ ck crew join ops
 
 The first join adds the session to the crew under its own name and records the session start.
 Later, run `crew join` alone to resume the membership. It prints the session, the crew's counts of
-open messages, questions and holds, and the next command. Every crew works in the app's directory
+open messages and questions, and the next command. Every crew works in the app's directory
 in its primary checkout ([crew directories](../reference/configuration.md#crew-directories)).
 After Claude `/clear`, the session's next command records the new conversation when its
 transcript proves the `/clear`.
 
 The kit keeps no crew checkpoint. A starting or resumed session rebuilds its state from
 `git worktree list` (worktrees and their uncommitted work), `ck work list` (items, owners and
-evidence), `ck status ADDRESS` (pending questions, unread messages and holds) and the reasons of
+evidence), `ck status ADDRESS` (pending questions and unread messages) and the reasons of
 blocked items. Record a blocker with `ck work block ID --reason TEXT` so the next session finds it.
 
 `crew join` refuses a plain shell with `session-required` and a member of another crew with
@@ -206,8 +194,6 @@ remote and inspect the resulting branch there.
 ## Next step
 
 Follow the [work-item workflow](standalone.md#start-and-build) and run the project day to day with
-the [operations guide](operations.md). To deliver each app on a schedule behind gates, continue
-with [Delivery Kit's getting started](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/getting-started.md),
-layer 2 of the stack.
+the [operations guide](operations.md).
 
 [release]: https://github.com/andornaut/coordination-kit/releases

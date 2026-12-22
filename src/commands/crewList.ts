@@ -1,5 +1,5 @@
 // `crew list` and `wake pause|resume`: read-only crew and session launch facts, and pausing or
-// resuming workspace wakes, as JSON for Workspace Kit and operators. None needs a session.
+// resuming workspace wakes, as JSON for launchers and operators. None needs a session.
 // `status` reports whether wakes are paused.
 import { existsSync, realpathSync } from "node:fs";
 import { join, relative, resolve } from "node:path";

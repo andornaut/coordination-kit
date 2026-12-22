@@ -10,7 +10,7 @@ import { loadLayout } from "../core/configuration/layout.ts";
 import { CLAUDE_COORDINATOR, CLAUDE_TECH, CODEX_TECH, TEST_CONTEXT } from "../core/testFixtures.ts";
 import { registerSessions } from "../registry/testRegistry.ts";
 import { Store } from "../store/db.ts";
-import { openQuestion, setHold } from "../store/decisions/questions.ts";
+import { openQuestion } from "../store/decisions/questions.ts";
 import { sendMessage } from "../store/messages/messages.ts";
 import { StoreError } from "../store/types.ts";
 import { cliAt } from "../testCli.ts";
@@ -31,7 +31,8 @@ afterAll(() => {
 });
 
 /**
- * A configuration, a registry and a store with a pending question, an unread message and a hold.
+ * A configuration, a registry and a store with a pending question, an unread message and the
+ * events of a hold, which an older release recorded and which project nothing.
  * Status reads no app checkout, so no app has one; the root is an empty Git checkout with its state
  * ignored, as the store requires.
  */
@@ -83,15 +84,25 @@ function buildFixture(): string {
     id: UNREAD,
     to: TECH_CREW,
   });
-  setHold(
-    store,
-    { conversation: CLAUDE_TECH, crew: TECH_CREW },
-    {
-      id: "exact-hold",
-      reason: "Waiting for a check",
-      scope: "crew",
-    },
-  );
+  const holder = { conversation: CLAUDE_TECH, crew: TECH_CREW };
+  store.append({
+    actor: holder,
+    key: "hold.set:exact-hold",
+    kind: "hold.set",
+    payload: { crew: TECH_CREW, id: "exact-hold", reason: "Waiting for a check", scope: "crew" },
+  });
+  store.append({
+    actor: holder,
+    key: "hold.set:open-hold",
+    kind: "hold.set",
+    payload: { crew: TECH_CREW, id: "open-hold", reason: "Paused", scope: `app:${GAME}` },
+  });
+  store.append({
+    actor: holder,
+    key: "hold.released:exact-hold",
+    kind: "hold.released",
+    payload: { id: "exact-hold" },
+  });
   store.close();
   return root;
 }
@@ -145,7 +156,7 @@ describe("status", () => {
     expect(tech.unread).toMatchObject([
       { id: UNREAD, to: TECH_CREW, wake: { outcome: "unknown" } },
     ]);
-    expect(tech.activeHolds).toMatchObject([{ id: "exact-hold", scope: "crew" }]);
+    expect(tech.activeHolds).toEqual([]);
     const kit = run(fixture, KIT);
     expect([kit.pendingQuestions, kit.unread, kit.activeHolds]).toEqual([[], [], []]);
     expect(() => run(fixture, "nowhere")).toThrow("unknown app: nowhere");
@@ -191,7 +202,6 @@ describe("status", () => {
     expect(digest.out.match(/^## .*$/gm)).toEqual([
       "## Recorded pending questions",
       "## Unread messages (1)",
-      "## Active holds",
     ]);
     expect((await cli(fixture, "nowhere")).code).toBe(EXIT_REFUSED);
     expect((await cli(fixture, "No/where")).code).toBe(EXIT_USAGE);

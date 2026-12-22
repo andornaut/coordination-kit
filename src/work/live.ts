@@ -13,7 +13,6 @@ import { registeredCrew } from "../store/addresses.ts";
 import { registry, withStore as withStoreService } from "../store/context.ts";
 import { MEMORY, READ_ONLY_CLOCK, Store } from "../store/db.ts";
 import { dependentQuestions } from "../store/decisions/codexQuestions.ts";
-import { type CoveringHold, type HoldCover, storeHolds } from "../store/decisions/questions.ts";
 import { wakeOwner } from "../store/decisions/questionService.ts";
 import { sendWorkAction, type WorkAction } from "../store/messages/workActions.ts";
 import {
@@ -201,28 +200,9 @@ interface Target {
   readonly owner: string;
 }
 
-/** A work item of either kind, as holds and question fences cover it. */
-export interface FencedItem {
-  readonly app: App;
+/** A work item as question fences cover it. */
+interface FencedItem {
   readonly ref: WorkRef;
-  readonly owner: string;
-}
-
-function workHolds(context: WorkContext, store: Store, at: FencedItem): readonly CoveringHold[] {
-  const holds = storeHolds(store, at.ref, holdCover(at));
-  return [...new Map(holds.map((hold) => [hold.id, hold])).values()];
-}
-
-/** A hold covers an item through its owner crew and through its app. */
-function holdCover(at: FencedItem): HoldCover {
-  return { appId: at.app.id, owner: at.owner };
-}
-
-/** Refuse an item a work, crew or app hold covers (`work-held`). */
-export function requireUnheld(context: WorkContext, store: Store, at: FencedItem): void {
-  if (workHolds(context, store, at).length > 0) {
-    throw new StoreError("work-held");
-  }
 }
 
 function target(context: WorkContext, item: ItemRef): Target {
@@ -415,12 +395,12 @@ function requireStatus(at: Target, statuses: readonly string[], code: string): v
   }
 }
 
-function pendingWorkQuestions(store: Store, at: Pick<FencedItem, "ref">): string[] {
+function pendingWorkQuestions(store: Store, at: FencedItem): string[] {
   return [...new Set(dependentQuestions(store, at.ref))];
 }
 
 /** Refuse an item a pending `question open --depends-on` fences (`work-question-pending`). */
-export function requireAnsweredDependencies(store: Store, at: Pick<FencedItem, "ref">): void {
+export function requireAnsweredDependencies(store: Store, at: FencedItem): void {
   if (pendingWorkQuestions(store, at).length > 0) {
     throw new StoreError("work-question-pending");
   }
@@ -487,7 +467,6 @@ export async function workTake(
     }
   }
   const written = withWorkWrite(context, (store) => {
-    requireUnheld(context, store, at);
     requireAnsweredDependencies(store, at);
     return takeWork(store, actor, {
       holder: holder?.session ?? null,
@@ -797,7 +776,6 @@ interface ShowOutput {
   } | null;
   /** Null when the store has no record of the item. */
   readonly record: RecordView | null;
-  readonly holds: readonly CoveringHold[];
   readonly pendingQuestions?: readonly string[];
 }
 
@@ -829,7 +807,6 @@ export async function workShow(context: WorkContext, item: ItemRef) {
       const pendingQuestions = pendingWorkQuestions(store, { ref });
       const shown: ShowOutput = {
         app: item.app.id,
-        holds: owner === null ? [] : workHolds(context, store, { app: item.app, owner, ref }),
         id: ref.id,
         owner,
         ...(pendingQuestions.length === 0 ? {} : { pendingQuestions }),

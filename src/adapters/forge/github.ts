@@ -6,7 +6,7 @@ import {
   type ForgeService,
 } from "./types.ts";
 
-/** A check run passes only with `success` or `skipped`, as Delivery Kit's CI watch requires. */
+/** A check run passes only with `success` or `skipped`. */
 function runState(status: unknown, conclusion: unknown): ForgeCiState {
   if (status !== "completed") {
     return "pending";

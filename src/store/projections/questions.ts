@@ -1,4 +1,5 @@
-// Questions with their answers, and holds.
+// Questions with their answers. Older journals also contain `hold.set` and `hold.released`
+// events, which project nothing.
 import { payloadText as text } from "../eventCodec.ts";
 import { type ProjectionIndex, updateRow } from "../projectionIndex.ts";
 import { ensure, type Projection, type StoredEvent } from "../types.ts";
@@ -65,35 +66,8 @@ const cancelled = (index: ProjectionIndex, event: StoredEvent): void => {
   });
 };
 
-const holdSet = (index: ProjectionIndex, event: StoredEvent): void => {
-  const p = event.payload;
-  const id = text(p, "id");
-  const scope = text(p, "scope")!;
-  const [kind, repository, workId] = scope.split(":");
-  const work = kind === "work" ? [{ id: workId, repository }] : [];
-  ensure(index.get("holds", [id]) === undefined, "duplicate-hold");
-  index.put("holds", [id], {
-    crew: text(p, "crew"),
-    id,
-    reason: text(p, "reason"),
-    released_at: null,
-    scope,
-    set_at: event.at,
-    set_seq: event.seq,
-    state: "active",
-    work: JSON.stringify(work),
-  });
-};
-
 export const QUESTIONS_PROJECTION: Projection = {
   apply: {
-    "hold.released": (index, event) => {
-      updateRow(index, "holds", [text(event.payload, "id")], {
-        released_at: event.at,
-        state: "released",
-      });
-    },
-    "hold.set": holdSet,
     "question.answer-recorded": answered,
     // An answer recorded without a work item, linked to one before 27.0.0.
     "question.answer-work": (index, event) => {
@@ -106,5 +80,5 @@ export const QUESTIONS_PROJECTION: Projection = {
     "question.opened": opened,
     "session.left": left,
   },
-  tables: ["questions", "holds"],
+  tables: ["questions"],
 };

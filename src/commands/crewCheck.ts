@@ -1,4 +1,4 @@
-// `crew check [CREW...]`: read-only facts per session, for operators and Workspace Kit. It needs no
+// `crew check [CREW...]`: read-only facts per session, for operators and launchers. It needs no
 // session and sends nothing: whether each session's harness has its conversation, whether the
 // session runs and which items it has. A session that does not run is not a problem.
 import type { RpcClient } from "../adapters/codex/rpc.ts";

@@ -1,9 +1,7 @@
-// Questions and holds over the store. A question is a pending prompt owned by one crew; answering
-// it closes it and records the exact answer. A hold is owned by the caller that set it, holds a
-// crew, every crew of an app or a work item, and only its owner (or the operator) releases it.
-// Every writer trusts its `actor`: the CLI resolves it from the session first, and these functions
-// refuse any other owner's record unless the caller is the operator.
-import { SLUG_PATTERN, splitCrewKey } from "../../core/address.ts";
+// Questions over the store. A question is a pending prompt owned by one crew; answering it closes
+// it and records the exact answer. Every writer trusts its `actor`: the CLI resolves it from the
+// session first, and these functions refuse any other owner's record unless the caller is the
+// operator.
 import { isCanonicalUuid, WORK_ID } from "../../core/ids.ts";
 import { privateText } from "../../core/privateText.ts";
 import { type Harness, HARNESSES } from "../../registry/schema.ts";
@@ -30,31 +28,11 @@ import {
   readQuestionDependencies,
 } from "./codexQuestions.ts";
 
-export type HoldState = "active" | "released";
-export const HOLD_STATES: readonly HoldState[] = ["active", "released"];
-
-export interface HoldView {
-  readonly id: string;
-  /** The owning crew. */
-  readonly crew: string | null;
-  /**
-   * `crew` (the owner itself), `crew:<ADDRESS>` (another crew), `app:<APP>` (every crew of the
-   * app), or `work:<APP>:<WORK_ID>`.
-   */
-  readonly scope: string;
-  readonly reason: string;
-  readonly state: HoldState;
-  readonly setAt: string;
-  readonly releasedAt: string | null;
-}
-
 /**
- * Question and hold IDs: crew-scoped `q-<crew>-<n>` when generated, else lower-case letters, digits
+ * Question IDs: crew-scoped `q-<crew>-<n>` when generated, else lower-case letters, digits
  * and `-`, so a decision line's `answers` names any question.
  */
 export const RECORD_ID = /^[a-z0-9][a-z0-9-]{0,127}$/;
-/** A hold ID as `hold release` accepts it. */
-const HOLD_REF = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/;
 const BY = CREW;
 const MAX_OPTIONS = 8;
 
@@ -492,253 +470,28 @@ export function listQuestions(
     .map((row) => questionView(store, row));
 }
 
-/**
- * Validate a hold scope: `crew` (the owner itself), `crew:<ADDRESS>`, `app:<APP>` or
- * `work:<APP>:<WORK_ID>`.
- */
-export function holdScope(scope: string): string {
-  const [kind, ref, id, ...rest] = scope.split(":");
-  ensure(
-    rest.length === 0 &&
-      ((kind === "crew" && id === undefined && (ref === undefined || CREW.test(ref))) ||
-        (kind === "work" &&
-          ref !== undefined &&
-          id !== undefined &&
-          SLUG_PATTERN.test(ref) &&
-          WORK_ID.test(id)) ||
-        (kind === "app" && ref !== undefined && id === undefined && SLUG_PATTERN.test(ref))),
-    "invalid-scope",
-  );
-  return scope;
-}
-
-/** The crew a crew hold holds: its owner for `crew`, the named crew for `crew:<ADDRESS>`. */
-function heldCrew(row: ProjectionRow): string | null {
-  const scope = row.scope as string;
-  if (scope === "crew") {
-    return (row.crew as string | null) ?? null;
-  }
-  return scope.startsWith("crew:") ? scope.slice("crew:".length) : null;
-}
-
-/** The app an app hold holds, or null for any other hold. */
-function heldApp(row: ProjectionRow): string | null {
-  const scope = row.scope as string;
-  return scope.startsWith("app:") ? scope.slice("app:".length) : null;
-}
-
-/**
- * True when a hold holds `crew`: a crew hold on it, or an app hold on its app, which covers every
- * crew of the app, including crews added after the hold was set.
- */
-export function holdsCrew(row: ProjectionRow, crew: string): boolean {
-  return heldCrew(row) === crew || heldApp(row) === splitCrewKey(crew).app;
-}
-
-function holdRow(store: Reader, id: string): Row | undefined {
-  return store.index.get("holds", [id]);
-}
-
-function holdView(row: Row): HoldView {
-  return {
-    crew: (row.crew as string | null) ?? null,
-    id: row.id as string,
-    reason: row.reason as string,
-    releasedAt: (row.released_at as string | null) ?? null,
-    scope: row.scope as string,
-    setAt: row.set_at as string,
-    state: row.state as HoldState,
-  };
-}
-
-export interface HoldResult {
-  readonly hold: HoldView;
-  readonly duplicate: boolean;
-}
-
-/**
- * Set a hold owned by the caller. Without `id` it gets the next owner-scoped ID, `h-<owner>-<n>`.
- * Setting the same ID again with identical owner, scope and reason while it is active is a no-op;
- * any other reuse, including after release, is `id-conflict`.
- */
-export function setHold(
-  store: Store,
-  actor: Actor,
-  input: { readonly id?: string; readonly scope: string; readonly reason: string },
-): HoldResult {
-  const crew = ownerOf(actor);
-  ensure(input.id === undefined || RECORD_ID.test(input.id), "invalid-id");
-  const scope = holdScope(input.scope);
-  const reason = storeText(input.reason, 1000, "invalid-reason");
-  return store.transaction(() => {
-    const id = input.id ?? nextRecordId(store, "holds", `h-${idPart(crew)}-`);
-    const existing = holdRow(store, id);
-    if (existing !== undefined) {
-      ensure(
-        existing.state === "active" &&
-          existing.crew === crew &&
-          existing.scope === scope &&
-          existing.reason === reason,
-        "id-conflict",
-      );
-      return { duplicate: true, hold: holdView(existing) };
-    }
-    store.append({
-      actor,
-      key: `hold.set:${id}`,
-      kind: "hold.set",
-      payload: { crew, id, reason, scope },
-    });
-    return { duplicate: false, hold: holdView(holdRow(store, id)!) };
-  });
-}
-
-/** What a hold holds, for the wakes after a release: one crew, every crew of an app, or neither. */
-export function holdTarget(
-  store: Reader,
-  id: string,
-): { readonly crew: string } | { readonly app: string } | null {
-  ensure(HOLD_REF.test(id), "invalid-id");
-  const row = holdRow(store, id);
-  if (row === undefined) {
-    return null;
-  }
-  const crew = heldCrew(row);
-  const app = heldApp(row);
-  return crew !== null ? { crew } : app !== null ? { app } : null;
-}
-
-/** Release the caller's own hold, or any hold for the operator. Repeating a release is a no-op. */
-export function releaseHold(store: Store, actor: Actor, id: string): HoldResult {
-  const crew = ownerOf(actor);
-  ensure(HOLD_REF.test(id), "invalid-id");
-  return store.transaction(() => {
-    const row = holdRow(store, id);
-    ensure(row !== undefined, "missing");
-    ensure(row.crew === crew || isOperator(actor), "not-owner");
-    if (row.state === "released") {
-      return { duplicate: true, hold: holdView(row) };
-    }
-    store.append({ actor, key: `hold.released:${id}`, kind: "hold.released", payload: { id } });
-    return { duplicate: false, hold: holdView(holdRow(store, id)!) };
-  });
-}
-
-/**
- * Holds in setting order, optionally owned by or holding one of `crews` (an app hold holds every
- * crew of its app), in the given states.
- */
-export function listHolds(
-  store: Reader,
-  filter: { readonly crews?: readonly string[]; readonly states?: readonly HoldState[] } = {},
-): HoldView[] {
-  const states = filter.states ?? HOLD_STATES;
-  const crews = filter.crews;
-  return store.index
-    .rows("holds")
-    .filter(
-      (row) =>
-        (crews === undefined ||
-          crews.includes(row.crew as string) ||
-          crews.some((crew) => holdsCrew(row, crew))) &&
-        states.includes(row.state as HoldState),
-    )
-    .sort((a, b) => Number(a.set_seq) - Number(b.set_seq))
-    .map(holdView);
-}
-
 type GuardResult = WakeGuard & {
   readonly blocker?: {
-    readonly kind: "question" | "hold";
+    readonly kind: "question";
     readonly id: string;
     readonly owner: string | null;
   };
 };
 
 /**
- * The store wake guard for send-time wakes: an active hold on the crew or its app withholds every
- * wake, a pending question only the wakes to the session that asked it. A wake never answers or
- * clears either.
+ * The store wake guard for send-time wakes: a pending question withholds the wakes to the session
+ * that asked it. A wake never answers or clears it.
  */
-export function questionHoldGuard(store: Store, crew: string, session: string | null): GuardResult {
+export function questionGuard(store: Store, crew: string, session: string | null): GuardResult {
   const pending = store.index
     .rows("questions")
     .filter((row) => row.crew === crew && row.session === session && row.state === "pending")
     .sort((a, b) => Number(a.opened_seq) - Number(b.opened_seq))[0];
-  if (pending === undefined) {
-    return holdGuard(store, crew);
-  }
-  return {
-    blocker: { id: pending.id as string, kind: "question", owner: crew },
-    reason: "recipient-question-pending",
-    status: "blocked",
-  };
-}
-
-/** The wake guard without the pending-question check: crew and app holds only. */
-export function holdGuard(store: Store, crew: string): GuardResult {
-  const hold = store.index
-    .rows("holds")
-    .filter((row) => holdsCrew(row, crew) && row.state === "active")
-    .sort((a, b) => Number(a.set_seq) - Number(b.set_seq))[0];
-  return hold === undefined
+  return pending === undefined
     ? { status: "clear" }
     : {
-        blocker: { id: hold.id as string, kind: "hold", owner: crew },
-        reason: "recipient-hold-active",
+        blocker: { id: pending.id as string, kind: "question", owner: crew },
+        reason: "recipient-question-pending",
         status: "blocked",
       };
-}
-
-/**
- * The active holds that cover the item, for `work take` and `work show`. A `work:` hold
- * covers it by ID and app, a crew hold when it holds the item's
- * owner, and an app hold when it names the item's app or the repository it is stored under.
- */
-export function storeHolds(
-  store: Pick<Store, "index" | "events">,
-  ref: WorkRef,
-  cover?: HoldCover,
-): readonly CoveringHold[] {
-  return store.index
-    .rows("holds")
-    .filter((row) => row.state === "active")
-    .filter((row) => {
-      const scope = row.scope as string;
-      if (scope === "crew" || scope.startsWith("crew:")) {
-        return cover?.owner != null && heldCrew(row) === cover.owner;
-      }
-      if (scope.startsWith("app:")) {
-        const app = scope.slice("app:".length);
-        return app === cover?.appId || app === ref.repository;
-      }
-      return (JSON.parse(row.work as string) as { id: string; repository: string | null }[]).some(
-        (item) =>
-          item.id === ref.id && (item.repository === null || item.repository === ref.repository),
-      );
-    })
-    .map((row) => ({
-      hold: {
-        id: row.id as string,
-        owner: (row.crew as string | null) ?? null,
-        reason: row.reason as string,
-      },
-      seq: Number(row.set_seq),
-    }))
-    .sort((a, b) => a.seq - b.seq)
-    .map(({ hold }): CoveringHold => hold);
-}
-
-/** An open hold that covers a work item, as `work take` sees it. */
-export interface CoveringHold {
-  readonly id: string;
-  readonly owner: string | null;
-  readonly reason: string | null;
-}
-
-/** What else a hold may cover besides the item itself: its owner crew and its app. */
-export interface HoldCover {
-  readonly owner: string | null;
-  /** The item's app ID, or null outside an app. */
-  readonly appId: string | null;
 }

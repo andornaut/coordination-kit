@@ -16,8 +16,8 @@ its inbox rather than receiving a payload.
   outstanding wake when that wake already covers its sender; a send from another sender gets a
   new wake, which becomes the outstanding one. A refused or failed wake leaves nothing
   outstanding, so the next send tries again.
-- **Guards before transport.** Registry state, holds, pending questions and a workspace wake pause
-  withhold a wake, so a held or waiting crew is not interrupted. Repeated failed or refused wakes
+- **Guards before transport.** Registry state, pending questions and a workspace wake pause
+  withhold a wake, so a waiting crew is not interrupted. Repeated failed or refused wakes
   that the recipient's own state does not explain alert the default crew of the app at `.` at
   most once between the recipient's inbox reads, so a stuck crew is noticed without a separate
   monitor or a configured recipient.
@@ -31,7 +31,7 @@ its inbox rather than receiving a payload.
 - **Explicit disposition.** A message stays open until its recipient closes it as handled or
   superseded, optionally naming the work item it continues in. One sent for information only needs
   no wake and no reply, so the read that shows it closes it. There is no
-  deferral state: a wait belongs to the work item, question or hold it depends on. An inbox read
+  deferral state: a wait belongs to the work item or question it depends on. An inbox read
   prints every open message, so its output depends only on the open set. It prints text, with
   each body indented so that a body cannot imitate another message, and names the next command.
 - **No read access control.** The journal is plain files, so a CLI check would not stop a reader

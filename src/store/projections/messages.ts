@@ -115,9 +115,9 @@ function left(index: ProjectionIndex, event: StoredEvent): void {
 const RECENT_FAILURES = 20;
 
 /**
- * Guard reasons the recipient's own state explains: its pending question, a hold on it or its
- * app, no running session and a workspace wake pause. These wakes are expected to wait, so they
- * never count.
+ * Guard reasons the recipient's own state explains: its pending question, no running session and
+ * a workspace wake pause. These wakes are expected to wait, so they never count. Older journals
+ * also record `recipient-hold-active`, from holds.
  */
 const EXPECTED_GUARDS: ReadonlySet<string | null> = new Set([
   "manual-inbox-required",

@@ -44,7 +44,7 @@ export function workItem(
   return { app: app.id, id };
 }
 
-/** A work reference in its stored form, `APP:WORK_ID`, as holds and closed messages record it. */
+/** A work reference in its stored form, `APP:WORK_ID`, as questions and closed messages record it. */
 export function workReference(
   context: StoreServiceContext & { readonly cwd: string },
   value: string,

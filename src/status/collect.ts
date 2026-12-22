@@ -9,7 +9,7 @@ import { type Layout, loadLayout, rootApp } from "../core/configuration/layout.t
 import { workspaceWakePaused } from "../core/configuration/workspaceWake.ts";
 import { type GitRunner, readFilesAt } from "../core/git.ts";
 import { journalRenames } from "../store/context.ts";
-import type { HoldView, QuestionView } from "../store/decisions/questions.ts";
+import type { QuestionView } from "../store/decisions/questions.ts";
 import type { UnreadMessage } from "../store/types.ts";
 import type { WorkRecord } from "../store/work-records/work.ts";
 import {
@@ -104,7 +104,11 @@ export interface StatusReport {
   readonly filters: { readonly address: string | null };
   readonly pendingQuestions: readonly QuestionView[];
   readonly unread: readonly UnreadMessage[];
-  readonly activeHolds: readonly HoldView[];
+  /**
+   * Always empty: holds were removed.
+   * CLEANUP (added 2026-12-22): remove once no caller of interface 1 requires the field.
+   */
+  readonly activeHolds: readonly never[];
   readonly staleServers: StoreWorkSnapshot["staleServers"];
   /** False when a source, such as the store, could not be read and the report is partial. */
   readonly complete: boolean;
@@ -334,12 +338,8 @@ type ScopeApp = Pick<App, "id" | "crews" | "renames">;
 
 /** Which store records the address selects. */
 interface Scope {
-  /** Whether no address narrows the report. */
-  readonly all: boolean;
   /** Whether the crew is selected; a crew of no app belongs to the root app, if there is one. */
   readonly inScope: (crew: string) => boolean;
-  /** Whether the app with this ID or former ID is selected. */
-  readonly nameInScope: (name: string) => boolean;
 }
 
 function scopeOf(layout: Layout, apps: readonly ScopeApp[], address: string | null): Scope {
@@ -355,42 +355,18 @@ function scopeOf(layout: Layout, apps: readonly ScopeApp[], address: string | nu
   const inScope = (crew: string) =>
     address === null ||
     (selected.crew === null ? appInScope(crew) !== undefined : selected.crew === crew);
-  const named = (name: string) => {
-    try {
-      return appNamed(apps, name);
-    } catch {
-      return undefined;
-    }
-  };
-  const nameInScope = (name: string) => {
-    const app = named(name);
-    return app !== undefined && selected.apps.has(app);
-  };
-  return { all: address === null, inScope, nameInScope };
+  return { inScope };
 }
 
-/** The pending questions, unread messages and active holds the scope selects. */
+/** The pending questions, unread messages and stale wake servers the scope selects. */
 function storeViews(
   scope: Scope,
   storeWork: StoreWorkSnapshot,
   configured: ReadonlySet<string>,
 ): Pick<StatusReport, "activeHolds" | "pendingQuestions" | "staleServers" | "unread"> {
-  const { all, inScope, nameInScope } = scope;
-  const activeHolds = storeWork.holds.filter((hold) => {
-    if (all) {
-      return true;
-    }
-    const [kind, id] = hold.scope.split(":");
-    if (kind === "app" && id !== undefined) {
-      return nameInScope(id);
-    }
-    return (
-      (hold.crew !== null && inScope(hold.crew)) ||
-      (kind === "crew" && id !== undefined && inScope(id))
-    );
-  });
+  const { inScope } = scope;
   return {
-    activeHolds,
+    activeHolds: [],
     pendingQuestions: storeWork.questions.filter(
       ({ crew, state }) => state === "pending" && inScope(crew),
     ),
@@ -403,7 +379,7 @@ function storeViews(
 }
 
 /**
- * The pending questions, unread messages, active holds and stale wake servers the address
+ * The pending questions, unread messages and stale wake servers the address
  * selects, and whether wakes are paused, read from the store and the configuration alone: no Git
  * command runs.
  */

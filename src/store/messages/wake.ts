@@ -29,7 +29,7 @@ import { crewLead, crewSessions, sessionNamed } from "../../registry/crews.ts";
 import type { Harness, Registry } from "../../registry/schema.ts";
 import { readRegistry, RegistryCrewUnconfigured, RegistryInvalid } from "../../registry/store.ts";
 import type { Store } from "../db.ts";
-import { holdGuard, questionHoldGuard } from "../decisions/questions.ts";
+import { questionGuard } from "../decisions/questions.ts";
 import type { ProjectionRow } from "../projectionIndex.ts";
 import { blockerPayload, safeWakeBlocker, safeWakeReason } from "../projections/messageWake.ts";
 import { connectCodex, type RunState, sessionStates } from "../sessions/running.ts";
@@ -129,9 +129,9 @@ interface Planned {
 /**
  * The wakes for `crew`, each to one session for the messages offered to it, with the crew probed
  * once: `session` alone, else each session in joining order. A stopped session's wake is refused,
- * so its messages wait. While the workspace pause or a hold holds the crew's wakes nothing is
- * probed: each session stands in as running, and the guard refuses it. A registry that cannot be
- * read, or a crew without the session, gives one refused wake for the crew's untaken messages.
+ * so its messages wait. While the workspace pause holds every wake nothing is probed: each
+ * session stands in as running, and the guard refuses it. A registry that cannot be read, or a
+ * crew without the session, gives one refused wake for the crew's untaken messages.
  */
 async function plannedWakes(
   context: WakeContext,
@@ -153,7 +153,7 @@ async function plannedWakes(
     const harness = crewLead(registry, crew)?.harness ?? null;
     return [{ chosen: { harness, reason: SESSION_NOT_RUNNING }, messages: untaken }];
   }
-  const running = crewWakesHeld(context, crew)
+  const running = workspaceWakePaused(context.layout)
     ? new Map<string, RunState>(aimed.map(({ name }) => [name, true]))
     : await sessionStates(context, aimed);
   const crewState: CrewState = { running, sessions: () => names };
@@ -218,24 +218,15 @@ function sameTarget(context: WakeContext, target: Target): boolean {
 const WORKSPACE_WAKE_PAUSED = "workspace-wake-paused";
 const MANUAL_INBOX_REQUIRED = "manual-inbox-required";
 
-/** Whether the workspace pause or a hold withholds every wake of `crew`. */
-function crewWakesHeld(context: WakeContext, crew: string): boolean {
-  if (workspaceWakePaused(context.layout)) {
-    return true;
-  }
-  context.store.refresh();
-  return holdGuard(context.store, crew).status !== "clear";
-}
-
 /**
- * The workspace pause, then the crew's holds and, for a wake to `session`, its pending questions.
+ * The workspace pause, then, for a wake to `session`, its pending questions.
  */
 function localGuard(context: WakeContext, crew: string, session: string | null): WakeGuard {
   if (workspaceWakePaused(context.layout)) {
     return { reason: WORKSPACE_WAKE_PAUSED, status: "blocked" };
   }
   context.store.refresh();
-  return questionHoldGuard(context.store, crew, session);
+  return questionGuard(context.store, crew, session);
 }
 
 /** The local guard of a wake to `target`; a session that reads its inbox by hand is refused. */

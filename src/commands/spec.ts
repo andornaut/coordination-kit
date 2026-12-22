@@ -18,9 +18,6 @@ import {
 } from "./store/messages.ts";
 import { STORE_PRUNE_OPTIONS } from "./store/prune.ts";
 import {
-  HOLD_LIST_OPTIONS,
-  HOLD_RELEASE_OPTIONS,
-  HOLD_SET_OPTIONS,
   QUESTION_ANSWER_OPTIONS,
   QUESTION_CANCEL_OPTIONS,
   QUESTION_LIST_OPTIONS,
@@ -189,27 +186,6 @@ export const SPECS = {
     summary: "list questions in opening order, each answered one with its answer",
     values: { id: "ADDRESS", state: "pending|answered|cancelled" },
   },
-  "hold set": {
-    forms: [["id?", "TARGET", "reason"]],
-    group: "decisions",
-    options: HOLD_SET_OPTIONS,
-    summary: "set a hold you own on an ADDRESS or an APP:WORK_ID work item",
-    values: { id: "HOLD_ID" },
-  },
-  "hold release": {
-    forms: [["id"]],
-    group: "decisions",
-    options: HOLD_RELEASE_OPTIONS,
-    summary: "release your own hold",
-    values: { id: "HOLD_ID" },
-  },
-  "hold list": {
-    forms: [["id?", "state?"]],
-    group: "decisions",
-    options: HOLD_LIST_OPTIONS,
-    summary: "list holds in setting order, optionally owned by or holding the addressed crews",
-    values: { id: "ADDRESS", state: "active|released" },
-  },
   "crew join": {
     forms: [
       ["[CREW]"],
@@ -343,9 +319,7 @@ export const SPECS = {
     forms: [["WORK"]],
     group: "work",
     options: WORK_ITEM_OPTIONS,
-    summary:
-      "print a work item: its owner, state, store record, covering holds, assignee, branch " +
-      "and worktree",
+    summary: "print a work item: its owner, state, store record, assignee, branch and worktree",
   },
   "work history": {
     forms: [["WORK"]],
@@ -367,7 +341,7 @@ export const SPECS = {
     group: "work",
     options: WORK_TAKE_OPTIONS,
     summary:
-      "assign open, unheld work to the calling session, or to --session from the root; the " +
+      "assign open work to the calling session, or to --session from the root; the " +
       "first take starts it and approves a proposed item",
     values: { parent: "[APP:]WORK_ID", session: "NAME" },
   },

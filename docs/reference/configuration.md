@@ -69,7 +69,7 @@ Its key in `apps` is the app ID.
   [wake failure reports](#wake-failure-reports).
 - `name`: display name of at most 32 letters, digits, spaces, `.`, `_` and `-`, starting with a
   letter or digit. Defaults to the app ID if it fits; otherwise `name` is required. `crew list` reports it.
-- `short`: a short name other tools use in labels, such as Workspace Kit's window names. It is a slug of
+- `short`: a short name other tools use in labels, such as window names. It is a slug of
   at most eight characters. Defaults to the app ID if it fits; otherwise `short` is required. Two apps may not share one, and an app's `short` may not
   be another app's ID (`config-invalid`). Coordination Kit only reports it, in
   [crew list](commands.md#crew-list); it is not an address.
@@ -123,8 +123,8 @@ checkout as `--root`. To keep worker worktrees untracked, ignore them; see [stat
 
 ### Instructions
 
-Instructions are free Markdown describing a crew's responsibilities, which other tools such as
-Workspace Kit hand to the crew's sessions. Coordination Kit does not read their content or impose
+Instructions are free Markdown describing a crew's responsibilities, which a session launcher
+hands to the crew's sessions. Coordination Kit does not read their content or impose
 a schema.
 
 An instructions root is a directory, relative to the root, that holds the files directly;
@@ -138,7 +138,7 @@ top-level `instructionsRoot` applies to every app without one, and without eithe
   `crews`. An app without `crews` needs no crew instructions.
 
 A session's full instructions are the app instructions, if any, followed by the crew's own, if
-any; tools such as Workspace Kit compose them in that order. A declared crew's instructions may not
+any; a launcher composes them in that order. A declared crew's instructions may not
 be the file of an app's instructions, as when a crew is named like an app ID in a shared root.
 
 ```json
@@ -263,7 +263,7 @@ workspace/
     registry.json, registry.lock
     coordination/
     wake/, channel/
-  delivery-kit.json, .delivery-kit/              another kit's configuration and state
+  other-kit.json, .other-kit/                    another tool's configuration and state
 dashboard/
   docs/work/                                     tracked
 ```
@@ -272,12 +272,11 @@ Registry files use durable file replacement, and locks use `flock(1)`.
 
 ### Kit state
 
-Kits share one root. Each kit keeps its configuration in `<root>/<kit>.json` and its state in its
-own sibling folder `<root>/.<kit>/`: `coordination-kit.json` and `.coordination-kit/`,
-`delivery-kit.json` and `.delivery-kit/`, `workspace-kit.json` and `.workspace-kit/`. Other kits
-derive their folder from the `root` that [crew list](commands.md#crew-list) reports, and keep
-per-app state inside it, such as Delivery Kit's `.delivery-kit/apps/<id>/bus/`. Coordination Kit
-reports no other kit's folder and creates, reads or moves nothing in it.
+Coordination Kit keeps its configuration in `<root>/coordination-kit.json` and its state in
+`<root>/.coordination-kit/`. Another tool that shares the root keeps its own in the sibling
+`<root>/<tool>.json` and `<root>/.<tool>/`, finds the root through the `root` that
+[crew list](commands.md#crew-list) reports, and keeps any per-app state inside its folder.
+Coordination Kit reports no other tool's folder and creates, reads or moves nothing in it.
 
 See the [app configuration example](https://github.com/andornaut/coordination-kit/blob/main/examples/app-config.json)
 and the [workspace example](https://github.com/andornaut/coordination-kit/blob/main/examples/config.json).

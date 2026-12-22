@@ -164,7 +164,7 @@ export interface CodexQuestionInput {
 
 /** Safe links to an exact blocker, or the wake event carrying unresolved evidence. */
 export interface WakeBlocker {
-  readonly kind: "question" | "hold" | "registry" | "wake";
+  readonly kind: "question" | "registry" | "wake";
   readonly id: string;
   readonly owner: string | null;
 }

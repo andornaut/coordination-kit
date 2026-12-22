@@ -143,7 +143,7 @@ The refusal codes for exit 3 are:
 A runner without a session sends as its own address, configured or not:
 
 ```sh
-coordination-kit --root /path/to/workspace msg send --from delivery-kit \
+coordination-kit --root /path/to/workspace msg send --from release-runner \
   --to dashboard --key run-42 --body-file report.md
 ```
 
@@ -166,7 +166,7 @@ every message. Restrict filesystem access to the store instead.
 A message is `sent`, then `taken` when a session takes it with `msg inbox`, then `closed`. It stays
 open until a session of the crew, or the operator, runs [`msg close`](commands.md#msg-close), with
 `--work` when it continues in a work item; an untaken message may be closed too. A taken message
-stays with its session while that session runs; track a wait in the work item, question or hold it
+stays with its session while that session runs; track a wait in the work item or question it
 depends on. [`crew leave`](commands.md#crew-leave) closes the open messages sent to the leaving
 session alone and returns the ones it had taken to `sent`, waking a running session of the crew.
 
@@ -411,7 +411,7 @@ follow-up when a turn runs, and ends the relay by closing its stdin, also by end
   environment of that shell, and `pi-roam apply` and `pi-roam plugin update` keep the running
   plugin code. Other commands use a changed `dist/cli.js` at once, but each relay keeps the
   `harness wakes` process it started with until that restart.
-- The plugin also serves a private socket for Workspace Kit, an interface for Workspace Kit only:
+- The plugin also serves a private socket for a session launcher:
   `<server data folder>/coordination-kit.sock`, mode `0600`. A connection sends one JSON line and
   gets one back, `{"ok": true, "root", ...}` with the root or null, or `{"ok": false, "error"}`.
   The requests are `create` (`project`, `folder`, `name`, optional `projectFolder`; gives

@@ -2,13 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { Store } from "../db.ts";
-import {
-  listHolds,
-  listQuestions,
-  openQuestion,
-  releaseHold,
-  setHold,
-} from "../decisions/questions.ts";
+import { listQuestions, openQuestion } from "../decisions/questions.ts";
 import { closeMessage, sendMessage } from "../messages/messages.ts";
 import { takeAll } from "../messages/testInbox.ts";
 import { recordSession } from "../sessions/sessions.ts";
@@ -45,8 +39,13 @@ function populate(store: Store): void {
     });
   }
   openQuestion(store, TECH_ACTOR, { title: "Which palette?" });
-  setHold(store, TECH_ACTOR, { reason: "Paused", scope: "crew" });
-  releaseHold(store, TECH_ACTOR, `h-${GAME}-tech-1`);
+  // An older release recorded holds; their events stay and project nothing.
+  store.append({
+    actor: TECH_ACTOR,
+    key: "hold.set:h-1",
+    kind: "hold.set",
+    payload: { crew: TECH_ACTOR.crew, id: "h-1", reason: "Paused", scope: "crew" },
+  });
 }
 
 describe("store prune", () => {
@@ -55,7 +54,6 @@ describe("store prune", () => {
     const reader = Store.forLayout(TEST_CONTEXT, layout);
     populate(reader);
     const before = {
-      holds: listHolds(reader),
       messages: reader.index.rows("messages").filter(({ id: message }) => message !== id(1)),
       questions: listQuestions(reader),
       wakes: reader.index.rows("wake_state"),
@@ -81,7 +79,6 @@ describe("store prune", () => {
       "session.started",
       "question.opened",
       "hold.set",
-      "hold.released",
     ]);
     expect(reader.index.get("messages", [id(1)])).toBeUndefined();
     // Sequence columns follow the renumbered events; every other column stays.
@@ -89,7 +86,6 @@ describe("store prune", () => {
       Object.fromEntries(Object.entries(row).filter(([key]) => !key.endsWith("_seq")));
     expect(reader.index.rows("messages").map(columns)).toEqual(before.messages.map(columns));
     expect(listQuestions(reader)).toEqual(before.questions);
-    expect(listHolds(reader)).toEqual(before.holds);
     expect(reader.index.rows("wake_state")).toEqual(before.wakes);
     expect(readWorkRecords(reader).get(`${GAME}\nadw-0002`)).toEqual(before.work);
     expect(readWorkRecords(reader).get(`${GAME}\nadw-0001`)?.state).toBe("finished");

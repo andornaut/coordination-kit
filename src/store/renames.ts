@@ -157,23 +157,6 @@ function workRefs(renames: Renames, value: string): string {
     .join(",");
 }
 
-/** A hold scope: `crew:ADDRESS`, `app:APP` or `work:` references. */
-function scope(renames: Renames, value: string): string {
-  const at = value.indexOf(":");
-  const kind = value.slice(0, at);
-  const rest = value.slice(at + 1);
-  if (at < 0) {
-    return value;
-  }
-  if (kind === "crew") {
-    return `crew:${renames.crew(rest)}`;
-  }
-  if (kind === "app") {
-    return `app:${renames.app(rest)}`;
-  }
-  return kind === "work" ? `work:${workRefs(renames, rest)}` : value;
-}
-
 function text(renames: Renames, field: string, value: string, messageEndpoint: boolean): string {
   if (CREW_FIELDS.has(field) || (messageEndpoint && (field === "from" || field === "to"))) {
     return field === "by" && value === "user" ? value : renames.crew(value);
@@ -187,7 +170,7 @@ function text(renames: Renames, field: string, value: string, messageEndpoint: b
   if (SESSION_FIELDS.has(field)) {
     return renames.session(value);
   }
-  return field === "scope" ? scope(renames, value) : value;
+  return value;
 }
 
 function mapJson(renames: Renames, value: Json, field: string, endpoints: boolean): Json {

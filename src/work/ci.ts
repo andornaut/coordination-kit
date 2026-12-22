@@ -1,6 +1,6 @@
 // The CI wait of `work close`: read every CI run the forge reports on a commit until none is
 // still running or the wait ends. A commit without runs passes once the forge has had time to
-// register them, as in Delivery Kit's CI watch. An app whose remote names no GitHub repository has
+// register them. An app whose remote names no GitHub repository has
 // no CI to wait for.
 import { createForge, type ForgeCi, ForgeError } from "../adapters/forge/index.ts";
 import { StoreError } from "../store/types.ts";
@@ -8,13 +8,13 @@ import { type App, appCheckout, appRemote } from "./apps.ts";
 import type { WorkContext } from "./context.ts";
 import { type RemoteForge, remoteForge } from "./forgeRemote.ts";
 
-/** How long verify waits for CI by default: Delivery Kit's CI watch timeout. */
+/** How long verify waits for CI by default. */
 export const CI_TIMEOUT_SECONDS = 1800;
 /** The longest wait `--ci-timeout` accepts. */
 export const CI_TIMEOUT_MAX_SECONDS = 86_400;
 /** How often a wait reads the forge again. */
 export const CI_POLL_SECONDS = 30;
-/** How long a commit without CI runs stays pending: Delivery Kit's CI watch settle time. */
+/** How long a commit without CI runs stays pending. */
 export const CI_NO_RUNS_SETTLE_SECONDS = 120;
 
 /** The clock a CI wait reads and sleeps on; tests replace it. */

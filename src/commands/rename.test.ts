@@ -104,10 +104,6 @@ describe("app rename and crew rename", () => {
       expect(store.index.rows("questions").map(({ crew, session }) => [crew, session])).toEqual([
         [NEW, NEW],
       ]);
-      expect(store.index.get("holds", ["c-1"])).toMatchObject({
-        crew: NEW,
-        scope: `work:${NEW}:gc-0001`,
-      });
       expect(store.index.get("work", [NEW, "gc-0001"])).toMatchObject({ owner: NEW });
       expect(store.index.get("work", [OLD, "gc-0001"])).toBeUndefined();
       expect(store.event(`work.started:${NEW}:gc-0001`)?.payload.repository).toBe(NEW);
@@ -191,7 +187,6 @@ describe("app rename and crew rename", () => {
       items: [`${GAME}:adw-0001`],
     });
     read((store) => {
-      expect(store.index.get("holds", ["t-1"])?.scope).toBe(`crew:${NEW_TECH}`);
       expect(store.index.rows("messages").map((row) => [row.to_crew, row.session])).toEqual([
         [NEW_TECH, null],
         [NEW_TECH, "archie-eng"],

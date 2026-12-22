@@ -9,7 +9,7 @@ import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
 import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import { coordinatorConfig, TEST_CONTEXT, writeFixtureJson } from "../../core/testFixtures.ts";
 import { Store } from "../db.ts";
-import { openQuestion, releaseHold, setHold } from "../decisions/questions.ts";
+import { openQuestion } from "../decisions/questions.ts";
 import { COORDINATOR, GAME, storeFixture, TECH } from "../testStore.ts";
 import { messageRows, messageStatus, sendMessage } from "./messages.ts";
 import { wakeFailureReportId, workspaceCoordinator } from "./recovery.ts";
@@ -149,19 +149,13 @@ describe("wake recovery", () => {
     expect(store.index.get("wake_failures", [TECH_CREW])).toEqual(projected);
   });
 
-  it("never counts wakes refused by the recipient's own question, a covering hold or a wake pause", async () => {
+  it("never counts wakes refused by the recipient's own question or a wake pause", async () => {
     const { layout, reports, send, store } = await setup();
     const refused = async (reason: string) =>
       expect(await send(TECH_CREW)).toMatchObject({ reason, status: "refused" });
     await setWorkspaceWakePaused(layout, true);
     await refused("workspace-wake-paused");
     await setWorkspaceWakePaused(layout, false);
-    setHold(store, TECH_ACTOR, { id: "tech-held", reason: "Paused.", scope: "crew" });
-    await refused("recipient-hold-active");
-    releaseHold(store, TECH_ACTOR, "tech-held");
-    setHold(store, SENDER, { id: "app-held", reason: "Paused.", scope: "app:archies-dog-walks" });
-    await refused("recipient-hold-active");
-    releaseHold(store, SENDER, "app-held");
     const asker = { ...TECH_ACTOR, session: TECH_SESSION };
     openQuestion(store, asker, { id: "q-tech-1", title: "Proceed?" });
     await refused("recipient-question-pending");

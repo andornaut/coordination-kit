@@ -20,7 +20,7 @@ import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { collectStatus } from "../../status/collect.ts";
 import { Store, storeRoot } from "../db.ts";
 import * as questions from "../decisions/questions.ts";
-import { cancelQuestion, openQuestion, releaseHold, setHold } from "../decisions/questions.ts";
+import { cancelQuestion, openQuestion } from "../decisions/questions.ts";
 import { type RunState, sessionStates } from "../sessions/running.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture, TECH, withStore } from "../testStore.ts";
 import { sendMessage, takeInbox } from "./messages.ts";
@@ -314,19 +314,12 @@ describe("wake targets", () => {
     });
   });
 
-  it("wakes each session with messages offered to it once a crew hold is released", async () => {
+  it("wakes each session with messages offered to it in one call", async () => {
     const { context, seq, store } = await crew(TECH_SESSION, TECH_2);
-    const lead = { conversation: TECH, crew: TECH_CREW };
-    setHold(store, lead, { id: "h-tech", reason: "Paused.", scope: "crew" });
     sendMessage(store, SENDER, { body: "Crew.", id: uuid(1), to: TECH_CREW });
     sendMessage(store, SENDER, { body: "You.", id: uuid(2), session: TECH_2, to: TECH_CREW });
-    expect(await wakeRecipient(context, TECH_CREW, TECH_2)).toMatchObject({
-      reason: "recipient-hold-active",
-      status: "refused",
-    });
-    releaseHold(store, lead, "h-tech");
-    // As a hold release does: one call wakes the lead for the crew's message and the other session
-    // for its own, and reports the first accepted wake.
+    // One call wakes the lead for the crew's message and the other session for its own, and
+    // reports the first accepted wake.
     const woken = await wakeRecipient(context, TECH_CREW);
     expect(woken).toMatchObject({ status: "accepted" });
     expect([seq(TECH_SESSION), seq(TECH_2)]).toEqual([1, 1]);
@@ -763,20 +756,13 @@ describe("Codex wakes", () => {
     expect(codex.adds()).toEqual([]);
   });
 
-  it("rechecks a crew hold set while a Codex wake is connecting", async () => {
+  it("rechecks a question opened while a Codex wake is connecting", async () => {
     const codex = fakeCodex(ART);
     const { layout, send, store } = await setup({
       connect: () => {
         const writer = Store.forLayout(TEST_CONTEXT, layout);
-        setHold(
-          writer,
-          { conversation: ART, crew: ART_CREW },
-          {
-            id: "art-held",
-            reason: "User paused.",
-            scope: "crew",
-          },
-        );
+        const asker = { conversation: ART, crew: ART_CREW, session: ART_SESSION };
+        openQuestion(writer, asker, { id: "q-art-2", title: "Proceed?" });
         writer.close();
         return Promise.resolve(codex.client);
       },
@@ -787,7 +773,7 @@ describe("Codex wakes", () => {
       outstandingWake(store, ART_CREW, { conversation: ART, session: ART_SESSION }),
     ).toBeNull();
     expect(await send(ART_CREW)).toMatchObject({
-      reason: "recipient-hold-active",
+      reason: "recipient-question-pending",
       status: "refused",
     });
   });
@@ -921,7 +907,7 @@ describe("keyed send retries", () => {
     const { layout } = storeFixture();
     await runningServer(layout, TECH_SESSION);
     // The first send's wake throws in its store guard, after the message is stored.
-    const guard = vi.spyOn(questions, "questionHoldGuard").mockImplementationOnce(() => {
+    const guard = vi.spyOn(questions, "questionGuard").mockImplementationOnce(() => {
       throw new Error("guard unavailable");
     });
     const sender = { clock: TEST_CLOCK, env: { CLAUDE_CODE_SESSION_ID: COORDINATOR }, layout };

@@ -150,7 +150,6 @@ describe("app retire", () => {
       ["work", "list"],
       ["msg", "inbox"],
       ["question", "list"],
-      ["hold", "list"],
       ["store", "rebuild"],
       ["store", "prune"],
     ]) {
@@ -265,13 +264,6 @@ describe("app retire with work open", () => {
   it("prints what the app leaves open, and the operator settles each after it is gone", async () => {
     const { root } = claudeFixture();
     const operator = cli(root);
-    append(root, [
-      {
-        key: "hold.set:c-1",
-        kind: "hold.set",
-        payload: { crew: "game-coordinator", id: "c-1", reason: "Wait", scope: `app:${GAME}` },
-      },
-    ]);
     for (const id of ["q-1", "q-2"]) {
       // eslint-disable-next-line no-await-in-loop
       expect((await cli(root, TECH)("question", "open", id, "--title", "Ship?")).code).toBe(
@@ -285,13 +277,11 @@ describe("app retire with work open", () => {
     expect(retired.code, retired.err).toBe(EXIT_OK);
     const open = retired.json!.open as { kind: string; id: string; settle: string }[];
     expect(open).toEqual([
-      { id: "c-1", kind: "hold", settle: "hold release c-1" },
       { id: "q-1", kind: "question", settle: "question answer q-1, or question cancel q-1" },
       { id: "q-2", kind: "question", settle: "question answer q-2, or question cancel q-2" },
       { id: message, kind: "message", settle: `msg close ${message}` },
     ]);
     for (const argv of [
-      ["hold", "release", "c-1"],
       ["question", "answer", "q-1", "--text", "Yes."],
       ["question", "cancel", "q-2", "--reason", "Gone."],
       ["msg", "close", message],

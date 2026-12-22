@@ -34,7 +34,6 @@ import { updateRegistry } from "../../registry/store.ts";
 import { registeredRecipient } from "../addresses.ts";
 import { registry, registryConflict, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
-import { holdsCrew } from "../decisions/questions.ts";
 import { type CrewState, crewState, takeInbox } from "../messages/messages.ts";
 import { wakeContext, wakeRecipient } from "../messages/wake.ts";
 import { ReasonedStoreError, StoreError } from "../types.ts";
@@ -68,7 +67,7 @@ export interface JoinOutput {
   readonly items: readonly string[];
   /** The items another session took from this one since its last start and still has. */
   readonly lost: readonly { readonly item: string; readonly session: string }[];
-  readonly counts: { readonly inbox: number; readonly questions: number; readonly holds: number };
+  readonly counts: { readonly inbox: number; readonly questions: number };
   /** Present when this join moved a Claude or Mistral session to its cleared conversation. */
   readonly cleared?: { readonly from: string };
   /** The next command: read the inbox, else answer the questions, else show the first item. */
@@ -312,9 +311,6 @@ export async function storeJoin(
 function orientation(store: Store, actor: SessionActor, members: CrewState) {
   const { crew, session } = actor;
   const counts = {
-    holds: store.index
-      .rows("holds")
-      .filter((hold) => hold.state === "active" && holdsCrew(hold, crew)).length,
     inbox: takeInbox(store, actor, members, true).messages.filter(({ fyi }) => !fyi).length,
     questions: store.index
       .rows("questions")
@@ -477,7 +473,7 @@ export async function storeLeave(
 
 /**
  * `session rebind SESSION --from ID --to ID`: move a Codex session to the thread a reset started,
- * after Workspace Kit has observed the reset in its managed pane.
+ * after the launcher that manages its pane has observed the reset.
  */
 export async function storeSessionRebind(
   context: StoreServiceContext,

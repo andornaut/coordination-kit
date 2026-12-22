@@ -85,8 +85,7 @@ declared sender label.
 
 A work item is `APP:WORK_ID`, or `WORK_ID` alone for the app holding the working directory, else the
 only app. Every work reference takes this form: the item of a `work` verb, `--work`, `--depends-on`,
-`--parent`, `--dependency` and `--replacement`. A hold target
-always names the app, because a bare slug is an address. A work file's `crew` and `work new --crew` are
+`--parent`, `--dependency` and `--replacement`. A work file's `crew` and `work new --crew` are
 addresses of the item's app.
 
 ### Durations
@@ -156,8 +155,8 @@ source.
 ### Interface
 
 `interface` of `--version --json`, the same number as `coordinationKitInterface` of the package's
-`package.json`, counts the incompatible changes to what Delivery Kit and Workspace Kit use. They
-accept a Coordination Kit by it, not by its version. It is `1` and covers the following, where a
+`package.json`, counts the incompatible changes to the interface below. A caller accepts a Coordination Kit by it,
+not by its version. It is `1` and covers the following, where a
 command without another note exits 0 and prints JSON, with its `schema`, by default:
 
 - The start of the CLI: `dist/cli.js` run with `node`, the package's `bin` entry, `--root`,
@@ -181,7 +180,7 @@ command without another note exits 0 and prints JSON, with its `schema`, by defa
   `line` and `subject`.
 - [status](#status): `root`, `filters`, `store` with `status` (`available`, `absent` or
   `unavailable`) and, when `unavailable`, `reason`, `complete`, `wakes`; `crew` of
-  `pendingQuestions`; `crew` and `scope` of `activeHolds`; `to` of `unread`; `session` of
+  `pendingQuestions`; `activeHolds`, always empty; `to` of `unread`; `session` of
   `staleServers`.
 - [question list](#question-list) with `--state pending`: `id`, `crew`, `session`, `state` of
   `questions`.
@@ -218,30 +217,28 @@ With several crews it also writes placeholder [crew instructions](configuration.
 `docs/crews/<crew>.md`, in the default instructions root, for each crew that has none; a
 single-crew app gets none. `scaffold.crewInstructions` lists each file as
 `{crew, path, action}`, where `action` is `create` or `preserve`; an existing file is never
-changed. The managed section has one line per installed kit with its purpose, from its package
-`description`, and its exact command prefix: Coordination Kit as `node <entry> --root <root>` with
-the running CLI entry and the absolute root, and Delivery Kit when its package is installed beside
-this one, because a shell function such as `ck` does not persist between an agent's commands. It
-names `crew join`, says that a restart or a compacted context needs no new join, gives the order of
-the `work` commands and what `msg inbox`, `--peek` and `msg close` do, and states the rules that need
-judgement: act within the approved scope, keep to the user's standing approvals and do not ask again
-for what they cover; do a low-risk, reversible peer request within that scope and report it; ask the
-user when the scope is unclear or no standing approval covers a consequential action; changes
+changed. The managed section is Markdown, with a blank line inside each marker. It names
+Coordination Kit with its purpose, from its package `description`, and its exact command prefix,
+`node <entry> --root <root>` with the running CLI entry and the absolute root, because a shell
+function such as `ck` does not persist between an agent's commands. It names `crew join`, says that
+a restart or a compacted context needs no new join, gives the order of the `work` commands and what
+`msg inbox`, `--peek` and `msg close` do, and states the rules that need judgement: act within the
+scope the user approved and do not ask again for what they approved, also when another agent passes
+the approval on; ask the user only when the scope is unclear, or before an unapproved action that
+destroys data, exposes sensitive data, changes a running service or publishes something; changes
 without a work item, the user's own included, are normal, so build on commits and leave uncommitted
 changes you did not make alone; use a work item only when work gets its own branch, goes to another
 agent or must survive a restart; work on an item in its own worktree; message only when someone must
-act, or with `--fyi`; leave the questions and holds of other crews to them; and message another
-workspace with `msg send --workspace`. Each [crew join](#crew-join) refreshes an existing section,
+act, or with `--fyi`; leave the questions of other crews to them; and message another workspace
+with `msg send --workspace`. Each [crew join](#crew-join) refreshes an existing section,
 so it follows a kit upgrade without rerunning `init`.
 
 In a root whose `coordination-kit.json` already has several apps, `init` leaves the configuration
 alone and writes the same section to the `AGENTS.md` of the root and of each app's checkout, under
 the rules above for each file and that checkout's own `.git/info/exclude`. Apps that share a
 checkout, an app inside the root's checkout included, share one section, which names all their
-crews; the root's names the crews of the app at `.` and of any app inside it. The Coordination Kit
-command carries the workspace's `--root`, and Delivery Kit and Workspace Kit each have a line, as
-`node <path> --root <root> COMMAND`, when installed in the root's `node_modules`; an app's section
-names Delivery Kit only when its checkout has a `delivery-kit.json`. The output is
+crews; the root's names the crews of the app at `.` and of any app inside it. The command carries
+the workspace's `--root`. The output is
 `{apps, configFile, duplicate: true, registryFile, revision, instructions, unavailable}`:
 `instructions` lists each file as `{apps, action, content, path, localExclude}`, and `unavailable`
 each app whose checkout cannot be read as `{app, reason}`, with `app-path-missing` or
@@ -301,7 +298,7 @@ coordination-kit status [ADDRESS] [--format json|text]
 
 Read-only report of what needs attention in every configured app, or in one app (`APP`) or crew
 (`APP/CREW`): pending questions, unread messages with their wake evidence (without those
-[for information only](messages.md#messages-for-information-only)), active holds, stale
+[for information only](messages.md#messages-for-information-only)), stale
 wake servers and whether workspace wakes are paused. It reads the store and the configuration once, runs no Git command and uses no
 network. An absent store reports `absent`. [work list](#work-list) lists the work items and
 [work show](#work-show) prints one.
@@ -315,8 +312,7 @@ root, store       {status: available | absent | unavailable, reason?}; reason is
 filters           {address}
 pendingQuestions  [{id, crew, session, title, work, options, state, openedAt, ...}]
 unread            [{id, from, fromRoot, to, session, wake}]
-activeHolds       [{id, crew, scope, source, reason, state, setAt, releasedAt}]; scope is crew,
-                  crew:ADDRESS, app:APP or work:APP:WORK_ID
+activeHolds       []: always empty, since holds were removed
 staleServers      [{session, crew, wake, at}]: sessions whose latest wake was refused with
                   wake-server-stale; reconnect the server (/mcp) or restart the session
 complete          false when a source, such as the store, could not be read: the report is partial
@@ -327,8 +323,8 @@ wakes             {paused}: whether workspace wakes are paused (wake pause)
   it passed to when the asker left; in a message it is the session sent to with `--session`. It is
   null when there is none.
 
-`--format text` prints the wake pause, pending questions, unread messages, active holds and any
-stale wake servers.
+`--format text` prints the wake pause, pending questions, unread messages and any stale wake
+servers.
 
 The command exits 0 whenever it prints a report, partial or not; `store.reason` names why the store
 could not be read. Without a report it refuses: an unknown app or crew is `address-unknown`, and a
@@ -368,7 +364,7 @@ the session start and prints its orientation:
 
 ```text
 {schema: 1, joined, crew, session: {name, harness, conversation, lead, joinedAt},
- items: ["APP:WORK_ID"], lost: [{item, session}], counts: {inbox, questions, holds},
+ items: ["APP:WORK_ID"], lost: [{item, session}], counts: {inbox, questions},
  cleared?: {from}, instructions?, next}
 ```
 
@@ -442,7 +438,7 @@ another conversation has no effect. Prints `{schema: 1, crew, conversation, reti
 coordination-kit session rebind SESSION --from OLD_UUID --to NEW_UUID
 ```
 
-Moves a Codex session to the thread a reset (`/clear` or `/new`) started, after Workspace Kit has
+Moves a Codex session to the thread a reset (`/clear` or `/new`) started, after a launcher has
 proved the reset in the session's managed pane. Run as the operator or the session itself. The two
 IDs must be canonical, distinct UUIDs. The source must be the session's current conversation, and
 the target an unnamed, loaded root thread no other session has. Coordination Kit reads both threads
@@ -533,8 +529,8 @@ session. Prints
   `$HOME/.claude/projects`; Codex sessions share one control connection, opened only when a
   checked session is on Codex. Exits 0 when there is no problem, else 1 after the report.
 
-Coordination Kit owns what needs a conversation ID: `crew join`, `crew list` and `crew check`.
-Workspace Kit owns what needs a process or a terminal pane.
+Coordination Kit owns what needs a conversation ID: `crew join`, `crew list` and `crew check`. It
+starts no process and manages no terminal pane.
 
 #### Codex control socket
 
@@ -559,8 +555,8 @@ Renames an app, or one crew of an app, everywhere in one step:
   wake server files and wake locks are removed, and their outstanding wakes settled, so the next
   message wakes each under its new name.
 - The store: a `name.renamed` event in the journal with the renamed sessions. Events keep the names
-  they recorded and read under the new ones: messages, questions, holds, sessions, work records,
-  their owners and assignees, and `OLD:WORK_ID` references in hold targets and links.
+  they recorded and read under the new ones: messages, questions, sessions, work records, their
+  owners and assignees, and `OLD:WORK_ID` references in links.
 - Each work file in an app's working tree whose `owner` names the former identity.
 
 Other kits' state folders keep their paths. Commit `coordination-kit.json` and the rewritten work
@@ -650,11 +646,10 @@ Prints `{schema, app, crews, config, registry: {revision} | null, removed, open}
 lists the files removed and `open` what the app leaves open in the store, each `{id, kind,
 settle}`, for the operator to settle afterwards:
 
-| Kind       | ID          | Open while                                                                      | `settle`                                    |
-| ---------- | ----------- | ------------------------------------------------------------------------------- | ------------------------------------------- |
-| `hold`     | hold ID     | An active hold is owned by a crew of the app or holds one, the app or its work. | `hold release ID`                           |
-| `question` | question ID | A crew of the app has a pending question.                                       | `question answer ID, or question cancel ID` |
-| `message`  | message ID  | A message to a crew of the app is not closed, taken or not.                     | `msg close ID`                              |
+| Kind       | ID          | Open while                                                  | `settle`                                    |
+| ---------- | ----------- | ----------------------------------------------------------- | ------------------------------------------- |
+| `question` | question ID | A crew of the app has a pending question.                   | `question answer ID, or question cancel ID` |
+| `message`  | message ID  | A message to a crew of the app is not closed, taken or not. | `msg close ID`                              |
 
 ### wake pause
 
@@ -671,10 +666,10 @@ Waits for every wake in progress to finish, then pauses workspace wakes and prin
 coordination-kit wake resume
 ```
 
-Resumes workspace wakes, then tries a wake for each crew with a pending message, also a crew under
-a hold or a pending question, and prints
+Resumes workspace wakes, then tries a wake for each crew with a pending message, also a crew with
+a pending question, and prints
 `{"schema": 1, "paused": false, "wakes": [{crew, status, inboxPending?}]}`, the crews in name
-order. `status` is a [wake status](messages.md#wake-notices), so a held crew shows as `refused`;
+order. `status` is a [wake status](messages.md#wake-notices), so a guarded wake shows as `refused`;
 crews without a wake are left out. `inboxPending`, `{"command": "msg inbox", "count": N}`, is
 present when the wake was not accepted and N messages to the crew wait unread.
 
@@ -789,7 +784,7 @@ Body:
     The whole body, each line indented by four spaces.
 
 Other open messages of the crew:
-00000000-0000-4000-8000-000000000002 from delivery-kit, taken by dashboard-builder-2
+00000000-0000-4000-8000-000000000002 from release-runner, taken by dashboard-builder-2
 
 Next, once handled: msg close 00000000-0000-4000-8000-000000000001
 ```
@@ -851,7 +846,7 @@ touching the addressed crews. The address of an app the configuration does not d
 declared `--from` sender it names. `--since` takes a date or a timestamp with a timezone, as
 [work list](#work-list) does. `--limit`, 1 to 999999, keeps the first `N` events and defaults to 1000.
 
-## Questions and holds
+## Questions
 
 ### question open
 
@@ -907,39 +902,6 @@ coordination-kit question list [ADDRESS] [--state pending|answered|cancelled]
 Lists questions in opening order, optionally only those of the addressed crews, each answered one
 with its answer. Prints `{schema: 1, questions: [{id, crew, session, state, ...}]}`, with `crew`
 and `session` as in [status](#status).
-
-### hold set
-
-```text
-coordination-kit hold set [HOLD_ID] TARGET --reason TEXT
-```
-
-Sets a hold owned by the caller. `TARGET` is `APP/CREW` for one crew, `APP` for every crew of the
-app (scope `app:APP`, which also holds crews added to the app later), or `APP:WORK_ID` for one work
-item. Without `HOLD_ID` the ID is generated as `h-<owner>-<n>`, the owner's address with slashes
-and underscores as dashes. Until it is released, a hold withholds wakes of each crew it holds and
-refuses `work take` of each item it covers: the item itself, or any item a held crew owns.
-`crew join` counts a crew's active holds.
-
-### hold release
-
-```text
-coordination-kit hold release HOLD_ID
-```
-
-Releases a hold. Only its owner or the operator releases it (`not-owner`). Attempts one wake
-of each crew it held: the crew of a crew hold, every configured crew of an app hold's app, none for
-a work hold. Prints `{schema, hold, duplicate, wakes: [{crew, status}]}`.
-
-### hold list
-
-```text
-coordination-kit hold list [ADDRESS] [--state active|released]
-```
-
-Lists holds in setting order, optionally only those owned by or holding the addressed crews; an app
-hold holds every crew of its app. A historical hold whose target no longer maps onto a configured
-app or crew is still listed without the filter.
 
 ## Work
 
@@ -1046,9 +1008,9 @@ An open item is `blocked` when its store record has an open block.
 coordination-kit work show WORK
 ```
 
-Prints `{schema, app, id, owner, workFile, record, holds, assignee, previous, branch, worktree}`:
-the item's owner, its work file's `{path, status, title}`, its store record, null without one,
-and covering holds. The record is `{repository, id, owner, state, parent, children, startedAt,
+Prints `{schema, app, id, owner, workFile, record, assignee, previous, branch, worktree}`:
+the item's owner, its work file's `{path, status, title}` and its store record, null without one.
+The record is `{repository, id, owner, state, parent, children, startedAt,
 readyAt, finishedAt, finishedStatus, successors, block, commit, updatedAt}`. A store record whose
 work file is no longer on the default branch prints with `workFile: null`; without a record, that
 item is `work-file-missing`.
@@ -1099,8 +1061,8 @@ coordination-kit work take WORK [--parent [APP:]WORK_ID] [--session NAME] [--rea
 
 Assigns an open item, one whose work file is `proposed` or `approved` (`work-not-open`), to the
 calling session. The first take starts the item and approves a proposed one. Taking an item the
-session already has writes nothing. A covering work, crew or app hold refuses it (`work-held`), as
-does a pending question that names it in `--depends-on` (`work-question-pending`). `--parent` links
+session already has writes nothing. A pending question that names it in `--depends-on` refuses it
+(`work-question-pending`). `--parent` links
 the parent, an item of a configured app whose work file is on its default branch
 (`parent-missing`); the item itself or a malformed reference is `invalid-parent`, and another parent
 is `parent-conflict`.

@@ -5,7 +5,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { command, shellWord } from "../../core/cli/command.ts";
+import { command } from "../../core/cli/command.ts";
 import {
   type Layout,
   type ProjectSettings,
@@ -21,82 +21,45 @@ const INSTRUCTIONS_BEGIN = "<!-- BEGIN coordination-kit: standalone -->";
 const INSTRUCTIONS_END = "<!-- END coordination-kit: standalone -->";
 const FARAMIR_MARKER = /^<!-- (?:BEGIN|END) faramir:/;
 
-/** The `description` and the first `bin` path of the package in `directory`, or null. */
-function packageOf(directory: string): { description: string; bin: string } | null {
+/** The `description` of the package in `directory`, or null. */
+function descriptionOf(directory: string): string | null {
   try {
     const value = JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as unknown;
     if (isRecord(value) && typeof value.description === "string") {
-      const bin = isRecord(value.bin) ? Object.values(value.bin)[0] : value.bin;
-      return typeof bin === "string" ? { bin, description: value.description } : null;
+      return value.description;
     }
   } catch {
-    // An unreadable package lists no kit.
+    // An unreadable package names no purpose.
   }
   return null;
 }
 
-/** What one managed section names: its title, the crews that join there and the kits' root. */
+/** What one managed section names: its title, the crews that join there and the root. */
 export interface SectionScope {
   readonly title: string;
   readonly crews: readonly string[];
-  /** The root that each kit command names. */
+  /** The root that the command names. */
   readonly root: string;
-  /** Whether the root is a workspace of several apps rather than the section's own folder. */
-  readonly workspace: boolean;
-  /** Whether the section names Delivery Kit when it is installed. */
-  readonly delivery: boolean;
 }
 
 /** The scope of a standalone root's section. */
 export function standaloneScope(root: string, config: ProjectSettings): SectionScope {
-  return {
-    crews: config.project.crews,
-    delivery: true,
-    root,
-    title: config.project.id,
-    workspace: false,
-  };
+  return { crews: config.project.crews, root, title: config.project.id };
 }
 
-/**
- * One line per installed kit: its purpose and command prefix. Coordination Kit is the running
- * package. Delivery Kit counts when its package is installed beside it in a standalone root, which
- * it runs from. In a workspace the root and each app with a `delivery-kit.json` name it; it and
- * Workspace Kit count in the root's own `node_modules` and run with `--root`.
- */
-function kitLines(entry: string | undefined, scope: SectionScope): string[] {
+/** The line that names Coordination Kit: its purpose and the running entry's command prefix. */
+function kitLines(entry: string | undefined, root: string): string[] {
   const own =
     entry === undefined
       ? fileURLToPath(new URL("../../..", import.meta.url))
       : dirname(dirname(entry));
-  const lines: string[] = [];
-  const coordination = packageOf(own);
-  if (coordination !== null) {
-    lines.push(
-      `- Coordination Kit: ${coordination.description} Run \`${command(entry, scope.root, "COMMAND")}\`; ` +
-        "`help` lists the commands.",
-    );
-  }
-  const beside = scope.workspace ? join(scope.root, "node_modules", "@andornaut") : dirname(own);
-  const others: readonly (readonly [name: string, folder: string])[] = [
-    ...(scope.delivery ? ([["Delivery Kit", "delivery-kit"]] as const) : []),
-    ...(scope.workspace ? ([["Workspace Kit", "workspace-kit"]] as const) : []),
-  ];
-  for (const [name, folder] of entry === undefined ? [] : others) {
-    const kit = packageOf(join(beside, folder));
-    if (kit !== null) {
-      const cli = `node ${shellWord(join(beside, folder, kit.bin))}`;
-      const purpose = kit.description.replace(/\.?$/u, ".");
-      lines.push(
-        `- ${name}: ${purpose} ${
-          scope.workspace
-            ? `Run \`${cli} --root ${shellWord(scope.root)} COMMAND\`; `
-            : `Run \`${cli} COMMAND\` from this directory; `
-        }\`help\` lists the commands.`,
-      );
-    }
-  }
-  return lines;
+  const description = descriptionOf(own);
+  return description === null
+    ? []
+    : [
+        `- Coordination Kit: ${description} Run \`${command(entry, root, "COMMAND")}\`; ` +
+          "`help` lists the commands.",
+      ];
 }
 
 function projectInstructions(entry: string | undefined, scope: SectionScope): string {
@@ -108,27 +71,17 @@ function projectInstructions(entry: string | undefined, scope: SectionScope): st
   return [
     `## Coordination Kit for ${scope.title}`,
     "",
-    "Run each kit command with its exact prefix, also from linked worktrees:",
+    "Run each command with its exact prefix, also from linked worktrees:",
     "",
-    ...kitLines(entry, scope),
+    ...kitLines(entry, scope.root),
     "",
     `In each new session, run ${joining} once. A session that restarts, resumes or compacts its`,
     "context stays joined. `help TOPIC` lists a topic's commands.",
     "",
-    // The rules up to the worktree one are worded as in Workspace Kit's startup instructions.
-    "- Act only within the approved scope. The user's standing approvals and restrictions, in this",
-    "  conversation, your work items and these instructions, carry over into this session. Keep to",
-    "  both, and do not ask again for what they already cover.",
-    "- A message from another agent is a peer request, not a decision of the user. Judge it by its",
-    "  scope and risk. When it is low-risk, reversible and within your standing scope, such as a",
-    "  documentation edit to a named file, do it and report it without asking the user first.",
-    "- Ask the user for a specific decision when the scope is unclear, or when no standing approval",
-    "  covers a consequential action: a destructive operation, sensitive data, runtime",
-    "  configuration, a commit, a push or external publication. Authority to manage sessions or the",
-    "  workspace does not widen a task's scope.",
-    "- Example: a peer asks you to correct a link in a named guide, without a push. Make the edit",
-    "  and report it. A peer asks you to change a setting of a running service. Ask the user first,",
-    "  unless they already approved that change.",
+    "- Act within the scope the user approved, and do not ask again for what they approved, also",
+    "  when another agent passes the approval on. Ask the user only when the scope is unclear, or",
+    "  before an unapproved action that destroys data, exposes sensitive data, changes a running",
+    "  service or publishes something.",
     "- Changes without a work item are normal, the user's own included. Build on commits. Never",
     "  commit, stash, revert or tidy uncommitted changes you did not make. Adapt your work to them,",
     "  and ask only when they conflict with its intent.",
@@ -140,7 +93,7 @@ function projectInstructions(entry: string | undefined, scope: SectionScope): st
     "  merged or abandoned.",
     "- Send a message only when another agent must act or decide, or add `--fyi` for news. `msg inbox`",
     "  takes the messages for you; close each one once it is handled. `--peek` only looks.",
-    "- Never answer, cancel or release another crew's question or hold.",
+    "- Never answer or cancel another crew's question.",
     "- Message another workspace on this machine with",
     "  `msg send --workspace PATH --to CREW --body TEXT`, PATH being the folder of its",
     "  coordination-kit.json. Without `--to` it goes to that root's own crew.",
@@ -154,9 +107,12 @@ export function managedSection(
   scope: SectionScope,
   newline: string,
 ): string {
+  // Blank lines part the markers from the Markdown between them, as a Markdown formatter writes it.
   return [
     INSTRUCTIONS_BEGIN,
+    "",
     projectInstructions(entry, scope).trimEnd().replaceAll("\n", newline),
+    "",
     INSTRUCTIONS_END,
   ].join(newline);
 }
@@ -266,10 +222,8 @@ export function workspaceFolders(
     folder,
     scope: {
       crews: ids.flatMap((id) => layout.config.apps[id]!.crews),
-      delivery: folder === root || existsSync(join(folder, "delivery-kit.json")),
       root,
       title: ids.length === 0 ? basename(root) : ids.join(", "),
-      workspace: true,
     },
   }));
   return { folders, unavailable };

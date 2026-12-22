@@ -17,8 +17,6 @@ import {
   cancelQuestion,
   openQuestion,
   recordQuestionAnswer,
-  releaseHold,
-  setHold,
 } from "../store/decisions/questions.ts";
 import { takeAll } from "../store/messages/testInbox.ts";
 import { OPERATOR_ACTOR } from "../store/sessions/identity.ts";
@@ -394,31 +392,6 @@ describe("work verbs on work-file items", () => {
     git(fixture.kit, "merge", "-q", "--ff-only", "feature");
     expect((await workTake(kit, sk("sk-0003"))).record.state).toBe("started");
     expect((await workTake(kit, sk("sk-0002"))).record.state).toBe("started");
-  });
-
-  it("reads the store's hold records: work, crew and app scopes", async () => {
-    const fixture = kitFixture();
-    const kit = live(fixture);
-    const tech = live(fixture, IDS.tech);
-    const sk = itemOf(kit, KIT, "sk-0001");
-    const sg = itemOf(kit, GAME, "sg-0001");
-    const store = Store.forLayout(TEST_CONTEXT, loadLayout(fixture.root));
-    const coordinator = { conversation: IDS.coordinator, crew: CREWS.coordinator };
-    const kitActor = { conversation: IDS.kit, crew: KIT };
-    const holdIds = async () => (await workShow(kit, sk)).holds.map((hold) => hold.id);
-    setHold(store, coordinator, { id: "h-work", reason: "Waiting", scope: `work:${KIT}:sk-0001` });
-    setHold(store, kitActor, { id: "h-crew", reason: "Paused", scope: "crew" });
-    setHold(store, coordinator, { id: "h-app", reason: "Cutover", scope: `app:${GAME}` });
-    setHold(store, coordinator, { id: "h-other", reason: "Other", scope: `work:${KIT}:sk-0002` });
-    expect(await holdIds()).toEqual(["h-work", "h-crew"]);
-    expect(await refusal(() => workTake(kit, sk, { session: KIT }))).toBe("work-held");
-    expect(await refusal(() => workTake(tech, sg))).toBe("work-held");
-    releaseHold(store, coordinator, "h-app");
-    expect((await workTake(tech, sg)).record.state).toBe("started");
-    releaseHold(store, coordinator, "h-work");
-    releaseHold(store, kitActor, "h-crew");
-    expect((await workTake(kit, sk, { session: KIT })).record.state).toBe("started");
-    store.close();
   });
 
   it("fences only exact Codex question dependencies and releases them on the explicit answer", async () => {
@@ -922,7 +895,6 @@ describe("work commands", () => {
     expect((await run(IDS.kit, "work", "ready", "sk-0001", ...ready)).exit).toBe(EXIT_OK);
     const show = await run(undefined, "work", "show", `${KIT}:sk-0001`);
     expect(JSON.parse(show.out)).toMatchObject({
-      holds: [],
       owner: KIT,
       record: { commit: null, state: "ready" },
       workFile: { status: "approved", title: "Approved item" },
@@ -1021,7 +993,6 @@ describe("work commands", () => {
     await workTake(kit, itemOf(kit, KIT, "sk-0001"));
     commit(fixture.kit, "Remove the started item", { "docs/work/sk-0001.md": null });
     expect(await workShow(kit, itemOf(kit, KIT, "sk-0001"))).toMatchObject({
-      holds: [],
       owner: KIT,
       record: { id: "sk-0001", state: "started" },
       workFile: null,

@@ -8,12 +8,7 @@ import { TEST_CLOCK } from "../../core/testFixtures.ts";
 import { sessionNamed } from "../../registry/crews.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { Store } from "../../store/db.ts";
-import {
-  listHolds,
-  listQuestions,
-  openQuestion,
-  setHold,
-} from "../../store/decisions/questions.ts";
+import { listQuestions, openQuestion } from "../../store/decisions/questions.ts";
 import { ART, GAME, storeFixture, TECH, TECH_CODEX, withStore } from "../../store/testStore.ts";
 import { takeAs } from "../../store/work-records/testWork.ts";
 import { readWorkRecord } from "../../store/work-records/work.ts";
@@ -101,12 +96,10 @@ describe("session rebind", () => {
         codex: { thread: ART },
         harness: "codex",
       });
-      setHold(store, actor, { id: "h-reset", reason: "Pause", scope: "crew" });
       takeAs(store, actor, { ref: REF, owner: CREW, parent: null });
     });
     const before = read((store) => ({
       questions: listQuestions(store, { crews: [CREW] }),
-      holds: listHolds(store),
       work: readWorkRecord(store, REF),
     }));
     const old = readRegistry(layout);
@@ -139,7 +132,6 @@ describe("session rebind", () => {
     expect(
       read((store) => ({
         questions: listQuestions(store, { crews: [CREW] }),
-        holds: listHolds(store),
         work: readWorkRecord(store, REF),
       })),
     ).toEqual(before);

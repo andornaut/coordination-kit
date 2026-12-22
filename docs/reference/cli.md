@@ -1,8 +1,8 @@
 # CLI principles
 
-Coordination Kit, Delivery Kit and Workspace Kit share one command-line grammar, the same global
-options, the same output and error format, and one vocabulary. Each kit's command reference
-describes its commands; this page states the rules they follow.
+Coordination Kit's commands share one command-line grammar, the same global options, the same
+output and error format, and one vocabulary. The [command reference](commands.md) describes the
+commands; this page states the rules they follow.
 
 ## Principles
 

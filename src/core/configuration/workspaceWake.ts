@@ -1,5 +1,5 @@
-// Workspace Kit owns pause transitions. Coordination Kit takes a shared lease only
-// while an automatic wake can reach a native recipient.
+// The workspace wake pause. `wake pause` and `wake resume` change it under the exclusive lock; a
+// wake takes a shared lease only while it can reach a native recipient.
 import { lstatSync, mkdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 

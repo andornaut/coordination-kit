@@ -1,7 +1,6 @@
 # Coordination store
 
-The append-only journal behind `crew join` and the `msg`, `question`, `hold` and `work`
-commands: where it lives, who writes to it, its events and projections, and wakes.
+The append-only journal behind `crew join` and the `msg`, `question` and `work` commands: where it lives, who writes to it, its events and projections, and wakes.
 
 The [operations guide](../guides/operations.md) covers day-to-day tasks such as wake recovery,
 backups and pruning.
@@ -71,13 +70,13 @@ Commands that ask who the caller is refuse a plain shell with `session-required`
 `msg inbox` and `question open`.
 Other writes accept
 the operator. Wrong-target guards apply to session callers: `not-recipient` for another crew's
-message, `not-owner` for another crew's question, hold or work item. The operator passes them, and its writes are recorded as the operator's. There are
+message, `not-owner` for another crew's question or work item. The operator passes them, and its writes are recorded as the operator's. There are
 no identity flags.
 
 The fence reads `registry.json` on every command, so a join or a new conversation takes effect at
 once. Anyone with access to the workspace and its state can act as the operator:
-restrict filesystem access to the store and its backups accordingly. Locks, registry revisions,
-holds and wake guards still apply to the operator.
+restrict filesystem access to the store and its backups accordingly. Locks, registry revisions
+and wake guards still apply to the operator.
 
 ## Schema
 
@@ -86,7 +85,7 @@ The committed journal is append-only.
 | Field      | Content                                                                                                                          |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `seq`      | 1, 2, 3, ... in commit order.                                                                                                    |
-| `key`      | Unique idempotency key per write, such as `msg.sent:<id>` or `hold.set:<id>`.                                                    |
+| `key`      | Unique idempotency key per write, such as `msg.sent:<id>` or `question.opened:<id>`.                                             |
 | `kind`     | Dotted lower-case kind, such as `msg.sent`.                                                                                      |
 | `actor`    | `crew` and `conversation`: the calling session, the operator or the watchdog. Wake events have a null crew.                      |
 | `at`       | ISO 8601 UTC time of the write.                                                                                                  |
@@ -101,13 +100,13 @@ Coordination Kit writes these kinds:
 | Messages  | `msg.sent`, `msg.taken`, `msg.closed`                                                                         |
 | Wakes     | `wake.claimed`, `wake.completed`, `wake.refused`, `wake.coalesced`                                            |
 | Questions | `question.opened`, `question.answer-recorded`, `question.cancelled`                                           |
-| Holds     | `hold.set`, `hold.released`                                                                                   |
 | Sessions  | `session.started`, `session.left`                                                                             |
 | Work      | `work.started`, `work.taken`, `work.dropped`, `work.blocked`, `work.unblocked`, `work.ready`, `work.finished` |
 | Names     | `name.renamed`                                                                                                |
 
 A kind without a projection is still stored and chained, so a later projection can read it on its
-next rebuild. Journals of releases before 27.0.0 also hold `app.retired`, which projects
+next rebuild. Older journals also contain `hold.set` and `hold.released`, from the holds of earlier
+releases, which project nothing. Journals of releases before 27.0.0 also hold `app.retired`, which projects
 nothing, `msg.closed` events with a `transfer`, which the projection ignores, and `question.answer-work`, `question.answered` and `question.projection`, from which the
 `questions` projection reads the answers they record.
 
@@ -119,7 +118,7 @@ Projections, rebuilt from the events:
 - `wake_state`, `wake_failures`, `wakes` and `message_wakes`: per session, the wake it has not
   read since; per crew, the refused and failed wakes since the last inbox read; the wake log; the
   wake evidence of each message.
-- `questions` and `holds`, with the Codex question records.
+- `questions`, with the Codex question records.
 - `work`: [work records](#work-records).
 - `sessions`: the latest session start per session.
 
@@ -168,7 +167,7 @@ no secret.
 A wake carries no message payload: it is a fixed [notice](messages.md#wake-notices) telling a
 session to read its inbox, and it grants no authority. A send to one session wakes that session
 alone. Any other wake of a crew, after a send to the crew or an item, an answered or cancelled
-question, a released hold or a leave, wakes each session of the crew that has messages offered to
+question or a leave, wakes each session of the crew that has messages offered to
 it, once each, in joining order, with the crew probed once for all of them. A message is offered
 to its addressee, the item's assignee or else the lead, when it is known to run or is a Codex
 session whose state is unknown; else to the longest-joined session that is; else to the
@@ -176,7 +175,7 @@ addressee; a message taken by a session that has stopped is offered again. A Cla
 without a wake server is only assumed to run: it keeps what it took, but a wake to it is `refused`
 with `manual-inbox-required`. A stopped session's wake is `refused` with `session-not-running`.
 Neither counts toward the [failure streak](#wake-failure-reports), and the messages wait. While the
-workspace pause or a hold withholds the crew's wakes, each session stands in as running without
+workspace pause withholds every wake, each session stands in as running without
 the running check. Each wake counts the messages offered to its session that its next inbox read
 takes, less work notices no longer current. A command reports one wake: the first accepted, else
 the last attempted, else `none`. One adapter per harness delivers the wake:
@@ -209,9 +208,9 @@ is no longer current does not count as a `sent` message here. The store then che
    that cannot be read guards the wake with the code a command would refuse with:
    `registry-invalid`, `registry-crew-unconfigured` or `registry-unavailable`.
 2. The [workspace wake pause](#workspace-wake-pause).
-3. The store guard, `questionHoldGuard`: a pending question of the woken session
-   (`recipient-question-pending`) or an active hold on the recipient's crew or app
-   (`recipient-hold-active`) withholds the wake. A question withholds no other session's wakes.
+3. The store guard, `questionGuard`: a pending question of the woken session
+   (`recipient-question-pending`) withholds the wake. A question withholds no other session's
+   wakes.
 
 The guard is checked when claiming a wake and again before native delivery. For Codex the queue
 path also checks that the session's conversation has not changed (`recipient-conversation-changed`), that the thread
@@ -236,10 +235,10 @@ error after the queue request may have gone out is `ambiguous`. A claim with no 
 `failed` with `wake-claim-abandoned` and wakes again. A message covered by an outstanding wake
 records `wake.coalesced`.
 
-Answering or cancelling a question and releasing a hold each wake the affected crew, since the
-write may clear its last guard. When that
+Answering or cancelling a question wakes the affected crew, since the write may clear its last
+guard. When that
 wake is deferred and messages are still unread, the result reports their count as
-`wake.inboxPending` with the command to run. A wake never answers or clears a question or hold.
+`wake.inboxPending` with the command to run. A wake never answers or clears a question.
 
 `msg show ID` reports a message's wake evidence: reason codes and safe references, never native
 payloads.
@@ -248,9 +247,9 @@ payloads.
 
 Each failed wake counts toward its recipient's streak since its last inbox read, and so does each
 refused wake except one withheld by the recipient's own pending question
-(`recipient-question-pending`), a hold on the crew or its app (`recipient-hold-active`) or a
-[workspace wake pause](#workspace-wake-pause) (`workspace-wake-paused`), which are expected to
-wait. When the streak reaches 3, the watchdog stores one message to the
+(`recipient-question-pending`) or a [workspace wake pause](#workspace-wake-pause)
+(`workspace-wake-paused`), which are expected to wait, as is `recipient-hold-active` in older
+journals. When the streak reaches 3, the watchdog stores one message to the
 [report recipient](configuration.md#wake-failure-reports), the default crew of the app at `.`. It
 names the crew, its latest 20 wake IDs and up
 to 20 of its unread message IDs, and links them as `crew`, `wake` and `message` with
@@ -267,10 +266,10 @@ The recipient's own failed wakes are never reported to itself.
 `{"schema": 1, "paused": BOOL}`, and [status](commands.md#status) reports it as `wakes.paused`. While paused, messages still commit and recipients can
 read their inbox, but new wakes are withheld as `workspace-wake-paused` and the
 [wake channel](messages.md#wake-channel) announces nothing until `wake resume`. The pause preserves
-registry sessions and holds. An unreadable marker reads as paused. Codex input accepted before the
+registry sessions. An unreadable marker reads as paused. Codex input accepted before the
 pause stays in the native queue.
 
-## Questions, holds and decisions
+## Questions and decisions
 
 ### Questions
 
@@ -299,7 +298,7 @@ question (`not-owner` otherwise).
 
 A question title keeps its line breaks, up to 4096 UTF-8 bytes (`invalid-title`). Up to 8 options
 take a one-line label of at most 200 characters and an optional one-line description of at most
-1000 (`invalid-options`). Hold and cancellation reasons are one line of at most 1000 characters
+1000 (`invalid-options`). Cancellation reasons are one line of at most 1000 characters
 (`invalid-reason`). None may match a secret shape (`secret-shaped-body`). Decision text goes into a
 public work file, so it is one line of at most 1000 characters (`invalid-text`) with no secret
 shape and no home-directory path, UUID or this machine's host name as a whole word
@@ -320,37 +319,11 @@ with the form.
 
 `question list` and `crew join` report recorded questions independently of native prompt visibility.
 
-### Holds
-
-`hold set [HOLD_ID] TARGET --reason TEXT` sets a hold owned by the caller:
-
-- `APP/CREW` holds that crew. A hold on the caller's own crew has scope `crew`; on another crew,
-  `crew:<CREW>`.
-- `APP` holds every crew of the app, scope `app:APP`, including crews added to the app's
-  configuration after the hold was set.
-- `APP:WORK_ID` holds one work item of a configured app, scope `work:APP:WORK_ID`. A work target
-  always names its app, because a bare slug is an address.
-
-An unknown app or crew in an address, or an unknown app in a work target, is `address-unknown`.
-Without an ID the hold gets the next
-`h-<owner>-<n>`, with `/` and `_` written as `-` (`h-archies-dog-walks-tech-1`). Setting the same
-ID again with the same owner, scope and reason while it is active is a no-op; any other reuse,
-including after release, is `id-conflict`. `hold release HOLD_ID` releases a hold for its owner or
-the operator (`not-owner` otherwise); a repeat is a no-op.
-
-A crew or app hold withholds wakes to each crew it holds. `work take` refuses an item that a hold
-covers (`work-held`): a crew hold covers the items its crew owns, an app hold every item of its
-app, and a work hold its item. Releasing a hold attempts one wake of each crew it held.
-
-A hold whose app, crew or item no longer exists holds nothing. `hold list` without an address still
-lists it, and its owner or the operator can release it.
-
 ### Lists
 
-`question list [ADDRESS...]` and `hold list [ADDRESS...]`, with their `--state` filters, take no
-caller and print `{schema, questions}` or `{schema, holds}` in recording order. An address selects
-the questions owned by, or the holds owned by or holding, those crews; `APP` selects every crew of
-the app, and so its app holds. An answered question carries its answer. An absent store reads as empty.
+`question list [ADDRESS...]`, with its `--state` filter, takes no caller and prints
+`{schema, questions}` in recording order. An address selects the questions owned by those crews;
+`APP` selects every crew of the app. An answered question carries its answer. An absent store reads as empty.
 
 ## Sessions
 
@@ -366,7 +339,7 @@ with `crew join CREW --harness HARNESS --conversation ID`:
 
 Each join appends `session.started` (crew, session name, harness, conversation and CLI version,
 plus `replaced`, the previous conversation, after a `/clear` or a Codex reset) and prints the
-session, its items, the crew's counts of open messages, pending questions and active holds, and the
+session, its items, the crew's counts of open messages and pending questions, and the
 next command. The kit keeps no checkpoint; a session rebuilds its state from `git worktree list`,
 `work list`, `status ADDRESS` and the reasons of blocked items.
 
@@ -436,14 +409,14 @@ operator writes (`not-owner` otherwise). The work file is read from the checkout
 branch (`work-file-missing` when absent, `work-file-invalid` when it is not a regular file, lacks
 valid front matter or names another ID, or Git cannot read it, with the cause as its `reason`).
 
-| Verb                                       | Event                        | Rule                                                                                                                                                        |
-| ------------------------------------------ | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`work take`](commands.md#work-take)       | `work.started`, `work.taken` | Status `proposed` or `approved` (`work-not-open`), no covering hold (`work-held`). The first take adds `work.started`. Another parent is `parent-conflict`. |
-| [`work drop`](commands.md#work-drop)       | `work.dropped`               | The session that has the item, or the operator (`work-taken`).                                                                                              |
-| [`work block`](commands.md#work-block)     | `work.blocked`               | Not finished. A named owner must be a registered crew (`owner-unregistered`).                                                                               |
-| [`work unblock`](commands.md#work-unblock) | `work.unblocked`             | Clears the open block.                                                                                                                                      |
-| [`work ready`](commands.md#work-ready)     | `work.ready`                 | Started (`work-not-started`), not blocked (`work-blocked`), not finished, and its AI review passed when required.                                           |
-| [`work close`](commands.md#work-close)     | `work.finished`              | See [close](#close).                                                                                                                                        |
+| Verb                                       | Event                        | Rule                                                                                                                        |
+| ------------------------------------------ | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| [`work take`](commands.md#work-take)       | `work.started`, `work.taken` | Status `proposed` or `approved` (`work-not-open`). The first take adds `work.started`. Another parent is `parent-conflict`. |
+| [`work drop`](commands.md#work-drop)       | `work.dropped`               | The session that has the item, or the operator (`work-taken`).                                                              |
+| [`work block`](commands.md#work-block)     | `work.blocked`               | Not finished. A named owner must be a registered crew (`owner-unregistered`).                                               |
+| [`work unblock`](commands.md#work-unblock) | `work.unblocked`             | Clears the open block.                                                                                                      |
+| [`work ready`](commands.md#work-ready)     | `work.ready`                 | Started (`work-not-started`), not blocked (`work-blocked`), not finished, and its AI review passed when required.           |
+| [`work close`](commands.md#work-close)     | `work.finished`              | See [close](#close).                                                                                                        |
 
 `work.taken` records `{repository, id, session, harness, conversation}`, and `work.dropped`
 `{repository, id, session}`. A take from another session, a drop and `session.left` move the
@@ -463,5 +436,5 @@ names it, and a `cancelled` item; see [work close](commands.md#work-close).
 The `work.finished` payload is `{repository, id, owner, sha}` for `done`, where `repository` holds
 the app ID and `sha` the released commit; it adds `status` for `cancelled`, and `status` and
 `successors` for `superseded`. A record's `commit` is that `sha`. A record's `state` is `finished`, else `blocked`, else `ready`, else `started`, else `recorded`.
-`work show` prints the owner, the work file's status and title, the record or null, the covering
-holds, the assignment, the branch and the worktree. `work history` prints the item's events in order.
+`work show` prints the owner, the work file's status and title, the record or null, the
+assignment, the branch and the worktree. `work history` prints the item's events in order.

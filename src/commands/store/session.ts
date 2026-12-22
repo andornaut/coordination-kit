@@ -121,7 +121,7 @@ export const sessionEnd: Handler = storeVerb(
   1,
 );
 
-/** `session rebind SESSION`: the exact Codex reset transition, observed by Workspace Kit. */
+/** `session rebind SESSION`: the exact Codex reset transition, observed by a launcher. */
 export const sessionRebind: Handler = storeVerb(
   "session rebind",
   REBIND_OPTIONS,

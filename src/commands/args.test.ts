@@ -16,7 +16,7 @@ async function run(env: NodeJS.ProcessEnv, root: string, ...argv: string[]) {
 describe("the verb wrapper", () => {
   it.each([
     // A repeated single-value option is refused before the verb runs; once, the verb runs.
-    [["hold", "list", "--state", "active"], EXIT_OK, "hold list"],
+    [["question", "list", "--state", "pending"], EXIT_OK, "question list"],
     [["work", "take", "ck-0001", "--parent", "a"], EXIT_REFUSED, "work take"],
   ] as const)("refuses a repeated option to %j", async (argv, once, command) => {
     const { root } = makeFixture();
@@ -45,7 +45,7 @@ describe("the verb wrapper", () => {
 
   it.each([
     ["msg close", ["msg", "close", " "], "a positional argument is blank"],
-    ["hold list", ["hold", "list", "--state", ""], "--state is blank"],
+    ["question list", ["question", "list", "--state", ""], "--state is blank"],
   ] as const)("refuses a blank argument to %s", async (command, argv, message) => {
     const { root } = makeFixture();
     expect(await run({}, root, ...argv)).toEqual({
@@ -69,9 +69,9 @@ describe("the verb wrapper", () => {
     "names the problem with malformed arguments %j without repeating them",
     async (args, message) => {
       const { root } = makeFixture();
-      expect(await run({}, root, "hold", "list", ...args)).toEqual({
+      expect(await run({}, root, "question", "list", ...args)).toEqual({
         code: EXIT_USAGE,
-        err: `coordination-kit: ${message}\nHint: run coordination-kit hold list --help\n`,
+        err: `coordination-kit: ${message}\nHint: run coordination-kit question list --help\n`,
         out: "",
       });
     },
@@ -96,14 +96,14 @@ describe("the verb wrapper", () => {
         out: "",
       });
     }
-    expect(await run({}, root, "hold", "list", "--format=text")).toEqual({
+    expect(await run({}, root, "question", "list", "--format=text")).toEqual({
       code: EXIT_USAGE,
       err:
         "coordination-kit: --format text is not available here\n" +
-        "Hint: run coordination-kit hold list --help\n",
+        "Hint: run coordination-kit question list --help\n",
       out: "",
     });
-    expect((await run({}, root, "--format", "json", "hold", "list")).code).toBe(EXIT_OK);
+    expect((await run({}, root, "--format", "json", "question", "list")).code).toBe(EXIT_OK);
   });
 
   it("names an unknown command word and accepts --help anywhere before --", async () => {
@@ -175,7 +175,7 @@ describe("the verb wrapper", () => {
   it("refuses a root without its configuration", async () => {
     const missing = join(makeFixture().base, "missing");
     // The reason names the configuration file the root needs.
-    expect(await run({}, missing, "hold", "list")).toEqual({
+    expect(await run({}, missing, "question", "list")).toEqual({
       code: EXIT_REFUSED,
       err: `${JSON.stringify({ error: "config-missing", reason: join(missing, "coordination-kit.json") })}\n`,
       out: "",

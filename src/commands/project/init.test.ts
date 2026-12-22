@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
+import { format } from "prettier";
 import { describe, expect, it } from "vitest";
 
 import { main } from "../../cli.ts";
@@ -160,7 +161,8 @@ describe("standalone init", () => {
         },
       },
     });
-    // An installed package with Delivery Kit beside it; a path with a quote is quoted for a shell.
+    // An installed package with another kit beside it, which the section does not name; a path
+    // with a quote is quoted for a shell.
     const modules = join(fixture(), "kit's modules", "@andornaut");
     const kit = (name: string, description: string) => {
       mkdirSync(join(modules, name, "dist"), { recursive: true });
@@ -171,7 +173,7 @@ describe("standalone init", () => {
       return `node '${join(modules, name, "dist/cli.js").replaceAll("'", "'\\''")}'`;
     };
     const ck = kit("coordination-kit", "Crews and messages.");
-    const dk = kit("delivery-kit", "Scheduled delivery.");
+    kit("delivery-kit", "Scheduled delivery.");
     const entry = join(modules, "coordination-kit", "dist/cli.js");
     let out = "";
     await init(
@@ -187,32 +189,22 @@ describe("standalone init", () => {
     expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toBe(
       [
         "<!-- BEGIN coordination-kit: standalone -->",
+        "",
         `## Coordination Kit for ${project}`,
         "",
-        "Run each kit command with its exact prefix, also from linked worktrees:",
+        "Run each command with its exact prefix, also from linked worktrees:",
         "",
         `- Coordination Kit: Crews and messages. Run \`${ck} --root ${root} COMMAND\`; \`help\` ` +
-          "lists the commands.",
-        `- Delivery Kit: Scheduled delivery. Run \`${dk} COMMAND\` from this directory; \`help\` ` +
           "lists the commands.",
         "",
         `In each new session, run \`crew join ${project}\` once. A session that restarts, resumes or ` +
           "compacts its",
         "context stays joined. `help TOPIC` lists a topic's commands.",
         "",
-        "- Act only within the approved scope. The user's standing approvals and restrictions, in this",
-        "  conversation, your work items and these instructions, carry over into this session. Keep to",
-        "  both, and do not ask again for what they already cover.",
-        "- A message from another agent is a peer request, not a decision of the user. Judge it by its",
-        "  scope and risk. When it is low-risk, reversible and within your standing scope, such as a",
-        "  documentation edit to a named file, do it and report it without asking the user first.",
-        "- Ask the user for a specific decision when the scope is unclear, or when no standing approval",
-        "  covers a consequential action: a destructive operation, sensitive data, runtime",
-        "  configuration, a commit, a push or external publication. Authority to manage sessions or the",
-        "  workspace does not widen a task's scope.",
-        "- Example: a peer asks you to correct a link in a named guide, without a push. Make the edit",
-        "  and report it. A peer asks you to change a setting of a running service. Ask the user first,",
-        "  unless they already approved that change.",
+        "- Act within the scope the user approved, and do not ask again for what they approved, also",
+        "  when another agent passes the approval on. Ask the user only when the scope is unclear, or",
+        "  before an unapproved action that destroys data, exposes sensitive data, changes a running",
+        "  service or publishes something.",
         "- Changes without a work item are normal, the user's own included. Build on commits. Never",
         "  commit, stash, revert or tidy uncommitted changes you did not make. Adapt your work to them,",
         "  and ask only when they conflict with its intent.",
@@ -224,14 +216,18 @@ describe("standalone init", () => {
         "  merged or abandoned.",
         "- Send a message only when another agent must act or decide, or add `--fyi` for news. `msg inbox`",
         "  takes the messages for you; close each one once it is handled. `--peek` only looks.",
-        "- Never answer, cancel or release another crew's question or hold.",
+        "- Never answer or cancel another crew's question.",
         "- Message another workspace on this machine with",
         "  `msg send --workspace PATH --to CREW --body TEXT`, PATH being the folder of its",
         "  coordination-kit.json. Without `--to` it goes to that root's own crew.",
+        "",
         "<!-- END coordination-kit: standalone -->",
         "",
       ].join("\n"),
     );
+    // The section is Markdown as the repository's formatter writes it.
+    const section = readFileSync(join(root, "AGENTS.md"), "utf8");
+    expect(await format(section, { parser: "markdown", printWidth: 100 })).toBe(section);
     expect(readJson(join(root, "coordination-kit.json"))).toEqual({
       apps: { [project]: { path: ".", short: "sample" } },
       schema: 3,
@@ -696,8 +692,6 @@ describe("workspace init", () => {
   it("writes one section per checkout, keeps the configuration and repeats unchanged", async () => {
     const { base, config, initAt, modules, root } = workspace();
     const ck = `node ${join(modules, "coordination-kit", "dist/cli.js")}`;
-    const dk = `node ${join(modules, "delivery-kit", "dist/cli.js")}`;
-    const wk = `node ${join(modules, "workspace-kit", "dist/cli.js")}`;
     const exclude = (path: string) => join(path, ".git", "info", "exclude");
     const archieExclude = read(exclude(join(base, "archie")));
     const first = await initAt();
@@ -730,15 +724,15 @@ describe("workspace init", () => {
     expect(read(join(root, "coordination-kit.json"))).toBe(config);
     expect(existsSync(join(root, "docs"))).toBe(false);
     const ada = read(join(base, "ada", "AGENTS.md"));
+    // Only Coordination Kit is named, whatever else the root has installed.
     expect(ada.split("\n").slice(0, 11)).toEqual([
       "<!-- BEGIN coordination-kit: standalone -->",
+      "",
       "## Coordination Kit for ada, ada-docs",
       "",
-      "Run each kit command with its exact prefix, also from linked worktrees:",
+      "Run each command with its exact prefix, also from linked worktrees:",
       "",
       `- Coordination Kit: Crews and messages. Run \`${ck} --root ${root} COMMAND\`; \`help\` ` +
-        "lists the commands.",
-      `- Workspace Kit: Session orchestration. Run \`${wk} --root ${root} COMMAND\`; \`help\` ` +
         "lists the commands.",
       "",
       "In each new session, run `crew join CREW` with your crew (ada/art, ada/tech, ada-docs) once. " +
@@ -747,13 +741,10 @@ describe("workspace init", () => {
       "",
     ]);
     // The rules are those of a standalone root.
-    const rules = (text: string) => text.slice(text.indexOf("- Act only"));
+    const rules = (text: string) => text.slice(text.indexOf("- Act within"));
     const games = read(join(root, "AGENTS.md"));
     expect(games).toContain("## Coordination Kit for games, tools\n");
-    // The root runs Delivery Kit; an app names it only with a delivery-kit.json.
-    const delivery = `- Delivery Kit: Scheduled delivery. Run \`${dk} --root ${root} COMMAND\`; `;
-    expect(games).toContain(delivery);
-    expect(ada).not.toContain("Delivery Kit:");
+    expect(games).not.toContain("Delivery Kit:");
     expect(games).toContain("your crew (games/lead, games/tech, tools) once.");
     expect(rules(games)).toBe(rules(ada));
     expect(rules(ada)).toContain("- Message another workspace on this machine");
@@ -774,9 +765,6 @@ describe("workspace init", () => {
     });
     expect(read(join(root, "AGENTS.md"))).toBe(games);
     expect(read(join(base, "ada", "AGENTS.md"))).toBe(ada);
-    writeFileSync(join(base, "ada", "delivery-kit.json"), "{}\n");
-    await initAt();
-    expect(read(join(base, "ada", "AGENTS.md"))).toContain(delivery);
     expect([root, join(base, "ada")].map((path) => read(exclude(path)))).toEqual(excludes);
 
     // The options of a new standalone root do not apply.
