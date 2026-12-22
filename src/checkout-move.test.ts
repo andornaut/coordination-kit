@@ -576,7 +576,9 @@ test("a terminal asks one question for every directory, and only a yes answers t
     };
     // eslint-disable-next-line no-await-in-loop
     const { code } = await run(start, "app");
-    assert.deepEqual(questions, [`Trust ${root}, ${cwd} for claude? [y/N] `]);
+    assert.deepEqual(questions, [
+      `Trust ${root}, ${cwd}, with any skills and plugins in there, for claude? [y/N] `,
+    ]);
     assert.equal(code, agrees ? 0 : 1, reply);
     assert.equal(typed().length, agrees ? 6 : 0);
     assert.equal(sent.length, agrees ? 1 : 0);
@@ -695,4 +697,10 @@ test("only the captured dialogs for exactly one directory can be answered", () =
       assert.equal(trustSelection(changed, "/w/ada"), null, changed);
     }
   }
+  // The agreement covers skills and plugins, but nothing else that the dialog lists.
+  const plain = trustDialog("move", "/w/ada");
+  const skills = plain.replace("   Files", "   ⚠ This directory adds skills or plugins\n   Files");
+  assert.notEqual(skills, plain);
+  assert.equal(trustSelection(skills, "/w/ada"), "no");
+  assert.equal(trustSelection(skills.replace("or plugins", "or hooks"), "/w/ada"), null);
 });

@@ -9,23 +9,26 @@ const OPTION = "1. I am using this for local development";
 /** Claude's question whether to trust a directory, as Claude 2.1.354 shows it. */
 interface TrustDialog {
   title: string;
-  body: string;
+  /** The text without and, where Claude says so, with the line that the directory adds skills. */
+  bodies: string[];
   no: string;
   yes: string;
 }
 const LAUNCH_DIALOG: TrustDialog = {
   title: "Trust this folder?",
-  body: "Files here can run code without asking. Learn more",
+  bodies: ["Files here can run code without asking. Learn more"],
   no: "No, exit",
   yes: "Yes, I trust this folder",
 };
 /** The question after a `/cd`. */
 const MOVE_DIALOG: TrustDialog = {
   title: "Moving to a new directory:",
-  body:
-    "This session hasn't worked here before. Is this a directory you created or one you trust? " +
-    "Claude Code'll be able to read, edit, and execute files here. " +
-    "Files here can run code and change settings without asking. Learn more",
+  bodies: ["", "⚠ This directory adds skills or plugins "].map(
+    (skills) =>
+      "This session hasn't worked here before. Is this a directory you created or one you trust? " +
+      `Claude Code'll be able to read, edit, and execute files here. ${skills}` +
+      "Files here can run code and change settings without asking. Learn more",
+  ),
   no: "No, stay put",
   yes: "Yes, move here",
 };
@@ -80,17 +83,17 @@ export function trustSelection(text: string, directory: string): "no" | "yes" | 
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
-  for (const { body, no, title, yes } of [LAUNCH_DIALOG, MOVE_DIALOG]) {
+  for (const { bodies, no, title, yes } of [LAUNCH_DIALOG, MOVE_DIALOG]) {
     const start = lines.lastIndexOf(title);
     const [path = "", ...rest] = start < 0 ? [] : lines.slice(start + 1);
     if (path.replace(/^~(?=\/)/, homedir()) === directory) {
       // Claude wraps the body to the width of the pane.
       const shown = rest.join(" ");
       const footer = "enter to confirm · esc to cancel";
-      if (shown === `${body} ❯ ${no} ${yes} ${footer}`) {
+      if (bodies.some((body) => shown === `${body} ❯ ${no} ${yes} ${footer}`)) {
         return "no";
       }
-      if (shown === `${body} ${no} ❯ ${yes} ${footer}`) {
+      if (bodies.some((body) => shown === `${body} ${no} ❯ ${yes} ${footer}`)) {
         return "yes";
       }
     }

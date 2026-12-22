@@ -700,7 +700,9 @@ test("Codex launches only where it trusts both directories or the user agrees", 
   };
   const agreed = await run(start, ...CODEX, "--trust", root);
   assert.equal(agreed.code, 0, JSON.stringify(agreed.report.problems));
-  assert.deepEqual(questions, [`Trust ${ada}, ${eve} for codex? [y/N] `]);
+  assert.deepEqual(questions, [
+    `Trust ${ada}, ${eve}, with any skills and plugins in there, for codex? [y/N] `,
+  ]);
   assert.deepEqual(granted, [root, ada, eve]);
   assert.deepEqual(created, [ops, root]);
   assert.equal(clients.length, 3);

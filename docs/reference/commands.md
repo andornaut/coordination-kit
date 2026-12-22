@@ -379,7 +379,8 @@ for a Claude session that an earlier `start` left before its checkout.
 
 ### Trust
 
-`--trust PATH` says that the user agreed that this harness trusts PATH. When Claude
+`--trust PATH` says that the user agreed that this harness trusts PATH, with any
+skills and plugins in it. When Claude
 or Codex does not trust a directory that `--trust` did not name, `start` asks on
 stderr when stdin and stderr are a terminal. One question lists the directories
 of the selected sessions, for Codex only those that it does not trust, and only `y` or `yes` agrees. Without a terminal the

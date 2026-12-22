@@ -69,7 +69,7 @@ export class Trust {
     }
     const others = this.#needed.filter((needed) => !this.#named.has(needed));
     this.#answer ??= this.#ask(
-      `Trust ${others.join(", ")} for ${this.#request.harness}? [y/N] `,
+      `Trust ${others.join(", ")}, with any skills and plugins in there, for ${this.#request.harness}? [y/N] `,
     ).then((answer) => /^y(?:es)?$/i.test(answer.trim()));
     return this.#answer;
   }
@@ -87,7 +87,7 @@ export class Trust {
     ].join(" ");
     return new DirectoryNotTrusted(
       `${harness} does not trust ${directory}. Ask the user whether to trust ` +
-        `${this.#needed.join(", ")}. Only if they agree, run ${command}`,
+        `${this.#needed.join(", ")}, with any skills and plugins in there. Only if they agree, run ${command}`,
     );
   }
 }

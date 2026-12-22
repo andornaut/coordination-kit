@@ -19,6 +19,10 @@ something to do names the next command in its `problems`.
 | Send a session its startup instructions again                  | `workspace-kit instructions --send NAME`                               |
 | Apply a changed launch mode or Remote Control setting          | `workspace-kit stop NAME`, then `workspace-kit start CREW --harness H` |
 
+In a workspace whose crews use different harnesses, name the crews after a reboot:
+a `start` without names adds a session of its harness to each crew that has none
+of that harness.
+
 Remove a session from its crew for good with Coordination Kit's
 `crew leave NAME` after `stop NAME`.
 

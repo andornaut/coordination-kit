@@ -113,7 +113,7 @@ created and `start` reports `session-not-created`.
 Claude and Codex ask the user before they work in a new directory. `start` passes
 on a yes that the user gave, with `--trust PATH` or at the terminal, and never
 answers without one. The agreement covers the harness of that `start` and exactly
-the named directories, compared by real path. No other command answers a trust
+the named directories, compared by real path, with the skills and plugins in them. No other command answers a trust
 prompt.
 
 - **Codex** must trust the conversation's own directory, which `thread/start`
