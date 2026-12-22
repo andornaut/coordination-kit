@@ -26,7 +26,8 @@ import {
   startRunner,
   workspaceDk,
 } from "./delivery-runner.ts";
-import { classifyPane, PROMPT_REASONS, trustSelection } from "./pane-prompt.ts";
+import { owedInstructions } from "./owed-instructions.ts";
+import { classifyPane, PROMPT_REASONS, showsDialog, trustSelection } from "./pane-prompt.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
 import {
   CODEX_NOT_IDLE,
@@ -230,14 +231,15 @@ async function nameThread(
 
 /**
  * The running Claude session NAME that an earlier start did not finish: it waits at the channels or a
- * trust dialog, or is not in its checkout. It goes on from there like a launched one.
+ * trust dialog, is not in its checkout, or did not get its instructions. It goes on from there like a
+ * launched one.
  */
 function unfinished(
-  { crewList, observe, ports }: GroupingContext,
+  { crewList, observe, ports, stateDir }: GroupingContext,
   work: Work,
   name: string,
 ): Partial<SessionResult> | null {
-  const { cwd, harness } = sessionEntry(crewList, name);
+  const { conversation, cwd, harness } = sessionEntry(crewList, name);
   const session = harness === "claude" ? observe(name) : undefined;
   // Only a session whose frontend is verified has a directory.
   if (!session?.pane || session.frontendCwd === undefined) {
@@ -249,12 +251,13 @@ function unfinished(
   const launching = kind === "channels" || trustSelection(text, launchCwd ?? cwd) !== null;
   const stranded =
     session.frontendCwd !== cwd && (kind === "none" || trustSelection(text, cwd) !== null);
-  return launching || stranded
+  const owed = owedInstructions(stateDir, conversation);
+  return launching || stranded || (owed && !showsDialog(text))
     ? {
         state: "live",
         action: "continued",
         pane,
-        work,
+        work: owed ?? work,
         ...(launchCwd ? { launchCwd } : {}),
         ...(launching ? {} : { prompt: CONFIRMED }),
       }

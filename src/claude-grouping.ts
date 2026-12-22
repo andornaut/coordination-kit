@@ -469,7 +469,9 @@ export async function establishClaude(
       writeRecord(context, pane.session!, id, directory, known?.at);
       return { action: "unchanged", group: verified };
     }
-    await reconnect(context, pane, session, READY_TIMEOUT_MS, directory);
+    // An interrupted regroup leaves the session in the group directory.
+    const via = pane.directory() ?? directory;
+    await reconnect(context, pane, session, READY_TIMEOUT_MS, via);
     return { action: "regrouped", group: verified };
   } catch (error) {
     if (error instanceof FrontendExited) {

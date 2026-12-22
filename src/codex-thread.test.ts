@@ -109,16 +109,22 @@ test("a conversation that Codex does not save is a failure", async () => {
 });
 
 test("only a running turn is interrupted, and its end is awaited", async () => {
+  const list = { "thread/loaded/list": () => ({ data: ["other", threadId], nextCursor: null }) };
+  const absent = server({ "thread/loaded/list": () => ({ data: ["other"], nextCursor: null }) });
+  assert.equal(await interruptTurn(() => absent.transport, 1000, socket, threadId), false);
+  assert.deepEqual(methods(absent), ["thread/loaded/list"], "an unloaded conversation is not read");
   for (const type of ["idle", "systemError", "notLoaded"]) {
     const fixture = server({
+      ...list,
       "thread/read": () => ({ thread: { id: threadId, status: { type } } }),
     });
     // eslint-disable-next-line no-await-in-loop
     assert.equal(await interruptTurn(() => fixture.transport, 1000, socket, threadId), false);
-    assert.deepEqual(methods(fixture), ["thread/read"]);
+    assert.deepEqual(methods(fixture), ["thread/loaded/list", "thread/read"]);
   }
   let readsAfter = -1;
   const fixture = server({
+    ...list,
     "thread/read": () => {
       const type = readsAfter >= 0 && ++readsAfter > 1 ? "idle" : "active";
       const turns = [
@@ -136,6 +142,7 @@ test("only a running turn is interrupted, and its end is awaited", async () => {
   assert.equal(await interruptTurn(() => fixture.transport, 2000, socket, threadId), true);
   assert.equal(readsAfter, 2);
   const nameless = server({
+    ...list,
     "thread/read": () => ({ thread: { id: threadId, status: { type: "active" }, turns: [] } }),
   });
   await assert.rejects(

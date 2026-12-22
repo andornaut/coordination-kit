@@ -2,12 +2,14 @@
 // SIGKILL. The membership and the conversation stay, so the next start resumes them.
 import { sendKeys, viewPane } from "./claude-pane.ts";
 import { interruptCodexTurn } from "./codex-thread.ts";
+import { CodexUnreachable } from "./codex-thread-name.ts";
 import { EXIT_OK, EXIT_PROBLEMS, workspaceRoot } from "./command-line.ts";
 import { codexSocket, errorMessage, readCrewList, selectedSessions } from "./coordination-cli.ts";
 import { stopCommandTimeout, stopManagedRunner, workspaceDk } from "./delivery-runner.ts";
 import { namePrompt } from "./pane-prompt.ts";
 import { problem } from "./problems.ts";
 import {
+  DETACHED,
   type GroupingContext,
   groupingContext,
   ownsCaller,
@@ -26,6 +28,8 @@ const KILL_MS = 5000;
 /** How often the exit keys are sent. */
 const KEYS_MS = 2000;
 const POLL_MS = 250;
+/** How long a detached stop waits for the lock: longer than another stop holds it. */
+const DETACHED_WAIT_SECONDS = 7200;
 
 interface StopResult extends Pick<Session, "crew" | "harness" | "name" | "problemCode"> {
   state: "stopped" | "blocked";
@@ -181,7 +185,9 @@ class Stopper {
     const session = target(planned);
     const blocked = (reason: string): StopResult => ({ ...label, state: "blocked", reason });
     if (session.state === "missing" || session.state === "dead") {
-      return { ...label, state: "stopped", action: "already-stopped" } satisfies StopResult;
+      const stopped: StopResult = { ...label, state: "stopped", action: "already-stopped" };
+      // A frontend that crashed, or an earlier stop, can leave its turn running.
+      return session.harness === "codex" ? this.#endTurn(stopped, session.conversation) : stopped;
     }
     const frontend = session.frontendPid === undefined ? undefined : this.#frontend(session, true);
     if (!frontend) {
@@ -222,17 +228,20 @@ class Stopper {
   /** Codex runs turns in its app server, where they outlive the frontend. */
   async #endTurn(stopped: StopResult, conversation: string): Promise<StopResult> {
     const { crewList, ports } = this.#context;
-    const result = {
+    const free = {
       ...stopped,
       itemsFree: "Within 90 seconds, when the Codex app server has unloaded the conversation",
     };
+    const result = stopped.action ? stopped : free;
     try {
       const interrupt = ports.codexInterrupt ?? interruptCodexTurn;
       return (await interrupt(codexSocket(crewList), conversation))
-        ? { ...result, interrupted: true }
+        ? { ...free, interrupted: true }
         : result;
     } catch (error) {
-      return { ...result, turnReason: errorMessage(error) };
+      return stopped.action && error instanceof CodexUnreachable
+        ? result
+        : { ...result, turnReason: errorMessage(error) };
     }
   }
 
@@ -252,13 +261,19 @@ export async function runStop(ports: Ports, request: Request): Promise<number> {
   const env = ports.env ?? process.env;
   const root = workspaceRoot(env, request);
   const settings = readWorkspaceSettings(root, ports.readFile);
-  const crewList = readCrewList(ports, root);
-  const context = groupingContext(ports, settings, crewList);
-  const names = selectedSessions(crewList, request);
-  const selected = observeSessions(crewList, settings, ports, names);
-  if (ownsCaller(context, selected)) {
+  const select = () => {
+    const crewList = readCrewList(ports, root);
+    const names = selectedSessions(crewList, request);
+    return {
+      context: groupingContext(ports, settings, crewList),
+      names,
+      selected: observeSessions(crewList, settings, ports, names),
+    };
+  };
+  const { context: planned, names, selected } = select();
+  if (ownsCaller(planned, selected.map(target))) {
     // The stop would end its own command with the turn that runs it.
-    runDetached(context.ports.tmux, root, [
+    runDetached(planned.ports.tmux, root, [
       "stop",
       ...(request.all ? ["--all"] : names),
       ...(request.now ? ["--now"] : []),
@@ -272,14 +287,14 @@ export async function runStop(ports: Ports, request: Request): Promise<number> {
     (ports.output ?? console.log)(formatReport(scheduled, null, null, []));
     return EXIT_OK;
   }
-  return withWorkspaceLifecycle(context, async () => {
+  const operation = async () => {
     if (request.all) {
       await workspaceWakeControl(root, ports).set!(true);
     }
+    // Read again under the lock, which a start or a Codex reset can have held.
+    const { context, selected: current } = select();
     const stopper = new Stopper(context, request.now ? 0 : settings.stopTimeoutSeconds * 1000);
-    const report = await Promise.all(
-      observeSessions(crewList, settings, ports, names).map((session) => stopper.run(session)),
-    );
+    const report = await Promise.all(current.map((session) => stopper.run(session)));
     // After the sessions, because it waits for the deliveries that run.
     const runner =
       request.all && settings.deliveryManaged
@@ -303,5 +318,10 @@ export async function runStop(ports: Ports, request: Request): Promise<number> {
       formatReport(report, runner, request.all ? { paused: true } : null, problems),
     );
     return problems.length ? EXIT_PROBLEMS : EXIT_OK;
-  });
+  };
+  return withWorkspaceLifecycle(
+    planned,
+    operation,
+    env[DETACHED] === undefined ? undefined : DETACHED_WAIT_SECONDS,
+  );
 }

@@ -4,6 +4,8 @@ import type { Session, Tmux } from "./types.ts";
 
 /** The MCP server name of the wake server in each Claude frontend. */
 export const CHANNEL_SERVER = "coordination-kit";
+/** How the line of Claude's prompt starts. */
+export const PROMPT = "❯\u00a0";
 const OPTION = "1. I am using this for local development";
 
 /** Claude's question whether to trust a directory, as Claude 2.1.354 shows it. */
@@ -101,21 +103,34 @@ export function trustSelection(text: string, directory: string): "no" | "yes" | 
   return null;
 }
 
-/** SESSION with the prompt that its pane shows added to its reason, when it is blocked. */
-export function namePrompt<S extends Pick<Session, "pane" | "reason" | "state">>(
+/** Whether TEXT shows a dialog in place of Claude's prompt. A conversation above the prompt can quote one. */
+export const showsDialog = (text: string): boolean =>
+  classifyPane(text) !== "none" && !text.split("\n").some((line) => line.startsWith(PROMPT));
+
+/**
+ * SESSION with the prompt that its pane shows added to its reason, when it is blocked. A live Claude
+ * session that waits at a dialog is blocked by it.
+ */
+export function namePrompt<S extends Pick<Session, "harness" | "pane" | "reason" | "state">>(
   tmux: Tmux,
   session: S,
 ): S {
-  if (session.state !== "blocked" || !session.pane) {
+  const live = session.state === "live" && session.harness === "claude";
+  if ((session.state !== "blocked" && !live) || !session.pane) {
     return session;
   }
   let kind: PaneKind;
   try {
-    kind = classifyPane(tmux(["capture-pane", "-p", "-t", session.pane]));
+    const text = tmux(["capture-pane", "-p", "-t", session.pane]);
+    kind = live && !showsDialog(text) ? "none" : classifyPane(text);
   } catch {
     return session;
   }
   return kind === "none"
     ? session
-    : { ...session, reason: [session.reason, PROMPT_REASONS[kind]].filter(Boolean).join(". ") };
+    : {
+        ...session,
+        state: "blocked",
+        reason: [session.reason, PROMPT_REASONS[kind]].filter(Boolean).join(". "),
+      };
 }

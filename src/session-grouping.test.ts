@@ -718,6 +718,20 @@ test("regroup finishes for a session that an interrupted command left outside it
   }
 });
 
+test("start reconnects a session where an interrupted regroup left it", async (t) => {
+  const { cwd, live, root, run, sent } = workspace(t);
+  const app = live("app");
+  app.process.cwd = groupDir(root);
+  const { code, report } = await run(start, "app", "--harness", "claude");
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.deepEqual(report.sessions[0].group, { state: "verified", directory: root });
+  assert.deepEqual(app.submitted, [
+    ...["/remote-control", "Up", "Up", "Enter", "/remote-control"],
+    `/cd ${cwd("app")}`,
+  ]);
+  assert.equal(sent.length, 1);
+});
+
 test("a recovered session without its instructions is a problem that names the command", async (t) => {
   const { live, ports, root, run } = workspace(t);
   live("app").process.cwd = root;

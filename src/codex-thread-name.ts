@@ -18,6 +18,9 @@ export interface Transport {
   close: () => void;
 }
 
+/** No app server answers, so none runs a turn. */
+export class CodexUnreachable extends Error {}
+
 /** Open the control socket through `codex app-server proxy`. */
 export function codexProxy(socket: string): Transport {
   const child = spawn("codex", ["app-server", "proxy", "--sock", socket], {
@@ -28,7 +31,9 @@ export function codexProxy(socket: string): Transport {
     listen: (data, end) => {
       child.stdout.on("data", data);
       child.on("error", end);
-      child.on("exit", (code) => end(new Error(`codex app-server proxy exited ${code}`)));
+      child.on("exit", (code) =>
+        end(new CodexUnreachable(`codex app-server proxy exited ${code}`)),
+      );
       child.stdin.on("error", end);
     },
     close: () => {

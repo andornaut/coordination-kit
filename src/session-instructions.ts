@@ -4,6 +4,7 @@ import { relative, resolve } from "node:path";
 
 import { ckJson, crewEntry, errorMessage, isObject, workspaceLayout } from "./coordination-cli.ts";
 import { kitCommands } from "./installed-kits.ts";
+import { settleInstructions } from "./owed-instructions.ts";
 import { writePrivate } from "./private-file.ts";
 import type { CrewList, Orientation, Ports, Session, StartupInstructions, Work } from "./types.ts";
 
@@ -167,6 +168,7 @@ export function queueOrientation(
     ) {
       throw new Error("Mistral orientation did not return its exact stored message receipt");
     }
+    settleInstructions(workspaceLayout({ root }).stateDir, session.conversation);
     return {
       id: typeof message.id === "string" ? message.id : id,
       state: (message.state as string | undefined) ?? "unknown",

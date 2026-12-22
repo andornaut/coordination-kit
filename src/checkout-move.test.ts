@@ -153,7 +153,8 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
         return "%1";
       }
       if (args[0] === "capture-pane") {
-        return shown();
+        // eslint-disable-next-line no-control-regex
+        return args.includes("-e") ? shown() : shown().replaceAll(/\u001b\[\d+m/g, "");
       }
       if (args[0] === "send-keys") {
         world.confirmed = true;

@@ -18,6 +18,7 @@ import {
   countCoordination,
   crewCheck,
   errorMessage,
+  IDENTITY_VARIABLES,
   joinCrew,
   readCoordinationStore,
   readCrewList,
@@ -27,6 +28,7 @@ import {
 } from "./coordination-cli.ts";
 import { deliveryDiagnostics } from "./delivery-runner.ts";
 import { installedMessaging } from "./installed-kits.ts";
+import { owedInstructions, oweInstructions } from "./owed-instructions.ts";
 import { CHANNEL_SERVER, namePrompt } from "./pane-prompt.ts";
 import { frontendFile, writePrivate } from "./private-file.ts";
 import { type Problem, problem, type ProblemCode, restartCommands } from "./problems.ts";
@@ -255,21 +257,13 @@ export function launchSession(
     throw new Error(`${session.name}: ${session.reason}`);
   }
   // Quote every token, including the working directory and exact native ID.
-  const launchEnv =
-    session.harness === "mistral"
-      ? [
-          "-u",
-          "CODEX_THREAD_ID",
-          "-u",
-          "CLAUDE_CODE_SESSION_ID",
-          "-u",
-          "VIBE_SESSION",
-          "-u",
-          "WORKSPACE_KIT_MISTRAL_CREW",
-          `COORDINATION_KIT_ROOT=${root}`,
-          `WORKSPACE_KIT_MISTRAL_CREW=${session.crew}`,
-        ]
-      : [`CODEX_CONTROL_SOCKET=${socket}`];
+  const launchEnv = [
+    // The tmux server can have the environment of the session that started it.
+    ...IDENTITY_VARIABLES.flatMap((name) => ["-u", name]),
+    ...(session.harness === "mistral"
+      ? [`COORDINATION_KIT_ROOT=${root}`, `WORKSPACE_KIT_MISTRAL_CREW=${session.crew}`]
+      : [`CODEX_CONTROL_SOCKET=${socket}`]),
+  ];
   const launch = ["env", ...launchEnv, ...launchArgs(session, socket)].map(quote).join(" ");
   // Preserve early trust/authentication exits for inspection without answering dialogs.
   // Vibe's session_start hook may run before the launcher gets its pane ID. Mark its scope
@@ -543,9 +537,10 @@ export async function launchPlanned(
     throw new LaunchRefused(problems);
   }
   let target = planned;
-  let work: Work | undefined;
+  let work = owedInstructions(stateDir, planned.conversation);
   if (planned.state !== "live") {
     work = joinCrew(ports, root, planned);
+    oweInstructions(stateDir, planned.conversation, work);
     // A regroup that was scheduled for the earlier frontend ended with it.
     rmSync(frontendFile(stateDir, planned.conversation, "regroup.json"), { force: true });
     target = writeLaunchSettings(
@@ -615,7 +610,7 @@ const reportHead = ({ crewList }: GroupingContext) => ({
 
 /** Write the startup instructions of the selected sessions, and send them with --send. */
 function instructionsReport(context: GroupingContext, request: Request) {
-  const { crewList, ports, settings } = context;
+  const { crewList, ports, settings, stateDir } = context;
   const observed = observeSessions(
     crewList,
     settings,
@@ -628,7 +623,7 @@ function instructionsReport(context: GroupingContext, request: Request) {
     : { sessions: [] };
   const problems = observed.flatMap((session) => sessionProblems(context, session));
   const sessions = observed.map((session): Session => {
-    const work = workOf(check, session.name);
+    const work = owedInstructions(stateDir, session.conversation) ?? workOf(check, session.name);
     return {
       ...reportedSession(session),
       instructions: startupInstructions(crewList, session, work),
@@ -693,9 +688,12 @@ async function statusReport(context: GroupingContext, request: Request) {
   let complete = failure === undefined;
   let check: CrewCheckReport | null = null;
   try {
-    check = crewCheck(ports, root, crews);
-    problems.push(...check.problems);
-    warnings.push(...check.warnings);
+    // Without a crew the command would check them all.
+    if (crews.length) {
+      check = crewCheck(ports, root, crews);
+      problems.push(...check.problems);
+      warnings.push(...check.warnings);
+    }
   } catch (error) {
     complete = false;
     problems.push(problem("crew-check-unavailable", errorMessage(error)));

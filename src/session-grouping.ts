@@ -6,6 +6,7 @@ import type { PanePorts } from "./claude-pane.ts";
 import { codexThreadGroup, codexThreadGrouping } from "./codex-grouping.ts";
 import {
   errorMessage,
+  IDENTITY_VARIABLES,
   isObject,
   readCrewList,
   sameSession,
@@ -232,13 +233,16 @@ export function ownsCaller({ crewList, ports }: GroupingContext, sessions: Sessi
   );
 }
 
+/** Set for a command of runDetached, whose failure nobody sees. */
+export const DETACHED = "WORKSPACE_KIT_DETACHED";
+
 /** Have the tmux server run the Workspace Kit command ARGS, so that it outlives the caller's turn. */
 export function runDetached(tmux: Tmux, root: string, args: string[]): void {
   const command = [
     // The server can have the environment of the session that started it.
     "env",
-    "-u",
-    "CODEX_THREAD_ID",
+    ...IDENTITY_VARIABLES.flatMap((name) => ["-u", name]),
+    `${DETACHED}=1`,
     process.execPath,
     workspaceCliPath(root),
     "--root",

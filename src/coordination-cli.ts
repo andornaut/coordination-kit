@@ -77,15 +77,17 @@ export function codexSocket({ codexControlSocket }: Pick<CrewList, "codexControl
   return codexControlSocket;
 }
 
+/** The variables that say which conversation runs a command. */
+export const IDENTITY_VARIABLES = [
+  "CLAUDE_CODE_SESSION_ID",
+  "CODEX_THREAD_ID",
+  "VIBE_SESSION",
+  "WORKSPACE_KIT_MISTRAL_CREW",
+];
+
 /** Workspace Kit acts for the workspace, never as the calling conversation. */
-export function operatorEnv(env: Env): Env {
-  const result = { ...env };
-  delete result.CLAUDE_CODE_SESSION_ID;
-  delete result.CODEX_THREAD_ID;
-  delete result.VIBE_SESSION;
-  delete result.WORKSPACE_KIT_MISTRAL_CREW;
-  return result;
-}
+export const operatorEnv = (env: Env): Env =>
+  Object.fromEntries(Object.entries(env).filter(([name]) => !IDENTITY_VARIABLES.includes(name)));
 
 function runCk(ports: Ports, root: string, args: string[]): ProcessResult {
   return (ports.ck ?? installedCk)(root, args, operatorEnv(ports.env ?? process.env));

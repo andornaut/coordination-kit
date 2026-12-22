@@ -452,7 +452,10 @@ function planSession(
   const result = outcome();
   const named = processes.filter((found) => found.harness === harness && own(found.conversation));
   const [owner] = named;
-  const ownerPane = panes.find(({ frontends }) => frontends.some(({ pid }) => pid === owner?.pid));
+  // Keys reach the one frontend of a pane, never a client that another one runs as a child.
+  const ownerPane = panes.find(
+    ({ frontends }) => frontends.length === 1 && frontends[0]?.pid === owner?.pid,
+  );
   const verified = result.state === "live" || result.problemCode !== undefined;
   return {
     ...session,

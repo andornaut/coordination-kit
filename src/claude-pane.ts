@@ -1,7 +1,7 @@
 // Drive one live Claude session through its tmux pane. Every step waits for an exact screen state,
 // and keys go only to the verified process.
 import { errorMessage } from "./coordination-cli.ts";
-import { classifyPane, PROMPT_REASONS, trustSelection } from "./pane-prompt.ts";
+import { classifyPane, PROMPT, PROMPT_REASONS, trustSelection } from "./pane-prompt.ts";
 import type { Trust } from "./trust.ts";
 import type { Harness, Session, Sleep, Tmux } from "./types.ts";
 
@@ -55,7 +55,6 @@ function styledLines(text: string): Cell[][] {
 
 const plain = (cells: Cell[]): string => cells.map(({ char }) => char).join("");
 const compact = (text: string): string => text.replaceAll(/\s/g, "");
-const PROMPT = "❯\u00a0";
 
 /**
  * What is typed at Claude's prompt, without white space, which wrapping changes. It is null when no
@@ -159,8 +158,8 @@ const POLL_MS = 500;
 /** How long typed text may take to show in the prompt. */
 const TYPED_TIMEOUT_MS = 10000;
 /** The most keys that one trust dialog gets, and how long each may take to show its effect. */
-const TRUST_KEYS = 10;
-const TRUST_KEY_TIMEOUT_MS = 2000;
+const TRUST_KEYS = 6;
+const TRUST_KEY_TIMEOUT_MS = 10000;
 
 /** One session's pane. OBSERVE plans the session again from tmux and the process table. */
 export class ClaudePane {
@@ -296,7 +295,8 @@ export class ClaudePane {
     if (!(await trust.allows(directory))) {
       throw trust.refusal(directory);
     }
-    // Claude draws the dialog again, and can lose a key, when another session saves its trust.
+    // Claude draws the dialog again, and can lose a key, when another session saves its trust. A key
+    // that shows no effect may only be slow, and its repeat would reach the next dialog.
     for (let keys = 0; keys < TRUST_KEYS; keys++) {
       const selected = this.trustSelection(directory);
       if (selected === null) {

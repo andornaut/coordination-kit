@@ -4,6 +4,7 @@ import { codexThreadName } from "./codex-thread-name.ts";
 import { codexTitleMatches, unnamedCodexTitle } from "./codex-title.ts";
 import { EXIT_OK, EXIT_PROBLEMS, workspaceRoot } from "./command-line.ts";
 import { ckJson, crewCheck, isObject, readCrewList, workspaceLayout } from "./coordination-cli.ts";
+import { owedInstructions, oweInstructions } from "./owed-instructions.ts";
 import { queueOrientation, startupInstructions } from "./session-instructions.ts";
 import { inspectPanes, readProcesses, runTmux } from "./session-observation.ts";
 import { conversationsOf, managedPane, marker } from "./session-plan.ts";
@@ -140,8 +141,9 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
   try {
     settings = (ports.readWorkspaceSettings ?? readWorkspaceSettings)(root);
     const selectedSettings = settings;
+    const { stateDir } = workspaceLayout({ root });
     return await withWorkspaceLifecycle(
-      workspaceLayout({ root }),
+      { stateDir },
       async () => {
         const original = observe(ports, root, selectedSettings, paneId);
         if (!original) {
@@ -167,6 +169,8 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
           ) {
             return finish("unverified", EXIT_PROBLEMS);
           }
+          // Before the registry changes, after which nothing else shows the reset.
+          oweInstructions(stateDir, candidate, { items: [], lost: [] });
           const receipt = ckJson(ports, root, [
             "session",
             "rebind",
@@ -210,9 +214,7 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
           true,
         );
         const own = marker(name, "codex", id);
-        // Until the marker changes, a repeat still sees the reset and sends the instructions.
-        const reset = current.pane.marker !== own;
-        const repaired = reset || current.pane.conversation !== id;
+        const repaired = current.pane.marker !== own || current.pane.conversation !== id;
         if (repaired) {
           markPane(
             {
@@ -257,7 +259,7 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
           );
         } finally {
           // Last, because the turn that the message starts defers the grouping.
-          if (reset) {
+          if (owedInstructions(stateDir, id)) {
             orientation = sendInstructions(ports, root, verified);
           }
         }

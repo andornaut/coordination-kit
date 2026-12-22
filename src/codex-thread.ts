@@ -90,6 +90,14 @@ export function interruptTurn(
 ): Promise<boolean> {
   return withCodexControl(open, timeoutMs, socket, true, async (client, server) => {
     requireQualified(server);
+    const loaded = await client.call("thread/loaded/list", {});
+    if (!isObject(loaded) || !Array.isArray(loaded.data)) {
+      throw new Error("Codex returned no list of loaded conversations");
+    }
+    // A list of several pages does not prove that the conversation is absent.
+    if (!loaded.nextCursor && !loaded.data.includes(threadId)) {
+      return false;
+    }
     const read = async (includeTurns: boolean) =>
       threadOf(await client.call("thread/read", { threadId, includeTurns }));
     const running = (thread: Record<string, unknown>) =>

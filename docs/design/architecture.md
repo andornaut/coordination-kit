@@ -347,15 +347,16 @@ without a client, and the rest is margin. `stop` does not wait for it.
 `start` is the only recovery after a crash or a power loss. Nothing that an
 earlier process left behind blocks it:
 
-| Left behind                                             | Handling                                                                |
-| ------------------------------------------------------- | ----------------------------------------------------------------------- |
-| A dead pane in a session's window                       | The session launches in it again, also when it has no markers yet.      |
-| A dead pane that the session left under an earlier name | The session launches in it again, which renames its window and markers. |
-| A lock file                                             | A lock is held by a process, not by its file.                           |
-| A launch or instructions file cut short                 | Each launch writes it again.                                            |
-| The registration record of an ended process             | It counts only for the process with its PID and start time.             |
-| A Codex app server that no longer runs                  | `start --harness codex` runs `codex app-server daemon start` first.     |
-| A scheduled `regroup`                                   | The launch removes its record and verifies the group itself.            |
+| Left behind                                             | Handling                                                                     |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| A dead pane in a session's window                       | The session launches in it again, also when it has no markers yet.           |
+| A dead pane that the session left under an earlier name | The session launches in it again, which renames its window and markers.      |
+| A lock file                                             | A lock is held by a process, not by its file.                                |
+| A launch or instructions file cut short                 | Each launch writes it again.                                                 |
+| The registration record of an ended process             | It counts only for the process with its PID and start time.                  |
+| A Codex app server that no longer runs                  | `start --harness codex` runs `codex app-server daemon start` first.          |
+| Startup instructions that were not sent                 | A record from before the launch or reset names them, and `start` sends them. |
+| A scheduled `regroup`                                   | The launch removes its record and verifies the group itself.                 |
 
 ## Startup instructions
 

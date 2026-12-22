@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { test, type TestContext } from "vitest";
 
+import { CodexUnreachable } from "./codex-thread-name.ts";
 import { runStart } from "./start.ts";
 import { runStop } from "./stop.ts";
 import { command } from "./testing/command.ts";
@@ -308,7 +309,78 @@ test("a stop that includes the caller's own session runs detached from its turn"
     assert.ok(report.sessions.every(({ state }: any) => state === "scheduled"));
     assert.ok(clients.every((found) => found.running && !found.received.length));
     const [scheduled] = tmuxCalls.filter(([name]) => name === "run-shell");
-    assert.match(scheduled![2]!, /^'env' '-u' 'CODEX_THREAD_ID' /);
+    assert.match(scheduled![2]!, /^'env' .*'-u' 'CODEX_THREAD_ID' .*'WORKSPACE_KIT_DETACHED=1' /);
     assert.ok(scheduled![2]!.endsWith(`${detached} >/dev/null 2>&1`), scheduled![2]);
   }
+});
+
+test("a blocked session that stops itself is still recognised", async (t) => {
+  const { client, clients, ports, run } = await running(t);
+  const { process } = client("ada");
+  process.cwd = "/elsewhere";
+  ports.pid = process.pid!;
+  const { report } = await run(stop, "ada");
+  assert.equal(report.sessions[0].state, "scheduled");
+  assert.ok(clients.every(({ received }) => !received.length));
+});
+
+test("a stopped Codex session is asked for its turn again, unless no app server runs", async (t) => {
+  const { client, ports, run } = await running(t);
+  client("ada-3").exit();
+  const already = { name: "ada-3", crew: "ada", harness: "codex", state: "stopped" };
+  const outcome = async (interrupt: () => Promise<boolean>) => {
+    ports.codexInterrupt = interrupt;
+    const { report } = await run(stop, "ada-3");
+    return [report.sessions[0], codes(report)];
+  };
+  const kept = { ...already, action: "already-stopped" };
+  assert.deepEqual(await outcome(async () => true), [
+    { ...kept, interrupted: true, itemsFree: ITEMS_FREE },
+    [],
+  ]);
+  assert.deepEqual(await outcome(async () => false), [kept, []]);
+  const unreachable = async () => {
+    throw new CodexUnreachable("proxy exited");
+  };
+  assert.deepEqual(await outcome(unreachable), [kept, []]);
+  const failing = async () => {
+    throw new Error("no answer");
+  };
+  assert.deepEqual((await outcome(failing))[1], ["codex-turn-not-interrupted"]);
+});
+
+test("stop reads the sessions again under the lock", async (t) => {
+  const { client, ports, run, state } = await running(t);
+  const { ck } = ports;
+  let reads = 0;
+  ports.ck = (root, args, env) => {
+    if (args.join(" ") === "crew list" && ++reads === 2) {
+      // A Codex reset held the lock.
+      const member = state.crews[0]!.sessions[2]!;
+      member.codexResetFrom.push(member.conversation);
+      member.conversation = id(33);
+      client("ada-3").pane.title = `host | ${id(33).slice(0, 29)}...`;
+    }
+    return ck!(root, args, env);
+  };
+  const interrupted: string[] = [];
+  ports.codexInterrupt = async (_socket, conversation) => {
+    interrupted.push(conversation);
+    return true;
+  };
+  const { report } = await run(stop, "ada-3");
+  assert.equal(report.sessions[0].state, "stopped", JSON.stringify(report));
+  assert.deepEqual(interrupted, [id(33)]);
+});
+
+test("exit keys never reach a session that runs another one as its child", async (t) => {
+  const { client, run, signals } = await running(t);
+  const [host, child] = [client("ada"), client("ada-2")];
+  child.pane.dead = true;
+  child.pane.frontends = [];
+  host.pane.frontends.push(child.process);
+  const { report } = await run(stop, "ada-2");
+  assert.equal(report.sessions[0].endedBy, "sigterm");
+  assert.deepEqual(host.received, []);
+  assert.deepEqual(signals, [[child.process.pid, "SIGTERM"]]);
 });

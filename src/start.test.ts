@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { test } from "vitest";
 
 import { workspaceDk } from "./delivery-runner.ts";
+import { owedInstructions, oweInstructions } from "./owed-instructions.ts";
 import { classifyPane } from "./pane-prompt.ts";
 import { runRegroup } from "./regroup.ts";
 import { runSessionCommand } from "./sessions.ts";
@@ -618,6 +619,65 @@ test("a start that is cut off leaves nothing that blocks the next one", async (t
   assert.match(bodies[2]!, /^Session ada-3 of crew ada.*\n[^]*Ask the user for their decisions/);
   const status = (await run(sessions, "status", "ada-2")).report;
   assert.equal(status.sessions[0].regroup, undefined);
+});
+
+test("a live session that is owed its instructions gets them from the next start", async (t) => {
+  const { launches, root, run, sent } = workspace(t, (dir) => [
+    crew("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }, { conversation: id(2) }),
+  ]);
+  assert.equal((await run(start, ...CLAUDE)).code, 0);
+  assert.equal((await run(start, ...CODEX)).code, 0);
+  const stateDir = join(root, ".workspace-kit");
+  const work = { items: [], lost: [{ item: "ada:ada-0001", session: "ada-9" }] };
+  for (const [index, harness] of [CLAUDE, CODEX].entries()) {
+    const conversation = id(index + 1);
+    assert.equal(
+      owedInstructions(stateDir, conversation),
+      null,
+      "stored instructions are not owed",
+    );
+    // The earlier start was interrupted before it sent them.
+    oweInstructions(stateDir, conversation, work);
+    sent.length = 0;
+    // A continued Claude session also gets its group verified.
+    for (const action of [index ? "preserved" : "continued", "preserved"]) {
+      // eslint-disable-next-line no-await-in-loop
+      const { code, report } = await run(start, ...harness);
+      assert.equal(code, 0, JSON.stringify(report.problems));
+      assert.equal(report.sessions[0].action, action);
+      assert.equal(sent.length, 1);
+    }
+    const body = readFileSync(sent[0]![sent[0]!.indexOf("--body-file") + 1]!, "utf8");
+    assert.match(body, /ada:ada-0001/, "the losses that the first start read are kept");
+  }
+  assert.equal(launches().length, 2);
+});
+
+test("a live Claude session that waits at an unknown dialog blocks start and status", async (t) => {
+  const { client, run } = workspace(t, (dir) => [
+    crew("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
+  ]);
+  assert.equal((await run(start, ...CLAUDE)).code, 0);
+  client("ada").dialog =
+    "Trust this folder?\n/w\nThis folder configures hooks\n❯ No, exit\n  Yes, I trust this folder";
+  const again = await run(start, ...CLAUDE);
+  assert.equal(again.code, 1);
+  assert.match(again.report.problems[0].message, /Directory-trust prompt is waiting for the user/);
+  const { report } = await run(sessions, "status", "ada");
+  assert.equal(report.sessions[0].state, "blocked");
+  const none = await run(sessions, "status", "--harness", "mistral");
+  assert.deepEqual([none.report.sessions, none.report.crewCheck], [[], null]);
+});
+
+test("no launch inherits the identity of the session that started the tmux server", async (t) => {
+  const { launches, run } = workspace(t, (dir) => [crew("ada", { cwd: dir })]);
+  for (const harness of [CLAUDE, CODEX]) {
+    // eslint-disable-next-line no-await-in-loop
+    await run(start, ...harness);
+    for (const name of ["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"]) {
+      assert.ok(launches().at(-1)!.at(-1)!.includes(`'-u' '${name}'`), name);
+    }
+  }
 });
 
 test("start, stop and regroup wait for a command that holds the lifecycle lock", async (t) => {

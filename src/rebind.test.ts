@@ -8,6 +8,7 @@ import { test } from "vitest";
 import { installCodexPaneHook } from "./codex-pane.ts";
 import { codexTitleMatches, unnamedCodexTitle } from "./codex-title.ts";
 import { normaliseCrewList } from "./coordination-cli.ts";
+import { oweInstructions } from "./owed-instructions.ts";
 import { runRebind } from "./rebind.ts";
 import { marker, plan } from "./session-plan.ts";
 import { parseCommand } from "./testing/command.ts";
@@ -249,7 +250,8 @@ test("managed pane resets exact IDs, repairs partial receipt, and clears unknown
     `grouped ${newId}`,
     `sent to ${newId}`,
   ]);
-  pane.marker = marker("kit", "codex", clearId);
+  // The record decides, also after another command renewed the markers.
+  oweInstructions(join(root, ".workspace-kit"), newId, { items: [], lost: [] });
   failGrouping = true;
   await assert.rejects(runRebind(ports, request), /grouping failed/);
   failGrouping = false;
