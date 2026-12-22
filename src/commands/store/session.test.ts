@@ -30,7 +30,7 @@ import {
   withStore,
 } from "../../store/testStore.ts";
 import type { Actor } from "../../store/types.ts";
-import { cliAt } from "../../testCli.ts";
+import { CALLER_UNBOUND, cliAt } from "../../testCli.ts";
 
 const KIT = "art-kit";
 const KIT_CLAUDE = "00000000-0000-4000-8000-0000000000c7";
@@ -272,7 +272,7 @@ describe("crew join", () => {
     const { base, kit, layout, operator, root, stranger } = setup();
     const before = readRegistry(layout);
     expect((await operator("crew", "join", KIT)).err).toBe('{"error":"session-required"}\n');
-    expect((await stranger("crew", "join")).err).toBe('{"error":"caller-unbound"}\n');
+    expect((await stranger("crew", "join")).err).toBe(CALLER_UNBOUND);
     expect((await stranger("crew", "join", GAME)).err).toContain('"error":"crew-ambiguous"');
     expect((await stranger("crew", "join", TECH_CREW, "--default-crew")).code).toBe(EXIT_USAGE);
     expect((await stranger("crew", "join", "--default-crew")).code).toBe(EXIT_USAGE);
@@ -373,7 +373,7 @@ describe("crew leave", () => {
     });
     expect(sessionNamed(readRegistry(layout), KIT)).toBeUndefined();
     expect(files.filter((path) => existsSync(path))).toEqual([]);
-    expect((await kit("crew", "join")).err).toBe('{"error":"caller-unbound"}\n');
+    expect((await kit("crew", "join")).err).toBe(CALLER_UNBOUND);
     // Joining again takes the freed name behind the new lead.
     expect((await claude(KIT_CLAUDE)("crew", "join", KIT)).json).toMatchObject({
       joined: true,
@@ -510,7 +510,7 @@ describe("the first command after /clear", () => {
         clearedFrom: [KIT_CLAUDE],
         conversation: CLEARED,
       });
-      expect((await kit("crew", "join")).err).toBe('{"error":"caller-unbound"}\n');
+      expect((await kit("crew", "join")).err).toBe(CALLER_UNBOUND);
       const again = await cleared("crew", "join");
       expect(again.code, again.err).toBe(EXIT_OK);
       expect(again.json).not.toHaveProperty("cleared");
@@ -554,7 +554,7 @@ describe("the first command after /clear", () => {
     const fixture = clearSetup();
     prepare(fixture);
     const before = readRegistry(fixture.layout);
-    expect((await fixture.cleared("crew", "join")).err).toBe('{"error":"caller-unbound"}\n');
+    expect((await fixture.cleared("crew", "join")).err).toBe(CALLER_UNBOUND);
     expect(readRegistry(fixture.layout)).toEqual(before);
   });
 
@@ -700,6 +700,6 @@ describe("Codex child threads", () => {
       CODEX_THREAD_ID: CHILD,
       PATH: process.env.PATH,
     });
-    expect((await orphan("crew", "join")).err).toBe('{"error":"caller-unbound"}\n');
+    expect((await orphan("crew", "join")).err).toBe(CALLER_UNBOUND);
   });
 });

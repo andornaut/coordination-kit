@@ -39,6 +39,7 @@ import { wakeContext, wakeRecipient } from "../messages/wake.ts";
 import { ReasonedStoreError, StoreError } from "../types.ts";
 import { sessionWork } from "../work-records/work.ts";
 import {
+  callerUnbound,
   identifyCaller,
   isOperator,
   rootCaller,
@@ -296,7 +297,7 @@ export async function storeJoin(
     });
   }
   if (target === null) {
-    throw new StoreError("caller-unbound");
+    throw callerUnbound();
   }
   request.prepare?.(target);
   const { name, next } = addSession(context, target, session.harness, session.conversation);

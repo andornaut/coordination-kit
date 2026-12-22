@@ -51,6 +51,14 @@ export type SessionActor = Actor & {
   readonly session: string;
 };
 
+/** The refusal of a session no crew has, naming the command that joins one. */
+export function callerUnbound(): StoreError {
+  return new ReasonedStoreError(
+    "caller-unbound",
+    "join a crew first: crew join CREW, a name that crew list prints",
+  );
+}
+
 /** The conversation ID per harness variable that is set. */
 function sessionIds(env: NodeJS.ProcessEnv): Partial<Record<Harness, string>> {
   const ids: Partial<Record<Harness, string>> = {};
@@ -143,7 +151,7 @@ export function identifyCaller(
     registered(registry, session.harness, session.conversation) ??
     (session.harness === "codex" ? codexAncestor(registry, env, session.conversation) : undefined);
   if (match === undefined || (session.crew !== undefined && match.crew !== session.crew)) {
-    throw new StoreError("caller-unbound");
+    throw callerUnbound();
   }
   return match;
 }
@@ -178,7 +186,7 @@ export function callerIn(
     return identifyCaller(registry, env, layout);
   }
   if (sessionOf(env, layout) !== null) {
-    throw new StoreError("caller-unbound");
+    throw callerUnbound();
   }
   return OPERATOR_ACTOR;
 }

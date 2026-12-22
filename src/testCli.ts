@@ -54,3 +54,7 @@ export function textAt(
     return out;
   };
 }
+
+/** The refusal of a session that joined no crew. */
+export const CALLER_UNBOUND =
+  '{"error":"caller-unbound","reason":"join a crew first: crew join CREW, a name that crew list prints"}\n';

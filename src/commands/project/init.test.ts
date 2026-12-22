@@ -27,6 +27,7 @@ import { stateDirectory } from "../../core/configuration/stateDirectory.ts";
 import { readJson } from "../../core/files/durable.ts";
 import { systemGit } from "../../core/git.ts";
 import { readRegistry } from "../../registry/store.ts";
+import { CALLER_UNBOUND } from "../../testCli.ts";
 import { init } from "./init.ts";
 
 const MAINTAINER = "00000000-0000-4000-8000-000000000001";
@@ -545,7 +546,7 @@ describe("standalone crew join", () => {
     await run(init, root, "--app", "sample", "--crew", "maintainer", "--crew", "reviewer");
     const maintainer = joiner(root, { CODEX_THREAD_ID: MAINTAINER });
     expect(await maintainer("sample")).toMatchObject({ code: EXIT_REFUSED });
-    expect(await maintainer()).toMatchObject({ err: '{"error":"caller-unbound"}\n' });
+    expect(await maintainer()).toMatchObject({ err: CALLER_UNBOUND });
     // --default-crew joins the app's default crew, the first listed.
     expect(await maintainer("sample", "--default-crew")).toMatchObject({
       code: EXIT_OK,

@@ -20,7 +20,7 @@ import {
   TECH,
   withStore,
 } from "../../store/testStore.ts";
-import { cliAt, textAt } from "../../testCli.ts";
+import { CALLER_UNBOUND, cliAt, textAt } from "../../testCli.ts";
 
 const TECH_CREW = "archies-dog-walks/tech";
 const ART_CREW = "archies-dog-walks/art";
@@ -183,7 +183,10 @@ describe("msg send", () => {
     const stranger = cli(root, base, {
       CLAUDE_CODE_SESSION_ID: "00000000-0000-4000-8000-0000000000ff",
     });
-    expect(await stranger(...toTech, "--body", "x")).toMatchObject(refused("caller-unbound"));
+    expect(await stranger(...toTech, "--body", "x")).toMatchObject({
+      code: EXIT_REFUSED,
+      err: CALLER_UNBOUND,
+    });
     const mixed = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR, CODEX_THREAD_ID: ART });
     expect(await mixed(...toTech, "--body", "x")).toMatchObject(refused("caller-ambiguous"));
     for (const argv of [

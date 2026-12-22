@@ -48,7 +48,8 @@ identity `coordination-kit/operator`. No command takes an identity flag.
   (`not-owner`, `not-recipient`); the operator may act on any record.
 - `crew join`, `msg inbox`, `question open` and `wake serve`
   need a session and refuse a plain shell with `session-required`.
-- A session that matches no registered session is `caller-unbound`. With two session variables
+- A session that matches no registered session is `caller-unbound`, with the join command as `reason`.
+  With two session variables
   set, the caller is `caller-ambiguous`.
 - Read-only commands need no identity.
 
