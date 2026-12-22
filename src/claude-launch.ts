@@ -21,7 +21,7 @@ import type { Env, Layout, RoleEntry, Session, SessionSettings } from "./types.t
 /** The settings Workspace Kit reads from one file. Its other content never leaves the reader. */
 interface CheckoutSettings {
   file: string;
-  autoMemoryDirectory: boolean;
+  autoMemoryDirectory: unknown;
   disableAllHooks: boolean | undefined;
   sessionStart: unknown;
 }
@@ -30,7 +30,7 @@ interface CheckoutSettings {
 function readSettings(file: string): CheckoutSettings {
   const absent = {
     file,
-    autoMemoryDirectory: false,
+    autoMemoryDirectory: undefined,
     disableAllHooks: undefined,
     sessionStart: undefined,
   };
@@ -60,7 +60,7 @@ function readSettings(file: string): CheckoutSettings {
   }
   return {
     file,
-    autoMemoryDirectory: autoMemoryDirectory !== undefined,
+    autoMemoryDirectory,
     disableAllHooks: typeof disableAllHooks === "boolean" ? disableAllHooks : undefined,
     sessionStart: hooks?.SessionStart,
   };
@@ -156,33 +156,46 @@ function repositoryRoot(directory: string): string {
   }
 }
 
+/** The auto memory directory that one settings file chooses, by Claude's rule for the value. */
+function chosenMemory({ autoMemoryDirectory, file }: CheckoutSettings): string {
+  if (typeof autoMemoryDirectory !== "string" || !/^(?:~\/|\/)/.test(autoMemoryDirectory)) {
+    throw new Error(`${file}: autoMemoryDirectory must be absolute or start with ~/`);
+  }
+  return autoMemoryDirectory;
+}
+
 /**
- * The settings that `/cd CWD` does not load: the checkout's auto memory directory, unless the
- * user's or the checkout's settings choose one, and its SessionStart hooks for the launch.
+ * The settings that `/cd CWD` does not load: the checkout's auto memory directory and its
+ * SessionStart hooks for the launch. The directory is the one the checkout's settings choose, else
+ * the repository's default. It is omitted when every launch directory has the same one.
  */
 export function checkoutSettings(cwd: string, env: Env): Record<string, unknown> {
   const configDir = resolve(env.CLAUDE_CONFIG_DIR || resolve(env.HOME || homedir(), ".claude"));
   const user = readSettings(resolve(configDir, "settings.json"));
   const project = readSettings(resolve(cwd, ".claude/settings.json"));
   const local = readSettings(resolve(cwd, ".claude/settings.local.json"));
-  // With a named project directory, every launch directory has the same memory.
-  const sharedMemory = Boolean(env.CLAUDE_CONFIG_DIR && env.CLAUDE_CODE_PROJECT_DIR_NAME);
-  const chosenMemory = [user, project, local].some((settings) => settings.autoMemoryDirectory);
+  const memorySource = [local, project].find((file) => file.autoMemoryDirectory !== undefined);
+  // The user's choice and a named project directory apply to every launch directory.
+  const sharedMemory =
+    user.autoMemoryDirectory !== undefined ||
+    Boolean(env.CLAUDE_CONFIG_DIR && env.CLAUDE_CODE_PROJECT_DIR_NAME);
   const hooks =
     (local.disableAllHooks ?? project.disableAllHooks) === true
       ? []
       : [project, local].flatMap((settings) => launchHooks(cwd, settings));
   return {
-    ...(sharedMemory || chosenMemory
-      ? {}
-      : {
-          autoMemoryDirectory: resolve(
-            configDir,
-            "projects",
-            repositoryRoot(cwd).replaceAll(/[^a-zA-Z0-9]/g, "-"),
-            "memory",
-          ),
-        }),
+    ...(memorySource
+      ? { autoMemoryDirectory: chosenMemory(memorySource) }
+      : sharedMemory
+        ? {}
+        : {
+            autoMemoryDirectory: resolve(
+              configDir,
+              "projects",
+              repositoryRoot(cwd).replaceAll(/[^a-zA-Z0-9]/g, "-"),
+              "memory",
+            ),
+          }),
     ...(hooks.length ? { hooks: { SessionStart: hooks } } : {}),
   };
 }

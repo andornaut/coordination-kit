@@ -50,7 +50,7 @@ const passed = (settings: Record<string, unknown>) =>
   (settings.hooks as { SessionStart: { matcher: string; hooks: any[] }[] } | undefined)
     ?.SessionStart ?? [];
 
-test("auto memory is the repository's own unless the user or the checkout chose a directory", (t) => {
+test("auto memory is the checkout's choice, else the user's, else the repository's own", (t) => {
   const { cwd, dir, env, local, memory, project, user } = checkout(t);
   assert.deepEqual(checkoutSettings(cwd, env), { autoMemoryDirectory: memory });
   const configured = { ...env, CLAUDE_CONFIG_DIR: join(dir, "config") };
@@ -59,12 +59,16 @@ test("auto memory is the repository's own unless the user or the checkout chose 
     memory.replace(join(dir, "home/.claude"), join(dir, "config")),
   );
   // A named project directory is the same for every launch directory.
-  assert.deepEqual(checkoutSettings(cwd, { ...configured, CLAUDE_CODE_PROJECT_DIR_NAME: "x" }), {});
-  for (const write of [user, project, local]) {
-    write({ autoMemoryDirectory: "/chosen" });
-    assert.deepEqual(checkoutSettings(cwd, env), {});
-    write({});
-  }
+  const named = { ...configured, CLAUDE_CODE_PROJECT_DIR_NAME: "x" };
+  assert.deepEqual(checkoutSettings(cwd, named), {});
+  // Claude applies the user's choice in every launch directory, but /cd skips the checkout's.
+  user({ autoMemoryDirectory: "/user" });
+  assert.deepEqual(checkoutSettings(cwd, env), {});
+  project({ autoMemoryDirectory: "~/project" });
+  assert.deepEqual(checkoutSettings(cwd, env), { autoMemoryDirectory: "~/project" });
+  local({ autoMemoryDirectory: "/local" });
+  assert.deepEqual(checkoutSettings(cwd, env), { autoMemoryDirectory: "/local" });
+  assert.deepEqual(checkoutSettings(cwd, named), { autoMemoryDirectory: "/local" });
 });
 
 test("SessionStart hooks pass only for the launch sources that their matcher selects", (t) => {
@@ -133,6 +137,10 @@ test("invalid checkout settings are reported by file without their contents", (t
     write({});
   }
   for (const value of [
+    { autoMemoryDirectory: secret },
+    { autoMemoryDirectory: `~${secret}/x` },
+    { autoMemoryDirectory: [`/${secret}`] },
+    { autoMemoryDirectory: null },
     { hooks: [secret] },
     { hooks: { SessionStart: secret } },
     sessionStart({ matcher: `(${secret}`, hooks: [command("x")] }),

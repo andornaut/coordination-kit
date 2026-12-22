@@ -55,8 +55,9 @@ prompt, then do one of these:
 
 ### Move an existing conversation to the workspace group
 
-A Claude conversation that launched in its checkout keeps its group in the
-Claude app until it registers Remote Control again from the workspace root:
+A Claude session keeps the group it had when it registered Remote Control. To
+group an existing conversation under the workspace, register it again while
+launching from the workspace root:
 
 1. In the session, run `/remote-control` and choose "Disconnect this session".
 2. Exit the session.

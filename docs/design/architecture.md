@@ -121,8 +121,9 @@ launching it. `check`, `status` and `instructions` report it as a problem.
 
 ### Claude launch directory
 
-The Claude app groups sessions by the directory they launch in. Coordination
-Kit owns that directory: the workspace root for an app with one role and the
+A Claude session keeps the group it had when it registered Remote Control, and
+one that registers while launching from the workspace root is grouped under the
+workspace. Coordination Kit owns the launch directory: the workspace root for an app with one role and the
 role's checkout for an app with several, which `role list` reports as
 `claudeLaunchCwd`. A role list without the field gives the checkout.
 
@@ -136,8 +137,13 @@ and tool hooks stop applying.
 in `.workspace-kit/session-frontends/<conversation>.settings.json`, a private
 file that each launch rewrites:
 
-- `autoMemoryDirectory`, the checkout repository's default auto memory
-  directory. It is omitted when the user's or the checkout's settings set one.
+- `autoMemoryDirectory`: the value in the checkout's
+  `.claude/settings.local.json`, else in its `.claude/settings.json`, else the
+  checkout repository's default auto memory directory. A checkout value must be
+  absolute or start with `~/`. The default is omitted when the user's settings
+  set a directory, or when `CLAUDE_CONFIG_DIR` and
+  `CLAUDE_CODE_PROJECT_DIR_NAME` are both set, since those apply in every
+  directory.
 - The `SessionStart` command hooks of the checkout's `.claude/settings.json`
   and `.claude/settings.local.json`, for the sources `startup` and `resume`
   that their matchers select. Each runs in the checkout with
