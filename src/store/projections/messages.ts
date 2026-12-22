@@ -2,6 +2,7 @@
 import { payloadJson as json, payloadText as text } from "../eventCodec.ts";
 import { isOpenMessageState } from "../messages/states.ts";
 import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
+import { RENAME_KIND } from "../renames.ts";
 import { ensure, type Projection, type StoredEvent } from "../types.ts";
 
 function sent(index: ProjectionIndex, event: StoredEvent): void {
@@ -69,6 +70,21 @@ function taken(index: ProjectionIndex, event: StoredEvent): void {
   }
   settleWake(index, crew, session);
   index.put("wake_failures", [crew], { count: 0, crew, read_seq: event.seq, wakes: "[]" });
+}
+
+/**
+ * A rename removes the wake files of the sessions it renames, so it settles their wakes: the next
+ * message wakes each under its new name. Earlier events read under the latest names, so a session
+ * matches either name of the step.
+ */
+function renamed(index: ProjectionIndex, event: StoredEvent): void {
+  const steps = (event.payload.sessions ?? []) as { from: string; to: string }[];
+  const names = new Set(steps.flatMap(({ from, to }) => [from, to]));
+  for (const row of index.rows("wake_state")) {
+    if (names.has(row.session as string)) {
+      index.remove("wake_state", [row.crew!, row.session!]);
+    }
+  }
 }
 
 /**
@@ -197,6 +213,7 @@ function wakeCompleted(index: ProjectionIndex, event: StoredEvent): void {
 
 export const MESSAGES_PROJECTION: Projection = {
   apply: {
+    [RENAME_KIND]: renamed,
     "msg.closed": closed,
     "msg.sent": sent,
     "msg.taken": taken,

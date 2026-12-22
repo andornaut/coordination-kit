@@ -211,7 +211,7 @@ the last attempted, else `none`. One adapter per harness delivers the wake:
 
 A wake is attempted only when the crew has `sent` messages the chosen session may take and that
 session has no outstanding wake that covers them. A session's wake is outstanding from its claim
-until the session reads its inbox or leaves, or the wake is refused or fails, and only while the
+until the session reads its inbox, leaves or is renamed, or the wake is refused or fails, and only while the
 session keeps the conversation the wake went to: after a Claude `/clear` or a Codex rebind moves
 the session, the next message wakes the new conversation. A wake to one session neither replaces
 nor covers another session's. An outstanding wake covers a later message

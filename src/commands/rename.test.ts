@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
 import { runningServer } from "../adapters/claude/testFixture.ts";
-import { sessionWakeFiles } from "../adapters/claude/wakeFile.ts";
+import { sessionWakeFiles, wakeFilePath, wakeServerPath } from "../adapters/claude/wakeFile.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import * as lock from "../core/files/lock.ts";
@@ -256,6 +256,20 @@ describe("app rename and crew rename", () => {
       '{"error":"session-running","reason":"archie-tech"}\n',
     );
     expect(readFileSync(configFile, "utf8")).toBe(config);
+  });
+
+  it("settles a renamed session's outstanding wake, so the next send wakes it under its new name", async () => {
+    const { layout, operator, root } = setup();
+    await runningServer(layout, "archie-tech");
+    const send = async (to: string) =>
+      (await operator("msg", "send", "--to", to, "--body", "Ready.")).json?.wake;
+    expect(await send(OLD_TECH)).toMatchObject({ status: "accepted" });
+    // The session stops with the wake unread; the rename removes its wake file.
+    rmSync(wakeServerPath(layout, "archie-tech"));
+    expect((await operator(...rename(OLD_TECH, NEW_TECH))).code).toBe(EXIT_OK);
+    await runningServer(loadLayout(root), "archie-eng");
+    expect(await send(NEW_TECH)).toMatchObject({ status: "accepted" });
+    expect(existsSync(wakeFilePath(layout, "archie-eng"))).toBe(true);
   });
 
   it("lets a session of the app rename any crew of it, and refuses a session of another app", async () => {

@@ -487,7 +487,8 @@ Renames an app, or one crew of an app, everywhere in one step:
 - `coordination-kit.json`: the app key, or the crew in `crews` and `defaultCrew`.
 - The registry: each session's crew, and the name of each session of a crew whose session base
   changes, keeping its number: `bob-2` becomes `robert-2`. The renamed sessions' wake files,
-  wake server files and wake locks are removed.
+  wake server files and wake locks are removed, and their outstanding wakes settled, so the next
+  message wakes each under its new name.
 - The store: a `name.renamed` event in the journal with the renamed sessions. Events keep the names
   they recorded and read under the new ones: messages, questions, holds, sessions, work records,
   their owners and assignees, and `OLD:WORK_ID` references in hold targets and links.
