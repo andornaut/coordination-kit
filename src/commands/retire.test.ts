@@ -267,9 +267,12 @@ describe("app retire with work open", () => {
         payload: { crew: "game-coordinator", id: "c-1", reason: "Wait", scope: `app:${GAME}` },
       },
     ]);
-    expect((await cli(root, TECH)("question", "open", "q-1", "--title", "Ship?")).code).toBe(
-      EXIT_OK,
-    );
+    for (const id of ["q-1", "q-2"]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await cli(root, TECH)("question", "open", id, "--title", "Ship?")).code).toBe(
+        EXIT_OK,
+      );
+    }
     const sent = await operator("msg", "send", "--to", TECH_CREW, "--body", "Go.");
     expect(sent.code, sent.err).toBe(EXIT_OK);
     const message = (sent.json!.message as { id: string }).id;
@@ -279,11 +282,13 @@ describe("app retire with work open", () => {
     expect(open).toEqual([
       { id: "c-1", kind: "hold", settle: "hold release c-1" },
       { id: "q-1", kind: "question", settle: "question answer q-1, or question cancel q-1" },
+      { id: "q-2", kind: "question", settle: "question answer q-2, or question cancel q-2" },
       { id: message, kind: "message", settle: `msg close ${message}` },
     ]);
     for (const argv of [
       ["hold", "release", "c-1"],
-      ["question", "cancel", "q-1", "--reason", "Gone."],
+      ["question", "answer", "q-1", "--text", "Yes."],
+      ["question", "cancel", "q-2", "--reason", "Gone."],
       ["msg", "close", message],
     ]) {
       // eslint-disable-next-line no-await-in-loop

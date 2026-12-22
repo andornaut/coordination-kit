@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -311,189 +311,67 @@ describe("question commands", () => {
     expect(changed.err).toBe('{"error":"already-closed"}\n');
   });
 
-  it("appends the decision line to the work file on main, unstaged, and lists the decision", async () => {
-    const { base, reader, tech } = setup();
-    const repo = gameRepository(base);
-    await tech("question", "open", "q-palette", "--title", "Palette?");
-    await tech("question", "open", "q-palette-2", "--title", "Palette again?");
-    const answered = await tech(
-      "question",
-      "answer",
-      "q-palette",
-      "--work",
-      `${GAME}:ag-0001`,
-      "--text",
-      "Use the warm palette.",
-    );
-    expect(answered.code, answered.err).toBe(EXIT_OK);
-    const path = join(repo, "docs", "work", "ag-0001.md");
-    expect(answered.json).toMatchObject({
-      decision: { by: "user", id: "ag-0001/D1", question: "q-palette", crew: TECH_CREW },
-      question: { state: "answered" },
-      workFile: { path, written: true },
-    });
-    const at = (answered.json!.decision as { at: string }).at.slice(0, 10);
-    const second = await tech(
-      "question",
-      "answer",
-      "q-palette-2",
-      "--work",
-      `${GAME}:ag-0001`,
-      "--text",
-      "Use the cool palette.",
-      "--supersedes",
-      "D1",
-    );
-    expect(second.code, second.err).toBe(EXIT_OK);
-    expect(readFileSync(path, "utf8")).toBe(
-      WORK_FILE.replace(
-        "None yet.",
-        [
-          `- D1 (user, ${at}; answers q-palette): Use the warm palette.`,
-          `- D2 (user, ${at}; answers q-palette-2; supersedes D1): Use the cool palette.`,
-        ].join("\n"),
-      ),
-    );
-    expect(git(repo, "status", "--porcelain")).toBe("M docs/work/ag-0001.md");
-    expect(git(repo, "diff", "--cached", "--name-only")).toBe("");
-    expect(git(repo, "rev-list", "--count", "HEAD")).toBe("1");
-    expect(
-      readFileSync(join(repo, ".worktrees", "tech", "docs", "work", "ag-0001.md"), "utf8"),
-    ).toBe(WORK_FILE);
-    const repeated = await tech(
-      "question",
-      "answer",
-      "q-palette",
-      "--work",
-      `${GAME}:ag-0001`,
-      "--text",
-      "Use the warm palette.",
-    );
-    expect(repeated.json).toMatchObject({ duplicate: true, workFile: { written: false } });
-    expect((await reader("question", "list", TECH_CREW)).json).toMatchObject({
-      questions: [
-        { decision: "ag-0001/D1", id: "q-palette" },
-        { decision: "ag-0001/D2", id: "q-palette-2" },
-      ],
-      schema: 1,
-    });
-    expect((await reader("question", "list", "game-coordinator")).json).toEqual({
-      questions: [],
-      schema: 1,
-    });
-  });
-
-  it("defaults answer work only from the exact owned question or its recorded answer", async () => {
-    const { base, coordinator, reader, tech } = setup();
-    gameRepository(base);
-    await tech("question", "open", "q-linked", "--title", "Palette?", "--work", `${GAME}:ag-0001`);
-    await tech("question", "open", "q-unlinked", "--title", "Font?");
-    const linked = ["question", "answer", "q-linked", "--text", "Warm."];
-    const unlinked = ["question", "answer", "q-unlinked", "--text", "Keep it."];
-    expect(await coordinator(...linked)).toMatchObject({
-      code: EXIT_REFUSED,
-      err: expect.stringContaining("not-owner"),
-    });
-    expect(await tech(...linked, "--work", `${GAME}:ag-0002`)).toMatchObject({
-      code: EXIT_REFUSED,
-      err: expect.stringContaining("work-mismatch"),
-    });
-    expect(await tech(...unlinked, "--supersedes", "D1")).toMatchObject({
-      code: EXIT_USAGE,
-      err: expect.stringContaining("--supersedes needs --work"),
-    });
-    expect(await tech(...unlinked)).toMatchObject({
-      code: EXIT_OK,
-      json: {
-        decision: null,
-        duplicate: false,
-        question: { answer: { work: null }, state: "answered" },
-        workFile: { path: null, reason: "question-work-required", status: "pending" },
-      },
-    });
-    expect((await reader("question", "list", "--state", "pending")).json).toMatchObject({
-      questions: [{ id: "q-linked" }],
-    });
-    expect(await tech(...linked)).toMatchObject({
-      code: EXIT_OK,
-      json: {
-        decision: { id: "ag-0001/D1" },
-        duplicate: false,
-        question: { answer: { work: "ag-0001" } },
-      },
-    });
-    expect(await tech(...unlinked, "--work", `${GAME}:ag-0001`)).toMatchObject({
-      code: EXIT_OK,
-      json: {
-        decision: { id: "ag-0001/D2" },
-        duplicate: true,
-        question: { answer: { work: "ag-0001" }, work: null },
-      },
-    });
-    expect(await tech(...unlinked)).toMatchObject({
-      code: EXIT_OK,
-      json: { decision: { id: "ag-0001/D2" }, duplicate: true },
-    });
-  });
-
-  it("closes an answer without work, wakes its owner and projects once a repeat supplies work", async () => {
-    const { base, coordinator, layout, tech } = setup();
+  it("prints the decision line with the next free number and leaves the work file as is", async () => {
+    const { base, coordinator, layout, reader, tech } = setup();
     await runningServer(layout, TECH_SESSION);
+    await tech("question", "open", "q-early", "--title", "Size?", "--work", `${GAME}:ag-0001`);
+    await tech("question", "open", "q-palette", "--title", "Palette?", "--work", `${GAME}:ag-0001`);
+    const answer = (id: string, text: string, ...rest: string[]) =>
+      tech("question", "answer", id, "--text", text, ...rest);
+    // Without the app's checkout the line has no number.
+    const early = await answer("q-early", "Large.");
+    expect(early.code, early.err).toBe(EXIT_OK);
+    const at = (early.json!.question as { answer: { at: string } }).answer.at.slice(0, 10);
+    expect(early.json!.decisionLine).toBe(`- D<n> (user, ${at}; answers q-early): Large.`);
     const repo = gameRepository(base);
     const path = join(repo, "docs", "work", "ag-0001.md");
-    await tech("question", "open", "q-free", "--title", "Palette?");
+    const decided = WORK_FILE.replace("None yet.", "- D1 (user, 2026-11-18): Existing choice.");
+    writeFileSync(path, decided);
+    expect(await coordinator("question", "answer", "q-palette", "--text", "Warm.")).toMatchObject({
+      code: EXIT_REFUSED,
+      err: pendingRefusal("not-owner", "q-palette"),
+    });
+    expect((await answer("q-palette", "Warm.", "--work", `${GAME}:ag-0002`)).err).toBe(
+      pendingRefusal("work-mismatch", "q-palette"),
+    );
     expect(
       (await coordinator("msg", "send", "--to", TECH_CREW, "--body", "Queued work.")).json,
     ).toMatchObject({ wake: { status: "refused" } });
-    expect(existsSync(wakeFilePath(layout, TECH_SESSION))).toBe(false);
-    const answer = ["question", "answer", "q-free", "--text", "Use the warm palette."];
-    const answered = await tech(...answer);
+    const answered = await answer("q-palette", "Use the warm palette.");
     expect(answered.code, answered.err).toBe(EXIT_OK);
     expect(answered.json).toMatchObject({
-      decision: null,
-      question: { answer: { work: null }, state: "answered" },
+      decisionLine: `- D2 (user, ${at}; answers q-palette): Use the warm palette.`,
+      duplicate: false,
+      question: { answer: { by: "user", work: "ag-0001" }, state: "answered" },
       wake: { status: "accepted" },
-      workFile: { path: null, reason: "question-work-required", written: false },
     });
     expect(existsSync(wakeFilePath(layout, TECH_SESSION))).toBe(true);
-    expect(readFileSync(path, "utf8")).toBe(WORK_FILE);
-
-    const project = (...rest: string[]) => tech("question", "answer", "q-free", ...rest);
-    expect(await project()).toMatchObject({
-      code: EXIT_OK,
-      json: {
-        decision: null,
-        duplicate: true,
-        workFile: { reason: "question-work-required", status: "pending", written: false },
+    expect(readFileSync(path, "utf8")).toBe(decided);
+    expect((await answer("q-palette", "Use the warm palette.")).json).toMatchObject({
+      decisionLine: answered.json!.decisionLine,
+      duplicate: true,
+    });
+    // An answer without a work item, or with a missing work file, has no number.
+    await tech("question", "open", "q-font", "--title", "Font?");
+    expect((await answer("q-font", "Sans.")).json).toMatchObject({
+      decisionLine: `- D<n> (user, ${at}; answers q-font): Sans.`,
+      question: { answer: { work: null } },
+    });
+    await tech("question", "open", "q-other", "--title", "Other?");
+    expect((await answer("q-other", "Yes.", "--work", `${GAME}:ag-0002`)).json).toMatchObject({
+      decisionLine: `- D<n> (user, ${at}; answers q-other): Yes.`,
+      question: { answer: { work: "ag-0002" } },
+    });
+    expect((await reader("question", "list", TECH_CREW, "--state", "answered")).json).toMatchObject(
+      {
+        questions: [
+          { id: "q-early" },
+          { answer: { text: "Use the warm palette." }, id: "q-palette" },
+          { id: "q-font" },
+          { id: "q-other" },
+        ],
       },
-    });
-    for (const option of ["--by", "--supersedes"]) {
-      // eslint-disable-next-line no-await-in-loop
-      expect((await project(option, "x")).code, option).toBe(EXIT_USAGE);
-    }
-    expect(await project("--work", `${GAME}:ag-0001`)).toMatchObject({
-      code: EXIT_OK,
-      json: {
-        decision: { id: "ag-0001/D1", question: "q-free" },
-        question: { answer: { work: "ag-0001" }, work: null },
-        workFile: { path, status: "applied", written: true },
-      },
-    });
-    const written = readFileSync(path, "utf8");
-    expect(written).toMatch(/- D1 \(user, .*; answers q-free\): Use the warm palette\./);
-    expect(await project("--work", `${GAME}:ag-0001`)).toMatchObject({
-      code: EXIT_OK,
-      json: { decision: { id: "ag-0001/D1" }, workFile: { written: false } },
-    });
-    expect(await project("--work", `${GAME}:ag-0002`)).toMatchObject({
-      code: EXIT_REFUSED,
-      err: '{"error":"work-mismatch"}\n',
-    });
-    expect(await tech(...answer)).toMatchObject({
-      code: EXIT_OK,
-      json: { decision: { id: "ag-0001/D1" }, duplicate: true },
-    });
-    expect(readFileSync(path, "utf8")).toBe(written);
+    );
   });
 
   it("says a refused answer leaves its question pending and withholding wakes", async () => {
@@ -509,236 +387,11 @@ describe("question commands", () => {
     expect(refused.code).toBe(EXIT_USAGE);
     expect(refused.err).toMatch(/\nHint: run coordination-kit question answer --help\n$/);
     expect(refused.err).not.toContain(hint);
-    // Without --text the question must already be answered.
-    expect(await answer()).toMatchObject({
-      code: EXIT_REFUSED,
-      err: pendingRefusal("question-unanswered", "q-held"),
-    });
+    expect((await answer()).code).toBe(EXIT_USAGE);
     expect((await answer("--text", "Warm.")).code).toBe(EXIT_OK);
     expect(await answer("--text", "Cool.")).toMatchObject({
       code: EXIT_REFUSED,
       err: '{"error":"already-closed"}\n',
-    });
-  });
-
-  it("persists an exact answer without its app's checkout, then projects in receipt order", async () => {
-    const { base, coordinator, reader, tech } = setup();
-    await tech("question", "open", "q-a", "--title", "Palette?", "--work", `${GAME}:ag-0001`);
-    await tech("question", "open", "q-b", "--title", "Font?", "--work", `${GAME}:ag-0001`);
-    const answer = (id: string, text: string) =>
-      tech("question", "answer", id, "--work", `${GAME}:ag-0001`, "--text", text);
-    expect((await answer("q-a", "See /home/fixture/notes.")).err).toContain("text-not-public");
-    expect(
-      (await coordinator("msg", "send", "--to", TECH_CREW, "--body", "Queued work.")).json,
-    ).toMatchObject({ wake: { status: "refused" } });
-    const recorded = await answer("q-a", "Use the warm palette.");
-    expect(recorded.code, recorded.err).toBe(EXIT_OK);
-    expect(recorded.json).toMatchObject({
-      decision: null,
-      question: {
-        answer: {
-          projection: { reason: "app-unavailable", status: "failed" },
-          text: "Use the warm palette.",
-          work: "ag-0001",
-        },
-        state: "answered",
-      },
-      wake: {
-        inboxPending: { command: "msg inbox", count: 1 },
-        status: "refused",
-      },
-      workFile: { path: null, written: false },
-    });
-    expect((await reader("question", "list", "--state", "pending")).json).toMatchObject({
-      questions: [{ id: "q-b" }],
-    });
-    expect((await reader("question", "list", "--state", "answered")).json).toMatchObject({
-      questions: [{ answer: { text: "Use the warm palette." }, id: "q-a" }],
-    });
-    expect((await answer("q-a", "Change the answer.")).err).toContain("already-closed");
-    expect((await coordinator("question", "answer", "q-a")).err).toContain("not-owner");
-
-    const repo = gameRepository(base);
-    const path = join(repo, "docs", "work", "ag-0001.md");
-    writeFileSync(
-      path,
-      WORK_FILE.replace("None yet.", "- D1 (user, 2026-11-18): Existing choice."),
-    );
-    const later = await answer("q-b", "Keep the current font.");
-    expect(later.json).toMatchObject({
-      decision: null,
-      question: { state: "answered" },
-      workFile: { reason: "decision-predecessor-pending", status: "failed" },
-    });
-    expect((await coordinator("store", "rebuild")).code).toBe(EXIT_OK);
-    const repaired = await tech("question", "answer", "q-a");
-    expect(repaired.json).toMatchObject({
-      decision: { id: "ag-0001/D2", question: "q-a" },
-      duplicate: true,
-      workFile: { path, status: "applied", written: true },
-    });
-    expect((await answer("q-b", "Keep the current font.")).json).toMatchObject({
-      decision: { id: "ag-0001/D3", question: "q-b" },
-      duplicate: true,
-      workFile: { status: "applied", written: true },
-    });
-    expect(readFileSync(path, "utf8")).toMatch(
-      /- D1 .*Existing choice.\n- D2 .*Use the warm palette.\n- D3 .*Keep the current font./,
-    );
-  });
-
-  it("keeps one exact receipt out of Markdown and resumes numbering after nine decisions", async () => {
-    const { base, coordinator, reader, tech } = setup();
-    const path = join(gameRepository(base), "docs", "work", "ag-0001.md");
-    const record = async (id: string, text: string) => {
-      await tech("question", "open", id, "--title", "Which shade?", "--work", `${GAME}:ag-0001`);
-      return tech("question", "answer", id, "--text", text);
-    };
-    for (let n = 1; n <= 9; n++) {
-      // Each receipt must be numbered before the next one.
-      // eslint-disable-next-line no-await-in-loop
-      expect((await record(`q-shade-${n}`, `Shade ${n}.`)).json).toMatchObject({
-        decision: { id: `ag-0001/D${n}` },
-      });
-    }
-    const prior = readFileSync(path, "utf8");
-    const decisions = async () =>
-      ((await reader("question", "list")).json?.questions as { decision: string | null }[])
-        .map(({ decision }) => decision)
-        .filter((decision) => decision !== null);
-    const numbered = await decisions();
-    const id = "q-swatch";
-    const exact = "  Keep the café swatch.  ";
-    renameSync(path, `${path}.away`);
-    const receipt = await record(id, exact);
-    expect(receipt.json).toMatchObject({ decision: null, question: { answer: { text: exact } } });
-    renameSync(`${path}.away`, path);
-    expect((await record("q-border", "Use teal.")).json).toMatchObject({
-      workFile: { reason: "decision-predecessor-pending" },
-    });
-    const project = (...args: string[]) => reader("question", "answer", id, ...args);
-    const kept = await project("--store-only", "--work", `${GAME}:ag-0001`);
-    expect(kept.json).toMatchObject({
-      decision: null,
-      duplicate: false,
-      question: { answer: { text: exact, work: "ag-0001" }, state: "answered" },
-      workFile: { path: null, status: "store-only", written: false },
-    });
-    expect(await decisions()).toEqual(numbered);
-    expect(readFileSync(path, "utf8")).toBe(prior);
-    expect((await coordinator("store", "rebuild")).code).toBe(EXIT_OK);
-    const later = await tech("question", "answer", "q-border");
-    expect(later.json).toMatchObject({
-      decision: { id: "ag-0001/D10" },
-      workFile: { written: true },
-    });
-    for (const retry of [
-      await project("--store-only"),
-      await project(),
-      await tech("question", "answer", id, "--text", exact),
-    ]) {
-      expect(retry.json).toMatchObject({ ...kept.json, duplicate: true });
-    }
-    expect((await tech("question", "answer", id, "--text", "Different.")).err).toContain(
-      "already-closed",
-    );
-    expect((await tech("question", "answer", "q-border")).json).toMatchObject({
-      decision: { id: "ag-0001/D10" },
-      workFile: { written: false },
-    });
-    const result = readFileSync(path, "utf8");
-    expect(result).toMatch(/- D10 .*answers q-border.*Use teal\./);
-    expect(result.replace(/- D10 .*\n/, "")).toBe(prior);
-    expect(await decisions()).toHaveLength(10);
-  });
-
-  it("requires an owned, linked, unnumbered receipt and validates optional work before disposition", async () => {
-    const { base, coordinator, reader, tech } = setup();
-    const keep = (...args: string[]) => reader("question", "answer", "--store-only", ...args);
-    expect((await keep()).code).toBe(EXIT_USAGE);
-    expect((await keep("q-test", "--work", "")).code).toBe(EXIT_USAGE);
-    expect((await keep("q-test")).err).toContain("missing");
-    await tech("question", "open", "q-test", "--title", "Colour?");
-    expect((await keep("q-test", "--work", `${GAME}:bad`)).err).toContain("invalid-work");
-    expect((await keep("q-test")).err).toContain("question-unanswered");
-    await tech("question", "answer", "q-test", "--text", "Green.");
-    expect((await keep("q-test")).err).toContain("question-work-required");
-    await tech("question", "answer", "q-test", "--work", `${GAME}:ag-0002`);
-    expect((await keep("q-test", "--work", `${GAME}:ag-0001`)).err).toContain("work-mismatch");
-    expect((await coordinator("question", "answer", "q-test", "--store-only")).err).toContain(
-      "not-owner",
-    );
-    expect((await keep("q-test")).json).toMatchObject({ duplicate: false });
-    gameRepository(base);
-    await tech("question", "open", "q-other", "--title", "Font?", "--work", `${GAME}:ag-0001`);
-    await tech("question", "answer", "q-other", "--text", "Sans.");
-    expect((await keep("q-other")).err).toContain("question-already-numbered");
-    // One call records the answer, supplies its work and keeps it in the store only.
-    await tech("question", "open", "q-once", "--title", "Size?");
-    const once = ["--text", "Large.", "--work", `${GAME}:ag-0001`, "--store-only"];
-    expect((await tech("question", "answer", "q-once", ...once)).json).toMatchObject({
-      decision: null,
-      duplicate: false,
-      question: { answer: { work: "ag-0001" }, state: "answered" },
-      workFile: { status: "store-only", written: false },
-    });
-  });
-
-  it("restores a missing writeback and refuses to overwrite a different line with the same number", async () => {
-    const { base, tech } = setup();
-    const repo = gameRepository(base);
-    const path = join(repo, "docs", "work", "ag-0001.md");
-    await tech("question", "open", "q-a", "--title", "Palette?", "--work", `${GAME}:ag-0001`);
-    const recorded = await tech(
-      "question",
-      "answer",
-      "q-a",
-      "--work",
-      `${GAME}:ag-0001`,
-      "--text",
-      "Yes.",
-    );
-    expect(recorded.json).toMatchObject({ workFile: { status: "applied" } });
-    const written = readFileSync(path, "utf8");
-    writeFileSync(path, WORK_FILE);
-    const project = () => tech("question", "answer", "q-a");
-    expect((await project()).json).toMatchObject({
-      workFile: { status: "applied", written: true },
-    });
-    expect(readFileSync(path, "utf8")).toBe(written);
-
-    const changed = written.replace("Yes.", "Different decision.");
-    writeFileSync(path, changed);
-    expect((await project()).json).toMatchObject({
-      decision: { id: "ag-0001/D1", text: "Yes." },
-      workFile: { reason: "decision-line-conflict", status: "failed", written: false },
-    });
-    expect(readFileSync(path, "utf8")).toBe(changed);
-  });
-
-  it("reports a missing work file or an unavailable main checkout without losing the answer", async () => {
-    const { base, tech } = setup();
-    const repo = gameRepository(base);
-    await tech("question", "open", "q-a", "--title", "Palette?");
-    const result = await tech(
-      "question",
-      "answer",
-      "q-a",
-      "--work",
-      `${GAME}:ag-0002`,
-      "--text",
-      "Yes.",
-    );
-    expect(result.json).toMatchObject({
-      workFile: { reason: "work-file-missing", status: "failed" },
-    });
-    // The remote's HEAD ref names the default branch the main checkout must be on.
-    git(repo, "remote", "add", "origin", join(repo, "unused-remote"));
-    git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
-    git(repo, "checkout", "-q", "-b", "other");
-    expect((await tech("question", "answer", "q-a")).json).toMatchObject({
-      question: { state: "answered" },
-      workFile: { reason: "main-checkout-not-main", status: "failed" },
     });
   });
 });

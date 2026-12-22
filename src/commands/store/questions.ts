@@ -4,7 +4,9 @@
 // pending question adds `pending` to its refusal line: the question and the crew whose wakes it
 // still withholds.
 
+import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { splitCrewKey } from "../../core/address.ts";
@@ -29,8 +31,8 @@ import {
   storeQuestionList,
   storeQuestionOpen,
 } from "../../store/decisions/questionService.ts";
-import { StoreError } from "../../store/types.ts";
-import { appNamed, listApps, mainWorkFile } from "../../work/apps.ts";
+import { appCheckout, appNamed, listApps, workFilePath } from "../../work/apps.ts";
+import { parseDecisions } from "../../workfiles/decisions.ts";
 import { required, text, Usage, type Values } from "../args.ts";
 import { storeContext, storeVerb, workItem, workReference } from "./context.ts";
 import { wellFormedAddress } from "./messages.ts";
@@ -48,8 +50,6 @@ export const QUESTION_OPEN_OPTIONS = {
 export const QUESTION_ANSWER_OPTIONS = {
   by: { type: "string" },
   id: { type: "string" },
-  "store-only": { type: "boolean" },
-  supersedes: { type: "string" },
   text: { type: "string" },
   work: { type: "string" },
 } as const;
@@ -96,15 +96,25 @@ function addresses(values: Values): string[] {
   return value === undefined ? [] : [wellFormedAddress(value)];
 }
 
-/** The answer verbs' context: this host's name and the owner app's main work file. */
+/**
+ * The answer verb's context: this host's name, and the next decision number in the work file in
+ * the main checkout of the owner's app.
+ */
 function answerContext(context: ReturnType<typeof storeContext>): AnswerContext {
   return {
     ...context,
     hostname: hostname(),
-    workFile: (owner, work) => {
-      const git = systemGit(context.env);
-      const app = appNamed(listApps(git, context.layout), splitCrewKey(owner).app);
-      return mainWorkFile(git, app, work);
+    nextDecision: (owner, work) => {
+      try {
+        const apps = listApps(systemGit(context.env), context.layout);
+        const app = appNamed(apps, splitCrewKey(owner).app);
+        const file = readFileSync(join(appCheckout(app), workFilePath(app, work)), "utf8");
+        return (
+          Math.max(0, ...parseDecisions(file).decisions.map(({ id }) => Number(id.slice(1)))) + 1
+        );
+      } catch {
+        return null;
+      }
     },
   };
 }
@@ -112,7 +122,7 @@ function answerContext(context: ReturnType<typeof storeContext>): AnswerContext 
 /**
  * Record the visible prompt and choices with `question open --title TEXT --option LABEL ...`,
  * optionally linking a taken message with `--message UUID`, then `question answer ID --text
- * TEXT` for the exact user reply and permitted scope; repeating it retries the decision line.
+ * TEXT` for the exact user reply and permitted scope.
  * Only after handling within that scope, reconcile the message with `msg close UUID --question
  * ID`.
  */
@@ -202,44 +212,13 @@ function pendingQuestionHint(handler: Handler): Handler {
 }
 
 export const questionAnswer: Handler = pendingQuestionHint(
-  storeVerb("question answer", QUESTION_ANSWER_OPTIONS, async (context, values) => {
+  storeVerb("question answer", QUESTION_ANSWER_OPTIONS, (context, values) => {
     const work = text(values, "work");
-    const answer = text(values, "text");
-    if (answer === undefined) {
-      for (const name of ["by", "supersedes"]) {
-        if (values[name] !== undefined) {
-          throw new Usage(`--${name} needs --text`, { kind: "missing", name: "text" });
-        }
-      }
-    }
-    try {
-      return await storeQuestionAnswer(answerContext(context), required(values, "id"), {
-        ...(answer === undefined
-          ? {}
-          : {
-              answer: {
-                text: answer,
-                ...optional("by", text(values, "by")),
-                ...optional("supersedes", text(values, "supersedes")),
-              },
-            }),
-        ...(values["store-only"] === true ? { storeOnly: true } : {}),
-        ...(work === undefined ? {} : { work: workItem(context, work) }),
-      });
-    } catch (error) {
-      // Only `--supersedes` needs a work ID before one is recorded.
-      if (
-        error instanceof StoreError &&
-        error.code === "question-work-required" &&
-        values.supersedes !== undefined
-      ) {
-        throw new Usage("--supersedes needs --work when the question has no work item", {
-          kind: "missing",
-          name: "work",
-        });
-      }
-      throw error;
-    }
+    return storeQuestionAnswer(answerContext(context), required(values, "id"), {
+      text: required(values, "text"),
+      ...optional("by", text(values, "by")),
+      ...(work === undefined ? {} : { work: workItem(context, work) }),
+    });
   }),
 );
 

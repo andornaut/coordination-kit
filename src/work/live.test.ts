@@ -1134,7 +1134,7 @@ describe("apps sharing one checkout", () => {
     expect(workReady(alpha, item).record.state).toBe("ready");
   });
 
-  it("writes a question's decision line into its app's work file, not the checkout root's", async () => {
+  it("numbers a question's decision line from its app's work file, not the checkout root's", async () => {
     const fixture = monorepo();
     const layout = loadLayout(fixture.root);
     registerSessions(layout, [{ conversation: ALPHA, crew: "alpha" }]);
@@ -1183,14 +1183,9 @@ describe("apps sharing one checkout", () => {
     ).toMatchObject({ err: '{"error":"work-app-required"}\n', exit: EXIT_REFUSED });
     const answered = await run(fixture.root, "question", "answer", "q-alpha", "--text", "Yes.");
     expect(answered.exit, answered.err).toBe(EXIT_OK);
-    const path = join(fixture.root, "apps/alpha/docs/work/al-0001.md");
-    expect(JSON.parse(answered.out).workFile).toMatchObject({
-      path,
-      status: "applied",
-      written: true,
-    });
-    expect(readFileSync(path, "utf8")).toMatch(
-      /^- D1 \(user, \d{4}-\d{2}-\d{2}; answers q-alpha\): Yes\.$/m,
+    // The root has no docs/work/al-0001.md, so a number shows that the app's file was read.
+    expect(JSON.parse(answered.out).decisionLine).toMatch(
+      /^- D1 \(user, \d{4}-\d{2}-\d{2}; answers q-alpha\): Yes\.$/,
     );
     expect(existsSync(join(fixture.root, "docs/work/al-0001.md"))).toBe(false);
   });

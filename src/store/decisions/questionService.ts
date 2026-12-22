@@ -1,11 +1,7 @@
 // The question and hold verbs as the CLI runs them: identify the caller from its session
 // (or as the operator), apply one owner-checked write, then, when the write may have cleared a
-// crew's last wake guard, wake that crew. A recorded answer is projected
-// separately onto the question owner's main work file, left unstaged, once it has a work item.
-import { readFileSync } from "node:fs";
-
+// crew's last wake guard, wake that crew. An answer prints the decision line its work file takes.
 import { splitCrewKey } from "../../core/address.ts";
-import { WORK_ID } from "../../core/ids.ts";
 import { sessionNamed } from "../../registry/crews.ts";
 import { addressedCrews } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
@@ -13,46 +9,31 @@ import type { Store } from "../db.ts";
 import { messageRows } from "../messages/messages.ts";
 import { wakeContext, wakeRecipient, type WakeStatus } from "../messages/wake.ts";
 import { identifyCaller, identifySession } from "../sessions/identity.ts";
-import { type Actor, ensure, StoreError, type WorkItem, type WorkRef } from "../types.ts";
+import { ensure, type WorkItem, type WorkRef } from "../types.ts";
 import {
-  appendDecisionLine,
-  decisionLine,
-  fileDecisionNumbers,
-  type WorkFileTarget,
-} from "./decisionLine.ts";
-import {
-  type AnswerRequest,
-  assignAnswerWork,
   cancelQuestion,
-  type DecisionRow,
-  getQuestionDecision,
   type HoldState,
   holdTarget,
   type HoldView,
-  keepAnswerInStore,
   listHolds,
   listQuestions,
-  numberRecordedAnswer,
   openQuestion,
   type QuestionOption,
   questionOwner,
   type QuestionState,
   type QuestionView,
-  type RecordedAnswer,
   recordQuestionAnswer,
-  recordQuestionProjection,
   releaseHold,
   setHold,
 } from "./questions.ts";
 
 /**
- * The answer verbs' context: the host name decision text must not contain, and the work file a
- * decision line of `owner`'s question goes to: `<app path>/docs/work/<work>.md` in the main
- * checkout of the owner's app.
+ * The answer verb's context: the host name decision text must not contain, and the next free
+ * decision number of work item `work` of `owner`'s app, or null when its work file cannot be read.
  */
 export interface AnswerContext extends StoreServiceContext {
   readonly hostname: string;
-  readonly workFile: (owner: string, work: string) => WorkFileTarget;
+  readonly nextDecision: (owner: string, work: string) => number | null;
 }
 
 export interface QuestionOutput {
@@ -61,24 +42,15 @@ export interface QuestionOutput {
   readonly duplicate: boolean;
 }
 
-interface AnswerProjectionOutput extends QuestionOutput {
-  readonly decision: DecisionRow | null;
-  /** The main checkout work file, left unstaged when changed. */
-  readonly workFile: {
-    readonly path: string | null;
-    readonly written: boolean;
-    readonly status: RecordedAnswer["projection"]["status"];
-    readonly reason: string | null;
-  };
-}
-
 interface OwnerWake {
   readonly status: WakeStatus;
   /** When a direct wake could not surface the messages, the caller can pull them when safe. */
   readonly inboxPending?: { readonly count: number; readonly command: "msg inbox" };
 }
 
-export interface AnswerOutput extends AnswerProjectionOutput {
+export interface AnswerOutput extends QuestionOutput {
+  /** The line for the work file's Decisions section, with `D<n>` when its number is unknown. */
+  readonly decisionLine: string;
   readonly wake: OwnerWake;
 }
 
@@ -142,173 +114,31 @@ export async function storeQuestionOpen(
   }));
 }
 
-function fileResult<T>(operation: () => T): { value: T } | { reason: string } {
-  try {
-    return { value: operation() };
-  } catch (error) {
-    return { reason: error instanceof StoreError ? error.code : "work-file-io-failed" };
-  }
-}
-
-const ALLOCATION_FAILURES = new Set([
-  "decision-numbers-exhausted",
-  "decision-predecessor-pending",
-  "invalid-supersedes",
-]);
-
-function projectAnswer(
-  store: Store,
-  actor: Actor,
-  result: { readonly question: QuestionView; readonly duplicate: boolean },
-  workFile: () => WorkFileTarget,
-): AnswerProjectionOutput {
-  const { id } = result.question;
-  function finish(
-    path: string | null,
-    write: { value: boolean } | { reason: string },
-  ): AnswerProjectionOutput {
-    const projection: RecordedAnswer["projection"] =
-      "reason" in write
-        ? { reason: write.reason, status: "failed" }
-        : { reason: null, status: "applied" };
-    return {
-      decision: getQuestionDecision(store, actor, id),
-      duplicate: result.duplicate,
-      question: recordQuestionProjection(store, actor, id, projection),
-      schema: 1,
-      workFile: { path, written: "value" in write && write.value, ...projection },
-    };
-  }
-
-  // The receipt is already durable. Numbering commits before the file write, so a retry after a
-  // process interruption can always recognise and verify the exact projected line.
-  const allocation = store.transaction(() => {
-    const file = fileResult(workFile);
-    if ("reason" in file) {
-      return finish(null, file);
-    }
-    const { path } = file.value;
-    const numbers = fileResult(() => fileDecisionNumbers(readFileSync(path, "utf8")));
-    if ("reason" in numbers) {
-      return finish(path, numbers);
-    }
-    try {
-      return numberRecordedAnswer(store, actor, id, numbers.value);
-    } catch (error) {
-      if (error instanceof StoreError && ALLOCATION_FAILURES.has(error.code)) {
-        return finish(path, { reason: error.code });
-      }
-      throw error;
-    }
-  });
-  if ("schema" in allocation) {
-    return allocation;
-  }
-  return store.transaction(() => {
-    const file = fileResult(workFile);
-    if ("reason" in file) {
-      return finish(null, file);
-    }
-    const { path } = file.value;
-    const { decision, n } = allocation;
-    return finish(
-      path,
-      fileResult(() =>
-        appendDecisionLine(
-          path,
-          n,
-          decisionLine({
-            at: decision.at,
-            by: decision.by,
-            n,
-            question: decision.question,
-            supersedes: decision.supersedes?.split("/").at(-1) ?? null,
-            text: decision.text,
-          }),
-        ),
-      ),
-    );
-  });
-}
-
-/** No Markdown access for unlinked or permanently store-only answers. */
-function skippedProjection(result: {
-  readonly question: QuestionView;
-  readonly duplicate: boolean;
-}): AnswerProjectionOutput {
-  return {
-    decision: null,
-    duplicate: result.duplicate,
-    question: result.question,
-    schema: 1,
-    workFile:
-      result.question.answer!.projection.status === "store-only"
-        ? { path: null, reason: null, status: "store-only", written: false }
-        : { path: null, reason: "question-work-required", status: "pending", written: false },
-  };
-}
-
-/** An answer request whose work reference names its app. */
-type AnswerWorkRequest = Omit<AnswerRequest, "work"> & { readonly work?: WorkItem };
-
 /**
- * `question answer`: `text` records the answer (with `by` and `supersedes`), or repeats a recorded
- * one; without it the question must already be answered. `work` supplies the answer's work item,
- * and `storeOnly` keeps an unnumbered answer in the store only instead of projecting it.
- */
-export interface AnswerCommand {
-  readonly answer?: Omit<AnswerWorkRequest, "work">;
-  readonly work?: WorkItem;
-  readonly storeOnly?: boolean;
-}
-
-/**
- * Record or repeat the answer, supply its work item, then independently attempt its Markdown
- * projection and a wake of the question's owner. Every step is idempotent, so repeating
- * the command retries a failed projection. An answer with no work item closes the question and
- * reports its projection pending until a later `question answer ID --work` supplies one. The
- * decision line goes to `<app path>/docs/work/<id>.md` in the main checkout of the owner's app.
+ * `question answer`: record the answer, or repeat a recorded one, then wake the question's owner.
+ * The work item defaults to the question's and must belong to the owner's app.
  */
 export function storeQuestionAnswer(
   context: AnswerContext,
   id: string,
-  command: AnswerCommand,
+  request: { readonly text: string; readonly by?: string; readonly work?: WorkItem },
 ): Promise<AnswerOutput> {
-  const crews = registry(context);
-  const actor = identifyCaller(crews, context.env, context.layout);
+  const actor = identifyCaller(registry(context), context.env, context.layout);
   return withStore(context, async (store) => {
     // An unknown question is refused by the answer itself.
-    const questionCrew = questionOwner(store, id);
-    const workOf = (work: WorkItem) =>
-      questionCrew === null ? work.id : ownedWork(questionCrew, work);
-    const work = command.work === undefined ? undefined : workOf(command.work);
-    ensure(work === undefined || WORK_ID.test(work), "invalid-work");
-    const recorded = recordQuestionAnswer(
-      context.hostname,
-      store,
-      actor,
-      id,
-      command.answer === undefined
-        ? undefined
-        : { ...command.answer, ...(work === undefined ? {} : { work }) },
-    );
-    let result =
-      work === undefined || command.answer !== undefined
-        ? recorded
-        : { ...recorded, question: assignAnswerWork(store, actor, id, work).question };
-    if (command.storeOnly === true) {
-      const kept = keepAnswerInStore(store, actor, id);
-      result = { duplicate: result.duplicate && kept.duplicate, question: kept.question };
-    }
-    const owner = result.question.crew;
-    const answerWork = result.question.answer!.work;
-    const projected =
-      answerWork === null || result.question.answer!.projection.status === "store-only"
-        ? skippedProjection(result)
-        : projectAnswer(store, actor, result, () => context.workFile(owner, answerWork));
+    const owner = questionOwner(store, id);
+    const { work, ...answer } = request;
+    const result = recordQuestionAnswer(context.hostname, store, actor, id, {
+      ...answer,
+      ...(work === undefined ? {} : { work: owner === null ? work.id : ownedWork(owner, work) }),
+    });
+    const { at, by, text, work: item } = result.question.answer!;
+    const n = item === null ? null : context.nextDecision(result.question.crew, item);
     return {
-      ...projected,
-      wake: await wakeOwner(context, store, owner),
+      ...result,
+      decisionLine: `- D${n ?? "<n>"} (${by}, ${at.slice(0, 10)}; answers ${id}): ${text}`,
+      schema: 1,
+      wake: await wakeOwner(context, store, result.question.crew),
     };
   });
 }

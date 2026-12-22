@@ -1,12 +1,11 @@
 // The configured apps as work sees them. An app is a directory inside some Git checkout, and
 // several apps may share one checkout. Each app keeps its work files in `<app path>/docs/work/`
 // on its checkout's default branch, and its store records under the app ID.
-import { existsSync, lstatSync, realpathSync } from "node:fs";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 
 import type { Layout } from "../core/configuration/layout.ts";
 import { type GitRunner, outsideRepository, repositoryRoot } from "../core/git.ts";
-import type { WorkFileTarget } from "../store/decisions/decisionLine.ts";
 import type { Renames } from "../store/renames.ts";
 import { ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
 import { errorText, failureReason } from "./failure.ts";
@@ -309,31 +308,4 @@ export function resolveItem(
     throw new StoreError("work-app-required");
   }
   return { app, id };
-}
-
-/**
- * `<app path>/docs/work/<work>.md` in the main checkout of `app`, where `question answer` writes a
- * decision line. Refuses as appCheckout does when the checkout cannot be read,
- * `app-unavailable` when its branch cannot be read, `main-checkout-not-main` when that checkout is
- * not on the default branch, and `work-file-missing` when the file is absent.
- */
-export function mainWorkFile(git: GitRunner, app: App, work: string): WorkFileTarget {
-  const checkout = appCheckout(app);
-  let branch: string;
-  try {
-    branch = git(checkout, ["symbolic-ref", "--quiet", "--short", "HEAD"]).trim();
-  } catch {
-    throw new StoreError("app-unavailable");
-  }
-  if (branch !== app.branch) {
-    throw new StoreError("main-checkout-not-main");
-  }
-  const path = join(checkout, workFilePath(app, work));
-  if (!existsSync(path)) {
-    throw new StoreError("work-file-missing");
-  }
-  if (!lstatSync(path).isFile()) {
-    throw new StoreError("work-file-not-regular");
-  }
-  return { checkout, path };
 }

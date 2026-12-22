@@ -83,7 +83,7 @@ events.
 Setup and everyday coordination do not need it. `ck store prune` holds the writer lock while it
 writes a fresh journal of the events that still carry live state and swaps it in. Open messages,
 outstanding wakes, each crew's latest session, open work records and the finish of each finished
-item, and every question, decision, hold, rename and retirement stay. Closed messages, settled wakes,
+item, and every question, hold and rename stay. Closed messages, settled wakes,
 earlier sessions and the other events of finished work go. Writers that meet the lock wait, then
 retry on the transient `journal-busy`. An interrupted prune leaves the old or the new journal
 whole; the next command finishes or discards the swap.

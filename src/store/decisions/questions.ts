@@ -1,9 +1,8 @@
-// Questions, holds and decisions over the store. A question is a pending prompt owned by one crew;
-// answering it closes it and records the exact answer, which becomes a typed decision once a work
-// item is linked. A hold is owned by the caller that set it, holds a crew, every crew of an app or a
-// work item, and only its owner (or the operator) releases it. Every writer trusts its `actor`:
-// the CLI resolves it from the session first, and these functions refuse any other owner's
-// record unless the caller is the operator.
+// Questions and holds over the store. A question is a pending prompt owned by one crew; answering
+// it closes it and records the exact answer. A hold is owned by the caller that set it, holds a
+// crew, every crew of an app or a work item, and only its owner (or the operator) releases it.
+// Every writer trusts its `actor`: the CLI resolves it from the session first, and these functions
+// refuse any other owner's record unless the caller is the operator.
 import { SLUG_PATTERN, splitCrewKey } from "../../core/address.ts";
 import { isCanonicalUuid, WORK_ID } from "../../core/ids.ts";
 import { privateText } from "../../core/privateText.ts";
@@ -56,7 +55,6 @@ export interface HoldView {
 export const RECORD_ID = /^[a-z0-9][a-z0-9-]{0,127}$/;
 /** A hold ID as `hold release` accepts it. */
 const HOLD_REF = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/;
-const DECISION_REF = /^D([1-9][0-9]{0,5})$/;
 const BY = CREW;
 const MAX_OPTIONS = 8;
 
@@ -80,42 +78,19 @@ export interface QuestionView {
   readonly state: QuestionState;
   readonly openedAt: string;
   readonly closedAt: string | null;
-  /** The decision that answered it. */
-  readonly decision: string | null;
   /** The cancellation reason. */
   readonly reason: string | null;
-  /** Durable answer and the latest Markdown projection outcome, when tracked. */
   readonly answer?: RecordedAnswer;
   readonly codex?: CodexQuestion;
   readonly dependsOn?: readonly WorkRef[];
 }
 
-/** A typed decision record, the store mirror of a work file's `- D<n> (...)` line. */
-export interface DecisionRow {
-  /** `<work>/D<n>`. */
-  readonly id: string;
-  readonly work: string;
-  readonly question: string;
-  readonly by: string;
-  readonly at: string;
-  /** The crew whose session recorded it: the question's owner. */
-  readonly crew: string;
-  /** `<work>/D<k>`, or null. */
-  readonly supersedes: string | null;
-  readonly text: string;
-}
-
 export interface RecordedAnswer {
   readonly at: string;
   readonly by: string;
-  readonly supersedes: string | null;
   readonly text: string;
-  /** The work item it projects into; null until `question answer --work` supplies one. */
+  /** The work item its decision line belongs to, or null. */
   readonly work: string | null;
-  readonly projection: {
-    readonly status: "pending" | "failed" | "applied" | "store-only";
-    readonly reason: string | null;
-  };
 }
 
 type Row = ProjectionRow;
@@ -169,25 +144,8 @@ export function publicText(hostname: string, value: string): string {
   return value;
 }
 
-function withAnswer(store: Reader, row: Row): Row {
-  const answer = store.index.get("question_answers", [row.id!]);
-  return answer === undefined
-    ? row
-    : {
-        ...row,
-        answer_at: answer.at!,
-        answer_by: answer.by!,
-        answer_reason: answer.reason!,
-        answer_status: answer.status!,
-        answer_supersedes: answer.supersedes!,
-        answer_text: answer.text!,
-        answer_work: answer.work!,
-      };
-}
-
 function questionRow(store: Reader, id: string): Row | undefined {
-  const row = store.index.get("questions", [id]);
-  return row === undefined ? undefined : withAnswer(store, row);
+  return store.index.get("questions", [id]);
 }
 
 function recordedAnswer(row: Row): RecordedAnswer | undefined {
@@ -197,11 +155,6 @@ function recordedAnswer(row: Row): RecordedAnswer | undefined {
   return {
     at: row.answer_at as string,
     by: row.answer_by as string,
-    projection: {
-      reason: row.answer_reason as string | null,
-      status: row.answer_status as RecordedAnswer["projection"]["status"],
-    },
-    supersedes: row.answer_supersedes as string | null,
     text: row.answer_text as string,
     work: (row.answer_work as string | null) ?? null,
   };
@@ -266,7 +219,6 @@ function questionView(store: Reader, row: Row): QuestionView {
     closedAt: nullable("closed_at"),
     ...(codex === undefined ? {} : { codex }),
     crew: row.crew as string,
-    decision: nullable("decision"),
     id: row.id as string,
     openedAt: row.opened_at as string,
     options: parseOptions(row.options),
@@ -429,75 +381,12 @@ function ownQuestion(store: Store, actor: Actor, id: string): Row {
   return row;
 }
 
-function decisionRow(row: Row): DecisionRow {
-  return {
-    at: row.at as string,
-    by: row.by as string,
-    crew: row.crew as string,
-    id: row.id as string,
-    question: row.question as string,
-    supersedes: (row.supersedes as string | null) ?? null,
-    text: row.text as string,
-    work: row.work as string,
-  };
-}
-
-/**
- * An owned question's recorded work can supply the answer's target. Without either, the answer
- * is recorded with no work and is numbered once `question project --work` supplies one.
- */
+/** An answer to an owned question; its work item defaults to the question's. */
 export interface AnswerRequest {
   readonly work?: string;
   readonly text: string;
   /** `user` unless another decider is named. */
   readonly by?: string;
-  /** `D<k>` of the same work item. */
-  readonly supersedes?: string;
-}
-
-export interface AnswerResult extends QuestionResult {
-  readonly decision: DecisionRow;
-  /** The decision's number in its work item. */
-  readonly n: number;
-}
-
-type AnswerDetails = Pick<RecordedAnswer, "by" | "supersedes" | "text" | "work">;
-/** An answer with its work item, ready for numbering. */
-type LinkedAnswer = AnswerDetails & { readonly work: string };
-
-function validatedAnswer(
-  hostname: string,
-  input: Omit<AnswerRequest, "work"> & { readonly work: string | null },
-): AnswerDetails {
-  ensure(input.work === null || WORK_ID.test(input.work), "invalid-work");
-  const decisionText = publicText(hostname, input.text);
-  const by = input.by ?? "user";
-  ensure(BY.test(by), "invalid-by");
-  const ref = input.supersedes === undefined ? null : DECISION_REF.exec(input.supersedes);
-  ensure(input.supersedes === undefined || ref !== null, "invalid-supersedes");
-  // A superseded decision is numbered within one work item, so it needs that item.
-  ensure(ref === null || input.work !== null, "question-work-required");
-  return {
-    by,
-    supersedes: ref === null ? null : `${input.work}/D${ref[1]}`,
-    text: decisionText,
-    work: input.work,
-  };
-}
-
-/** The same answer; a recorded answer without work matches a repeat that now names one. */
-function matchesAnswer(recorded: AnswerDetails | undefined, answer: AnswerDetails): boolean {
-  return (
-    recorded !== undefined &&
-    (recorded.work === answer.work || recorded.work === null) &&
-    recorded.text === answer.text &&
-    recorded.by === answer.by &&
-    recorded.supersedes === answer.supersedes
-  );
-}
-
-function linkedDecision(store: Store, question: Row): Row | undefined {
-  return question.decision == null ? undefined : store.index.get("decisions", [question.decision]);
 }
 
 /** Explicit answers to native prompts come from the user; other questions accept any `by`. */
@@ -514,229 +403,44 @@ function validatePromptRespondent(store: Store, row: Row, by: string): void {
   );
 }
 
-/** Return the caller's numbered decision when it has already been allocated. */
-export function getQuestionDecision(store: Store, actor: Actor, id: string): DecisionRow | null {
-  const row = linkedDecision(store, ownQuestion(store, actor, id));
-  return row === undefined ? null : decisionRow(row);
-}
-
-/** Link a recorded answer that has no work item to `work`, in a `question.answer-work` event. */
-function appendAnswerWork(store: Store, actor: Actor, id: string, work: string): void {
-  store.append({
-    actor,
-    key: `question.answer-work:${id}`,
-    kind: "question.answer-work",
-    payload: { id, work },
-  });
-}
-
 /**
- * Record the exact answer independently of numbering and filesystem access, or verify a retry.
- * The owning crew answers from any of its sessions; native evidence never gates it. Without a work ID
- * from the request, the question or an earlier answer, the answer is recorded with no work and
- * still closes the question. Repeating that answer with a work ID links it to that item.
+ * Record the exact answer, which closes the question. The owning crew answers from any of its
+ * sessions; native evidence never gates it. Repeating the recorded answer is a no-op
+ * (`duplicate: true`); any other answer to a closed question is `already-closed`.
  */
 export function recordQuestionAnswer(
   hostname: string,
   store: Store,
   actor: Actor,
   id: string,
-  input?: AnswerRequest,
+  input: AnswerRequest,
 ): QuestionResult {
+  ensure(input.work === undefined || WORK_ID.test(input.work), "invalid-work");
+  const text = publicText(hostname, input.text);
+  const by = input.by ?? "user";
+  ensure(BY.test(by), "invalid-by");
   return store.transaction(() => {
     const row = ownQuestion(store, actor, id);
-    const existing = recordedAnswer(row);
-    if (input === undefined) {
-      ensure(existing !== undefined, "question-unanswered");
-    }
-    const work = input?.work ?? (row.work as string | null) ?? existing?.work ?? null;
-    const answer = input === undefined ? existing! : validatedAnswer(hostname, { ...input, work });
-    ensure(row.work == null || row.work === answer.work, "work-mismatch");
-    const duplicate = row.state !== "pending";
-    ensure(!duplicate || existing?.work == null || existing.work === answer.work, "work-mismatch");
-    ensure(!duplicate || matchesAnswer(existing, answer), "already-closed");
-    if (existing !== undefined) {
-      if (existing.work === null && answer.work !== null) {
-        appendAnswerWork(store, actor, id, answer.work);
-      }
-    } else {
-      validatePromptRespondent(store, row, answer.by);
-      store.append({
-        actor,
-        key: `question.answer-recorded:${id}`,
-        kind: "question.answer-recorded",
-        payload: {
-          by: answer.by,
-          id,
-          supersedes: answer.supersedes,
-          text: answer.text,
-          work: answer.work,
-        },
-      });
-    }
-    return { duplicate, question: questionView(store, questionRow(store, id)!) };
-  });
-}
-
-/**
- * Supply the work item for the caller's recorded answer. Repeating the same work ID is a no-op
- * (`duplicate: true`); another ID once the answer has one is `work-mismatch`.
- */
-export function assignAnswerWork(
-  store: Store,
-  actor: Actor,
-  id: string,
-  work: string,
-): QuestionResult {
-  ensure(WORK_ID.test(work), "invalid-work");
-  return store.transaction(() => {
-    const row = ownQuestion(store, actor, id);
-    const receipt = recordedAnswer(row);
-    ensure(receipt !== undefined, "question-unanswered");
-    if (receipt.work !== null) {
-      ensure(receipt.work === work, "work-mismatch");
+    const work = input.work ?? (row.work as string | null) ?? null;
+    ensure(row.work == null || row.work === work, "work-mismatch");
+    if (row.state !== "pending") {
+      const recorded = recordedAnswer(row);
+      ensure(
+        recorded?.text === text &&
+          recorded.by === by &&
+          (input.work === undefined || recorded.work === work),
+        "already-closed",
+      );
       return { duplicate: true, question: questionView(store, row) };
     }
-    appendAnswerWork(store, actor, id, work);
+    validatePromptRespondent(store, row, by);
+    store.append({
+      actor,
+      key: `question.answer-recorded:${id}`,
+      kind: "question.answer-recorded",
+      payload: { by, id, text, work },
+    });
     return { duplicate: false, question: questionView(store, questionRow(store, id)!) };
-  });
-}
-
-function numberDecision(
-  store: Store,
-  actor: Actor,
-  id: string,
-  answer: LinkedAnswer,
-  fileNumbers: readonly number[],
-): AnswerResult {
-  const row = ownQuestion(store, actor, id);
-  validatePromptRespondent(store, row, answer.by);
-  ensure(row.work == null || row.work === answer.work, "work-mismatch");
-  const receipt = recordedAnswer(row);
-  ensure(receipt?.projection.status !== "store-only", "question-store-only");
-  const recorded = linkedDecision(store, row);
-  if (recorded !== undefined) {
-    const decision = decisionRow(recorded);
-    ensure(matchesAnswer(decision, answer), "already-closed");
-    return { decision, duplicate: true, n: Number(recorded.n), question: questionView(store, row) };
-  }
-  ensure(row.state === "pending" || matchesAnswer(receipt, answer), "already-closed");
-  // Answers join their work item's numbering order when their work is recorded.
-  const workSeq = (item: Row | undefined) => Number(item?.work_seq ?? item?.seq ?? Infinity);
-  const answerSeq = workSeq(store.index.get("question_answers", [id]));
-  const predecessor = store.index.rows("question_answers").some((item) => {
-    if (item.status === "store-only" || item.work !== answer.work || workSeq(item) >= answerSeq) {
-      return false;
-    }
-    const question = store.index.get("questions", [item.id!]);
-    return question !== undefined && question.decision == null;
-  });
-  ensure(!predecessor, "decision-predecessor-pending");
-  const stored = store.index
-    .rows("decisions")
-    .filter((item) => item.work === answer.work)
-    .map((item) => Number(item.n));
-  const known = new Set([...stored, ...fileNumbers]);
-  const superseded = answer.supersedes?.split("/D").at(-1);
-  ensure(superseded === undefined || known.has(Number(superseded)), "invalid-supersedes");
-  const n = Math.max(0, ...known) + 1;
-  ensure(n <= 999999, "decision-numbers-exhausted");
-  store.append({
-    actor,
-    key: `question.answered:${id}`,
-    kind: "question.answered",
-    payload: {
-      ...(receipt === undefined ? {} : { answeredAt: receipt.at }),
-      by: answer.by,
-      crew: row.crew as string,
-      id,
-      n,
-      supersedes: answer.supersedes,
-      text: answer.text,
-      work: answer.work,
-    },
-  });
-  const updated = questionRow(store, id)!;
-  return {
-    decision: decisionRow(linkedDecision(store, updated)!),
-    duplicate: false,
-    n,
-    question: questionView(store, updated),
-  };
-}
-
-/** Allocate or retrieve a numbered decision for a durable answer under the store write lock. */
-export function numberRecordedAnswer(
-  store: Store,
-  actor: Actor,
-  id: string,
-  fileNumbers: readonly number[],
-): AnswerResult {
-  return store.transaction(() => {
-    const receipt = recordedAnswer(ownQuestion(store, actor, id));
-    ensure(receipt !== undefined, "question-unanswered");
-    const { work } = receipt;
-    ensure(work !== null, "question-work-required");
-    return numberDecision(store, actor, id, { ...receipt, work }, fileNumbers);
-  });
-}
-
-/** A terminal alternative to numbering. Never create or relink a receipt here. */
-export function keepAnswerInStore(
-  store: Store,
-  actor: Actor,
-  id: string,
-  work?: string,
-): QuestionResult {
-  ensure(work === undefined || WORK_ID.test(work), "invalid-work");
-  return store.transaction(() => {
-    const row = ownQuestion(store, actor, id);
-    ensure(row.decision == null, "question-already-numbered");
-    const receipt = recordedAnswer(row);
-    ensure(row.state === "answered" && receipt !== undefined, "question-unanswered");
-    ensure(receipt.work !== null, "question-work-required");
-    ensure(work === undefined || work === receipt.work, "work-mismatch");
-    const duplicate = receipt.projection.status === "store-only";
-    if (!duplicate) {
-      // Reserve the mutually exclusive numbering key.
-      store.append({
-        actor,
-        key: `question.answered:${id}`,
-        kind: "question.projection",
-        payload: { id, reason: null, status: "store-only" },
-      });
-    }
-    return { duplicate, question: questionView(store, questionRow(store, id)!) };
-  });
-}
-
-/** Record a changed projection outcome; repeated identical observations are no-ops. */
-export function recordQuestionProjection(
-  store: Store,
-  actor: Actor,
-  id: string,
-  projection: RecordedAnswer["projection"],
-): QuestionView {
-  return store.transaction(() => {
-    const row = ownQuestion(store, actor, id);
-    const receipt = recordedAnswer(row);
-    ensure(receipt !== undefined, "question-unanswered");
-    ensure(
-      projection.status !== "store-only" && receipt.projection.status !== "store-only",
-      "question-store-only",
-    );
-    if (
-      receipt.projection.status !== projection.status ||
-      receipt.projection.reason !== projection.reason
-    ) {
-      store.append({
-        actor,
-        key: `question.projection:${id}:${store.head().seq + 1}`,
-        kind: "question.projection",
-        payload: { id, ...projection },
-      });
-    }
-    return questionView(store, questionRow(store, id)!);
   });
 }
 
@@ -785,7 +489,7 @@ export function listQuestions(
         states.includes(row.state as QuestionState),
     )
     .sort((a, b) => Number(a.opened_seq) - Number(b.opened_seq))
-    .map((row) => questionView(store, withAnswer(store, row)));
+    .map((row) => questionView(store, row));
 }
 
 /**

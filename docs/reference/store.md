@@ -18,7 +18,6 @@ Projections and event reads map former app IDs, crew keys and session names thro
 `name.renamed` event that [app rename and crew rename](commands.md#app-rename-and-crew-rename)
 record, `{kind, from, to, sessions?: [{from, to}]}`, including app IDs inside event keys such as
 `work.started:APP:WORK_ID`. An event recorded after a rename keeps the name it recorded.
-`app.retired` events, which `app retire` recorded before 27.0.0, change no projection.
 
 ## Filesystem layout
 
@@ -97,18 +96,20 @@ The committed journal is append-only.
 
 Coordination Kit writes these kinds:
 
-| Family    | Kinds                                                                                                                                   |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Messages  | `msg.sent`, `msg.taken`, `msg.closed`                                                                                                   |
-| Wakes     | `wake.claimed`, `wake.completed`, `wake.refused`, `wake.coalesced`                                                                      |
-| Questions | `question.opened`, `question.answer-recorded`, `question.answer-work`, `question.answered`, `question.projection`, `question.cancelled` |
-| Holds     | `hold.set`, `hold.released`                                                                                                             |
-| Sessions  | `session.started`, `session.left`                                                                                                       |
-| Work      | `work.started`, `work.taken`, `work.dropped`, `work.blocked`, `work.unblocked`, `work.ready`, `work.finished`                           |
-| Names     | `name.renamed`, `app.retired`                                                                                                           |
+| Family    | Kinds                                                                                                         |
+| --------- | ------------------------------------------------------------------------------------------------------------- |
+| Messages  | `msg.sent`, `msg.taken`, `msg.closed`                                                                         |
+| Wakes     | `wake.claimed`, `wake.completed`, `wake.refused`, `wake.coalesced`                                            |
+| Questions | `question.opened`, `question.answer-recorded`, `question.cancelled`                                           |
+| Holds     | `hold.set`, `hold.released`                                                                                   |
+| Sessions  | `session.started`, `session.left`                                                                             |
+| Work      | `work.started`, `work.taken`, `work.dropped`, `work.blocked`, `work.unblocked`, `work.ready`, `work.finished` |
+| Names     | `name.renamed`                                                                                                |
 
 A kind without a projection is still stored and chained, so a later projection can read it on its
-next rebuild.
+next rebuild. Journals of releases before 27.0.0 also hold `app.retired`, which projects
+nothing, and `question.answer-work`, `question.answered` and `question.projection`, from which the
+`questions` projection reads the answers they record.
 
 Projections, rebuilt from the events:
 
@@ -118,7 +119,7 @@ Projections, rebuilt from the events:
 - `wake_state`, `wake_failures`, `wakes` and `message_wakes`: per session, the wake it has not
   read since; per crew, the refused and failed wakes since the last inbox read; the wake log; the
   wake evidence of each message.
-- `questions`, `question_answers`, `decisions` and `holds`, with the Codex question records.
+- `questions` and `holds`, with the Codex question records.
 - `work`: [work records](#work-records).
 - `sessions`: the latest session start per session.
 
@@ -293,25 +294,21 @@ pause stays in the native queue.
   `_` in the crew key written as `-` (`q-archies-dog-walks-tech-3`). Reopening an ID with the same
   owner, title, work, message and options is a no-op (`duplicate: true`); any other reuse is
   `id-conflict`.
-- `question answer Q [--work W] --text T [--by user|CREW] [--supersedes Dk]` records the exact
-  answer in `question.answer-recorded`, closes the question, then projects the
-  [decision line](#decision-lines). The recorded work ID is the default; a different one is
-  `work-mismatch`. `--by` defaults to `user`.
-- Without a work ID from `--work`, the question or an earlier answer, the answer is recorded with
-  `work: null`. It still closes the question, but no decision is numbered: the output has
-  `decision: null` and `workFile.reason` `question-work-required`. `--supersedes` needs a work ID.
-- Repeating `question answer Q`, with the same `--text` or none, retries the projection of the
-  recorded answer, and `--work W` supplies the work item of an answer recorded without one
-  (`question.answer-work`). `--store-only` permanently keeps an answered, linked, unnumbered
-  question in the store: the output has `decision: null` and `workFile.status: "store-only"`, and
-  no Markdown is read.
+- `question answer Q [--work W] --text T [--by user|CREW]` records the exact answer in
+  `question.answer-recorded` and closes the question. The question's work ID is the default; a
+  different one is `work-mismatch`. `--by` defaults to `user`. Repeating the recorded answer is a
+  no-op (`duplicate: true`).
+- The command prints the [decision line](work-files.md#decision-lines) for the answer's work file
+  and leaves the file as it is: the agent adds the line. Its number is one above the highest in
+  `<app path>/docs/work/<W>.md` in the main checkout of the question owner's app, or `D<n>` when
+  the answer has no work item or that file cannot be read.
 - `question cancel Q --reason R` cancels a pending question. Repeating the recorded close is a
   no-op; anything else on a closed question is `already-closed`.
 - `--depends-on [APP:]WORK_ID` on `question open` fences that work item at start, ready and verify
   (`work-question-pending`) until the question closes. `question.opened` records them as
   `dependsOn`.
 
-The owning crew, from any of its sessions, or the operator answers, links or cancels a
+The owning crew, from any of its sessions, or the operator answers or cancels a
 question (`not-owner` otherwise).
 
 A question title keeps its line breaks, up to 4096 UTF-8 bytes (`invalid-title`). Up to 8 options
@@ -336,29 +333,6 @@ with the form.
   record again. The CLI records no native request identity.
 
 `question list` and `crew join` report recorded questions independently of native prompt visibility.
-
-### Decision lines
-
-The projection reads `<app path>/docs/work/<W>.md` in the main checkout of the question owner's
-app, which must be on the app's default branch (`main-checkout-not-main`). The work item must
-belong to that app (`work-app-mismatch`). Once the file is readable, `question.answered` assigns a
-number one above the highest in the store and the work file. An earlier unnumbered answer for the
-same item must be projected or kept store-only first (`decision-predecessor-pending`).
-`--supersedes` must name an existing number (`invalid-supersedes`).
-
-```text
-- D<n> (<by>, YYYY-MM-DD; answers <Q>[; supersedes D<k>]): <text>
-```
-
-The line uses the UTC date of the answer. It is written atomically under `## Decisions`, replacing
-a lone `None yet.` or inserting before the next higher number, and left unstaged. Retrying verifies
-the exact line and restores a missing one. A different line with the same number is kept and
-reported as `decision-line-conflict`.
-
-When the app's checkout (`app-unavailable`), file or section is unavailable, the answer stays
-recorded and the
-command succeeds with `workFile.status: "failed"` and a reason. The numbered `decision` is null
-until numbering succeeds.
 
 ### Holds
 
@@ -390,8 +364,7 @@ lists it, and its owner or the operator can release it.
 `question list [ADDRESS...]` and `hold list [ADDRESS...]`, with their `--state` filters, take no
 caller and print `{schema, questions}` or `{schema, holds}` in recording order. An address selects
 the questions owned by, or the holds owned by or holding, those crews; `APP` selects every crew of
-the app, and so its app holds. An answered question carries its answer, its latest projection
-outcome and its decision. An absent store reads as empty.
+the app, and so its app holds. An answered question carries its answer. An absent store reads as empty.
 
 ## Sessions
 

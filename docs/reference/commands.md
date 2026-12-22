@@ -761,36 +761,26 @@ optional description.
 `--message` links a message the crew has taken for a later `msg close --question`. The question
 records the asking session. `--depends-on` fences
 those work items until the question closes and is recorded as the question's `dependsOn`, from
-each supported harness; a Codex session's question also has `codex` with its thread. `--work` names the item the answer's decision line goes to, which
+each supported harness; a Codex session's question also has `codex` with its thread. `--work` names the item the answer's decision line belongs to, which
 must belong to the session crew's app (`work-app-mismatch`). Needs a session.
 
 ### question answer
 
 ```text
-coordination-kit question answer SAFE_ID [--work [APP:]WORK_ID] --text TEXT [--by user|CREW] [--supersedes D<N>] [--store-only]
-coordination-kit question answer SAFE_ID [--work [APP:]WORK_ID] [--store-only]
+coordination-kit question answer SAFE_ID [--work [APP:]WORK_ID] --text TEXT [--by user|CREW]
 ```
 
-Records the answer, closes the question and writes the decision line into the answer's work item,
-if any: `<app path>/docs/work/<id>.md` in the main checkout of the question crew's app, which must
-be on the default branch. The changed work file is left unstaged. The work item must belong to that
-app (`work-app-mismatch`). `--supersedes` needs `--work` when the question names no work item. On
-success it attempts one wake of the question's crew, aimed at the session that asked, else
-the lead. When an answer fails and the question
-stays pending, a refusal line adds `pending: {question, wakeGuard}`, and any other failure adds a
-`Hint:` line naming the question and the crew whose wakes it withholds.
+Records the answer and closes the question. The work item defaults to the question's and must
+belong to the question crew's app (`work-app-mismatch`). On success it attempts one wake of the
+question's crew, aimed at the session that asked, else the lead. When an answer fails and the
+question stays pending, a refusal line adds `pending: {question, wakeGuard}`, and any other
+failure adds a `Hint:` line naming the question and the crew whose wakes it withholds.
 
-Every step is idempotent, so the command can be repeated:
-
-- Repeating the same answer prints it with `duplicate: true`; a different answer is
-  `already-closed`. Without `--text` the question must already be answered
-  (`question-unanswered`), and `--by` and `--supersedes` need `--text`.
-- `--work` supplies the work item of an answer recorded without one (`work-mismatch` once it has
-  another). Until it has one, the answer's `workFile` is `pending` with the reason
-  `question-work-required`.
-- A repeat retries a failed or missing decision line; a line already written is left as is.
-- `--store-only` permanently keeps an unnumbered answer with a work item in the store only, and
-  writes no decision line (`question-already-numbered` once a line is numbered).
+Prints `{schema: 1, question, duplicate, decisionLine, wake}`. `decisionLine` is the
+[decision line](work-files.md#decision-lines) for the answer's work file, which the command leaves
+unchanged. Its number is the next free one in the work file in the main checkout of the question
+crew's app, or `D<n>` when the answer has no work item or that file cannot be read. Repeating the
+same answer prints it with `duplicate: true`; a different answer is `already-closed`.
 
 ### question cancel
 
@@ -807,7 +797,7 @@ coordination-kit question list [ADDRESS] [--state pending|answered|cancelled]
 ```
 
 Lists questions in opening order, optionally only those of the addressed crews, each answered one
-with its decision. Prints `{schema: 1, questions: [{id, crew, session, state, ...}]}`, with `crew`
+with its answer. Prints `{schema: 1, questions: [{id, crew, session, state, ...}]}`, with `crew`
 and `session` as in [status](#status).
 
 ### hold set

@@ -60,7 +60,6 @@ const VALUES: Readonly<Record<string, string>> = {
   reason: "TEXT",
   since: "ISO_TIMESTAMP",
   "superseded-by": "ID",
-  supersedes: "D<N>",
   text: "TEXT",
   title: "TEXT",
   to: "ADDRESS",
@@ -168,15 +167,12 @@ export const SPECS = {
     values: { message: "UUID" },
   },
   "question answer": {
-    forms: [
-      ["id", "work?", "text", "by?", "supersedes?", "store-only?"],
-      ["id", "work?", "store-only?"],
-    ],
+    forms: [["id", "work?", "text", "by?"]],
     group: "decisions",
     options: QUESTION_ANSWER_OPTIONS,
     summary:
-      "record the answer and close the question, or repeat it; write the decision into the " +
-      "answer's work item, if any, or keep it in the store only",
+      "record the answer and close the question, and print the decision line for the answer's " +
+      "work file",
   },
   "question cancel": {
     forms: [["id", "reason"]],
@@ -188,7 +184,7 @@ export const SPECS = {
     forms: [["id?", "state?"]],
     group: "decisions",
     options: QUESTION_LIST_OPTIONS,
-    summary: "list questions in opening order, each answered one with its decision",
+    summary: "list questions in opening order, each answered one with its answer",
     values: { id: "ADDRESS", state: "pending|answered|cancelled" },
   },
   "hold set": {

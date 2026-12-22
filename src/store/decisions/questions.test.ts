@@ -6,12 +6,9 @@ import { Store } from "../db.ts";
 import { COORDINATOR, TECH } from "../testStore.ts";
 import {
   type AnswerRequest,
-  assignAnswerWork,
   cancelQuestion,
-  keepAnswerInStore,
   listHolds,
   listQuestions,
-  numberRecordedAnswer,
   openQuestion,
   publicText,
   questionHoldGuard,
@@ -24,24 +21,8 @@ const TECH_CREW = "archies-dog-walks/tech";
 const TECH_ACTOR = { conversation: TECH, crew: TECH_CREW };
 const COORDINATOR_ACTOR = { conversation: COORDINATOR, crew: "game-coordinator" };
 
-/** The decision rows in recording order, optionally of one work item. */
-function decisions(store: Store, work?: string) {
-  return store.index
-    .rows("decisions")
-    .filter((row) => work === undefined || row.work === work)
-    .sort((a, b) => Number(a.seq) - Number(b.seq));
-}
-
-/** Answer as `question answer` does: record the answer, then number its decision. */
-function answer(
-  store: Store,
-  actor: Actor,
-  id: string,
-  input: AnswerRequest,
-  fileNumbers: readonly number[] = [],
-) {
-  recordQuestionAnswer(TEST_HOST, store, actor, id, input);
-  return numberRecordedAnswer(store, actor, id, fileNumbers);
+function answer(store: Store, actor: Actor, id: string, input: AnswerRequest) {
+  return recordQuestionAnswer(TEST_HOST, store, actor, id, input);
 }
 
 function memory(): Store {
@@ -92,67 +73,81 @@ describe("questions", () => {
     ).toBe("id-conflict");
   });
 
-  it("records numbered decisions, supersedes and duplicates, and lists them", () => {
+  it("records an answer once, defaulting its work to the question's", () => {
     const store = memory();
     openQuestion(store, TECH_ACTOR, { id: "q-a", title: "First" });
     openQuestion(store, TECH_ACTOR, { id: "q-b", title: "Second", work: "ag-0001" });
-    openQuestion(store, COORDINATOR_ACTOR, { id: "q-c", title: "Third" });
-    openQuestion(store, TECH_ACTOR, { id: "q-d", title: "Fourth", work: "ag-0002" });
-    const first = answer(
-      store,
-      TECH_ACTOR,
-      "q-a",
-      { text: "Use the warm palette.", work: "ag-0001" },
-      [1],
-    );
-    expect(first).toMatchObject({
-      decision: {
-        at: "2026-11-19T15:00:00.000Z",
-        by: "user",
-        id: "ag-0001/D2",
-        question: "q-a",
-        crew: TECH_CREW,
-        supersedes: null,
-        text: "Use the warm palette.",
-        work: "ag-0001",
-      },
+    expect(answer(store, TECH_ACTOR, "q-a", { text: "Use the warm palette." })).toMatchObject({
       duplicate: false,
-      n: 2,
-      question: { decision: "ag-0001/D2", state: "answered" },
+      question: {
+        answer: { at: "2026-11-19T15:00:00.000Z", by: "user", text: "Use the warm palette." },
+        closedAt: "2026-11-19T15:00:00.000Z",
+        state: "answered",
+      },
     });
-    expect(
-      answer(store, TECH_ACTOR, "q-a", { text: "Use the warm palette.", work: "ag-0001" }),
-    ).toMatchObject({ duplicate: true, n: 2 });
-    expect(
-      codeOf(() => answer(store, TECH_ACTOR, "q-a", { text: "Other.", work: "ag-0001" })),
-    ).toBe("already-closed");
+    expect(answer(store, TECH_ACTOR, "q-a", { text: "Use the warm palette." }).duplicate).toBe(
+      true,
+    );
+    expect(codeOf(() => answer(store, TECH_ACTOR, "q-a", { text: "Other." }))).toBe(
+      "already-closed",
+    );
     expect(codeOf(() => answer(store, TECH_ACTOR, "q-b", { text: "No.", work: "ag-0002" }))).toBe(
       "work-mismatch",
     );
-    // A decision it supersedes must exist; the recorded answer then waits for its numbering.
     expect(
-      codeOf(() =>
-        answer(store, TECH_ACTOR, "q-d", { supersedes: "D9", text: "No.", work: "ag-0002" }),
-      ),
-    ).toBe("invalid-supersedes");
-    const second = answer(store, TECH_ACTOR, "q-b", {
-      supersedes: "D2",
-      text: "Use the cool palette.",
-      work: "ag-0001",
+      answer(store, TECH_ACTOR, "q-b", { by: "game-coordinator", text: "Keep." }).question.answer,
+    ).toMatchObject({ by: "game-coordinator", work: "ag-0001" });
+  });
+
+  it("replays the answers and decisions of earlier releases", () => {
+    const store = memory();
+    for (const id of ["q-a", "q-b", "q-c"]) {
+      openQuestion(store, TECH_ACTOR, { id, title: id });
+    }
+    const old = (key: string, kind: string, payload: Record<string, string | number | null>) =>
+      store.append({ actor: TECH_ACTOR, key, kind, payload });
+    const recorded = { by: "user", supersedes: null, text: "Yes.", work: null };
+    old("question.answer-recorded:q-a", "question.answer-recorded", { ...recorded, id: "q-a" });
+    old("question.answer-work:q-a", "question.answer-work", { id: "q-a", work: "ag-0001" });
+    old("question.projection:q-a:1", "question.projection", {
+      id: "q-a",
+      reason: null,
+      status: "applied",
     });
-    expect(second.decision).toMatchObject({ id: "ag-0001/D3", supersedes: "ag-0001/D2" });
-    answer(store, COORDINATOR_ACTOR, "q-c", {
-      by: "game-coordinator",
-      text: "Keep.",
-      work: "gc-0001",
+    const numbered = { ...recorded, crew: TECH_CREW, n: 1, work: "ag-0001" };
+    old("question.answered:q-a", "question.answered", { ...numbered, id: "q-a" });
+    old("question.answer-recorded:q-b", "question.answer-recorded", { ...recorded, id: "q-b" });
+    old("question.answered:q-b", "question.projection", {
+      id: "q-b",
+      reason: null,
+      status: "store-only",
     });
-    expect(decisions(store).map((row) => row.id)).toEqual([
-      "ag-0001/D2",
-      "ag-0001/D3",
-      "gc-0001/D1",
+    old("question.answered:q-c", "question.answered", {
+      ...numbered,
+      id: "q-c",
+      n: 2,
+      text: "No.",
+    });
+    store.rebuild();
+    expect(
+      listQuestions(store).map(({ answer: given, id, state }) => ({ given, id, state })),
+    ).toEqual([
+      {
+        given: { at: expect.any(String), by: "user", text: "Yes.", work: "ag-0001" },
+        id: "q-a",
+        state: "answered",
+      },
+      {
+        given: { at: expect.any(String), by: "user", text: "Yes.", work: null },
+        id: "q-b",
+        state: "answered",
+      },
+      {
+        given: { at: expect.any(String), by: "user", text: "No.", work: "ag-0001" },
+        id: "q-c",
+        state: "answered",
+      },
     ]);
-    expect(decisions(store, "ag-0001")).toHaveLength(2);
-    expect(listQuestions(store, { states: ["answered"] })).toHaveLength(4);
   });
 
   it("keeps decision text public", () => {
@@ -247,95 +242,5 @@ describe("wake guard", () => {
     });
     releaseHold(store, TECH_ACTOR, "h-crew");
     expect(questionHoldGuard(store, TECH_CREW, null)).toEqual({ status: "clear" });
-  });
-
-  it("preserves the receipt and reserves the numbering key for a store-only answer", () => {
-    const store = memory();
-    const id = "q-paper";
-    const input = { text: "Use linen.", work: "demo-0001" };
-    openQuestion(store, TECH_ACTOR, { id, title: "Paper?" });
-    recordQuestionAnswer(TEST_HOST, store, TECH_ACTOR, id, input);
-    const receipt = store.eventByKey(`question.answer-recorded:${id}`);
-    const kept = keepAnswerInStore(store, TECH_ACTOR, id);
-    const key = `question.answered:${id}`;
-    const reserved = store.eventByKey(key);
-    expect(reserved?.kind).toBe("question.projection");
-    expect(
-      store.append({ actor: TECH_ACTOR, key, kind: "question.answered", payload: { id } }),
-    ).toEqual({
-      duplicate: true,
-      event: reserved,
-    });
-    store.rebuild();
-    const head = store.head();
-    expect(keepAnswerInStore(store, TECH_ACTOR, id)).toEqual({ ...kept, duplicate: true });
-    expect(codeOf(() => numberRecordedAnswer(store, TECH_ACTOR, id, []))).toBe(
-      "question-store-only",
-    );
-    expect(store.eventByKey(`question.answer-recorded:${id}`)).toEqual(receipt);
-    expect(store.head()).toEqual(head);
-    expect(decisions(store)).toEqual([]);
-  });
-
-  it("closes a question answered without work, then numbers it once work is supplied", () => {
-    const store = memory();
-    openQuestion(store, TECH_ACTOR, { id: "q-a", title: "Ship it?" });
-    openQuestion(store, TECH_ACTOR, { id: "q-b", title: "Which font?" });
-    expect(questionHoldGuard(store, TECH_CREW, null)).toMatchObject({ blocker: { id: "q-a" } });
-    expect(
-      codeOf(() =>
-        recordQuestionAnswer(TEST_HOST, store, TECH_ACTOR, "q-a", {
-          supersedes: "D1",
-          text: "Yes.",
-        }),
-      ),
-    ).toBe("question-work-required");
-    const answered = recordQuestionAnswer(TEST_HOST, store, TECH_ACTOR, "q-a", { text: "Yes." });
-    expect(answered).toMatchObject({
-      duplicate: false,
-      question: { answer: { text: "Yes.", work: null }, decision: null, state: "answered" },
-    });
-    expect(store.eventByKey("question.answer-recorded:q-a")?.payload.work).toBeNull();
-    expect(questionHoldGuard(store, TECH_CREW, null)).toMatchObject({ blocker: { id: "q-b" } });
-    cancelQuestion(store, TECH_ACTOR, "q-b", "Not needed");
-    expect(questionHoldGuard(store, TECH_CREW, null)).toEqual({ status: "clear" });
-    expect(decisions(store)).toEqual([]);
-    expect(codeOf(() => numberRecordedAnswer(store, TECH_ACTOR, "q-a", []))).toBe(
-      "question-work-required",
-    );
-    // A later answer for the same item is numbered first: the earlier one joins on assignment.
-    openQuestion(store, TECH_ACTOR, { id: "q-c", title: "Colour?", work: "ag-0001" });
-    recordQuestionAnswer(TEST_HOST, store, TECH_ACTOR, "q-c", { text: "Warm." });
-    expect(
-      recordQuestionAnswer(TEST_HOST, store, TECH_ACTOR, "q-a", { text: "Yes." }),
-    ).toMatchObject({ duplicate: true, question: { answer: { work: null } } });
-    expect(assignAnswerWork(store, TECH_ACTOR, "q-a", "ag-0001")).toMatchObject({
-      duplicate: false,
-      question: { answer: { work: "ag-0001" }, state: "answered", work: null },
-    });
-    expect(assignAnswerWork(store, TECH_ACTOR, "q-a", "ag-0001").duplicate).toBe(true);
-    expect(codeOf(() => assignAnswerWork(store, TECH_ACTOR, "q-a", "ag-0002"))).toBe(
-      "work-mismatch",
-    );
-    expect(
-      codeOf(() =>
-        recordQuestionAnswer(TEST_HOST, store, TECH_ACTOR, "q-a", {
-          text: "Yes.",
-          work: "ag-0002",
-        }),
-      ),
-    ).toBe("work-mismatch");
-    expect(codeOf(() => numberRecordedAnswer(store, TECH_ACTOR, "q-a", []))).toBe(
-      "decision-predecessor-pending",
-    );
-    expect(numberRecordedAnswer(store, TECH_ACTOR, "q-c", []).n).toBe(1);
-    expect(numberRecordedAnswer(store, TECH_ACTOR, "q-a", []).decision).toMatchObject({
-      id: "ag-0001/D2",
-      question: "q-a",
-      text: "Yes.",
-    });
-    const before = [listQuestions(store), decisions(store)];
-    store.rebuild();
-    expect([listQuestions(store), decisions(store)]).toEqual(before);
   });
 });

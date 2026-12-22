@@ -158,4 +158,4 @@ A decision is one bullet in the work file's Decisions section:
 address) and the date, then optionally the question it answers and the decision it supersedes,
 in that order: `D1` within the item, or `ck-0006/D1` in another. Other bullets in the section are
 prose. `check` validates these lines, and
-[`question answer`](commands.md#question-answer) writes them.
+[`question answer`](commands.md#question-answer) prints the line for an answer.

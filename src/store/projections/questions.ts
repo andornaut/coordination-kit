@@ -1,5 +1,4 @@
-// Questions, their decisions and holds, and the recorded answers awaiting work-file writeback.
-// An answer recorded without a work item is linked to one by a later `question.answer-work`.
+// Questions with their answers, and holds.
 import { payloadText as text } from "../eventCodec.ts";
 import { type ProjectionIndex, updateRow } from "../projectionIndex.ts";
 import { ensure, type Projection, type StoredEvent } from "../types.ts";
@@ -10,7 +9,6 @@ const opened = (index: ProjectionIndex, event: StoredEvent): void => {
   ensure(index.get("questions", [id]) === undefined, "duplicate-question");
   index.put("questions", [id], {
     closed_at: null,
-    decision: null,
     ...(p.dependsOn === undefined ? {} : { dependencies: JSON.stringify(p.dependsOn) }),
     id,
     ...(p.message === undefined ? {} : { message: JSON.stringify(p.message) }),
@@ -36,27 +34,26 @@ const left = (index: ProjectionIndex, event: StoredEvent): void => {
   }
 };
 
+/**
+ * A recorded answer closes its question. Releases before 27.0.0 also numbered it in
+ * `question.answered`, which alone carries the answers of the oldest journals.
+ */
 const answered = (index: ProjectionIndex, event: StoredEvent): void => {
   const p = event.payload;
-  const decision = `${text(p, "work")}/D${Number(p.n)}`;
-  const answeredAt = text(p, "answeredAt") ?? event.at;
-  ensure(index.get("decisions", [decision]) === undefined, "duplicate-decision");
-  updateRow(index, "questions", [text(p, "id")], {
-    closed_at: answeredAt,
-    decision,
+  const id = text(p, "id");
+  const row = index.get("questions", [id]);
+  if (event.kind === "question.answered" && row?.answer_at != null) {
+    return;
+  }
+  ensure(row?.answer_at == null, "duplicate-question-answer");
+  const at = text(p, "answeredAt") ?? event.at;
+  updateRow(index, "questions", [id], {
+    answer_at: at,
+    answer_by: text(p, "by"),
+    answer_text: text(p, "text"),
+    answer_work: text(p, "work"),
+    closed_at: at,
     state: "answered",
-  });
-  index.put("decisions", [decision], {
-    at: answeredAt,
-    by: text(p, "by"),
-    crew: text(p, "crew"),
-    id: decision,
-    n: Number(p.n),
-    question: text(p, "id"),
-    seq: event.seq,
-    supersedes: text(p, "supersedes"),
-    text: text(p, "text"),
-    work: text(p, "work"),
   });
 };
 
@@ -97,50 +94,17 @@ export const QUESTIONS_PROJECTION: Projection = {
       });
     },
     "hold.set": holdSet,
+    "question.answer-recorded": answered,
+    // An answer recorded without a work item, linked to one before 27.0.0.
+    "question.answer-work": (index, event) => {
+      updateRow(index, "questions", [text(event.payload, "id")], {
+        answer_work: text(event.payload, "work"),
+      });
+    },
     "question.answered": answered,
     "question.cancelled": cancelled,
     "question.opened": opened,
     "session.left": left,
   },
-  tables: ["questions", "decisions", "holds"],
-};
-
-export const QUESTION_ANSWERS_PROJECTION: Projection = {
-  apply: {
-    "question.answer-recorded": (index, event) => {
-      const p = event.payload;
-      const id = text(p, "id");
-      const answeredAt = text(p, "answeredAt") ?? event.at;
-      ensure(index.get("question_answers", [id]) === undefined, "duplicate-question-answer");
-      index.put("question_answers", [id], {
-        at: answeredAt,
-        by: text(p, "by"),
-        id,
-        reason: null,
-        seq: event.seq,
-        status: "pending",
-        supersedes: text(p, "supersedes"),
-        text: text(p, "text"),
-        work: text(p, "work"),
-        work_seq: text(p, "work") === null ? null : event.seq,
-      });
-      updateRow(index, "questions", [id], { closed_at: answeredAt, state: "answered" });
-    },
-    // An answer recorded without work gets its work item later, once.
-    "question.answer-work": (index, event) => {
-      const p = event.payload;
-      const id = text(p, "id");
-      const row = index.get("question_answers", [id]);
-      ensure(row !== undefined && row.work === null, "question-answer-work-conflict");
-      index.put("question_answers", [id], { ...row, work: text(p, "work"), work_seq: event.seq });
-    },
-    "question.projection": (index, event) => {
-      const p = event.payload;
-      updateRow(index, "question_answers", [text(p, "id")], {
-        reason: text(p, "reason"),
-        status: text(p, "status"),
-      });
-    },
-  },
-  tables: ["question_answers"],
+  tables: ["questions", "holds"],
 };
