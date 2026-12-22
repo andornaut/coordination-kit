@@ -52,17 +52,17 @@ app ID, such as `workspace-kit`.
 The session name names the role's tmux window in `claude-SUFFIX`,
 `codex-SUFFIX` or `mistral-SUFFIX`, with the suffix from
 [`tmuxSessionSuffix`](../reference/configuration.md#tmuxsessionsuffix). Codex also uses the window
-name for the thread. Claude launch and Remote Control titles prefix a single-role app with its
-workspace and a multi-role app's role with its app ID.
+name for the thread. The Claude launch and Remote Control title is the same name for a single-role
+app, so a handoff keeps it, and `APP / ROLE` for a role of an app with several.
 
 With the suffix `games`, the role `ada-the-navigator/tech` runs in the
 window `ada-tech` of `claude-games` with the title `ada-the-navigator / tech`.
 The single-role app `workspace-kit` runs in the window `workspace-kit` with the title
-`games-workspace / workspace-kit`. Workspace Kit keeps verified live sessions in their panes.
+`workspace-kit`. Workspace Kit keeps verified live sessions in their panes.
 
 Vibe keeps the managed tmux window name. To give a Vibe conversation a searchable display title,
 use its native [`/rename`](https://docs.mistral.ai/vibe/code/cli/commands-shortcuts) command in that
-conversation with the same group prefix.
+conversation with the same title as a Claude session.
 
 ### Cleared Claude sessions
 

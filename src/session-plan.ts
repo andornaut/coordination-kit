@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { codexTitleMatches } from "./codex-title.ts";
 import { resolveAddresses, roleEntry } from "./coordination-cli.ts";
 import { coordinationCommand } from "./installed-kits.ts";
-import { sessionGroup } from "./session-group.ts";
+import { isSingleRole } from "./session-group.ts";
 import type {
   Harness,
   LaunchMode,
@@ -45,6 +45,16 @@ export function sessionName(entry: RoleEntry): string {
     entry.role === null ? entry.app : `${entry.short}-${entry.role}`,
     `session name for ${entry.address}`,
   );
+}
+
+/**
+ * The session name for a single-role app, as Codex uses, because the Claude app groups it under the
+ * workspace. Else the app and role.
+ */
+function claudeTitle(roleList: RoleList, record: RoleEntry): string {
+  return record.role === null || isSingleRole(roleList, record)
+    ? sessionName(record)
+    : `${record.app} / ${record.role}`;
 }
 
 export function marker(revision: number, role: string, harness: string, id: string): string {
@@ -374,9 +384,7 @@ export function plan(
     const appId = appForRole(record);
     const tmuxSession = `${harness}-${tmuxSessionSuffix}`;
     const name = sessionName(record);
-    const group = harness === "claude" ? sessionGroup(roleList, record) : null;
-    const label = group === record.app && record.role !== null ? record.role : name;
-    const title = group && group !== label ? `${group} / ${label}` : name;
+    const title = harness === "claude" ? claudeTitle(roleList, record) : name;
     // Remote Control is a Claude launch option. Codex attaches to the control socket instead.
     const remoteControl = harness === "claude" && settings.claude.remoteControl;
     const { mode } = settings[harness];

@@ -569,7 +569,7 @@ test("identity reads the launch mode from the frontend command line", () => {
   assert.equal(modeMatches(settings, { harness: "codex", requestedMode: null }), false);
 });
 
-test("Claude launches with a grouped local and Remote Control title, and Codex keeps its name", () => {
+test("Claude launches with its session name as the local and Remote Control title", () => {
   const bindings = structuredClone(roleList);
   const id = "20000000-0000-4000-8000-000000000001";
   bindings.roles.maintainer!.harness = "claude";
@@ -587,21 +587,21 @@ test("Claude launches with a grouped local and Remote Control title, and Codex k
     "--resume",
     id,
     "--name",
-    "ops / ada-maintainer",
+    "ada-maintainer",
     "--permission-mode",
     "auto",
   ];
   assert.equal(claude.tmuxSession, "claude-ops");
   assert.equal(claude.name, "ada-maintainer");
-  assert.equal(claude.title, "ops / ada-maintainer");
+  assert.equal(claude.title, "ada-maintainer");
   assert.equal(claude.effectiveHarness, "claude");
   assert.deepEqual(launchArgs(claude, socket), [
     ...localArgs,
     "--remote-control",
-    "ops / ada-maintainer",
+    "ada-maintainer",
   ]);
   assert.equal(claude.remoteControl, true);
-  assert.equal(claude.remoteControlTitle, "ops / ada-maintainer");
+  assert.equal(claude.remoteControlTitle, "ada-maintainer");
   // Codex attaches to the control socket; Remote Control is not part of its session.
   assert.equal(codex.harness, "codex");
   assert.equal(codex.tmuxSession, "codex-ops");
@@ -635,6 +635,36 @@ test("Claude launches with a grouped local and Remote Control title, and Codex k
   );
   const [inactive] = select(settings, [{ ...pane, dead: true, frontends: [] }]);
   assert.deepEqual(inactive, { ...claude, state: "dead", pane: "%8" });
+});
+
+test("a single-role app has the same name in both harnesses and across a handoff", () => {
+  const bindings = structuredClone(roleList);
+  const ops = bindings.roles.ops!;
+  const app = {
+    ...ops,
+    address: "faramir",
+    app: "faramir",
+    short: "faramir",
+    role: null,
+    cwd: "/fixture/faramir",
+    codexNativeCwd: root,
+    claudeLaunchCwd: root,
+    conversations: { ...ops.conversations, claude: "20000000-0000-4000-8000-000000000001" },
+  };
+  for (const effective of ["claude", "codex"] as const) {
+    bindings.roles.faramir = { ...app, harness: effective };
+    for (const harness of ["claude", "codex"] as const) {
+      const [session] = plan(
+        bindings,
+        { roles: ["faramir"], harness, settings: workspaceDefaults },
+        [],
+        [],
+      );
+      assert.equal(session?.harness, harness);
+      assert.equal(session?.title, "faramir", `${effective} to ${harness}`);
+      assert.equal(session?.name, "faramir");
+    }
+  }
 });
 
 test("a Claude role in a multi-role app uses the app and role in its display title", () => {
