@@ -73,7 +73,7 @@ function fixture(add?: (params: unknown) => unknown) {
   };
 }
 
-describe("guarded native queue transport", () => {
+describe("native queue transport", () => {
   it("reports a failed pre-send receipt write as unavailable without native add", async () => {
     const f = fixture();
     const spy = vi.spyOn(durable, "writeJsonDurable").mockImplementation(() => {
@@ -104,7 +104,6 @@ describe("guarded native queue transport", () => {
       },
     });
     expect((await transport.send(f.path, message)).status).toBe("blocked");
-    expect(transport.capability).toBe("guard-required");
     expect(
       (
         await codexQueueTransport({
@@ -448,7 +447,7 @@ describe("native queue transport failures", () => {
         },
       };
     };
-    const guard = { category: "unknown", classification: "guarded", stage: "question-guard" };
+    const guard = { category: "unknown", classification: "refused", stage: "question-guard" };
     expect(await send(f.client, f.path, message, failing(1))).toMatchObject({
       diagnostic: guard,
       status: "blocked",

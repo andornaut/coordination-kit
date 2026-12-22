@@ -6,22 +6,22 @@ import { join, relative, resolve } from "node:path";
 
 import { type MistralSessionView, mistralSessionView } from "../adapters/mistral/session.ts";
 import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
-import { parseAddress, splitRoleKey } from "../core/address.ts";
+import { parseAddress, splitCrewKey } from "../core/address.ts";
 import { EXIT_OK, type Handler, jsonLine } from "../core/cli/io.ts";
-import { roleKeys } from "../core/configuration/config.ts";
-import { appInstructions, roleInstructions } from "../core/configuration/instructions.ts";
+import { crewKeys } from "../core/configuration/config.ts";
+import { appInstructions, crewInstructions } from "../core/configuration/instructions.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import {
   setWorkspaceWakePaused,
   workspaceWakePaused,
 } from "../core/configuration/workspaceWake.ts";
 import { systemGit } from "../core/git.ts";
-import { crewSessions, sessionBase } from "../registry/crews.ts";
 import {
   claudeLaunchDirectory,
   codexNativeDirectory,
-  roleWorkingDirectory,
-} from "../registry/roleDirectory.ts";
+  crewWorkingDirectory,
+} from "../registry/crewDirectory.ts";
+import { crewSessions, sessionBase } from "../registry/crews.ts";
 import type { Harness, Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
 import { ReasonedStoreError } from "../store/types.ts";
@@ -106,10 +106,10 @@ export function crewList(layout: Layout, registry: Registry, env: NodeJS.Process
   const { apps } = layout.config;
   const git = systemGit(env);
   const branches = new Map(listApps(git, layout).map((app) => [app.id, app.branch]));
-  const crews = roleKeys(layout.config)
+  const crews = crewKeys(layout.config)
     .sort()
     .map((key): CrewListEntry => {
-      const { app, role } = splitRoleKey(key);
+      const { app, crew } = splitCrewKey(key);
       const entry = apps[app]!;
       return {
         address: key,
@@ -117,10 +117,10 @@ export function crewList(layout: Layout, registry: Registry, env: NodeJS.Process
         base: sessionBase(layout.config, key),
         claudeLaunchCwd: claudeLaunchDirectory(root, layout.config, key),
         codexNativeCwd: codexNativeDirectory(root, layout.config, key),
-        crew: role,
-        cwd: roleWorkingDirectory(root, layout.config, key),
-        default: entry.defaultRole === key,
-        instructions: roleInstructions(root, layout.config, key),
+        crew,
+        cwd: crewWorkingDirectory(root, layout.config, key),
+        default: entry.defaultCrew === key,
+        instructions: crewInstructions(root, layout.config, key),
         sessions: crewSessions(registry, key).map((session, index) => ({
           clearedFrom: session.clearedFrom ?? [],
           codexResetFrom: session.codexResetFrom ?? [],

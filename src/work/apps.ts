@@ -31,9 +31,9 @@ export interface App {
   readonly remote: string | null;
   /** The app directory relative to its checkout: `""` at the checkout root, `/` separated. */
   readonly within: string;
-  readonly roles: readonly string[];
-  /** The role key `--default-role` resolves `APP` to. */
-  readonly defaultRole: string;
+  readonly crews: readonly string[];
+  /** The crew key `--default-crew` resolves `APP` to. */
+  readonly defaultCrew: string;
   /** The renames the store's journal records, read only when a name does not resolve. */
   readonly renames?: () => Renames | undefined;
   /** Why the app cannot be read, or null. */
@@ -186,11 +186,11 @@ export function listApps(
       const location = resolve(layout.root, entry.path);
       const path = real(location) ?? location;
       const base = {
-        defaultRole: entry.defaultRole,
+        crews: entry.crews,
+        defaultCrew: entry.defaultCrew,
         id,
         name: entry.name,
         path,
-        roles: entry.roles,
         ...(renames === undefined ? {} : { renames }),
       };
       let checkout: string | null = null;
@@ -241,12 +241,12 @@ export function appNamed<T extends Pick<App, "id" | "renames">>(
   return found;
 }
 
-/** The app owning a role key. */
-export function appOfRoleKey<T extends Pick<App, "roles">>(
+/** The app owning a crew key. */
+export function appOfCrewKey<T extends Pick<App, "crews">>(
   apps: readonly T[],
-  role: string,
+  crew: string,
 ): T | undefined {
-  return apps.find((app) => app.roles.includes(role));
+  return apps.find((app) => app.crews.includes(crew));
 }
 
 /**

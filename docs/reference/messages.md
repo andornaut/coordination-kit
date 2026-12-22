@@ -30,7 +30,7 @@ that runs may take it.
 
 Each message reports `senderVerification`:
 
-- `verified` when the sending session is bound to the sender role, and for the watchdog's own
+- `verified` when the sending session is bound to the sender crew, and for the watchdog's own
   reports.
 - `declared` for a `--from` sender without that session, such as a delivery runner, and for the
   operator. See [declared senders](../design/messages.md) for how a recipient weighs it.
@@ -72,13 +72,13 @@ The refusal codes for exit 3 are:
 | Code                         | Cause                                                                        |
 | ---------------------------- | ---------------------------------------------------------------------------- |
 | `recipient-unregistered`     | `--to` or `--broadcast` names an unknown app or crew.                        |
-| `role-ambiguous`             | `--to APP` without `--default-crew` names an app with several crews.         |
+| `crew-ambiguous`             | `--to APP` without `--default-crew` names an app with several crews.         |
 | `work-not-open`              | `--to APP:WORK_ID` names an item without an open work file.                  |
 | `crew-empty`                 | `--broadcast` names a crew without sessions.                                 |
 | `session-unknown`            | `--session` names no session.                                                |
 | `crew-not-authorized`        | `--session` from a caller other than the operator or the app at `.`.         |
-| `sender-invalid`             | `--from` names a reserved identity, or no single configured role of its app. |
-| `caller-unbound`             | Without `--from`, the session matches no registered role.                    |
+| `sender-invalid`             | `--from` names a reserved identity, or no single configured crew of its app. |
+| `caller-unbound`             | Without `--from`, the session matches no registered crew.                    |
 | `caller-ambiguous`           | Without `--from`, both session variables are set or the session binds twice. |
 | `id-conflict`                | The key's message ID is stored for another recipient or sender.              |
 | `empty-body`                 | The body file is empty.                                                      |
@@ -86,7 +86,7 @@ The refusal codes for exit 3 are:
 | `body-too-large`             | The body is larger than 1 MiB.                                               |
 | `secret-shaped-body`         | The body matches a secret shape.                                             |
 | `invalid-link`               | A link kind or reference is malformed.                                       |
-| `registry-role-unconfigured` | The registry has a role key the configuration no longer declares.            |
+| `registry-crew-unconfigured` | The registry has a crew key the configuration no longer declares.            |
 
 A runner without a session sends as its own address, configured or not:
 
@@ -106,7 +106,7 @@ coordination-kit --root /path/to/workspace msg send --from delivery-kit \
 - [`msg show ID`](commands.md#msg-show) prints one message with its body and wake diagnostics for
   any caller.
 - [`msg history [ADDRESS]`](commands.md#msg-history) prints message events in order, metadata
-  only, optionally those that touch the addressed roles or a declared sender.
+  only, optionally those that touch the addressed crews or a declared sender.
 
 Message reads have no access control: any caller that can run the CLI against the store can read
 every message. Restrict filesystem access to the store instead.
@@ -153,11 +153,11 @@ evidence. An answer wakes the session that asked, else the crew's lead.
 
 ## Wake notices
 
-`msg send` marks the crew wake-pending and attempts one guarded wake, or one per recipient of a
+`msg send` marks the crew wake-pending and attempts one wake, or one per recipient of a
 broadcast. A wake outcome never changes message state. A wake goes to one running session of the
 crew: the addressed session alone for `--session` and each broadcast recipient, else the item's
 assignee or the lead first; see [wakes](store.md#wakes). A wake for a Claude session writes its [wake file](#wake-files), which its
-[wake server](#wake-channel) announces. A wake for a Codex session adds one guarded input to the
+[wake server](#wake-channel) announces. A wake for a Codex session adds one input to the
 conversation's queue through the Codex control socket. Both carry the same fixed notice, text
 format `action-v4`:
 
@@ -165,13 +165,13 @@ format `action-v4`:
 Coordination Kit notice: run `coordination-kit msg inbox`, act on requests within your authority and ask the user only for their decisions.
 ```
 
-The send reports its attempt as `wake.status`: `accepted`, `guarded`, `failed` or `ambiguous`;
+The send reports its attempt as `wake.status`: `accepted`, `refused`, `failed` or `ambiguous`;
 `coalesced` when an outstanding wake already covers the message's sender; or `none` when no wake
 is due. A broadcast reports its first `accepted` wake, else its last. A sender the outstanding wake
 does not cover gets a new wake, so an accepted wake that never reached the conversation holds back
 only further messages from the senders it covers.
-A guarded wake leaves the messages in the inbox. [Wakes](store.md#wakes) gives the conditions,
-guards and outcomes, and repeated failed or guarded wakes send one
+A refused wake leaves the messages in the inbox. [Wakes](store.md#wakes) gives the conditions,
+guards and outcomes, and repeated failed or refused wakes send one
 [wake failure report](store.md#wake-failure-reports). `msg show ID` shows the first wake and the
 latest outcome, reason, blocker and next safe action.
 
@@ -274,14 +274,14 @@ broken install leaves the old server serving. A server run from source never rep
 
 Servers before 24.7.0 do not do this and need a last reconnect or restart after the upgrade.
 
-### Stale channel server
+### Stale wake server
 
 <a id="stale-wake-server"></a>
 
 A server that has not been replaced runs code that is no longer installed. Before each Claude wake, the sender
 compares the status file's `version` and `distSha256` with the package installed at its
 `argv[1]`: the `version` in the `package.json` beside `dist/cli.js`, and that file's digest. When
-either differs, the wake is `guarded` with `wake-server-stale`: the wake file does not advance
+either differs, the wake is `refused` with `wake-server-stale`: the wake file does not advance
 and nothing stays outstanding, so the next send checks again. A server whose status has `replaces`
 is not stale for the first minute after the install: the wake file advances, and the new process
 announces it. A server run from source, or one

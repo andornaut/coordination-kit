@@ -26,7 +26,7 @@ export interface StoreWorkSnapshot {
   /** The apps the journal records as retired. */
   readonly retired: ReadonlySet<string>;
   readonly unread: readonly UnreadMessage[];
-  /** Roles whose latest wake was refused because their channel server is stale. */
+  /** Crews whose latest wake was refused because their wake server is stale. */
   readonly staleServers: readonly StaleServer[];
   /** The error that made the store unavailable. */
   readonly failure?: unknown;

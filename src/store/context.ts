@@ -47,7 +47,7 @@ function readValid(layout: Layout): Registry {
 /**
  * The validated registry, empty without a registry file. An invalid one refuses
  * `registry-invalid` and a session of a crew the configuration no longer declares
- * `registry-role-unconfigured`; a file that cannot be read is the transient `registry-unavailable`.
+ * `registry-crew-unconfigured`; a file that cannot be read is the transient `registry-unavailable`.
  *
  * When the caller is a Claude conversation no session has, and its transcript proves it was cleared
  * from a session's conversation, that session moves to the new conversation first, so the first

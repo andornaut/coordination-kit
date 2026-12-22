@@ -27,7 +27,7 @@ const CATEGORIES = [
   "unchanged",
   "unknown",
 ] as const;
-const CLASSIFICATIONS = ["guarded", "native-rejected", "outcome-unknown", "unavailable"] as const;
+const CLASSIFICATIONS = ["refused", "native-rejected", "outcome-unknown", "unavailable"] as const;
 const RPC_CODES = [-32700, -32600, -32601, -32602, -32603, -32000] as const;
 type NativeRpcCode = (typeof RPC_CODES)[number];
 type NativeQuestionRef = {
@@ -42,7 +42,7 @@ export type DeliveryDiagnostic = {
   readonly rpcCode?: NativeRpcCode;
   readonly question?: NativeQuestionRef;
 };
-const SAFE_NATIVE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const SAFE_CONVERSATION = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 function safeNativeQuestionRef(value: unknown): NativeQuestionRef | undefined {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -51,8 +51,8 @@ function safeNativeQuestionRef(value: unknown): NativeQuestionRef | undefined {
   const { itemId, turnId } = value as Record<string, unknown>;
   return typeof turnId === "string" &&
     typeof itemId === "string" &&
-    SAFE_NATIVE_ID.test(turnId) &&
-    SAFE_NATIVE_ID.test(itemId)
+    SAFE_CONVERSATION.test(turnId) &&
+    SAFE_CONVERSATION.test(itemId)
     ? { itemId, turnId }
     : undefined;
 }

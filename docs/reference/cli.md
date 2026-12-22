@@ -11,7 +11,7 @@ describes its commands; this page states the rules they follow.
 2. **Global options**, accepted anywhere before `--`: `--root DIR` (else `COORDINATION_KIT_ROOT`,
    else the working directory), `--format json|text`, `-h`/`--help` and `--version [--json]`.
    Every kit has a `help [WORDS...]` verb.
-3. **Selectors.** A command that filters by app or role takes variadic `ADDRESS...`. A record
+3. **Selectors.** A command that filters by app or crew takes variadic `ADDRESS...`. A record
    reference is `KIND:ID`, or a bare ID when the flag names the kind.
 4. **Output.** Stdout is one compact camelCase JSON object that starts with `schema`;
    `--format text` prints the form for people. A validation result is
@@ -35,8 +35,8 @@ No kit has a `migrate` command. A migration is a one-off script run in a planned
 | Concept                                   | Term               | Replaces                                     |
 | ----------------------------------------- | ------------------ | -------------------------------------------- |
 | Directory holding `coordination-kit.json` | root               | Coordination Kit root, workspace root        |
-| Registered unit of code and roles         | app                | project, delivery app                        |
-| `APP` or `APP/ROLE`                       | address            | ADDR, role key                               |
+| Registered unit of code and crews         | app                | project, delivery app                        |
+| `APP` or `APP/CREW`                       | address            | ADDR, crew key                               |
 | Persisted harness record                  | conversation       | session ID, thread, binding                  |
 | Running frontend in a tmux pane           | session            | pane, frontend, live session                 |
 | `claude`, `codex` or `mistral`            | harness            | positional `claude`, `codex` or `mistral`    |

@@ -126,7 +126,7 @@ describe("checkWork", () => {
   it("accepts an owner and decision lines, and reports malformed ones by line", () => {
     const root = copy();
     edit(root, "docs/work/dk-0002.md", (text) =>
-      text.replace(/^status: (.*)$/m, "status: $1\nowner: delivery-kit"),
+      text.replace(/^status: (.*)$/m, "status: $1\ncrew: delivery-kit"),
     );
     const decisions = [
       "",
@@ -142,7 +142,7 @@ describe("checkWork", () => {
     expect(checkWork(NO_HOST, root)).toMatchObject({ findings: [], ok: true });
     edit(root, "docs/work/dk-0004.md", (text) =>
       text
-        .replace(/^status: (.*)$/m, "status: $1\nowner: Two Roles")
+        .replace(/^status: (.*)$/m, "status: $1\ncrew: Two Crews")
         .concat(
           [
             "",
@@ -174,14 +174,14 @@ describe("checkWork", () => {
   it("takes owner as an address of the app, with underscores in slugs", () => {
     const root = copy();
     const app = {
-      defaultRole: "dk/tech",
+      defaultCrew: "dk/tech",
       id: "dk",
-      roles: ["dk/play_test", "dk/tech"],
+      crews: ["dk/play_test", "dk/tech"],
     };
     const owners = (...values: string[]) => {
       values.forEach((owner, index) =>
         edit(root, `docs/work/dk-000${index + 2}.md`, (text) =>
-          text.replace(/^status: (.*)\n(?:owner: .*\n)?/m, `status: $1\nowner: ${owner}\n`),
+          text.replace(/^status: (.*)\n(?:crew: .*\n)?/m, `status: $1\ncrew: ${owner}\n`),
         ),
       );
       return checkWork(NO_HOST, root, app).findings.filter(
@@ -198,30 +198,30 @@ describe("checkWork", () => {
     expect(owners("tech", "dk/art", "other/tech", "dk")).toEqual([
       {
         code: "field-invalid",
-        message: "owner must name one role of dk: dk/ROLE, or dk for a single-role app",
+        message: "crew must name one crew of dk: dk/CREW, or dk for a single-crew app",
         path: "docs/work/dk-0002.md",
       },
       {
         code: "field-invalid",
-        message: "owner must name one role of dk: dk/ROLE, or dk for a single-role app",
+        message: "crew must name one crew of dk: dk/CREW, or dk for a single-crew app",
         path: "docs/work/dk-0003.md",
       },
       {
         code: "field-invalid",
-        message: "owner must name one role of dk: dk/ROLE, or dk for a single-role app",
+        message: "crew must name one crew of dk: dk/CREW, or dk for a single-crew app",
         path: "docs/work/dk-0004.md",
       },
       {
         code: "field-invalid",
-        message: "owner must name one role of dk: dk/ROLE, or dk for a single-role app",
+        message: "crew must name one crew of dk: dk/CREW, or dk for a single-crew app",
         path: "docs/work/dk-0005.md",
       },
     ]);
     expect(owners("Dk/Tech").map((finding) => finding.message)).toEqual([
-      "owner must be an address: APP or APP/ROLE",
-      "owner must name one role of dk: dk/ROLE, or dk for a single-role app",
-      "owner must name one role of dk: dk/ROLE, or dk for a single-role app",
-      "owner must name one role of dk: dk/ROLE, or dk for a single-role app",
+      "crew must be an address: APP or APP/CREW",
+      "crew must name one crew of dk: dk/CREW, or dk for a single-crew app",
+      "crew must name one crew of dk: dk/CREW, or dk for a single-crew app",
+      "crew must name one crew of dk: dk/CREW, or dk for a single-crew app",
     ]);
   });
 

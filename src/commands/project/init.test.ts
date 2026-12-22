@@ -130,9 +130,9 @@ describe("standalone init", () => {
     expect(instructions).not.toMatch(/task |session start|project register|work commit/);
     expect(instructions).toContain("which writes its work file, and commit it\nto the default");
     const several = fixture();
-    await run(init, several, "--app", "sample", "--role", "maintainer", "--role", "reviewer");
+    await run(init, several, "--app", "sample", "--crew", "maintainer", "--crew", "reviewer");
     expect(readFileSync(join(several, "AGENTS.md"), "utf8")).toContain(
-      "Coordination Kit roles: sample/maintainer, sample/reviewer.",
+      "Coordination Kit crews: sample/maintainer, sample/reviewer.",
     );
     const other = fixture();
     writeFileSync(join(other, "AGENTS.md"), "# Tracked instructions\n");
@@ -159,7 +159,7 @@ describe("standalone init", () => {
       code: EXIT_OK,
       json: {
         app: project,
-        roles: [project],
+        crews: [project],
         scaffold: {
           next: [
             `coordination-kit --root ${root} crew join ${project}`,
@@ -185,7 +185,7 @@ describe("standalone init", () => {
     );
     expect(readJson(join(root, "coordination-kit.json"))).toEqual({
       apps: { [project]: { path: ".", short: "sample" } },
-      schema: 2,
+      schema: 3,
     });
   });
 
@@ -206,28 +206,28 @@ describe("standalone init", () => {
     expect(existsSync(join(root, "coordination-kit.json"))).toBe(false);
     expect(await run(init, root, "--app", id, "--short", "project", "--name", name)).toMatchObject({
       code: EXIT_OK,
-      json: { app: id, roles: [id] },
+      json: { app: id, crews: [id] },
     });
-    expect(loadLayout(root).config.apps[id]).toMatchObject({ name, short: "project", roles: [id] });
+    expect(loadLayout(root).config.apps[id]).toMatchObject({ name, short: "project", crews: [id] });
     expect(await run(init, root)).toMatchObject({ code: EXIT_OK, json: { duplicate: true } });
     expect(await run(init, root, "--short", "other")).toMatchObject({ code: EXIT_REFUSED });
     expect(await run(init, root, "--name", "Other")).toMatchObject({ code: EXIT_REFUSED });
     expect(loadLayout(root).config.apps[id]).toMatchObject({ name, short: "project" });
   });
 
-  it("scaffolds role instructions per declared role, preserves existing ones and passes check", async () => {
+  it("scaffolds crew instructions per declared crew, preserves existing ones and passes check", async () => {
     const root = fixture();
-    const file = (name: string) => join(root, "docs", "roles", `${name}.md`);
-    mkdirSync(join(root, "docs", "roles"), { recursive: true });
+    const file = (name: string) => join(root, "docs", "crews", `${name}.md`);
+    mkdirSync(join(root, "docs", "crews"), { recursive: true });
     writeFileSync(file("reviewer"), "# Reviewer\n");
-    const args = ["--app", "sample", "--role", "maintainer", "--role", "reviewer"];
+    const args = ["--app", "sample", "--crew", "maintainer", "--crew", "reviewer"];
     expect(await run(init, root, ...args)).toMatchObject({
       code: EXIT_OK,
       json: {
         scaffold: {
-          roleInstructions: [
-            { action: "create", path: file("maintainer"), role: "sample/maintainer" },
-            { action: "preserve", path: file("reviewer"), role: "sample/reviewer" },
+          crewInstructions: [
+            { action: "create", path: file("maintainer"), crew: "sample/maintainer" },
+            { action: "preserve", path: file("reviewer"), crew: "sample/reviewer" },
           ],
         },
       },
@@ -236,7 +236,7 @@ describe("standalone init", () => {
     expect(readFileSync(file("maintainer"), "utf8")).toMatch(/^# sample\/maintainer\n/);
     expect(readFileSync(file("reviewer"), "utf8")).toBe("# Reviewer\n");
     expect(await run(init, root)).toMatchObject({
-      json: { scaffold: { roleInstructions: [{ action: "preserve" }, { action: "preserve" }] } },
+      json: { scaffold: { crewInstructions: [{ action: "preserve" }, { action: "preserve" }] } },
     });
     const author = ["-c", "user.name=Test", "-c", "user.email=test@example.test"];
     const checked = async (directory: string) => {
@@ -250,13 +250,13 @@ describe("standalone init", () => {
     };
     expect(await checked(root)).toMatchObject({ code: EXIT_OK, json: { ok: true } });
 
-    // A single-role project needs no role instructions.
+    // A single-crew project needs no crew instructions.
     const single = fixture();
     expect(await run(init, single, "--app", "solo")).toMatchObject({
-      json: { scaffold: { roleInstructions: [] } },
+      json: { scaffold: { crewInstructions: [] } },
     });
     expect(readJson(join(single, "coordination-kit.json"))).not.toHaveProperty("instructionsRoot");
-    expect(existsSync(join(single, "docs", "roles"))).toBe(false);
+    expect(existsSync(join(single, "docs", "crews"))).toBe(false);
     expect(await checked(single)).toMatchObject({ code: EXIT_OK, json: { ok: true } });
   });
 
@@ -284,7 +284,7 @@ describe("standalone init", () => {
         example: { name: "Example", path: "../example" },
         workspace: { path: ".", short: "work" },
       },
-      schema: 2,
+      schema: 3,
     };
     const configPath = join(root, "coordination-kit.json");
     writeFileSync(configPath, JSON.stringify(config));
@@ -314,20 +314,20 @@ describe("standalone init", () => {
       "sample-project",
       "--short",
       "sample",
-      "--role",
+      "--crew",
       "maintainer",
-      "--role",
+      "--crew",
       "reviewer",
     ];
-    const roles = ["sample-project/maintainer", "sample-project/reviewer"];
+    const crews = ["sample-project/maintainer", "sample-project/reviewer"];
     expect(await run(init, root, ...args)).toMatchObject({
       code: EXIT_OK,
       json: {
         app: "sample-project",
-        defaultRole: "sample-project/maintainer",
+        defaultCrew: "sample-project/maintainer",
         duplicate: false,
         revision: 0,
-        roles,
+        crews,
       },
     });
     expect(readFileSync(ignore, "utf8")).toBe(`unrelated-pattern\n${IGNORE}`);
@@ -337,7 +337,7 @@ describe("standalone init", () => {
     expect(layout).toMatchObject({
       config: {
         apps: {
-          "sample-project": { defaultRole: "sample-project/maintainer", path: ".", roles },
+          "sample-project": { defaultCrew: "sample-project/maintainer", path: ".", crews },
         },
       },
       configFile: join(root, "coordination-kit.json"),
@@ -379,11 +379,11 @@ describe("standalone init", () => {
     writeFileSync(join(root, ".gitignore"), `${IGNORE}*.json\n`);
     expect(await run(init, root, "--app", "sample")).toMatchObject({
       code: EXIT_OK,
-      json: { roles: ["sample"] },
+      json: { crews: ["sample"] },
     });
     expect(readJson(join(root, "coordination-kit.json"))).toEqual({
       apps: { sample: { path: "." } },
-      schema: 2,
+      schema: 3,
     });
     expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(`${IGNORE}*.json\n`);
     expect(git(root, ["status", "--porcelain"])).not.toContain("coordination-kit");
@@ -394,8 +394,8 @@ describe("standalone init", () => {
     for (const args of [
       ["--provider", "github"],
       ["--repository", "owner/repo"],
-      ["--role", "only"],
-      ["--default-role", "sample"],
+      ["--crew", "only"],
+      ["--default-crew", "sample"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
       expect(await run(init, root, "--app", "sample", ...args), args[0]).toMatchObject({
@@ -418,7 +418,7 @@ describe("standalone init", () => {
   it("accepts an existing matching configuration and refuses independently tracked runtime paths", async () => {
     const root = fixture();
     const configPath = join(root, "coordination-kit.json");
-    const config = '{"schema":2,"apps":{"sample":{"path":"."}}}';
+    const config = '{"schema":3,"apps":{"sample":{"path":"."}}}';
     writeFileSync(configPath, config);
     expect(await run(init, root, "--app", "other")).toMatchObject({ code: EXIT_REFUSED });
     expect(existsSync(join(root, ".coordination-kit"))).toBe(false);
@@ -478,14 +478,14 @@ describe("standalone crew join", () => {
     });
     expect(await joiner(root, { CODEX_THREAD_ID: "malformed" })("sample")).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"invalid-native-id"}\n',
+      err: '{"error":"invalid-conversation-id"}\n',
     });
     expect(readRegistry(loadLayout(root)).revision).toBe(0);
   });
 
   it("addresses each crew of a project with several and keeps a session in one crew", async () => {
     const root = fixture();
-    await run(init, root, "--app", "sample", "--role", "maintainer", "--role", "reviewer");
+    await run(init, root, "--app", "sample", "--crew", "maintainer", "--crew", "reviewer");
     const maintainer = joiner(root, { CODEX_THREAD_ID: MAINTAINER });
     expect(await maintainer("sample")).toMatchObject({ code: EXIT_REFUSED });
     expect(await maintainer()).toMatchObject({ err: '{"error":"caller-unbound"}\n' });

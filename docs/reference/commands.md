@@ -32,7 +32,7 @@ form, is a usage error. `help [WORDS...]` prints the help the words name.
 ### Root
 
 Every command reads one root: the directory holding `coordination-kit.json`, chosen by `--root`.
-App files come from each app's configured [path](configuration.md#apps-and-roles) under the root.
+App files come from each app's configured [path](configuration.md#apps-and-crews) under the root.
 
 ### Identity
 
@@ -56,24 +56,24 @@ identity `coordination-kit/operator`. No command takes an identity flag.
 Vibe's `VIBE_SESSION=1` identifies the Mistral harness only. A Vibe caller needs an active
 marker matching its live `vibe-rs` ancestor, conversation, crew and checkout. Unverified callers
 are `caller-unbound`; a simultaneous Claude or Codex session ID is `caller-ambiguous`. A wake whose
-target is a Mistral session is `guarded` with `manual-inbox-required` when the other guards clear. Pending messages
+target is a Mistral session is `refused` with `manual-inbox-required` when the other guards clear. Pending messages
 remain in the inbox. Mistral AI review is unsupported; the review model map accepts Claude and Codex.
 
 `msg send --from ADDRESS` is the one command that names its sender; see [msg send](#msg-send).
 
 ### Addresses
 
-An address is `APP` or `APP/ROLE`. `APP` means every role of the app, including roles added to its
-configuration later; `APP/ROLE` means that one role. A single-role app has one unnamed role,
-addressed and stored as `APP`, so `APP/ROLE` is refused for it. Where a value must name exactly one
-role (`msg send --to` and `--from`, `crew join`, a work file's `owner` and
-`--owner`), `APP` of an app with several roles is refused: `msg send --to` and `crew join`
-refuse it with `role-ambiguous`, and `msg send --from` with `sender-invalid`.
+An address is `APP` or `APP/CREW`. `APP` means every crew of the app, including crews added to its
+configuration later; `APP/CREW` means that one crew. A single-crew app has one unnamed crew,
+addressed and stored as `APP`, so `APP/CREW` is refused for it. Where a value must name exactly one
+crew (`msg send --to` and `--from`, `crew join`, a work file's `owner` and
+`--owner`), `APP` of an app with several crews is refused: `msg send --to` and `crew join`
+refuse it with `crew-ambiguous`, and `msg send --from` with `sender-invalid`.
 `msg send --to APP --default-crew` and `crew join APP --default-crew` name the app's
-[default role](configuration.md#apps-and-roles), which for a single-role app is its only role;
-`--default-crew` with `APP/ROLE` is a usage error. App IDs and role names are slugs; see
-[apps and roles](configuration.md#apps-and-roles). A malformed address, including `APP/*`, is a
-usage error (exit 2); a well-formed one that names no configured role is a refusal (exit 3,
+[default crew](configuration.md#apps-and-crews), which for a single-crew app is its only crew;
+`--default-crew` with `APP/CREW` is a usage error. App IDs and crew names are slugs; see
+[apps and crews](configuration.md#apps-and-crews). A malformed address, including `APP/*`, is a
+usage error (exit 2); a well-formed one that names no configured crew is a refusal (exit 3,
 `address-unknown` where the command has no more specific code). The exceptions are `msg send --from`
 and `msg history`, which take the address of an app the configuration does not declare as a
 declared sender label.
@@ -133,9 +133,9 @@ These codes are transient and exit 1 rather than 3:
 
 Every other refusal code exits 3. Besides each command's own codes, any command may refuse with
 `config-missing` (the root has no `coordination-kit.json`; `reason` is its expected path),
-`config-invalid` (it does not parse or validate), `registry-invalid`, `registry-role-unconfigured`, `app-unavailable`
+`config-invalid` (it does not parse or validate), `registry-invalid`, `registry-crew-unconfigured`, `app-unavailable`
 (an app's directory is missing or outside its checkout), `address-unknown`, `app-unknown`,
-`role-unregistered` or `app-primary-root-required`. The `reason` of `config-invalid` and
+`crew-unregistered` or `app-primary-root-required`. The `reason` of `config-invalid` and
 `registry-invalid` lists each problem, such as `/apps/sample/path: is required`, separated by
 semicolons.
 
@@ -150,24 +150,24 @@ the running `dist/cli.js`, or 64 zeros from source.
 ### init
 
 ```text
-coordination-kit init [--app ID] [--name NAME] [--short SHORT] [--role ROLE ...]
+coordination-kit init [--app ID] [--name NAME] [--short SHORT] [--crew CREW ...]
 ```
 
 Sets up the primary checkout as a standalone root with one app: writes `coordination-kit.json` with one app at
-`.` (its ID from `--app`, else the checkout directory name; several roles from `--role`, the
-first as `defaultRole`, else a single-role app). Supply `--short` for an ID over eight characters
-and `--name` for an ID over 32 characters; see [app name limits](configuration.md#apps-and-roles).
+`.` (its ID from `--app`, else the checkout directory name; several crews from `--crew`, the
+first as `defaultCrew`, else a single-crew app). Supply `--short` for an ID over eight characters
+and `--name` for an ID over 32 characters; see [app name limits](configuration.md#apps-and-crews).
 It creates `docs/work/`, and prints
-the `defaultRole`, the `crew join` command for each crew and a `work list` command in
+the `defaultCrew`, the `crew join` command for each crew and a `work list` command in
 `scaffold.next`, spelled with the running CLI entry and the absolute root. Unless the root `AGENTS.md` is tracked,
 it writes a managed `coordination-kit: standalone` section there and, when Git does not already
 ignore the file, appends `/AGENTS.md` to `.git/info/exclude`. `scaffold.instructions` reports
 `{action, content, path}`, where `action` is `create`, `update`, `preserve` or
 `preserve-tracked`, and `scaffold.localExclude` is the exclude file it appended to, or `null`.
-With several roles it also writes placeholder [role instructions](configuration.md#instructions)
-`docs/roles/<role>.md`, in the default instructions root, for each role that has none; a
-single-role app gets none. `scaffold.roleInstructions` lists each file as
-`{role, path, action}`, where `action` is `create` or `preserve`; an existing file is never
+With several crews it also writes placeholder [crew instructions](configuration.md#instructions)
+`docs/crews/<crew>.md`, in the default instructions root, for each crew that has none; a
+single-crew app gets none. `scaffold.crewInstructions` lists each file as
+`{crew, path, action}`, where `action` is `create` or `preserve`; an existing file is never
 changed. The managed section gives the exact command prefix, `node <entry> --root <root>` with the
 running CLI entry and the absolute root, because a shell function such as `ck` does not persist
 between an agent's commands. Each [crew join](#crew-join) refreshes an existing section, so it
@@ -191,7 +191,7 @@ matter in the working tree, and local links in the app's `docs/` and
 top-level Markdown at `HEAD` (finished work files are records and are not checked). Run from a
 linked worktree of an app's checkout, it reads that worktree's work files and documentation for
 each app in the checkout; every other app, and every app from anywhere else, is read from its
-primary checkout. Configuration, role instructions and remotes are always the root's and the
+primary checkout. Configuration, crew instructions and remotes are always the root's and the
 primary checkout's. Prints
 
 ```text
@@ -211,11 +211,11 @@ be read is `app-unavailable` or `docs-unavailable`. `warnings` lists each deprec
 `{code: "config-deprecated", message, path: "coordination-kit.json"}`; a warning does not fail the
 check. An app other than the root
 that has its own `coordination-kit.json` is an `app-root-conflict` problem; see
-[one root per app](configuration.md#one-root-per-app). Each role the app declares in `roles` needs
+[one root per app](configuration.md#one-root-per-app). Each crew the app declares in `crews` needs
 its own [instructions](configuration.md#instructions): when its file or the root directory is
 missing, an `instructions-missing` problem; when its file is also an app's instructions, an
-`instructions-name-conflict` problem. Their `path` is the file, and each message names the role.
-An app without declared roles needs no role instructions, and app instructions are never a
+`instructions-name-conflict` problem. Their `path` is the file, and each message names the crew.
+An app without declared crews needs no crew instructions, and app instructions are never a
 problem. An app checkout without a Git remote is a `remote-missing` problem, one with several is
 `remote-ambiguous`, naming the remotes but never their URLs, and one whose remote has no HEAD ref
 is `branch-unresolved`; see [remote and default branch](configuration.md#remote-and-default-branch).
@@ -230,8 +230,8 @@ Each message says how to fix it. See
 coordination-kit status [ADDRESS] [--format json|text]
 ```
 
-Read-only report of what needs attention in every configured app, or in one app (`APP`) or role
-(`APP/ROLE`): pending questions, unread messages with their wake evidence, active holds, stale
+Read-only report of what needs attention in every configured app, or in one app (`APP`) or crew
+(`APP/CREW`): pending questions, unread messages with their wake evidence, active holds, stale
 wake servers and whether workspace wakes are paused. It reads the store and the configuration once, runs no Git command and uses no
 network. An absent store reports `absent`. [work list](#work-list) lists the work items and
 [work show](#work-show) prints one.
@@ -247,7 +247,7 @@ pendingQuestions  [{id, crew, session, title, work, options, state, openedAt, de
 unread            [{id, from, to, session, wake}]
 activeHolds       [{id, crew, scope, source, reason, state, setAt, releasedAt}]; scope is crew,
                   crew:ADDRESS, app:APP or work:APP:WORK_ID
-staleServers      [{session, crew, wake, at}]: sessions whose latest wake was guarded with
+staleServers      [{session, crew, wake, at}]: sessions whose latest wake was refused with
                   wake-server-stale; reconnect the server (/mcp) or restart the session
 complete          false when a source, such as the store, could not be read: the report is partial
 wakes             {paused}: whether workspace wakes are paused (wake pause)
@@ -261,7 +261,7 @@ wakes             {paused}: whether workspace wakes are paused (wake pause)
 stale wake servers.
 
 The command exits 0 whenever it prints a report, partial or not; `store.reason` names why the store
-could not be read. Without a report it refuses: an unknown app or role is `address-unknown`, and a
+could not be read. Without a report it refuses: an unknown app or crew is `address-unknown`, and a
 root without configuration is `config-missing`. A malformed address is a usage error (exit 2).
 
 ## Crews and wakes
@@ -303,7 +303,7 @@ the session start and prints its orientation:
   `session`, took from it since its last start and still has; the join records a new start, so the
   next join lists none.
 - `CREW` is `APP/CREW`, `APP` of a single-crew app, or `APP --default-crew` for the app's default
-  crew. `APP` of an app with several crews is `role-ambiguous`.
+  crew. `APP` of an app with several crews is `crew-ambiguous`.
 - A session that is already a member resumes. An address of another crew is `session-in-crew`, with
   its crew as `reason`. A session that is no member and gives no address is `caller-unbound`.
 - A Claude session whose transcript proves its `/clear` from a member's conversation keeps that
@@ -314,7 +314,7 @@ the session start and prints its orientation:
   another caller is `crew-not-authorized`. An unknown harness is `harness-unknown`. The output has
   no `instructions`.
 - The registry stores no directory for a session: it works in its app's directory in the primary
-  checkout ([role directories](configuration.md#role-directories)), whatever directory it joins
+  checkout ([crew directories](configuration.md#crew-directories)), whatever directory it joins
   from.
 - In a standalone root, `crew join` refreshes the managed `coordination-kit: standalone` section
   of the root's untracked `AGENTS.md` with the content [init](#init) writes. Only the lines between
@@ -401,14 +401,14 @@ kits derive their state folders from `root` as `<root>/.<kit>/`
 - `crew` is null for an app's only crew. `base` is the base of its session names. `sessions` is in
   joining order, so the first is the lead; it is empty for a crew without sessions.
 - `short` and `name` are the app's configured
-  [short and display names](configuration.md#apps-and-roles), each defaulting to its ID.
+  [short and display names](configuration.md#apps-and-crews), each defaulting to its ID.
 - `cwd` is where the crew works, its app's directory in the app's primary checkout
-  ([role directories](configuration.md#role-directories)), reported whether or not it exists.
+  ([crew directories](configuration.md#crew-directories)), reported whether or not it exists.
   `codexNativeCwd` is the directory used for Codex grouping: `root` for an app with one crew and
   `cwd` for an app with several. `claudeLaunchCwd` follows the same rule and is where a launcher
   starts a Claude session, so the Claude app groups it by workspace.
 - An app's `instructions` are its [app instructions](configuration.md#instructions), which apply
-  to every crew of the app; a crew's are its own, null for the crew of an app without `roles`.
+  to every crew of the app; a crew's are its own, null for the crew of an app without `crews`.
   Each is null when the file is missing.
 - `codexControlSocket` is the control socket path, so a launcher can start the first Codex session;
   an invalid [socket setting](#codex-control-socket) refuses `codex-control-socket-invalid`.
@@ -416,7 +416,7 @@ kits derive their state folders from `root` as `<root>/.<kit>/`
   revision 0 with no sessions.
 - `clearedFrom` lists the conversations a Claude session was cleared from and `codexResetFrom` the
   proven Codex reset predecessors, oldest first, each at most 16. `mistralSession` is
-  `{nativeId, cwd, pid, startTime}` for exactly one live active marker matching a Mistral session,
+  `{conversation, cwd, pid, startTime}` for exactly one live active marker matching a Mistral session,
   else null. An app's `branch` is its checkout's
   [default branch](configuration.md#remote-and-default-branch). All paths are absolute.
 
@@ -471,7 +471,7 @@ coordination-kit crew rename APP/OLD APP/NEW
 
 Renames an app, or one crew of an app, everywhere in one step:
 
-- `coordination-kit.json`: the app key, or the crew in `roles` and `defaultRole`.
+- `coordination-kit.json`: the app key, or the crew in `crews` and `defaultCrew`.
 - The registry: each session's crew, and the name of each session of a crew whose session base
   changes, keeping its number: `bob-2` becomes `robert-2`. The renamed sessions' wake files are
   removed.
@@ -500,7 +500,7 @@ never configured again.
 
 The configuration is written first and the journal last. When the command stops in between, run
 it again: with `NEW` configured and `OLD` not, it finishes the registry, the work files and the
-journal record and reports `resumed: true`. Prints `{schema, kind, from, to, roles: [{from, to}],
+journal record and reports `resumed: true`. Prints `{schema, kind, from, to, crews: [{from, to}],
 sessions: [{from, to}], config, registry: {revision} | null, workFiles: [{path, from, to}],
 resumed}`.
 
@@ -568,7 +568,7 @@ configuration, then removes the app's sessions from the registry, records the ev
 removes the record. When it stops in between, run it again: with the record present it finishes
 the registry, the event and the files and reports `resumed: true`. An app removed from the
 configuration by hand while the registry keeps its sessions retires with the checks above. Prints
-`{schema, app, roles, config, registry: {revision} | null, event: {key, seq}, removed, resumed}`,
+`{schema, app, crews, config, registry: {revision} | null, event: {key, seq}, removed, resumed}`,
 where `removed` lists the files removed.
 
 ### wake pause
@@ -601,8 +601,8 @@ status in `.coordination-kit/wake/NAME.server.json`, which makes the session cou
 process without a Claude session is refused with `session-required`. `--poll`, a positive
 [duration](#durations), defaults to `5s`. See [wake server](messages.md#wake-channel). After an
 install the server [replaces itself](messages.md#replacement-after-an-install) with the new CLI.
-Wakes for a server that has not are guarded with `wake-server-stale`; see
-[stale wake server](messages.md#stale-channel-server).
+Wakes for a server that has not are refused with `wake-server-stale`; see
+[stale wake server](messages.md#stale-wake-server).
 
 ## Messages
 
@@ -616,14 +616,14 @@ coordination-kit msg send --session NAME [--from ADDRESS] [--key KEY] --body TEX
 ```
 
 Stores a message for a crew, an item, every session of a crew or one session, then attempts its
-guarded wakes; see [send a message](messages.md#send-a-message) for who is offered it. A crew is
+wakes; see [send a message](messages.md#send-a-message) for who is offered it. A crew is
 `APP/CREW`, `APP` of a single-crew app, or with `--default-crew` the default crew of `APP`; `--to
-APP` of an app with several crews is `role-ambiguous`. `--to APP:WORK_ID` addresses the crew that
+APP` of an app with several crews is `crew-ambiguous`. `--to APP:WORK_ID` addresses the crew that
 owns the open item. `--session` is for the operator or a session of the app at `.`. The message
 records `session`, `item` and `broadcast`. The sender is the calling session's crew, the operator at
 a plain shell, or the address
 `--from` names, which need not be configured
-or registered: a configured app's address must name one of its roles, and any other well-formed
+or registered: a configured app's address must name one of its crews, and any other well-formed
 address except a reserved `coordination-kit` one is a declared sender label. `--key` makes a
 retry the same message. `--body-file` is read relative to the working directory and must be UTF-8.
 `--link` values are `KIND:ID`, such as `work:ck-0017`; the kind ends at the first `:`. Prints
@@ -684,7 +684,7 @@ coordination-kit msg history [ADDRESS] [--since ISO_TIMESTAMP] [--limit N]
 ```
 
 Prints `{schema, events}`: message event metadata in order, without bodies, optionally only events
-touching the addressed roles. The address of an app the configuration does not declare selects the
+touching the addressed crews. The address of an app the configuration does not declare selects the
 declared `--from` sender it names. `--since` takes a date or a timestamp with a timezone, as
 [work list](#work-list) does. `--limit`, 1 to 999999, keeps the first `N` events and defaults to 1000.
 
@@ -697,7 +697,7 @@ coordination-kit question open [SAFE_ID] --title TEXT [--work [APP:]WORK_ID] [--
 coordination-kit question open [SAFE_ID] --title TEXT [--work [APP:]WORK_ID] --option-json JSON ... [--message UUID] [--depends-on [APP:]WORK_ID ...]
 ```
 
-Records the session role's prompt before the prompt is shown. Choices are optional; when given
+Records the session crew's prompt before the prompt is shown. Choices are optional; when given
 there are 1 to 8 (`invalid-options` otherwise), and `--option` and `--option-json` do not combine.
 Each `--option-json` is one choice, a label or `{"label": TEXT, "description": TEXT}` with an
 optional description.
@@ -705,23 +705,23 @@ optional description.
 records the asking session. `--depends-on` fences
 those work items until the question closes and is recorded as the question's `dependsOn`, from
 each supported harness; a Codex session's question also has `codex` with its thread. `--work` names the item the answer's decision line goes to, which
-must belong to the session role's app (`work-app-mismatch`). Needs a session.
+must belong to the session crew's app (`work-app-mismatch`). Needs a session.
 
 ### question answer
 
 ```text
-coordination-kit question answer SAFE_ID [--work [APP:]WORK_ID] --text TEXT [--by user|ROLE] [--supersedes D<N>] [--store-only]
+coordination-kit question answer SAFE_ID [--work [APP:]WORK_ID] --text TEXT [--by user|CREW] [--supersedes D<N>] [--store-only]
 coordination-kit question answer SAFE_ID [--work [APP:]WORK_ID] [--store-only]
 ```
 
 Records the answer, closes the question and writes the decision line into the answer's work item,
-if any: `<app path>/docs/work/<id>.md` in the main checkout of the question role's app, which must
+if any: `<app path>/docs/work/<id>.md` in the main checkout of the question crew's app, which must
 be on the default branch. The changed work file is left unstaged. The work item must belong to that
 app (`work-app-mismatch`). `--supersedes` needs `--work` when the question names no work item. On
-success it attempts one guarded wake of the question's crew, aimed at the session that asked, else
+success it attempts one wake of the question's crew, aimed at the session that asked, else
 the lead. When an answer fails and the question
 stays pending, a refusal line adds `pending: {question, wakeGuard}`, and any other failure adds a
-`Hint:` line naming the question and the role whose wakes it withholds.
+`Hint:` line naming the question and the crew whose wakes it withholds.
 
 Every step is idempotent, so the command can be repeated:
 
@@ -741,7 +741,7 @@ Every step is idempotent, so the command can be repeated:
 coordination-kit question cancel SAFE_ID --reason TEXT
 ```
 
-Cancels a pending question and attempts one guarded wake of its role.
+Cancels a pending question and attempts one wake of its crew.
 
 ### question list
 
@@ -749,7 +749,7 @@ Cancels a pending question and attempts one guarded wake of its role.
 coordination-kit question list [ADDRESS] [--state pending|answered|cancelled]
 ```
 
-Lists questions in opening order, optionally only those of the addressed roles, each answered one
+Lists questions in opening order, optionally only those of the addressed crews, each answered one
 with its decision. Prints `{schema: 1, questions: [{id, crew, session, state, ...}]}`, with `crew`
 and `session` as in [status](#status).
 
@@ -759,10 +759,10 @@ and `session` as in [status](#status).
 coordination-kit hold set [HOLD_ID] TARGET --reason TEXT
 ```
 
-Sets a hold owned by the caller. `TARGET` is `APP/ROLE` for one role, `APP` for every role of the
-app (scope `app:APP`, which also holds roles added to the app later), or `APP:WORK_ID` for one work
+Sets a hold owned by the caller. `TARGET` is `APP/CREW` for one crew, `APP` for every crew of the
+app (scope `app:APP`, which also holds crews added to the app later), or `APP:WORK_ID` for one work
 item. Without `HOLD_ID` the ID is generated as `h-<owner>-<n>`, the owner's address with slashes
-and underscores as dashes. Until it is released, a hold withholds wakes of each role it holds and
+and underscores as dashes. Until it is released, a hold withholds wakes of each crew it holds and
 refuses `work take` of each item it covers: the item itself, or any item a held crew owns.
 `crew join` counts a crew's active holds.
 
@@ -772,9 +772,9 @@ refuses `work take` of each item it covers: the item itself, or any item a held 
 coordination-kit hold release HOLD_ID
 ```
 
-Releases a hold. Only its owner or the operator releases it (`not-owner`). Attempts one guarded wake
-of each role it held: the role of a role hold, every configured role of an app hold's app, none for
-a work hold. Prints `{schema, hold, duplicate, wakes: [{role, status}]}`.
+Releases a hold. Only its owner or the operator releases it (`not-owner`). Attempts one wake
+of each crew it held: the crew of a crew hold, every configured crew of an app hold's app, none for
+a work hold. Prints `{schema, hold, duplicate, wakes: [{crew, status}]}`.
 
 ### hold list
 
@@ -782,9 +782,9 @@ a work hold. Prints `{schema, hold, duplicate, wakes: [{role, status}]}`.
 coordination-kit hold list [ADDRESS] [--state active|released]
 ```
 
-Lists holds in setting order, optionally only those owned by or holding the addressed roles; an app
-hold holds every role of its app. A historical hold whose target no longer maps onto a configured
-app or role is still listed without the filter.
+Lists holds in setting order, optionally only those owned by or holding the addressed crews; an app
+hold holds every crew of its app. A historical hold whose target no longer maps onto a configured
+app or crew is still listed without the filter.
 
 ## Work
 
@@ -803,7 +803,7 @@ creates, resets or deletes an item's branch or worktree.
 
 ### Sync after a transition
 
-`work new`, `take`, `drop`, `block`, `unblock`, `ready` and `close` add `sync` to their output. It is null when the app does not set [`workSync`](configuration.md#apps-and-roles); the
+`work new`, `take`, `drop`, `block`, `unblock`, `ready` and `close` add `sync` to their output. It is null when the app does not set [`workSync`](configuration.md#apps-and-crews); the
 command then never runs a sync. Otherwise the command runs [work sync](#work-sync) after it records
 its change, and `sync` reports the result. A failed sync never undoes the recorded change.
 
@@ -861,7 +861,7 @@ default) or `closed`; `TEXT` takes no `--state`, and `--since` and `--audit` nee
 `--state closed`.
 
 `commit` is the released commit [work close](#work-close) recorded for a done item, else null.
-`apps` lists every configured app as `{app, name, path, checkout, roles, status, reason, main}`,
+`apps` lists every configured app as `{app, name, path, checkout, crews, status, reason, main}`,
 where `main` is the default branch's commit. Several apps may share a checkout. Each checkout is
 read at its local [default branch](configuration.md#remote-and-default-branch) with no fetch and no
 history walk. The command writes nothing, exits 1 with `status-incomplete` when the store or an
@@ -923,9 +923,9 @@ as [work files](work-files.md#new-items) describes. It writes no other file and 
 commit the file and land the commit, and the item exists once the file is on the default branch.
 The file is
 `status: proposed`, or with `--approved REF` `status: approved` and `approved: REF`, such as
-`--approved "user, 2026-12-18"`. `--owner` takes one role of the item's app, `APP/ROLE`, or `APP`
-for a single-role app; another value is `app-owner-unconfigured`. Without `--owner` the owner
-is the app's default role: its configured `defaultRole`, or the only role of a single-role app.
+`--approved "user, 2026-12-18"`. `--owner` takes one crew of the item's app, `APP/CREW`, or `APP`
+for a single-crew app; another value is `app-owner-unconfigured`. Without `--owner` the owner
+is the app's default crew: its configured `defaultCrew`, or the only crew of a single-crew app.
 `--ai-review` overrides the configured
 [AI review](configuration.md#review) for this item. An ID with a work file on the default branch
 or in the worktree is `work-file-exists`, and one the store records as work is `work-exists`.
@@ -1074,7 +1074,7 @@ Exchanges an app's work journal through its checkout's only
 [remote](configuration.md#remote-and-default-branch) on the journal branch:
 `coordination-kit-work` for an app at the checkout root, else `coordination-kit-work-<app>`.
 `APP` defaults to the app holding the working directory, else the only app
-(`work-app-required`). The app must set [`workSync`](configuration.md#apps-and-roles) to `true`;
+(`work-app-required`). The app must set [`workSync`](configuration.md#apps-and-crews) to `true`;
 otherwise sync refuses with `work-sync-disabled`, whose `reason` names the app and the option,
 before any Git work. Prints `{schema, repository, items, tip, newJournal, conflicts, invalid,
 resolved}`:
@@ -1090,7 +1090,7 @@ resolved}`:
 - `resolved` lists the items `--resolve` settled.
 - `invalid` lists `{id, code, message}` for each other item left unsynced, which `--resolve` does
   not settle: a work file that breaks `check`'s field rules (the rule's code, such as
-  `field-invalid` for an `owner` that names no role of the app) or that cannot be read
+  `field-invalid` for an `owner` that names no crew of the app) or that cannot be read
   (`work-file-invalid`), a work file whose owner or status differs from the journal
   (`work-file-mismatch`), and an item that depends on one of these or on a conflict
   (`work-parent-conflict`). Such an item imports nothing and is not published.

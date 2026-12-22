@@ -7,7 +7,7 @@ import { mistralSessionView } from "../adapters/mistral/session.ts";
 import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import { resolveTargetList } from "../core/address.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, jsonLine } from "../core/cli/io.ts";
-import { roleKeys } from "../core/configuration/config.ts";
+import { crewKeys } from "../core/configuration/config.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { isRecord } from "../core/validate.ts";
 import { crewSessions } from "../registry/crews.ts";
@@ -95,7 +95,7 @@ export async function crewCheck(
 ): Promise<CrewCheck> {
   const crews =
     addresses.length === 0
-      ? roleKeys(layout.config).sort()
+      ? crewKeys(layout.config).sort()
       : resolveTargetList(layout.config.apps, addresses);
   const problems: CrewProblem[] = [];
   const warnings: CrewProblem[] = [];

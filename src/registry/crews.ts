@@ -1,7 +1,7 @@
 // Crews and their sessions in the registry. A session's name is its crew's base, else the lowest
 // free `BASE-N` from 2; the base is the app ID for an app with one crew and `SHORT-CREW` for an app
 // with several. The lead is the crew's longest-joined session: its first in the registry.
-import { splitRoleKey } from "../core/address.ts";
+import { splitCrewKey } from "../core/address.ts";
 import type { WorkspaceConfig } from "../core/configuration/config.ts";
 import {
   type Harness,
@@ -37,9 +37,9 @@ export function sessionWithConversation(
 }
 
 /** The base of a crew's session names. */
-export function sessionBase(config: Pick<WorkspaceConfig, "apps">, crew: string): string {
-  const { app, role } = splitRoleKey(crew);
-  return role === null ? app : `${config.apps[app]?.short ?? app}-${role}`;
+export function sessionBase(config: Pick<WorkspaceConfig, "apps">, key: string): string {
+  const { app, crew } = splitCrewKey(key);
+  return crew === null ? app : `${config.apps[app]?.short ?? app}-${crew}`;
 }
 
 /** The name of the crew's next session: its base, else the lowest free `BASE-N` from 2. */

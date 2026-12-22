@@ -21,7 +21,7 @@ export const IDS = {
   kit: "00000000-0000-4000-8000-0000000000a1",
   tech: "00000000-0000-4000-8000-0000000000a3",
 } as const;
-export const ROLES = {
+export const CREWS = {
   art: `${GAME}/art`,
   coordinator: "game-coordinator",
   kit: KIT,
@@ -94,7 +94,7 @@ export function workFile(
     `title: ${title}`,
     `status: ${status}`,
     `approved: ${options.approved ?? "user, 2026-11-01"}`,
-    ...(options.owner === undefined ? [] : [`owner: ${options.owner}`]),
+    ...(options.owner === undefined ? [] : [`crew: ${options.owner}`]),
     ...(options.related === undefined ? [] : [`related: [${options.related.join(", ")}]`]),
     ...(options.supersedes === undefined ? [] : [`supersedes: ${listField(options.supersedes)}`]),
     "---",
@@ -119,7 +119,7 @@ interface LiveFixture {
 
 /**
  * game-coordinator, one kit and one game. The kit is owned by `sample-kit`; the game by its art
- * and tech roles. Each checkout starts with the given work files on `main`. `change` edits the
+ * and tech crews. Each checkout starts with the given work files on `main`. `change` edits the
  * sessions before the registry is written.
  */
 export function liveFixture(
@@ -143,26 +143,26 @@ export function liveFixture(
     "coordination-kit.json": `${JSON.stringify({
       apps: {
         [GAME]: {
-          defaultRole: "tech",
+          crews: ["art", "tech"],
+          defaultCrew: "tech",
           name: "Sample",
           path: `../${GAME}`,
-          roles: ["art", "tech"],
           short: "sample",
         },
         [KIT]: { path: `../${KIT}`, short: "kit" },
         "game-coordinator": { path: ".", short: "coord" },
       },
-      schema: 2,
+      schema: 3,
     })}\n`,
     ...prefixed(files.coordinator),
   });
   commit(kit, "Start the kit", { "README.md": "Kit\n", ...prefixed(files.kit) });
   commit(game, "Start the game", { "README.md": "Game\n", ...prefixed(files.game) });
   const sessions: SessionInput[] = [
-    { conversation: IDS.art, crew: ROLES.art },
-    { conversation: IDS.coordinator, crew: ROLES.coordinator },
-    { conversation: IDS.kit, crew: ROLES.kit },
-    { conversation: IDS.tech, crew: ROLES.tech },
+    { conversation: IDS.art, crew: CREWS.art },
+    { conversation: IDS.coordinator, crew: CREWS.coordinator },
+    { conversation: IDS.kit, crew: CREWS.kit },
+    { conversation: IDS.tech, crew: CREWS.tech },
   ];
   change?.(sessions);
   registerSessions(loadLayout(root), sessions);
@@ -176,13 +176,13 @@ function prefixed(files: Record<string, string> | undefined): Record<string, str
 }
 
 /**
- * A work context at the fixture's root whose caller is the session `nativeId`, or the operator
+ * A work context at the fixture's root whose caller is the session `conversation`, or the operator
  * when omitted, working in `cwd` (the root by default).
  */
-export function live(fixture: LiveFixture, nativeId?: string, cwd = fixture.root): WorkContext {
+export function live(fixture: LiveFixture, conversation?: string, cwd = fixture.root): WorkContext {
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH,
-    ...(nativeId === undefined ? {} : { CLAUDE_CODE_SESSION_ID: nativeId }),
+    ...(conversation === undefined ? {} : { CLAUDE_CODE_SESSION_ID: conversation }),
   };
   const git = systemGit(env);
   const layout = loadLayout(fixture.root);
@@ -193,7 +193,7 @@ export function live(fixture: LiveFixture, nativeId?: string, cwd = fixture.root
 export function liveIo(
   fixture: LiveFixture,
   cwd: string,
-  nativeId?: string,
+  conversation?: string,
 ): Io & { output: () => { out: string; err: string } } {
   let out = "";
   let err = "";
@@ -202,7 +202,7 @@ export function liveIo(
     env: {
       COORDINATION_KIT_ROOT: fixture.root,
       PATH: process.env.PATH,
-      ...(nativeId === undefined ? {} : { CLAUDE_CODE_SESSION_ID: nativeId }),
+      ...(conversation === undefined ? {} : { CLAUDE_CODE_SESSION_ID: conversation }),
     },
     err: (text) => {
       err += text;

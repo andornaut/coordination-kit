@@ -1,19 +1,19 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  type AppRoles,
+  type AppCrews,
   isMalformedAddress,
   parseAddress,
   resolveRecipient,
-  resolveSingleRole,
+  resolveSingleCrew,
   resolveTargetList,
   resolveTargets,
   slugProblem,
 } from "./address.ts";
 
-const APPS: Record<string, AppRoles> = {
-  "delivery-kit": { defaultRole: "delivery-kit", roles: ["delivery-kit"] },
-  dogs: { defaultRole: "dogs/tech", roles: ["dogs/art", "dogs/tech"] },
+const APPS: Record<string, AppCrews> = {
+  "delivery-kit": { defaultCrew: "delivery-kit", crews: ["delivery-kit"] },
+  dogs: { defaultCrew: "dogs/tech", crews: ["dogs/art", "dogs/tech"] },
 };
 
 describe("slugs", () => {
@@ -38,16 +38,16 @@ describe("slugs", () => {
 });
 
 describe("addresses", () => {
-  it("parses APP and APP/ROLE only", () => {
-    expect(parseAddress("dogs")).toEqual({ app: "dogs", role: null });
-    expect(parseAddress("dogs/tech")).toEqual({ app: "dogs", role: "tech" });
-    expect(() => parseAddress("dogs/*")).toThrow('role "*" in address dogs/*');
-    expect(() => parseAddress("a/b/c")).toThrow("must be APP or APP/ROLE");
+  it("parses APP and APP/CREW only", () => {
+    expect(parseAddress("dogs")).toEqual({ app: "dogs", crew: null });
+    expect(parseAddress("dogs/tech")).toEqual({ app: "dogs", crew: "tech" });
+    expect(() => parseAddress("dogs/*")).toThrow('crew "*" in address dogs/*');
+    expect(() => parseAddress("a/b/c")).toThrow("must be APP or APP/CREW");
     expect(() => parseAddress("Dogs/tech")).toThrow('app ID "Dogs" in address Dogs/tech');
     expect(() => parseAddress("dogs/te ch")).toThrow("contains whitespace");
   });
 
-  it("targets every role of an app for APP and one role for APP/ROLE", () => {
+  it("targets every crew of an app for APP and one crew for APP/CREW", () => {
     expect(resolveTargets(APPS, "dogs")).toEqual(["dogs/art", "dogs/tech"]);
     expect(resolveTargets(APPS, "dogs/art")).toEqual(["dogs/art"]);
     expect(resolveTargets(APPS, "delivery-kit")).toEqual(["delivery-kit"]);
@@ -58,44 +58,44 @@ describe("addresses", () => {
     ]);
   });
 
-  it("resolves one recipient, APP of a multi-role app only with defaultRole", () => {
+  it("resolves one recipient, APP of a multi-crew app only with defaultCrew", () => {
     expect(resolveRecipient(APPS, "dogs/art")).toBe("dogs/art");
     expect(resolveRecipient(APPS, "delivery-kit")).toBe("delivery-kit");
-    expect(resolveRecipient(APPS, "dogs", { defaultRole: true })).toBe("dogs/tech");
-    expect(resolveRecipient(APPS, "delivery-kit", { defaultRole: true })).toBe("delivery-kit");
+    expect(resolveRecipient(APPS, "dogs", { defaultCrew: true })).toBe("dogs/tech");
+    expect(resolveRecipient(APPS, "delivery-kit", { defaultCrew: true })).toBe("delivery-kit");
     expect(() => resolveRecipient(APPS, "dogs")).toThrow(
       expect.objectContaining({
         kind: "ambiguous",
-        message: "address one role as dogs/ROLE or use --default-crew",
+        message: "address one crew as dogs/CREW or use --default-crew",
       }),
     );
-    expect(() => resolveRecipient(APPS, "dogs/art", { defaultRole: true })).toThrow(
+    expect(() => resolveRecipient(APPS, "dogs/art", { defaultCrew: true })).toThrow(
       expect.objectContaining({ kind: "malformed" }),
     );
   });
 
-  it("resolves one role from APP/ROLE or a single-role APP", () => {
-    expect(resolveSingleRole(APPS, "dogs/art")).toBe("dogs/art");
-    expect(resolveSingleRole(APPS, "delivery-kit")).toBe("delivery-kit");
-    expect(() => resolveSingleRole(APPS, "dogs")).toThrow(
-      "app dogs has several roles; address one as dogs/ROLE",
+  it("resolves one crew from APP/CREW or a single-crew APP", () => {
+    expect(resolveSingleCrew(APPS, "dogs/art")).toBe("dogs/art");
+    expect(resolveSingleCrew(APPS, "delivery-kit")).toBe("delivery-kit");
+    expect(() => resolveSingleCrew(APPS, "dogs")).toThrow(
+      "app dogs has several crews; address one as dogs/CREW",
     );
   });
 
-  it("refuses unknown apps and roles", () => {
-    for (const resolve of [resolveTargets, resolveRecipient, resolveSingleRole]) {
+  it("refuses unknown apps and crews", () => {
+    for (const resolve of [resolveTargets, resolveRecipient, resolveSingleCrew]) {
       expect(() => resolve(APPS, "nope")).toThrow("unknown app: nope");
-      expect(() => resolve(APPS, "dogs/gameplay")).toThrow("app dogs has no role gameplay");
+      expect(() => resolve(APPS, "dogs/gameplay")).toThrow("app dogs has no crew gameplay");
       expect(() => resolve(APPS, "delivery-kit/tech")).toThrow(
-        "app delivery-kit has a single role; address it as delivery-kit",
+        "app delivery-kit has a single crew; address it as delivery-kit",
       );
     }
   });
 
-  it("marks a malformed address apart from a well-formed one that names no role", () => {
+  it("marks a malformed address apart from a well-formed one that names no crew", () => {
     const thrown = (value: string) => {
       try {
-        resolveSingleRole(APPS, value);
+        resolveSingleCrew(APPS, value);
       } catch (error) {
         return error;
       }

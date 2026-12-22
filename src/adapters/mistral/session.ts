@@ -14,12 +14,12 @@ import {
 } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 
-import { type Layout, roleKeys } from "../../core/configuration/layout.ts";
+import { crewKeys, type Layout } from "../../core/configuration/layout.ts";
 import { writeJsonDurable } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { isRecord } from "../../core/validate.ts";
-import { roleWorkingDirectory } from "../../registry/roleDirectory.ts";
+import { crewWorkingDirectory } from "../../registry/crewDirectory.ts";
 export class MistralHookError extends Error {
   readonly code: "caller-bound" | "caller-unbound";
 
@@ -83,7 +83,7 @@ export function mistralAncestor(): ProcessIdentity | null {
 }
 
 export interface MistralSessionView {
-  readonly nativeId: string;
+  readonly conversation: string;
   readonly cwd: string;
   readonly pid: number;
   readonly startTime: string;
@@ -91,7 +91,7 @@ export interface MistralSessionView {
 
 interface MistralMarker extends MistralSessionView {
   readonly schema: 1;
-  readonly role: string;
+  readonly crew: string;
   readonly active: boolean;
 }
 
@@ -99,10 +99,10 @@ function markerDirectory(layout: Layout): string {
   return join(layout.varDir, "mistral-sessions");
 }
 
-function checkout(layout: Layout, role: string): string | null {
+function checkout(layout: Layout, crew: string): string | null {
   try {
-    return roleKeys(layout.config).includes(role)
-      ? realpathSync(roleWorkingDirectory(realpathSync(layout.root), layout.config, role))
+    return crewKeys(layout.config).includes(crew)
+      ? realpathSync(crewWorkingDirectory(realpathSync(layout.root), layout.config, crew))
       : null;
   } catch {
     return null;
@@ -157,21 +157,21 @@ function readMarker(layout: Layout, identity: ProcessIdentity): MistralMarker | 
       value.schema !== 1 ||
       value.pid !== identity.pid ||
       value.startTime !== identity.startTime ||
-      !isCanonicalUuid(value.nativeId) ||
-      typeof value.role !== "string" ||
+      !isCanonicalUuid(value.conversation) ||
+      typeof value.crew !== "string" ||
       typeof value.cwd !== "string" ||
       typeof value.active !== "boolean" ||
       !isAbsolute(value.cwd) ||
-      checkout(layout, value.role) !== value.cwd
+      checkout(layout, value.crew) !== value.cwd
     ) {
       return null;
     }
     return {
       active: value.active,
+      conversation: value.conversation,
+      crew: value.crew,
       cwd: value.cwd,
-      nativeId: value.nativeId,
       pid: identity.pid,
-      role: value.role,
       schema: 1,
       startTime: identity.startTime,
     };
@@ -201,7 +201,7 @@ export function mistralSession(layout: Layout, identity: ProcessIdentity): Mistr
 }
 
 /** All live active markers for a native UUID, or null if the inventory cannot be read. */
-function liveMarkers(layout: Layout, nativeId: string): MistralMarker[] | null {
+function liveMarkers(layout: Layout, conversation: string): MistralMarker[] | null {
   try {
     if (!markerDirectoryExists(layout)) {
       return null;
@@ -217,7 +217,7 @@ function liveMarkers(layout: Layout, nativeId: string): MistralMarker[] | null {
         continue;
       }
       const marker = liveMarker(layout, identity);
-      if (marker?.nativeId === nativeId) {
+      if (marker?.conversation === conversation) {
         matches.push(marker);
       }
     }
@@ -227,22 +227,22 @@ function liveMarkers(layout: Layout, nativeId: string): MistralMarker[] | null {
   }
 }
 
-/** Exactly one live active marker for the role's registered conversation (including a target). */
+/** Exactly one live active marker for the crew's registered conversation (including a target). */
 export function mistralSessionView(
   layout: Layout,
-  role: string,
-  nativeId: string,
+  crew: string,
+  conversation: string,
 ): MistralSessionView | null {
-  const matches = liveMarkers(layout, nativeId);
+  const matches = liveMarkers(layout, conversation);
   const match = matches?.[0];
-  return matches?.length === 1 && match?.role === role
-    ? { cwd: match.cwd, nativeId, pid: match.pid, startTime: match.startTime }
+  return matches?.length === 1 && match?.crew === crew
+    ? { conversation, cwd: match.cwd, pid: match.pid, startTime: match.startTime }
     : null;
 }
 
 /** Match the same process generation through the shared uniqueness check. */
 function uniqueLiveMarker(layout: Layout, marker: MistralMarker): boolean {
-  const view = mistralSessionView(layout, marker.role, marker.nativeId);
+  const view = mistralSessionView(layout, marker.crew, marker.conversation);
   return view?.pid === marker.pid && view.startTime === marker.startTime;
 }
 
@@ -274,9 +274,9 @@ function withHook<T>(layout: Layout, run: (identity: ProcessIdentity) => T): T {
 /** Invalidate the predecessor before validating a new main startup. Keep it for clear recovery. */
 export function withMistralStart<T>(
   layout: Layout,
-  role: string,
+  crew: string,
   raw: unknown,
-  joinRole: (marker: MistralMarker, previous: MistralMarker | null, source: string) => Promise<T>,
+  joinCrew: (marker: MistralMarker, previous: MistralMarker | null, source: string) => Promise<T>,
 ): Promise<T> {
   return withHook(layout, async (identity) => {
     // Child session hooks carry a parent ID and cannot retire the main session marker.
@@ -284,13 +284,13 @@ export function withMistralStart<T>(
       throw new MistralHookError("caller-unbound");
     }
     const previous = readMarker(layout, identity);
-    if (previous !== null && previous.role !== role) {
+    if (previous !== null && previous.crew !== crew) {
       throw new MistralHookError("caller-bound");
     }
     if (previous !== null) {
       writeMarker(layout, { ...previous, active: false });
     }
-    const cwd = checkout(layout, role);
+    const cwd = checkout(layout, crew);
     if (
       cwd === null ||
       !isRecord(raw) ||
@@ -306,27 +306,29 @@ export function withMistralStart<T>(
     }
     const marker: MistralMarker = {
       active: true,
+      conversation: raw.session_id,
+      crew,
       cwd,
-      nativeId: raw.session_id,
       pid: identity.pid,
-      role,
       schema: 1,
       startTime: identity.startTime,
     };
-    if (liveMarkers(layout, marker.nativeId)?.length !== 0) {
+    if (liveMarkers(layout, marker.conversation)?.length !== 0) {
       throw new MistralHookError("caller-unbound");
     }
     const predecessor =
-      previous !== null && liveMarkers(layout, previous.nativeId)?.length === 0 ? previous : null;
+      previous !== null && liveMarkers(layout, previous.conversation)?.length === 0
+        ? previous
+        : null;
     // Only a successful join can publish a marker or become a clear predecessor.
-    const result = await joinRole(marker, predecessor, raw.source);
+    const result = await joinCrew(marker, predecessor, raw.source);
     writeMarker(layout, marker);
     return result;
   });
 }
 
 /** A delayed end hook only retires the matching conversation in this process generation. */
-export function mistralSessionEnd(layout: Layout, role: string, raw: unknown) {
+export function mistralSessionEnd(layout: Layout, crew: string, raw: unknown) {
   return withHook(layout, (identity) => {
     if (
       !isRecord(raw) ||
@@ -337,13 +339,13 @@ export function mistralSessionEnd(layout: Layout, role: string, raw: unknown) {
       throw new MistralHookError("caller-unbound");
     }
     const marker = readMarker(layout, identity);
-    if (marker !== null && marker.role !== role) {
+    if (marker !== null && marker.crew !== crew) {
       throw new MistralHookError("caller-bound");
     }
-    const retired = marker?.active === true && marker.nativeId === raw.session_id;
+    const retired = marker?.active === true && marker.conversation === raw.session_id;
     if (retired) {
       writeMarker(layout, { ...marker, active: false });
     }
-    return { conversation: raw.session_id, crew: role, retired, schema: 1 as const };
+    return { conversation: raw.session_id, crew, retired, schema: 1 as const };
   });
 }

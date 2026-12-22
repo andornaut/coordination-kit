@@ -19,7 +19,7 @@ Projections and event reads map former app IDs, crew keys and session names thro
 record, `{kind, from, to, sessions?: [{from, to}]}`, including app IDs inside event keys such as
 `work.started:APP:WORK_ID`. An event recorded after a rename keeps the name it recorded.
 An `app.retired` event, which [app retire](commands.md#app-retire) records with the app and its
-role keys, changes no projection: the retired app's history stays readable, and
+crew keys, changes no projection: the retired app's history stays readable, and
 [work list](commands.md#work-list) omits its records while the app is not configured.
 
 ## Filesystem layout
@@ -51,30 +51,30 @@ change coordination state. Keep the journal out of Git and keep backups outside 
 
 Every write is attributed to the actual caller, which comes only from the registered session:
 
-- **Session caller.** The native ID is `CLAUDE_CODE_SESSION_ID` on Claude or `CODEX_THREAD_ID` on
+- **Session caller.** The conversation ID is `CLAUDE_CODE_SESSION_ID` on Claude or `CODEX_THREAD_ID` on
   Codex. The caller is the session with that harness and conversation, acting for its crew. An ID
   that no session has is `caller-unbound`, unless it is a proven [/clear](#rebind-after-clear).
   Both variables set is `caller-ambiguous`.
 - **Subagents and child threads.** A Claude subagent shares its parent's session ID and so its
   session. A Codex child thread that is no session acts as its nearest spawn ancestor that is a
-  Codex session, recorded with that ancestor's native ID. The lineage comes from each thread's
+  Codex session, recorded with that ancestor's conversation ID. The lineage comes from each thread's
   rollout `<sessions>/YYYY/MM/DD/rollout-*-<id>.jsonl`, where `<sessions>` is
   `$CODEX_HOME/sessions`, else `$HOME/.codex/sessions`: its first record is a `session_meta` for
   the thread whose `source.subagent.thread_spawn.parent_thread_id` names the parent, and whose
   `parent_thread_id`, when set, agrees. At most eight generations are walked, and only UUIDv7
   thread IDs, whose creation time bounds the dated directory, are looked up.
 - **Operator.** A plain shell, with neither variable set, is the reserved identity
-  `coordination-kit/operator`, recorded with a null native ID.
+  `coordination-kit/operator`, recorded with a null conversation ID.
 
 Coordination Kit sends its own reports as the reserved `coordination-kit/watchdog`. Both reserved
-identities are roles of the `coordination-kit` app: no configuration or registry may declare or
+identities are crews of the `coordination-kit` app: no configuration or registry may declare or
 bind them, and neither can receive messages.
 
 Commands that ask who the caller is refuse a plain shell with `session-required`: `crew join`,
 `msg inbox` and `question open`.
 Other writes accept
-the operator. Wrong-target guards apply to session callers: `not-recipient` for another role's
-message, `not-owner` for another role's question, hold or work item. The operator passes them, and its writes are recorded as the operator's. There are
+the operator. Wrong-target guards apply to session callers: `not-recipient` for another crew's
+message, `not-owner` for another crew's question, hold or work item. The operator passes them, and its writes are recorded as the operator's. There are
 no identity flags.
 
 The fence reads `registry.json` on every command, so a join or a new conversation takes effect at
@@ -91,7 +91,7 @@ The committed journal is append-only.
 | `seq`      | 1, 2, 3, ... in commit order.                                                                                                    |
 | `key`      | Unique idempotency key per write, such as `msg.sent:<id>` or `hold.set:<id>`.                                                    |
 | `kind`     | Dotted lower-case kind, such as `msg.sent`.                                                                                      |
-| `actor`    | `role` and `nativeId`: the session binding, the operator or the watchdog. Wake events have a null role.                          |
+| `actor`    | `crew` and `conversation`: the calling session, the operator or the watchdog. Wake events have a null crew.                      |
 | `at`       | ISO 8601 UTC time of the write.                                                                                                  |
 | `payload`  | The canonical JSON payload: keys sorted at every depth, no whitespace.                                                           |
 | `prevHash` | The previous event's `hash`; 64 zeros for seq 1.                                                                                 |
@@ -102,7 +102,7 @@ Coordination Kit writes these kinds:
 | Family    | Kinds                                                                                                                                   |
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | Messages  | `msg.sent`, `msg.taken`, `msg.closed`                                                                                                   |
-| Wakes     | `wake.claimed`, `wake.completed`, `wake.guarded`, `wake.coalesced`                                                                      |
+| Wakes     | `wake.claimed`, `wake.completed`, `wake.refused`, `wake.coalesced`                                                                      |
 | Questions | `question.opened`, `question.answer-recorded`, `question.answer-work`, `question.answered`, `question.projection`, `question.cancelled` |
 | Holds     | `hold.set`, `hold.released`                                                                                                             |
 | Sessions  | `session.started`, `session.left`                                                                                                       |
@@ -118,7 +118,7 @@ Projections, rebuilt from the events:
   recipients of a broadcast, body and `body_sha256`, links, state (`sent`, `taken` or `closed`), the
   session that took it, take and close times, work ID, successor, evidence and transfer.
 - `wake_state`, `wake_failures`, `wakes` and `message_wakes`: per crew, whether a wake is pending
-  and which is outstanding, and the guarded and failed wakes since the last inbox read;
+  and which is outstanding, and the refused and failed wakes since the last inbox read;
   the wake log; the wake evidence of each message.
 - `questions`, `question_answers`, `decisions` and `holds`, with the Codex question records.
 - `work`: [work records](#work-records).
@@ -174,7 +174,7 @@ Use `msg close ID --continue TARGET --evidence REF` once a session has taken the
 - `message:ID`: an open successor that links the message as `message:ID` or `reply:ID`.
 
 Anything else is `message-transfer-target-not-live`. The close event records the destination, its
-owner and the evidence. When the destination belongs to another role, pass `--acceptance` with a
+owner and the evidence. When the destination belongs to another crew, pass `--acceptance` with a
 message from that owner to the recipient crew, sent after the message and taken there, whose links
 include `event-kind:message-transfer-accepted`, `message:<message ID>` and the target
 (`message-transfer-acceptance-required` otherwise). An identical retry after closure is a no-op.
@@ -186,7 +186,7 @@ session to read its inbox, and it grants no authority. It goes to one session of
 message to one session or a broadcast recipient, that session alone; otherwise the item's assignee
 or the asker of an answered question when it runs, else the lead when it runs, else the
 longest-joined session that runs, or may run when the Codex control socket cannot tell. With none,
-the wake is `guarded` with `session-not-running`, which does not count toward the
+the wake is `refused` with `session-not-running`, which does not count toward the
 [failure streak](#wake-failure-reports), and the messages wait. While the workspace pause or the
 store guard withholds the crew's wakes, the first of those sessions stands in without the running
 check. The wake counts the untaken messages that session may take. One adapter per harness delivers the wake:
@@ -195,7 +195,7 @@ check. The wake counts the untaken messages that session may take. One adapter p
   [wake server](messages.md#wake-channel) serving the session announces it. When the session's
   [wake server file](messages.md#channel-status-file) names a server that runs code other than the
   package installed at its `dist/cli.js` (the version in the `package.json` beside it, or the
-  file's digest, differs), the wake is `guarded` with `wake-server-stale` and the wake file is not
+  file's digest, differs), the wake is `refused` with `wake-server-stale` and the wake file is not
   advanced, except in the first minute after an install for a server that
   [replaces itself](messages.md#replacement-after-an-install).
 - Codex: one control-socket `thread/queue/add`, with a receipt at `wake/codex/<wake-id>.json`
@@ -205,29 +205,29 @@ check. The wake counts the untaken messages that session may take. One adapter p
 
 A wake is attempted only when the crew is wake-pending, has `sent` messages and has no
 outstanding wake for the chosen session's conversation that covers them. An outstanding wake covers a later
-original whose sender already sent one of the originals that wake was claimed or coalesced for.
-An original from any other sender, or any original while a Claude session's wake server is
+message whose sender already sent one of the messages that wake was claimed or coalesced for.
+A message from any other sender, or any message while a Claude session's wake server is
 stale, gets a new wake, which becomes the outstanding one. A generated work notice whose block or ready transition
 is no longer current does not count as a `sent` message here. The store then checks, in order:
 
 1. The registry: a crew with no running session (`session-not-running`) gets no wake. A registry
    that cannot be read guards the wake with the code a command would refuse with:
-   `registry-invalid`, `registry-role-unconfigured` or `registry-unavailable`.
+   `registry-invalid`, `registry-crew-unconfigured` or `registry-unavailable`.
 2. The [workspace wake pause](#workspace-wake-pause).
 3. The store guard, `questionHoldGuard`: a pending question owned by the recipient
-   (`recipient-question-pending`) or an active hold on the recipient's role or app
+   (`recipient-question-pending`) or an active hold on the recipient's crew or app
    (`recipient-hold-active`) withholds the wake.
 
 The guard is checked when claiming a wake and again before native delivery. For Codex the queue
-path also checks that the session's conversation has not changed (`recipient-binding-changed`), that the thread
+path also checks that the session's conversation has not changed (`recipient-conversation-changed`), that the thread
 takes direct input (`input-unavailable`) and waits on no question or approval
-(`state-unavailable`), and that no earlier notice for the role is still queued
+(`state-unavailable`), and that no earlier notice for the crew is still queued
 (`native-notice-already-queued`, or `native-notice-queue-*` when the queue cannot be read). A
-refusal is logged as `guarded` and leaves nothing outstanding.
+refusal is logged as `refused` and leaves nothing outstanding.
 
 In a standalone project, whose one app is at `.`, a Codex wake first reads the session's thread.
 When that thread is archived, the wake looks for exactly one live root thread in the crew's working
-directory, its app's directory ([role directories](configuration.md#role-directories)), with the
+directory, its app's directory ([crew directories](configuration.md#crew-directories)), with the
 archived thread's name and native project membership that takes direct input, moves the session
 to it under a revision-checked registry write and wakes it. Project membership comes from the exact
 predecessor read or its verified archived inventory row. The complete inventory may contain other
@@ -239,21 +239,21 @@ listing fails, `codex-control-socket-invalid` for an invalid socket path, `codex
 when the working directory cannot be read and `codex-replacement-write-conflict` when the registry
 changed or is locked. Any other error is not a guard: it fails the send with its own code.
 
-An inbox read by the woken session clears the outstanding wake on either harness. A `guarded` or
+An inbox read by the woken session clears the outstanding wake on either harness. A `refused` or
 `failed` wake leaves nothing outstanding, so the next stored message attempts one new wake. An
 `accepted` or Codex `ambiguous` wake stays outstanding until that session reads its inbox; a wake
 for another session of the crew does not coalesce with it. An adapter error raised
 before anything reaches the harness is `failed`, with its cause as the reason: the refusal code,
 `wake-error-CODE` for a system error such as `wake-error-enoent`, else `wake-error`. Only a Codex
 error after the queue request may have gone out is `ambiguous`. A claim with no completion after
-10 minutes belongs to a process that stopped: the next wake attempt for the role records it as
-`failed` with `wake-claim-abandoned` and wakes again. An original covered by an outstanding wake
+10 minutes belongs to a process that stopped: the next wake attempt for the crew records it as
+`failed` with `wake-claim-abandoned` and wakes again. A message covered by an outstanding wake
 records `wake.coalesced`. A new conversation leaves the earlier conversation's outstanding
 wake unmatched, so the next send wakes the new one once.
 
 Answering or cancelling a question and releasing a hold each
-attempt one guarded wake of the affected role, since the write may clear its last guard. When that
-wake is deferred and originals are still unread, the result reports their count as
+attempt one wake of the affected crew, since the write may clear its last guard. When that
+wake is deferred and messages are still unread, the result reports their count as
 `wake.inboxPending` with the command to run. A wake never answers or clears a question or hold.
 
 `msg show ID` reports a message's wake evidence: reason codes and safe references, never native
@@ -264,16 +264,16 @@ locks once their completions are stored.
 ### Wake failure reports
 
 Each failed wake counts toward its recipient's streak since its last inbox read, and so does each
-guarded wake except one withheld by the recipient's own pending question
-(`recipient-question-pending`), a hold on the role or its app (`recipient-hold-active`) or a
+refused wake except one withheld by the recipient's own pending question
+(`recipient-question-pending`), a hold on the crew or its app (`recipient-hold-active`) or a
 [workspace wake pause](#workspace-wake-pause) (`workspace-wake-paused`), which are expected to
 wait. When the streak reaches 3, the watchdog stores one message to the
-[report recipient](configuration.md#wake-failure-reports), the default role of the app at `.`. It
-names the role, its latest 20 wake IDs and up
-to 20 of its unread message IDs, and links them as `role`, `wake` and `message` with
-`event-kind:wake-failure-report`. The message ID derives from the role and its last inbox read, so
-later failures in the same streak store nothing; the role's next inbox read starts a new streak.
-The store then attempts one guarded wake of the recipient.
+[report recipient](configuration.md#wake-failure-reports), the default crew of the app at `.`. It
+names the crew, its latest 20 wake IDs and up
+to 20 of its unread message IDs, and links them as `crew`, `wake` and `message` with
+`event-kind:wake-failure-report`. The message ID derives from the crew and its last inbox read, so
+later failures in the same streak store nothing; the crew's next inbox read starts a new streak.
+The store then attempts one wake of the recipient.
 
 The recipient's own failed wakes are never reported to itself.
 
@@ -284,19 +284,19 @@ The recipient's own failed wakes are never reported to itself.
 `{"schema": 1, "paused": BOOL}`, and [status](commands.md#status) reports it as `wakes.paused`. While paused, messages still commit and recipients can
 read their inbox, but new wakes are withheld as `workspace-wake-paused` and the
 [wake channel](messages.md#wake-channel) announces nothing until `wake resume`. The pause preserves
-registry bindings and holds. An unreadable marker reads as paused. Codex input accepted before the
+registry sessions and holds. An unreadable marker reads as paused. Codex input accepted before the
 pause stays in the native queue.
 
 ## Questions, holds and decisions
 
 ### Questions
 
-- `question open --title TEXT` records a pending question owned by the calling session's role,
-  with its harness and conversation. Without an ID it gets the next `q-<role>-<n>`, with `/` and
-  `_` in the role key written as `-` (`q-archies-dog-walks-tech-3`). Reopening an ID with the same
+- `question open --title TEXT` records a pending question owned by the calling session's crew,
+  with its harness and conversation. Without an ID it gets the next `q-<crew>-<n>`, with `/` and
+  `_` in the crew key written as `-` (`q-archies-dog-walks-tech-3`). Reopening an ID with the same
   owner, title, work, message and options is a no-op (`duplicate: true`); any other reuse is
   `id-conflict`.
-- `question answer Q [--work W] --text T [--by user|ROLE] [--supersedes Dk]` records the exact
+- `question answer Q [--work W] --text T [--by user|CREW] [--supersedes Dk]` records the exact
   answer in `question.answer-recorded`, closes the question, then projects the
   [decision line](#decision-lines). The recorded work ID is the default; a different one is
   `work-mismatch`. `--by` defaults to `user`.
@@ -314,7 +314,7 @@ pause stays in the native queue.
   (`work-question-pending`) until the question closes. `question.opened` records them as
   `dependsOn`.
 
-The owning role, from any binding on either harness, or the operator answers, links or cancels a
+The owning crew, from any of its sessions, or the operator answers, links or cancels a
 question (`not-owner` otherwise).
 
 A question title keeps its line breaks, up to 4096 UTF-8 bytes (`invalid-title`). Up to 8 options
@@ -367,32 +367,32 @@ until numbering succeeds.
 
 `hold set [HOLD_ID] TARGET --reason TEXT` sets a hold owned by the caller:
 
-- `APP/ROLE` holds that role. A hold on the caller's own role has scope `role`; on another role,
-  `role:<ROLE>`.
-- `APP` holds every role of the app, scope `app:APP`, including roles added to the app's
+- `APP/CREW` holds that crew. A hold on the caller's own crew has scope `crew`; on another crew,
+  `crew:<CREW>`.
+- `APP` holds every crew of the app, scope `app:APP`, including crews added to the app's
   configuration after the hold was set.
 - `APP:WORK_ID` holds one work item of a configured app, scope `work:APP:WORK_ID`. A work target
   always names its app, because a bare slug is an address.
 
-An unknown app or role in an address, or an unknown app in a work target, is `address-unknown`.
+An unknown app or crew in an address, or an unknown app in a work target, is `address-unknown`.
 Without an ID the hold gets the next
 `h-<owner>-<n>`, with `/` and `_` written as `-` (`h-archies-dog-walks-tech-1`). Setting the same
 ID again with the same owner, scope and reason while it is active is a no-op; any other reuse,
 including after release, is `id-conflict`. `hold release HOLD_ID` releases a hold for its owner or
 the operator (`not-owner` otherwise); a repeat is a no-op.
 
-A role or app hold withholds wakes to each role it holds. `work take` refuses an item that a hold
-covers (`work-held`): a role hold covers the items its role owns, an app hold every item of its
-app, and a work hold its item. Releasing a hold attempts one guarded wake of each role it held.
+A crew or app hold withholds wakes to each crew it holds. `work take` refuses an item that a hold
+covers (`work-held`): a crew hold covers the items its crew owns, an app hold every item of its
+app, and a work hold its item. Releasing a hold attempts one wake of each crew it held.
 
-A hold whose app, role or item no longer exists holds nothing. `hold list` without an address still
+A hold whose app, crew or item no longer exists holds nothing. `hold list` without an address still
 lists it, and its owner or the operator can release it.
 
 ### Lists
 
 `question list [ADDRESS...]` and `hold list [ADDRESS...]`, with their `--state` filters, take no
 caller and print `{schema, questions}` or `{schema, holds}` in recording order. An address selects
-the questions owned by, or the holds owned by or holding, those roles; `APP` selects every role of
+the questions owned by, or the holds owned by or holding, those crews; `APP` selects every crew of
 the app, and so its app holds. An answered question carries its answer, its latest projection
 outcome and its decision. An absent store reads as empty.
 
@@ -403,7 +403,7 @@ with `crew join CREW --harness HARNESS --conversation ID`:
 
 - A session that is no member joins the addressed crew under the next free name. The record stores
   no directory: the session works in its app's directory
-  ([role directories](configuration.md#role-directories)).
+  ([crew directories](configuration.md#crew-directories)).
 - A member resumes. An address of another crew is `session-in-crew`; without an address, a session
   that is no member is `caller-unbound`.
 - A Claude session cleared with `/clear` keeps its membership (below).
@@ -440,17 +440,17 @@ chain records the old ID alongside the conversation update, under the same regis
 check. The exact source thread supplies its native project membership. The target must have the
 same membership or be ungrouped, and both roots must match the crew's checkout. An exact retry can
 complete a missing event after an interrupted journal commit. If pruning removed the receipt, it
-reuses the latest start of the session. Questions keep their original native prompt thread.
+reuses the latest start of the session. Questions keep their message native prompt thread.
 
 ### Mistral harness
 
 Mistral sessions use the same registry, work and inbox records. The native startup hook records one
 marker per live Vibe TUI PID in `.coordination-kit/mistral-sessions/<pid>.json` with schema 1,
-`pid`, `startTime` (decimal string), `nativeId`, `cwd`, `role` (the crew) and `active` (Boolean).
+`pid`, `startTime` (decimal string), `conversation`, `cwd`, `crew` (the crew) and `active` (Boolean).
 Ordinary calls verify the live ancestor and checkout. Markers are published after a successful
 join; inactive markers retain successful predecessors but convey no authority. A conversation must
 identify exactly one live active marker throughout caller verification. A wake whose target is a
-Mistral session records `wake.guarded` with `manual-inbox-required`. This expected guard does not
+Mistral session records `wake.refused` with `manual-inbox-required`. This expected guard does not
 count toward the wake failure streak. There is no native delivery attempt.
 
 ## Work records
@@ -461,8 +461,8 @@ item's live progress, keyed by app ID and work ID. Commands take `APP:WORK_ID`, 
 the app holding the working directory or the only app (`work-app-required` otherwise). See
 [work files](work-files.md).
 
-The owner is the front-matter `owner`, one role of the app (`APP/ROLE`, or `APP` for a single-role
-app); else the app's only role (`owner-unresolved` in an app with several roles). The owner or the
+The owner is the front-matter `owner`, one crew of the app (`APP/CREW`, or `APP` for a single-crew
+app); else the app's only crew (`owner-unresolved` in an app with several crews). The owner or the
 operator writes (`not-owner` otherwise). The work file is read from the checkout's local default
 branch (`work-file-missing` when absent, `work-file-invalid` when it is not a regular file, lacks
 valid front matter or names another ID, or Git cannot read it, with the cause as its `reason`).
@@ -483,7 +483,7 @@ assignee to the record's `previous`. `work sync` shares `work.started` without t
 Reasons and references are single lines and refused when secret-shaped (`secret-shaped-text`).
 
 A new block naming a crew sends that crew a notice, and a child becoming ready sends its parent's
-owner a notice. The transition and its notice commit together, then one guarded wake follows. A
+owner a notice. The transition and its notice commit together, then one wake follows. A
 repeated transition writes nothing.
 
 ### Close

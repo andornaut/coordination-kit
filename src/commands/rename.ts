@@ -7,7 +7,7 @@ import { lstatSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { wakeFilePath, wakeServerPath } from "../adapters/claude/wakeFile.ts";
-import { OPERATOR, parseAddress, RESERVED_ROLES } from "../core/address.ts";
+import { OPERATOR, parseAddress, RESERVED_CREWS } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import type { Clock } from "../core/clock.ts";
 import { validateConfig, type WorkspaceConfig } from "../core/configuration/config.ts";
@@ -37,10 +37,10 @@ import { storeVerb } from "./store/context.ts";
 export const RENAME_OPTIONS = {} as const;
 
 interface Plan extends RenameStep {
-  /** The app the rename changes: FROM's app, which TO keeps for a role. */
+  /** The app the rename changes: FROM's app, which TO keeps for a crew. */
   readonly app: string;
-  /** Each configured role key and its new key. */
-  readonly roles: readonly { readonly from: string; readonly to: string }[];
+  /** Each configured crew key and its new key. */
+  readonly crews: readonly { readonly from: string; readonly to: string }[];
   /** True when the configuration already names TO and only the rest remains. */
   readonly resumed: boolean;
 }
@@ -62,34 +62,34 @@ function plan(
 ): Plan {
   const source = parseAddress(from);
   const target = parseAddress(to);
-  if ((source.role === null) !== (target.role === null)) {
-    throw new Usage("rename an app to an app, or APP/ROLE to APP/ROLE");
+  if ((source.crew === null) !== (target.crew === null)) {
+    throw new Usage("rename an app to an app, or APP/CREW to APP/CREW");
   }
   if (from === to) {
     throw new Usage("FROM and TO are the same");
   }
-  if (source.role !== null && source.app !== target.app) {
-    throw new Usage("a role keeps its app; rename the app separately");
+  if (source.crew !== null && source.app !== target.app) {
+    throw new Usage("a crew keeps its app; rename the app separately");
   }
-  if (RESERVED_ROLES.includes(from) || RESERVED_ROLES.includes(to)) {
+  if (RESERVED_CREWS.includes(from) || RESERVED_CREWS.includes(to)) {
     throw new StoreError("rename-reserved");
   }
-  const kind = source.role === null ? "app" : "role";
+  const kind = source.crew === null ? "app" : "crew";
   const app = source.app;
   const configured = (name: string) =>
-    kind === "app" ? Object.hasOwn(config.apps, name) : config.apps[app]?.roles.includes(name);
+    kind === "app" ? Object.hasOwn(config.apps, name) : config.apps[app]?.crews.includes(name);
   if (!configured(from)) {
     // An interrupted rename leaves the configuration naming TO; FROM is renamed to nothing else.
     const elsewhere = steps.some((step) => step.from === from && step.to !== to);
     if (configured(to) && !elsewhere) {
-      const roles =
+      const crews =
         kind === "app"
-          ? config.apps[to]!.roles.map((key) => ({
+          ? config.apps[to]!.crews.map((key) => ({
               from: `${from}${key.slice(to.length)}`,
               to: key,
             }))
           : [{ from, to }];
-      return { app: kind === "app" ? to : app, from, kind, resumed: true, roles, to };
+      return { app: kind === "app" ? to : app, crews, from, kind, resumed: true, to };
     }
     throw new StoreError("rename-unknown");
   }
@@ -97,15 +97,15 @@ function plan(
   if (configured(to) || former(steps, to) || (kind === "app" && retired.has(to))) {
     throw new ReasonedStoreError("rename-target-exists", to);
   }
-  const roles = config.apps[app]!.roles.filter(
+  const crews = config.apps[app]!.crews.filter(
     (key) => renamedKey({ from, kind, to }, key) !== key,
   );
   return {
     app,
+    crews: crews.map((key) => ({ from: key, to: renamedKey({ from, kind, to }, key) })),
     from,
     kind,
     resumed: false,
-    roles: roles.map((key) => ({ from: key, to: renamedKey({ from, kind, to }, key) })),
     to,
   };
 }
@@ -124,7 +124,7 @@ function sessionMoves(
   const entry = config.apps[step.kind === "app" && !step.resumed ? step.from : step.app];
   const app = (key: string) => parseAddress(key).app;
   const base = (key: string) => sessionBase({ apps: { [app(key)]: entry! } }, key);
-  return step.roles.flatMap((move) => {
+  return step.crews.flatMap((move) => {
     const [from, to] = [base(move.from), base(move.to)];
     if (from === to) {
       return [];
@@ -151,7 +151,7 @@ async function checkSessions(
   step: Plan,
   moves: readonly SessionMove[],
 ): Promise<void> {
-  const crews = new Set(step.roles.flatMap(({ from, to }) => [from, to]));
+  const crews = new Set(step.crews.flatMap(({ from, to }) => [from, to]));
   const sessions = (registry?.sessions ?? []).filter(({ crew }) => crews.has(crew));
   const others = new Set(
     (registry?.sessions ?? []).filter(({ crew }) => !crews.has(crew)).map(({ name }) => name),
@@ -181,12 +181,12 @@ function renamedConfig(raw: Record<string, unknown>, step: RenameStep): Record<s
       Object.entries(apps).map(([id, entry]) => [id === from ? to : id, entry]),
     );
   } else {
-    const [app, role] = [from.slice(0, from.indexOf("/")), from.slice(from.indexOf("/") + 1)];
-    const newRole = to.slice(to.indexOf("/") + 1);
+    const [app, crew] = [from.slice(0, from.indexOf("/")), from.slice(from.indexOf("/") + 1)];
+    const newCrew = to.slice(to.indexOf("/") + 1);
     const entry = { ...(apps[app] as Record<string, unknown>) };
-    entry.roles = (entry.roles as string[]).map((name) => (name === role ? newRole : name));
-    if (entry.defaultRole === role) {
-      entry.defaultRole = newRole;
+    entry.crews = (entry.crews as string[]).map((name) => (name === crew ? newCrew : name));
+    if (entry.defaultCrew === crew) {
+      entry.defaultCrew = newCrew;
     }
     next.apps = { ...apps, [app]: entry };
   }
@@ -241,7 +241,7 @@ function renameRegistryKeys(
     layout,
     revision,
     {
-      role: (name) => renamedKey(step, name),
+      crew: (name) => renamedKey(step, name),
       session: (name) => step.sessions?.find(({ from }) => from === name)?.to ?? name,
     },
     { held: lock },
@@ -253,7 +253,7 @@ function formerRegistry(layout: Layout): Registry | undefined {
   return value === undefined ? undefined : validateRegistry(undefined, value);
 }
 
-/** Only the operator or a session bound to a role of the renamed app may rename. */
+/** Only the operator or a session bound to a crew of the renamed app may rename. */
 function authorize(
   context: StoreServiceContext,
   registry: Registry | undefined,
@@ -266,8 +266,8 @@ function authorize(
     return OPERATOR_ACTOR;
   }
   const actor = identifyCaller(registry, context.env, context.layout);
-  const own = step.roles.some((move) => move.from === actor.role || move.to === actor.role);
-  if (actor.role !== OPERATOR && !own) {
+  const own = step.crews.some((move) => move.from === actor.crew || move.to === actor.crew);
+  if (actor.crew !== OPERATOR && !own) {
     throw new ReasonedStoreError(
       "rename-not-authorized",
       `run as the operator or a session of ${step.app}`,
@@ -278,10 +278,10 @@ function authorize(
 
 export interface RenameOutput {
   readonly schema: 1;
-  readonly kind: "app" | "role";
+  readonly kind: "app" | "crew";
   readonly from: string;
   readonly to: string;
-  readonly roles: readonly { readonly from: string; readonly to: string }[];
+  readonly crews: readonly { readonly from: string; readonly to: string }[];
   /** The sessions renamed with their crew's base. */
   readonly sessions: readonly SessionMove[];
   readonly config: string;
@@ -349,11 +349,11 @@ export async function renameIdentity(
         }
         return {
           config: resolve(layout.configFile),
+          crews: step.crews,
           from,
           kind: step.kind,
           registry: written === undefined ? null : { revision: written.revision },
           resumed: step.resumed,
-          roles: step.roles,
           schema: 1 as const,
           sessions,
           to,

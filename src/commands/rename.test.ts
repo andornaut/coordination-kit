@@ -81,11 +81,11 @@ describe("app rename and crew rename", () => {
     const { append, coordinator, operator, read, root, tech } = fixture;
     expect((await tech("msg", "send", "--to", OLD, "--body", "Ready.")).code).toBe(EXIT_OK);
     expect((await coordinator("question", "open", "--title", "Ship it?")).code).toBe(EXIT_OK);
-    append({ nativeId: COORDINATOR, role: OLD }, [
+    append({ conversation: COORDINATOR, crew: OLD }, [
       {
         key: "hold.set:c-1",
         kind: "hold.set",
-        payload: { id: "c-1", reason: "Paused", role: OLD, scope: `work:${OLD}:gc-0001` },
+        payload: { id: "c-1", reason: "Paused", crew: OLD, scope: `work:${OLD}:gc-0001` },
       },
       {
         key: `work.started:${OLD}:gc-0001`,
@@ -100,7 +100,7 @@ describe("app rename and crew rename", () => {
       kind: "app",
       registry: { revision: 2 },
       resumed: false,
-      roles: [{ from: OLD, to: NEW }],
+      crews: [{ from: OLD, to: NEW }],
       sessions: [{ from: OLD, to: NEW }],
       to: NEW,
     });
@@ -119,12 +119,12 @@ describe("app rename and crew rename", () => {
     expect(joined.code, joined.err).toBe(EXIT_OK);
     expect(joined.json).toMatchObject({ counts: { inbox: 1, questions: 1 }, crew: NEW });
     read((store) => {
-      expect(store.index.rows("messages").map((row) => row.to_role)).toEqual([NEW]);
-      expect(store.index.rows("questions").map(({ role, session }) => [role, session])).toEqual([
+      expect(store.index.rows("messages").map((row) => row.to_crew)).toEqual([NEW]);
+      expect(store.index.rows("questions").map(({ crew, session }) => [crew, session])).toEqual([
         [NEW, NEW],
       ]);
       expect(store.index.get("holds", ["c-1"])).toMatchObject({
-        role: NEW,
+        crew: NEW,
         scope: `work:${NEW}:gc-0001`,
       });
       expect(store.index.get("work", [NEW, "gc-0001"])).toMatchObject({ owner: NEW });
@@ -144,26 +144,26 @@ describe("app rename and crew rename", () => {
     });
   });
 
-  it("renames a role of an app and maps its role-scoped history", async () => {
+  it("renames a crew of an app and maps its crew-scoped history", async () => {
     const { append, base, layout, operator, read, root, tech } = setup();
     const work = join(base, GAME, "docs", "work");
     mkdirSync(work, { recursive: true });
     const owned = (owner: string) =>
-      `---\nid: adw-0001\ntitle: Walk\nstatus: approved\nowner: ${owner}\n---\n\n` +
+      `---\nid: adw-0001\ntitle: Walk\nstatus: approved\ncrew: ${owner}\n---\n\n` +
       `owner: ${owner} stays in the body.\n`;
     writeFileSync(join(work, "adw-0001.md"), owned(OLD_TECH));
     writeFileSync(join(work, "adw-0002.md"), owned(`${GAME}/art`));
-    append({ nativeId: COORDINATOR, role: OLD }, [
+    append({ conversation: COORDINATOR, crew: OLD }, [
       {
         key: "hold.set:t-1",
         kind: "hold.set",
-        payload: { id: "t-1", reason: "Wait", role: OLD, scope: `crew:${OLD_TECH}` },
+        payload: { id: "t-1", reason: "Wait", crew: OLD, scope: `crew:${OLD_TECH}` },
       },
     ]);
     expect((await operator("msg", "send", "--to", OLD_TECH, "--body", "Go.")).code).toBe(EXIT_OK);
     const alone = await operator("msg", "send", "--session", "archie-tech", "--body", "Only you.");
     expect(alone.code, alone.err).toBe(EXIT_OK);
-    append({ nativeId: TECH, role: OLD_TECH }, [
+    append({ conversation: TECH, crew: OLD_TECH }, [
       {
         key: `work.taken:${GAME}:adw-0001:0`,
         kind: "work.taken",
@@ -182,17 +182,17 @@ describe("app rename and crew rename", () => {
     const renamed = await operator(...rename(OLD_TECH, NEW_TECH));
     expect(renamed.code, renamed.err).toBe(EXIT_OK);
     expect(renamed.json).toMatchObject({
-      kind: "role",
-      roles: [{ from: OLD_TECH, to: NEW_TECH }],
+      kind: "crew",
+      crews: [{ from: OLD_TECH, to: NEW_TECH }],
       sessions: [{ from: "archie-tech", to: "archie-eng" }],
       workFiles: [{ from: OLD_TECH, path: join(work, "adw-0001.md"), to: NEW_TECH }],
     });
     const config = JSON.parse(readFileSync(join(root, "coordination-kit.json"), "utf8"));
-    expect(config.apps[GAME].roles).toEqual(["art", "gameplay", "eng"]);
-    expect(config.apps[GAME].defaultRole).toBe("eng");
+    expect(config.apps[GAME].crews).toEqual(["art", "gameplay", "eng"]);
+    expect(config.apps[GAME].defaultCrew).toBe("eng");
     expect(config).not.toHaveProperty("renamed");
     expect(readFileSync(join(work, "adw-0001.md"), "utf8")).toBe(
-      owned(OLD_TECH).replace(`owner: ${OLD_TECH}\n---`, `owner: ${NEW_TECH}\n---`),
+      owned(OLD_TECH).replace(`crew: ${OLD_TECH}\n---`, `crew: ${NEW_TECH}\n---`),
     );
     expect(readFileSync(join(work, "adw-0002.md"), "utf8")).toBe(owned(`${GAME}/art`));
     expect(
@@ -208,13 +208,13 @@ describe("app rename and crew rename", () => {
     });
     read((store) => {
       expect(store.index.get("holds", ["t-1"])?.scope).toBe(`crew:${NEW_TECH}`);
-      expect(store.index.rows("messages").map((row) => [row.to_role, row.session])).toEqual([
+      expect(store.index.rows("messages").map((row) => [row.to_crew, row.session])).toEqual([
         [NEW_TECH, null],
         [NEW_TECH, "archie-eng"],
       ]);
       expect(store.index.get("work", [GAME, "adw-0001"])?.assignee).toBe("archie-eng");
     });
-    // The former role address resolves to nothing.
+    // The former crew address resolves to nothing.
     const sent = await operator("msg", "send", "--to", OLD_TECH, "--body", "Hello.");
     expect([sent.code, sent.err]).toEqual([EXIT_REFUSED, '{"error":"recipient-unregistered"}\n']);
   });
@@ -287,7 +287,7 @@ describe("app rename and crew rename", () => {
 describe("rename sequences and races", () => {
   it("points every former name of a renamed app at its latest name", async () => {
     const { append, configFile, operator, read } = setup();
-    append({ nativeId: null, role: "art-kit" }, [
+    append({ conversation: null, crew: "art-kit" }, [
       {
         key: "work.started:art-kit:ak-0001",
         kind: "work.started",
@@ -313,7 +313,7 @@ describe("rename sequences and races", () => {
 
   it("finishes a rename interrupted after the configuration was written", async () => {
     const { append, configFile, operator, read } = setup();
-    append({ nativeId: null, role: "art-kit" }, [
+    append({ conversation: null, crew: "art-kit" }, [
       {
         key: "work.started:art-kit:ak-0001",
         kind: "work.started",

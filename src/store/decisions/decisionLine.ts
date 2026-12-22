@@ -1,6 +1,6 @@
 // The work-file half of `question answer`: the decision line `- D<n> (by, YYYY-MM-DD; answers Q[;
 // supersedes Dk]): text`, appended to the item's work file in the main checkout of its app. The
-// file is left unstaged for the role's next commit; nothing is staged or committed.
+// file is left unstaged for the crew's next commit; nothing is staged or committed.
 import { lstatSync, readFileSync } from "node:fs";
 
 import { writeDurable } from "../../core/files/durable.ts";

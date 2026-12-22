@@ -28,7 +28,7 @@ const renames = recorded(
   { from: "game-coordinator", kind: "app", to: "games-workspace" },
   {
     from: "dogs/tech",
-    kind: "role",
+    kind: "crew",
     sessions: [
       { from: "dog-tech", to: "dog-eng" },
       { from: "dog-tech-2", to: "dog-eng-2" },
@@ -37,9 +37,9 @@ const renames = recorded(
   },
 );
 
-function event(kind: string, key: string, payload: StoredEvent["payload"], role = "dogs/tech") {
+function event(kind: string, key: string, payload: StoredEvent["payload"], crew = "dogs/tech") {
   return {
-    actor: { nativeId: null, role },
+    actor: { conversation: null, crew },
     at: "2026-12-01T00:00:00.000Z",
     hash: "h",
     key,
@@ -51,7 +51,7 @@ function event(kind: string, key: string, payload: StoredEvent["payload"], role 
 }
 
 describe("renameEvent", () => {
-  it("maps role, app and work fields and keeps text and harnesses", () => {
+  it("maps crew, app and work fields and keeps text and harnesses", () => {
     const sent = renameEvent(
       renames,
       event("msg.sent", "msg.sent:m-1", {
@@ -61,7 +61,7 @@ describe("renameEvent", () => {
         to: "game-coordinator",
       }),
     );
-    expect(sent.actor.role).toBe("dogs/eng");
+    expect(sent.actor.crew).toBe("dogs/eng");
     expect(sent.payload).toEqual({
       body: "game-coordinator: dogs/tech",
       from: "dogs/eng",
@@ -70,7 +70,7 @@ describe("renameEvent", () => {
     });
     const hold = renameEvent(
       renames,
-      event("hold.set", "hold.set:x", { role: "dogs/art", scope: "work:game-coordinator:gc-1" }),
+      event("hold.set", "hold.set:x", { crew: "dogs/art", scope: "work:game-coordinator:gc-1" }),
     );
     expect(hold.payload.scope).toBe("work:games-workspace:gc-1");
     expect(
@@ -78,9 +78,9 @@ describe("renameEvent", () => {
     ).toEqual({ scope: "crew:dogs/eng" });
     const answer = renameEvent(
       renames,
-      event("question.answered", "k2", { by: "user", role: "game-coordinator" }),
+      event("question.answered", "k2", { by: "user", crew: "game-coordinator" }),
     );
-    expect(answer.payload).toEqual({ by: "user", role: "games-workspace" });
+    expect(answer.payload).toEqual({ by: "user", crew: "games-workspace" });
     const broadcast = {
       broadcast: ["dog-tech", "dog-art"],
       session: "dog-tech-2",
@@ -117,21 +117,21 @@ describe("renameEvent", () => {
     expect(renameEvent(renames, plain)).toBe(plain);
   });
 
-  it("maps a role of a renamed app", () => {
+  it("maps a crew of a renamed app", () => {
     const appRenames = recorded({ from: "dogs", kind: "app", to: "hounds" });
-    expect(appRenames.role("dogs/art")).toBe("hounds/art");
+    expect(appRenames.crew("dogs/art")).toBe("hounds/art");
     expect(appRenames.app("dogs")).toBe("hounds");
     expect(appRenames.app("dogs/art")).toBe("dogs/art");
   });
 });
 
 describe("recorded renames", () => {
-  const actor = { nativeId: null, role: "coordination-kit/operator" };
-  const hold = (id: string, role: string) => ({
+  const actor = { conversation: null, crew: "coordination-kit/operator" };
+  const hold = (id: string, crew: string) => ({
     actor,
     key: `hold.set:${id}`,
     kind: "hold.set",
-    payload: { id, reason: "Paused", role, scope: `crew:${role}` },
+    payload: { id, reason: "Paused", crew, scope: `crew:${crew}` },
   });
   const renamed = (from: string, to: string) => ({
     actor,
@@ -153,16 +153,16 @@ describe("recorded renames", () => {
       store.append(renamed("dogs", "cats"));
       store.append(renamed("cats", "birds"));
       store.append(hold("h-2", "dogs/tech"));
-      expect(store.index.get("holds", ["h-1"])).toMatchObject({ role: "birds/tech" });
-      expect(store.index.get("holds", ["h-2"])).toMatchObject({ role: "dogs/tech" });
-      expect(store.renames()?.role("dogs/art")).toBe("birds/art");
+      expect(store.index.get("holds", ["h-1"])).toMatchObject({ crew: "birds/tech" });
+      expect(store.index.get("holds", ["h-2"])).toMatchObject({ crew: "dogs/tech" });
+      expect(store.renames()?.crew("dogs/art")).toBe("birds/art");
     } finally {
       store.close();
     }
     const reopened = open();
     try {
-      expect(reopened.index.get("holds", ["h-1"])).toMatchObject({ role: "birds/tech" });
-      expect(reopened.index.get("holds", ["h-2"])).toMatchObject({ role: "dogs/tech" });
+      expect(reopened.index.get("holds", ["h-1"])).toMatchObject({ crew: "birds/tech" });
+      expect(reopened.index.get("holds", ["h-2"])).toMatchObject({ crew: "dogs/tech" });
       expect(reopened.renameSteps()).toEqual([
         { from: "dogs", kind: "app", to: "cats" },
         { from: "cats", kind: "app", to: "birds" },
@@ -179,10 +179,10 @@ describe("recorded renames", () => {
     try {
       writer.append(hold("h-1", "dogs/tech"));
       reader.refresh();
-      expect(reader.index.get("holds", ["h-1"])).toMatchObject({ role: "dogs/tech" });
+      expect(reader.index.get("holds", ["h-1"])).toMatchObject({ crew: "dogs/tech" });
       writer.append(renamed("dogs", "cats"));
       reader.refresh();
-      expect(reader.index.get("holds", ["h-1"])).toMatchObject({ role: "cats/tech" });
+      expect(reader.index.get("holds", ["h-1"])).toMatchObject({ crew: "cats/tech" });
     } finally {
       reader.close();
       writer.close();
@@ -197,14 +197,14 @@ describe("recorded renames", () => {
       expect(() =>
         store.transaction(() => {
           store.append(renamed("dogs", "cats"));
-          expect(store.index.get("holds", ["h-1"])).toMatchObject({ role: "cats/tech" });
+          expect(store.index.get("holds", ["h-1"])).toMatchObject({ crew: "cats/tech" });
           throw new Error("stop");
         }),
       ).toThrow("stop");
-      expect(store.index.get("holds", ["h-1"])).toMatchObject({ role: "dogs/tech" });
+      expect(store.index.get("holds", ["h-1"])).toMatchObject({ crew: "dogs/tech" });
       expect(store.renameSteps()).toEqual([]);
       expect(store.events().map(({ seq }) => seq)).toEqual([1]);
-      expect(store.eventAt(1)?.payload.role).toBe("dogs/tech");
+      expect(store.eventAt(1)?.payload.crew).toBe("dogs/tech");
     } finally {
       store.close();
     }

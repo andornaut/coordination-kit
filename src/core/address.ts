@@ -1,32 +1,32 @@
-// Apps, roles and the one address shape that names them: `APP` (every role of the app) or
-// `APP/ROLE` (one role). A single-recipient command (`msg send --to`, `role join`) takes `APP` only
-// for a single-role app, or with `--default-crew` for the app's default role. A single-role app's one
-// role is addressed, and stored, as `APP`. App IDs and role names are slugs.
+// Apps, crews and the one address shape that names them: `APP` (every crew of the app) or
+// `APP/CREW` (one crew). A single-recipient command (`msg send --to`, `crew join`) takes `APP` only
+// for a single-crew app, or with `--default-crew` for the app's default crew. A single-crew app's one
+// crew is addressed, and stored, as `APP`. App IDs and crew names are slugs.
 
-/** An app ID or role name: lowercase letters, digits, dashes and underscores, at most 64. */
+/** An app ID or crew name: lowercase letters, digits, dashes and underscores, at most 64. */
 export const SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 /** The unanchored source of a slug, for patterns that embed one. */
 export const SLUG = SLUG_PATTERN.source.slice(1, -1);
-/** The unanchored source of a role key, and so of a well-formed address. */
-export const ROLE_KEY = `${SLUG}(?:/${SLUG})?`;
-/** A stored role key: an app ID for a single-role app, else `APP/ROLE`. */
-export const ROLE_KEY_PATTERN = new RegExp(`^${ROLE_KEY}$`);
+/** The unanchored source of a crew key, and so of a well-formed address. */
+export const CREW_KEY = `${SLUG}(?:/${SLUG})?`;
+/** A stored crew key: an app ID for a single-crew app, else `APP/CREW`. */
+export const CREW_KEY_PATTERN = new RegExp(`^${CREW_KEY}$`);
 
 /** The caller without a session: the human operator at a plain shell. */
 export const OPERATOR = "coordination-kit/operator";
-/** The sender of the reports Coordination Kit stores itself: a reserved role of its own app. */
+/** The sender of the reports Coordination Kit stores itself: a reserved crew of its own app. */
 export const WATCHDOG = "coordination-kit/watchdog";
 /**
- * Reserved identities are roles of the coordination-kit app. No app may declare, bind or send as
- * them, and `coordination-kit` alone addresses only that app's configured roles.
+ * Reserved identities are crews of the coordination-kit app. No app may declare, bind or send as
+ * them, and `coordination-kit` alone addresses only that app's configured crews.
  */
-export const RESERVED_ROLES: readonly string[] = [OPERATOR, WATCHDOG];
+export const RESERVED_CREWS: readonly string[] = [OPERATOR, WATCHDOG];
 
 /**
- * A bad address: `malformed` when the value is not `APP` or `APP/ROLE` (a usage error), `unknown`
- * when it is well formed but names no configured role, `ambiguous` when one recipient is needed
- * and `APP` names several roles (both refusals).
+ * A bad address: `malformed` when the value is not `APP` or `APP/CREW` (a usage error), `unknown`
+ * when it is well formed but names no configured crew, `ambiguous` when one recipient is needed
+ * and `APP` names several crews (both refusals).
  */
 export class AddressError extends Error {
   readonly kind: "ambiguous" | "malformed" | "unknown";
@@ -71,124 +71,124 @@ export function slugProblem(value: string): string | null {
 
 export interface Address {
   readonly app: string;
-  /** The named role, or null for a bare `APP`. */
-  readonly role: string | null;
+  /** The named crew, or null for a bare `APP`. */
+  readonly crew: string | null;
 }
 
-/** Parse `APP` or `APP/ROLE`. Throws a malformed AddressError naming the bad value. */
+/** Parse `APP` or `APP/CREW`. Throws a malformed AddressError naming the bad value. */
 export function parseAddress(value: string): Address {
   const parts = value.split("/");
   if (parts.length > 2) {
-    throw new AddressError(`address ${JSON.stringify(value)} must be APP or APP/ROLE`);
+    throw new AddressError(`address ${JSON.stringify(value)} must be APP or APP/CREW`);
   }
-  const [app, role] = parts as [string, string | undefined];
+  const [app, crew] = parts as [string, string | undefined];
   const appProblem = slugProblem(app);
   if (appProblem !== null) {
     throw new AddressError(`app ID ${JSON.stringify(app)} in address ${value} ${appProblem}`);
   }
-  if (role === undefined) {
-    return { app, role: null };
+  if (crew === undefined) {
+    return { app, crew: null };
   }
-  const roleProblem = slugProblem(role);
-  if (roleProblem !== null) {
-    throw new AddressError(`role ${JSON.stringify(role)} in address ${value} ${roleProblem}`);
+  const crewProblem = slugProblem(crew);
+  if (crewProblem !== null) {
+    throw new AddressError(`crew ${JSON.stringify(crew)} in address ${value} ${crewProblem}`);
   }
-  return { app, role };
+  return { app, crew };
 }
 
-/** The configured roles of one app, as stored role keys. */
-export interface AppRoles {
-  /** Role keys: `[APP]` for a single-role app, else `APP/ROLE` for each role. */
-  readonly roles: readonly string[];
-  /** The role key a single-recipient `APP` resolves to: the configured one, or the sole role. */
-  readonly defaultRole: string;
+/** The configured crews of one app, as stored crew keys. */
+export interface AppCrews {
+  /** Crew keys: `[APP]` for a single-crew app, else `APP/CREW` for each crew. */
+  readonly crews: readonly string[];
+  /** The crew key a single-recipient `APP` resolves to: the configured one, or the sole crew. */
+  readonly defaultCrew: string;
 }
 
-/** True for an app with only its unnamed role, whose role key is the app ID. */
-export function singleRole(app: string, entry: AppRoles): boolean {
-  return entry.roles.length === 1 && entry.roles[0] === app;
+/** True for an app with only its unnamed crew, whose crew key is the app ID. */
+export function singleCrew(app: string, entry: AppCrews): boolean {
+  return entry.crews.length === 1 && entry.crews[0] === app;
 }
 
-/** The app and role name of a stored role key. */
-export function splitRoleKey(key: string): { readonly app: string; readonly role: string | null } {
+/** The app and crew name of a stored crew key. */
+export function splitCrewKey(key: string): { readonly app: string; readonly crew: string | null } {
   const at = key.indexOf("/");
-  return at < 0 ? { app: key, role: null } : { app: key.slice(0, at), role: key.slice(at + 1) };
+  return at < 0 ? { app: key, crew: null } : { app: key.slice(0, at), crew: key.slice(at + 1) };
 }
 
 /**
- * The role keys an address targets: `APP` is every role of the app, `APP/ROLE` that one role.
- * Throws a malformed AddressError for a bad value and an unknown one for an unknown app or role.
+ * The crew keys an address targets: `APP` is every crew of the app, `APP/CREW` that one crew.
+ * Throws a malformed AddressError for a bad value and an unknown one for an unknown app or crew.
  */
 export function resolveTargets(
-  apps: Readonly<Record<string, AppRoles>>,
+  apps: Readonly<Record<string, AppCrews>>,
   address: string,
 ): string[] {
-  const { app, role } = parseAddress(address);
+  const { app, crew } = parseAddress(address);
   if (!Object.hasOwn(apps, app)) {
     throw new AddressError(`unknown app: ${app}`, "unknown");
   }
   const entry = apps[app]!;
-  if (role === null) {
-    return [...entry.roles];
+  if (crew === null) {
+    return [...entry.crews];
   }
-  if (singleRole(app, entry)) {
-    throw new AddressError(`app ${app} has a single role; address it as ${app}`, "unknown");
+  if (singleCrew(app, entry)) {
+    throw new AddressError(`app ${app} has a single crew; address it as ${app}`, "unknown");
   }
-  const key = `${app}/${role}`;
-  if (!entry.roles.includes(key)) {
-    throw new AddressError(`app ${app} has no role ${role}`, "unknown");
+  const key = `${app}/${crew}`;
+  if (!entry.crews.includes(key)) {
+    throw new AddressError(`app ${app} has no crew ${crew}`, "unknown");
   }
   return [key];
 }
 
-/** The distinct role keys a list of addresses targets, in the order given. */
+/** The distinct crew keys a list of addresses targets, in the order given. */
 export function resolveTargetList(
-  apps: Readonly<Record<string, AppRoles>>,
+  apps: Readonly<Record<string, AppCrews>>,
   addresses: readonly string[],
 ): string[] {
   return [...new Set(addresses.flatMap((address) => resolveTargets(apps, address)))];
 }
 
 /**
- * The one recipient of `msg send --to` and `role join`: `APP/ROLE`, `APP` of a single-role app, or
- * with `defaultRole` the default role of `APP`. Throws like `resolveTargets`; `APP` of an app with
- * several roles without `defaultRole` is `ambiguous`, and `defaultRole` with `APP/ROLE` is
+ * The one recipient of `msg send --to` and `crew join`: `APP/CREW`, `APP` of a single-crew app, or
+ * with `defaultCrew` the default crew of `APP`. Throws like `resolveTargets`; `APP` of an app with
+ * several crews without `defaultCrew` is `ambiguous`, and `defaultCrew` with `APP/CREW` is
  * `malformed`.
  */
 export function resolveRecipient(
-  apps: Readonly<Record<string, AppRoles>>,
+  apps: Readonly<Record<string, AppCrews>>,
   address: string,
-  options: { readonly defaultRole?: boolean } = {},
+  options: { readonly defaultCrew?: boolean } = {},
 ): string {
-  const roles = resolveTargets(apps, address);
-  const { app, role } = parseAddress(address);
-  if (options.defaultRole === true) {
-    if (role !== null) {
+  const crews = resolveTargets(apps, address);
+  const { app, crew } = parseAddress(address);
+  if (options.defaultCrew === true) {
+    if (crew !== null) {
       throw new AddressError(`--default-crew needs APP, not ${address}`);
     }
-    return apps[app]!.defaultRole;
+    return apps[app]!.defaultCrew;
   }
-  if (roles.length !== 1) {
-    throw new AddressError(`address one role as ${app}/ROLE or use --default-crew`, "ambiguous");
+  if (crews.length !== 1) {
+    throw new AddressError(`address one crew as ${app}/CREW or use --default-crew`, "ambiguous");
   }
-  return roles[0]!;
+  return crews[0]!;
 }
 
 /**
- * The one role key an address targets, where a value must name exactly one role (an owner or a
- * sender): `APP/ROLE`, or `APP` of a single-role app. Throws like
- * `resolveTargets`, and an unknown AddressError for `APP` of an app with several roles.
+ * The one crew key an address targets, where a value must name exactly one crew (an owner or a
+ * sender): `APP/CREW`, or `APP` of a single-crew app. Throws like
+ * `resolveTargets`, and an unknown AddressError for `APP` of an app with several crews.
  */
-export function resolveSingleRole(
-  apps: Readonly<Record<string, AppRoles>>,
+export function resolveSingleCrew(
+  apps: Readonly<Record<string, AppCrews>>,
   address: string,
 ): string {
-  const roles = resolveTargets(apps, address);
-  if (roles.length !== 1) {
+  const crews = resolveTargets(apps, address);
+  if (crews.length !== 1) {
     throw new AddressError(
-      `app ${address} has several roles; address one as ${address}/ROLE`,
+      `app ${address} has several crews; address one as ${address}/CREW`,
       "unknown",
     );
   }
-  return roles[0]!;
+  return crews[0]!;
 }

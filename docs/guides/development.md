@@ -94,7 +94,7 @@ so `@typescript-eslint/no-import-type-side-effects` requires it as `import type`
 | Layer | Directory          | Holds                                                                                                                          |
 | ----- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
 | 1     | `core/`            | Identifiers, the persisted JSON form, validation, durable files, locks, the layout, Git reads, the clock, the command contract |
-| 2     | `registry/`        | Registry schema, guarded updates, resolution and lineage                                                                       |
+| 2     | `registry/`        | Registry schema, locked updates, resolution and lineage                                                                        |
 | 3     | `workfiles/`       | The work-file convention: front matter, decision lines, and the work-file and documentation checks behind `check`              |
 | 4     | `adapters/`        | Claude, Codex and forge transports, harness session lineage and endpoint selection                                             |
 | 5     | `store/`           | The event store, its projections and file authority, the records over it, wakes and the store services                         |

@@ -18,7 +18,7 @@ import type { Actor } from "../../store/types.ts";
 const KIT = "art-kit";
 const KIT_CLAUDE = "00000000-0000-4000-8000-0000000000c7";
 const KIT_CODEX = "00000000-0000-4000-8000-0000000000d7";
-const TECH_ROLE = "archies-dog-walks/tech";
+const TECH_CREW = "archies-dog-walks/tech";
 const CHIBI = "chibis-way-home/tech";
 const STRANGER = "00000000-0000-4000-8000-0000000000e9";
 const FRESH_CODEX = "00000000-0000-4000-8000-0000000000ea";
@@ -90,11 +90,11 @@ function setup() {
 describe("crew join", () => {
   it("resumes a member, records its start and prints counts, items and the next command", async () => {
     const { append, coordinator, kit, read, root } = setup();
-    append({ nativeId: KIT_CLAUDE, role: KIT }, [
+    append({ conversation: KIT_CLAUDE, crew: KIT }, [
       {
         key: "hold.set:k-1",
         kind: "hold.set",
-        payload: { id: "k-1", reason: "Paused", role: KIT, scope: "crew" },
+        payload: { id: "k-1", reason: "Paused", crew: KIT, scope: "crew" },
       },
     ]);
     await kit("question", "open", "--title", "Ship it?");
@@ -131,8 +131,8 @@ describe("crew join", () => {
       read((store) => store.events().filter(({ kind }) => kind === "session.started"));
     expect(starts().at(-1)?.payload).toEqual({
       harness: "claude",
-      nativeId: KIT_CLAUDE,
-      role: KIT,
+      conversation: KIT_CLAUDE,
+      crew: KIT,
       session: KIT,
       version: expect.any(String),
     });
@@ -148,7 +148,7 @@ describe("crew join", () => {
       kind: "work.taken",
       payload: { conversation, harness: "claude", id, repository: KIT, session },
     });
-    append({ nativeId: KIT_CLAUDE, role: KIT }, [
+    append({ conversation: KIT_CLAUDE, crew: KIT }, [
       taken("ak-0001", KIT, KIT_CLAUDE),
       taken("ak-0001", "art-kit-2", KIT_CODEX),
       taken("ak-0002", KIT, KIT_CLAUDE),
@@ -169,13 +169,13 @@ describe("crew join", () => {
 
   it("counts active app holds", async () => {
     const { append, tech } = setup();
-    const actor = { nativeId: COORDINATOR, role: "game-coordinator" };
+    const actor = { conversation: COORDINATOR, crew: "game-coordinator" };
     const scope = `app:${GAME}`;
     append(actor, [
       {
         key: "hold.set:historical",
         kind: "hold.set",
-        payload: { id: "historical", reason: "Earlier hold.", role: actor.role, scope },
+        payload: { id: "historical", reason: "Earlier hold.", crew: actor.crew, scope },
       },
     ]);
     expect((await tech("crew", "join")).json).toMatchObject({ counts: { holds: 1 }, next: null });
@@ -233,11 +233,11 @@ describe("crew join", () => {
     };
     config.apps[KIT] = {
       ...config.apps[KIT],
-      defaultRole: "coordinator",
-      roles: ["coordinator", "review"],
+      defaultCrew: "coordinator",
+      crews: ["coordinator", "review"],
     };
     writeFileSync(configPath, `${JSON.stringify(config)}\n`);
-    const refusal = `{"error":"registry-role-unconfigured","reason":"${KIT}"}\n`;
+    const refusal = `{"error":"registry-crew-unconfigured","reason":"${KIT}"}\n`;
     expect(await kit("crew", "join", `${KIT}/coordinator`)).toMatchObject({
       code: EXIT_REFUSED,
       err: refusal,
@@ -260,20 +260,20 @@ describe("crew join", () => {
     const before = readRegistry(layout);
     expect((await operator("crew", "join", KIT)).err).toBe('{"error":"session-required"}\n');
     expect((await stranger("crew", "join")).err).toBe('{"error":"caller-unbound"}\n');
-    expect((await stranger("crew", "join", GAME)).err).toContain('"error":"role-ambiguous"');
-    expect((await stranger("crew", "join", TECH_ROLE, "--default-crew")).code).toBe(EXIT_USAGE);
+    expect((await stranger("crew", "join", GAME)).err).toContain('"error":"crew-ambiguous"');
+    expect((await stranger("crew", "join", TECH_CREW, "--default-crew")).code).toBe(EXIT_USAGE);
     expect((await stranger("crew", "join", "--default-crew")).code).toBe(EXIT_USAGE);
     expect((await stranger("crew", "join", "unknown-app")).err).toBe(
-      '{"error":"role-unconfigured"}\n',
+      '{"error":"crew-unconfigured"}\n',
     );
     expect((await stranger("crew", "join", `${KIT}/tech`)).err).toBe(
-      '{"error":"role-unconfigured"}\n',
+      '{"error":"crew-unconfigured"}\n',
     );
-    expect((await kit("crew", "join", TECH_ROLE)).err).toBe(
+    expect((await kit("crew", "join", TECH_CREW)).err).toBe(
       `{"error":"session-in-crew","reason":"${KIT}"}\n`,
     );
     expect((await stranger("crew", "join", "Bad App")).code).toBe(EXIT_USAGE);
-    expect((await stranger("crew", "join", KIT, TECH_ROLE)).code).toBe(EXIT_USAGE);
+    expect((await stranger("crew", "join", KIT, TECH_CREW)).code).toBe(EXIT_USAGE);
     expect((await stranger("crew", "join", KIT, "--mistral-hook", "--default-crew")).code).toBe(
       EXIT_USAGE,
     );
@@ -319,7 +319,7 @@ describe("crew join for another session", () => {
           ({ kind, payload }) => kind === "session.started" && payload.session === "chibi-tech",
         ),
     );
-    expect(starts.map(({ payload }) => payload.nativeId)).toEqual([FRESH_CODEX, FRESH_CODEX]);
+    expect(starts.map(({ payload }) => payload.conversation)).toEqual([FRESH_CODEX, FRESH_CODEX]);
   });
 
   it("refuses another app's session, an unknown harness, a bad ID and a session of another crew", async () => {
@@ -332,7 +332,7 @@ describe("crew join for another session", () => {
     expect(JSON.parse((await operator(...bad)).err)).toMatchObject({ error: "harness-unknown" });
     expect(
       (await operator("crew", "join", CHIBI, "--harness", "codex", "--conversation", "bad")).err,
-    ).toBe('{"error":"invalid-native-id"}\n');
+    ).toBe('{"error":"invalid-conversation-id"}\n');
     expect((await operator("crew", "join", CHIBI, "--harness", "codex")).code).toBe(EXIT_USAGE);
     expect(
       (await operator("crew", "join", CHIBI, "--harness", "codex", "--conversation", ART)).err,
@@ -376,7 +376,7 @@ describe("crew leave", () => {
     const { id } = (sent.json as { message: { id: string } }).message;
     expect((await kit("msg", "inbox")).json).toMatchObject({ messages: [{ id, takenBy: KIT }] });
     const wakes = () =>
-      read((store) => store.events({ kinds: ["wake.claimed", "wake.guarded"] }).length);
+      read((store) => store.events({ kinds: ["wake.claimed", "wake.refused"] }).length);
     const before = wakes();
     await operator("crew", "leave", KIT);
     expect(read((store) => messageStatus(store, id))).toMatchObject({

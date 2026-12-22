@@ -43,7 +43,7 @@ function fixture(files: Record<string, string> = {}): string {
     "apps/beta/docs/work/be-0001.md": work("be-0001", "approved"),
     "coordination-kit.json": `${JSON.stringify({
       apps: { alpha: { path: "." }, beta: { path: "apps/beta" } },
-      schema: 2,
+      schema: 3,
     })}\n`,
     "docs/design/core.md": DESIGN,
     "docs/guide.md": "# Guide\n",
@@ -136,7 +136,7 @@ it("refuses a reviewer's string model as config-invalid", async () => {
           type: "ai",
         },
       ],
-      schema: 2,
+      schema: 3,
     })}\n`,
   });
   const result = await check(root);
@@ -189,48 +189,48 @@ it("reports a checkout without a remote, or with several named without their URL
   ]);
 });
 
-it("reports each declared role without its instructions file in its instructions root", async () => {
+it("reports each declared crew without its instructions file in its instructions root", async () => {
   const config = (roots: { top?: string; beta?: string } = {}) =>
     `${JSON.stringify({
       apps: {
         alpha: { path: "." },
         beta: {
-          defaultRole: "art",
+          defaultCrew: "art",
           path: "apps/beta",
-          roles: ["art", "tech"],
+          crews: ["art", "tech"],
           ...(roots.beta === undefined ? {} : { instructionsRoot: roots.beta }),
         },
       },
       ...(roots.top === undefined ? {} : { instructionsRoot: roots.top }),
-      schema: 2,
+      schema: 3,
     })}\n`;
   const root = fixture({ "coordination-kit.json": config() });
   const instructions = (json: Printed) =>
     byApp(json).map((problems) => problems.filter(({ code }) => code.startsWith("instructions-")));
 
-  // Without either key the root is docs/roles: each declared role without its file is a finding,
-  // even when the directory is missing; the single-role app needs none.
+  // Without either key the root is docs/crews: each declared crew without its file is a finding,
+  // even when the directory is missing; the single-crew app needs none.
   const unset = await check(root);
   expect(unset).toMatchObject({ code: EXIT_INVALID, err: "" });
   expect(instructions(unset.json)).toEqual([
     [],
-    ["art", "tech"].map((role) => ({
+    ["art", "tech"].map((crew) => ({
       code: "instructions-missing",
-      message: `role beta/${role} has no instructions: create ${join(root, `docs/roles/${role}.md`)}`,
-      path: `../../docs/roles/${role}.md`,
+      message: `crew beta/${crew} has no instructions: create ${join(root, `docs/crews/${crew}.md`)}`,
+      path: `../../docs/crews/${crew}.md`,
     })),
   ]);
   expect((await check(root, "alpha")).code).toBe(EXIT_OK);
-  mkdirSync(join(root, "docs/roles"), { recursive: true });
-  writeFileSync(join(root, "docs/roles/art.md"), "# art\n");
+  mkdirSync(join(root, "docs/crews"), { recursive: true });
+  writeFileSync(join(root, "docs/crews/art.md"), "# art\n");
   expect(instructions((await check(root)).json)[1]!.map(({ path }) => path)).toEqual([
-    "../../docs/roles/tech.md",
+    "../../docs/crews/tech.md",
   ]);
 
   // A configured top-level root replaces the default; the file must exist in it.
-  writeFileSync(join(root, "coordination-kit.json"), config({ top: "shared/roles" }));
-  mkdirSync(join(root, "shared/roles"), { recursive: true });
-  writeFileSync(join(root, "shared/roles/art.md"), "# art\n");
+  writeFileSync(join(root, "coordination-kit.json"), config({ top: "shared/crews" }));
+  mkdirSync(join(root, "shared/crews"), { recursive: true });
+  writeFileSync(join(root, "shared/crews/art.md"), "# art\n");
   const missing = await check(root);
   expect(missing.code).toBe(EXIT_INVALID);
   expect(instructions(missing.json)).toEqual([
@@ -238,18 +238,18 @@ it("reports each declared role without its instructions file in its instructions
     [
       {
         code: "instructions-missing",
-        message: `role beta/tech has no instructions: create ${join(root, "shared/roles/tech.md")}`,
-        path: "../../shared/roles/tech.md",
+        message: `crew beta/tech has no instructions: create ${join(root, "shared/crews/tech.md")}`,
+        path: "../../shared/crews/tech.md",
       },
     ],
   ]);
-  writeFileSync(join(root, "shared/roles/tech.md"), "# tech\n");
+  writeFileSync(join(root, "shared/crews/tech.md"), "# tech\n");
   expect(await check(root)).toMatchObject({ code: EXIT_OK, json: { ok: true } });
 
   // The app's own root overrides the top-level one.
   writeFileSync(
     join(root, "coordination-kit.json"),
-    config({ beta: "apps/beta/instructions", top: "shared/roles" }),
+    config({ beta: "apps/beta/instructions", top: "shared/crews" }),
   );
   const own = await check(root);
   expect(own.code).toBe(EXIT_INVALID);
@@ -258,32 +258,32 @@ it("reports each declared role without its instructions file in its instructions
     "instructions/tech.md",
   ]);
   mkdirSync(join(root, "apps/beta/instructions"), { recursive: true });
-  for (const role of ["art", "tech"]) {
-    writeFileSync(join(root, `apps/beta/instructions/${role}.md`), `# ${role}\n`);
+  for (const crew of ["art", "tech"]) {
+    writeFileSync(join(root, `apps/beta/instructions/${crew}.md`), `# ${crew}\n`);
   }
   expect(await check(root)).toMatchObject({ code: EXIT_OK, json: { ok: true } });
 });
 
-it("reports a declared role whose instructions are also an app's", async () => {
+it("reports a declared crew whose instructions are also an app's", async () => {
   const root = fixture({
     "coordination-kit.json": `${JSON.stringify({
       apps: {
         alpha: { path: "." },
-        beta: { defaultRole: "alpha", path: "apps/beta", roles: ["alpha", "tech"] },
+        beta: { defaultCrew: "alpha", path: "apps/beta", crews: ["alpha", "tech"] },
       },
-      schema: 2,
+      schema: 3,
     })}\n`,
-    "docs/roles/alpha.md": "# alpha\n",
-    "docs/roles/tech.md": "# tech\n",
+    "docs/crews/alpha.md": "# alpha\n",
+    "docs/crews/tech.md": "# tech\n",
   });
   const checked = await check(root, "beta");
-  const shared = join(root, "docs/roles/alpha.md");
+  const shared = join(root, "docs/crews/alpha.md");
   expect(checked.code).toBe(EXIT_INVALID);
   expect(byApp(checked.json)[0]).toEqual([
     {
       code: "instructions-name-conflict",
-      message: `role beta/alpha and app alpha share the instructions ${shared}: give one its own instructionsRoot`,
-      path: "../../docs/roles/alpha.md",
+      message: `crew beta/alpha and app alpha share the instructions ${shared}: give one its own instructionsRoot`,
+      path: "../../docs/crews/alpha.md",
     },
   ]);
   // App instructions are optional and never a finding.
@@ -318,12 +318,12 @@ it("refuses an unknown app", async () => {
 });
 
 it("reports an app other than the root that has its own coordination-kit.json", async () => {
-  const own = `${JSON.stringify({ apps: { other: { path: "." } }, schema: 2 })}\n`;
+  const own = `${JSON.stringify({ apps: { other: { path: "." } }, schema: 3 })}\n`;
   const root = fixture({
     "apps/beta/coordination-kit.json": own,
     "coordination-kit.json": `${JSON.stringify({
       apps: { alpha: { path: "." }, beta: { path: "apps/beta" }, gamma: { path: "nested/sub" } },
-      schema: 2,
+      schema: 3,
     })}\n`,
   });
   // gamma lives in a separate checkout whose top holds another root's configuration.

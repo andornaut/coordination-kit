@@ -19,7 +19,7 @@ import { storeUnavailableReason } from "./sources.ts";
 
 const GAME = "sample-game";
 const KIT = "sample-kit";
-const TECH_ROLE = `${GAME}/tech`;
+const TECH_CREW = `${GAME}/tech`;
 const UNREAD = "00000000-0000-4000-8000-000000000970";
 
 /** Fixture roots, removed after the file's tests. */
@@ -45,16 +45,16 @@ function buildFixture(): string {
     `${JSON.stringify({
       apps: {
         [GAME]: {
-          defaultRole: "tech",
+          defaultCrew: "tech",
           name: "Sample",
           short: "sample",
           path: `../${GAME}`,
-          roles: ["art", "gameplay", "tech"],
+          crews: ["art", "gameplay", "tech"],
         },
         "game-coordinator": { path: ".", short: "coord" },
         [KIT]: { path: `../${KIT}`, short: "kit" },
       },
-      schema: 2,
+      schema: 3,
     })}\n`,
   );
   const layout = loadLayout(root);
@@ -65,10 +65,10 @@ function buildFixture(): string {
   ]);
 
   const store = Store.forLayout(TEST_CONTEXT, layout);
-  const importer = { nativeId: null, role: "game-coordinator" };
+  const importer = { conversation: null, crew: "game-coordinator" };
   openQuestion(
     store,
-    { nativeId: CODEX_TECH, role: TECH_ROLE },
+    { conversation: CODEX_TECH, crew: TECH_CREW },
     {
       codex: { thread: CODEX_TECH },
       dependsOn: [{ id: "sg-0001", repository: GAME }],
@@ -81,11 +81,11 @@ function buildFixture(): string {
   sendMessage(store, importer, {
     body: "Unread status fixture.",
     id: UNREAD,
-    to: TECH_ROLE,
+    to: TECH_CREW,
   });
   setHold(
     store,
-    { nativeId: CLAUDE_TECH, role: TECH_ROLE },
+    { conversation: CLAUDE_TECH, crew: TECH_CREW },
     {
       id: "exact-hold",
       reason: "Waiting for a check",
@@ -144,11 +144,11 @@ describe("status", () => {
   });
 
   it("scopes the store sections by address", () => {
-    const tech = run(fixture, TECH_ROLE);
-    expect(tech.filters).toEqual({ address: TECH_ROLE });
+    const tech = run(fixture, TECH_CREW);
+    expect(tech.filters).toEqual({ address: TECH_CREW });
     expect(tech.pendingQuestions).toMatchObject([{ id: "exact-question", work: "sg-0001" }]);
     expect(tech.unread).toMatchObject([
-      { id: UNREAD, to: TECH_ROLE, wake: { outcome: "unknown" } },
+      { id: UNREAD, to: TECH_CREW, wake: { outcome: "unknown" } },
     ]);
     expect(tech.activeHolds).toMatchObject([{ id: "exact-hold", scope: "crew" }]);
     const kit = run(fixture, KIT);
@@ -191,11 +191,11 @@ describe("status", () => {
     expect(digest.out).not.toContain("Wakes are paused.");
     expect(digest.out).toContain(`Codex thread ${CODEX_TECH}`);
     expect(digest.out).toContain("Option 1. First (First candidate.)\n  - Option 2. Second");
-    expect(digest.out).toContain("## Unread originals (1)");
-    expect(digest.out).toContain(`- ${UNREAD} (${TECH_ROLE}) unknown`);
+    expect(digest.out).toContain("## Unread messages (1)");
+    expect(digest.out).toContain(`- ${UNREAD} (${TECH_CREW}) unknown`);
     expect(digest.out.match(/^## .*$/gm)).toEqual([
       "## Recorded pending questions",
-      "## Unread originals (1)",
+      "## Unread messages (1)",
       "## Active holds",
     ]);
     expect((await cli(fixture, "nowhere")).code).toBe(EXIT_REFUSED);

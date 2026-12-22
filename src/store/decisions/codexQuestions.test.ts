@@ -10,7 +10,7 @@ import {
 } from "./codexQuestions.ts";
 import { cancelQuestion, listQuestions, openQuestion, recordQuestionAnswer } from "./questions.ts";
 
-const actor = { nativeId: ART, role: `${GAME}/art` };
+const actor = { conversation: ART, crew: `${GAME}/art` };
 const ref = { id: "ag-0001", repository: GAME };
 const answer = { text: "Warm.", work: ref.id };
 const wording = "Pick a palette.\nWhich do you prefer?";
@@ -52,7 +52,7 @@ describe("Codex question lifecycle", () => {
 
   it("keeps a Claude question's dependencies as its own", () => {
     const store = Store.open(TEST_CLOCK, ":memory:");
-    const claude = { nativeId: COORDINATOR, role: "game-coordinator" };
+    const claude = { conversation: COORDINATOR, crew: "game-coordinator" };
     openQuestion(store, claude, {
       dependsOn: [ref],
       harness: "claude",
@@ -71,17 +71,17 @@ describe("Codex question lifecycle", () => {
   });
 
   it.each([
-    { binding: ART, name: "the opening thread" },
-    { binding: ROTATED, name: "a rotated binding" },
-  ])("answers and cancels by role from $name without native proof", ({ binding }) => {
-    const owner = { nativeId: binding, role: actor.role };
+    { conversation: ART, name: "the opening thread" },
+    { conversation: ROTATED, name: "a rotated conversation" },
+  ])("answers and cancels by crew from $name without native proof", ({ conversation }) => {
+    const owner = { conversation, crew: actor.crew };
     const { store } = fixture();
     openQuestion(store, actor, {
       codex: { thread: ART },
       id: "q-other",
       title: "Other?",
     });
-    const stranger = { nativeId: COORDINATOR, role: "game-coordinator" };
+    const stranger = { conversation: COORDINATOR, crew: "game-coordinator" };
     expect(() => recordQuestionAnswer(TEST_HOST, store, stranger, "q-palette", answer)).toThrow(
       "not-owner",
     );
@@ -121,8 +121,8 @@ describe("normalizeCodexQuestion", () => {
   it.each([
     ["another session's thread", ART, TECH_CODEX],
     ["a thread that is not a canonical UUID", ART.toUpperCase(), ART.toUpperCase()],
-  ])("refuses %s with question-thread-mismatch", (_name, nativeId, thread) => {
-    const caller = { ...actor, nativeId };
+  ])("refuses %s with question-thread-mismatch", (_name, conversation, thread) => {
+    const caller = { ...actor, conversation };
     expect(() => normalizeCodexQuestion(caller, { thread })).toThrow(
       expect.objectContaining({ code: "question-thread-mismatch" }),
     );

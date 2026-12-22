@@ -12,12 +12,12 @@
 - `harness` is `claude`, `codex` or `mistral`, and `conversation` a canonical UUID. No two
   sessions share a name, or a harness and conversation.
 - `crew` has the address shape: `APP` for a single-crew app and `APP/CREW` otherwise. It must be a
-  [configured crew](configuration.md#apps-and-roles) (`registry-role-unconfigured` otherwise,
+  [configured crew](configuration.md#apps-and-crews) (`registry-crew-unconfigured` otherwise,
   naming it). The reserved `coordination-kit/operator` and `coordination-kit/watchdog` are refused.
 - `name` is the crew's base, else the lowest free `BASE-N` from 2. The base is the app ID for an
   app with one crew and `SHORT-CREW` for an app with several. It stays until the session leaves.
 - A session's working directory is derived from the configuration, never stored; see
-  [role directories](configuration.md#role-directories). Any other field is `registry-invalid`.
+  [crew directories](configuration.md#crew-directories). Any other field is `registry-invalid`.
 - `hookedAt`, for a Mistral session only, is when its start hook first ran: until then its
   conversation may not exist, and [crew check](commands.md#crew-check) reports `exists` false.
 - A record never proves that a session runs; see [crews and wakes](commands.md#crews-and-wakes).
@@ -54,7 +54,7 @@ Configuration and events name crews, never conversation IDs. Only these write th
 
 Each send, wake and check reads the current registry; nothing is cached. A wake goes to the crew's
 lead when it runs, else to the longest-joined session that runs, or may run when the Codex control
-socket cannot tell. With none running, the wake is guarded with `session-not-running` and the
+socket cannot tell. With none running, the wake is refused with `session-not-running` and the
 messages wait.
 
 ## Commands

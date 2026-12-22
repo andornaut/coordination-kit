@@ -502,7 +502,7 @@ export function workHistory(store: Store, ref: WorkRef): WorkHistoryEntry[] {
     .events({ kinds: WORK_KINDS })
     .filter(({ payload }) => payload.repository === ref.repository && payload.id === ref.id)
     .map((event) => ({
-      actor: event.actor.role,
+      actor: event.actor.crew,
       at: event.at,
       kind: event.kind,
       payload: event.payload,

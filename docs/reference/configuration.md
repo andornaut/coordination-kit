@@ -13,14 +13,14 @@ schema 2.
 
 ```json
 {
-  "schema": 2,
+  "schema": 3,
   "apps": {
     "dashboard": {
       "name": "Dashboard",
       "short": "dash",
       "path": "../dashboard",
-      "roles": ["planner", "builder"],
-      "defaultRole": "planner"
+      "crews": ["planner", "builder"],
+      "defaultCrew": "planner"
     },
     "workspace": { "path": ".", "short": "work" }
   }
@@ -30,8 +30,8 @@ schema 2.
 | Key                | Required | Value                                                                                                     |
 | ------------------ | -------- | --------------------------------------------------------------------------------------------------------- |
 | `schema`           | Yes      | `2`.                                                                                                      |
-| `apps`             | Yes      | At least one app; see [apps and roles](#apps-and-roles).                                                  |
-| `instructionsRoot` | No       | The directory holding app and role instructions, default `docs/roles`; see [instructions](#instructions). |
+| `apps`             | Yes      | At least one app; see [apps and crews](#apps-and-crews).                                                  |
+| `instructionsRoot` | No       | The directory holding app and crew instructions, default `docs/crews`; see [instructions](#instructions). |
 | `review`           | No       | The AI review stage for work items; see [review](#review).                                                |
 
 Unknown keys, and keys whose names look like secrets, are refused. Each problem is reported with
@@ -58,7 +58,7 @@ one with several with `remote-ambiguous`. [work close](commands.md#work-close) s
 check in both cases; for a `done` item it then has no CI to wait for without a remote, and refuses
 several remotes with `remote-ambiguous`.
 
-## Apps and roles
+## Apps and crews
 
 An app is a unit of identity with its own work files: a product, a kit, or the workspace itself.
 Its key in `apps` is the app ID.
@@ -73,48 +73,48 @@ Its key in `apps` is the app ID.
   at most eight characters. Defaults to the app ID if it fits; otherwise `short` is required. Two apps may not share one, and an app's `short` may not
   be another app's ID (`config-invalid`). Coordination Kit only reports it, in
   [crew list](commands.md#crew-list); it is not an address.
-- `roles`: two or more role names. Omit it for a single-role app.
-- `defaultRole`: one of `roles`, required with `roles`, so adding a role means choosing one. It is
-  the role `msg send --to APP --default-crew` and `crew join APP --default-crew` use, and the owner
-  [work new](commands.md#work-new) names without `--owner`. A single-role app takes no `defaultRole`: its one role is the default.
+- `crews`: two or more crew names. Omit it for a single-crew app.
+- `defaultCrew`: one of `crews`, required with `crews`, so adding a crew means choosing one. It is
+  the crew `msg send --to APP --default-crew` and `crew join APP --default-crew` use, and the owner
+  [work new](commands.md#work-new) names without `--owner`. A single-crew app takes no `defaultCrew`: its one crew is the default.
 - `instructionsRoot`: the directory holding this app's [instructions](#instructions), relative to
   the root. It overrides the top-level `instructionsRoot` for this app.
 - `workSync`: `true` lets [work sync](commands.md#work-sync) share the app's work on its
   [journal branch](work-files.md#journal-branch); default `false`, which refuses `work sync` with
   `work-sync-disabled`. A value other than a boolean is refused.
 
-A single-role app has one role whose key is the app ID, such as `workspace`. An app with roles has
-one role key per role, `APP/ROLE`, such as `dashboard/builder`. These keys are the keys of the
-[registry](registry.md); an [address](commands.md#addresses) `APP` targets every role of the app.
+A single-crew app has one crew whose key is the app ID, such as `workspace`. An app with crews has
+one crew key per crew, `APP/CREW`, such as `dashboard/builder`. These keys are the keys of the
+[registry](registry.md); an [address](commands.md#addresses) `APP` targets every crew of the app.
 
-Adding `roles` to a single-role app changes its role key from `APP` to `APP/ROLE`. Until the
-registry follows, every command that reads it refuses with `registry-role-unconfigured`, its
+Adding `crews` to a single-crew app changes its crew key from `APP` to `APP/CREW`. Until the
+registry follows, every command that reads it refuses with `registry-crew-unconfigured`, its
 `reason` naming the stale key `APP`. With the app's sessions stopped, rename that
-key under `roles` in `.coordination-kit/registry.json` to the role it now names, such as
-`dashboard/builder`, keeping its record. Removing `roles` needs the reverse rename.
+key under `crews` in `.coordination-kit/registry.json` to the crew it now names, such as
+`dashboard/builder`, keeping its record. Removing `crews` needs the reverse rename.
 
-App IDs and role names are slugs: lowercase letters, digits, dashes and underscores, starting
+App IDs and crew names are slugs: lowercase letters, digits, dashes and underscores, starting
 with a letter or digit, at most 64 characters (`^[a-z0-9][a-z0-9_-]{0,63}$`). A slash, whitespace,
 an uppercase letter or a leading dash or underscore is refused with an error naming the value.
 
-The roles `coordination-kit/operator` and `coordination-kit/watchdog` are reserved: no app may
+The crews `coordination-kit/operator` and `coordination-kit/watchdog` are reserved: no app may
 declare, bind or send as them. A plain shell writes as the
 [operator](commands.md#identity), and the watchdog sends the store's own reports. An app with the
-ID `coordination-kit` keeps its default role, addressed as `coordination-kit`.
+ID `coordination-kit` keeps its default crew, addressed as `coordination-kit`.
 
-### Role directories
+### Crew directories
 
-Every role works in its app's directory, the app's `path` resolved against the root, in the app's
-primary checkout on its [default branch](#remote-and-default-branch). Roles of one app share it. A role edits
+Every crew works in its app's directory, the app's `path` resolved against the root, in the app's
+primary checkout on its [default branch](#remote-and-default-branch). Crews of one app share it. A crew edits
 there only to integrate, fast-forward only, and for bookkeeping. Every other change is made in a
 worker worktree at `<app checkout>/.worktrees/<work-id>`, on a branch `<work-id>` from the
-default branch. A role has
+default branch. A crew has
 no worktree or branch of its own.
 
 For example:
 
 - `dashboard/builder` and `dashboard/planner` of an app at `../dashboard` work in `../dashboard`.
-- `workspace`, a single-role app at `.`, works at the root.
+- `workspace`, a single-crew app at `.`, works at the root.
 - `ada/tech` of an app at `games/ada` in the root's own repository works in `games/ada`.
 
 [crew list](commands.md#crew-list) reports the directory as each crew's `cwd`, and a
@@ -123,58 +123,58 @@ checkout as `--root`. To keep worker worktrees untracked, ignore them; see [stat
 
 ### Instructions
 
-Instructions are free Markdown describing a role's responsibilities, which other tools such as
-Workspace Kit hand to the role's sessions. Coordination Kit does not read their content or impose
+Instructions are free Markdown describing a crew's responsibilities, which other tools such as
+Workspace Kit hand to the crew's sessions. Coordination Kit does not read their content or impose
 a schema.
 
 An instructions root is a directory, relative to the root, that holds the files directly;
 Coordination Kit imposes no tree under it. An app's own `instructionsRoot` applies to that app; the
 top-level `instructionsRoot` applies to every app without one, and without either the root is
-`docs/roles`. In the instructions root:
+`docs/crews`. In the instructions root:
 
-- Each role an app declares in `roles` must have its own role instructions, `<role>.md`.
-- `<app id>.md` holds the optional app instructions. They apply to every role of the app: in
-  addition to each declared role's own instructions, and alone for the one role of an app without
-  `roles`. An app without `roles` needs no role instructions.
+- Each crew an app declares in `crews` must have its own crew instructions, `<crew>.md`.
+- `<app id>.md` holds the optional app instructions. They apply to every crew of the app: in
+  addition to each declared crew's own instructions, and alone for the one crew of an app without
+  `crews`. An app without `crews` needs no crew instructions.
 
-A session's full instructions are the app instructions, if any, followed by the role's own, if
-any; tools such as Workspace Kit compose them in that order. A declared role's instructions may not
-be the file of an app's instructions, as when a role is named like an app ID in a shared root.
+A session's full instructions are the app instructions, if any, followed by the crew's own, if
+any; tools such as Workspace Kit compose them in that order. A declared crew's instructions may not
+be the file of an app's instructions, as when a crew is named like an app ID in a shared root.
 
 ```json
 {
-  "schema": 2,
+  "schema": 3,
   "apps": {
     "ada-the-navigator": {
       "short": "ada",
       "path": "../ada-the-navigator",
-      "roles": ["art", "gameplay", "tech"],
-      "defaultRole": "tech",
-      "instructionsRoot": "../ada-the-navigator/docs/roles"
+      "crews": ["art", "gameplay", "tech"],
+      "defaultCrew": "tech",
+      "instructionsRoot": "../ada-the-navigator/docs/crews"
     },
     "archies-dog-walks": {
       "short": "archie",
       "path": "../archies-dog-walks",
-      "roles": ["art", "gameplay", "tech"],
-      "defaultRole": "tech"
+      "crews": ["art", "gameplay", "tech"],
+      "defaultCrew": "tech"
     },
     "coordination-kit": { "path": "../coordination-kit", "short": "ck" }
   }
 }
 ```
 
-- `ada-the-navigator/tech` has the instructions `../ada-the-navigator/docs/roles/tech.md`, from
+- `ada-the-navigator/tech` has the instructions `../ada-the-navigator/docs/crews/tech.md`, from
   the app's own `instructionsRoot`.
-- `archies-dog-walks/tech` has the instructions `docs/roles/tech.md`, from the default root.
-- `coordination-kit` declares no roles and needs no role instructions.
-- `docs/roles/archies-dog-walks.md`, if present, applies to every role of `archies-dog-walks`.
+- `archies-dog-walks/tech` has the instructions `docs/crews/tech.md`, from the default root.
+- `coordination-kit` declares no crews and needs no crew instructions.
+- `docs/crews/archies-dog-walks.md`, if present, applies to every crew of `archies-dog-walks`.
 
-[crew list](commands.md#crew-list) reports each app's instructions and each declared role's own,
+[crew list](commands.md#crew-list) reports each app's instructions and each declared crew's own,
 each an absolute path, or null when the file is missing. [check](commands.md#check) reports each
-declared role whose file is missing, including when the root directory is, as
+declared crew whose file is missing, including when the root directory is, as
 `instructions-missing`, and each whose file is an app's instructions as
-`instructions-name-conflict`, and exits 1. [init](commands.md#init) with several roles writes
-placeholder instructions for each role in the app's instructions root.
+`instructions-name-conflict`, and exits 1. [init](commands.md#init) with several crews writes
+placeholder instructions for each crew in the app's instructions root.
 
 ### One root per app
 
@@ -188,9 +188,9 @@ app's own file, or remove the app from one of the two roots with
 ## Wake failure reports
 
 [Wake failure reports](store.md#wake-failure-reports) from `coordination-kit/watchdog` go to the
-default role of the app at `.`: its only role for a single-role app, such as `workspace` above, or
-its `defaultRole`. Nothing configures the recipient. Without exactly one app at `.`, or when the
-registry does not bind that role, no report is sent.
+default crew of the app at `.`: its only crew for a single-crew app, such as `workspace` above, or
+its `defaultCrew`. Nothing configures the recipient. Without exactly one app at `.`, or when the
+registry does not bind that crew, no report is sent.
 
 ## Review
 
@@ -242,14 +242,14 @@ Besides tracked files, Coordination Kit leaves these in a checkout:
 
 | Location                                                     | Git     | Content                                                                             |
 | ------------------------------------------------------------ | ------- | ----------------------------------------------------------------------------------- |
-| `coordination-kit.json`, `package.json`, `package-lock.json` | Tracked | Apps and roles, and the kit pin for npm installs.                                   |
+| `coordination-kit.json`, `package.json`, `package-lock.json` | Tracked | Apps and crews, and the kit pin for npm installs.                                   |
 | `<app path>/docs/work/`                                      | Tracked | Work files and decision lines.                                                      |
-| `registry.json`, `registry.lock`                             | Ignored | Session bindings.                                                                   |
+| `registry.json`, `registry.lock`                             | Ignored | Sessions.                                                                           |
 | `coordination/`                                              | Ignored | The [journal](store.md) and its writer lock.                                        |
 | `wake/`, `channel/`                                          | Ignored | [Wake files](messages.md#wake-files), Codex wake receipts and channel status files. |
 | `workspace-wakes-paused.json`, `work-sync-*.json`            | Ignored | The [wake pause](commands.md#wake-pause) marker and work sync cursors.              |
 | `init.lock`, `workspace-wakes.lock`, `work-sync.lock`        | Ignored | Locks of `init`, the wake pause and `work sync`.                                    |
-| `artifacts/`                                                 | Ignored | Evidence files roles may cite; Coordination Kit neither writes nor reads them.      |
+| `artifacts/`                                                 | Ignored | Evidence files crews may cite; Coordination Kit neither writes nor reads them.      |
 
 [AI review](#review) keeps its reports and lock outside the state directory, in each app
 checkout's Git common directory under `coordination-kit/ai-work-review/`, one directory per work

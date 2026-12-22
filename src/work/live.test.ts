@@ -38,6 +38,7 @@ import {
 } from "./live.ts";
 import {
   commit,
+  CREWS,
   GAME,
   git,
   IDS,
@@ -46,7 +47,6 @@ import {
   live,
   liveFixture,
   liveIo,
-  ROLES,
   workFile,
 } from "./testLive.ts";
 
@@ -132,16 +132,16 @@ function nameDefaultBranch(repo: string, branch: string): void {
 
 /** The kit's lead runs on Codex, so a review from a plain shell runs the Codex reviewer. */
 function codexKit(sessions: SessionInput[]): void {
-  sessions.find(({ crew }) => crew === ROLES.kit)!.harness = "codex";
+  sessions.find(({ crew }) => crew === CREWS.kit)!.harness = "codex";
 }
 
 function kitFixture(change?: (sessions: SessionInput[]) => void) {
   return liveFixture(
     {
       game: {
-        "sg-0001": workFile("sg-0001", "Tech item", "approved", { owner: ROLES.tech }),
-        "sg-0002": workFile("sg-0002", "Art item", "approved", { owner: ROLES.art }),
-        "sg-0003": workFile("sg-0003", "Owned item", "approved", { owner: ROLES.art }),
+        "sg-0001": workFile("sg-0001", "Tech item", "approved", { owner: CREWS.tech }),
+        "sg-0002": workFile("sg-0002", "Art item", "approved", { owner: CREWS.art }),
+        "sg-0003": workFile("sg-0003", "Owned item", "approved", { owner: CREWS.art }),
       },
       kit: {
         "sk-0001": workFile("sk-0001", "Approved item", "approved"),
@@ -154,14 +154,14 @@ function kitFixture(change?: (sessions: SessionInput[]) => void) {
 }
 
 describe("work verbs on work-file items", () => {
-  it("wakes a Codex role through its own recorded conversation", async () => {
+  it("wakes a Codex crew through its own recorded conversation", async () => {
     const fixture = liveFixture(
       {
-        game: { "sg-0001": workFile("sg-0001", "Parent", "approved", { owner: ROLES.tech }) },
+        game: { "sg-0001": workFile("sg-0001", "Parent", "approved", { owner: CREWS.tech }) },
         kit: { "sk-0001": workFile("sk-0001", "Child", "approved") },
       },
       (sessions) => {
-        sessions.find(({ crew }) => crew === ROLES.tech)!.harness = "codex";
+        sessions.find(({ crew }) => crew === CREWS.tech)!.harness = "codex";
       },
     );
     const native = fakeCodex(IDS.tech);
@@ -173,15 +173,15 @@ describe("work verbs on work-file items", () => {
     await workTake(kit, item, { parent: `${GAME}:sg-0001` });
     const result = await wakeWorkNotice(
       kit,
-      workBlock(kit, item, { owner: ROLES.tech, reason: "Needs the parent" }),
+      workBlock(kit, item, { owner: CREWS.tech, reason: "Needs the parent" }),
     );
-    expect(result.notice).toMatchObject({ recipient: ROLES.tech });
+    expect(result.notice).toMatchObject({ recipient: CREWS.tech });
     expect(native.adds()).toHaveLength(1);
   });
 
-  it("wakes only the role that can act on new work", async () => {
+  it("wakes only the crew that can act on new work", async () => {
     const fixture = liveFixture({
-      game: { "sg-0001": workFile("sg-0001", "Parent", "approved", { owner: ROLES.tech }) },
+      game: { "sg-0001": workFile("sg-0001", "Parent", "approved", { owner: CREWS.tech }) },
       kit: { "sk-0001": workFile("sk-0001", "Child", "approved") },
     });
     const kit = live(fixture, IDS.kit, fixture.kit);
@@ -189,8 +189,8 @@ describe("work verbs on work-file items", () => {
     await runningServer(layout, "sample-tech");
     const wakePath = wakeFilePath(layout, "sample-tech");
     const item = itemOf(kit, KIT, "sk-0001");
-    const recipient = { nativeId: IDS.tech, role: ROLES.tech };
-    const blocked = { owner: ROLES.tech, reason: "Private blocker details" };
+    const recipient = { conversation: IDS.tech, crew: CREWS.tech };
+    const blocked = { owner: CREWS.tech, reason: "Private blocker details" };
     const work = { kind: "work", ref: `${KIT}:sk-0001` };
     const collect = () => {
       const store = Store.forLayout(TEST_CONTEXT, layout);
@@ -207,7 +207,7 @@ describe("work verbs on work-file items", () => {
     await wakeWorkNotice(kit, workBlock(kit, item, { reason: "Local check" }));
     expect(wakeCount()).toBe(0);
     const result = await wakeWorkNotice(kit, workBlock(kit, item, blocked));
-    expect(result.notice).toMatchObject({ recipient: ROLES.tech });
+    expect(result.notice).toMatchObject({ recipient: CREWS.tech });
     const beforeRetry = Store.forLayout(TEST_CONTEXT, layout);
     const head = beforeRetry.head();
     beforeRetry.close();
@@ -227,7 +227,7 @@ describe("work verbs on work-file items", () => {
     ]);
     workUnblock(kit, item);
     const ready = await wakeWorkNotice(kit, workReady(kit, item));
-    expect(ready.notice).toMatchObject({ recipient: ROLES.tech });
+    expect(ready.notice).toMatchObject({ recipient: CREWS.tech });
     expect((await wakeWorkNotice(kit, workReady(kit, item))).duplicate).toBe(true);
     expect(wakeCount()).toBe(2);
     expect(collect()).toEqual(
@@ -239,14 +239,14 @@ describe("work verbs on work-file items", () => {
         }),
       ]),
     );
-    const guarded = Store.forLayout(TEST_CONTEXT, layout);
-    const { question } = openQuestion(guarded, recipient, { title: "Hold for this answer" });
-    guarded.close();
+    const asker = Store.forLayout(TEST_CONTEXT, layout);
+    const { question } = openQuestion(asker, recipient, { title: "Hold for this answer" });
+    asker.close();
     const later = await wakeWorkNotice(
       kit,
       workBlock(kit, item, { ...blocked, reason: "New cause" }),
     );
-    expect(later.notice?.recipient).toBe(ROLES.tech);
+    expect(later.notice?.recipient).toBe(CREWS.tech);
     expect(wakeCount()).toBe(2);
     workUnblock(kit, item);
     const clear = Store.forLayout(TEST_CONTEXT, layout);
@@ -276,20 +276,20 @@ describe("work verbs on work-file items", () => {
       record: { owner: KIT, repository: KIT, state: "started" },
     });
     expect((await workTake(live(fixture, IDS.kit), sk)).duplicate).toBe(true);
-    // In a game with several roles, the work file names its owner.
+    // In a game with several crews, the work file names its owner.
     const sg = (id: string) => itemOf(operator, GAME, id);
     expect(await refusal(() => workTake(live(fixture, IDS.art), sg("sg-0001")))).toBe("not-owner");
-    expect((await workTake(live(fixture, IDS.tech), sg("sg-0001"))).owner).toBe(ROLES.tech);
+    expect((await workTake(live(fixture, IDS.tech), sg("sg-0001"))).owner).toBe(CREWS.tech);
     expect(await refusal(() => workTake(live(fixture, IDS.tech), sg("sg-0002")))).toBe("not-owner");
-    expect((await workTake(live(fixture, IDS.art), sg("sg-0002"))).owner).toBe(ROLES.art);
-    expect((await workTake(live(fixture, IDS.art), sg("sg-0003"))).owner).toBe(ROLES.art);
+    expect((await workTake(live(fixture, IDS.art), sg("sg-0002"))).owner).toBe(CREWS.art);
+    expect((await workTake(live(fixture, IDS.art), sg("sg-0003"))).owner).toBe(CREWS.art);
     const store = Store.forLayout(TEST_CONTEXT, loadLayout(fixture.root));
     try {
       expect(store.events({ kinds: ["work.started"] }).map(({ actor }) => actor)).toEqual([
         OPERATOR_ACTOR,
-        { nativeId: IDS.tech, role: ROLES.tech },
-        { nativeId: IDS.art, role: ROLES.art },
-        { nativeId: IDS.art, role: ROLES.art },
+        { conversation: IDS.tech, crew: CREWS.tech },
+        { conversation: IDS.art, crew: CREWS.art },
+        { conversation: IDS.art, crew: CREWS.art },
       ]);
     } finally {
       store.close();
@@ -338,12 +338,12 @@ describe("work verbs on work-file items", () => {
     expect((await workShow(kit, sk)).worktree).toEqual({ dirty: true, path });
   });
 
-  it("rejects an invalid explicit owner instead of inferring the sole role", async () => {
+  it("rejects an invalid explicit owner instead of inferring the sole crew", async () => {
     const fixture = liveFixture({
       kit: {
         "sk-0001": workFile("sk-0001", "Missing", "approved", { owner: "" }),
         "sk-0002": workFile("sk-0002", "List", "approved", { owner: `[${KIT}]` }),
-        "sk-0003": workFile("sk-0003", "Other", "approved", { owner: ROLES.tech }),
+        "sk-0003": workFile("sk-0003", "Other", "approved", { owner: CREWS.tech }),
       },
     });
     const operator = live(fixture);
@@ -356,8 +356,8 @@ describe("work verbs on work-file items", () => {
   it("resolves owner as an address of the item's app", async () => {
     const fixture = liveFixture({
       game: {
-        "sg-0001": workFile("sg-0001", "Bare role name", "approved", { owner: "art" }),
-        "sg-0002": workFile("sg-0002", "Full address", "approved", { owner: ROLES.art }),
+        "sg-0001": workFile("sg-0001", "Bare crew name", "approved", { owner: "art" }),
+        "sg-0002": workFile("sg-0002", "Full address", "approved", { owner: CREWS.art }),
         "sg-0003": workFile("sg-0003", "No default", "approved", { owner: GAME }),
         "sg-0004": workFile("sg-0004", "No owner", "approved"),
       },
@@ -370,7 +370,7 @@ describe("work verbs on work-file items", () => {
       refusal(() => workTake(operator, sg(id))),
     ]);
     expect(await Promise.all(refusals)).toEqual(Array(6).fill("owner-unresolved"));
-    expect((await workShow(operator, sg("sg-0002"))).owner).toBe(ROLES.art);
+    expect((await workShow(operator, sg("sg-0002"))).owner).toBe(CREWS.art);
     expect(
       (await workTake(operator, itemOf(operator, KIT, "sk-0001"), { session: KIT })).owner,
     ).toBe(KIT);
@@ -395,27 +395,27 @@ describe("work verbs on work-file items", () => {
     expect((await workTake(kit, sk("sk-0002"))).record.state).toBe("started");
   });
 
-  it("reads the store's hold records: work, role and app scopes", async () => {
+  it("reads the store's hold records: work, crew and app scopes", async () => {
     const fixture = kitFixture();
     const kit = live(fixture);
     const tech = live(fixture, IDS.tech);
     const sk = itemOf(kit, KIT, "sk-0001");
     const sg = itemOf(kit, GAME, "sg-0001");
     const store = Store.forLayout(TEST_CONTEXT, loadLayout(fixture.root));
-    const coordinator = { nativeId: IDS.coordinator, role: ROLES.coordinator };
-    const kitActor = { nativeId: IDS.kit, role: KIT };
+    const coordinator = { conversation: IDS.coordinator, crew: CREWS.coordinator };
+    const kitActor = { conversation: IDS.kit, crew: KIT };
     const holdIds = async () => (await workShow(kit, sk)).holds.map((hold) => hold.id);
     setHold(store, coordinator, { id: "h-work", reason: "Waiting", scope: `work:${KIT}:sk-0001` });
-    setHold(store, kitActor, { id: "h-role", reason: "Paused", scope: "crew" });
+    setHold(store, kitActor, { id: "h-crew", reason: "Paused", scope: "crew" });
     setHold(store, coordinator, { id: "h-app", reason: "Cutover", scope: `app:${GAME}` });
     setHold(store, coordinator, { id: "h-other", reason: "Other", scope: `work:${KIT}:sk-0002` });
-    expect(await holdIds()).toEqual(["h-work", "h-role"]);
+    expect(await holdIds()).toEqual(["h-work", "h-crew"]);
     expect(await refusal(() => workTake(kit, sk, { session: KIT }))).toBe("work-held");
     expect(await refusal(() => workTake(tech, sg))).toBe("work-held");
     releaseHold(store, coordinator, "h-app");
     expect((await workTake(tech, sg)).record.state).toBe("started");
     releaseHold(store, coordinator, "h-work");
-    releaseHold(store, kitActor, "h-role");
+    releaseHold(store, kitActor, "h-crew");
     expect((await workTake(kit, sk, { session: KIT })).record.state).toBe("started");
     store.close();
   });
@@ -425,7 +425,7 @@ describe("work verbs on work-file items", () => {
     const tech = live(fixture, IDS.tech);
     const art = live(fixture, IDS.art);
     const host = Store.forLayout(TEST_CONTEXT, loadLayout(fixture.root));
-    const actor = { nativeId: IDS.art, role: ROLES.art };
+    const actor = { conversation: IDS.art, crew: CREWS.art };
     const blocked = itemOf(tech, GAME, "sg-0001");
     openQuestion(host, actor, {
       codex: { thread: IDS.art },
@@ -584,13 +584,13 @@ describe("work verbs on work-file items", () => {
     const item = itemOf(kit, KIT, "sk-0001");
     expect(code(() => workReady(kit, item))).toBe("work-not-started");
     await workTake(kit, item, { session: KIT });
-    const blocked = workBlock(kit, item, { owner: ROLES.coordinator, reason: "Needs a pin" });
+    const blocked = workBlock(kit, item, { owner: CREWS.coordinator, reason: "Needs a pin" });
     expect(blocked.record).toMatchObject({
-      block: { owner: ROLES.coordinator, reason: "Needs a pin" },
+      block: { owner: CREWS.coordinator, reason: "Needs a pin" },
       state: "blocked",
     });
     expect(
-      workBlock(kit, item, { owner: ROLES.coordinator, reason: "Needs a pin" }).duplicate,
+      workBlock(kit, item, { owner: CREWS.coordinator, reason: "Needs a pin" }).duplicate,
     ).toBe(true);
     expect(code(() => workBlock(kit, item, { owner: "nobody", reason: "x" }))).toBe(
       "owner-unregistered",
@@ -836,7 +836,7 @@ describe("work verbs on work-file items", () => {
     );
   });
 
-  it("links a cross-role child to its parent as a parent edge", async () => {
+  it("links a cross-crew child to its parent as a parent edge", async () => {
     const fixture = kitFixture();
     const kit = live(fixture, IDS.kit);
     const tech = live(fixture, IDS.tech);
@@ -891,8 +891,8 @@ describe("work commands", () => {
         approved: "game-coordinator, 2026-11-01",
       }),
     });
-    const run = async (nativeId: string | undefined, ...argv: string[]) => {
-      const io = liveIo(fixture, fixture.kit, nativeId);
+    const run = async (conversation: string | undefined, ...argv: string[]) => {
+      const io = liveIo(fixture, fixture.kit, conversation);
       const exit = await main(io, argv);
       return { exit, ...io.output() };
     };
@@ -966,7 +966,7 @@ describe("work commands", () => {
       title: "Approved item",
     });
     expect(open.items.find(({ id }: { id: string }) => id === "sg-0003")).toMatchObject({
-      owner: ROLES.art,
+      owner: CREWS.art,
     });
     expect((await list("sk-0003")).items).toMatchObject([{ milestone: "done", owner: KIT }]);
     const found = await list("Owned item");
@@ -1056,15 +1056,15 @@ describe("apps sharing one checkout", () => {
           beta: { path: "apps/beta" },
           "game-coordinator": { path: ".", short: "coord" },
           [GAME]: {
-            defaultRole: "tech",
+            defaultCrew: "tech",
             name: "Sample",
             short: "sample",
             path: `../${GAME}`,
-            roles: ["art", "tech"],
+            crews: ["art", "tech"],
           },
           [KIT]: { path: `../${KIT}`, short: "kit" },
         },
-        schema: 2,
+        schema: 3,
       })}\n`,
     });
     return fixture;
@@ -1210,7 +1210,7 @@ describe("apps sharing one checkout", () => {
 describe("work-file owners after a rename", () => {
   it("resolves a committed owner through the journal's renames", async () => {
     const fixture = liveFixture({
-      game: { "sg-0003": workFile("sg-0003", "Owned item", "approved", { owner: ROLES.art }) },
+      game: { "sg-0003": workFile("sg-0003", "Owned item", "approved", { owner: CREWS.art }) },
     });
     const painter = `${GAME}/painter`;
     const run = async (...argv: string[]) => {
@@ -1218,14 +1218,14 @@ describe("work-file owners after a rename", () => {
       const exit = await main(io, argv);
       return { exit, ...io.output() };
     };
-    const renamed = await run("crew", "rename", ROLES.art, painter);
+    const renamed = await run("crew", "rename", CREWS.art, painter);
     expect(renamed.exit, renamed.err).toBe(EXIT_OK);
     // The rewritten work file is not committed and the configuration records no former name.
     git(fixture.game, "checkout", "--", ".");
     const config = JSON.parse(readFileSync(join(fixture.root, "coordination-kit.json"), "utf8"));
     expect(config).not.toHaveProperty("renamed");
     expect(readFileSync(join(fixture.game, "docs/work/sg-0003.md"), "utf8")).toContain(
-      `owner: ${ROLES.art}\n`,
+      `crew: ${CREWS.art}\n`,
     );
 
     const listed = await run("work", "list");

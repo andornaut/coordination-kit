@@ -16,16 +16,16 @@ export interface SessionMove {
 
 /** One rename: an app ID with its crew keys, or one crew key, and the sessions it renamed. */
 export interface RenameStep {
-  readonly kind: "app" | "role";
+  readonly kind: "app" | "crew";
   readonly from: string;
   readonly to: string;
   readonly sessions?: readonly SessionMove[];
 }
 
-/** KEY under the rename: a role maps only itself; an app maps itself and its `APP/ROLE` keys. */
+/** KEY under the rename: a crew maps only itself; an app maps itself and its `APP/CREW` keys. */
 export function renamedKey(step: RenameStep, key: string): string {
   const { from, kind, to } = step;
-  if (kind === "role") {
+  if (kind === "crew") {
     return key === from ? to : key;
   }
   return key === from || key.startsWith(`${from}/`) ? `${to}${key.slice(from.length)}` : key;
@@ -38,7 +38,7 @@ export function renameStep(event: Pick<StoredEvent, "kind" | "payload">): Rename
   }
   const { from, kind, sessions, to } = event.payload;
   if (!(
-    (kind === "app" || kind === "role") &&
+    (kind === "app" || kind === "crew") &&
     typeof from === "string" &&
     typeof to === "string"
   )) {
@@ -110,7 +110,7 @@ export class NameHistory {
                   step.kind === "app" && current === step.from ? step.to : current,
                 name,
               ),
-            role: (name: string) =>
+            crew: (name: string) =>
               later.reduce((current, step) => renamedKey(step, current), name),
             session: (name: string) =>
               later.reduce(
@@ -127,22 +127,22 @@ export class NameHistory {
 /** The current name of a recorded app ID, crew key or session name. */
 export interface Renames {
   readonly app: (name: string) => string;
-  readonly role: (name: string) => string;
+  readonly crew: (name: string) => string;
   readonly session: (name: string) => string;
 }
 
-/** Fields whose string value is a role key. */
-const ROLE_FIELDS = new Set([
+/** Fields whose string value is a crew key. */
+const CREW_FIELDS = new Set([
   "actor",
   "blockOwner",
   "by",
   "issuer",
   "owner",
-  "ownerRole",
-  "parentRole",
+  "ownerCrew",
+  "parentCrew",
   "recipient",
   "requiredOwner",
-  "role",
+  "crew",
   "sender",
 ]);
 
@@ -155,8 +155,8 @@ const WORK_FIELDS = new Set(["dependsOn", "item", "parent", "work"]);
 /** Fields whose string value is a session name, and arrays of session names. */
 const SESSION_FIELDS = new Set(["broadcast", "lead", "session"]);
 
-/** Arrays of role keys, or of objects with a `role`. */
-const ROLE_LISTS = new Set(["claudeRoles", "roles"]);
+/** Arrays of crew keys, or of objects with a `crew`. */
+const CREW_LISTS = new Set(["claudeCrews", "crews"]);
 
 /** `APP:WORK_ID[,APP:WORK_ID...]` with each app mapped; a bare ID is unchanged. */
 function workRefs(renames: Renames, value: string): string {
@@ -178,7 +178,7 @@ function scope(renames: Renames, value: string): string {
     return value;
   }
   if (kind === "crew") {
-    return `crew:${renames.role(rest)}`;
+    return `crew:${renames.crew(rest)}`;
   }
   if (kind === "app") {
     return `app:${renames.app(rest)}`;
@@ -187,8 +187,8 @@ function scope(renames: Renames, value: string): string {
 }
 
 function text(renames: Renames, field: string, value: string, messageEndpoint: boolean): string {
-  if (ROLE_FIELDS.has(field) || (messageEndpoint && (field === "from" || field === "to"))) {
-    return field === "by" && value === "user" ? value : renames.role(value);
+  if (CREW_FIELDS.has(field) || (messageEndpoint && (field === "from" || field === "to"))) {
+    return field === "by" && value === "user" ? value : renames.crew(value);
   }
   if (APP_FIELDS.has(field)) {
     return renames.app(value);
@@ -207,7 +207,7 @@ function mapJson(renames: Renames, value: Json, field: string, endpoints: boolea
     return text(renames, field, value, endpoints);
   }
   if (Array.isArray(value)) {
-    const item = ROLE_LISTS.has(field) ? "role" : field;
+    const item = CREW_LISTS.has(field) ? "crew" : field;
     return mapList(renames, value, item, endpoints);
   }
   if (value === null || typeof value !== "object") {
@@ -259,15 +259,15 @@ export function renameKey(renames: Renames, event: Pick<StoredEvent, "key" | "ki
 
 /** The event as it reads under current names, or the same object when nothing changes. */
 export function renameEvent(renames: Renames, event: StoredEvent): StoredEvent {
-  const role = event.actor.role === null ? null : renames.role(event.actor.role);
+  const crew = event.actor.crew === null ? null : renames.crew(event.actor.crew);
   const payload = renamePayload(renames, event.kind, event.payload);
   const key = renameKey(renames, event);
-  if (role === event.actor.role && payload === event.payload && key === event.key) {
+  if (crew === event.actor.crew && payload === event.payload && key === event.key) {
     return event;
   }
   return {
     ...event,
-    actor: role === event.actor.role ? event.actor : { ...event.actor, role },
+    actor: crew === event.actor.crew ? event.actor : { ...event.actor, crew },
     key,
     payload,
   };

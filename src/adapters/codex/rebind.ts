@@ -1,4 +1,4 @@
-// A reset thread must be explicitly loaded, unnamed and in the role's native directory.
+// A reset thread must be explicitly loaded, unnamed and in the crew's native directory.
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { isRecord } from "../../core/validate.ts";
 import { isRootRecipient, readRecipient } from "./queue.ts";
@@ -19,7 +19,7 @@ export async function verifyResetThread(
     (predecessor.cwd !== input.cwd && predecessor.cwd !== input.codexNativeCwd) ||
     (predecessor.projectId != null && !isCanonicalUuid(predecessor.projectId))
   ) {
-    return "predecessor does not match the role's exact checkout and root";
+    return "predecessor does not match the crew's exact checkout and root";
   }
   const thread = await readRecipient(client, input.thread);
   if (
@@ -35,7 +35,7 @@ export async function verifyResetThread(
     (thread.cwd !== input.cwd && thread.cwd !== input.codexNativeCwd) ||
     (thread.projectId != null && thread.projectId !== predecessor.projectId)
   ) {
-    return "thread does not match the role's checkout and project";
+    return "thread does not match the crew's checkout and project";
   }
   if (
     !isRecord(thread.status) ||

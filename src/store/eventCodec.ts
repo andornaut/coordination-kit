@@ -82,7 +82,11 @@ export function normalizeLinks(links: readonly MessageLink[]): MessageLink[] {
 export function eventHash(event: Omit<StoredEvent, "hash">): string {
   return sha256(
     `${event.prevHash}\n${canonicalJson({
-      actor: { nativeId: event.actor.nativeId, role: event.actor.role, worker: event.actor.worker },
+      actor: {
+        conversation: event.actor.conversation,
+        crew: event.actor.crew,
+        worker: event.actor.worker,
+      },
       at: event.at,
       key: event.key,
       kind: event.kind,

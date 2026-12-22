@@ -12,10 +12,10 @@ import { takeAll } from "./messages/testInbox.ts";
 import { storeFixture } from "./testStore.ts";
 import { GENESIS } from "./types.ts";
 
-const SENDER = { nativeId: "00000000-0000-4000-8000-00000000000a", role: "game-coordinator" };
+const SENDER = { conversation: "00000000-0000-4000-8000-00000000000a", crew: "game-coordinator" };
 const RECIPIENT = {
-  nativeId: "00000000-0000-4000-8000-00000000000b",
-  role: "archies-dog-walks/tech",
+  conversation: "00000000-0000-4000-8000-00000000000b",
+  crew: "archies-dog-walks/tech",
 };
 
 function scratch(): string {
@@ -35,7 +35,7 @@ function populate(store: Store): void {
     sendMessage(store, SENDER, {
       body: `body ${n}\n`,
       id: uuid(n),
-      to: RECIPIENT.role,
+      to: RECIPIENT.crew,
     });
   }
   takeAll(store, RECIPIENT);
@@ -63,7 +63,7 @@ describe("Store", () => {
       sendMessage(writer, SENDER, {
         body: "Timed.",
         id: uuid(1),
-        to: RECIPIENT.role,
+        to: RECIPIENT.crew,
       });
       expect(writer.events().map(({ at, kind }) => [kind, at])).toEqual([
         ["msg.sent", "2026-01-02T03:04:05.000Z"],
@@ -111,7 +111,7 @@ describe("Store", () => {
     const original = store.index.get("messages", [uuid(1)])!;
     store.index.put("messages", [uuid(1)], { ...original, body: "lost" });
     for (const wake of wakes) {
-      store.index.remove("wake_state", [wake.role!]);
+      store.index.remove("wake_state", [wake.crew!]);
     }
     const result = store.rebuild();
     expect(result.events).toBe(store.events().length);
@@ -122,7 +122,7 @@ describe("Store", () => {
 
   it("makes a repeated idempotency key a no-op that returns the stored event", () => {
     const store = Store.open(TEST_CLOCK, scratch());
-    const actor = { nativeId: null, role: null };
+    const actor = { conversation: null, crew: null };
     const first = store.append({ actor, key: "k-1", kind: "test.noted", payload: { n: 1 } });
     const again = store.append({ actor, key: "k-1", kind: "test.noted", payload: { n: 2 } });
     expect(first.duplicate).toBe(false);
@@ -141,7 +141,7 @@ describe("Store", () => {
         sendMessage(store, SENDER, {
           body: "Discard this message",
           id: uuid(1),
-          to: RECIPIENT.role,
+          to: RECIPIENT.crew,
         });
         throw new Error("abort");
       }),

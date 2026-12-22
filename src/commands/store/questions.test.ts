@@ -18,8 +18,8 @@ import { dependentQuestions } from "../../store/decisions/codexQuestions.ts";
 import { holdGuard } from "../../store/decisions/questions.ts";
 import { ART, COORDINATOR, GAME, storeFixture, TECH } from "../../store/testStore.ts";
 
-const TECH_ROLE = "archies-dog-walks/tech";
-const ART_ROLE = "archies-dog-walks/art";
+const TECH_CREW = "archies-dog-walks/tech";
+const ART_CREW = "archies-dog-walks/art";
 const OTHER = "00000000-0000-4000-8000-0000000000e9";
 const ROTATED = "00000000-0000-4000-8000-0000000000f1";
 
@@ -28,7 +28,7 @@ id: ag-0001
 title: "Pick the palette"
 status: approved
 approved: user, 2026-11-18
-owner: archies-dog-walks/art
+crew: archies-dog-walks/art
 ---
 
 ## Scope
@@ -61,7 +61,7 @@ function git(cwd: string, ...args: string[]): string {
   }).trim();
 }
 
-/** The game repository on `main` with one work file, and the tech role's worktree on `tech`. */
+/** The game repository on `main` with one work file, and the tech crew's worktree on `tech`. */
 function gameRepository(base: string): string {
   const repo = join(base, "archies-dog-walks");
   mkdirSync(join(repo, "docs", "work"), { recursive: true });
@@ -92,16 +92,16 @@ function cli(root: string, cwd: string, env: NodeJS.ProcessEnv) {
   };
 }
 
-function pendingHint(id: string, role = TECH_ROLE): string {
+function pendingHint(id: string, crew = TECH_CREW): string {
   return (
     `Hint: question ${id} stays pending, and its wake guard withholds send-time wakes to ` +
-    `${role} until it is answered or cancelled.\n`
+    `${crew} until it is answered or cancelled.\n`
   );
 }
 
 /** A refusal line of `question answer` on a question that stays pending. */
-function pendingRefusal(error: string, id: string, role = TECH_ROLE): string {
-  return `${JSON.stringify({ error, pending: { question: id, wakeGuard: role } })}\n`;
+function pendingRefusal(error: string, id: string, crew = TECH_CREW): string {
+  return `${JSON.stringify({ error, pending: { question: id, wakeGuard: crew } })}\n`;
 }
 
 const TECH_SESSION = "archie-tech";
@@ -120,7 +120,7 @@ function setup() {
 }
 
 describe("question commands", () => {
-  it("opens a question as the session's role and lets the operator answer it", async () => {
+  it("opens a question as the session's crew and lets the operator answer it", async () => {
     const { art, reader, root } = setup();
     const layout = loadLayout(root);
     const id = "q-workspace";
@@ -141,13 +141,13 @@ describe("question commands", () => {
       code: EXIT_REFUSED,
       err: '{"error":"session-required"}\n',
     });
-    expect((await reader(...open, "--role", ART_ROLE)).code).toBe(EXIT_USAGE);
+    expect((await reader(...open, "--crew", ART_CREW)).code).toBe(EXIT_USAGE);
     const opened = await art(...open);
     expect(opened.code, opened.err).toBe(EXIT_OK);
     expect(opened.json).toMatchObject({
       question: {
         codex: { thread: ART },
-        crew: ART_ROLE,
+        crew: ART_CREW,
         dependsOn: [{ id: "ag-0001", repository: GAME }],
         state: "pending",
       },
@@ -160,24 +160,24 @@ describe("question commands", () => {
       pending.close();
     }
     expect((await reader("question", "answer", id, "--text", "Proceed")).json).toMatchObject({
-      question: { crew: ART_ROLE, state: "answered" },
+      question: { crew: ART_CREW, state: "answered" },
     });
     const store = Store.readLayout(TEST_CONTEXT, layout)!;
     try {
       expect(store.eventByKey(`question.opened:${id}`)?.actor).toEqual({
-        nativeId: ART,
-        role: ART_ROLE,
+        conversation: ART,
+        crew: ART_CREW,
       });
       expect(store.eventByKey(`question.answer-recorded:${id}`)?.actor).toEqual({
-        nativeId: null,
-        role: OPERATOR,
+        conversation: null,
+        crew: OPERATOR,
       });
     } finally {
       store.close();
     }
   });
 
-  it("fences open, answer and cancel to the owning role's binding", async () => {
+  it("fences open, answer and cancel to the owning crew's sessions", async () => {
     const { coordinator, reader, stranger, tech } = setup();
     expect((await reader("question", "open", "--title", "Ship it?")).err).toContain(
       "session-required",
@@ -196,7 +196,7 @@ describe("question commands", () => {
     expect(opened.code, opened.err).toBe(EXIT_OK);
     expect(opened.json).toMatchObject({
       duplicate: false,
-      question: { crew: TECH_ROLE, id: "q-archies-dog-walks-tech-1", state: "pending" },
+      question: { crew: TECH_CREW, id: "q-archies-dog-walks-tech-1", state: "pending" },
       schema: 1,
     });
     const id = "q-archies-dog-walks-tech-1";
@@ -273,7 +273,7 @@ describe("question commands", () => {
         title,
       },
     });
-    await coordinator("msg", "send", "--to", ART_ROLE, "--body", "Independent work.");
+    await coordinator("msg", "send", "--to", ART_CREW, "--body", "Independent work.");
     expect((await art("crew", "join")).json).toMatchObject({
       counts: { inbox: 1, questions: 1 },
       next: "msg inbox",
@@ -288,7 +288,7 @@ describe("question commands", () => {
     const id = "q-claude";
     const title = "Choose the palette.\nWhich option should ship?";
     const question = {
-      crew: TECH_ROLE,
+      crew: TECH_CREW,
       id,
       options: [{ label: "Warm" }, { label: "Cool" }],
       session: "archie-tech",
@@ -309,7 +309,7 @@ describe("question commands", () => {
     expect(opened.code, opened.err).toBe(EXIT_OK);
     expect(opened.json).toMatchObject({ question });
     const answer = ["question", "answer", id, "--text", "Warm"];
-    const refused = await tech(...answer, "--by", TECH_ROLE);
+    const refused = await tech(...answer, "--by", TECH_CREW);
     expect(refused.err).toBe(pendingRefusal("invalid-by", id));
     expect((await reader("question", "list", "--state", "pending")).json).toMatchObject({
       questions: [question],
@@ -325,7 +325,7 @@ describe("question commands", () => {
       art("question", "open", id, "--title", `${id}?`, "--depends-on", `${GAME}:ag-0001`);
     const opened = await Promise.all(["q-answer", "q-cancel"].map(open));
     expect(opened.map(({ code }) => code)).toEqual([EXIT_OK, EXIT_OK]);
-    registerSessions(layout, [{ conversation: ROTATED, crew: ART_ROLE }]);
+    registerSessions(layout, [{ conversation: ROTATED, crew: ART_CREW }]);
     const moved = cli(root, base, { CLAUDE_CODE_SESSION_ID: ROTATED, PATH: process.env.PATH });
     const verbs: readonly (readonly string[])[] = [
       ["answer", "q-answer", "--work", `${GAME}:ag-0001`, "--text", "Yes."],
@@ -333,7 +333,7 @@ describe("question commands", () => {
     ];
     const refused = await Promise.all(verbs.map((verb) => coordinator("question", ...verb)));
     expect(refused.map(({ err }) => err)).toEqual([
-      pendingRefusal("not-owner", "q-answer", ART_ROLE),
+      pendingRefusal("not-owner", "q-answer", ART_CREW),
       '{"error":"not-owner"}\n',
     ]);
     const results = await Promise.all(verbs.map((verb) => moved("question", ...verb)));
@@ -364,7 +364,7 @@ describe("question commands", () => {
     expect(answered.code, answered.err).toBe(EXIT_OK);
     const path = join(repo, "docs", "work", "ag-0001.md");
     expect(answered.json).toMatchObject({
-      decision: { by: "user", id: "ag-0001/D1", question: "q-palette", role: TECH_ROLE },
+      decision: { by: "user", id: "ag-0001/D1", question: "q-palette", crew: TECH_CREW },
       question: { state: "answered" },
       workFile: { path, written: true },
     });
@@ -406,7 +406,7 @@ describe("question commands", () => {
       "Use the warm palette.",
     );
     expect(repeated.json).toMatchObject({ duplicate: true, workFile: { written: false } });
-    expect((await reader("question", "list", TECH_ROLE)).json).toMatchObject({
+    expect((await reader("question", "list", TECH_CREW)).json).toMatchObject({
       questions: [
         { decision: "ag-0001/D1", id: "q-palette" },
         { decision: "ag-0001/D2", id: "q-palette-2" },
@@ -479,8 +479,8 @@ describe("question commands", () => {
     const path = join(repo, "docs", "work", "ag-0001.md");
     await tech("question", "open", "q-free", "--title", "Palette?");
     expect(
-      (await coordinator("msg", "send", "--to", TECH_ROLE, "--body", "Queued work.")).json,
-    ).toMatchObject({ wake: { status: "guarded" } });
+      (await coordinator("msg", "send", "--to", TECH_CREW, "--body", "Queued work.")).json,
+    ).toMatchObject({ wake: { status: "refused" } });
     expect(existsSync(wakeFilePath(layout, TECH_SESSION))).toBe(false);
     const answer = ["question", "answer", "q-free", "--text", "Use the warm palette."];
     const answered = await tech(...answer);
@@ -565,8 +565,8 @@ describe("question commands", () => {
       tech("question", "answer", id, "--work", `${GAME}:ag-0001`, "--text", text);
     expect((await answer("q-a", "See /home/fixture/notes.")).err).toContain("text-not-public");
     expect(
-      (await coordinator("msg", "send", "--to", TECH_ROLE, "--body", "Queued work.")).json,
-    ).toMatchObject({ wake: { status: "guarded" } });
+      (await coordinator("msg", "send", "--to", TECH_CREW, "--body", "Queued work.")).json,
+    ).toMatchObject({ wake: { status: "refused" } });
     const recorded = await answer("q-a", "Use the warm palette.");
     expect(recorded.code, recorded.err).toBe(EXIT_OK);
     expect(recorded.json).toMatchObject({
@@ -581,7 +581,7 @@ describe("question commands", () => {
       },
       wake: {
         inboxPending: { command: "msg inbox", count: 1 },
-        status: "guarded",
+        status: "refused",
       },
       workFile: { path: null, written: false },
     });
@@ -785,67 +785,70 @@ describe("hold commands", () => {
     const results = await Promise.all(
       [
         [],
-        ["h-one", TECH_ROLE, "extra"],
-        ["Bad Role"],
+        ["h-one", TECH_CREW, "extra"],
+        ["Bad Crew"],
         ["--app", GAME],
-        ["--role", TECH_ROLE],
+        ["--crew", TECH_CREW],
         ["--work", `${GAME}:ag-0001`],
-        [TECH_ROLE, "--owner", TECH_ROLE],
-        [TECH_ROLE, "--native-id", TECH],
-        [TECH_ROLE, "--worker", "builder"],
-        [TECH_ROLE, "--target", "role"],
-        [TECH_ROLE, "--scope", "all"],
+        [TECH_CREW, "--owner", TECH_CREW],
+        [TECH_CREW, "--conversation-id", TECH],
+        [TECH_CREW, "--worker", "builder"],
+        [TECH_CREW, "--target", "crew"],
+        [TECH_CREW, "--scope", "all"],
         [`${GAME}/*`],
       ].map((args) => tech("hold", "set", ...args, "--reason", "Pause")),
     );
     for (const result of results) {
       expect(result).toMatchObject({ code: EXIT_USAGE, out: "" });
     }
-    expect((await tech("hold", "set", TECH_ROLE)).code).toBe(EXIT_USAGE);
+    expect((await tech("hold", "set", TECH_CREW)).code).toBe(EXIT_USAGE);
     expect((await tech("hold", "release", "h-one", "--reason", "Done")).code).toBe(EXIT_USAGE);
-    expect((await tech("hold", "list", "--role", TECH_ROLE)).code).toBe(EXIT_USAGE);
+    expect((await tech("hold", "list", "--crew", TECH_CREW)).code).toBe(EXIT_USAGE);
     expect((await tech("hold", "list")).json).toMatchObject({ holds: [] });
   });
 
-  it("records the caller as owner and generates an ID from its role", async () => {
+  it("records the caller as owner and generates an ID from its crew", async () => {
     const { layout, reader, tech } = setup();
     const set = (run: typeof tech, ...args: string[]) =>
       run("hold", "set", ...args, "--reason", "Pause");
-    expect((await set(tech, TECH_ROLE)).json).toMatchObject({
+    expect((await set(tech, TECH_CREW)).json).toMatchObject({
       duplicate: false,
-      hold: { crew: TECH_ROLE, id: "h-archies-dog-walks-tech-1", scope: "crew", state: "active" },
+      hold: { crew: TECH_CREW, id: "h-archies-dog-walks-tech-1", scope: "crew", state: "active" },
     });
-    // An app address holds every role of the app.
+    // An app address holds every crew of the app.
     expect((await set(tech, GAME)).json).toMatchObject({
       hold: { id: "h-archies-dog-walks-tech-2", scope: `app:${GAME}` },
     });
-    expect((await set(tech, ART_ROLE)).json).toMatchObject({
-      hold: { crew: TECH_ROLE, scope: `crew:${ART_ROLE}` },
+    expect((await set(tech, ART_CREW)).json).toMatchObject({
+      hold: { crew: TECH_CREW, scope: `crew:${ART_CREW}` },
     });
     expect((await set(tech, "h-work", `${GAME}:ag-0001`)).json).toMatchObject({
-      hold: { crew: TECH_ROLE, id: "h-work", scope: `work:${GAME}:ag-0001` },
+      hold: { crew: TECH_CREW, id: "h-work", scope: `work:${GAME}:ag-0001` },
     });
-    expect((await set(reader, ART_ROLE)).json).toMatchObject({
-      hold: { crew: OPERATOR, id: "h-coordination-kit-operator-1", scope: `crew:${ART_ROLE}` },
+    expect((await set(reader, ART_CREW)).json).toMatchObject({
+      hold: { crew: OPERATOR, id: "h-coordination-kit-operator-1", scope: `crew:${ART_CREW}` },
     });
     expect((await set(tech, "nobody")).err).toBe('{"error":"address-unknown"}\n');
     expect((await set(tech, "nobody:ag-0001")).err).toBe('{"error":"app-unknown"}\n');
     expect((await set(tech, `${GAME}:bad`)).err).toBe('{"error":"invalid-scope"}\n');
     const store = Store.forLayout(TEST_CONTEXT, layout);
     try {
-      expect(store.event("hold.set:h-work")?.actor).toEqual({ nativeId: TECH, role: TECH_ROLE });
+      expect(store.event("hold.set:h-work")?.actor).toEqual({
+        conversation: TECH,
+        crew: TECH_CREW,
+      });
       expect(store.event("hold.set:h-coordination-kit-operator-1")?.actor).toEqual({
-        nativeId: null,
-        role: OPERATOR,
+        conversation: null,
+        crew: OPERATOR,
       });
       expect(store.rebuild()).toEqual(store.verify());
     } finally {
       store.close();
     }
-    expect((await reader("hold", "list", ART_ROLE)).json).toMatchObject({
+    expect((await reader("hold", "list", ART_CREW)).json).toMatchObject({
       holds: [
         { scope: `app:${GAME}` },
-        { scope: `crew:${ART_ROLE}` },
+        { scope: `crew:${ART_CREW}` },
         { id: "h-coordination-kit-operator-1" },
       ],
     });
@@ -853,11 +856,11 @@ describe("hold commands", () => {
 
   it("fences release to the owner or the operator and lists holds", async () => {
     const { coordinator, reader, stranger, tech } = setup();
-    expect((await stranger("hold", "set", TECH_ROLE, "--reason", "Paused")).err).toBe(
+    expect((await stranger("hold", "set", TECH_CREW, "--reason", "Paused")).err).toBe(
       '{"error":"caller-unbound"}\n',
     );
-    expect((await tech("hold", "set", "h-1", TECH_ROLE, "--reason", "Paused")).code).toBe(EXIT_OK);
-    expect((await tech("hold", "set", "h-2", TECH_ROLE, "--reason", "Paused")).code).toBe(EXIT_OK);
+    expect((await tech("hold", "set", "h-1", TECH_CREW, "--reason", "Paused")).code).toBe(EXIT_OK);
+    expect((await tech("hold", "set", "h-2", TECH_CREW, "--reason", "Paused")).code).toBe(EXIT_OK);
     expect((await coordinator("hold", "release", "h-1")).err).toBe('{"error":"not-owner"}\n');
     expect((await reader("hold", "list", "--state", "active")).json).toMatchObject({
       holds: [{ id: "h-1" }, { id: "h-2" }],
@@ -874,40 +877,40 @@ describe("hold commands", () => {
     });
   });
 
-  it("guards the held role's wakes with the owner's hold and wakes it on release", async () => {
+  it("guards the held crew's wakes with the owner's hold and wakes it on release", async () => {
     const { coordinator, layout, reader, tech } = setup();
     await runningServer(layout, TECH_SESSION);
-    expect((await coordinator("hold", "set", "h-tech", TECH_ROLE, "--reason", "Wait")).code).toBe(
+    expect((await coordinator("hold", "set", "h-tech", TECH_CREW, "--reason", "Wait")).code).toBe(
       EXIT_OK,
     );
-    const sent = await reader("msg", "send", "--to", TECH_ROLE, "--body", "Queued.");
-    expect(sent.json).toMatchObject({ wake: { status: "guarded" } });
+    const sent = await reader("msg", "send", "--to", TECH_CREW, "--body", "Queued.");
+    expect(sent.json).toMatchObject({ wake: { status: "refused" } });
     const id = (sent.json?.message as { id: string }).id;
     expect((await reader("msg", "show", id)).json).toMatchObject({
-      wake: { blocker: { id: "h-tech", kind: "hold", owner: TECH_ROLE } },
+      wake: { blocker: { id: "h-tech", kind: "hold", owner: TECH_CREW } },
     });
     expect((await tech("hold", "release", "h-tech")).err).toBe('{"error":"not-owner"}\n');
     expect((await coordinator("hold", "release", "h-tech")).json).toMatchObject({
       hold: { state: "released" },
-      wakes: [{ role: TECH_ROLE, status: "accepted" }],
+      wakes: [{ crew: TECH_CREW, status: "accepted" }],
     });
   });
 });
 
 describe("app holds", () => {
-  it("holds every role of an app, including roles added later, and wakes each on release", async () => {
+  it("holds every crew of an app, including crews added later, and wakes each on release", async () => {
     const { coordinator, layout, reader } = setup();
     await runningServer(layout, TECH_SESSION);
     expect(
       (await coordinator("hold", "set", "h-app", GAME, "--reason", "Cutover")).json,
     ).toMatchObject({ hold: { crew: "game-coordinator", id: "h-app", scope: `app:${GAME}` } });
-    const sent = await reader("msg", "send", "--to", TECH_ROLE, "--body", "Queued.");
-    expect(sent.json).toMatchObject({ wake: { status: "guarded" } });
+    const sent = await reader("msg", "send", "--to", TECH_CREW, "--body", "Queued.");
+    expect(sent.json).toMatchObject({ wake: { status: "refused" } });
     const id = (sent.json?.message as { id: string }).id;
     expect((await reader("msg", "show", id)).json).toMatchObject({
-      wake: { blocker: { id: "h-app", kind: "hold", owner: TECH_ROLE } },
+      wake: { blocker: { id: "h-app", kind: "hold", owner: TECH_CREW } },
     });
-    expect((await reader("hold", "list", ART_ROLE)).json).toMatchObject({
+    expect((await reader("hold", "list", ART_CREW)).json).toMatchObject({
       holds: [{ id: "h-app" }],
     });
     expect((await reader("hold", "list", GAME)).json).toMatchObject({ holds: [{ id: "h-app" }] });
@@ -919,9 +922,9 @@ describe("app holds", () => {
       store.close();
     }
     const released = await coordinator("hold", "release", "h-app");
-    expect((released.json?.wakes as { role: string }[]).map(({ role }) => role)).toEqual(
-      layout.config.apps[GAME]!.roles,
+    expect((released.json?.wakes as { crew: string }[]).map(({ crew }) => crew)).toEqual(
+      layout.config.apps[GAME]!.crews,
     );
-    expect(released.json?.wakes).toContainEqual({ role: TECH_ROLE, status: "accepted" });
+    expect(released.json?.wakes).toContainEqual({ crew: TECH_CREW, status: "accepted" });
   });
 });

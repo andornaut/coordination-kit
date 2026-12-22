@@ -225,9 +225,9 @@ describe("crew list", () => {
     };
     // A declared crew's own instructions are named by the crew, an app's by the app ID. An app
     // without declared crews has only the app instructions. Without either key the root is
-    // docs/roles.
-    const tech = join(root, "docs/roles/tech.md");
-    const coordinator = join(root, "docs/roles/game-coordinator.md");
+    // docs/crews.
+    const tech = join(root, "docs/crews/tech.md");
+    const coordinator = join(root, "docs/crews/game-coordinator.md");
     expect(await paths()).toEqual({
       apps: [
         ["archies-dog-walks", null],
@@ -251,7 +251,7 @@ describe("crew list", () => {
       ],
     });
     // The app's own instructions root overrides the top-level one, for that app only.
-    configure("docs/roles", "../archies-dog-walks/instructions");
+    configure("docs/crews", "../archies-dog-walks/instructions");
     const own = join(base, "archies-dog-walks/instructions/tech.md");
     const app = join(base, "archies-dog-walks/instructions/archies-dog-walks.md");
     write(own);

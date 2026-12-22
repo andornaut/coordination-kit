@@ -19,7 +19,7 @@ import {
 import type { Options } from "../core/cli/usage.ts";
 import type { Clock } from "../core/clock.ts";
 import { ConfigInvalid, ConfigMissing, UnknownApp } from "../core/configuration/layout.ts";
-import { RegistryInvalid, RegistryRoleUnconfigured, RevisionConflict } from "../registry/store.ts";
+import { RegistryCrewUnconfigured, RegistryInvalid, RevisionConflict } from "../registry/store.ts";
 import { StatusUsageError } from "../status/collect.ts";
 import { DetailedStoreError, type JsonObject, reasonLine, StoreError } from "../store/types.ts";
 
@@ -346,10 +346,10 @@ function refusalOf(
   if (error instanceof UnknownApp) {
     return { code: "app-unknown" };
   }
-  if (error instanceof RegistryRoleUnconfigured) {
+  if (error instanceof RegistryCrewUnconfigured) {
     return REASON.test(error.key)
-      ? { code: "registry-role-unconfigured", reason: error.key }
-      : { code: "registry-role-unconfigured" };
+      ? { code: "registry-crew-unconfigured", reason: error.key }
+      : { code: "registry-crew-unconfigured" };
   }
   if (error instanceof RevisionConflict) {
     return { code: "registry-conflict" };
@@ -363,7 +363,7 @@ function refusalOf(
 /**
  * The one exit-code rule for errors. A usage error (bad arguments, a malformed address) is 2. A
  * refusal (a `StoreError`, including `ReasonedStoreError`, or another domain refusal such as an
- * unknown address, app or role) is 3, unless its code is in `TRANSIENT_CODES`. Anything else, such
+ * unknown address, app or crew) is 3, unless its code is in `TRANSIENT_CODES`. Anything else, such
  * as an I/O, lock, Git or validation failure, is 1. A command whose report finds problems exits 1
  * after it without an error.
  */

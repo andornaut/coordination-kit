@@ -1,12 +1,12 @@
 {
-  "schema": 2,
+  "schema": 3,
   "apps": {
     "dashboard": {
       "name": "Dashboard",
       "short": "dash",
       "path": "../dashboard",
-      "roles": ["planner", "builder"],
-      "defaultRole": "planner"
+      "crews": ["planner", "builder"],
+      "defaultCrew": "planner"
     }
   }
 }

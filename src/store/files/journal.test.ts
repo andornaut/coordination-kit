@@ -28,7 +28,7 @@ function scratch(): string {
 
 function event(key: string, previous?: StoredEvent): StoredEvent {
   const draft = {
-    actor: { nativeId: null, role: "game-coordinator" },
+    actor: { conversation: null, crew: "game-coordinator" },
     at: "2026-11-22T00:00:00.000Z",
     key,
     kind: "test.noted",
@@ -60,7 +60,7 @@ const WRITE = `
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150);
     const previous = writer.events().at(-1);
     const draft = {
-      actor: { nativeId: null, role: "game-coordinator" },
+      actor: { conversation: null, crew: "game-coordinator" },
       at: "2026-11-22T00:00:00.000Z",
       key,
       kind: "test.noted",

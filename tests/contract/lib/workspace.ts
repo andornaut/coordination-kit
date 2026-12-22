@@ -93,14 +93,14 @@ export class Workspace {
     });
     writeFileSync(join(this.coordinator, ".gitignore"), "/.*-kit/\n");
     writeJson(join(this.coordinator, "coordination-kit.json"), {
-      schema: 2,
+      schema: 3,
       apps: {
         [this.game]: {
           name: "Fixture",
           short: "fixture",
           path: `../${this.game}`,
-          roles: ["art", "gameplay", "tech"],
-          defaultRole: "tech",
+          crews: ["art", "gameplay", "tech"],
+          defaultCrew: "tech",
         },
         "game-coordinator": { path: ".", short: "coord" },
         "art-kit": { path: "../art-kit" },
@@ -133,8 +133,8 @@ export class Workspace {
     }
     writeJson(join(this.coordinator, "coordination-kit.json"), { ...config, apps });
     const records = sessions.map(({ name, ...session }) => {
-      const [app, role] = session.crew.split("/") as [string, string | undefined];
-      const base = role === undefined ? app : `${apps[app]?.short ?? app}-${role}`;
+      const [app, crew] = session.crew.split("/") as [string, string | undefined];
+      const base = crew === undefined ? app : `${apps[app]?.short ?? app}-${crew}`;
       return { ...session, joinedAt: "2026-11-04T03:00:00.000Z", name: name ?? base };
     });
     this.writeRegistry({

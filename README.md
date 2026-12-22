@@ -4,17 +4,17 @@
 [![Latest release](https://img.shields.io/github/v/release/andornaut/coordination-kit)](https://github.com/andornaut/coordination-kit/releases/latest)
 [![MIT licence](https://img.shields.io/github/license/andornaut/coordination-kit)](LICENSE)
 
-Coordination Kit is a CLI that records the messages, decisions, session bindings and work of agent
-roles across one Git repository or the apps of a shared workspace.
+Coordination Kit is a CLI that records the messages, decisions, sessions and work of agent
+crews across one Git repository or the apps of a shared workspace.
 
 ## Stack
 
 | Layer | Project                                                               | Builds on                                     | Provides                                                      |
 | ----- | --------------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------- |
-| 4     | [Games Workspace](https://github.com/andornaut/games-workspace)       | Workspace Kit, Delivery Kit, Coordination Kit | The games workspace: roles, shared policies and operations    |
+| 4     | [Games Workspace](https://github.com/andornaut/games-workspace)       | Workspace Kit, Delivery Kit, Coordination Kit | The games workspace: crews, shared policies and operations    |
 | 3     | [Workspace Kit](https://github.com/andornaut/workspace-kit)           | Delivery Kit, Coordination Kit                | Agent sessions in tmux, instructions and the runner lifecycle |
 | 2     | [Delivery Kit](https://github.com/andornaut/delivery-kit)             | Coordination Kit                              | Scheduled, gated delivery of each app                         |
-| **1** | **[Coordination Kit](https://github.com/andornaut/coordination-kit)** | **None**                                      | **Roles, registry, messages, wakes and work records**         |
+| **1** | **[Coordination Kit](https://github.com/andornaut/coordination-kit)** | **None**                                      | **Crews, registry, messages, wakes and work records**         |
 
 ## Get started
 
@@ -25,7 +25,7 @@ roles across one Git repository or the apps of a shared workspace.
 
 These steps set up one project. To run several projects together, start with
 [Workspace Kit](https://github.com/andornaut/workspace-kit#get-started). To join a workspace that already uses
-Coordination Kit, run `role join` in it.
+Coordination Kit, run `crew join` in it.
 
 You need Node 24.21.0 or later, Git, `flock` and `curl`. Run the commands in the project's primary checkout, which
 needs a Git remote.
@@ -58,10 +58,10 @@ needs a Git remote.
    npx --no-install coordination-kit check
    ```
 
-4. In the agent session that works on the project, run `npx --no-install coordination-kit role join APP`. `init` prints the
+4. In the agent session that works on the project, run `npx --no-install coordination-kit crew join APP`. `init` prints the
    app's name as `app`. Commit the `.agents/skills` and `.claude/skills` it adds.
 
-[Getting started](docs/guides/getting-started.md) covers several roles, shared workspaces and the first work item.
+[Getting started](docs/guides/getting-started.md) covers several crews, shared workspaces and the first work item.
 
 To have an agent do the setup, give it this README or install the
 [agent-kits skill](https://github.com/andornaut/dotfiles/blob/main/root/%24HOME/.agents/skills/agent-kits/SKILL.md),

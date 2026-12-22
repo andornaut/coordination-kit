@@ -54,7 +54,7 @@ import {
 export const WORK_NEW_OPTIONS = {
   "ai-review": { type: "string" },
   approved: { type: "string" },
-  owner: { type: "string" },
+  crew: { type: "string" },
   scope: { type: "string" },
   title: { type: "string" },
 } as const;
@@ -181,12 +181,12 @@ function syncOutcome<Result extends Synced>(
 }
 
 /**
- * The owner address, `APP/ROLE` or `APP` of a single-role app, resolved to a role key of the
- * item's app; without one, the app's default role.
+ * The owner address, `APP/CREW` or `APP` of a single-crew app, resolved to a crew key of the
+ * item's app; without one, the app's default crew.
  */
 function ownerOf(app: App, value: string | undefined): string {
   if (value === undefined) {
-    return app.defaultRole;
+    return app.defaultCrew;
   }
   parseAddress(value);
   const owner = ownerAddress(app, value);
@@ -204,7 +204,7 @@ export const workNew = work(
     const created = await createWork(context, item, {
       ...(aiReview === undefined ? {} : { aiReview }),
       ...(approved === undefined ? {} : { approved }),
-      owner: ownerOf(item.app, text(values, "owner")),
+      owner: ownerOf(item.app, text(values, "crew")),
       scope: required(values, "scope"),
       title: required(values, "title"),
     });

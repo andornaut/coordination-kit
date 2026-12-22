@@ -7,10 +7,10 @@ const sessionStarted = (index: ProjectionIndex, event: StoredEvent): void => {
   const p = event.payload;
   const session = text(p, "session");
   index.put("sessions", [session], {
+    conversation: text(p, "conversation"),
+    crew: text(p, "crew"),
     cwd: text(p, "cwd"),
     harness: text(p, "harness"),
-    native_id: text(p, "nativeId"),
-    role: text(p, "role"),
     seq: event.seq,
     session,
     started_at: event.at,

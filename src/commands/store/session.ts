@@ -47,28 +47,28 @@ export const crewJoin: Handler = joinVerb(
     values,
     [address],
   ): Promise<JoinOutput & { instructions?: InstructionsRefresh }> => {
-    const defaultRole = values["default-crew"] === true;
+    const defaultCrew = values["default-crew"] === true;
     const mistralHook = values["mistral-hook"] === true;
     const harness = text(values, "harness");
     const conversation = text(values, "conversation");
     if ((harness === undefined) !== (conversation === undefined)) {
       throw new Usage("--harness and --conversation go together");
     }
-    if (mistralHook && (address === undefined || defaultRole || harness !== undefined)) {
+    if (mistralHook && (address === undefined || defaultCrew || harness !== undefined)) {
       throw new Usage("--mistral-hook needs an exact CREW without other options");
     }
     if (address === undefined) {
-      if (defaultRole || harness !== undefined) {
-        throw new Usage(`--${defaultRole ? "default-crew" : "harness"} needs CREW`);
+      if (defaultCrew || harness !== undefined) {
+        throw new Usage(`--${defaultCrew ? "default-crew" : "harness"} needs CREW`);
       }
-    } else if (defaultRole && parseAddress(address).role !== null) {
+    } else if (defaultCrew && parseAddress(address).crew !== null) {
       throw new Usage("--default-crew needs APP, not APP/CREW");
     }
     if (harness !== undefined) {
       return storeRecordJoin(context, {
         address: address!,
         conversation: conversation!,
-        defaultRole,
+        defaultCrew,
         harness,
         version: VERSION,
       });
@@ -77,7 +77,7 @@ export const crewJoin: Handler = joinVerb(
     const refreshed: { value?: InstructionsRefresh } = {};
     const request = {
       cwd: context.cwd,
-      ...(defaultRole ? { defaultRole } : {}),
+      ...(defaultCrew ? { defaultCrew } : {}),
       prepare: () => {
         refreshed.value = refreshInstructions(
           systemGit(context.env),

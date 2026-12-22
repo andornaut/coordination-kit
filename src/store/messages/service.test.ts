@@ -29,7 +29,7 @@ describe("storeClose", () => {
 
   it.each([
     ["without a successor", {}, [SECOND]],
-    ["that repeats an original", { supersededBy: SECOND }, [FIRST]],
+    ["that repeats a message", { supersededBy: SECOND }, [FIRST]],
   ])("refuses a batch %s with invalid-supersession-batch", async (_name, input, additional) => {
     const { layout } = storeFixture();
     const context = { ...TEST_CONTEXT, layout };

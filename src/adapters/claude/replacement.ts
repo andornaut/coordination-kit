@@ -1,4 +1,4 @@
-// Replaces a running channel server with the CLI installed over it. `process.execve` keeps the
+// Replaces a running wake server with the CLI installed over it. `process.execve` keeps the
 // process ID, stdin and stdout, so the Claude session keeps its MCP connection. The new process
 // gets the old one's arguments, and what it cannot derive again through one environment variable.
 import { execFileSync } from "node:child_process";

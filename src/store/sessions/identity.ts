@@ -14,39 +14,39 @@ import { sessionWithConversation } from "../../registry/crews.ts";
 import type { Harness, Registry } from "../../registry/schema.ts";
 import { type Actor, ReasonedStoreError, StoreError } from "../types.ts";
 
-/** The environment variable each harness sets to the running conversation's native ID. */
-const NATIVE_ID_VARIABLES: Readonly<Partial<Record<Harness, string>>> = {
+/** The environment variable each harness sets to the running conversation's conversation ID. */
+const CONVERSATION_VARIABLES: Readonly<Partial<Record<Harness, string>>> = {
   claude: "CLAUDE_CODE_SESSION_ID",
   codex: "CODEX_THREAD_ID",
 };
 
-/** Coordination Kit's own sender writes as the watchdog, with no native ID and no worker. */
+/** Coordination Kit's own sender writes as the watchdog, with no conversation ID and no worker. */
 export function systemSender(actor: Actor, sender: string | null): boolean {
   return (
     sender === WATCHDOG &&
-    actor.role === sender &&
-    actor.nativeId === null &&
+    actor.crew === sender &&
+    actor.conversation === null &&
     actor.worker === undefined
   );
 }
 
 /** A plain shell's writes: the reserved operator identity. */
-export const OPERATOR_ACTOR: Actor = { nativeId: null, role: OPERATOR };
+export const OPERATOR_ACTOR: Actor = { conversation: null, crew: OPERATOR };
 
 /** The reserved sender of reports Coordination Kit stores itself, such as wake failure reports. */
-export const WATCHDOG_ACTOR: Actor = { nativeId: null, role: WATCHDOG };
+export const WATCHDOG_ACTOR: Actor = { conversation: null, crew: WATCHDOG };
 
-/** A registered session as a caller: `role` is its crew and `session` its name. */
+/** A registered session as a caller: `crew` is its crew and `session` its name. */
 export type SessionActor = Actor & {
-  readonly role: string;
-  readonly nativeId: string;
+  readonly crew: string;
+  readonly conversation: string;
   readonly session: string;
 };
 
-/** The native ID per harness variable that is set. */
+/** The conversation ID per harness variable that is set. */
 function sessionIds(env: NodeJS.ProcessEnv): Partial<Record<Harness, string>> {
   const ids: Partial<Record<Harness, string>> = {};
-  for (const [harness, name] of Object.entries(NATIVE_ID_VARIABLES) as [Harness, string][]) {
+  for (const [harness, name] of Object.entries(CONVERSATION_VARIABLES) as [Harness, string][]) {
     const value = env[name];
     if (value !== undefined && value !== "") {
       ids[harness] = value;
@@ -55,12 +55,12 @@ function sessionIds(env: NodeJS.ProcessEnv): Partial<Record<Harness, string>> {
   return ids;
 }
 
-/** The harness and native ID of the calling session, or null for a plain shell. */
+/** The harness and conversation ID of the calling session, or null for a plain shell. */
 export function sessionOf(
   env: NodeJS.ProcessEnv,
   layout?: Layout,
-  verifiedHook?: MistralSessionView & { readonly role: string },
-): { readonly harness: Harness; readonly nativeId: string; readonly role?: string } | null {
+  verifiedHook?: MistralSessionView & { readonly crew: string },
+): { readonly harness: Harness; readonly conversation: string; readonly crew?: string } | null {
   const entries = Object.entries(sessionIds(env)) as [Harness, string][];
   const ancestor = mistralAncestor();
   if (env.VIBE_SESSION === "1" || ancestor !== null || verifiedHook !== undefined) {
@@ -76,7 +76,7 @@ export function sessionOf(
     if (marker === null) {
       throw new StoreError("caller-unbound");
     }
-    return { harness: "mistral", nativeId: marker.nativeId, role: marker.role };
+    return { conversation: marker.conversation, crew: marker.crew, harness: "mistral" };
   }
   if (entries.length === 0) {
     return null;
@@ -84,8 +84,8 @@ export function sessionOf(
   if (entries.length > 1) {
     throw new StoreError("caller-ambiguous");
   }
-  const [[harness, nativeId]] = entries as [[Harness, string]];
-  return { harness, nativeId };
+  const [[harness, conversation]] = entries as [[Harness, string]];
+  return { conversation, harness };
 }
 
 function registered(
@@ -96,7 +96,7 @@ function registered(
   const session = sessionWithConversation(registry, harness, conversation);
   return session === undefined
     ? undefined
-    : { nativeId: conversation, role: session.crew, session: session.name };
+    : { conversation, crew: session.crew, session: session.name };
 }
 
 /** The session of the nearest Codex spawn ancestor of an unregistered Codex thread. */
@@ -132,9 +132,9 @@ export function identifyCaller(
     return OPERATOR_ACTOR;
   }
   const match =
-    registered(registry, session.harness, session.nativeId) ??
-    (session.harness === "codex" ? codexAncestor(registry, env, session.nativeId) : undefined);
-  if (match === undefined || (session.role !== undefined && match.role !== session.role)) {
+    registered(registry, session.harness, session.conversation) ??
+    (session.harness === "codex" ? codexAncestor(registry, env, session.conversation) : undefined);
+  if (match === undefined || (session.crew !== undefined && match.crew !== session.crew)) {
     throw new StoreError("caller-unbound");
   }
   return match;
@@ -147,7 +147,7 @@ export function identifySession(
   layout: Layout,
 ): SessionActor {
   const actor = identifyCaller(registry, env, layout);
-  if (actor.nativeId === null) {
+  if (actor.conversation === null) {
     throw new StoreError("session-required");
   }
   return actor as SessionActor;
@@ -155,7 +155,7 @@ export function identifySession(
 
 /** True for the operator: a caller without a session. */
 export function isOperator(actor: Actor): boolean {
-  return actor.role === OPERATOR && actor.nativeId === null && actor.worker === undefined;
+  return actor.crew === OPERATOR && actor.conversation === null && actor.worker === undefined;
 }
 
 /**
@@ -166,7 +166,7 @@ export function rootCaller(layout: Layout, actor: Actor): void {
   const root = rootApp(layout);
   if (
     isOperator(actor) ||
-    (root !== null && actor.role !== null && parseAddress(actor.role).app === root)
+    (root !== null && actor.crew !== null && parseAddress(actor.crew).app === root)
   ) {
     return;
   }

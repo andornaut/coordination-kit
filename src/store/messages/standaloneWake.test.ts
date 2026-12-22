@@ -17,9 +17,9 @@ import { ART, COORDINATOR, fakeCodex, TECH, TECH_CODEX } from "../testStore.ts";
 import { sendMessage } from "./messages.ts";
 import { wakeRecipient, wakeState } from "./wake.ts";
 
-const role = "sample/builder";
+const crew = "sample/builder";
 const SESSION = "sample-builder";
-const sender = { nativeId: COORDINATOR, role: "sample/reviewer" };
+const sender = { conversation: COORDINATOR, crew: "sample/reviewer" };
 const PROJECT = "00000000-0000-4000-8000-000000000071";
 const OTHER_PROJECT = "00000000-0000-4000-8000-000000000072";
 const OTHER_THREAD = "00000000-0000-4000-8000-000000000073";
@@ -33,11 +33,11 @@ beforeAll(async () => {
   writeFileSync(join(template, ".gitignore"), "/.*-kit/\n.worktrees/\n");
   const io = { cwd: template, env: {}, err: () => {}, out: () => {} };
   expect(
-    await init(io, template, ["--app", "sample", "--role", "builder", "--role", "reviewer"]),
+    await init(io, template, ["--app", "sample", "--crew", "builder", "--crew", "reviewer"]),
   ).toBe(0);
   registerSessions(loadLayout(template), [
-    { conversation: TECH, crew: role, harness: "codex" },
-    { conversation: COORDINATOR, crew: sender.role, harness: "codex" },
+    { conversation: TECH, crew, harness: "codex" },
+    { conversation: COORDINATOR, crew: sender.crew, harness: "codex" },
   ]);
 });
 
@@ -56,7 +56,7 @@ function setup(unloaded?: "null" | "missing") {
   const store = Store.forLayout(TEST_CONTEXT, layout);
   onTestFinished(() => store.close());
   setHold(store, sender, { id: "independent", scope: "crew", reason: "review" });
-  const send = (id: string) => sendMessage(store, sender, { to: role, id, body: "private" });
+  const send = (id: string) => sendMessage(store, sender, { to: crew, id, body: "private" });
   send("00000000-0000-4000-8000-000000000001");
   const native = fakeCodex(TECH_CODEX);
   const thread = (id: string, projectId?: string | null) => ({
@@ -137,7 +137,7 @@ function setup(unloaded?: "null" | "missing") {
   const wake = () =>
     wakeRecipient(
       { layout, store, env: {}, ports: { connect: () => Promise.resolve(client) } },
-      role,
+      crew,
     );
   return { state, store, layout, before, thread, send, wake, adds: native.adds };
 }
@@ -145,7 +145,7 @@ function setup(unloaded?: "null" | "missing") {
 describe("standalone Codex wake recovery", () => {
   it("skips inventory until the outstanding session is unavailable, then rebinds it", async () => {
     const { adds, before, layout, send, state, store, wake } = setup();
-    const dir = join(layout.varDir, "checkpoints", role);
+    const dir = join(layout.varDir, "checkpoints", crew);
     mkdirSync(dir, { recursive: true });
     const checkpoint = join(dir, "current.md");
     writeFileSync(checkpoint, "keep");
@@ -167,7 +167,7 @@ describe("standalone Codex wake recovery", () => {
     });
     expect(readFileSync(checkpoint, "utf8")).toBe("keep");
     expect(store.index.rows("holds")).toMatchObject([{ id: "independent", state: "active" }]);
-    expect(wakeState(store, role).pending).toBe(true);
+    expect(wakeState(store, crew).pending).toBe(true);
   });
   it.each(["null", "missing"] as const)(
     "recovers an unloaded VS Code root with %s direct input among five archived namesakes",
@@ -216,7 +216,7 @@ describe("standalone Codex wake recovery", () => {
       state.live = [thread(TECH_CODEX, listedProject)];
       state.readProjects.set(TECH, project);
       state.readProjects.set(TECH_CODEX, readProject);
-      expect(await wake()).toMatchObject({ reason, status: "guarded" });
+      expect(await wake()).toMatchObject({ reason, status: "refused" });
       expect(readRegistry(layout)).toEqual(before);
       expect(adds()).toEqual([]);
     },
@@ -225,7 +225,7 @@ describe("standalone Codex wake recovery", () => {
     const { adds, before, layout, state, thread, wake } = setup("null");
     state.archived = [thread(TECH, PROJECT)];
     state.readProjects.set(TECH, OTHER_PROJECT);
-    expect(await wake()).toMatchObject({ reason: "codex-archive-unverified", status: "guarded" });
+    expect(await wake()).toMatchObject({ reason: "codex-archive-unverified", status: "refused" });
     expect(readRegistry(layout)).toEqual(before);
     expect(adds()).toEqual([]);
   });
@@ -243,7 +243,7 @@ describe("standalone Codex wake recovery", () => {
     ["untitled", "codex-archive-title-unverified"],
     ["bound", "codex-replacement-already-bound"],
     ["held", "recipient-hold-active"],
-  ] as const)("preserves binding and pending queue when %s", async (scenario, reason) => {
+  ] as const)("preserves the session and pending queue when %s", async (scenario, reason) => {
     const { adds, before, layout, send, state, store, thread, wake } = setup("null");
     switch (scenario) {
       case "renamed":
@@ -255,7 +255,11 @@ describe("standalone Codex wake recovery", () => {
       case "hold-race":
         state.onList = () => {
           state.onList = () => {};
-          setHold(store, { role, nativeId: TECH }, { id: "pause", scope: "crew", reason: "hold" });
+          setHold(
+            store,
+            { crew, conversation: TECH },
+            { id: "pause", scope: "crew", reason: "hold" },
+          );
         };
         break;
       case "send-race":
@@ -289,12 +293,16 @@ describe("standalone Codex wake recovery", () => {
         state.live = [thread(COORDINATOR)];
         break;
       case "held":
-        setHold(store, { role, nativeId: TECH }, { id: "pause", scope: "crew", reason: "hold" });
+        setHold(
+          store,
+          { crew, conversation: TECH },
+          { id: "pause", scope: "crew", reason: "hold" },
+        );
         break;
     }
-    expect(await wake()).toMatchObject({ status: "guarded", reason });
+    expect(await wake()).toMatchObject({ status: "refused", reason });
     expect(readRegistry(layout)).toEqual(before);
-    expect(wakeState(store, role)).toEqual({ pending: true, outstanding: null });
+    expect(wakeState(store, crew)).toEqual({ pending: true, outstanding: null });
     expect(adds()).toEqual([]);
   });
   it("can verify an archived ID after a refused read and find the replacement on the last page", async () => {
@@ -313,25 +321,25 @@ describe("standalone Codex wake recovery", () => {
         draft.sessions.find(({ name }) => name === SESSION)!.conversation = ART;
       });
     };
-    expect(await wake()).toMatchObject({ reason: "recipient-binding-changed" });
+    expect(await wake()).toMatchObject({ reason: "recipient-conversation-changed" });
     expect(conversation(layout)).toBe(ART);
-    expect(wakeState(store, role)).toEqual({ pending: true, outstanding: null });
+    expect(wakeState(store, crew)).toEqual({ pending: true, outstanding: null });
     expect(adds()).toEqual([]);
   });
   it("names the failed native exchange and propagates an unexpected error", async () => {
     const { adds, layout, store } = setup();
     const wakeWith = (connect: () => Promise<RpcClient>) =>
-      wakeRecipient({ layout, store, env: {}, ports: { connect } }, role);
+      wakeRecipient({ layout, store, env: {}, ports: { connect } }, crew);
     const failing = (error: Error) => () => Promise.reject(error);
     expect(
       await wakeWith(failing(new NativeConnectionError("native connection closed"))),
     ).toMatchObject({
       reason: "codex-inventory-unverified",
-      status: "guarded",
+      status: "refused",
     });
     expect(await wakeWith(failing(new ControlSocketPathError("environment")))).toMatchObject({
       reason: "codex-control-socket-invalid",
-      status: "guarded",
+      status: "refused",
     });
     await expect(wakeWith(failing(new TypeError("defect")))).rejects.toThrow("defect");
     expect(adds()).toEqual([]);

@@ -2,7 +2,7 @@ import { appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync } from
 import { basename, dirname, join } from "node:path";
 
 import { EXIT_OK, type Handler, jsonLine } from "../../core/cli/io.ts";
-import { declaredRole, roleInstructionsPath } from "../../core/configuration/instructions.ts";
+import { crewInstructionsPath, declaredCrew } from "../../core/configuration/instructions.ts";
 import {
   CONFIG_FILE_NAME,
   loadLayout,
@@ -23,8 +23,8 @@ import { command, INSTRUCTIONS, managedSection, newlineOf, withSection } from ".
 
 export const INIT_OPTIONS = {
   app: { type: "string" },
+  crew: { multiple: true, type: "string" },
   name: { type: "string" },
-  role: { multiple: true, type: "string" },
   short: { type: "string" },
 } as const;
 
@@ -97,18 +97,18 @@ function proposedConfig(values: Values, defaultApp: string, existing?: ProjectSe
   const name = text(values, "name") ?? previous?.name;
   const short = text(values, "short") ?? previous?.short;
   try {
-    // Several roles name the first as the default role `msg send --to APP` and `crew join APP` use,
-    // and keep their instructions in the default instructions root `docs/roles`.
-    const roles = values.role as string[] | undefined;
+    // Several crews name the first as the default crew `msg send --to APP` and `crew join APP` use,
+    // and keep their instructions in the default instructions root `docs/crews`.
+    const crews = values.crew as string[] | undefined;
     const app = {
       path: ".",
       ...(name === undefined ? {} : { name }),
       ...(short === undefined ? {} : { short }),
-      ...(roles === undefined ? {} : { defaultRole: roles[0], roles }),
+      ...(crews === undefined ? {} : { crews, defaultCrew: crews[0] }),
     };
     const source = {
       apps: { [project]: app },
-      schema: 2,
+      schema: 3,
     };
     const config = projectSettings({ config: validateConfig(source) })!;
     return { config, source, values };
@@ -127,9 +127,9 @@ function sameInit(
   const { config, values } = requested;
   return (
     (values.app === undefined || existing.project.id === config.project.id) &&
-    (values.role === undefined ||
-      (existing.project.roles.length === config.project.roles.length &&
-        existing.project.roles.every((role, index) => config.project.roles[index] === role))) &&
+    (values.crew === undefined ||
+      (existing.project.crews.length === config.project.crews.length &&
+        existing.project.crews.every((crew, index) => config.project.crews[index] === crew))) &&
     (values.name === undefined ||
       existing.apps[existing.project.id]!.name === config.apps[config.project.id]!.name) &&
     (values.short === undefined ||
@@ -159,27 +159,27 @@ function checkInit(
 }
 
 /**
- * The placeholder role instructions `init` writes for a role without them; Coordination Kit never
+ * The placeholder crew instructions `init` writes for a crew without them; Coordination Kit never
  * reads them.
  */
-function placeholderInstructions(role: string): string {
+function placeholderInstructions(crew: string): string {
   return [
-    `# ${role}`,
+    `# ${crew}`,
     "",
-    "This role's instructions: its responsibilities, boundaries and how it works with the other " +
-      "roles.",
+    "This crew's instructions: its responsibilities, boundaries and how it works with the other " +
+      "crews.",
     "",
   ].join("\n");
 }
 
 /**
- * Each declared role's instructions under the configured instructions root, created when missing
- * and otherwise kept as they are. A single-role project needs no role instructions.
+ * Each declared crew's instructions under the configured instructions root, created when missing
+ * and otherwise kept as they are. A single-crew project needs no crew instructions.
  */
-function roleInstructionsPlan(repo: string, config: ProjectSettings) {
-  return config.project.roles.filter(declaredRole).flatMap((role) => {
-    const path = roleInstructionsPath(repo, config, role);
-    return path === null ? [] : [{ action: regularFile(path) ? "preserve" : "create", path, role }];
+function crewInstructionsPlan(repo: string, config: ProjectSettings) {
+  return config.project.crews.filter(declaredCrew).flatMap((crew) => {
+    const path = crewInstructionsPath(repo, config, crew);
+    return path === null ? [] : [{ action: regularFile(path) ? "preserve" : "create", crew, path }];
   });
 }
 
@@ -203,6 +203,7 @@ function scaffoldPlan(
     existing,
     report: {
       createWorkDirectory: lstatSync(workDirectory, { throwIfNoEntry: false }) === undefined,
+      crewInstructions: crewInstructionsPlan(repo, config),
       instructions: {
         action: tracked
           ? "preserve-tracked"
@@ -216,10 +217,9 @@ function scaffoldPlan(
       },
       localExclude,
       next: [
-        ...config.project.roles.map((role) => command(entry, repo, `crew join ${role}`)),
+        ...config.project.crews.map((crew) => command(entry, repo, `crew join ${crew}`)),
         command(entry, repo, "work list"),
       ],
-      roleInstructions: roleInstructionsPlan(repo, config),
       workDirectory,
     },
     tracked,
@@ -236,11 +236,11 @@ function applyScaffold(
   const { existing, report, tracked, updated } = scaffoldPlan(git, entry, repo, config);
   ensureProjectDirectory(dirname(report.workDirectory));
   ensureProjectDirectory(report.workDirectory);
-  for (const { action, path, role } of report.roleInstructions) {
+  for (const { action, crew, path } of report.crewInstructions) {
     if (action === "create") {
       mkdirSync(dirname(path), { mode: 0o755, recursive: true });
       ensureProjectDirectory(dirname(path));
-      writeDurable(path, placeholderInstructions(role), { exclusive: true, mode: 0o644 });
+      writeDurable(path, placeholderInstructions(crew), { exclusive: true, mode: 0o644 });
     }
   }
   if (tracked) {
@@ -319,11 +319,11 @@ export const init: Handler = (io, root, args) => {
           jsonLine({
             app: project.project.id,
             configFile,
-            defaultRole: project.apps[project.project.id]!.defaultRole,
+            crews: project.project.crews,
+            defaultCrew: project.apps[project.project.id]!.defaultCrew,
             duplicate: existing !== undefined,
             registryFile: layout.registryFile,
             revision: registry.revision,
-            roles: project.project.roles,
             scaffold,
           }),
         );

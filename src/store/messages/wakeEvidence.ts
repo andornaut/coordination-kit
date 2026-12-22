@@ -9,11 +9,11 @@ type Reader = Pick<Store, "index">;
 /** Later arrivals were outside the outstanding attempt, even when older membership is unknown. */
 export function coalescedMessages(
   store: Reader,
-  role: string,
+  crew: string,
   wake: string,
   afterSeq: number,
 ): string[] {
-  return messageRows(store, role, ["sent"])
+  return messageRows(store, crew, ["sent"])
     .filter(
       ({ id, sent_seq }) =>
         Number(sent_seq) > afterSeq && store.index.get("message_wakes", [id!, wake]) === undefined,
@@ -67,7 +67,7 @@ function evidence(store: Reader, to: string, state: MessageState, row?: WakeRow)
     row?.coalesced === 1
       ? "coalesced"
       : storedOutcome === "accepted" ||
-          storedOutcome === "guarded" ||
+          storedOutcome === "refused" ||
           storedOutcome === "failed" ||
           storedOutcome === "ambiguous"
         ? storedOutcome
@@ -93,9 +93,9 @@ function evidence(store: Reader, to: string, state: MessageState, row?: WakeRow)
         wake !== null &&
         (storedOutcome === null || storedOutcome === "ambiguous"))
         ? "reconcile-without-resending"
-        : "collect-at-safe-boundary";
+        : "take-at-safe-boundary";
   } else if (state === "taken") {
-    nextAction = "reconcile-original";
+    nextAction = "reconcile-message";
   }
   return { blocker, nextAction, outcome, reason, wake };
 }
@@ -111,7 +111,7 @@ export function messageWake(
   return evidence(store, to, state, withAttempt(store, link));
 }
 
-/** Earliest exact association, including a coalesced wake that predates this original. */
+/** Earliest exact association, including a coalesced wake that predates this message. */
 export function firstMessageWake(
   store: Reader,
   id: string,
@@ -125,7 +125,7 @@ export function firstMessageWake(
   return { blocker, outcome, reason, wake };
 }
 
-/** A session whose latest wake was guarded because its wake server runs code no longer installed. */
+/** A session whose latest wake was refused because its wake server runs code no longer installed. */
 export interface StaleServer {
   readonly session: string;
   readonly crew: string;
@@ -142,18 +142,18 @@ export function staleServers(store: Reader): StaleServer[] {
     }
   }
   return [...latest.values()]
-    .filter(({ detail, outcome }) => outcome === "guarded" && detail === "wake-server-stale")
+    .filter(({ detail, outcome }) => outcome === "refused" && detail === "wake-server-stale")
     .map((row) => ({
       at: String(row.completed_at ?? row.at),
-      crew: row.role as string,
+      crew: row.crew as string,
       session: row.session as string,
       wake: row.id as string,
     }))
     .sort((left, right) => left.session.localeCompare(right.session));
 }
 
-export function unreadMessages(store: Reader, role: string | null): UnreadMessage[] {
-  const unread = messageRows(store, role, ["sent"]);
+export function unreadMessages(store: Reader, crew: string | null): UnreadMessage[] {
+  const unread = messageRows(store, crew, ["sent"]);
   const ids = new Set(unread.map(({ id }) => id));
   const latest = new Map<string, ProjectionRow>();
   for (const row of store.index.rows("message_wakes")) {
@@ -162,11 +162,11 @@ export function unreadMessages(store: Reader, role: string | null): UnreadMessag
       latest.set(id, row);
     }
   }
-  return unread.map(({ from_role, id, session, to_role }) => ({
-    from: from_role as string,
+  return unread.map(({ from_crew, id, session, to_crew }) => ({
+    from: from_crew as string,
     id: id as string,
     session: (session as string | null) ?? null,
-    to: to_role as string,
-    wake: evidence(store, to_role as string, "sent", withAttempt(store, latest.get(id as string))),
+    to: to_crew as string,
+    wake: evidence(store, to_crew as string, "sent", withAttempt(store, latest.get(id as string))),
   }));
 }

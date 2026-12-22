@@ -1,4 +1,4 @@
-// The stdio MCP channel server, driven as a Claude Code client drives it: it answers the
+// The stdio MCP wake server, driven as a Claude Code client drives it: it answers the
 // initialize handshake and emits a wake notification only after initialization.
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";

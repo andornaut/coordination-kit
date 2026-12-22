@@ -86,10 +86,10 @@ export async function wakeServe(
       throw new Usage("--poll must be a positive duration such as 5s");
     }
     const session = sessionOf(io.env);
-    if (session?.harness !== "claude" || !isCanonicalUuid(session.nativeId)) {
+    if (session?.harness !== "claude" || !isCanonicalUuid(session.conversation)) {
       throw new StoreError("session-required");
     }
-    launch = session.nativeId;
+    launch = session.conversation;
   } catch (error) {
     const spec = SPECS["wake serve"];
     return fail(io, error, (error) => usage(io, "wake serve", spec.options, error));

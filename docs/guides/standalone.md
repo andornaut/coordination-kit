@@ -13,24 +13,24 @@ the CLI and run `ck init`. Use the [CLI helper](getting-started.md#define-the-cl
 the primary checkout as its root, including from an item's worktree. The linked worktrees share
 the primary checkout's runtime state.
 
-Commit `coordination-kit.json` and `.gitignore`. With several roles, also commit the role
-instructions `init` wrote in `docs/roles/` and replace each placeholder with the role's
+Commit `coordination-kit.json` and `.gitignore`. With several crews, also commit the crew
+instructions `init` wrote in `docs/crews/` and replace each placeholder with the crew's
 responsibilities ([instructions](../reference/configuration.md#instructions)); `check` reports a
-declared role without them. A single-role project needs none. The landing example pushes to the
+declared crew without them. A single-crew project needs none. The landing example pushes to the
 checkout's one Git remote, whose HEAD ref names the default branch, normally `origin/main`. A
 checkout whose remote was added after `git init` needs `git remote set-head origin --auto`
 ([remote and default branch](../reference/configuration.md#remote-and-default-branch)). Without a
 remote, `check` reports `remote-missing` and `work close` skips the push check.
 
-Every role's session runs in the primary checkout on the default branch
-([role directories](../reference/configuration.md#role-directories)). A role edits there only to
+Every crew's session runs in the primary checkout on the default branch
+([crew directories](../reference/configuration.md#crew-directories)). A crew edits there only to
 integrate, fast-forward only, and for bookkeeping; each change is made in a worker worktree at
 `.worktrees/<work-id>` on branch `<work-id>`.
 
 Join each agent session with `ck crew join APP` ([sessions](getting-started.md#start-or-resume-a-registered-session)).
 A command run from a plain shell acts as the operator, `coordination-kit/operator`, and is
 recorded as such. A session caller must be active and unheld. The owner verbs (`start`, `block`,
-`unblock`, `ready`, `verify`, `cancel`) refuse a session bound to another role with `not-owner`.
+`unblock`, `ready`, `verify`, `cancel`) refuse a session bound to another crew with `not-owner`.
 
 ## Find an existing item
 
@@ -43,13 +43,13 @@ need attention. See [`work list`](../reference/commands.md#work-list).
 
 ## Start and build
 
-Write a small Ansible change as a new item. The owner defaults to the app's default role: its
-only role, or its `defaultRole`. Pass `--owner APP/ROLE` for another role. To override the AI
+Write a small Ansible change as a new item. The owner defaults to the app's default crew: its
+only crew, or its `defaultCrew`. Pass `--owner APP/CREW` for another crew. To override the AI
 stage for one item, pass `--ai-review required` or `--ai-review off`.
 
 ```sh
 ck work new ops-0001 --title "Validate service settings" \
-  --scope "Reject a blank service name in the role and cover it with a local fixture." \
+  --scope "Reject a blank service name in the crew and cover it with a local fixture." \
   --approved "user, 2026-12-18"
 ```
 
@@ -66,7 +66,7 @@ ck work take ops-0001
 git worktree add -b ops-0001 .worktrees/ops-0001 main
 ```
 
-Work in that worktree. Keep the scope. Fill in Verification before editing the role: for example,
+Work in that worktree. Keep the scope. Fill in Verification before editing the crew: for example,
 plan the playbook syntax check and a fixture that exercises both blank and valid names. In
 Outcome, summarize the checks you ran and their results. Commit the implementation and the work
 file's updates together, then check the committed candidate with the project's normal check
@@ -127,17 +127,17 @@ Ansible rollout through the project's separately authorized process.
 
 ## Add a second agent
 
-Choose the roles when you initialize the project: each role becomes `APP/ROLE`, and adding roles
-later changes the role keys the registry holds. For two agents in a checkout named `ops`, run:
+Choose the crews when you initialize the project: each crew becomes `APP/CREW`, and adding crews
+later changes the crew keys the registry holds. For two agents in a checkout named `ops`, run:
 
 ```sh
-ck init --role maintainer --role implementation
+ck init --crew maintainer --crew implementation
 ```
 
-`init` writes `docs/roles/maintainer.md` and `docs/roles/implementation.md` and records the
-first role, `maintainer`, as the app's `defaultRole`, which
+`init` writes `docs/crews/maintainer.md` and `docs/crews/implementation.md` and records the
+first crew, `maintainer`, as the app's `defaultCrew`, which
 `msg send --to ops --default-crew` and `crew join ops --default-crew` use; elsewhere `ops` means both
-roles. Both agents use the same primary root and
+crews. Both agents use the same primary root and
 installed CLI. Each runs `crew join` once in its own session:
 
 ```sh
@@ -148,8 +148,8 @@ ck crew join ops/maintainer
 ck crew join ops/implementation
 ```
 
-Without `--owner`, `work new` names the default role, `ops/maintainer`; pass
-`--owner ops/implementation` for the other role. After reviewing the candidate evidence, the
+Without `--owner`, `work new` names the default crew, `ops/maintainer`; pass
+`--owner ops/implementation` for the other crew. After reviewing the candidate evidence, the
 maintainer can send a follow-up to implementation.
 
 ```sh
@@ -177,7 +177,7 @@ Work sync is off unless the app enables it. Set `workSync` on the app in the com
 
 ```json
 {
-  "schema": 2,
+  "schema": 3,
   "apps": { "ops": { "path": ".", "workSync": true } }
 }
 ```
@@ -240,7 +240,7 @@ resolve. Neither removes a local entry. Only an item sync reported as a conflict
 
 An item whose work file on main differs from the journal in owner or status is listed in
 `invalid` as `work-file-mismatch` until the default branches agree: pull the default branch and
-sync again. A work file that breaks `check`'s field rules, such as an `owner` that names no role
+sync again. A work file that breaks `check`'s field rules, such as an `owner` that names no crew
 of the app, is listed in `invalid` with the rule; fix the file and sync again. `--resolve` settles
 neither. An item whose work file is not on the default branch, such as one whose file was
 deleted, is not shared and not reported.

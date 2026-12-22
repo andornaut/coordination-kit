@@ -14,11 +14,11 @@ const opened = (index: ProjectionIndex, event: StoredEvent): void => {
     ...(p.dependsOn === undefined ? {} : { dependencies: JSON.stringify(p.dependsOn) }),
     id,
     ...(p.message === undefined ? {} : { message: JSON.stringify(p.message) }),
+    crew: text(p, "crew"),
     opened_at: event.at,
     opened_seq: event.seq,
     options: p.options == null ? null : JSON.stringify(p.options),
     reason: null,
-    role: text(p, "role"),
     session: text(p, "session"),
     state: "pending",
     title: text(p, "title"),
@@ -49,10 +49,10 @@ const answered = (index: ProjectionIndex, event: StoredEvent): void => {
   index.put("decisions", [decision], {
     at: answeredAt,
     by: text(p, "by"),
+    crew: text(p, "crew"),
     id: decision,
     n: Number(p.n),
     question: text(p, "id"),
-    role: text(p, "role"),
     seq: event.seq,
     supersedes: text(p, "supersedes"),
     text: text(p, "text"),
@@ -76,10 +76,10 @@ const holdSet = (index: ProjectionIndex, event: StoredEvent): void => {
   const work = kind === "work" ? [{ id: workId, repository }] : [];
   ensure(index.get("holds", [id]) === undefined, "duplicate-hold");
   index.put("holds", [id], {
+    crew: text(p, "crew"),
     id,
     reason: text(p, "reason"),
     released_at: null,
-    role: text(p, "role"),
     scope,
     set_at: event.at,
     set_seq: event.seq,

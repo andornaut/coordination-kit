@@ -40,19 +40,19 @@ async function run(ws: Workspace, env: Record<string, string>, words: string[]) 
 /** The lifecycle as one recipient sees it, with crew, session, IDs and times as placeholders. */
 async function lifecycle(
   ws: Workspace,
-  role: string,
+  crew: string,
   session: string,
   recipient: Record<string, string>,
 ) {
   const sender = { CLAUDE_CODE_SESSION_ID: COORDINATOR };
-  const key = `review-${role.replace("/", "-")}`;
+  const key = `review-${crew.replace("/", "-")}`;
   const send = [
     "msg",
     "send",
     "--key",
     key,
     "--to",
-    role,
+    crew,
     "--body-file",
     "body.txt",
     "--link",
@@ -72,11 +72,11 @@ async function lifecycle(
     await run(ws, recipient, close),
     await run(ws, recipient, close),
     await run(ws, sender, ["msg", "show", id]),
-    await run(ws, sender, ["msg", "history", role]),
+    await run(ws, sender, ["msg", "history", crew]),
   ];
   return JSON.parse(
     JSON.stringify(outputs)
-      .replaceAll(role, "ROLE")
+      .replaceAll(crew, "CREW")
       .replaceAll(`"${session}"`, '"SESSION"')
       .replaceAll(id, "ID")
       .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g, "AT")

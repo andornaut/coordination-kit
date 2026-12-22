@@ -1,13 +1,13 @@
-// The question and hold verbs as the CLI runs them: identify the caller from its session binding
+// The question and hold verbs as the CLI runs them: identify the caller from its session
 // (or as the operator), apply one owner-checked write, then, when the write may have cleared a
-// role's last wake guard, attempt one guarded wake for it. A recorded answer is projected
+// crew's last wake guard, attempt one wake for it. A recorded answer is projected
 // separately onto the question owner's main work file, left unstaged, once it has a work item.
 import { readFileSync } from "node:fs";
 
-import { splitRoleKey } from "../../core/address.ts";
+import { splitCrewKey } from "../../core/address.ts";
 import { WORK_ID } from "../../core/ids.ts";
 import { sessionNamed } from "../../registry/crews.ts";
-import { addressedRoles } from "../addresses.ts";
+import { addressedCrews } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
 import { messageRows } from "../messages/messages.ts";
@@ -74,7 +74,7 @@ interface AnswerProjectionOutput extends QuestionOutput {
 
 interface OwnerWake {
   readonly status: WakeStatus;
-  /** When a direct wake could not surface the originals, the caller can pull them when safe. */
+  /** When a direct wake could not surface the messages, the caller can pull them when safe. */
   readonly inboxPending?: { readonly count: number; readonly command: "msg inbox" };
 }
 
@@ -89,13 +89,13 @@ export interface HoldOutput {
 }
 
 /**
- * One guarded wake for `role`, which wakes only when it is wake-pending with untaken messages,
+ * One wake attempt for `crew`, which wakes only when it is wake-pending with untaken messages,
  * aimed first at `prefer`: the session that asked an answered question.
  */
 export async function wakeOwner(
   context: StoreServiceContext,
   store: Store,
-  role: string,
+  crew: string,
   prefer: string | null = null,
 ): Promise<OwnerWake> {
   const wake = await wakeRecipient(
@@ -105,11 +105,11 @@ export async function wakeOwner(
       store,
       ...(context.ports === undefined ? {} : { ports: context.ports }),
     },
-    role,
+    crew,
     { prefer },
   );
   const deferred = wake.status !== "accepted" && wake.status !== "none";
-  const count = deferred ? messageRows(store, role, ["sent"]).length : 0;
+  const count = deferred ? messageRows(store, crew, ["sent"]).length : 0;
   return {
     ...(count > 0 ? { inboxPending: { command: "msg inbox" as const, count } } : {}),
     status: wake.status,
@@ -122,11 +122,11 @@ export async function wakeOwner(
  * `work-app-mismatch`.
  */
 function ownedWork(owner: string, work: WorkItem): string {
-  ensure(splitRoleKey(owner).app === work.app, "work-app-mismatch");
+  ensure(splitCrewKey(owner).app === work.app, "work-app-mismatch");
   return work.id;
 }
 
-/** Record a question owned by the calling session's role. */
+/** Record a question owned by the calling session's crew. */
 export async function storeQuestionOpen(
   context: StoreServiceContext & { readonly reservedQuestionId?: string },
   request: {
@@ -138,16 +138,16 @@ export async function storeQuestionOpen(
     readonly dependsOn?: readonly WorkRef[];
   },
 ): Promise<QuestionOutput> {
-  const roles = registry(context);
-  const actor = identifySession(roles, context.env, context.layout);
-  const harness = sessionNamed(roles, actor.session)!.harness;
+  const crews = registry(context);
+  const actor = identifySession(crews, context.env, context.layout);
+  const harness = sessionNamed(crews, actor.session)!.harness;
   const { dependsOn, work, ...question } = request;
   const input = {
     ...question,
-    ...(work === undefined ? {} : { work: ownedWork(actor.role, work) }),
+    ...(work === undefined ? {} : { work: ownedWork(actor.crew, work) }),
     harness,
     ...(dependsOn === undefined ? {} : { dependsOn }),
-    ...(harness === "codex" ? { codex: { thread: actor.nativeId } } : {}),
+    ...(harness === "codex" ? { codex: { thread: actor.conversation } } : {}),
   };
   return withStore(context, (store) => ({
     ...openQuestion(store, actor, input, context.reservedQuestionId),
@@ -277,7 +277,7 @@ export interface AnswerCommand {
 
 /**
  * Record or repeat the answer, supply its work item, then independently attempt its Markdown
- * projection and a guarded wake of the question's owner. Every step is idempotent, so repeating
+ * projection and a wake of the question's owner. Every step is idempotent, so repeating
  * the command retries a failed projection. An answer with no work item closes the question and
  * reports its projection pending until a later `question answer ID --work` supplies one. The
  * decision line goes to `<app path>/docs/work/<id>.md` in the main checkout of the owner's app.
@@ -287,13 +287,13 @@ export function storeQuestionAnswer(
   id: string,
   command: AnswerCommand,
 ): Promise<AnswerOutput> {
-  const roles = registry(context);
-  const actor = identifyCaller(roles, context.env, context.layout);
+  const crews = registry(context);
+  const actor = identifyCaller(crews, context.env, context.layout);
   return withStore(context, async (store) => {
     // An unknown question is refused by the answer itself.
-    const questionRole = questionOwner(store, id);
+    const questionCrew = questionOwner(store, id);
     const workOf = (work: WorkItem) =>
-      questionRole === null ? work.id : ownedWork(questionRole, work);
+      questionCrew === null ? work.id : ownedWork(questionCrew, work);
     const work = command.work === undefined ? undefined : workOf(command.work);
     ensure(work === undefined || WORK_ID.test(work), "invalid-work");
     const recorded = recordQuestionAnswer(
@@ -326,7 +326,7 @@ export function storeQuestionAnswer(
   });
 }
 
-/** The owning role of a question still pending in the store, or null; for refusal guidance. */
+/** The owning crew of a question still pending in the store, or null; for refusal guidance. */
 export async function storePendingQuestionOwner(
   context: StoreServiceContext,
   id: string,
@@ -339,7 +339,7 @@ export async function storePendingQuestionOwner(
   );
 }
 
-/** Cancel a pending question, then attempt one guarded wake of its owner. */
+/** Cancel a pending question, then attempt one wake of its owner. */
 export async function storeQuestionCancel(
   context: StoreServiceContext,
   id: string,
@@ -356,24 +356,24 @@ export async function storeQuestionCancel(
   });
 }
 
-/** Configured role keys the list selectors name, or every role without one. */
+/** Configured crew keys the list selectors name, or every crew without one. */
 function selection(context: StoreServiceContext, addresses: readonly string[]) {
   return addresses.length === 0
     ? {}
-    : { roles: addressedRoles(context.layout, addresses, "address-unknown") };
+    : { crews: addressedCrews(context.layout, addresses, "address-unknown") };
 }
 
-/** Questions in opening order, optionally owned by the addressed roles. */
+/** Questions in opening order, optionally owned by the addressed crews. */
 export async function storeQuestionList(
   context: StoreServiceContext,
   filter: { readonly addresses: readonly string[]; readonly states?: readonly QuestionState[] },
 ): Promise<{ readonly schema: 1; readonly questions: readonly QuestionView[] }> {
-  const roles = selection(context, filter.addresses);
+  const crews = selection(context, filter.addresses);
   return withStore(
     context,
     (store) => ({
       questions: listQuestions(store, {
-        ...roles,
+        ...crews,
         ...(filter.states === undefined ? {} : { states: filter.states }),
       }),
       schema: 1 as const,
@@ -383,31 +383,31 @@ export async function storeQuestionList(
 }
 
 /**
- * The scope a hold target selects: `APP` every role of a configured app (`app:<APP>`, which also
- * covers roles added later), `APP/ROLE` one role (`role` when it is the owner itself), and
+ * The scope a hold target selects: `APP` every crew of a configured app (`app:<APP>`, which also
+ * covers crews added later), `APP/CREW` one crew (`crew` when it is the owner itself), and
  * `APP:WORK_ID` one work item of a configured app.
  */
 function holdTargetScope(context: StoreServiceContext, owner: string, target: string): string {
   const at = target.indexOf(":");
   if (at < 0) {
-    const [role] = addressedRoles(context.layout, [target], "address-unknown");
-    if (splitRoleKey(target).role === null) {
+    const [crew] = addressedCrews(context.layout, [target], "address-unknown");
+    if (splitCrewKey(target).crew === null) {
       return `app:${target}`;
     }
-    return role === owner ? "crew" : `crew:${role!}`;
+    return crew === owner ? "crew" : `crew:${crew!}`;
   }
   const app = target.slice(0, at);
   ensure(Object.hasOwn(context.layout.config.apps, app), "address-unknown");
   return `work:${app}:${target.slice(at + 1)}`;
 }
 
-/** Set a hold owned by the caller on an addressed app or role, or an `APP:WORK_ID` work item. */
+/** Set a hold owned by the caller on an addressed app or crew, or an `APP:WORK_ID` work item. */
 export async function storeHoldSet(
   context: StoreServiceContext,
   request: { readonly id?: string; readonly target: string; readonly reason: string },
 ): Promise<HoldOutput> {
   const actor = identifyCaller(registry(context), context.env, context.layout);
-  const scope = holdTargetScope(context, actor.role!, request.target);
+  const scope = holdTargetScope(context, actor.crew!, request.target);
   return withStore(context, (store) => ({
     ...setHold(store, actor, {
       reason: request.reason,
@@ -419,46 +419,46 @@ export async function storeHoldSet(
 }
 
 /**
- * Release a hold, then attempt one guarded wake of each role it held: the role of a role hold,
- * every configured role of an app hold's app, none for a work hold.
+ * Release a hold, then attempt one wake of each crew it held: the crew of a crew hold,
+ * every configured crew of an app hold's app, none for a work hold.
  */
 export async function storeHoldRelease(
   context: StoreServiceContext,
   id: string,
-): Promise<HoldOutput & { readonly wakes: readonly (OwnerWake & { readonly role: string })[] }> {
+): Promise<HoldOutput & { readonly wakes: readonly (OwnerWake & { readonly crew: string })[] }> {
   const actor = identifyCaller(registry(context), context.env, context.layout);
   return withStore(context, async (store) => {
     const result = releaseHold(store, actor, id);
     const held = holdTarget(store, id);
     const { apps } = context.layout.config;
-    const roles =
+    const crews =
       held === null
         ? []
-        : "role" in held
-          ? [held.role]
+        : "crew" in held
+          ? [held.crew]
           : Object.hasOwn(apps, held.app)
-            ? apps[held.app]!.roles
+            ? apps[held.app]!.crews
             : [];
     const wakes = [];
-    for (const role of roles) {
+    for (const crew of crews) {
       // eslint-disable-next-line no-await-in-loop
-      wakes.push({ role, ...(await wakeOwner(context, store, role)) });
+      wakes.push({ crew, ...(await wakeOwner(context, store, crew)) });
     }
     return { ...result, schema: 1 as const, wakes };
   });
 }
 
-/** Holds in setting order, optionally owned by or holding the addressed roles or their apps. */
+/** Holds in setting order, optionally owned by or holding the addressed crews or their apps. */
 export async function storeHoldList(
   context: StoreServiceContext,
   filter: { readonly addresses: readonly string[]; readonly states?: readonly HoldState[] },
 ): Promise<{ readonly schema: 1; readonly holds: readonly HoldView[] }> {
-  const roles = selection(context, filter.addresses);
+  const crews = selection(context, filter.addresses);
   return withStore(
     context,
     (store) => ({
       holds: listHolds(store, {
-        ...roles,
+        ...crews,
         ...(filter.states === undefined ? {} : { states: filter.states }),
       }),
       schema: 1 as const,

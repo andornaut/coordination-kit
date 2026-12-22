@@ -79,7 +79,7 @@ export class Store {
   /** The renames recorded in the journal. */
   #names = new NameHistory();
   #keys = new Map<string, StoredEvent>();
-  /** Renamed keys of views whose key embeds a renamed app or role. */
+  /** Renamed keys of views whose key embeds a renamed app or crew. */
   #viewKeys = new Map<string, StoredEvent>();
   #kinds = new Map<string, StoredEvent[]>();
   #index = new ProjectionIndex();
@@ -328,8 +328,8 @@ export class Store {
       const head = this.head();
       const payload = JSON.parse(canonicalJson(input.payload)) as JsonObject;
       const actor: Actor = {
-        nativeId: input.actor.nativeId,
-        role: input.actor.role,
+        conversation: input.actor.conversation,
+        crew: input.actor.crew,
         ...(input.actor.worker === undefined ? {} : { worker: input.actor.worker }),
       };
       const draft = {
@@ -409,7 +409,7 @@ export class Store {
     return this.#names.steps();
   }
 
-  /** The current name of every app ID and role key the journal renamed. */
+  /** The current name of every app ID and crew key the journal renamed. */
   renames(): Renames | undefined {
     this.#ensureOpen();
     return this.#names.at(0);

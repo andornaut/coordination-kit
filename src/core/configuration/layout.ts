@@ -14,11 +14,11 @@ import {
 } from "./config.ts";
 
 export {
+  appCrewKeys,
   type AppEntry,
-  appOfRole,
-  appRoleKeys,
+  appOfCrew,
   CONFIG_FILE_NAME,
-  roleKeys,
+  crewKeys,
   STATE_DIR_NAME,
   validateConfig,
   type WorkspaceConfig,
@@ -109,9 +109,9 @@ export function projectApp(layout: Pick<Layout, "config">): string | null {
   return apps.length === 1 && atRoot(apps[0]![1].path) ? apps[0]![0] : null;
 }
 
-/** A single project's configuration with its app and role keys. */
+/** A single project's configuration with its app and crew keys. */
 export interface ProjectSettings extends WorkspaceConfig {
-  readonly project: { readonly id: string; readonly roles: readonly string[] };
+  readonly project: { readonly id: string; readonly crews: readonly string[] };
 }
 
 /** The settings of a single project, or undefined for a workspace of several apps. */
@@ -119,7 +119,7 @@ export function projectSettings(layout: Pick<Layout, "config">): ProjectSettings
   const id = projectApp(layout);
   return id === null
     ? undefined
-    : { ...layout.config, project: { id, roles: layout.config.apps[id]!.roles } };
+    : { ...layout.config, project: { crews: layout.config.apps[id]!.crews, id } };
 }
 
 export class UnknownApp extends Error {

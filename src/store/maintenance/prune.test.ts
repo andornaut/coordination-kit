@@ -17,22 +17,25 @@ import { takeAs } from "../work-records/testWork.ts";
 import { finishWork, readWorkRecords } from "../work-records/work.ts";
 import { storePrune } from "./prune.ts";
 
-const COORDINATOR = { nativeId: "00000000-0000-4000-8000-0000000000c1", role: "game-coordinator" };
-const TECH_ACTOR = { nativeId: TECH, role: `${GAME}/tech` };
+const COORDINATOR = {
+  conversation: "00000000-0000-4000-8000-0000000000c1",
+  crew: "game-coordinator",
+};
+const TECH_ACTOR = { conversation: TECH, crew: `${GAME}/tech` };
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ref = (work: string) => ({ id: work, repository: GAME });
 
 function populate(store: Store): void {
   for (const n of [1, 2, 3]) {
-    sendMessage(store, COORDINATOR, { body: `Message ${n}.`, id: id(n), to: TECH_ACTOR.role });
+    sendMessage(store, COORDINATOR, { body: `Message ${n}.`, id: id(n), to: TECH_ACTOR.crew });
   }
   takeAll(store, TECH_ACTOR);
   closeMessage(store, TECH_ACTOR, id(1));
-  sendMessage(store, COORDINATOR, { body: "Unread.", id: id(4), to: TECH_ACTOR.role });
+  sendMessage(store, COORDINATOR, { body: "Unread.", id: id(4), to: TECH_ACTOR.crew });
   for (const work of ["adw-0001", "adw-0002"]) {
-    takeAs(store, TECH_ACTOR, { owner: TECH_ACTOR.role, parent: null, ref: ref(work) });
+    takeAs(store, TECH_ACTOR, { owner: TECH_ACTOR.crew, parent: null, ref: ref(work) });
   }
-  finishWork(store, TECH_ACTOR, { owner: TECH_ACTOR.role, ref: ref("adw-0001") });
+  finishWork(store, TECH_ACTOR, { owner: TECH_ACTOR.crew, ref: ref("adw-0001") });
   for (const key of ["first", "second"]) {
     recordSession(store, TECH_ACTOR, {
       harness: "claude",

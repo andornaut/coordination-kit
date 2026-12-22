@@ -14,6 +14,6 @@ stored. `crew list` and `crew check` read the registry and send nothing.
 Every crew works in its app's primary checkout on the default branch, and changes are made in a
 worker worktree per work item, so a session has no directory of its own to record. Its working
 directory is derived from the app's `path`, which needs no command to change and cannot drift from
-the layout. See [role directories](../reference/configuration.md#role-directories).
+the layout. See [crew directories](../reference/configuration.md#crew-directories).
 
 Reference: [registry](../reference/registry.md).

@@ -3,7 +3,7 @@
 // documentation (`docs/` and top-level Markdown) at HEAD; links in finished work files are records
 // and are not checked. From a linked worktree of an app's checkout, it reads that worktree. An
 // app other than the root with its own coordination-kit.json is a
-// finding: an app belongs to exactly one root. So is a role the app declares in `roles` without
+// finding: an app belongs to exactly one root. So is a crew the app declares in `crews` without
 // its instructions file, or whose file is also an app's instructions. So is a checkout without
 // exactly one Git remote, and one whose remote has no HEAD ref. Each deprecated key of the
 // configuration is a warning, which does not fail the check.
@@ -15,8 +15,8 @@ import { join, relative, resolve, sep } from "node:path";
 import { EXIT_INVALID, EXIT_OK, type Handler, jsonLine, type Problem } from "../core/cli/io.ts";
 import {
   appInstructionsPath,
-  declaredRole,
-  roleInstructionsPath,
+  crewInstructionsPath,
+  declaredCrew,
 } from "../core/configuration/instructions.ts";
 import { CONFIG_FILE_NAME, type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { type GitRunner, systemGit } from "../core/git.ts";
@@ -75,9 +75,9 @@ function rootConflicts(layout: Layout, app: App): Finding[] {
 }
 
 /**
- * Each role the app declares in `roles` without its own instructions: the file is missing from the
- * app's instructions root, or it is also the instructions of an app. An app without declared roles
- * needs no role instructions.
+ * Each crew the app declares in `crews` without its own instructions: the file is missing from the
+ * app's instructions root, or it is also the instructions of an app. An app without declared crews
+ * needs no crew instructions.
  */
 function instructionsFindings(layout: Layout, app: App): Finding[] {
   const root = realpathSync(layout.root);
@@ -85,15 +85,15 @@ function instructionsFindings(layout: Layout, app: App): Finding[] {
   const appFiles = new Map(
     Object.keys(layout.config.apps).map((id) => [appInstructionsPath(root, layout.config, id), id]),
   );
-  return app.roles.filter(declaredRole).flatMap((role): Finding[] => {
-    const file = roleInstructionsPath(root, layout.config, role)!;
+  return app.crews.filter(declaredCrew).flatMap((crew): Finding[] => {
+    const file = crewInstructionsPath(root, layout.config, crew)!;
     const other = appFiles.get(file);
     if (other !== undefined) {
       return [
         {
           code: "instructions-name-conflict",
           message:
-            `role ${role} and app ${other} share the instructions ${file}: ` +
+            `crew ${crew} and app ${other} share the instructions ${file}: ` +
             "give one its own instructionsRoot",
           path: location(file),
         },
@@ -105,7 +105,7 @@ function instructionsFindings(layout: Layout, app: App): Finding[] {
     return [
       {
         code: "instructions-missing",
-        message: `role ${role} has no instructions: create ${file}`,
+        message: `crew ${crew} has no instructions: create ${file}`,
         path: location(file),
       },
     ];
@@ -212,7 +212,7 @@ function checkApp(
     return { findings, report: { ...empty, app: app.id, path: app.path } };
   }
   // From a linked worktree of the app's checkout, its work files and documentation are the
-  // worktree's; the configuration, roles and remote stay the primary checkout's.
+  // worktree's; the configuration, crews and remote stay the primary checkout's.
   const checkout = readCheckout(git, caller, app.checkout);
   const path = app.within === "" ? checkout : join(checkout, ...app.within.split("/"));
   const work = checkWork(hostname(), path, app);

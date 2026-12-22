@@ -8,7 +8,7 @@ const APP = "sample-kit";
 const OWNER = APP;
 
 function entry(kind: string, data: Entry["data"] = {}, minute = 0): Entry {
-  return { at: new Date(Date.UTC(2026, 10, 1, 0, minute)).toISOString(), data, kind, role: OWNER };
+  return { at: new Date(Date.UTC(2026, 10, 1, 0, minute)).toISOString(), data, kind, crew: OWNER };
 }
 
 const started = entry("work.started", { owner: OWNER });
@@ -157,7 +157,7 @@ describe("journal validation", () => {
     expect(check(started, entry("work.evidence", { sha: "a".repeat(40), stage: "merged" }))).toBe(
       "work-journal-invalid: the journal: sk-0001: work.evidence: not a shared kind",
     );
-    expect(check({ ...started, role: "other-role" })).toBe(
+    expect(check({ ...started, crew: "other-crew" })).toBe(
       "work-journal-invalid: the journal: sk-0001: work.started: not by its owner",
     );
   });

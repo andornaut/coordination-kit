@@ -17,7 +17,7 @@ An item is described by its work file on the default branch, which
 
 - `id`, `title` and `status: proposed`, or `status: approved` with `approved: REF` given by
   `--approved REF`.
-- `owner`: the item's owner, in an app with several roles.
+- `owner`: the item's owner, in an app with several crews.
 - `ai-review`: `--ai-review`, when given.
 
 The sections are Scope (`--scope`), Decisions (`None yet.`), References (`None yet.`),
@@ -56,14 +56,14 @@ to the work file. Keep related and superseded IDs in front matter for tools that
 | `approved`   | Optional. A short approval reference, such as `user, 2026-11-18`; non-empty when present.                                        |
 | `related`    | A list of related work IDs.                                                                                                      |
 | `supersedes` | The ID, or a list of IDs, of the items this one replaces; omitted otherwise.                                                     |
-| `owner`      | The owning role as `APP/ROLE`, such as `dashboard/builder`, in an app with several roles; optional (`APP`) in a single-role app. |
+| `owner`      | The owning crew as `APP/CREW`, such as `dashboard/builder`, in an app with several crews; optional (`APP`) in a single-crew app. |
 | `ai-review`  | `required` or `off` overrides the [project AI review default](../guides/ai-review.md#decide-when-to-review).                     |
 
-Without `owner`, the item belongs to the app's only role; an app with several roles has no
+Without `owner`, the item belongs to the app's only crew; an app with several crews has no
 default. `check`, `work take`, `work show`, `work list` and
-`work new --owner` resolve the address the same way; a bare role name such as `builder` names no
-role. An item whose owner resolves to no role is refused with `owner-unresolved`, and `check`
-reports an `owner` that names no role of the app as `field-invalid`.
+`work new --owner` resolve the address the same way; a bare crew name such as `builder` names no
+crew. An item whose owner resolves to no crew is refused with `owner-unresolved`, and `check`
+reports an `owner` that names no crew of the app as `field-invalid`.
 
 ## Verification
 
@@ -74,7 +74,7 @@ changed links or validating the affected command example can be enough.
 
 Record what actually passed on the exact revision and identify any failed, skipped or pending
 checks in Outcome. Link to the relevant check and delivery records. Existing finished items keep
-their original record.
+their message record.
 
 For example, a work item that validates input might record the following.
 
@@ -109,7 +109,7 @@ Projects may use any other branch.
 ## Journal branch
 
 [`work sync`](../guides/standalone.md#share-work-through-git) shares the work metadata of an app
-that sets [`workSync`](configuration.md#apps-and-roles) on a journal branch of its checkout's
+that sets [`workSync`](configuration.md#apps-and-crews) on a journal branch of its checkout's
 remote: `coordination-kit-work` for an app at the checkout root, or `coordination-kit-work-<app>`
 for an app in a subdirectory. Apps that share a checkout keep
 separate journals. The remote is the checkout's only Git remote; see
@@ -154,7 +154,7 @@ A decision is one bullet in the work file's Decisions section:
 - D2 (user, 2026-11-18; answers q-coordination-kit-14; supersedes D1): Short decision text.
 ```
 
-`D<n>` numbers the item's decisions. The parenthesis names who decided (`user` or a role
+`D<n>` numbers the item's decisions. The parenthesis names who decided (`user` or a crew
 address) and the date, then optionally the question it answers and the decision it supersedes,
 in that order: `D1` within the item, or `ck-0006/D1` in another. Other bullets in the section are
 prose. `check` validates these lines, and

@@ -8,7 +8,7 @@ import { resolve } from "node:path";
 import { AddressError, parseAddress } from "../../core/address.ts";
 import { EXIT_OK, type Handler, jsonLine } from "../../core/cli/io.ts";
 import { systemGit } from "../../core/git.ts";
-import { historyRoles } from "../../store/addresses.ts";
+import { historyCrews } from "../../store/addresses.ts";
 import {
   type Addressee,
   MESSAGE_KEY,
@@ -113,8 +113,8 @@ function sendRequest(args: readonly string[]) {
     });
   }
   const to = text(values, "to");
-  const defaultRole = values["default-crew"] === true;
-  if (defaultRole && (to === undefined || to.includes(":") || parseAddress(to).role !== null)) {
+  const defaultCrew = values["default-crew"] === true;
+  if (defaultCrew && (to === undefined || to.includes(":") || parseAddress(to).crew !== null)) {
     throw new Usage("--default-crew needs --to APP", "option-value");
   }
   const session = text(values, "session");
@@ -126,7 +126,7 @@ function sendRequest(args: readonly string[]) {
         ? { broadcast: wellFormedAddress(broadcast) }
         : {
             to: to!.includes(":") ? to! : wellFormedAddress(to!),
-            ...(defaultRole ? { defaultRole } : {}),
+            ...(defaultCrew ? { defaultCrew } : {}),
           };
   return {
     body,
@@ -189,7 +189,7 @@ export const msgSend: Handler = async (io, root, args) => {
 };
 
 /**
- * `msg close ID --continue KIND:REF`: continue a collected original in live work, a pending
+ * `msg close ID --continue KIND:REF`: continue a taken message in live work, a pending
  * question or a successor message.
  */
 function continueMessage(
@@ -278,7 +278,7 @@ export const msgHistory: Handler = storeVerb(
       ...(selected === undefined
         ? {}
         : {
-            roles: historyRoles(context.layout, wellFormedAddress(selected), "address-unknown"),
+            crews: historyCrews(context.layout, wellFormedAddress(selected), "address-unknown"),
           }),
       ...(since === undefined ? {} : { since: isoInstant(since) }),
     });

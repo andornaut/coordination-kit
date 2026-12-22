@@ -20,7 +20,7 @@ import * as retirements from "../store/retirements.ts";
 import { RETIRE_KIND } from "../store/retirements.ts";
 import { ART, GAME, GAMEPLAY, storeFixture, TECH } from "../store/testStore.ts";
 import { DetailedStoreError } from "../store/types.ts";
-import { commit, GAME as SAMPLE, git, IDS, KIT, liveFixture, ROLES } from "../work/testLive.ts";
+import { commit, CREWS, GAME as SAMPLE, git, IDS, KIT, liveFixture } from "../work/testLive.ts";
 import { retireApp } from "./retire.ts";
 
 type Run = (...argv: string[]) => Promise<{
@@ -67,7 +67,7 @@ function append(root: string, events: readonly { kind: string; key: string; payl
     for (const event of events) {
       store.append({
         ...event,
-        actor: { nativeId: null, role: "game-coordinator" },
+        actor: { conversation: null, crew: "game-coordinator" },
         payload: { ...event.payload },
       });
     }
@@ -132,7 +132,7 @@ describe("app retire", () => {
     const coordinator = cli(root, IDS.coordinator);
     const operator = cli(root);
     append(root, [
-      ...work(SAMPLE, "sg-0001", ROLES.tech, true),
+      ...work(SAMPLE, "sg-0001", CREWS.tech, true),
       ...work("old-kit", "ok-0001", "old-kit", true),
       {
         key: "wake.claimed:w-1",
@@ -142,7 +142,7 @@ describe("app retire", () => {
           count: 1,
           harness: "claude",
           messages: [],
-          role: ROLES.tech,
+          crew: CREWS.tech,
           session: TECH_SESSION,
           wake: "w-1",
         },
@@ -153,8 +153,8 @@ describe("app retire", () => {
         payload: {
           blocker: null,
           detail: "wake-server-stale",
-          outcome: "guarded",
-          role: ROLES.tech,
+          outcome: "refused",
+          crew: CREWS.tech,
           wake: "w-1",
         },
       },
@@ -168,7 +168,7 @@ describe("app retire", () => {
       "msg",
       "send",
       "--to",
-      ROLES.coordinator,
+      CREWS.coordinator,
       "--body",
       "Done.",
     );
@@ -187,8 +187,8 @@ describe("app retire", () => {
     const event = retiredEvents(root);
     expect(event).toHaveLength(1);
     expect(event[0]).toMatchObject({
-      actor: { role: ROLES.coordinator },
-      payload: { app: SAMPLE, roles: [ROLES.art, ROLES.tech] },
+      actor: { crew: CREWS.coordinator },
+      payload: { app: SAMPLE, crews: [CREWS.art, CREWS.tech] },
     });
     const wake = wakeFilePath(layout, TECH_SESSION);
     expect(retired.json).toEqual({
@@ -198,21 +198,21 @@ describe("app retire", () => {
       registry: { revision: 2 },
       removed: [wakeServerPath(layout, TECH_SESSION), wake, wake.replace(/\.json$/u, ".lock")],
       resumed: false,
-      roles: [ROLES.art, ROLES.tech],
+      crews: [CREWS.art, CREWS.tech],
       schema: 1,
     });
     expect(event[0]!.key).toMatch(new RegExp(`^app\\.retired:${SAMPLE}:[0-9a-f-]{36}$`, "u"));
     const configured = JSON.parse(readFileSync(layout.configFile, "utf8"));
     expect(Object.keys(configured.apps)).toEqual([KIT, "game-coordinator"]);
     const registry = readRegistry(loadLayout(root));
-    expect(registry.sessions.map(({ crew }) => crew).sort()).toEqual([ROLES.coordinator, KIT]);
+    expect(registry.sessions.map(({ crew }) => crew).sort()).toEqual([CREWS.coordinator, KIT]);
     expect(existsSync(wake)).toBe(false);
     expect(existsSync(join(layout.varDir, "retire", `${SAMPLE}.json`))).toBe(false);
 
     // History reads; the retired app's records leave work list, an unconfigured app's stay.
     const history = await operator("msg", "history");
     expect(history.code, history.err).toBe(EXIT_OK);
-    expect(history.out).toContain(ROLES.tech);
+    expect(history.out).toContain(CREWS.tech);
     expect(await closedIds()).toEqual(expect.arrayContaining(["ok-0001"]));
     expect(await closedIds()).not.toContain("sg-0001");
     expect(await staleSessions()).toEqual([]);
@@ -253,16 +253,16 @@ describe("app retire", () => {
     writeFileSync(join(second, ".gitignore"), "/.coordination-kit/\n");
     writeFileSync(
       join(second, "coordination-kit.json"),
-      `${JSON.stringify({ apps: { [SAMPLE]: entry, second: { path: "." } }, schema: 2 })}\n`,
+      `${JSON.stringify({ apps: { [SAMPLE]: entry, second: { path: "." } }, schema: 3 })}\n`,
     );
-    const elsewhere = await cli(second, IDS.tech)("crew", "join", ROLES.tech);
+    const elsewhere = await cli(second, IDS.tech)("crew", "join", CREWS.tech);
     expect(elsewhere.code, elsewhere.err).toBe(EXIT_OK);
     writeFileSync(
       layout.configFile,
       `${JSON.stringify({ ...configured, apps: { ...configured.apps, [SAMPLE]: entry } }, null, 2)}\n`,
     );
     expect(await closedIds()).toContain("sg-0001");
-    const rejoined = await cli(root, IDS.tech)("crew", "join", ROLES.tech);
+    const rejoined = await cli(root, IDS.tech)("crew", "join", CREWS.tech);
     expect(rejoined.code, rejoined.err).toBe(EXIT_OK);
     const again = await coordinator("app", "retire", SAMPLE);
     expect(again.code, again.err).toBe(EXIT_OK);
@@ -317,7 +317,7 @@ describe("app retire", () => {
     expect(listed.json!.items).toMatchObject([{ app: "paint-kit", id: "sk-0001" }]);
     const retired = await operator("app", "retire", "paint-kit");
     expect(retired.code, retired.err).toBe(EXIT_OK);
-    expect(retiredEvents(root)[0]?.payload).toEqual({ app: "paint-kit", roles: ["paint-kit"] });
+    expect(retiredEvents(root)[0]?.payload).toEqual({ app: "paint-kit", crews: ["paint-kit"] });
     const closed = await operator("work", "list", "--state", "closed");
     expect(closed.code, closed.err).toBe(EXIT_OK);
     expect(closed.json!.items).toEqual([]);
@@ -356,7 +356,7 @@ function claudeFixture() {
 }
 
 describe("app retire blockers", () => {
-  const TECH_ROLE = `${GAME}/tech`;
+  const TECH_CREW = `${GAME}/tech`;
 
   it.each<[string, (fixture: ReturnType<typeof claudeFixture>) => Promise<void> | void, string]>([
     [
@@ -366,7 +366,7 @@ describe("app retire blockers", () => {
           {
             key: "hold.set:c-1",
             kind: "hold.set",
-            payload: { id: "c-1", reason: "Wait", role: "game-coordinator", scope: `app:${GAME}` },
+            payload: { id: "c-1", reason: "Wait", crew: "game-coordinator", scope: `app:${GAME}` },
           },
         ]),
       "hold release c-1",
@@ -381,7 +381,7 @@ describe("app retire blockers", () => {
             payload: {
               id: "c-2",
               reason: "Wait",
-              role: "game-coordinator",
+              crew: "game-coordinator",
               scope: `work:${GAME}:adw-0001`,
             },
           },
@@ -400,7 +400,7 @@ describe("app retire blockers", () => {
     [
       "message",
       async ({ root }) => {
-        const sent = await cli(root)("msg", "send", "--to", TECH_ROLE, "--body", "Go.");
+        const sent = await cli(root)("msg", "send", "--to", TECH_CREW, "--body", "Go.");
         expect(sent.code, sent.err).toBe(EXIT_OK);
       },
       "msg close ",
@@ -408,21 +408,21 @@ describe("app retire blockers", () => {
     [
       "message",
       async ({ root }) => {
-        const sent = await cli(root)("msg", "send", "--to", TECH_ROLE, "--body", "Go.");
+        const sent = await cli(root)("msg", "send", "--to", TECH_CREW, "--body", "Go.");
         expect(sent.code, sent.err).toBe(EXIT_OK);
-        // Collected but not closed.
+        // Taken but not closed.
         expect((await cli(root, TECH)("msg", "inbox")).code).toBe(EXIT_OK);
       },
       "msg close ",
     ],
     [
       "work",
-      ({ root }) => append(root, work(GAME, "adw-0001", TECH_ROLE, false)),
+      ({ root }) => append(root, work(GAME, "adw-0001", TECH_CREW, false)),
       `work close ${GAME}:adw-0001`,
     ],
     [
       "work",
-      ({ root }) => append(root, work("art-kit", "ak-0001", TECH_ROLE, false)),
+      ({ root }) => append(root, work("art-kit", "ak-0001", TECH_CREW, false)),
       "work close art-kit:ak-0001",
     ],
     [
@@ -461,11 +461,11 @@ describe("app retire blockers", () => {
   it("names every blocker at once in its refusal line", async () => {
     const { root } = claudeFixture();
     append(root, [
-      ...work(GAME, "adw-0001", TECH_ROLE, false),
+      ...work(GAME, "adw-0001", TECH_CREW, false),
       {
         key: "hold.set:t-1",
         kind: "hold.set",
-        payload: { id: "t-1", reason: "Wait", role: TECH_ROLE, scope: "crew" },
+        payload: { id: "t-1", reason: "Wait", crew: TECH_CREW, scope: "crew" },
       },
     ]);
     const refused = await cli(root)("app", "retire", GAME);
@@ -554,7 +554,7 @@ function once(spy: {
 }
 
 describe("app retire interruptions", () => {
-  const roles = [`${GAME}/art`, `${GAME}/gameplay`, `${GAME}/tech`];
+  const crews = [`${GAME}/art`, `${GAME}/gameplay`, `${GAME}/tech`];
 
   it.each([
     [
@@ -584,7 +584,7 @@ describe("app retire interruptions", () => {
     }
     const finished = await operator("app", "retire", GAME);
     expect(finished.code, finished.err).toBe(EXIT_OK);
-    expect(finished.json).toMatchObject({ app: GAME, resumed, roles });
+    expect(finished.json).toMatchObject({ app: GAME, resumed, crews });
     expect(Object.keys(loadLayout(root).config.apps)).not.toContain(GAME);
     expect(readRegistry(loadLayout(root)).sessions.map(({ crew }) => crew)).toEqual([
       "game-coordinator",
@@ -602,7 +602,7 @@ describe("app retire interruptions", () => {
     const before = readFileSync(layout.configFile, "utf8");
     expect(await cli(root)("app", "retire", "art-kit")).toMatchObject({
       code: EXIT_REFUSED,
-      err: `{"error":"registry-role-unconfigured","reason":"${GAME}/tech"}\n`,
+      err: `{"error":"registry-crew-unconfigured","reason":"${GAME}/tech"}\n`,
     });
     expect(readFileSync(layout.configFile, "utf8")).toBe(before);
     expect(existsSync(join(layout.varDir, "retire"))).toBe(false);
@@ -626,7 +626,7 @@ describe("app retire interruptions", () => {
     ]);
     const retired = await cli(root)("app", "retire", GAME);
     expect(retired.code, retired.err).toBe(EXIT_OK);
-    expect(retired.json).toMatchObject({ registry: { revision: 2 }, resumed: false, roles });
+    expect(retired.json).toMatchObject({ registry: { revision: 2 }, resumed: false, crews });
     expect(readRegistry(loadLayout(root)).sessions.map(({ crew }) => crew)).not.toContain(
       `${GAME}/tech`,
     );

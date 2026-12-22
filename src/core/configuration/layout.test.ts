@@ -5,12 +5,12 @@ import { describe, expect, it } from "vitest";
 
 import { makeFixture, writeFixtureJson } from "../testFixtures.ts";
 import {
+  appCrewKeys,
   appLayout,
-  appRoleKeys,
+  crewKeys,
   loadLayout,
   projectApp,
   projectSettings,
-  roleKeys,
   rootApp,
   UnknownApp,
 } from "./layout.ts";
@@ -19,14 +19,14 @@ const appConfig = {
   apps: {
     coordinator: { path: ".", short: "coord" },
     dashboard: {
-      defaultRole: "tech",
+      defaultCrew: "tech",
       name: "Dashboard",
       short: "dash",
       path: "../dashboard",
-      roles: ["operator", "tech"],
+      crews: ["operator", "tech"],
     },
   },
-  schema: 2,
+  schema: 3,
 } as const;
 
 describe("layout", () => {
@@ -48,12 +48,12 @@ describe("layout", () => {
       repo: join(base, "dashboard"),
     });
     expect(() => appLayout(layout, "constructor")).toThrow(UnknownApp);
-    expect(roleKeys(layout.config)).toEqual([
+    expect(crewKeys(layout.config)).toEqual([
       "coordinator",
       "dashboard/operator",
       "dashboard/tech",
     ]);
-    expect(appRoleKeys(layout.config, "dashboard")).toEqual([
+    expect(appCrewKeys(layout.config, "dashboard")).toEqual([
       "dashboard/operator",
       "dashboard/tech",
     ]);
@@ -72,11 +72,11 @@ describe("layout", () => {
     writeFixtureJson(join(root, "coordination-kit.json"), {
       apps: { dashboard: { path: ".", short: "dash" } },
       review: [],
-      schema: 2,
+      schema: 3,
     });
     const layout = loadLayout(root);
     expect(projectApp(layout)).toBe("dashboard");
-    expect(projectSettings(layout)?.project).toEqual({ id: "dashboard", roles: ["dashboard"] });
+    expect(projectSettings(layout)?.project).toEqual({ id: "dashboard", crews: ["dashboard"] });
     expect(appLayout(layout, "dashboard").repo).toBe(root);
   });
 
@@ -87,10 +87,10 @@ describe("layout", () => {
           apps: Object.fromEntries(
             Object.entries(paths).map(([id, path]) => [
               id,
-              { defaultRole: id, name: id, path, roles: [id], short: id, workSync: false },
+              { defaultCrew: id, name: id, path, crews: [id], short: id, workSync: false },
             ]),
           ),
-          schema: 2,
+          schema: 3,
         },
       });
     for (const path of [".", "./", "apps/..", "./apps/../"]) {
@@ -103,15 +103,15 @@ describe("layout", () => {
         config: {
           apps: {
             only: {
-              defaultRole: "only",
+              defaultCrew: "only",
               name: "only",
               path: "./",
-              roles: ["only"],
+              crews: ["only"],
               short: "only",
               workSync: false,
             },
           },
-          schema: 2,
+          schema: 3,
         },
       }),
     ).toBe("only");

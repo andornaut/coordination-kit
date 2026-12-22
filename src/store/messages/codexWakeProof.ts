@@ -7,8 +7,8 @@ import type { StoredEvent } from "../types.ts";
 export function codexWakeProof(event: StoredEvent | undefined): CodexQueueProof | undefined {
   if (
     event?.kind !== "wake.completed" ||
-    event.actor.role !== null ||
-    event.actor.nativeId !== null ||
+    event.actor.crew !== null ||
+    event.actor.conversation !== null ||
     event.actor.worker !== undefined
   ) {
     return undefined;

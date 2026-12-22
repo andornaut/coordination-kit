@@ -5,7 +5,7 @@ import type { Actor, StoredEvent } from "../types.ts";
 
 export function recordSession(
   store: Store,
-  actor: Actor & { readonly role: string; readonly nativeId: string },
+  actor: Actor & { readonly crew: string; readonly conversation: string },
   input: {
     readonly key: string;
     readonly harness: Harness;
@@ -20,10 +20,10 @@ export function recordSession(
     key: `session.started:${input.key}`,
     kind: "session.started",
     payload: {
+      conversation: actor.conversation,
       harness: input.harness,
-      nativeId: actor.nativeId,
       ...(input.replaced === undefined ? {} : { replaced: input.replaced }),
-      role: actor.role,
+      crew: actor.crew,
       session: input.session,
       version: input.version,
     },

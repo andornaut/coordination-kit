@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { ROLE_KEY_PATTERN } from "../core/address.ts";
+import { CREW_KEY_PATTERN } from "../core/address.ts";
 import { WORK_ID } from "../core/ids.ts";
 import { type PrivateText, privateText } from "../core/privateText.ts";
 import { parseDecisions } from "./decisions.ts";
@@ -59,15 +59,15 @@ const PRIVATE_TEXT_MESSAGES: Readonly<Record<PrivateText, string>> = {
 const KNOWN_FIELDS: ReadonlySet<string> = new Set([...REQUIRED_FIELDS, ...OPTIONAL_FIELDS]);
 
 /**
- * Why a work file's `owner` is invalid, or null: it must be an address, `APP` or `APP/ROLE`, and
- * with the app known, name one of its roles.
+ * Why a work file's `owner` is invalid, or null: it must be an address, `APP` or `APP/CREW`, and
+ * with the app known, name one of its crews.
  */
 function ownerProblem(owner: FrontMatterValue, app: OwnerApp | undefined): string | null {
-  if (typeof owner !== "string" || !ROLE_KEY_PATTERN.test(owner)) {
-    return "owner must be an address: APP or APP/ROLE";
+  if (typeof owner !== "string" || !CREW_KEY_PATTERN.test(owner)) {
+    return "crew must be an address: APP or APP/CREW";
   }
   if (app !== undefined && ownerAddress(app, owner) === null) {
-    return `owner must name one role of ${app.id}: ${app.id}/ROLE, or ${app.id} for a single-role app`;
+    return `crew must name one crew of ${app.id}: ${app.id}/CREW, or ${app.id} for a single-crew app`;
   }
   return null;
 }
@@ -121,7 +121,7 @@ function frontMatterFindings(file: WorkFile, app: OwnerApp | undefined): Finding
       path,
     });
   }
-  const owner = fields.owner === undefined ? null : ownerProblem(fields.owner, app);
+  const owner = fields.crew === undefined ? null : ownerProblem(fields.crew, app);
   if (owner !== null) {
     findings.push({ code: "field-invalid", message: owner, path });
   }
@@ -232,7 +232,7 @@ function order(left: Finding, right: Finding): number {
 
 /**
  * Check the work files and convention document under `root`. With `app`, each `owner` must also
- * name one of its roles. `hostname`, this machine's host name, is private text like a
+ * name one of its crews. `hostname`, this machine's host name, is private text like a
  * home-directory path or a UUID.
  */
 export function checkWork(hostname: string, root: string, app?: OwnerApp): WorkCheck {

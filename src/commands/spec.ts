@@ -44,7 +44,8 @@ const VALUES: Readonly<Record<string, string>> = {
   app: "ID",
   body: "TEXT",
   "body-file": "FILE",
-  by: "user|ROLE",
+  by: "user|CREW",
+  crew: "CREW",
   "depends-on": "[APP:]WORK_ID",
   evidence: "REF",
   from: "ADDRESS",
@@ -57,7 +58,6 @@ const VALUES: Readonly<Record<string, string>> = {
   owner: "ADDRESS",
   poll: "DURATION",
   reason: "TEXT",
-  role: "ROLE",
   since: "ISO_TIMESTAMP",
   "superseded-by": "ID",
   supersedes: "D<N>",
@@ -92,7 +92,7 @@ const INBOX = {
 /* eslint-disable sort-keys -- Specification order is the public command help order. */
 export const SPECS = {
   init: {
-    forms: [["app?", "name?", "short?", "role?"]],
+    forms: [["app?", "name?", "short?", "crew?"]],
     group: "project",
     options: INIT_OPTIONS,
     summary: "set up Coordination Kit in a Git repository, defaulting the app ID from its checkout",
@@ -109,7 +109,7 @@ export const SPECS = {
     options: MSG_SEND_OPTIONS,
     summary:
       "store a message from your crew, the operator or --from to a crew, an item, every session of " +
-      "a crew or one session, then attempt its guarded wakes; exit 3 is a permanent refusal",
+      "a crew or one session, then attempt its wakes; exit 3 is a permanent refusal",
     values: { broadcast: "CREW", session: "NAME", to: "ADDRESS|APP:WORK_ID" },
   },
   "msg inbox": INBOX,
@@ -129,7 +129,7 @@ export const SPECS = {
     options: MSG_CLOSE_OPTIONS,
     summary:
       "close as handled or superseded, optionally citing the linked user answer as question:ID " +
-      "evidence, or continue a collected original in live work, a pending decision or a successor",
+      "evidence, or continue a taken message in live work, a pending decision or a successor",
     values: {
       acceptance: "MESSAGE_ID",
       continue: "work:[APP:]WORK_ID|question:ID|message:ID",
@@ -140,7 +140,7 @@ export const SPECS = {
     forms: [["id?", "since?", "limit?"]],
     group: "msg",
     options: MSG_HISTORY_OPTIONS,
-    summary: "read message event metadata in order, optionally touching the addressed roles",
+    summary: "read message event metadata in order, optionally touching the addressed crews",
     values: { id: "ADDRESS" },
   },
   "store rebuild": {
@@ -165,7 +165,7 @@ export const SPECS = {
     group: "decisions",
     options: QUESTION_OPEN_OPTIONS,
     summary:
-      "record your session role's prompt and choices, optionally linking a collected original " +
+      "record your session crew's prompt and choices, optionally linking a taken message " +
       "for msg close --question",
     values: { message: "UUID" },
   },
@@ -211,7 +211,7 @@ export const SPECS = {
     forms: [["id?", "state?"]],
     group: "decisions",
     options: HOLD_LIST_OPTIONS,
-    summary: "list holds in setting order, optionally owned by or holding the addressed roles",
+    summary: "list holds in setting order, optionally owned by or holding the addressed crews",
     values: { id: "ADDRESS", state: "active|released" },
   },
   "crew join": {
@@ -254,7 +254,7 @@ export const SPECS = {
     options: RENAME_OPTIONS,
     summary:
       "rename a crew of an app in the configuration, the registry, the store's history and the " +
-      "work files' owners",
+      "work files' crews",
   },
   "session rebind": {
     forms: [["SESSION", "from", "to"]],
@@ -275,7 +275,7 @@ export const SPECS = {
     options: RENAME_OPTIONS,
     summary:
       "rename an app in the configuration, the registry, the store's history and the work " +
-      "files' owners",
+      "files' crews",
   },
   "app retire": {
     forms: [["APP"]],
@@ -309,7 +309,7 @@ export const SPECS = {
     forms: [["[APP]"]],
     group: "check",
     options: CHECK_OPTIONS,
-    summary: "validate work files, role instructions, remotes and documentation links",
+    summary: "validate work files, crew instructions, remotes and documentation links",
   },
   "work list": {
     forms: [["[TEXT]"], ["state?"], ["state=closed", "since?", "audit?"]],
@@ -335,7 +335,7 @@ export const SPECS = {
     summary: "print a work-file item's store events in order",
   },
   "work new": {
-    forms: [["WORK", "title", "scope", "owner?", "ai-review?", "approved?"]],
+    forms: [["WORK", "title", "scope", "crew?", "ai-review?", "approved?"]],
     group: "work",
     options: WORK_NEW_OPTIONS,
     summary:
@@ -369,7 +369,7 @@ export const SPECS = {
     group: "work",
     options: WORK_BLOCK_OPTIONS,
     summary:
-      "record a work-file item blocked, with a reason and an optional role that can clear it",
+      "record a work-file item blocked, with a reason and an optional crew that can clear it",
   },
   "work unblock": {
     forms: [["WORK"]],

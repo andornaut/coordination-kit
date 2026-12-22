@@ -3,9 +3,9 @@
 import type { ProjectionIndex } from "../projectionIndex.ts";
 import { secretShape } from "../secrets.ts";
 import {
+  CREW,
   type JsonObject,
   type Projection,
-  ROLE,
   type StoredEvent,
   type WakeBlocker,
 } from "../types.ts";
@@ -35,7 +35,7 @@ export function safeWakeBlocker(input: unknown, owner: string): WakeBlocker | nu
   if (
     value === null ||
     value.owner !== owner ||
-    !ROLE.test(owner) ||
+    !CREW.test(owner) ||
     typeof value.kind !== "string" ||
     !BLOCKER_KINDS.includes(value.kind) ||
     !safeId(value.id)
@@ -46,13 +46,13 @@ export function safeWakeBlocker(input: unknown, owner: string): WakeBlocker | nu
 }
 
 function exactMessages(index: ProjectionIndex, event: StoredEvent): void {
-  const { blocker, messages, role, wake } = event.payload;
-  if (!Array.isArray(messages) || typeof role !== "string" || typeof wake !== "string") {
+  const { blocker, crew, messages, wake } = event.payload;
+  if (!Array.isArray(messages) || typeof crew !== "string" || typeof wake !== "string") {
     return;
   }
-  const safe = safeWakeBlocker(blocker, role);
+  const safe = safeWakeBlocker(blocker, crew);
   for (const id of messages) {
-    if (typeof id !== "string" || index.get("messages", [id])?.to_role !== role) {
+    if (typeof id !== "string" || index.get("messages", [id])?.to_crew !== crew) {
       continue;
     }
     const key = [id, wake];
@@ -81,9 +81,9 @@ export const MESSAGE_WAKE_PROJECTION: Projection = {
     "wake.claimed": exactMessages,
     "wake.coalesced": exactMessages,
     "wake.completed": (index, event) => {
-      const { blocker, role, wake } = event.payload;
-      if (typeof role === "string" && typeof wake === "string") {
-        const safe = encode(safeWakeBlocker(blocker, role));
+      const { blocker, crew, wake } = event.payload;
+      if (typeof crew === "string" && typeof wake === "string") {
+        const safe = encode(safeWakeBlocker(blocker, crew));
         for (const row of index.rows("message_wakes")) {
           if (row.wake_id === wake && row.coalesced === 0) {
             index.put("message_wakes", [row.message_id!, wake], { ...row, blocker: safe });
@@ -91,7 +91,7 @@ export const MESSAGE_WAKE_PROJECTION: Projection = {
         }
       }
     },
-    "wake.guarded": exactMessages,
+    "wake.refused": exactMessages,
   },
   tables: ["message_wakes"],
 };

@@ -27,17 +27,17 @@ import { localItems, validate } from "../work/journal.ts";
 import { cursorPath } from "../work/sync.ts";
 import {
   commit,
+  CREWS,
   GAME,
   git,
   IDS,
   KIT,
   liveFixture,
   liveIo,
-  ROLES,
   workFile,
 } from "../work/testLive.ts";
 
-const OPERATOR_ACTOR = { nativeId: null, role: OPERATOR };
+const OPERATOR_ACTOR = { conversation: null, crew: OPERATOR };
 
 /** Two clones of a single-app project sharing one bare origin; `workSync` enables work sync. */
 async function fixture(workSync: boolean) {
@@ -57,7 +57,7 @@ async function fixture(workSync: boolean) {
       const code = await main(
         {
           cwd,
-          // The operator: a plain shell with no session binding.
+          // The operator: a plain shell with no session.
           env: { ...process.env, CLAUDE_CODE_SESSION_ID: undefined, CODEX_THREAD_ID: undefined },
           err: (s) => {
             err += s;
@@ -170,7 +170,7 @@ it("keeps offline work, syncs two clones and holds a conflict until it is resolv
     expect(await state(b, "sample-0001")).toBe("started");
     a.block("sample-0001");
     const { tip } = await a.ok("work", "sync");
-    expect(a.git("show", `${tip}:sample-0001.json`)).not.toContain("nativeId");
+    expect(a.git("show", `${tip}:sample-0001.json`)).not.toContain("conversation");
     expect((await b.ok("work", "sync")).tip).toBe(tip);
     expect(await state(b, "sample-0001")).toBe("blocked");
     expect((await b.ok("work", "sync")).tip).toBe(tip);
@@ -309,7 +309,7 @@ it("shares work and its released commit without assignments or private reference
     await run(a, "ready", id, "--summary", "Checked", "--evidence", "private-evidence");
     const { tip } = await run(a, "sync");
     expect(git(a.kit, "show", `${tip}:${id}.json`)).not.toMatch(
-      /private-|nativeId|session|conversation|work\.taken/,
+      /private-|conversation|session|conversation|work\.taken/,
     );
     commit(b.kit, "Older checkout", { [`docs/work/${id}.md`]: null });
     // A checkout without the work file on main does not import the item until it has it.
@@ -338,7 +338,7 @@ it("shares work and its released commit without assignments or private reference
 it("exports one lifecycle for work recorded under a former and the current app ID", () => {
   const store = Store.open(() => new Date(), MEMORY);
   try {
-    const actor = { nativeId: IDS.kit, role: KIT };
+    const actor = { conversation: IDS.kit, crew: KIT };
     const prior = { id: "sk-0001", repository: "old-kit" };
     const current = { id: prior.id, repository: KIT };
     takeAs(store, actor, { owner: KIT, parent: null, ref: prior });
@@ -381,16 +381,16 @@ it("keeps a journal branch per app for apps sharing a checkout", async () => {
           beta: { path: "apps/beta", workSync: true },
           "game-coordinator": { path: ".", short: "coord" },
           [GAME]: {
-            defaultRole: "tech",
+            defaultCrew: "tech",
             name: "Sample",
             short: "sample",
             path: `../${GAME}`,
-            roles: ["art", "tech"],
+            crews: ["art", "tech"],
             workSync: true,
           },
           [KIT]: { path: `../${KIT}`, short: "kit", workSync: true },
         },
-        schema: 2,
+        schema: 3,
       })}\n`,
     });
     const bare = join(fixture.base, "origin");
@@ -421,7 +421,7 @@ it("keeps a journal branch per app for apps sharing a checkout", async () => {
     ).toBe("refs/heads/coordination-kit-work-alpha\nrefs/heads/coordination-kit-work-beta");
     expect(git(bare, "ls-tree", "--name-only", "coordination-kit-work-alpha")).toBe("al-0001.json");
     expect(git(bare, "show", "coordination-kit-work-beta:be-0001.json")).toContain(
-      '"role":"coordination-kit/operator"',
+      '"crew":"coordination-kit/operator"',
     );
     expect((await run(alpha, "sync")).tip).toBe(first.tip);
   } finally {
@@ -496,13 +496,13 @@ describe("work sync against the work file on main", () => {
 
   it("refuses an item whose owner differs from the work file's owner on main", async () => {
     const id = "sg-0001";
-    const tech = workFile(id, "Game item", "approved", { owner: ROLES.tech });
+    const tech = workFile(id, "Game item", "approved", { owner: CREWS.tech });
     const { a, b, cleanup, work } = pair("game", { [id]: tech });
     try {
       expect((await work(a, "take", id)).code).toBe(0);
       expect((await work(a, "sync")).code).toBe(0);
       commit(b.game, "Reassign to art", {
-        [`docs/work/${id}.md`]: workFile(id, "Game item", "approved", { owner: ROLES.art }),
+        [`docs/work/${id}.md`]: workFile(id, "Game item", "approved", { owner: CREWS.art }),
       });
       expect(await work(b, "sync")).toMatchObject({
         code: 1,
@@ -720,7 +720,7 @@ describe("work sync against the work file on main", () => {
         conflicts: [],
         invalid: [{ code: "field-invalid", id: first }],
       });
-      expect(json.invalid[0].message).toContain("owner");
+      expect(json.invalid[0].message).toContain("crew must");
       expect((await work(b, "show", second)).json.record.state).toBe("started");
     } finally {
       cleanup();
@@ -740,7 +740,7 @@ it("restarts from an old journal whose items break the current rules", async () 
           at: "2026-11-01T00:00:00.000Z",
           data: { owner: "sample" },
           kind: "work.started",
-          role: "sample",
+          crew: "sample",
         },
       ],
       id: "dns-renewal",

@@ -16,7 +16,7 @@ const fixture = String.raw`
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
-const [cli, root, cwd, role, first, second, third, childScript] = process.argv.slice(1);
+const [cli, root, cwd, crew, first, second, third, childScript] = process.argv.slice(1);
 process.title = "vibe-rs";
 const markerPath = path.join(root, ".coordination-kit", "mistral-sessions", process.pid + ".json");
 const marker = () => fs.existsSync(markerPath) ? JSON.parse(fs.readFileSync(markerPath, "utf8")) : null;
@@ -25,22 +25,22 @@ const run = (args, input, shell = false, where = cwd) => {
   const result = spawnSync(process.execPath, [cli, "--root", root, ...args], { cwd: where, env, input: input ? JSON.stringify(input) : undefined, encoding: "utf8" });
   return { code: result.status, err: result.stderr, json: result.stdout ? JSON.parse(result.stdout) : null };
 };
-const start = (id, source, nativeCwd = cwd) => run(["crew", "join", role, "--mistral-hook"], { hook_event_name: "session_start", parent_session_id: null, session_id: id, cwd: nativeCwd, source });
-const end = id => run(["session", "end", role], { hook_event_name: "session_end", parent_session_id: null, session_id: id, cwd, reason: "clear" });
+const start = (id, source, nativeCwd = cwd) => run(["crew", "join", crew, "--mistral-hook"], { hook_event_name: "session_start", parent_session_id: null, session_id: id, cwd: nativeCwd, source });
+const end = id => run(["session", "end", crew], { hook_event_name: "session_end", parent_session_id: null, session_id: id, cwd, reason: "clear" });
 const inbox = where => run(["msg", "inbox"], undefined, true, where);
 const report = {};
 report.before = inbox();
 report.start = start(first, "startup");
 report.marker = marker();
-report.child = run(["crew", "join", role, "--mistral-hook"], { hook_event_name: "session_start", parent_session_id: first, session_id: third, cwd, source: "startup" });
+report.child = run(["crew", "join", crew, "--mistral-hook"], { hook_event_name: "session_start", parent_session_id: first, session_id: third, cwd, source: "startup" });
 report.afterChild = marker();
 report.list = run(["crew", "list"]);
-report.check = run(["crew", "check", role]);
+report.check = run(["crew", "check", crew]);
 const subdir = path.join(cwd, "subdir");
 fs.mkdirSync(subdir);
 report.inbox = inbox(subdir);
 report.outside = inbox(root);
-report.cross = run(["crew", "join", role.replace("/tech", "/art")], undefined, true);
+report.cross = run(["crew", "join", crew.replace("/tech", "/art")], undefined, true);
 fs.writeFileSync(markerPath, JSON.stringify({ ...marker(), startTime: "0" }));
 report.reused = inbox();
 fs.writeFileSync(markerPath, JSON.stringify(report.marker));
@@ -70,7 +70,7 @@ process.on("message", action => {
     // Simulate two active markers from an older writer before the uniqueness fence.
     const stat = fs.readFileSync("/proc/self/stat", "utf8");
     const startTime = stat.slice(stat.lastIndexOf(")") + 2).trim().split(/\s+/)[19];
-    fs.writeFileSync(markerPath, JSON.stringify({ schema: 1, role, cwd, nativeId: first, pid: process.pid, startTime, active: true }));
+    fs.writeFileSync(markerPath, JSON.stringify({ schema: 1, crew, cwd, conversation: first, pid: process.pid, startTime, active: true }));
     process.send({ reply: inbox() });
   }
   if (action === "end") process.send({ reply: end(first) });
@@ -84,7 +84,7 @@ const { spawn } = require("node:child_process");
 const { once } = require("node:events");
 (async () => {
   const report = { first: start(first, "startup") };
-  const child = spawn(process.execPath, ["-e", childScript, cli, root, cwd, role, first, second, third], { cwd, env: { HOME: process.env.HOME, PATH: process.env.PATH }, stdio: ["ignore", "ignore", "inherit", "ipc"] });
+  const child = spawn(process.execPath, ["-e", childScript, cli, root, cwd, crew, first, second, third], { cwd, env: { HOME: process.env.HOME, PATH: process.env.PATH }, stdio: ["ignore", "ignore", "inherit", "ipc"] });
   const ask = async action => {
     const reply = once(child, "message");
     child.send(action);
@@ -123,7 +123,7 @@ describe("Mistral native hook wire", () => {
   const workspace = workspaces();
   it("joins on startup, fences inactive and stale evidence, and moves on an exact same-process clear", () => {
     const ws = workspace();
-    const role = `${ws.game}/tech`;
+    const crew = `${ws.game}/tech`;
     const result = spawnSync(
       process.execPath,
       [
@@ -132,7 +132,7 @@ describe("Mistral native hook wire", () => {
         join(KIT_ROOT, "dist", "cli.js"),
         ws.coordinator,
         ws.repo,
-        role,
+        crew,
         FIRST,
         SECOND,
         THIRD,
@@ -150,15 +150,15 @@ describe("Mistral native hook wire", () => {
     expect(report.start).toMatchObject({
       code: 0,
       json: {
-        crew: role,
+        crew: crew,
         joined: true,
         session: { conversation: FIRST, harness: "mistral", name: "fixture-tech" },
       },
     });
     expect(report.marker).toMatchObject({
       schema: 1,
-      role,
-      nativeId: FIRST,
+      crew,
+      conversation: FIRST,
       cwd: ws.repo,
       active: true,
       pid: expect.any(Number),
@@ -166,8 +166,8 @@ describe("Mistral native hook wire", () => {
     });
     expect(report.child.err).toContain("caller-unbound");
     expect(report.afterChild).toEqual(report.marker);
-    expect(mistralSession(report.list, role)).toEqual({
-      nativeId: FIRST,
+    expect(mistralSession(report.list, crew)).toEqual({
+      conversation: FIRST,
       cwd: ws.repo,
       pid: report.marker.pid,
       startTime: report.marker.startTime,
@@ -176,13 +176,13 @@ describe("Mistral native hook wire", () => {
       ok: true,
       sessions: [{ exists: true, running: true, socket: null }],
     });
-    expect(report.inbox).toMatchObject({ code: 0, json: { crew: role } });
+    expect(report.inbox).toMatchObject({ code: 0, json: { crew: crew } });
     expect(report.outside.err).toContain("caller-unbound");
     expect(report.cross.err).toContain("session-in-crew");
     expect(report.reused.err).toContain("caller-unbound");
     expect(report.end.json).toMatchObject({
       conversation: FIRST,
-      crew: role,
+      crew: crew,
       retired: true,
       schema: 1,
     });
@@ -193,23 +193,23 @@ describe("Mistral native hook wire", () => {
       session: { conversation: SECOND },
     });
     expect(report.staleEnd.json).toMatchObject({ conversation: FIRST, retired: false });
-    expect(report.afterClear).toMatchObject({ nativeId: SECOND, active: true });
+    expect(report.afterClear).toMatchObject({ conversation: SECOND, active: true });
     expect(report.afterClearInbox.code).toBe(0);
     expect(report.badStart.err).toContain("caller-unbound");
-    expect(report.afterFailedStart).toMatchObject({ nativeId: SECOND, active: false });
+    expect(report.afterFailedStart).toMatchObject({ conversation: SECOND, active: false });
     expect(report.afterFailedInbox.err).toContain("caller-unbound");
     expect(report.retry.json).toMatchObject({
       cleared: { from: SECOND },
       session: { conversation: THIRD },
     });
-    expect(report.final).toMatchObject({ nativeId: THIRD, active: true });
+    expect(report.final).toMatchObject({ conversation: THIRD, active: true });
     expect(ws.registry().sessions).toMatchObject([
       { conversation: THIRD, hookedAt: expect.any(String) as string },
     ]);
   });
   it("refuses duplicate live UUIDs for both callers and permits retry after the ambiguity clears", () => {
     const ws = workspace();
-    const role = `${ws.game}/tech`;
+    const crew = `${ws.game}/tech`;
     const result = spawnSync(
       process.execPath,
       [
@@ -218,7 +218,7 @@ describe("Mistral native hook wire", () => {
         join(KIT_ROOT, "dist", "cli.js"),
         ws.coordinator,
         ws.repo,
-        role,
+        crew,
         FIRST,
         SECOND,
         THIRD,
@@ -239,11 +239,11 @@ describe("Mistral native hook wire", () => {
     expect(report.duplicateInbox.reply.err).toContain("caller-unbound");
     expect(report.rejectedClear.reply.err).toContain("caller-unbound");
     expect(report.rejectedClear.marker).toBeNull();
-    expect(mistralSession(report.afterRejectedClear, role)!.nativeId).toBe(FIRST);
+    expect(mistralSession(report.afterRejectedClear, crew)!.conversation).toBe(FIRST);
     expect(report.firstInbox.code).toBe(0);
     expect(report.ambiguousChild.reply.err).toContain("caller-unbound");
     expect(report.ambiguousParent.err).toContain("caller-unbound");
-    expect(mistralSession(report.ambiguousList, role)).toBeNull();
+    expect(mistralSession(report.ambiguousList, crew)).toBeNull();
     expect(report.childEnd.reply.json.retired).toBe(true);
     expect(report.restoredParent.code).toBe(0);
     expect(report.parentEnd.json.retired).toBe(true);

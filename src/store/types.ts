@@ -1,13 +1,13 @@
 // Shared store types and errors.
-import { ROLE_KEY_PATTERN } from "../core/address.ts";
+import { CREW_KEY_PATTERN } from "../core/address.ts";
 import type { Actor } from "../registry/schema.ts";
 import type { ProjectionIndex } from "./projectionIndex.ts";
 
 export type { Actor } from "../registry/schema.ts";
 
 export const STORE_SCHEMA = 1;
-/** A stored role key: `APP` or `APP/ROLE`. */
-export const ROLE = ROLE_KEY_PATTERN;
+/** A stored crew key: `APP` or `APP/CREW`. */
+export const CREW = CREW_KEY_PATTERN;
 /** The `prev_hash` of the first event. */
 export const GENESIS = "0".repeat(64);
 
@@ -115,7 +115,7 @@ export interface MessageView {
   readonly id: string;
   readonly from: string;
   /**
-   * The conversation that sent a `verified` original: the sender's bound session. Null for a
+   * The conversation that sent a `verified` message: the sender's bound session. Null for a
    * `declared` sender and for Coordination Kit itself.
    */
   readonly fromConversation: string | null;
@@ -135,8 +135,8 @@ export interface MessageView {
   readonly closedAt: string | null;
   readonly bodySha256: string;
   /**
-   * `verified` when the sending session's binding was the sender, or Coordination Kit itself sent
-   * it; `declared` when the sender was named with `--from` or recorded without a binding.
+   * `verified` when the sending session was the sender, or Coordination Kit itself sent
+   * it; `declared` when the sender was named with `--from` or recorded without a session.
    */
   readonly senderVerification: "verified" | "declared";
   readonly links: readonly MessageLink[];
@@ -147,7 +147,7 @@ export interface MessageView {
   readonly body?: string;
 }
 
-export type WakeOutcome = "accepted" | "guarded" | "failed" | "ambiguous";
+export type WakeOutcome = "accepted" | "refused" | "failed" | "ambiguous";
 
 export interface WorkRef {
   readonly repository: string;
@@ -184,7 +184,7 @@ export interface MessageWakeView {
   readonly reason: string | null;
   readonly blocker: WakeBlocker | null;
   readonly nextAction:
-    "collect-at-safe-boundary" | "reconcile-without-resending" | "reconcile-original" | "none";
+    "take-at-safe-boundary" | "reconcile-without-resending" | "reconcile-message" | "none";
 }
 
 export interface UnreadMessage {

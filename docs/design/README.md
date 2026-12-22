@@ -8,7 +8,7 @@ sets the trust and upgrade rules every area follows; it is in the source reposit
 
 | Area                              | Covers                                                                 | Topic docs                                                                            |
 | --------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| [coordination](coordination.md)   | Session identity, role instructions, `check`, `work list` and `status` | [work files](../reference/work-files.md), [commands](../reference/commands.md)        |
+| [coordination](coordination.md)   | Session identity, crew instructions, `check`, `work list` and `status` | [work files](../reference/work-files.md), [commands](../reference/commands.md)        |
 | [messages](messages.md)           | Store messages: send, pull, close, wakes and the wake channel          | [messages](../reference/messages.md), [commands](../reference/commands.md)            |
 | [registry](registry.md)           | The crew registry, crew join, send-time resolution and checks          | [registry](../reference/registry.md)                                                  |
 | [work-protocol](work-protocol.md) | Work items and their supporting records                                | [work files](../reference/work-files.md), [store](../reference/store.md#work-records) |

@@ -20,7 +20,7 @@ export const STATUSES = [
 ] as const;
 export const REQUIRED_FIELDS = ["id", "title", "status"] as const;
 /** `approved` is accepted on existing files and never required. */
-export const OPTIONAL_FIELDS = ["approved", "related", "supersedes", "owner", "ai-review"] as const;
+export const OPTIONAL_FIELDS = ["approved", "related", "supersedes", "crew", "ai-review"] as const;
 
 export type FrontMatterValue = string | readonly string[];
 

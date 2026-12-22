@@ -3,7 +3,7 @@
 // the store. `status` reads only the store views. Both are read-only, and neither reads Git history.
 import { basename } from "node:path";
 
-import { isMalformedAddress, resolveTargets, splitRoleKey } from "../core/address.ts";
+import { isMalformedAddress, resolveTargets, splitCrewKey } from "../core/address.ts";
 import type { Io } from "../core/cli/io.ts";
 import { type Layout, loadLayout, rootApp } from "../core/configuration/layout.ts";
 import { workspaceWakePaused } from "../core/configuration/workspaceWake.ts";
@@ -15,7 +15,7 @@ import type { WorkRecord } from "../store/work-records/work.ts";
 import {
   type App,
   appNamed,
-  appOfRoleKey,
+  appOfCrewKey,
   defaultBranchRef,
   listApps,
   workDirectory,
@@ -45,7 +45,7 @@ interface AppStatus {
   readonly name: string;
   readonly path: string;
   readonly checkout: string | null;
-  readonly roles: readonly string[];
+  readonly crews: readonly string[];
   readonly status: "available" | "unavailable";
   readonly reason: string | null;
   /** The default branch's commit; null without one. */
@@ -100,7 +100,7 @@ export interface StatusReport {
   readonly schema: typeof STATUS_SCHEMA;
   readonly root: string;
   readonly store: StoreWorkSnapshot["state"];
-  /** `APP` for the whole app, `APP/ROLE` for one role; null for every app. */
+  /** `APP` for the whole app, `APP/CREW` for one crew; null for every app. */
   readonly filters: { readonly address: string | null };
   readonly pendingQuestions: readonly QuestionView[];
   readonly unread: readonly UnreadMessage[];
@@ -248,11 +248,11 @@ function readApp(
   const base: AppStatus = {
     app: app.id,
     checkout: app.checkout,
+    crews: app.crews,
     main: null,
     name: app.name,
     path: app.path,
     reason: app.reason,
-    roles: app.roles,
     status: "unavailable",
   };
   if (app.reason !== null || app.checkout === null) {
@@ -324,16 +324,16 @@ export function collectInventory(context: StatusContext, root: string): WorkInve
 }
 
 /**
- * The selected apps and, for `APP/ROLE` of a multi-role app, the role whose items are kept. `APP`
- * and a single-role app select the whole app.
+ * The selected apps and, for `APP/CREW` of a multi-crew app, the crew whose items are kept. `APP`
+ * and a single-crew app select the whole app.
  */
 function selectScope<T extends ScopeApp>(
   layout: Layout,
   apps: readonly T[],
   address: string | null,
-): { apps: ReadonlySet<T>; role: string | null } {
+): { apps: ReadonlySet<T>; crew: string | null } {
   if (address === null) {
-    return { apps: new Set(apps), role: null };
+    return { apps: new Set(apps), crew: null };
   }
   let keys: string[];
   try {
@@ -344,22 +344,22 @@ function selectScope<T extends ScopeApp>(
     }
     throw error;
   }
-  const app = apps.find(({ id }) => id === splitRoleKey(keys[0]!).app)!;
-  const whole = app.roles.every((role) => keys.includes(role));
-  return { apps: new Set([app]), role: whole ? null : keys[0]! };
+  const app = apps.find(({ id }) => id === splitCrewKey(keys[0]!).app)!;
+  const whole = app.crews.every((crew) => keys.includes(crew));
+  return { apps: new Set([app]), crew: whole ? null : keys[0]! };
 }
 
-type ScopeApp = Pick<App, "id" | "roles" | "renames">;
+type ScopeApp = Pick<App, "id" | "crews" | "renames">;
 
-/** Which apps, roles and store records the address selects. */
+/** Which apps, crews and store records the address selects. */
 interface Scope<T extends ScopeApp> {
   /** Whether no address narrows the report. */
   readonly all: boolean;
-  readonly selected: { readonly apps: ReadonlySet<T>; readonly role: string | null };
-  /** The app owning a role, else the root app for a role that belongs to no app. */
-  readonly appOfRole: (role: string) => T | undefined;
-  readonly appInScope: (role: string) => T | undefined;
-  readonly inScope: (role: string) => boolean;
+  readonly selected: { readonly apps: ReadonlySet<T>; readonly crew: string | null };
+  /** The app owning a crew, else the root app for a crew that belongs to no app. */
+  readonly appOfCrew: (crew: string) => T | undefined;
+  readonly appInScope: (crew: string) => T | undefined;
+  readonly inScope: (crew: string) => boolean;
   /** The app with this ID or former ID. */
   readonly named: (name: string) => T | undefined;
   readonly nameInScope: (name: string) => boolean;
@@ -374,14 +374,14 @@ function scopeOf<T extends ScopeApp>(
   // Requests and records whose owner belongs to no app read as the root app's, if there is one.
   const rootId = rootApp(layout);
   const appAtRoot = apps.find((app) => app.id === rootId);
-  const appOfRole = (role: string) => appOfRoleKey(apps, role) ?? appAtRoot;
-  const appInScope = (role: string) => {
-    const app = appOfRole(role);
+  const appOfCrew = (crew: string) => appOfCrewKey(apps, crew) ?? appAtRoot;
+  const appInScope = (crew: string) => {
+    const app = appOfCrew(crew);
     return app !== undefined && selected.apps.has(app) ? app : undefined;
   };
-  const inScope = (role: string) =>
+  const inScope = (crew: string) =>
     address === null ||
-    (selected.role === null ? appInScope(role) !== undefined : selected.role === role);
+    (selected.crew === null ? appInScope(crew) !== undefined : selected.crew === crew);
   const named = (name: string) => {
     try {
       return appNamed(apps, name);
@@ -393,10 +393,10 @@ function scopeOf<T extends ScopeApp>(
     const app = named(name);
     return app !== undefined && selected.apps.has(app);
   };
-  return { all: address === null, appInScope, appOfRole, inScope, nameInScope, named, selected };
+  return { all: address === null, appInScope, appOfCrew, inScope, nameInScope, named, selected };
 }
 
-/** The pending questions, unread originals and active holds the scope selects. */
+/** The pending questions, unread messages and active holds the scope selects. */
 function storeViews(
   scope: Scope<ScopeApp>,
   storeWork: StoreWorkSnapshot,
@@ -430,7 +430,7 @@ function storeViews(
 }
 
 /**
- * The pending questions, unread originals, active holds and stale channel servers the address
+ * The pending questions, unread messages, active holds and stale wake servers the address
  * selects, and whether wakes are paused, read from the store and the configuration alone: no Git
  * command runs.
  */
@@ -442,13 +442,13 @@ export function collectStatus(
   const layout = loadLayout(root);
   const apps = Object.entries(layout.config.apps)
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-    .map(([id, entry]) => ({ id, roles: entry.roles }));
+    .map(([id, entry]) => ({ crews: entry.crews, id }));
   const storeWork = readStoreWork(context.io.env, layout);
   return {
     ...storeViews(
       scopeOf(layout, apps, address),
       storeWork,
-      new Set(apps.flatMap(({ roles }) => roles)),
+      new Set(apps.flatMap(({ crews }) => crews)),
     ),
     complete: storeWork.state.status !== "unavailable",
     filters: { address },

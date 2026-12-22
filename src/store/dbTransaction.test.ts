@@ -10,7 +10,7 @@ import { Store } from "./db.ts";
 it("refuses an async transaction body on a journal and commits none of its events", async () => {
   const path = join(mkdtempSync(join(tmpdir(), "store-transaction-")), "coordination");
   const store = Store.open(TEST_CLOCK, path);
-  const actor = { nativeId: null, role: "game-coordinator" };
+  const actor = { conversation: null, crew: "game-coordinator" };
   let pending: Promise<void> | undefined;
   try {
     expect(() =>
@@ -22,7 +22,7 @@ it("refuses an async transaction body on a journal and commits none of its event
           payload: {
             id: "a-1",
             reason: "Paused",
-            role: actor.role,
+            crew: actor.crew,
             scope: "crew:game-coordinator",
           },
         });

@@ -1,6 +1,6 @@
 # Architecture
 
-Coordination Kit is layer 1 of the [stack](../../README.md#stack). It records who each agent role
+Coordination Kit is layer 1 of the [stack](../../README.md#stack). It records who each agent crew
 is, what it was asked and what it delivered, and builds on Git alone. The design areas in the
 [design map](README.md) apply this model to one topic each.
 
@@ -9,12 +9,12 @@ is, what it was asked and what it delivered, and builds on Git alone. The design
 | Concept   | Definition                                                                                                                                                              | Topic                                                      |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | App       | The unit of identity: a product, a kit or a workspace at a directory inside a Git checkout. One checkout can hold several apps; a standalone project is one app at `.`. | [coordination](coordination.md)                            |
-| Role      | A position within an app, addressed as `APP` or `APP/ROLE`. Every command takes that one address shape.                                                                 | [coordination](coordination.md)                            |
-| Session   | A native Claude or Codex conversation. It acts as the role it joined; a plain shell is the operator.                                                                    | [coordination](coordination.md), [registry](registry.md)   |
+| Crew      | A position within an app, addressed as `APP` or `APP/CREW`. Every command takes that one address shape.                                                                 | [coordination](coordination.md)                            |
+| Session   | A native Claude or Codex conversation. It acts as the crew it joined; a plain shell is the operator.                                                                    | [coordination](coordination.md), [registry](registry.md)   |
 | Registry  | The sessions of each crew, each a harness and a conversation.                                                                                                           | [registry](registry.md)                                    |
 | Store     | The append-only journal, outside Git, of messages, questions, holds, decisions, sessions and work transitions.                                                          | [messages](messages.md), [work protocol](work-protocol.md) |
-| Message   | An original the recipient collects from its inbox and closes once handled. Collection records delivery; handling is recorded separately.                                | [messages](messages.md)                                    |
-| Wake      | A notice without a payload that prompts a recipient to collect its inbox.                                                                                               | [messages](messages.md)                                    |
+| Message   | A message the recipient takes from its inbox and closes once handled. Taking records delivery; handling is recorded separately.                                         | [messages](messages.md)                                    |
+| Wake      | A notice without a payload that prompts a recipient to read its inbox.                                                                                                  | [messages](messages.md)                                    |
 | Work item | `APP:WORK_ID`, described by a tracked work file. The store records its progress.                                                                                        | [work protocol](work-protocol.md)                          |
 
 ## Where records live

@@ -4,9 +4,9 @@ import { isOpenMessageState } from "../messages/states.ts";
 import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
 import { ensure, type Projection, type StoredEvent } from "../types.ts";
 
-function setPending(index: ProjectionIndex, role: string): void {
-  const current = index.get("wake_state", [role]);
-  index.put("wake_state", [role], { outstanding: current?.outstanding ?? null, pending: 1, role });
+function setPending(index: ProjectionIndex, crew: string): void {
+  const current = index.get("wake_state", [crew]);
+  index.put("wake_state", [crew], { crew, outstanding: current?.outstanding ?? null, pending: 1 });
 }
 
 function sent(index: ProjectionIndex, event: StoredEvent): void {
@@ -20,7 +20,7 @@ function sent(index: ProjectionIndex, event: StoredEvent): void {
     closed_at: null,
     created_at: text(p, "createdAt"),
     evidence: "[]",
-    from_role: text(p, "from"),
+    from_crew: text(p, "from"),
     id,
     item: text(p, "item"),
     links: json(p, "links"),
@@ -32,7 +32,7 @@ function sent(index: ProjectionIndex, event: StoredEvent): void {
     taken_at: null,
     taken_by: null,
     taken_seq: null,
-    to_role: to,
+    to_crew: to,
     updated_at: event.at,
     updated_seq: event.seq,
     work: null,
@@ -67,24 +67,24 @@ function withoutRecipient(event: StoredEvent, row: ProjectionRow, session: strin
 }
 
 /** Clear the crew's pending flag once nothing waits, and a wake that went to `session`. */
-function settleWake(index: ProjectionIndex, role: string, session: string | null): void {
-  const row = index.get("wake_state", [role]);
+function settleWake(index: ProjectionIndex, crew: string, session: string | null): void {
+  const row = index.get("wake_state", [crew]);
   const outstanding = (row?.outstanding as string | null | undefined) ?? null;
   const woken = outstanding !== null && index.get("wakes", [outstanding])?.session === session;
-  const waiting = index.rows("messages").some((m) => m.to_role === role && m.state === "sent");
-  index.put("wake_state", [role], {
+  const waiting = index.rows("messages").some((m) => m.to_crew === crew && m.state === "sent");
+  index.put("wake_state", [crew], {
+    crew,
     outstanding: woken ? null : outstanding,
     pending: waiting ? 1 : 0,
-    role,
   });
 }
 
 function taken(index: ProjectionIndex, event: StoredEvent): void {
-  const role = text(event.payload, "role")!;
+  const crew = text(event.payload, "crew")!;
   const session = text(event.payload, "session")!;
   for (const id of (event.payload.messages as readonly string[] | undefined) ?? []) {
     const row = index.get("messages", [id]);
-    if (row?.to_role === role && isOpenMessageState(row.state)) {
+    if (row?.to_crew === crew && isOpenMessageState(row.state)) {
       updateMessage(index, event, id, row, {
         taken_seq: event.seq,
         ...(row.recipients == null
@@ -93,8 +93,8 @@ function taken(index: ProjectionIndex, event: StoredEvent): void {
       });
     }
   }
-  settleWake(index, role, session);
-  index.put("wake_failures", [role], { count: 0, read_seq: event.seq, role, wakes: "[]" });
+  settleWake(index, crew, session);
+  index.put("wake_failures", [crew], { count: 0, crew, read_seq: event.seq, wakes: "[]" });
 }
 
 /**
@@ -102,10 +102,10 @@ function taken(index: ProjectionIndex, event: StoredEvent): void {
  * had taken returns to `sent`.
  */
 function left(index: ProjectionIndex, event: StoredEvent): void {
-  const role = text(event.payload, "role")!;
+  const crew = text(event.payload, "crew")!;
   const session = text(event.payload, "session")!;
   for (const row of index.rows("messages")) {
-    if (row.to_role !== role || !isOpenMessageState(row.state)) {
+    if (row.to_crew !== crew || !isOpenMessageState(row.state)) {
       continue;
     }
     const id = row.id as string;
@@ -117,7 +117,7 @@ function left(index: ProjectionIndex, event: StoredEvent): void {
       updateMessage(index, event, id, row, { state: "sent", taken_at: null, taken_by: null });
     }
   }
-  settleWake(index, role, session);
+  settleWake(index, crew, session);
 }
 
 const RECENT_FAILURES = 20;
@@ -135,22 +135,22 @@ const EXPECTED_GUARDS: ReadonlySet<string | null> = new Set([
   "workspace-wake-paused",
 ]);
 
-/** Count a failed wake, or one guarded for an unexpected reason, toward the role's streak. */
+/** Count a failed wake, or one refused for an unexpected reason, toward the crew's streak. */
 function wakeFailed(
   index: ProjectionIndex,
-  role: string,
+  crew: string,
   wake: string,
   reason?: string | null,
 ): void {
   if (reason !== undefined && EXPECTED_GUARDS.has(reason)) {
     return;
   }
-  const row = index.get("wake_failures", [role]);
+  const row = index.get("wake_failures", [crew]);
   const wakes = JSON.parse((row?.wakes as string | undefined) ?? "[]") as string[];
-  index.put("wake_failures", [role], {
+  index.put("wake_failures", [crew], {
     count: Number(row?.count ?? 0) + 1,
+    crew,
     read_seq: row?.read_seq ?? 0,
-    role,
     wakes: JSON.stringify([...wakes, wake].slice(-RECENT_FAILURES)),
   });
 }
@@ -175,34 +175,34 @@ function closed(index: ProjectionIndex, event: StoredEvent): void {
 function wakeAttempt(index: ProjectionIndex, event: StoredEvent): void {
   const p = event.payload;
   const id = text(p, "wake")!;
-  const role = text(p, "role")!;
-  const guarded = event.kind === "wake.guarded";
+  const crew = text(p, "crew")!;
+  const refused = event.kind === "wake.refused";
   ensure(index.get("wakes", [id]) === undefined, "wake-id-conflict");
   index.put("wakes", [id], {
     at: event.at,
-    completed_at: guarded ? event.at : null,
-    conversation: guarded ? null : text(p, "conversation"),
+    completed_at: refused ? event.at : null,
+    conversation: refused ? null : text(p, "conversation"),
     count: Number(p.count),
-    detail: guarded ? text(p, "reason") : null,
+    crew,
+    detail: refused ? text(p, "reason") : null,
     harness: text(p, "harness"),
     id,
-    outcome: guarded ? "guarded" : null,
-    role,
+    outcome: refused ? "refused" : null,
     seq: event.seq,
-    session: guarded ? null : text(p, "session"),
+    session: refused ? null : text(p, "session"),
   });
-  if (guarded) {
-    wakeFailed(index, role, id, text(p, "reason"));
+  if (refused) {
+    wakeFailed(index, crew, id, text(p, "reason"));
   } else {
-    const row = index.get("wake_state", [role]);
-    index.put("wake_state", [role], { outstanding: id, pending: row?.pending ?? 1, role });
+    const row = index.get("wake_state", [crew]);
+    index.put("wake_state", [crew], { crew, outstanding: id, pending: row?.pending ?? 1 });
   }
 }
 
-function clearWake(index: ProjectionIndex, role: string, expected?: string | null): void {
-  const row = index.get("wake_state", [role]);
+function clearWake(index: ProjectionIndex, crew: string, expected?: string | null): void {
+  const row = index.get("wake_state", [crew]);
   if (row !== undefined && (expected === undefined || row.outstanding === expected)) {
-    index.put("wake_state", [role], { ...row, outstanding: null });
+    index.put("wake_state", [crew], { ...row, outstanding: null });
   }
 }
 
@@ -218,12 +218,12 @@ function wakeCompleted(index: ProjectionIndex, event: StoredEvent): void {
       outcome: text(p, "outcome"),
     });
   }
-  // A guarded or failed wake leaves nothing outstanding, so the next stored original retries
+  // A refused or failed wake leaves nothing outstanding, so the next stored message retries
   // one wake. Accepted and ambiguous wakes coalesce later sends until the recipient pulls.
-  if (p.outcome === "guarded" || p.outcome === "failed") {
-    const role = text(p, "role")!;
-    clearWake(index, role, id);
-    wakeFailed(index, role, id, p.outcome === "guarded" ? text(p, "detail") : undefined);
+  if (p.outcome === "refused" || p.outcome === "failed") {
+    const crew = text(p, "crew")!;
+    clearWake(index, crew, id);
+    wakeFailed(index, crew, id, p.outcome === "refused" ? text(p, "detail") : undefined);
   }
 }
 
@@ -235,7 +235,7 @@ export const MESSAGES_PROJECTION: Projection = {
     "session.left": left,
     "wake.claimed": wakeAttempt,
     "wake.completed": wakeCompleted,
-    "wake.guarded": wakeAttempt,
+    "wake.refused": wakeAttempt,
   },
   tables: ["messages", "wake_failures", "wake_state", "wakes"],
 };

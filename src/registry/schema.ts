@@ -1,8 +1,8 @@
 // The registry, schema 2: the sessions of every crew of the root, in joining order. A session is a
 // harness and a conversation ID with a name unique in the root. The first session of a crew is its
 // lead. A record never proves that a session runs.
-import { RESERVED_ROLES, ROLE_KEY_PATTERN, SLUG } from "../core/address.ts";
-import { roleKeys, type WorkspaceConfig } from "../core/configuration/config.ts";
+import { CREW_KEY_PATTERN, RESERVED_CREWS, SLUG } from "../core/address.ts";
+import { crewKeys, type WorkspaceConfig } from "../core/configuration/config.ts";
 import {
   checkArray,
   checkEnum,
@@ -26,12 +26,12 @@ export const LINEAGE_DEPTH = 16;
 export const SESSION_NAME_PATTERN = new RegExp(`^${SLUG}$`);
 
 /**
- * Who wrote an event. `role` and `nativeId` come from the registry fence for CLI writers, or are
+ * Who wrote an event. `crew` and `conversation` come from the registry fence for CLI writers, or are
  * null for import and maintenance. `worker` is the caller's unverified attribution.
  */
 export interface Actor {
-  readonly role: string | null;
-  readonly nativeId: string | null;
+  readonly crew: string | null;
+  readonly conversation: string | null;
   readonly worker?: string;
 }
 
@@ -82,8 +82,8 @@ function checkSession(issues: Issues, at: string, value: unknown): value is Sess
     return false;
   }
   checkString(issues, `${at}/name`, SESSION_NAME_PATTERN, value.name);
-  if (checkString(issues, `${at}/crew`, ROLE_KEY_PATTERN, value.crew)) {
-    if (RESERVED_ROLES.includes(value.crew)) {
+  if (checkString(issues, `${at}/crew`, CREW_KEY_PATTERN, value.crew)) {
+    if (RESERVED_CREWS.includes(value.crew)) {
       issues.add(`${at}/crew`, "is reserved for Coordination Kit");
     }
   }
@@ -144,7 +144,7 @@ function checkStructure(issues: Issues, value: unknown): value is Registry {
 
 /** Check each session's crew against the workspace configuration. */
 function checkAgainstConfig(issues: Issues, config: WorkspaceConfig, registry: Registry): void {
-  const keys = new Set(roleKeys(config));
+  const keys = new Set(crewKeys(config));
   registry.sessions.forEach((session, index) => {
     if (!keys.has(session.crew)) {
       issues.add(`/sessions/${index}/crew`, "is not a configured crew");

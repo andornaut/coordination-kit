@@ -185,7 +185,7 @@ function syncJournal(run: Run, resolve: ReadonlyMap<string, Resolution>) {
   const exists = hasWorkFile(context, app);
   const recorded = canonicalJson([...storeItems(run)]);
   const items = readLocal(run, exists);
-  // Items recorded under a former app or role name read under the current one.
+  // Items recorded under a former app or crew name read under the current one.
   const renames = store.renames();
   const current = (items: Journal) =>
     renames === undefined ? items : renameJournal(renames, items);

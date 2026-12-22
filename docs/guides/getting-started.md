@@ -13,8 +13,8 @@ Coordination Kit is layer 1 of the [stack](../../README.md#stack) and needs no o
 ## Choose a path
 
 - [Set up a standalone project](#set-up-a-standalone-project) to track and review work in one Git repository.
-- [Set up an app workspace](#set-up-an-app-workspace) to coordinate roles across apps.
-- [Join an existing workspace](#join-an-existing-workspace) from a configured role.
+- [Set up an app workspace](#set-up-an-app-workspace) to coordinate crews across apps.
+- [Join an existing workspace](#join-an-existing-workspace) from a configured crew.
 - [Share work through Git](#share-work-through-git) across checkouts.
 
 ## Get the CLI
@@ -74,12 +74,12 @@ ck init
 
 `init` writes a schema 2 `coordination-kit.json` with one app at `.`, named after the checkout
 directory unless you pass `--app ID`. Supply `--short SHORT` for an ID over eight characters
-and `--name NAME` for an ID over 32 characters. For an app with several roles, pass `--role ROLE` once
-per role. It creates `docs/work/` and adds a managed section to an
+and `--name NAME` for an ID over 32 characters. For an app with several crews, pass `--crew CREW` once
+per crew. It creates `docs/work/` and adds a managed section to an
 untracked `AGENTS.md` that gives agent sessions the exact CLI command prefix; each `crew join`
-refreshes that section, so it follows kit upgrades. With several roles
-it also writes placeholder [role instructions](../reference/configuration.md#instructions) for
-each role in the default instructions root, such as `docs/roles/maintainer.md`; a single-role
+refreshes that section, so it follows kit upgrades. With several crews
+it also writes placeholder [crew instructions](../reference/configuration.md#instructions) for
+each crew in the default instructions root, such as `docs/crews/maintainer.md`; a single-crew
 project needs none.
 Review starts disabled. For a checkout named `ops`:
 
@@ -90,20 +90,20 @@ Review starts disabled. For a checkout named `ops`:
       "path": "."
     }
   },
-  "schema": 2
+  "schema": 3
 }
 ```
 
 Configure [AI review](ai-review.md#configure-a-review) in `coordination-kit.json`, then commit
 it and `.gitignore`. [Back up](operations.md#back-up-and-verify-the-store) the ignored
 `.coordination-kit/` directory separately. Start your
-agent session in the primary checkout, [join its role](#start-or-resume-a-registered-session) and
+agent session in the primary checkout, [join its crew](#start-or-resume-a-registered-session) and
 follow the [standalone walkthrough](standalone.md#start-and-build).
 
 ## Set up an app workspace
 
 Follow [Demo 1](shared-workspace-demo.md#demo-1-set-up-the-workspace-and-exchange-a-message)
-to install the verified archive, configure an app with two roles, join two sessions and
+to install the verified archive, configure an app with two crews, join two sessions and
 exchange a first message. Use the [CLI helper](#define-the-cli-helper) with the workspace's
 primary checkout as the root. The demo uses Coordination Kit alone. Add
 [Workspace Kit](https://github.com/andornaut/workspace-kit/blob/main/docs/guides/getting-started.md#install-and-register-the-workspace) to plan,
@@ -127,8 +127,8 @@ identity flags.
 
 In a new agent session started by hand, join the session to its crew once with
 [`crew join`](../reference/commands.md#crew-join) and the crew's address: `APP/CREW`,
-`APP --default-crew` for the app's `defaultRole`, or `APP` alone for a single-crew app. A bare
-`APP` of an app with several crews is refused with `role-ambiguous`. A session a launcher such as
+`APP --default-crew` for the app's `defaultCrew`, or `APP` alone for a single-crew app. A bare
+`APP` of an app with several crews is refused with `crew-ambiguous`. A session a launcher such as
 Workspace Kit started is already joined.
 
 ```sh
@@ -138,11 +138,11 @@ ck crew join ops
 The first join adds the session to the crew under its own name and records the session start.
 Later, run `crew join` alone to resume the membership. It prints the session, the crew's counts of
 open messages, questions and holds, and the next command. Every crew works in the app's directory
-in its primary checkout ([role directories](../reference/configuration.md#role-directories)).
+in its primary checkout ([crew directories](../reference/configuration.md#crew-directories)).
 After Claude `/clear`, the session's next command records the new conversation when its
 transcript proves the `/clear`.
 
-The kit keeps no role checkpoint. A starting or resumed session rebuilds its state from
+The kit keeps no crew checkpoint. A starting or resumed session rebuilds its state from
 `git worktree list` (worktrees and their uncommitted work), `ck work list` (items, owners and
 evidence), `ck status ADDRESS` (pending questions, unread messages and holds) and the reasons of
 blocked items. Record a blocker with `ck work block ID --reason TEXT` so the next session finds it.
@@ -154,14 +154,14 @@ should not return.
 ### Join an existing workspace
 
 Use the [CLI helper](#define-the-cli-helper) with the workspace's installed pin and primary
-checkout. In your agent session, run the following, with your role's address.
+checkout. In your agent session, run the following, with your crew's address.
 
 ```sh
 ck crew join dashboard/builder
 ck msg inbox
 ```
 
-`msg inbox` records collection and prints every open message with its body. After acting on a
+`msg inbox` takes and prints every open message with its body. After acting on a
 message, run `ck msg close ID` with its exact ID. A message stays open, and `msg inbox` keeps
 printing it, until you close it. See the [messages reference](../reference/messages.md).
 

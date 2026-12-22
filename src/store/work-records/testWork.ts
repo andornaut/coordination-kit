@@ -13,9 +13,9 @@ export function takeAs(
     ...input,
     holder: null,
     session: {
-      conversation: actor.nativeId ?? "00000000-0000-4000-8000-000000000000",
+      conversation: actor.conversation ?? "00000000-0000-4000-8000-000000000000",
       harness: "claude",
-      name: actor.role!,
+      name: actor.crew!,
     },
   });
 }

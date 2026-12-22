@@ -38,7 +38,7 @@ describe("work", () => {
       "apps/beta/docs/work/be-0001.md": work("be-0001"),
       "coordination-kit.json": `${JSON.stringify({
         apps: { alpha: { path: "." }, beta: { path: "apps/beta" } },
-        schema: 2,
+        schema: 3,
       })}\n`,
       "docs/design/core.md": design("al-0001"),
       "docs/work/al-0001.md": work("al-0001"),

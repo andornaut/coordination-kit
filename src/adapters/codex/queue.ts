@@ -114,13 +114,13 @@ export function isRootRecipient(
 }
 
 function refusedInput(category: "input-unavailable" | "state-unavailable"): DeliveryDiagnostic {
-  return { category, classification: "guarded", stage: "question-guard" };
+  return { category, classification: "refused", stage: "question-guard" };
 }
 
 /**
  * Null when the recipient accepts a wake now: it takes direct input, waits on no question or
  * approval, and its latest turn is completed while idle or in progress while active. Otherwise
- * the guarded diagnostic.
+ * the refusal diagnostic.
  */
 export async function inputUnavailable(
   client: RpcClient,
@@ -302,7 +302,7 @@ async function operate(
       previous.status = "ambiguous";
       writeJsonDurable(path, previous);
     }
-    const guarded = (
+    const refuse = (
       status: "blocked" | "unavailable",
       reason: string,
       diagnostic?: DeliveryDiagnostic,
@@ -310,7 +310,7 @@ async function operate(
       result(
         message,
         uncertain ? "ambiguous" : status,
-        uncertain ? "previous send outcome unknown; reconciliation guarded; do not resend" : reason,
+        uncertain ? "previous send outcome unknown; reconciliation refused; do not resend" : reason,
         undefined,
         uncertain
           ? {
@@ -322,7 +322,7 @@ async function operate(
             }
           : (diagnostic ?? {
               category: "decision-clearance",
-              classification: "guarded",
+              classification: "refused",
               stage: "local",
             }),
       );
@@ -340,39 +340,39 @@ async function operate(
         : result(message, "ambiguous", "receipt status unavailable; do not resend");
     }
     if (guards === undefined || client === null) {
-      return guarded("blocked", "explicit queue clearance required; keep queued locally");
+      return refuse("blocked", "explicit queue clearance required; keep queued locally");
     }
     try {
       const clearance = await guards.beforeAdd(client, message);
       if (clearance.status !== "clear") {
-        return guarded(
+        return refuse(
           clearance.status,
           "queue clearance unavailable; keep queued locally",
           clearance.diagnostic,
         );
       }
     } catch (error) {
-      return guarded(
+      return refuse(
         "blocked",
         "queue clearance unavailable; keep queued locally",
         error instanceof RpcError
           ? { ...error.diagnostic, stage: "question-guard" }
-          : { category: "unknown", classification: "guarded", stage: "question-guard" },
+          : { category: "unknown", classification: "refused", stage: "question-guard" },
       );
     }
     try {
       if (!isRootRecipient(await readRecipient(client, message.recipient), message.recipient)) {
-        return guarded("blocked", "worker parent required or recipient binding unavailable", {
+        return refuse("blocked", "worker parent required or recipient thread unavailable", {
           category: "binding-mismatch",
-          classification: "guarded",
+          classification: "refused",
           method: "thread/read",
           stage: "question-guard",
         });
       }
     } catch (error) {
-      return guarded(
+      return refuse(
         "unavailable",
-        "recipient binding unavailable",
+        "recipient thread unavailable",
         error instanceof RpcError
           ? { ...error.diagnostic, stage: "question-guard" }
           : {
@@ -389,19 +389,19 @@ async function operate(
     try {
       const clearance = await guards.beforeAdd(client, message);
       if (clearance.status !== "clear") {
-        return guarded(
+        return refuse(
           clearance.status,
           "queue clearance unavailable; keep queued locally",
           clearance.diagnostic,
         );
       }
     } catch (error) {
-      return guarded(
+      return refuse(
         "blocked",
         "queue clearance unavailable; keep queued locally",
         error instanceof RpcError
           ? { ...error.diagnostic, stage: "question-guard" }
-          : { category: "unknown", classification: "guarded", stage: "question-guard" },
+          : { category: "unknown", classification: "refused", stage: "question-guard" },
       );
     }
     const state = {
@@ -497,11 +497,8 @@ export function codexQueueTransport(ports: {
   readonly canConnect?: (message: NativeMessage) => boolean;
 }): {
   send(receiptPath: string, message: NativeMessage): Promise<TransportReceipt>;
-  readonly capability: "guard-required" | "guarded";
 } {
   return {
-    capability:
-      ports.guards === undefined || ports.canConnect === undefined ? "guard-required" : "guarded",
     async send(path, message) {
       let locallyClear = false;
       try {

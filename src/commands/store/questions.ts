@@ -1,13 +1,13 @@
 // The question and hold verbs: `question open|answer|cancel|list` and `hold set|release|list`.
-// Writes record the caller: the session's binding, or the operator at a plain shell; `question
+// Writes record the caller: the session, or the operator at a plain shell; `question
 // open` needs a session. Each prints one JSON object on stdout. A refused `question answer` on a
-// pending question adds `pending` to its refusal line: the question and the role whose wakes it
+// pending question adds `pending` to its refusal line: the question and the crew whose wakes it
 // still withholds.
 
 import { hostname } from "node:os";
 import { parseArgs } from "node:util";
 
-import { splitRoleKey } from "../../core/address.ts";
+import { splitCrewKey } from "../../core/address.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE, type Handler } from "../../core/cli/io.ts";
 import { systemGit } from "../../core/git.ts";
 import {
@@ -103,7 +103,7 @@ function answerContext(context: ReturnType<typeof storeContext>): AnswerContext 
     hostname: hostname(),
     workFile: (owner, work) => {
       const git = systemGit(context.env);
-      const app = appNamed(listApps(git, context.layout), splitRoleKey(owner).app);
+      const app = appNamed(listApps(git, context.layout), splitCrewKey(owner).app);
       return mainWorkFile(git, app, work);
     },
   };
@@ -111,9 +111,9 @@ function answerContext(context: ReturnType<typeof storeContext>): AnswerContext 
 
 /**
  * Record the visible prompt and choices with `question open --title TEXT --option LABEL ...`,
- * optionally linking a collected original with `--message UUID`, then `question answer ID --text
+ * optionally linking a taken message with `--message UUID`, then `question answer ID --text
  * TEXT` for the exact user reply and permitted scope; repeating it retries the decision line.
- * Only after handling within that scope, reconcile the original with `msg close UUID --question
+ * Only after handling within that scope, reconcile the message with `msg close UUID --question
  * ID`.
  */
 export const questionOpen: Handler = storeVerb(
@@ -171,7 +171,7 @@ function questionIdArgument(args: readonly string[]): string | null {
 }
 
 /**
- * After any failure, name the question that is still pending and the role whose send-time wakes
+ * After any failure, name the question that is still pending and the crew whose send-time wakes
  * its guard withholds, so a failed answer is not mistaken for a closed question: a refusal line
  * gains `pending: {question, wakeGuard}`, and a failure after the arguments parsed a hint line. A
  * usage error keeps its one hint naming the command's help.

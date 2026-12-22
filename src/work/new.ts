@@ -19,7 +19,7 @@ import { ensureDirectory, workFile } from "./workFile.ts";
 export interface NewWork {
   readonly title: string;
   readonly scope: string;
-  /** The owning role key. */
+  /** The owning crew key. */
   readonly owner: string;
   readonly aiReview?: string;
   /** The approval reference, such as `user, 2026-12-18`; without it the file is `proposed`. */

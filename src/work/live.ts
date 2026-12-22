@@ -9,7 +9,7 @@ import type { Layout } from "../core/configuration/layout.ts";
 import { type GitRunner, repositoryRoot } from "../core/git.ts";
 import { crewLead, sessionNamed } from "../registry/crews.ts";
 import type { Registry } from "../registry/schema.ts";
-import { registeredRole } from "../store/addresses.ts";
+import { registeredCrew } from "../store/addresses.ts";
 import { registry, withStore as withStoreService } from "../store/context.ts";
 import { MEMORY, READ_ONLY_CLOCK, Store } from "../store/db.ts";
 import { dependentQuestions } from "../store/decisions/codexQuestions.ts";
@@ -133,7 +133,7 @@ export function readMainWorkFile(git: GitRunner, app: App, id: string): MainWork
   return { fields, path, status: value("status"), text, title: value("title") };
 }
 
-/** The work file's owner: an exact role key of the app, else the app's resolved owner. */
+/** The work file's owner: an exact crew key of the app, else the app's resolved owner. */
 export function canonicalOwner(app: App, { fields }: MainWorkFile): string | null {
   return workOwner(app, fields);
 }
@@ -228,12 +228,12 @@ function workHolds(context: WorkContext, store: Store, at: FencedItem): readonly
   return [...new Map(holds.map((hold) => [hold.id, hold])).values()];
 }
 
-/** A hold covers an item through its owner role and through its app. */
+/** A hold covers an item through its owner crew and through its app. */
 function holdCover(at: FencedItem): HoldCover {
   return { appId: at.app.id, owner: at.owner };
 }
 
-/** Refuse an item a work, role or app hold covers (`work-held`). */
+/** Refuse an item a work, crew or app hold covers (`work-held`). */
 export function requireUnheld(context: WorkContext, store: Store, at: FencedItem): void {
   if (workHolds(context, store, at).length > 0) {
     throw new StoreError("work-held");
@@ -241,7 +241,7 @@ export function requireUnheld(context: WorkContext, store: Store, at: FencedItem
 }
 
 function target(context: WorkContext, item: ItemRef): Target {
-  const roles = registry(context);
+  const crews = registry(context);
   appCheckout(item.app);
   const ref = checkRef({ id: item.id, repository: item.app.id });
   const file = readMainWorkFile(context.git, item.app, item.id);
@@ -252,13 +252,13 @@ function target(context: WorkContext, item: ItemRef): Target {
   if (owner === null) {
     throw new StoreError("owner-unresolved");
   }
-  return { app: item.app, file, owner, ref, registry: roles };
+  return { app: item.app, file, owner, ref, registry: crews };
 }
 
 /** The caller, who must be the item's owner unless the caller is the operator. */
 function callerFor(context: WorkContext, at: Target): Actor {
   const caller = identifyCaller(at.registry, context.env, context.layout);
-  if (!isOperator(caller) && caller.role !== at.owner) {
+  if (!isOperator(caller) && caller.crew !== at.owner) {
     throw new StoreError("not-owner");
   }
   return caller;
@@ -410,12 +410,12 @@ function workActionNotice(
   if (
     written.duplicate ||
     recipient === null ||
-    recipient === actor.role ||
+    recipient === actor.crew ||
     crewLead(at.registry, recipient) === undefined
   ) {
     return result;
   }
-  // The transition and its original commit together. A replay can never generate a second notice.
+  // The transition and its message commit together. A replay can never generate a second notice.
   const message = sendWorkAction(store, actor, at.ref, action, recipient);
   return { ...result, notice: { id: message, recipient } };
 }
@@ -565,7 +565,7 @@ export function workBlock(
   const owner =
     input.owner === undefined
       ? null
-      : registeredRole(context.layout, input.owner, "owner-unregistered");
+      : registeredCrew(context.layout, input.owner, "owner-unregistered");
   return withWorkWrite(context, at, (store, at) => {
     const written = blockWork(store, actor, { owner, reason: input.reason, ref: at.ref });
     return workActionNotice(

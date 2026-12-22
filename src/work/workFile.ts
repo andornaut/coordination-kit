@@ -29,7 +29,7 @@ export function workFile(app: App, content: WorkFileContent): string {
     `title: ${scalar(content.title)}`,
     `status: ${content.status}`,
     ...(content.approved === undefined ? [] : [`approved: ${scalar(content.approved)}`]),
-    ...(app.roles.length > 1 ? [`owner: ${content.owner}`] : []),
+    ...(app.crews.length > 1 ? [`crew: ${content.owner}`] : []),
     ...(content.aiReview === undefined ? [] : [`ai-review: ${content.aiReview}`]),
     "---",
     "",

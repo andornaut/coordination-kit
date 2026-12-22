@@ -1,5 +1,5 @@
 // Only an explicit archived listing proves archival. A missing read, an idle thread and
-// a name collision are never evidence that a healthy binding should move.
+// a name collision are never evidence that a healthy session should move.
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { isRecord } from "../../core/validate.ts";
 import { isRootRecipient, readRecipient, ROOT_SOURCES, threadInputUnavailable } from "./queue.ts";
@@ -70,7 +70,7 @@ async function inventory(client: RpcClient, cwd: string, archived: boolean) {
   throw new ThreadInventoryError("incomplete thread inventory");
 }
 
-export async function standaloneWakeBinding(
+export async function standaloneWakeThread(
   client: RpcClient,
   cwd: string,
   current: string,

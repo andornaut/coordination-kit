@@ -1,7 +1,7 @@
-// The one committed configuration, coordination-kit.json schema 2: apps and their roles, review
+// The one committed configuration, coordination-kit.json schema 3: apps and their crews, review
 // policy, and the project's Git and forge settings. A project
 // with one app at `.` and a workspace of many apps use the same file.
-import { type AppRoles, RESERVED_ROLES, slugProblem } from "../address.ts";
+import { type AppCrews, RESERVED_CREWS, slugProblem } from "../address.ts";
 import {
   checkArray,
   checkBoolean,
@@ -17,8 +17,8 @@ import { checkReviewStages, type ReviewStage, reviewStages } from "./review.ts";
 export const CONFIG_FILE_NAME = "coordination-kit.json";
 export const STATE_DIR_NAME = ".coordination-kit";
 
-/** A configured app with its roles as stored role keys. */
-export interface AppEntry extends AppRoles {
+/** A configured app with its crews as stored crew keys. */
+export interface AppEntry extends AppCrews {
   /** Display name of at most 32 characters, defaulting to the app ID when it fits. */
   readonly name: string;
   /** Short name for other tools' labels, a slug of at most eight characters. */
@@ -35,7 +35,7 @@ export interface AppEntry extends AppRoles {
 }
 
 export interface WorkspaceConfig {
-  readonly schema: 2;
+  readonly schema: 3;
   readonly apps: Readonly<Record<string, AppEntry>>;
   /** The directory, relative to the root, holding instructions for each app without its own. */
   readonly instructionsRoot?: string;
@@ -66,13 +66,13 @@ function checkSlug(issues: Issues, at: string, what: string, value: unknown): va
   return problem === null || issues.add(at, `${what} ${JSON.stringify(value)} ${problem}`);
 }
 
-/** Validate one app and return it with stored role keys, or undefined when invalid. */
+/** Validate one app and return it with stored crew keys, or undefined when invalid. */
 function checkApp(issues: Issues, id: string, value: unknown): AppEntry | undefined {
   const at = `/apps/${id}`;
   const before = issues.list.length;
   checkSlug(issues, at, "app ID", id);
   const shape = {
-    optional: ["instructionsRoot", "name", "short", "roles", "defaultRole", "workSync"],
+    optional: ["instructionsRoot", "name", "short", "crews", "defaultCrew", "workSync"],
     required: ["path"],
   };
   if (!checkObject(issues, at, shape, value)) {
@@ -99,35 +99,35 @@ function checkApp(issues: Issues, id: string, value: unknown): AppEntry | undefi
   if (value.instructionsRoot !== undefined) {
     checkRelativePath(issues, `${at}/instructionsRoot`, value.instructionsRoot);
   }
-  let roles: string[] = [id];
-  let defaultRole = id;
-  if (value.roles === undefined) {
-    if (value.defaultRole !== undefined) {
-      issues.add(`${at}/defaultRole`, "needs roles; a single-role app's default is its only role");
+  let crews: string[] = [id];
+  let defaultCrew = id;
+  if (value.crews === undefined) {
+    if (value.defaultCrew !== undefined) {
+      issues.add(`${at}/defaultCrew`, "needs crews; a single-crew app's default is its only crew");
     }
-  } else if (checkArray(issues, `${at}/roles`, { unique: true }, value.roles)) {
-    if (value.roles.length < 2) {
-      issues.add(`${at}/roles`, "must list at least two roles; omit it for a single-role app");
+  } else if (checkArray(issues, `${at}/crews`, { unique: true }, value.crews)) {
+    if (value.crews.length < 2) {
+      issues.add(`${at}/crews`, "must list at least two crews; omit it for a single-crew app");
     }
-    value.roles.forEach((role, index) => {
-      checkSlug(issues, `${at}/roles/${index}`, "role", role);
+    value.crews.forEach((crew, index) => {
+      checkSlug(issues, `${at}/crews/${index}`, "crew", crew);
     });
-    roles = value.roles.map((role) => `${id}/${String(role)}`);
-    if (value.defaultRole === undefined) {
+    crews = value.crews.map((crew) => `${id}/${String(crew)}`);
+    if (value.defaultCrew === undefined) {
       issues.add(
-        `${at}/defaultRole`,
-        "is required with roles: name the role msg send and role join use for APP",
+        `${at}/defaultCrew`,
+        "is required with crews: name the crew msg send and crew join use for APP",
       );
     } else if (
-      checkSlug(issues, `${at}/defaultRole`, "role", value.defaultRole) &&
-      !value.roles.includes(value.defaultRole)
+      checkSlug(issues, `${at}/defaultCrew`, "crew", value.defaultCrew) &&
+      !value.crews.includes(value.defaultCrew)
     ) {
-      issues.add(`${at}/defaultRole`, `must be one of the roles of ${id}`);
+      issues.add(`${at}/defaultCrew`, `must be one of the crews of ${id}`);
     }
-    defaultRole = `${id}/${String(value.defaultRole)}`;
+    defaultCrew = `${id}/${String(value.defaultCrew)}`;
   }
-  for (const key of roles) {
-    if (RESERVED_ROLES.includes(key)) {
+  for (const key of crews) {
+    if (RESERVED_CREWS.includes(key)) {
       issues.add(at, `${key} is reserved for Coordination Kit`);
     }
   }
@@ -138,10 +138,10 @@ function checkApp(issues: Issues, id: string, value: unknown): AppEntry | undefi
     ...(value.instructionsRoot === undefined
       ? {}
       : { instructionsRoot: value.instructionsRoot as string }),
-    defaultRole,
+    crews,
+    defaultCrew,
     name: (value.name as string | undefined) ?? id,
     path: value.path as string,
-    roles,
     short: (value.short as string | undefined) ?? id,
     workSync: value.workSync === true,
   };
@@ -165,7 +165,7 @@ function checkShorts(issues: Issues, apps: Readonly<Record<string, AppEntry>>): 
 }
 
 /**
- * Validate coordination-kit.json and return it with each app's roles as stored role keys and the
+ * Validate coordination-kit.json and return it with each app's crews as stored crew keys and the
  * deprecated keys it has. Every problem is reported with its JSON pointer.
  */
 export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): WorkspaceConfig {
@@ -177,8 +177,8 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
   const apps: Record<string, AppEntry> = {};
   if (checkObject(issues, "", shape, value)) {
     const config: Json = value;
-    if (config.schema !== 2) {
-      issues.add("/schema", "must be 2");
+    if (config.schema !== 3) {
+      issues.add("/schema", "must be 3");
     }
     if (checkMap(issues, "/apps", config.apps)) {
       if (Object.keys(config.apps).length === 0) {
@@ -213,22 +213,22 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
     ...(config.review === undefined
       ? {}
       : { review: reviewStages(config.review as Record<string, unknown>[]) }),
-    schema: 2,
+    schema: 3,
   };
 }
 
-/** Every configured role key. */
-export function roleKeys(config: Pick<WorkspaceConfig, "apps">): string[] {
-  return Object.values(config.apps).flatMap((app) => app.roles);
+/** Every configured crew key. */
+export function crewKeys(config: Pick<WorkspaceConfig, "apps">): string[] {
+  return Object.values(config.apps).flatMap((app) => app.crews);
 }
 
-/** The roles of a configured app, or none. */
-export function appRoleKeys(config: Pick<WorkspaceConfig, "apps">, app: string): readonly string[] {
-  return Object.hasOwn(config.apps, app) ? config.apps[app]!.roles : [];
+/** The crews of a configured app, or none. */
+export function appCrewKeys(config: Pick<WorkspaceConfig, "apps">, app: string): readonly string[] {
+  return Object.hasOwn(config.apps, app) ? config.apps[app]!.crews : [];
 }
 
-/** The app a stored role key belongs to. */
-export function appOfRole(config: Pick<WorkspaceConfig, "apps">, role: string): string | null {
-  const app = role.split("/")[0]!;
-  return Object.hasOwn(config.apps, app) && config.apps[app]!.roles.includes(role) ? app : null;
+/** The app a stored crew key belongs to. */
+export function appOfCrew(config: Pick<WorkspaceConfig, "apps">, crew: string): string | null {
+  const app = crew.split("/")[0]!;
+  return Object.hasOwn(config.apps, app) && config.apps[app]!.crews.includes(crew) ? app : null;
 }

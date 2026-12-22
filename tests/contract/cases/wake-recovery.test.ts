@@ -51,11 +51,11 @@ describe("wake recovery", () => {
         "msg",
         "send",
         "--key",
-        `original-${n}`,
+        `message-${n}`,
         "--to",
         tech,
         "--body",
-        `Original ${n}.`,
+        `Hello ${n}.`,
       ]);
     const sent = [await send(1), await send(2), await send(3)];
     expect(sent.map(({ wake }) => (wake as { status: string }).status)).toEqual([
@@ -70,7 +70,7 @@ describe("wake recovery", () => {
     expect(inbox.messages[0]!.body).toContain(`Wakes for ${tech} keep failing`);
     const { id } = sent[1]!.message as { id: string };
     expect(await run(ws, COORDINATOR, ["msg", "show", id])).toMatchObject({
-      message: { body: "Original 2.", id, state: "sent" },
+      message: { body: "Hello 2.", id, state: "sent" },
       wake: { outcome: "failed" },
     });
   });

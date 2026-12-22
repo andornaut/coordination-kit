@@ -11,6 +11,7 @@ import { TEST_CLOCK } from "../core/testFixtures.ts";
 import { workBlock, workClose, workReady, workTake } from "../work/live.ts";
 import {
   commit,
+  CREWS,
   GAME,
   IDS,
   itemOf,
@@ -18,7 +19,6 @@ import {
   live,
   liveFixture,
   liveIo,
-  ROLES,
   workFile,
 } from "../work/testLive.ts";
 import { collectInventory, type InventoryItem } from "./collect.ts";
@@ -60,8 +60,8 @@ describe("work inventory", () => {
   it("joins each work file on the default branch with its store record", async () => {
     const fixture = liveFixture({
       game: {
-        "sg-0001": workFile("sg-0001", "Assigned to Tech", "approved", { owner: ROLES.tech }),
-        "sg-0002": workFile("sg-0002", "Assigned to Art", "approved", { owner: ROLES.art }),
+        "sg-0001": workFile("sg-0001", "Assigned to Tech", "approved", { owner: CREWS.tech }),
+        "sg-0002": workFile("sg-0002", "Assigned to Art", "approved", { owner: CREWS.art }),
       },
       kit: {
         "sk-0001": workFile("sk-0001", "Proposed", "proposed"),
@@ -120,7 +120,7 @@ describe("work inventory", () => {
       },
     );
     expect(items["sk-0005"]!.blocked).toBe(true);
-    expect([items["sg-0001"]!.owner, items["sg-0002"]!.owner]).toEqual([ROLES.tech, ROLES.art]);
+    expect([items["sg-0001"]!.owner, items["sg-0002"]!.owner]).toEqual([CREWS.tech, CREWS.art]);
     expect(items["sk-0011"]).toEqual({
       app: KIT,
       assignee: null,

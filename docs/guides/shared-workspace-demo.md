@@ -1,8 +1,8 @@
 # Shared workspace demos
 
-Use the same Dashboard app and two roles throughout. The **planner** records the user's
+Use the same Dashboard app and two crews throughout. The **planner** records the user's
 approval and reviews changes. The **builder** owns the work item and records its progress.
-Their addresses are `dashboard/planner` and `dashboard/builder`. Either role can be filled by a
+Their addresses are `dashboard/planner` and `dashboard/builder`. Either crew can be filled by a
 person working from a Codex or Claude session.
 
 ## Demo 1: Set up the workspace and exchange a message
@@ -32,14 +32,14 @@ git -C "$app" remote set-head origin --auto
 printf 'Workspace: %s\nDashboard: %s\n' "$workspace" "$app"
 ```
 
-### Operator: install the kit and configure the roles
+### Operator: install the kit and configure the crews
 
-The workspace has one app with two roles. `defaultRole` names the builder as the role that
+The workspace has one app with two crews. `defaultCrew` names the builder as the crew that
 `msg send --to dashboard --default-crew` and `crew join dashboard --default-crew` use; elsewhere
-`dashboard` means both roles. The workspace has no app at `.`, so no role receives
-[wake failure reports](../reference/configuration.md#wake-failure-reports). Each declared role
+`dashboard` means both crews. The workspace has no app at `.`, so no crew receives
+[wake failure reports](../reference/configuration.md#wake-failure-reports). Each declared crew
 needs its own [instructions](../reference/configuration.md#instructions) in the default
-instructions root, `docs/roles/`.
+instructions root, `docs/crews/`.
 
 ```sh
 cd "$workspace"
@@ -48,22 +48,22 @@ npm install --ignore-scripts --save-dev "${kit_archive_url:?}"
 printf '/node_modules/\n/.*-kit/\n' > .gitignore
 cat > coordination-kit.json <<'JSON'
 {
-  "schema": 2,
+  "schema": 3,
   "apps": {
     "dashboard": {
       "name": "Dashboard",
       "short": "dash",
       "path": "../dashboard",
-      "roles": ["planner", "builder"],
-      "defaultRole": "builder"
+      "crews": ["planner", "builder"],
+      "defaultCrew": "builder"
     }
   }
 }
 JSON
-mkdir -p docs/roles
-printf '# Planner\n\nRecords approvals and reviews changes.\n' > docs/roles/planner.md
-printf '# Builder\n\nOwns work items and records their progress.\n' > docs/roles/builder.md
-git add .gitignore package.json package-lock.json coordination-kit.json docs/roles
+mkdir -p docs/crews
+printf '# Planner\n\nRecords approvals and reviews changes.\n' > docs/crews/planner.md
+printf '# Builder\n\nOwns work items and records their progress.\n' > docs/crews/builder.md
+git add .gitignore package.json package-lock.json coordination-kit.json docs/crews
 git commit -m 'Configure the Dashboard workspace'
 ```
 
@@ -82,10 +82,10 @@ cd "$app"
 In the planner session, run `ck crew join dashboard/planner`. In the builder session, run
 `ck crew join dashboard/builder`. The first join creates the registry and each adds its session
 to its crew. Both crews work in the Dashboard checkout. The replies
-name `dashboard/planner` and `dashboard/builder`. `ck crew list` prints both roles with their
+name `dashboard/planner` and `dashboard/builder`. `ck crew list` prints both crews with their
 conversations.
 
-### Planner sends, builder collects
+### Planner sends, builder takes
 
 In the planner session, send a test message.
 
@@ -101,7 +101,7 @@ ck msg inbox
 ck msg close "${setup_note_id:?}"
 ```
 
-The inbox works even if the wake is guarded or unavailable. Use the same two sessions for the
+The inbox works even if the wake is refused or unavailable. Use the same two sessions for the
 next demo.
 
 ## Demo 2: Add, deliver and verify a work item
@@ -148,7 +148,7 @@ to start.
 
 Read the assignment and set `assignment_id` to its message ID. Take the exact item, close the
 assignment message, then make the change in a worker worktree
-([role directories](../reference/configuration.md#role-directories)).
+([crew directories](../reference/configuration.md#crew-directories)).
 
 ```sh
 ck msg inbox

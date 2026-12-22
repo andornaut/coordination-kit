@@ -8,23 +8,23 @@ import { validateConfig } from "../core/configuration/config.ts";
 import {
   claudeLaunchDirectory,
   codexNativeDirectory,
-  roleWorkingDirectory,
-} from "./roleDirectory.ts";
+  crewWorkingDirectory,
+} from "./crewDirectory.ts";
 
-describe("role working directory", () => {
-  it("is the app's directory for every role, including a monorepo app's subdirectory", () => {
-    const base = realpathSync(mkdtempSync(join(tmpdir(), "role-directory-")));
+describe("crew working directory", () => {
+  it("is the app's directory for every crew, including a monorepo app's subdirectory", () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "crew-directory-")));
     const root = join(base, "workspace");
     const config = validateConfig({
       apps: {
-        ada: { defaultRole: "tech", path: "monorepo/ada", roles: ["art", "tech"] },
-        game: { defaultRole: "tech", path: "../game", roles: ["art", "tech"] },
+        ada: { defaultCrew: "tech", path: "monorepo/ada", crews: ["art", "tech"] },
+        game: { defaultCrew: "tech", path: "../game", crews: ["art", "tech"] },
         kit: { path: "../kit" },
         workspace: { path: ".", short: "work" },
       },
-      schema: 2,
+      schema: 3,
     });
-    const directory = (role: string) => roleWorkingDirectory(root, config, role);
+    const directory = (crew: string) => crewWorkingDirectory(root, config, crew);
     expect(directory("game/art")).toBe(join(base, "game"));
     expect(directory("game/tech")).toBe(join(base, "game"));
     expect(directory("kit")).toBe(join(base, "kit"));

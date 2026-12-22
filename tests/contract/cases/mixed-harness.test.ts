@@ -29,10 +29,10 @@ function configure(ws: Workspace): void {
     [ADA, "Ada the Navigator", "ada"],
   ] as const) {
     apps[id] = {
-      defaultRole: "tech",
+      defaultCrew: "tech",
       name,
       path: `../${id}`,
-      roles: ["art", "gameplay", "tech"],
+      crews: ["art", "gameplay", "tech"],
       short,
     };
     for (const crew of ["art", "gameplay", "tech"]) {

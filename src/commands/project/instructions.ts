@@ -34,13 +34,13 @@ function projectInstructions(
   config: ProjectSettings,
 ): string {
   const join =
-    config.project.roles.length === 1
-      ? `\`crew join ${config.project.roles[0]!}\``
+    config.project.crews.length === 1
+      ? `\`crew join ${config.project.crews[0]!}\``
       : "`crew join CREW` with your crew";
   return [
     `## Coordination Kit for ${config.project.id}`,
     "",
-    `Coordination Kit roles: ${config.project.roles.join(", ")}.`,
+    `Coordination Kit crews: ${config.project.crews.join(", ")}.`,
     "Run every Coordination Kit command with this exact prefix, including from linked",
     "worktrees; a shell function such as `ck` does not persist between an agent's commands:",
     "",

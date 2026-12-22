@@ -1,5 +1,5 @@
-// `role retire APP`: remove an app from this root. It removes the app from coordination-kit.json,
-// its role keys and `operations` entry from the registry, and records an `app.retired` event in
+// `crew retire APP`: remove an app from this root. It removes the app from coordination-kit.json,
+// its crew keys and `operations` entry from the registry, and records an `app.retired` event in
 // the journal. Store history stays; work files, instructions and the checkout are unchanged. The
 // operator or a session of the app at `.` may retire, and only an app with nothing in flight.
 import { randomUUID } from "node:crypto";
@@ -10,7 +10,7 @@ import { wakeFilePath, wakeServerPath } from "../adapters/claude/wakeFile.ts";
 import { OPERATOR, parseAddress } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { validateConfig } from "../core/configuration/config.ts";
-import { appRoleKeys, type Layout, loadLayout, rootApp } from "../core/configuration/layout.ts";
+import { appCrewKeys, type Layout, loadLayout, rootApp } from "../core/configuration/layout.ts";
 import { readJsonIfExists, writeDurable, writeJsonDurable } from "../core/files/durable.ts";
 import { holdLock } from "../core/files/lock.ts";
 import { type GitRunner, systemGit } from "../core/git.ts";
@@ -21,7 +21,7 @@ import { appKey, checkRetirement, retireRegistry } from "../registry/store.ts";
 import { storeClosedItems } from "../status/collect.ts";
 import { type StoreServiceContext, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
-import { holdsRole, listHolds, listQuestions } from "../store/decisions/questions.ts";
+import { holdsCrew, listHolds, listQuestions } from "../store/decisions/questions.ts";
 import { messageRows } from "../store/messages/messages.ts";
 import { OPEN_MESSAGE_STATES } from "../store/messages/states.ts";
 import { RETIRE_KIND, retireEventKey } from "../store/retirements.ts";
@@ -50,13 +50,13 @@ export interface Blocker {
 }
 
 /**
- * The record of a retirement in progress, written before the configuration: the role keys it
+ * The record of a retirement in progress, written before the configuration: the crew keys it
  * removes and the ID its journal event records once. A rerun that finds it finishes the retirement.
  */
 interface Marker {
   readonly schema: 1;
   readonly app: string;
-  readonly roles: readonly string[];
+  readonly crews: readonly string[];
   /** The names of the app's sessions, whose wake files the retirement removes. */
   readonly sessions: readonly string[];
   readonly id: string;
@@ -64,7 +64,7 @@ interface Marker {
 
 interface Plan {
   readonly app: string;
-  readonly roles: readonly string[];
+  readonly crews: readonly string[];
   readonly sessions: readonly string[];
   /** The marker of an interrupted retirement, which this run finishes without checks. */
   readonly marker: Marker | undefined;
@@ -81,8 +81,8 @@ function readMarker(layout: Layout, app: string): Marker | undefined {
   return isRecord(value) &&
     value.schema === 1 &&
     value.app === app &&
-    Array.isArray(value.roles) &&
-    value.roles.every((role) => typeof role === "string") &&
+    Array.isArray(value.crews) &&
+    value.crews.every((crew) => typeof crew === "string") &&
     Array.isArray(value.sessions) &&
     value.sessions.every((name) => typeof name === "string") &&
     isCanonicalUuid(value.id)
@@ -104,8 +104,8 @@ function writtenRegistry(layout: Layout): Registry | undefined {
 function plan(layout: Layout, registry: Registry | undefined, app: string): Plan {
   const sessions = (registry?.sessions ?? []).filter(({ crew }) => appKey(app, crew));
   const address = parseAddress(app);
-  if (address.role !== null) {
-    throw new Usage("retire takes an app, not APP/ROLE");
+  if (address.crew !== null) {
+    throw new Usage("retire takes an app, not APP/CREW");
   }
   if (Object.hasOwn(layout.config.apps, app)) {
     if (rootApp(layout) === app) {
@@ -114,24 +114,24 @@ function plan(layout: Layout, registry: Registry | undefined, app: string): Plan
     return {
       app,
       configured: true,
+      crews: appCrewKeys(layout.config, app),
       marker: undefined,
-      roles: appRoleKeys(layout.config, app),
       sessions: sessions.map(({ name }) => name),
     };
   }
   const marker = readMarker(layout, app);
   if (marker !== undefined) {
-    return { app, configured: false, marker, roles: marker.roles, sessions: marker.sessions };
+    return { app, configured: false, crews: marker.crews, marker, sessions: marker.sessions };
   }
   if (sessions.length > 0) {
-    const roles = [...new Set(sessions.map(({ crew }) => crew))].sort();
+    const crews = [...new Set(sessions.map(({ crew }) => crew))].sort();
     const names = sessions.map(({ name }) => name);
-    return { app, configured: false, marker: undefined, roles, sessions: names };
+    return { app, configured: false, crews, marker: undefined, sessions: names };
   }
   throw new StoreError("retire-unknown");
 }
 
-/** Only the operator or a session bound to a role of the app at `.` may retire. */
+/** Only the operator or a session bound to a crew of the app at `.` may retire. */
 function authorize(
   context: StoreServiceContext,
   registry: Registry | undefined,
@@ -146,8 +146,8 @@ function authorize(
   const actor = identifyCaller(registry, context.env, layout);
   const root = rootApp(layout);
   if (
-    actor.role !== OPERATOR &&
-    (root === null || !appRoleKeys(layout.config, root).includes(actor.role!))
+    actor.crew !== OPERATOR &&
+    (root === null || !appCrewKeys(layout.config, root).includes(actor.crew!))
   ) {
     throw new ReasonedStoreError(
       "retire-not-authorized",
@@ -187,29 +187,29 @@ async function sessionBlockers(
 }
 
 /** The store state that keeps the app from retiring. */
-function storeBlockers(store: Store, plan: Pick<Plan, "app" | "roles">): Blocker[] {
-  const { app, roles } = plan;
+function storeBlockers(store: Store, plan: Pick<Plan, "app" | "crews">): Blocker[] {
+  const { app, crews } = plan;
   const blockers: Blocker[] = [];
   for (const hold of listHolds(store, { states: ["active"] })) {
-    const row = { role: hold.crew, scope: hold.scope };
+    const row = { crew: hold.crew, scope: hold.scope };
     if (
-      (hold.crew !== null && roles.includes(hold.crew)) ||
-      roles.some((role) => holdsRole(row, role)) ||
+      (hold.crew !== null && crews.includes(hold.crew)) ||
+      crews.some((crew) => holdsCrew(row, crew)) ||
       hold.scope === `app:${app}` ||
       hold.scope.startsWith(`work:${app}:`)
     ) {
       blockers.push({ id: hold.id, kind: "hold", settle: `hold release ${hold.id}` });
     }
   }
-  for (const question of listQuestions(store, { roles, states: ["pending"] })) {
+  for (const question of listQuestions(store, { crews, states: ["pending"] })) {
     blockers.push({
       id: question.id,
       kind: "question",
       settle: `question answer ${question.id}, or question cancel ${question.id}`,
     });
   }
-  for (const role of roles) {
-    for (const row of messageRows(store, role, OPEN_MESSAGE_STATES)) {
+  for (const crew of crews) {
+    for (const row of messageRows(store, crew, OPEN_MESSAGE_STATES)) {
       const id = row.id as string;
       blockers.push({ id, kind: "message", settle: `msg close ${id}` });
     }
@@ -219,7 +219,7 @@ function storeBlockers(store: Store, plan: Pick<Plan, "app" | "roles">): Blocker
     if (
       row.started_at != null &&
       row.finished_at == null &&
-      (row.repository === app || roles.includes(row.owner as string))
+      (row.repository === app || crews.includes(row.owner as string))
     ) {
       blockers.push({
         id: ref,
@@ -301,20 +301,20 @@ function removeDerived(layout: Layout, sessions: readonly string[]): string[] {
 export interface RetireOutput {
   readonly schema: 1;
   readonly app: string;
-  /** The role keys the retirement removed. */
-  readonly roles: readonly string[];
+  /** The crew keys the retirement removed. */
+  readonly crews: readonly string[];
   readonly config: string;
   /** The registry revision after the retirement, or null without a registry. */
   readonly registry: { readonly revision: number } | null;
   /** The `app.retired` event: its journal key and sequence number. */
   readonly event: { readonly key: string; readonly seq: number };
-  /** The derived per-role files removed. */
+  /** The derived per-crew files removed. */
   readonly removed: readonly string[];
   /** True when this run finished an interrupted retirement. */
   readonly resumed: boolean;
 }
 
-/** Apply `role retire APP` under the journal writer and registry locks. */
+/** Apply `crew retire APP` under the journal writer and registry locks. */
 export async function retireApp(context: StoreServiceContext, app: string): Promise<RetireOutput> {
   const { layout } = context;
   const configBytes = readFileSync(layout.configFile);
@@ -337,8 +337,8 @@ export async function retireApp(context: StoreServiceContext, app: string): Prom
       }
       const marker: Marker = step.marker ?? {
         app,
+        crews: step.crews,
         id: randomUUID(),
-        roles: step.roles,
         schema: 1,
         sessions: step.sessions,
       };
@@ -395,7 +395,7 @@ export async function retireApp(context: StoreServiceContext, app: string): Prom
           actor,
           key: retireEventKey(app, marker.id),
           kind: RETIRE_KIND,
-          payload: { app, roles: [...marker.roles] },
+          payload: { app, crews: [...marker.crews] },
         }).event,
     ),
   );
@@ -404,16 +404,16 @@ export async function retireApp(context: StoreServiceContext, app: string): Prom
   return {
     app,
     config: resolve(layout.configFile),
+    crews: marker.crews,
     event: { key: event.key, seq: event.seq },
     registry: written.registry === undefined ? null : { revision: written.registry.revision },
     removed,
     resumed,
-    roles: marker.roles,
     schema: 1,
   };
 }
 
-/** `role retire APP`. */
+/** `crew retire APP`. */
 export const appRetire: Handler = storeVerb(
   "app retire",
   RETIRE_OPTIONS,

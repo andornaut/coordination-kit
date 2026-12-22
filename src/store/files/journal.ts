@@ -80,8 +80,8 @@ function isEvent(value: unknown): value is StoredEvent {
     SHA256_HEX.test(value.hash) &&
     isRecord(value.payload) &&
     isRecord(value.actor) &&
-    nullableText(value.actor.role) &&
-    nullableText(value.actor.nativeId) &&
+    nullableText(value.actor.crew) &&
+    nullableText(value.actor.conversation) &&
     (value.actor.worker === undefined || typeof value.actor.worker === "string")
   );
 }

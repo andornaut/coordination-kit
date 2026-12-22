@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import type { Clock } from "../core/clock.ts";
-import { roleKeys } from "../core/configuration/config.ts";
+import { crewKeys } from "../core/configuration/config.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import {
   type DurableStage,
@@ -30,12 +30,12 @@ export interface UpdateOptions {
 }
 
 /** A session of a crew the configuration no longer declares. */
-export class RegistryRoleUnconfigured extends Error {
+export class RegistryCrewUnconfigured extends Error {
   readonly key: string;
 
   constructor(path: string, key: string) {
     super(`${path}: crew ${key} is not a configured crew`);
-    this.name = "RegistryRoleUnconfigured";
+    this.name = "RegistryCrewUnconfigured";
     this.key = key;
   }
 }
@@ -82,10 +82,10 @@ function readValidated(layout: Layout): Registry | undefined {
     return undefined;
   }
   try {
-    const keys = new Set(roleKeys(layout.config));
+    const keys = new Set(crewKeys(layout.config));
     const stale = validateRegistry(undefined, value).sessions.find(({ crew }) => !keys.has(crew));
     if (stale !== undefined) {
-      throw new RegistryRoleUnconfigured(path, stale.crew);
+      throw new RegistryCrewUnconfigured(path, stale.crew);
     }
     return validateRegistry(layout.config, value);
   } catch (error) {
@@ -96,7 +96,7 @@ function readValidated(layout: Layout): Registry | undefined {
 /**
  * A validated snapshot, EMPTY_REGISTRY without a registry file. Its `revision` is the expected
  * revision for a later update. Throws RegistryInvalid when it does not parse or validate,
- * RegistryRoleUnconfigured for a session of an unconfigured crew and JsonFileError when it cannot
+ * RegistryCrewUnconfigured for a session of an unconfigured crew and JsonFileError when it cannot
  * be read.
  */
 export function readRegistry(layout: Layout): Registry {
@@ -190,7 +190,7 @@ export function updateRegistry(
 
 /** Current names for the crews a registry records. */
 export interface RegistryRenames {
-  readonly role: (name: string) => string;
+  readonly crew: (name: string) => string;
   readonly session: (name: string) => string;
 }
 
@@ -241,7 +241,7 @@ export function renameRegistry(
     expectedRevision,
     (draft) => {
       for (const session of draft.sessions) {
-        session.crew = renames.role(session.crew);
+        session.crew = renames.crew(session.crew);
         session.name = renames.session(session.name);
       }
     },
@@ -282,14 +282,14 @@ export function withoutApp(draft: RegistryDraft, app: string): RegistryDraft {
 
 /**
  * Refuse, before anything is written, a registry that retiring `app` would leave invalid under
- * `layout.config`: RegistryRoleUnconfigured for another stale crew, else RegistryInvalid.
+ * `layout.config`: RegistryCrewUnconfigured for another stale crew, else RegistryInvalid.
  */
 export function checkRetirement(layout: Layout, registry: Registry, app: string): void {
   const draft = withoutApp(structuredClone(registry) as RegistryDraft, app);
-  const keys = new Set(roleKeys(layout.config));
+  const keys = new Set(crewKeys(layout.config));
   const stale = draft.sessions.find(({ crew }) => !keys.has(crew));
   if (stale !== undefined) {
-    throw new RegistryRoleUnconfigured(layout.registryFile, stale.crew);
+    throw new RegistryCrewUnconfigured(layout.registryFile, stale.crew);
   }
   try {
     validateRegistry(layout.config, draft);

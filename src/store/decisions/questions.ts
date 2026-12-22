@@ -1,10 +1,10 @@
-// Questions, holds and decisions over the store. A question is a pending prompt owned by one role;
+// Questions, holds and decisions over the store. A question is a pending prompt owned by one crew;
 // answering it closes it and records the exact answer, which becomes a typed decision once a work
-// item is linked. A hold is owned by the caller that set it, holds a role, every role of an app or a
+// item is linked. A hold is owned by the caller that set it, holds a crew, every crew of an app or a
 // work item, and only its owner (or the operator) releases it. Every writer trusts its `actor`:
-// the CLI resolves it from the session binding first, and these functions refuse any other owner's
+// the CLI resolves it from the session first, and these functions refuse any other owner's
 // record unless the caller is the operator.
-import { SLUG_PATTERN, splitRoleKey } from "../../core/address.ts";
+import { SLUG_PATTERN, splitCrewKey } from "../../core/address.ts";
 import { isCanonicalUuid, WORK_ID } from "../../core/ids.ts";
 import { privateText } from "../../core/privateText.ts";
 import type { Harness } from "../../registry/schema.ts";
@@ -17,9 +17,9 @@ import { isOperator, type SessionActor } from "../sessions/identity.ts";
 import {
   type Actor,
   type CodexQuestionInput,
+  CREW,
   ensure,
   type Json,
-  ROLE,
   type WakeGuard,
   type WorkRef,
 } from "../types.ts";
@@ -50,14 +50,14 @@ export interface HoldView {
 }
 
 /**
- * Question and hold IDs: role-scoped `q-<role>-<n>` when generated, else lower-case letters, digits
+ * Question and hold IDs: crew-scoped `q-<crew>-<n>` when generated, else lower-case letters, digits
  * and `-`, so a decision line's `answers` names any question.
  */
 export const RECORD_ID = /^[a-z0-9][a-z0-9-]{0,127}$/;
 /** A hold ID as `hold release` accepts it. */
 const HOLD_REF = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/;
 const DECISION_REF = /^D([1-9][0-9]{0,5})$/;
-const BY = ROLE;
+const BY = CREW;
 const MAX_OPTIONS = 8;
 
 export type QuestionState = "pending" | "answered" | "cancelled";
@@ -98,8 +98,8 @@ export interface DecisionRow {
   readonly question: string;
   readonly by: string;
   readonly at: string;
-  /** The role whose binding recorded it: the question's owner. */
-  readonly role: string;
+  /** The crew whose session recorded it: the question's owner. */
+  readonly crew: string;
   /** `<work>/D<k>`, or null. */
   readonly supersedes: string | null;
   readonly text: string;
@@ -122,13 +122,13 @@ type Row = ProjectionRow;
 type Reader = Pick<Store, "index">;
 
 function ownerOf(actor: Actor): string {
-  ensure(actor.role !== null && ROLE.test(actor.role), "invalid-actor");
-  return actor.role;
+  ensure(actor.crew !== null && CREW.test(actor.crew), "invalid-actor");
+  return actor.crew;
 }
 
-/** A role key as it appears in a generated `q-` or `h-` record ID. */
-function idPart(role: string): string {
-  return role.replaceAll(/[/_]/g, "-");
+/** A crew key as it appears in a generated `q-` or `h-` record ID. */
+function idPart(crew: string): string {
+  return crew.replaceAll(/[/_]/g, "-");
 }
 
 /** The next free `<prefix><n>` in `table`, skipping `reservedId`. */
@@ -225,14 +225,14 @@ export function requireMessageAnswer(
   store: Store,
   recipient: string,
   questionId: string,
-  original: NonNullable<QuestionView["message"]>,
+  message: NonNullable<QuestionView["message"]>,
 ): void {
   const question = store.index.get("questions", [questionId]);
   const link = question && messageLink(question);
   ensure(
-    question?.role === recipient &&
-      link?.id === original.id &&
-      link.bodySha256 === original.bodySha256,
+    question?.crew === recipient &&
+      link?.id === message.id &&
+      link.bodySha256 === message.bodySha256,
     "message-question-mismatch",
   );
   const opening = store.event(`question.opened:${questionId}`);
@@ -240,11 +240,11 @@ export function requireMessageAnswer(
   ensure(
     question.state === "answered" &&
       opening?.kind === "question.opened" &&
-      opening.actor.role === recipient &&
+      opening.actor.crew === recipient &&
       opening.seq === question.opened_seq &&
       answer?.kind === "question.answer-recorded" &&
       answer.seq > opening.seq &&
-      (answer.actor.role === recipient || isOperator(answer.actor)) &&
+      (answer.actor.crew === recipient || isOperator(answer.actor)) &&
       answer.payload.id === questionId &&
       answer.payload.by === "user" &&
       typeof answer.payload.text === "string" &&
@@ -265,7 +265,7 @@ function questionView(store: Reader, row: Row): QuestionView {
     ...(answer === undefined ? {} : { answer }),
     closedAt: nullable("closed_at"),
     ...(codex === undefined ? {} : { codex }),
-    crew: row.role as string,
+    crew: row.crew as string,
     decision: nullable("decision"),
     id: row.id as string,
     openedAt: row.opened_at as string,
@@ -305,9 +305,9 @@ function optionsKey(options: readonly QuestionOption[] | null): string {
   );
 }
 
-/** The next role-scoped ID, `q-<role>-<n>`, with `/` and `_` in the role key written as `-`. */
-function nextQuestionId(store: Store, role: string, reservedId?: string): string {
-  return nextRecordId(store, "questions", `q-${idPart(role)}-`, reservedId);
+/** The next crew-scoped ID, `q-<crew>-<n>`, with `/` and `_` in the crew key written as `-`. */
+function nextQuestionId(store: Store, crew: string, reservedId?: string): string {
+  return nextRecordId(store, "questions", `q-${idPart(crew)}-`, reservedId);
 }
 
 export interface OpenInput {
@@ -329,7 +329,7 @@ export interface QuestionResult {
 }
 
 /**
- * Record a pending prompt owned by the caller's role. Without `id` it gets the next role-scoped
+ * Record a pending prompt owned by the caller's crew. Without `id` it gets the next crew-scoped
  * ID. Reopening an ID with identical owner, message, title, work and options is a no-op; any other reuse is
  * `id-conflict`. The native prompt itself is never touched.
  */
@@ -339,7 +339,7 @@ export function openQuestion(
   input: OpenInput,
   reservedId?: string,
 ): QuestionResult {
-  const role = ownerOf(actor);
+  const crew = ownerOf(actor);
   ensure(input.id === undefined || RECORD_ID.test(input.id), "invalid-id");
   ensure(input.id === undefined || input.id !== reservedId, "question-id-reserved");
   ensure(input.work === undefined || WORK_ID.test(input.work), "invalid-work");
@@ -360,12 +360,12 @@ export function openQuestion(
   }
   const options = input.options === undefined ? null : normalizeOptions(input.options);
   return store.transaction(() => {
-    const id = input.id ?? nextQuestionId(store, role, reservedId);
+    const id = input.id ?? nextQuestionId(store, crew, reservedId);
     const existing = questionRow(store, id);
     if (existing !== undefined) {
       const prior = readQuestionDependencies(store, id);
       ensure(
-        existing.role === role &&
+        existing.crew === crew &&
           messageLink(existing)?.id === input.message &&
           JSON.stringify(prior ?? []) === JSON.stringify(dependsOn ?? []) &&
           existing.title === title &&
@@ -384,11 +384,11 @@ export function openQuestion(
         ...(dependsOn === undefined ? {} : { dependsOn: dependsOn.map((ref) => ({ ...ref })) }),
         ...(input.message === undefined
           ? {}
-          : { message: takenMessage(store, role, input.message) }),
+          : { message: takenMessage(store, crew, input.message) }),
         ...(input.harness === undefined ? {} : { harness: input.harness }),
+        crew,
         id,
         options: options as unknown as Json,
-        role,
         ...("session" in actor ? { session: (actor as SessionActor).session } : {}),
         title,
         work: input.work ?? null,
@@ -399,11 +399,11 @@ export function openQuestion(
 }
 
 /** The ID and body digest of an open message the crew has taken, for a question that cites it. */
-function takenMessage(store: Store, role: string, id: string) {
+function takenMessage(store: Store, crew: string, id: string) {
   ensure(isCanonicalUuid(id), "invalid-id");
   const row = store.index.get("messages", [id]);
   ensure(row !== undefined, "missing");
-  ensure(row.to_role === role, "not-recipient");
+  ensure(row.to_crew === crew, "not-recipient");
   ensure(isOpenMessageState(row.state), "already-closed");
   ensure(row.taken_seq != null, "message-not-taken");
   ensure(
@@ -413,19 +413,19 @@ function takenMessage(store: Store, role: string, id: string) {
   return { bodySha256: row.body_sha256, id };
 }
 
-/** The role that owns a question, or null when there is none. */
+/** The crew that owns a question, or null when there is none. */
 export function questionOwner(store: Reader, id: string): string | null {
   const row = store.index.get("questions", [id]);
-  return typeof row?.role === "string" ? row.role : null;
+  return typeof row?.crew === "string" ? row.crew : null;
 }
 
 /** The caller's own question, or any question for the operator; else `missing` or `not-owner`. */
 function ownQuestion(store: Store, actor: Actor, id: string): Row {
-  const role = ownerOf(actor);
+  const crew = ownerOf(actor);
   ensure(RECORD_ID.test(id), "invalid-id");
   const row = questionRow(store, id);
   ensure(row !== undefined, "missing");
-  ensure(row.role === role || isOperator(actor), "not-owner");
+  ensure(row.crew === crew || isOperator(actor), "not-owner");
   return row;
 }
 
@@ -433,9 +433,9 @@ function decisionRow(row: Row): DecisionRow {
   return {
     at: row.at as string,
     by: row.by as string,
+    crew: row.crew as string,
     id: row.id as string,
     question: row.question as string,
-    role: row.role as string,
     supersedes: (row.supersedes as string | null) ?? null,
     text: row.text as string,
     work: row.work as string,
@@ -543,7 +543,7 @@ function appendAnswerWork(store: Store, actor: Actor, id: string, work: string):
 
 /**
  * Record the exact answer independently of numbering and filesystem access, or verify a retry.
- * The owning role answers from any binding; native evidence never gates it. Without a work ID
+ * The owning crew answers from any of its sessions; native evidence never gates it. Without a work ID
  * from the request, the question or an earlier answer, the answer is recorded with no work and
  * still closes the question. Repeating that answer with a work ID links it to that item.
  */
@@ -659,9 +659,9 @@ function numberDecision(
     payload: {
       ...(receipt === undefined ? {} : { answeredAt: receipt.at }),
       by: answer.by,
+      crew: row.crew as string,
       id,
       n,
-      role: row.role as string,
       supersedes: answer.supersedes,
       text: answer.text,
       work: answer.work,
@@ -764,8 +764,8 @@ export function recordQuestionProjection(
 }
 
 /**
- * Cancel the caller's own pending question with a reason. The owning role cancels from any
- * binding.
+ * Cancel the caller's own pending question with a reason. The owning crew cancels from any of
+ * its sessions.
  */
 export function cancelQuestion(
   store: Store,
@@ -790,22 +790,22 @@ export function cancelQuestion(
   });
 }
 
-/** Questions in opening order, optionally of one owner or of `roles`, in the given states. */
+/** Questions in opening order, optionally of one owner or of `crews`, in the given states. */
 export function listQuestions(
   store: Reader,
   filter: {
-    readonly role?: string;
-    readonly roles?: readonly string[];
+    readonly crew?: string;
+    readonly crews?: readonly string[];
     readonly states?: readonly QuestionState[];
   } = {},
 ): QuestionView[] {
   const states = filter.states ?? QUESTION_STATES;
-  const roles = filter.role === undefined ? filter.roles : [filter.role];
+  const crews = filter.crew === undefined ? filter.crews : [filter.crew];
   return store.index
     .rows("questions")
     .filter(
       (row) =>
-        (roles === undefined || roles.includes(row.role as string)) &&
+        (crews === undefined || crews.includes(row.crew as string)) &&
         states.includes(row.state as QuestionState),
     )
     .sort((a, b) => Number(a.opened_seq) - Number(b.opened_seq))
@@ -820,7 +820,7 @@ export function holdScope(scope: string): string {
   const [kind, ref, id, ...rest] = scope.split(":");
   ensure(
     rest.length === 0 &&
-      ((kind === "crew" && id === undefined && (ref === undefined || ROLE.test(ref))) ||
+      ((kind === "crew" && id === undefined && (ref === undefined || CREW.test(ref))) ||
         (kind === "work" &&
           ref !== undefined &&
           id !== undefined &&
@@ -833,10 +833,10 @@ export function holdScope(scope: string): string {
 }
 
 /** The crew a crew hold holds: its owner for `crew`, the named crew for `crew:<ADDRESS>`. */
-function heldRole(row: ProjectionRow): string | null {
+function heldCrew(row: ProjectionRow): string | null {
   const scope = row.scope as string;
   if (scope === "crew") {
-    return (row.role as string | null) ?? null;
+    return (row.crew as string | null) ?? null;
   }
   return scope.startsWith("crew:") ? scope.slice("crew:".length) : null;
 }
@@ -848,11 +848,11 @@ function heldApp(row: ProjectionRow): string | null {
 }
 
 /**
- * True when a hold holds `role`: a role hold on it, or an app hold on its app, which covers every
- * role of the app, including roles added after the hold was set.
+ * True when a hold holds `crew`: a crew hold on it, or an app hold on its app, which covers every
+ * crew of the app, including crews added after the hold was set.
  */
-export function holdsRole(row: ProjectionRow, role: string): boolean {
-  return heldRole(row) === role || heldApp(row) === splitRoleKey(role).app;
+export function holdsCrew(row: ProjectionRow, crew: string): boolean {
+  return heldCrew(row) === crew || heldApp(row) === splitCrewKey(crew).app;
 }
 
 function holdRow(store: Reader, id: string): Row | undefined {
@@ -861,7 +861,7 @@ function holdRow(store: Reader, id: string): Row | undefined {
 
 function holdView(row: Row): HoldView {
   return {
-    crew: (row.role as string | null) ?? null,
+    crew: (row.crew as string | null) ?? null,
     id: row.id as string,
     reason: row.reason as string,
     releasedAt: (row.released_at as string | null) ?? null,
@@ -886,17 +886,17 @@ export function setHold(
   actor: Actor,
   input: { readonly id?: string; readonly scope: string; readonly reason: string },
 ): HoldResult {
-  const role = ownerOf(actor);
+  const crew = ownerOf(actor);
   ensure(input.id === undefined || RECORD_ID.test(input.id), "invalid-id");
   const scope = holdScope(input.scope);
   const reason = storeText(input.reason, 1000, "invalid-reason");
   return store.transaction(() => {
-    const id = input.id ?? nextRecordId(store, "holds", `h-${idPart(role)}-`);
+    const id = input.id ?? nextRecordId(store, "holds", `h-${idPart(crew)}-`);
     const existing = holdRow(store, id);
     if (existing !== undefined) {
       ensure(
         existing.state === "active" &&
-          existing.role === role &&
+          existing.crew === crew &&
           existing.scope === scope &&
           existing.reason === reason,
         "id-conflict",
@@ -907,35 +907,35 @@ export function setHold(
       actor,
       key: `hold.set:${id}`,
       kind: "hold.set",
-      payload: { id, reason, role, scope },
+      payload: { crew, id, reason, scope },
     });
     return { duplicate: false, hold: holdView(holdRow(store, id)!) };
   });
 }
 
-/** What a hold holds, for the wakes after a release: one role, every role of an app, or neither. */
+/** What a hold holds, for the wakes after a release: one crew, every crew of an app, or neither. */
 export function holdTarget(
   store: Reader,
   id: string,
-): { readonly role: string } | { readonly app: string } | null {
+): { readonly crew: string } | { readonly app: string } | null {
   ensure(HOLD_REF.test(id), "invalid-id");
   const row = holdRow(store, id);
   if (row === undefined) {
     return null;
   }
-  const role = heldRole(row);
+  const crew = heldCrew(row);
   const app = heldApp(row);
-  return role !== null ? { role } : app !== null ? { app } : null;
+  return crew !== null ? { crew } : app !== null ? { app } : null;
 }
 
 /** Release the caller's own hold, or any hold for the operator. Repeating a release is a no-op. */
 export function releaseHold(store: Store, actor: Actor, id: string): HoldResult {
-  const role = ownerOf(actor);
+  const crew = ownerOf(actor);
   ensure(HOLD_REF.test(id), "invalid-id");
   return store.transaction(() => {
     const row = holdRow(store, id);
     ensure(row !== undefined, "missing");
-    ensure(row.role === role || isOperator(actor), "not-owner");
+    ensure(row.crew === crew || isOperator(actor), "not-owner");
     if (row.state === "released") {
       return { duplicate: true, hold: holdView(row) };
     }
@@ -945,22 +945,22 @@ export function releaseHold(store: Store, actor: Actor, id: string): HoldResult 
 }
 
 /**
- * Holds in setting order, optionally owned by or holding one of `roles` (an app hold holds every
- * role of its app), in the given states.
+ * Holds in setting order, optionally owned by or holding one of `crews` (an app hold holds every
+ * crew of its app), in the given states.
  */
 export function listHolds(
   store: Reader,
-  filter: { readonly roles?: readonly string[]; readonly states?: readonly HoldState[] } = {},
+  filter: { readonly crews?: readonly string[]; readonly states?: readonly HoldState[] } = {},
 ): HoldView[] {
   const states = filter.states ?? HOLD_STATES;
-  const roles = filter.roles;
+  const crews = filter.crews;
   return store.index
     .rows("holds")
     .filter(
       (row) =>
-        (roles === undefined ||
-          roles.includes(row.role as string) ||
-          roles.some((role) => holdsRole(row, role))) &&
+        (crews === undefined ||
+          crews.includes(row.crew as string) ||
+          crews.some((crew) => holdsCrew(row, crew))) &&
         states.includes(row.state as HoldState),
     )
     .sort((a, b) => Number(a.set_seq) - Number(b.set_seq))
@@ -977,33 +977,33 @@ type GuardResult = WakeGuard & {
 
 /**
  * The store wake guard for send-time wakes: a recipient with a pending question, or an active hold
- * on its role or its app, gets no wake. A wake never answers or clears either.
+ * on its crew or its app, gets no wake. A wake never answers or clears either.
  */
-export function questionHoldGuard(store: Store, role: string): GuardResult {
+export function questionHoldGuard(store: Store, crew: string): GuardResult {
   const pending = store.index
     .rows("questions")
-    .filter((row) => row.role === role && row.state === "pending")
+    .filter((row) => row.crew === crew && row.state === "pending")
     .sort((a, b) => Number(a.opened_seq) - Number(b.opened_seq))[0];
   if (pending === undefined) {
-    return holdGuard(store, role);
+    return holdGuard(store, crew);
   }
   return {
-    blocker: { id: pending.id as string, kind: "question", owner: role },
+    blocker: { id: pending.id as string, kind: "question", owner: crew },
     reason: "recipient-question-pending",
     status: "blocked",
   };
 }
 
-/** The wake guard without the pending-question check: role and app holds only. */
-export function holdGuard(store: Store, role: string): GuardResult {
+/** The wake guard without the pending-question check: crew and app holds only. */
+export function holdGuard(store: Store, crew: string): GuardResult {
   const hold = store.index
     .rows("holds")
-    .filter((row) => holdsRole(row, role) && row.state === "active")
+    .filter((row) => holdsCrew(row, crew) && row.state === "active")
     .sort((a, b) => Number(a.set_seq) - Number(b.set_seq))[0];
   return hold === undefined
     ? { status: "clear" }
     : {
-        blocker: { id: hold.id as string, kind: "hold", owner: role },
+        blocker: { id: hold.id as string, kind: "hold", owner: crew },
         reason: "recipient-hold-active",
         status: "blocked",
       };
@@ -1011,7 +1011,7 @@ export function holdGuard(store: Store, role: string): GuardResult {
 
 /**
  * The `work take` and `work show` hold port: active holds that cover the item. A `work:` hold
- * covers it by ID and app, a role hold when it holds the item's
+ * covers it by ID and app, a crew hold when it holds the item's
  * owner, and an app hold when it names the item's app or the repository it is stored under.
  */
 export const storeHolds: HoldLookup = (store, ref, cover) => {
@@ -1021,7 +1021,7 @@ export const storeHolds: HoldLookup = (store, ref, cover) => {
     .filter((row) => {
       const scope = row.scope as string;
       if (scope === "crew" || scope.startsWith("crew:")) {
-        return cover?.owner != null && heldRole(row) === cover.owner;
+        return cover?.owner != null && heldCrew(row) === cover.owner;
       }
       if (scope.startsWith("app:")) {
         const app = scope.slice("app:".length);
@@ -1035,7 +1035,7 @@ export const storeHolds: HoldLookup = (store, ref, cover) => {
     .map((row) => ({
       hold: {
         id: row.id as string,
-        owner: (row.role as string | null) ?? null,
+        owner: (row.crew as string | null) ?? null,
         reason: row.reason as string,
       },
       seq: Number(row.set_seq),
@@ -1051,7 +1051,7 @@ export interface CoveringHold {
   readonly reason: string | null;
 }
 
-/** What else a hold may cover besides the item itself: its owner role and its app. */
+/** What else a hold may cover besides the item itself: its owner crew and its app. */
 export interface HoldCover {
   readonly owner: string | null;
   /** The item's app ID, or null outside an app. */

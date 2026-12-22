@@ -1,17 +1,17 @@
 // Portable item history. Only these fields cross the repository boundary. Local events keep
-// their original identity, private references, ordering, and links to operational records.
+// their message identity, private references, ordering, and links to operational records.
 import { OPERATOR } from "../core/address.ts";
 import type { Store } from "../store/db.ts";
 import { canonicalJson, sha256 } from "../store/eventCodec.ts";
 import { renamePayload, type Renames } from "../store/renames.ts";
-import { type JsonObject, ReasonedStoreError, ROLE, StoreError } from "../store/types.ts";
+import { CREW, type JsonObject, ReasonedStoreError, StoreError } from "../store/types.ts";
 import { checkRef, FINISH_STATUSES, SHA } from "../store/work-records/work.ts";
 import { ITEM_ID } from "./apps.ts";
 
 export interface Entry {
   at: string;
   kind: string;
-  role: string | null;
+  crew: string | null;
   data: JsonObject;
 }
 export interface Item {
@@ -72,7 +72,7 @@ export function localItems(store: Store, repository: string): Journal {
     const id = payload.id as string;
     const item = items.get(id) ?? { entries: [] as Entry[], id, repository, schema: 1 };
     const data = portable(kind, payload);
-    const role = actor.role ?? (typeof payload.owner === "string" ? payload.owner : null);
+    const crew = actor.crew ?? (typeof payload.owner === "string" ? payload.owner : null);
     // An item started or finished under both a former and the current app ID keeps the first.
     if (
       (kind === "work.started" || kind === "work.finished") &&
@@ -80,7 +80,7 @@ export function localItems(store: Store, repository: string): Journal {
     ) {
       continue;
     }
-    item.entries.push({ at, data, kind, role });
+    item.entries.push({ at, crew, data, kind });
     items.set(id, item);
   }
   return items;
@@ -147,20 +147,20 @@ function validateItems(items: Journal, repository: string) {
       ready = false;
     let deps: string[] = [];
     for (const entry of item.entries) {
-      const { at, data: p, kind, role } = entry;
+      const { at, crew, data: p, kind } = entry;
       const rule = (text: string) => `${kind}: ${text}`;
       check(isShared(kind), id, rule("not a shared kind"));
-      check(typeof role === "string" && ROLE.test(role), id, rule("role is not a role key"));
+      check(typeof crew === "string" && CREW.test(crew), id, rule("crew is not a crew key"));
       check(new Date(at).toISOString() === at, id, rule("at is not a UTC timestamp"));
       check(!closed, id, rule("follows the close"));
       check(
-        canonicalJson(entry) === canonicalJson({ at, data: portable(kind, p), kind, role }),
+        canonicalJson(entry) === canonicalJson({ at, crew, data: portable(kind, p), kind }),
         id,
         rule("has fields that are not shared"),
       );
       switch (kind) {
         case "work.started": {
-          check(p.owner === role || role === OPERATOR, id, rule("not by its owner"));
+          check(p.owner === crew || crew === OPERATOR, id, rule("not by its owner"));
           if (p.parent != null) {
             const parent = p.parent as unknown as { id: string; repository: string };
             check(isRef(parent), id, rule("parent is not a work reference"));
@@ -174,9 +174,9 @@ function validateItems(items: Journal, repository: string) {
         }
         case "work.blocked":
           check(
-            p.blockOwner == null || ROLE.test(p.blockOwner as string),
+            p.blockOwner == null || CREW.test(p.blockOwner as string),
             id,
-            rule("blockOwner is not a role key"),
+            rule("blockOwner is not a crew key"),
           );
           blocked = true;
           break;
@@ -189,7 +189,7 @@ function validateItems(items: Journal, repository: string) {
           ready = true;
           break;
         case "work.finished":
-          check(p.owner === role || role === OPERATOR, id, rule("not by its owner"));
+          check(p.owner === crew || crew === OPERATOR, id, rule("not by its owner"));
           check(
             p.status === undefined || FINISH_STATUSES.includes(p.status as never),
             id,
@@ -241,8 +241,8 @@ export function renameJournal(renames: Renames, items: Journal): Journal {
       ...item,
       entries: item.entries.map((entry) => ({
         ...entry,
+        crew: entry.crew === null ? null : renames.crew(entry.crew),
         data: renamePayload(renames, entry.kind, entry.data),
-        role: entry.role === null ? null : renames.role(entry.role),
       })),
       repository: renames.app(item.repository),
     });
@@ -263,7 +263,7 @@ export function entryKey({ id, repository }: Item, entry: Entry): string {
 export function appendEntries(store: Store, item: Item, entries: Entry[]) {
   const { id, repository } = item;
   for (const entry of entries) {
-    const { at, data, kind, role } = entry;
+    const { at, crew, data, kind } = entry;
     const key = entryKey(item, entry);
     const payload = {
       ...data,
@@ -271,7 +271,7 @@ export function appendEntries(store: Store, item: Item, entries: Entry[]) {
       repository,
       ...(kind === "work.blocked" ? { reason: "Blocked in shared journal" } : {}),
     };
-    if (store.append({ actor: { nativeId: null, role }, at, key, kind, payload }).duplicate) {
+    if (store.append({ actor: { conversation: null, crew }, at, key, kind, payload }).duplicate) {
       throw new ReasonedStoreError("work-journal-conflict", id);
     }
   }

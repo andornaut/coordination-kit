@@ -35,20 +35,20 @@ it("writes a new item's work file for its owner and refuses a linked root", asyn
       return { code, err, json: out === "" ? null : (JSON.parse(out) as unknown) };
     };
     const scope = ["--title", "Review", "--scope", "Check."];
-    // The first role is the app's default role.
+    // The first crew is the app's default crew.
     writeFileSync(join(repo, ".gitignore"), "/.*-kit/\n.worktrees/\n");
     expect(
-      await run(repo, "init", "--app", "sample", "--role", "reviewer", "--role", "maintainer"),
+      await run(repo, "init", "--app", "sample", "--crew", "reviewer", "--crew", "maintainer"),
     ).toMatchObject({ code: 0 });
     expect(
-      await run(repo, "work", "new", "sample-0001", "--owner", "sample", ...scope),
+      await run(repo, "work", "new", "sample-0001", "--crew", "sample", ...scope),
     ).toMatchObject({ code: 3, err: '{"error":"app-owner-unconfigured"}\n' });
-    // The owner is an address of the item's app, never a bare role name.
+    // The owner is an address of the item's app, never a bare crew name.
     expect(
-      await run(repo, "work", "new", "sample-0001", "--owner", "reviewer", ...scope),
+      await run(repo, "work", "new", "sample-0001", "--crew", "reviewer", ...scope),
     ).toMatchObject({ code: 3, err: '{"error":"app-owner-unconfigured"}\n' });
     expect(
-      await run(repo, "work", "new", "sample-0001", "--owner", "sample/Reviewer", ...scope),
+      await run(repo, "work", "new", "sample-0001", "--crew", "sample/Reviewer", ...scope),
     ).toMatchObject({ code: 2, err: expect.stringContaining("contains an uppercase letter") });
     expect(await run(repo, "work", "new", "other", ...scope)).toMatchObject({
       code: 3,
@@ -71,7 +71,7 @@ it("writes a new item's work file for its owner and refuses a linked root", asyn
       },
     });
     expect(readFileSync(path, "utf8")).toContain(
-      "status: proposed\nowner: sample/reviewer\n---\n\n## Scope\n\nCheck.\n",
+      "status: proposed\ncrew: sample/reviewer\n---\n\n## Scope\n\nCheck.\n",
     );
     // No design page or index: the work file is the only file written.
     expect(readFileSync(path, "utf8")).toContain("## References\n\nNone yet.\n");
@@ -88,13 +88,13 @@ it("writes a new item's work file for its owner and refuses a linked root", asyn
         "new",
         "sample-0002",
         ...scope,
-        "--owner",
+        "--crew",
         "sample/maintainer",
         ...approval,
       ),
     ).toMatchObject({ code: 0, json: { status: "approved" } });
     expect(readFileSync(join(repo, "docs", "work", "sample-0002.md"), "utf8")).toContain(
-      "status: approved\napproved: user, 2026-12-18\nowner: sample/maintainer\n",
+      "status: approved\napproved: user, 2026-12-18\ncrew: sample/maintainer\n",
     );
     expect(checkWork("test-host", repo)).toMatchObject({ findings: [], ok: true });
     // The item exists once its work file is on the default branch.

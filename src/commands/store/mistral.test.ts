@@ -13,17 +13,17 @@ import { takeAll } from "../../store/messages/testInbox.ts";
 import { wakeRecipient, wakeState } from "../../store/messages/wake.ts";
 import { COORDINATOR, GAME, storeFixture, TECH_CODEX } from "../../store/testStore.ts";
 
-const ROLE = `${GAME}/tech`;
+const CREW = `${GAME}/tech`;
 const VIBE = "00000000-0000-4000-8000-0000000000e1";
-const ACTOR = { role: ROLE, nativeId: VIBE };
+const ACTOR = { crew: CREW, conversation: VIBE };
 
 /** The tech crew's only session is on Mistral. */
 function setup() {
   const fixture = storeFixture((sessions) => {
-    const others = sessions.filter(({ crew }) => crew !== ROLE);
+    const others = sessions.filter(({ crew }) => crew !== CREW);
     sessions.splice(0, sessions.length, ...others, {
       conversation: VIBE,
-      crew: ROLE,
+      crew: CREW,
       harness: "mistral",
     });
   });
@@ -57,14 +57,14 @@ describe("Mistral harness core", () => {
     const { layout, read, run } = setup();
     const before = readRegistry(layout);
     const { crews } = (await run(["crew", "list"])).json;
-    expect(crews.find(({ address }: { address: string }) => address === ROLE)).toMatchObject({
+    expect(crews.find(({ address }: { address: string }) => address === CREW)).toMatchObject({
       sessions: [{ conversation: VIBE, harness: "mistral", mistralSession: null }],
     });
-    expect((await run(["crew", "check", ROLE])).json).toMatchObject({
+    expect((await run(["crew", "check", CREW])).json).toMatchObject({
       // No start hook has run for it yet.
       sessions: [{ conversation: VIBE, exists: false, harness: "mistral", running: false }],
     });
-    expect((await run(["crew", "join", ROLE], { VIBE_SESSION: "1" })).err).toContain(
+    expect((await run(["crew", "join", CREW], { VIBE_SESSION: "1" })).err).toContain(
       "caller-unbound",
     );
     expect((await run(["msg", "inbox"], { VIBE_SESSION: "1" })).err).toContain("caller-unbound");
@@ -87,19 +87,19 @@ describe("Mistral harness core", () => {
       ]) {
         sendMessage(
           store,
-          { role: "game-coordinator", nativeId: COORDINATOR },
-          { id, body: "Manual inbox", to: ROLE },
+          { crew: "game-coordinator", conversation: COORDINATOR },
+          { id, body: "Manual inbox", to: CREW },
         );
         // eslint-disable-next-line no-await-in-loop
-        const result = await wakeRecipient({ store, layout, env: {}, ports: { connect } }, ROLE);
-        expect(result).toMatchObject({ reason: "session-not-running", status: "guarded" });
+        const result = await wakeRecipient({ store, layout, env: {}, ports: { connect } }, CREW);
+        expect(result).toMatchObject({ reason: "session-not-running", status: "refused" });
       }
       expect(connect).not.toHaveBeenCalled();
       expect(existsSync(wakeFilePath(layout, "archie-tech"))).toBe(false);
-      expect(store.index.get("wake_failures", [ROLE])).toBeUndefined();
-      expect(wakeState(store, ROLE)).toEqual({ pending: true, outstanding: null });
+      expect(store.index.get("wake_failures", [CREW])).toBeUndefined();
+      expect(wakeState(store, CREW)).toEqual({ pending: true, outstanding: null });
       expect(takeAll(store, ACTOR).messages).toHaveLength(3);
-      expect(wakeState(store, ROLE).pending).toBe(false);
+      expect(wakeState(store, CREW).pending).toBe(false);
     } finally {
       store.close();
     }
@@ -110,12 +110,12 @@ describe("Mistral harness core", () => {
     read((store) => {
       openQuestion(store, ACTOR, { id: "q-mistral", title: "Proceed?", harness: "mistral" });
       expect(() =>
-        recordQuestionAnswer(TEST_HOST, store, ACTOR, "q-mistral", { by: ROLE, text: "Yes" }),
+        recordQuestionAnswer(TEST_HOST, store, ACTOR, "q-mistral", { by: CREW, text: "Yes" }),
       ).toThrow("invalid-by");
       expect(
         recordQuestionAnswer(TEST_HOST, store, ACTOR, "q-mistral", { by: "user", text: "Yes" })
           .question,
-      ).toMatchObject({ crew: ROLE, state: "answered" });
+      ).toMatchObject({ crew: CREW, state: "answered" });
     });
   });
 });

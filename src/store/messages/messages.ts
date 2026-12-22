@@ -11,6 +11,7 @@ import { secretShape } from "../secrets.ts";
 import { isOperator, type SessionActor, systemSender } from "../sessions/identity.ts";
 import {
   type Actor,
+  CREW,
   ensure,
   type Json,
   type JsonObject,
@@ -18,7 +19,6 @@ import {
   type MessageState,
   type MessageTransfer,
   type MessageView,
-  ROLE,
   type StoredEvent,
   type WorkRef,
 } from "../types.ts";
@@ -34,7 +34,7 @@ function parse<T>(value: Cell | undefined): T {
 }
 
 /**
- * Whether the session bound to the sender, or Coordination Kit itself, sent the original, and the
+ * Whether the session bound to the sender, or Coordination Kit itself, sent the message, and the
  * conversation that sent it: null for a declared sender or Coordination Kit.
  */
 function verifiedSender(
@@ -42,9 +42,10 @@ function verifiedSender(
   row: Row,
 ): { readonly verified: boolean; readonly conversation: string | null } {
   const event = store.eventAt(Number(row.sent_seq));
-  const sender = row.from_role as string;
-  const sent = event?.kind === "msg.sent" && event.actor.role === sender && ROLE.test(sender);
-  const native = sent && isCanonicalUuid(event.actor.nativeId) ? event.actor.nativeId : null;
+  const sender = row.from_crew as string;
+  const sent = event?.kind === "msg.sent" && event.actor.crew === sender && CREW.test(sender);
+  const native =
+    sent && isCanonicalUuid(event.actor.conversation) ? event.actor.conversation : null;
   return {
     conversation: native,
     verified: native !== null || (sent && systemSender(event.actor, sender)),
@@ -62,7 +63,7 @@ function rowView(store: Reader, row: Row, includeBody: boolean): MessageView {
     closedAt: nullable("closed_at"),
     createdAt: row.created_at as string,
     evidence: parse<string[]>(row.evidence ?? "[]"),
-    from: row.from_role as string,
+    from: row.from_crew as string,
     fromConversation: conversation,
     id: row.id as string,
     item: nullable("item"),
@@ -73,7 +74,7 @@ function rowView(store: Reader, row: Row, includeBody: boolean): MessageView {
     supersededBy: nullable("superseded_by"),
     takenAt: nullable("taken_at"),
     takenBy: nullable("taken_by"),
-    to: row.to_role as string,
+    to: row.to_crew as string,
     ...(row.transfer == null ? {} : { transfer: parse<MessageTransfer>(row.transfer) }),
     work: nullable("work"),
     ...(includeBody ? { body: row.body as string } : {}),
@@ -84,17 +85,17 @@ export function messageRow(store: Pick<Store, "index">, id: string): Row | undef
   return store.index.get("messages", [id]);
 }
 
-/** Message rows in original send order, optionally narrowed to a recipient and states. */
+/** Message rows in send order, optionally narrowed to a recipient and states. */
 export function messageRows(
   store: Pick<Store, "index">,
-  role: string | null,
+  crew: string | null,
   states?: readonly MessageState[],
 ): Row[] {
   return store.index
     .rows("messages")
     .filter(
       (row) =>
-        (role === null || row.to_role === role) &&
+        (crew === null || row.to_crew === crew) &&
         (states === undefined || states.includes(row.state as MessageState)),
     )
     .sort((a, b) => Number(a.sent_seq) - Number(b.sent_seq));
@@ -121,21 +122,21 @@ export interface SendResult {
 }
 
 /**
- * Commit the message from `actor.role`. The same ID again from the same sender to the same crew,
+ * Commit the message from `actor.crew`. The same ID again from the same sender to the same crew,
  * session and item returns the stored message, whatever the new body and links (the first write
  * wins); any other reuse is `id-conflict`. Bodies matching a secret shape are refused with
  * `secret-shaped-body`.
  */
 export function sendMessage(store: Store, actor: Actor, input: SendInput): SendResult {
-  ensure(actor.role !== null && ROLE.test(actor.role), "invalid-actor");
+  ensure(actor.crew !== null && CREW.test(actor.crew), "invalid-actor");
   ensure(isCanonicalUuid(input.id), "invalid-id");
-  ensure(ROLE.test(input.to), "invalid-role");
+  ensure(CREW.test(input.to), "invalid-crew");
   return store.transaction(() => {
     const existing = messageRow(store, input.id);
     if (existing !== undefined) {
       ensure(
-        existing.from_role === actor.role &&
-          existing.to_role === input.to &&
+        existing.from_crew === actor.crew &&
+          existing.to_crew === input.to &&
           (existing.session ?? null) === (input.session ?? null) &&
           (existing.item ?? null) === (input.item ?? null) &&
           (existing.recipients != null) === (input.broadcast !== undefined),
@@ -157,7 +158,7 @@ export function sendMessage(store: Store, actor: Actor, input: SendInput): SendR
         body: input.body,
         bodySha256: sha256(input.body),
         createdAt: at,
-        from: actor.role,
+        from: actor.crew,
         id: input.id,
         links: links as unknown as Json,
         to: input.to,
@@ -231,15 +232,15 @@ export interface InboxResult {
 export function takeInbox(
   store: Store,
   actor: SessionActor,
-  crew: CrewState,
+  members: CrewState,
   peek = false,
 ): InboxResult {
-  const { role, session } = actor;
+  const { crew, session } = actor;
   return store.transaction(() => {
-    const open = messageRows(store, role, OPEN_MESSAGE_STATES);
-    const mine = open.filter((row) => offered(store, row, session, crew));
+    const open = messageRows(store, crew, OPEN_MESSAGE_STATES);
+    const mine = open.filter((row) => offered(store, row, session, members));
     const taking = mine.filter((row) => row.taken_by !== session).map((row) => row.id as string);
-    const wake = store.index.get("wake_state", [role]);
+    const wake = store.index.get("wake_state", [crew]);
     const woken =
       wake?.outstanding != null &&
       store.index.get("wakes", [wake.outstanding])?.session === session;
@@ -248,13 +249,13 @@ export function takeInbox(
         actor,
         key: `msg.taken:${session}:${store.head().seq}`,
         kind: "msg.taken",
-        payload: { messages: taking, role, session },
+        payload: { crew, messages: taking, session },
       });
     }
     const ids = new Set(mine.map((row) => row.id));
     const current = (row: Row) => (peek ? row : messageRow(store, row.id as string)!);
     return {
-      crew: role,
+      crew,
       messages: mine.map((row) => rowView(store, current(row), true)),
       others: open.filter((row) => !ids.has(row.id)).map((row) => rowView(store, row, false)),
       session,
@@ -267,7 +268,7 @@ function recipientRow(store: Store, actor: Actor, id: string): Row {
   ensure(isCanonicalUuid(id), "invalid-id");
   const row = messageRow(store, id);
   ensure(row !== undefined, "missing");
-  ensure(isOperator(actor) || row.to_role === actor.role, "not-recipient");
+  ensure(isOperator(actor) || row.to_crew === actor.crew, "not-recipient");
   return row;
 }
 
@@ -310,7 +311,7 @@ export function closeMessage(
   return store.transaction(() => {
     const row = recipientRow(store, actor, id);
     if (input.question !== undefined) {
-      requireMessageAnswer(store, row.to_role as string, input.question, {
+      requireMessageAnswer(store, row.to_crew as string, input.question, {
         bodySha256: row.body_sha256 as string,
         id,
       });
@@ -350,7 +351,7 @@ export interface TransferInput {
 }
 
 interface TransferAuthority {
-  readonly registeredRoles: ReadonlySet<string>;
+  readonly registeredCrews: ReadonlySet<string>;
   readonly workOwner: (ref: WorkRef, store: Store) => string | { owner: string; ref: WorkRef };
 }
 
@@ -371,7 +372,7 @@ function transferOwner(
     const resolved = authority.workOwner(ref, store);
     owner = typeof resolved === "string" ? resolved : resolved.owner;
     const { repository } = typeof resolved === "string" ? ref : resolved.ref;
-    // Liveness is the item's state, whoever started it: the owner, another role or the operator.
+    // Liveness is the item's state, whoever started it: the owner, another crew or the operator.
     const record = store.index.get("work", [repository, work]);
     ensure(
       record?.started_at != null && record.finished_at == null && record.owner === owner,
@@ -380,13 +381,13 @@ function transferOwner(
   } else if (target.kind === "question") {
     ensure(RECORD_ID.test(target.ref), "invalid-transfer-target");
     const row = store.index.get("questions", [target.ref]);
-    owner = row?.role;
+    owner = row?.crew;
     const opening = store.event(`question.opened:${target.ref}`);
     ensure(
       row?.state === "pending" &&
         opening?.kind === "question.opened" &&
-        opening.actor.role === owner &&
-        opening.payload.role === owner &&
+        opening.actor.crew === owner &&
+        opening.payload.crew === owner &&
         opening.payload.id === target.ref,
       "message-transfer-target-not-live",
     );
@@ -401,10 +402,10 @@ function transferOwner(
         ),
       "message-transfer-target-not-live",
     );
-    owner = row.to_role;
+    owner = row.to_crew;
   }
   ensure(
-    typeof owner === "string" && authority.registeredRoles.has(owner),
+    typeof owner === "string" && authority.registeredCrews.has(owner),
     "message-transfer-owner-unregistered",
   );
   return owner;
@@ -436,7 +437,7 @@ export function transferMessage(
       );
       return { duplicate: true, message: rowView(store, row, false) };
     }
-    const recipient = row.to_role as string;
+    const recipient = row.to_crew as string;
     ensure(row.taken_seq != null, "message-not-taken");
     const owner = transferOwner(store, authority, id, input);
     if (owner !== recipient) {
@@ -466,17 +467,17 @@ function verifyTransferAcceptance(
   store: Store,
   recipient: string,
   owner: string,
-  original: Row,
+  message: Row,
   target: Omit<MessageTransfer, "owner">,
 ): void {
   const row = target.acceptance === null ? undefined : messageRow(store, target.acceptance);
   ensure(
     row !== undefined &&
-      row.id !== original.id &&
+      row.id !== message.id &&
       row.id !== target.ref &&
-      row.from_role === owner &&
-      row.to_role === recipient &&
-      Number(row.sent_seq) > Number(original.sent_seq) &&
+      row.from_crew === owner &&
+      row.to_crew === recipient &&
+      Number(row.sent_seq) > Number(message.sent_seq) &&
       row.taken_seq != null,
     "message-transfer-acceptance-required",
   );
@@ -484,14 +485,14 @@ function verifyTransferAcceptance(
   const links = parse<MessageLink[]>(row.links);
   ensure(
     event?.kind === "msg.sent" &&
-      event.actor.role === owner &&
+      event.actor.crew === owner &&
       event.payload.id === row.id &&
       event.payload.from === owner &&
       event.payload.to === recipient &&
       links.some(
         (link) => link.kind === "event-kind" && link.ref === "message-transfer-accepted",
       ) &&
-      links.some((link) => link.kind === "message" && link.ref === original.id) &&
+      links.some((link) => link.kind === "message" && link.ref === message.id) &&
       links.some((link) => link.kind === target.kind && link.ref === target.ref),
     "message-transfer-acceptance-required",
   );
@@ -505,7 +506,7 @@ export function messageStatus(store: Reader, id: string): MessageView {
   return rowView(store, row, false);
 }
 
-/** Read one exact original with its body, for any caller, without recording delivery. */
+/** Read one exact message with its body, for any caller, without recording delivery. */
 export function messageWithBody(store: Reader, id: string): MessageView {
   ensure(isCanonicalUuid(id), "invalid-id");
   const row = messageRow(store, id);
@@ -519,7 +520,7 @@ export interface HistoryEntry {
   readonly seq: number;
   readonly kind: string;
   readonly at: string;
-  readonly actor: { readonly role: string | null; readonly worker: string | null };
+  readonly actor: { readonly crew: string | null; readonly worker: string | null };
   readonly detail: JsonObject;
 }
 
@@ -535,18 +536,18 @@ function historyDetail(event: Pick<StoredEvent, "kind" | "payload">): JsonObject
 }
 
 /**
- * Message events in seq order, optionally touching one of `roles` (as sender, recipient, reader
+ * Message events in seq order, optionally touching one of `crews` (as sender, recipient, reader
  * or actor) and at or after `since`, at most `limit` of them.
  */
 export function messageHistory(
   store: Store,
   options: {
-    readonly roles?: readonly string[];
+    readonly crews?: readonly string[];
     readonly since?: string;
     readonly limit?: number;
   } = {},
 ): HistoryEntry[] {
-  const roles = options.roles === undefined ? null : new Set<unknown>(options.roles);
+  const crews = options.crews === undefined ? null : new Set<unknown>(options.crews);
   const since = options.since ?? null;
   return store
     .events({ kinds: MESSAGE_KINDS })
@@ -554,16 +555,16 @@ export function messageHistory(
       if (since !== null && event.at < since) {
         return false;
       }
-      if (roles === null || roles.has(event.actor.role) || roles.has(event.payload.role)) {
+      if (crews === null || crews.has(event.actor.crew) || crews.has(event.payload.crew)) {
         return true;
       }
       const row =
         typeof event.payload.id === "string" ? messageRow(store, event.payload.id) : undefined;
-      return roles.has(row?.from_role) || roles.has(row?.to_role);
+      return crews.has(row?.from_crew) || crews.has(row?.to_crew);
     })
     .slice(0, options.limit ?? 1000)
     .map((event) => ({
-      actor: { role: event.actor.role, worker: event.actor.worker ?? null },
+      actor: { crew: event.actor.crew, worker: event.actor.worker ?? null },
       at: event.at,
       detail: historyDetail(event),
       kind: event.kind,

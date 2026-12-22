@@ -17,9 +17,9 @@ import { wakeFailureReportId, workspaceCoordinator } from "./recovery.ts";
 import { takeAll } from "./testInbox.ts";
 import { type WakePorts, wakeRecipient, wakeState } from "./wake.ts";
 
-const SENDER = { nativeId: COORDINATOR, role: "game-coordinator" };
-const TECH_ACTOR = { nativeId: TECH, role: "archies-dog-walks/tech" };
-const TECH_ROLE = TECH_ACTOR.role;
+const SENDER = { conversation: COORDINATOR, crew: "game-coordinator" };
+const TECH_ACTOR = { conversation: TECH, crew: "archies-dog-walks/tech" };
+const TECH_CREW = TECH_ACTOR.crew;
 const TECH_SESSION = "archie-tech";
 
 function uuid(n: number): string {
@@ -57,7 +57,7 @@ async function setup(options: { rootApp?: boolean; ports?: WakePorts } = {}) {
   let n = 0;
   const send = async (to: string) => {
     n++;
-    sendMessage(store, SENDER, { body: `Original ${n}.`, id: uuid(n), to });
+    sendMessage(store, SENDER, { body: `Hello ${n}.`, id: uuid(n), to });
     return wakeRecipient(
       {
         env: {},
@@ -70,44 +70,44 @@ async function setup(options: { rootApp?: boolean; ports?: WakePorts } = {}) {
   };
   const reports = () =>
     messageRows(store, "game-coordinator").filter(
-      (row) => row.from_role === "coordination-kit/watchdog",
+      (row) => row.from_crew === "coordination-kit/watchdog",
     );
   const restoreRootApp = () => (layout = configure(fixture.root));
   return { ...fixture, layout, reports, restoreRootApp, send, store };
 }
 
 describe("wake recovery", () => {
-  it("clears a failed Claude wake so the next stored original retries one wake", async () => {
+  it("clears a failed Claude wake so the next stored message retries one wake", async () => {
     const { layout, send, store } = await setup();
     breakWakeFile(layout, TECH_SESSION);
-    expect(await send(TECH_ROLE)).toMatchObject({ status: "failed" });
-    expect(wakeState(store, TECH_ROLE)).toEqual({ outstanding: null, pending: true });
-    expect(await send(TECH_ROLE)).toMatchObject({ status: "failed" });
+    expect(await send(TECH_CREW)).toMatchObject({ status: "failed" });
+    expect(wakeState(store, TECH_CREW)).toEqual({ outstanding: null, pending: true });
+    expect(await send(TECH_CREW)).toMatchObject({ status: "failed" });
     store.rebuild();
-    expect(wakeState(store, TECH_ROLE)).toEqual({ outstanding: null, pending: true });
+    expect(wakeState(store, TECH_CREW)).toEqual({ outstanding: null, pending: true });
   });
 
-  it("reports a role once after three failed or unexpectedly guarded wakes, and a pull resets the streak", async () => {
+  it("reports a crew once after three failed or unexpectedly refused wakes, and a pull resets the streak", async () => {
     const clear: WakeGuard = { status: "clear" };
     let gate = clear;
-    const storeGuard = (_store: Store, role: string) => (role === TECH_ROLE ? gate : clear);
+    const storeGuard = (_store: Store, crew: string) => (crew === TECH_CREW ? gate : clear);
     const { layout, reports, send, store } = await setup({ ports: { storeGuard } });
     breakWakeFile(layout, TECH_SESSION);
-    const failed = [await send(TECH_ROLE), await send(TECH_ROLE)];
+    const failed = [await send(TECH_CREW), await send(TECH_CREW)];
     expect(reports()).toEqual([]);
-    // A wake guarded for a reason outside the recipient's own state counts toward the same streak.
+    // A wake refused for a reason outside the recipient's own state counts toward the same streak.
     gate = { reason: "delivery-gate-closed", status: "blocked" };
-    const guarded = await send(TECH_ROLE);
-    expect(guarded).toMatchObject({ reason: "delivery-gate-closed", status: "guarded" });
-    const wakes = [...failed, guarded].map(({ wake }) => wake!);
-    const first = wakeFailureReportId(TECH_ROLE, 0);
+    const refused = await send(TECH_CREW);
+    expect(refused).toMatchObject({ reason: "delivery-gate-closed", status: "refused" });
+    const wakes = [...failed, refused].map(({ wake }) => wake!);
+    const first = wakeFailureReportId(TECH_CREW, 0);
     expect(reports().map(({ id }) => id)).toEqual([first]);
     const report = messageRows(store, "game-coordinator").find(({ id }) => id === first)!;
-    expect(report.body).toContain(`Wakes for ${TECH_ROLE} keep failing: 3 guarded or failed`);
-    // The reserved watchdog sender: verified, never a registry role.
+    expect(report.body).toContain(`Wakes for ${TECH_CREW} keep failing: 3 refused or failed`);
+    // The reserved watchdog sender: verified, never a registry crew.
     expect(store.eventAt(Number(report.sent_seq))?.actor).toEqual({
-      nativeId: null,
-      role: "coordination-kit/watchdog",
+      conversation: null,
+      crew: "coordination-kit/watchdog",
     });
     expect(messageStatus(store, first)).toMatchObject({
       from: "coordination-kit/watchdog",
@@ -118,53 +118,53 @@ describe("wake recovery", () => {
     expect(JSON.parse(report.links as string)).toEqual(
       expect.arrayContaining([
         { kind: "event-kind", ref: "wake-failure-report" },
-        { kind: "role", ref: TECH_ROLE },
+        { kind: "crew", ref: TECH_CREW },
         { kind: "wake", ref: wakes[0] },
         { kind: "message", ref: uuid(3) },
       ]),
     );
     // The coordinator gets one wake for the report.
     expect(
-      store.index.rows("wakes").filter(({ role }) => role === "game-coordinator"),
+      store.index.rows("wakes").filter(({ crew }) => crew === "game-coordinator"),
     ).toMatchObject([{ outcome: "accepted" }]);
 
-    await send(TECH_ROLE);
+    await send(TECH_CREW);
     expect(reports()).toHaveLength(1);
 
     takeAll(store, TECH_ACTOR);
     const epoch = store.head().seq;
-    await send(TECH_ROLE);
-    await send(TECH_ROLE);
+    await send(TECH_CREW);
+    await send(TECH_CREW);
     expect(reports()).toHaveLength(1);
-    await send(TECH_ROLE);
-    expect(reports().map(({ id }) => id)).toEqual([first, wakeFailureReportId(TECH_ROLE, epoch)]);
+    await send(TECH_CREW);
+    expect(reports().map(({ id }) => id)).toEqual([first, wakeFailureReportId(TECH_CREW, epoch)]);
 
-    const projected = store.index.get("wake_failures", [TECH_ROLE]);
-    store.index.remove("wake_failures", [TECH_ROLE]);
+    const projected = store.index.get("wake_failures", [TECH_CREW]);
+    store.index.remove("wake_failures", [TECH_CREW]);
     store.rebuild();
-    expect(store.index.get("wake_failures", [TECH_ROLE])).toEqual(projected);
+    expect(store.index.get("wake_failures", [TECH_CREW])).toEqual(projected);
   });
 
-  it("never counts wakes guarded by the recipient's own question, a covering hold or a wake pause", async () => {
+  it("never counts wakes refused by the recipient's own question, a covering hold or a wake pause", async () => {
     const { layout, reports, send, store } = await setup();
-    const guarded = async (reason: string) =>
-      expect(await send(TECH_ROLE)).toMatchObject({ reason, status: "guarded" });
+    const refused = async (reason: string) =>
+      expect(await send(TECH_CREW)).toMatchObject({ reason, status: "refused" });
     await setWorkspaceWakePaused(layout, true);
-    await guarded("workspace-wake-paused");
+    await refused("workspace-wake-paused");
     await setWorkspaceWakePaused(layout, false);
     setHold(store, TECH_ACTOR, { id: "tech-held", reason: "Paused.", scope: "crew" });
-    await guarded("recipient-hold-active");
+    await refused("recipient-hold-active");
     releaseHold(store, TECH_ACTOR, "tech-held");
     setHold(store, SENDER, { id: "app-held", reason: "Paused.", scope: "app:archies-dog-walks" });
-    await guarded("recipient-hold-active");
+    await refused("recipient-hold-active");
     releaseHold(store, SENDER, "app-held");
     openQuestion(store, TECH_ACTOR, { id: "q-tech-1", title: "Proceed?" });
-    await guarded("recipient-question-pending");
-    await guarded("recipient-question-pending");
+    await refused("recipient-question-pending");
+    await refused("recipient-question-pending");
     expect(reports()).toEqual([]);
-    expect(store.index.get("wake_failures", [TECH_ROLE])).toBeUndefined();
+    expect(store.index.get("wake_failures", [TECH_CREW])).toBeUndefined();
     store.rebuild();
-    expect(store.index.get("wake_failures", [TECH_ROLE])).toBeUndefined();
+    expect(store.index.get("wake_failures", [TECH_CREW])).toBeUndefined();
     store.close();
   });
 
@@ -179,22 +179,22 @@ describe("wake recovery", () => {
     expect(store.index.get("wake_failures", ["game-coordinator"])).toMatchObject({ count: 4 });
   });
 
-  it("reports to the root app's default role and stores no report without a root app", async () => {
+  it("reports to the root app's default crew and stores no report without a root app", async () => {
     const { layout, reports, restoreRootApp, root, send, store } = await setup({ rootApp: false });
     expect(workspaceCoordinator(layout)).toBeNull();
     breakWakeFile(layout, TECH_SESSION);
     for (let n = 0; n < 3; n++) {
       // eslint-disable-next-line no-await-in-loop
-      await send(TECH_ROLE);
+      await send(TECH_CREW);
     }
     expect(reports()).toEqual([]);
     expect(workspaceCoordinator(configure(root, withoutRootApp))).toBeNull();
-    // A multi-role app at the root reports to its defaultRole.
-    const multiRole = configure(root, (apps) => {
+    // A multi-crew app at the root reports to its defaultCrew.
+    const multiCrew = configure(root, (apps) => {
       withoutRootApp(apps);
-      apps[GAME] = { ...apps[GAME], defaultRole: "gameplay", path: "." };
+      apps[GAME] = { ...apps[GAME], defaultCrew: "gameplay", path: "." };
     });
-    expect(workspaceCoordinator(multiRole)).toBe(`${GAME}/gameplay`);
+    expect(workspaceCoordinator(multiCrew)).toBe(`${GAME}/gameplay`);
     // `./` names the root as `.` does, the rule status uses for owners outside every app.
     const slashed = configure(root, (apps) => {
       apps["game-coordinator"] = { ...apps["game-coordinator"], path: "./" };
@@ -207,8 +207,8 @@ describe("wake recovery", () => {
     });
     expect(workspaceCoordinator(unregistered)).toBeNull();
     expect(workspaceCoordinator(restoreRootApp())).toBe("game-coordinator");
-    await send(TECH_ROLE);
-    expect(reports().map(({ id }) => id)).toEqual([wakeFailureReportId(TECH_ROLE, 0)]);
+    await send(TECH_CREW);
+    expect(reports().map(({ id }) => id)).toEqual([wakeFailureReportId(TECH_CREW, 0)]);
     store.close();
   });
 });

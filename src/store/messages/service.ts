@@ -3,11 +3,11 @@
 // or registered; recipients act as their session.
 import { randomUUID } from "node:crypto";
 
-import { roleKeys } from "../../core/configuration/config.ts";
+import { crewKeys } from "../../core/configuration/config.ts";
 import { isCanonicalUuid, NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
 import { crewSessions, sessionNamed } from "../../registry/crews.ts";
 import type { Registry } from "../../registry/schema.ts";
-import { registeredRecipient, registeredRole, senderAddress } from "../addresses.ts";
+import { registeredCrew, registeredRecipient, senderAddress } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
 import { identifyCaller, identifySession, rootCaller } from "../sessions/identity.ts";
@@ -50,34 +50,36 @@ export function keyedMessageId(sender: string, key: string): string {
 }
 
 /**
- * The sending actor. Without `from` it is the caller: the session's binding or the operator. With
+ * The sending actor. Without `from` it is the caller: the session or the operator. With
  * `from` it is the sender that address names (see `senderAddress`), carrying the session's native
- * ID only when the session is that role.
+ * ID only when the session is that crew.
  */
 function senderActor(
   context: StoreServiceContext,
-  roles: Registry,
+  crews: Registry,
   store: Store,
   from?: string,
 ): Actor {
   if (from === undefined) {
-    return identifyCaller(roles, context.env, context.layout);
+    return identifyCaller(crews, context.env, context.layout);
   }
-  const role = senderAddress(context.layout, from, "sender-invalid");
+  const crew = senderAddress(context.layout, from, "sender-invalid");
   let caller: Actor | undefined;
   try {
-    caller = identifyCaller(roles, context.env, context.layout);
+    caller = identifyCaller(crews, context.env, context.layout);
   } catch (error) {
     if (!(error instanceof StoreError)) {
       throw error;
     }
   }
-  return caller?.role === role && caller.nativeId !== null ? caller : { nativeId: null, role };
+  return caller?.crew === crew && caller.conversation !== null
+    ? caller
+    : { conversation: null, crew };
 }
 
 /** Exactly one addressee: a crew, an item of a crew, one session, or every session of a crew. */
 export type Addressee =
-  | { readonly to: string; readonly defaultRole?: boolean }
+  | { readonly to: string; readonly defaultCrew?: boolean }
   | { readonly crew: string; readonly item: string }
   | { readonly session: string }
   | { readonly broadcast: string };
@@ -104,19 +106,19 @@ interface Addressed {
 }
 
 /** The crew and the stored addressee fields of a send. */
-function addressed(context: StoreServiceContext, roles: Registry, request: Addressee): Addressed {
+function addressed(context: StoreServiceContext, crews: Registry, request: Addressee): Addressed {
   const { layout } = context;
   if ("session" in request) {
-    rootCaller(layout, identifyCaller(roles, context.env, layout));
-    const record = sessionNamed(roles, request.session);
+    rootCaller(layout, identifyCaller(crews, context.env, layout));
+    const record = sessionNamed(crews, request.session);
     if (record === undefined) {
       throw new ReasonedStoreError("session-unknown", request.session);
     }
     return { session: record.name, to: record.crew };
   }
   if ("broadcast" in request) {
-    const to = registeredRole(layout, request.broadcast, "recipient-unregistered");
-    const broadcast = crewSessions(roles, to).map(({ name }) => name);
+    const to = registeredCrew(layout, request.broadcast, "recipient-unregistered");
+    const broadcast = crewSessions(crews, to).map(({ name }) => name);
     if (broadcast.length === 0) {
       throw new ReasonedStoreError("crew-empty", to);
     }
@@ -127,7 +129,7 @@ function addressed(context: StoreServiceContext, roles: Registry, request: Addre
   }
   return {
     to: registeredRecipient(layout, request.to, "recipient-unregistered", {
-      defaultRole: request.defaultRole === true,
+      defaultCrew: request.defaultCrew === true,
     }),
   };
 }
@@ -144,7 +146,7 @@ function wakeAims(store: Store, target: Addressed): WakeAim[] {
 }
 
 /**
- * Commit the message, then attempt its guarded wakes. A repeated key from the same sender to the
+ * Commit the message, then attempt its wakes. A repeated key from the same sender to the
  * same addressee returns the stored message without storing it again; it attempts a wake only
  * while the message is untaken and no wake covers it for the crew's current sessions.
  */
@@ -152,8 +154,8 @@ export async function storeSend(
   context: StoreServiceContext,
   request: SendRequest,
 ): Promise<SendOutput> {
-  const roles = registry(context);
-  const target = addressed(context, roles, request);
+  const crews = registry(context);
+  const target = addressed(context, crews, request);
   if (request.from !== undefined) {
     senderAddress(context.layout, request.from, "sender-invalid");
   }
@@ -161,8 +163,8 @@ export async function storeSend(
     keyedMessageId("", request.key);
   }
   return withStore(context, async (store) => {
-    const actor = senderActor(context, roles, store, request.from);
-    const id = request.key === undefined ? randomUUID() : keyedMessageId(actor.role!, request.key);
+    const actor = senderActor(context, crews, store, request.from);
+    const id = request.key === undefined ? randomUUID() : keyedMessageId(actor.crew!, request.key);
     const sent = sendMessage(store, actor, {
       body: request.body,
       id,
@@ -221,9 +223,9 @@ export async function storeInbox(
   context: StoreServiceContext,
   options: { readonly peek?: boolean } = {},
 ): Promise<InboxOutput> {
-  const roles = registry(context);
-  const actor = identifySession(roles, context.env, context.layout);
-  const sessions = crewSessions(roles, actor.role);
+  const crews = registry(context);
+  const actor = identifySession(crews, context.env, context.layout);
+  const sessions = crewSessions(crews, actor.crew);
   const running = await runningSessions(context, sessions);
   // The caller runs this command.
   running.set(actor.session, true);
@@ -294,12 +296,12 @@ export async function storeClose(
       if (additional.length === 0) {
         return { ...closeMessage(store, actor, id, input), schema: 1 as const };
       }
-      const originals = [id, ...additional];
-      if (input.supersededBy === undefined || new Set(originals).size !== originals.length) {
+      const messages = [id, ...additional];
+      if (input.supersededBy === undefined || new Set(messages).size !== messages.length) {
         throw new StoreError("invalid-supersession-batch");
       }
       return {
-        results: originals.map((original) => closeMessage(store, actor, original, input)),
+        results: messages.map((each) => closeMessage(store, actor, each, input)),
         schema: 1 as const,
       };
     }),
@@ -312,10 +314,10 @@ export async function storeTransfer(
   id: string,
   input: TransferInput,
 ): Promise<WriteOutput> {
-  const roles = registry(context);
-  const actor = identifyCaller(roles, context.env, context.layout);
+  const crews = registry(context);
+  const actor = identifyCaller(crews, context.env, context.layout);
   const authority = {
-    registeredRoles: new Set(roleKeys(context.layout.config)),
+    registeredCrews: new Set(crewKeys(context.layout.config)),
     workOwner: workTarget,
   };
   return withStore(context, (store) => ({
@@ -324,11 +326,11 @@ export async function storeTransfer(
   }));
 }
 
-/** Message events in seq order, metadata only, optionally touching one of `roles`. */
+/** Message events in seq order, metadata only, optionally touching one of `crews`. */
 export async function storeHistory(
   context: StoreServiceContext,
   selection: {
-    readonly roles?: readonly string[];
+    readonly crews?: readonly string[];
     readonly since?: string;
     readonly limit?: number;
   },

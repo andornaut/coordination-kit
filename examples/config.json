@@ -1,20 +1,20 @@
 {
-  "schema": 2,
+  "schema": 3,
   "apps": {
     "archies-dog-walks": {
       "name": "Archie",
       "short": "archie",
       "path": "../archies-dog-walks",
-      "roles": ["art", "gameplay", "tech"],
-      "defaultRole": "tech"
+      "crews": ["art", "gameplay", "tech"],
+      "defaultCrew": "tech"
     },
     "art-kit": { "path": "../art-kit" },
     "chibis-way-home": {
       "name": "Chibi",
       "short": "chibi",
       "path": "../chibis-way-home",
-      "roles": ["art", "gameplay", "tech"],
-      "defaultRole": "tech"
+      "crews": ["art", "gameplay", "tech"],
+      "defaultCrew": "tech"
     },
     "coordinator": { "path": ".", "short": "coord" },
     "delivery-kit": { "path": "../delivery-kit", "short": "delivery" },

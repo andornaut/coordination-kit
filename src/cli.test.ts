@@ -236,7 +236,7 @@ describe("crew check", () => {
     expect(crew).toEqual({ code: EXIT_REFUSED, err: '{"error":"address-unknown"}\n', out: "" });
     const malformed = await run(root, "crew", "check", "a/b/c");
     expect(malformed).toMatchObject({ code: EXIT_USAGE, out: "" });
-    expect(malformed.err).toContain("must be APP or APP/ROLE");
+    expect(malformed.err).toContain("must be APP or APP/CREW");
   });
 });
 

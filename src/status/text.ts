@@ -1,5 +1,5 @@
 // The `status --format text` digest: whether wakes are paused, then the store sections: pending
-// questions, unread originals, active holds and any stale channel servers.
+// questions, unread messages, active holds and any stale wake servers.
 import type { StatusReport } from "./collect.ts";
 
 function inline(text: string): string {
@@ -52,8 +52,8 @@ export function renderText(report: StatusReport): string {
   section(
     out,
     report.store.status === "available"
-      ? `Unread originals (${report.unread.length})`
-      : "Unread originals",
+      ? `Unread messages (${report.unread.length})`
+      : "Unread messages",
     fromStore(
       report.unread.map(
         ({ id, to, wake }) =>

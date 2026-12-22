@@ -7,12 +7,12 @@ Run these from the primary checkout with the [CLI helper](getting-started.md#def
 
 | Question                                   | Command           | Reports                                                                                   |
 | ------------------------------------------ | ----------------- | ----------------------------------------------------------------------------------------- |
-| What is waiting on a person or a role?     | `ck status`       | Pending questions, unread messages with their wake evidence, active holds, stale channels |
+| What is waiting on a person or a crew?     | `ck status`       | Pending questions, unread messages with their wake evidence, active holds, stale channels |
 | Which work items are open?                 | `ck work list`    | Open items with their milestones                                                          |
 | What is the state of one item?             | `ck work show ID` | Owner, state, store record and covering holds                                             |
 | What happened to one message and its wake? | `ck msg show ID`  | The message, its first wake and its latest outcome, reason, blocker and next action       |
 
-A role collects its own messages with `ck msg inbox` and closes each one once handled; see [read and close messages](../reference/messages.md#read-and-close-messages).
+A crew takes its own messages with `ck msg inbox` and closes each one once handled; see [read and close messages](../reference/messages.md#read-and-close-messages).
 
 ## Recover a wake
 
@@ -27,11 +27,11 @@ recipient can run `ck msg inbox` at any time. Read the outcome with `ck msg show
 | `wake-server-stale`                                        | Reconnect the wake server with `/mcp`, or restart the Claude session.                          |
 | `codex-replacement-missing`, `codex-replacement-ambiguous` | The session's Codex thread is archived: run `ck crew leave SESSION`, then `ck crew join CREW`. |
 
-An `accepted` wake stays outstanding until the recipient reads its inbox. Further originals from
-the senders it covers coalesce into it; an original from any other sender gets a new wake. After
-three wakes since the recipient's last inbox read that failed or were guarded for a reason other
+An `accepted` wake stays outstanding until the recipient reads its inbox. Further messages from
+the senders it covers coalesce into it; a message from any other sender gets a new wake. After
+three wakes since the recipient's last inbox read that failed or were refused for a reason other
 than its own question, a hold or a wake pause, the watchdog sends one
-[wake failure report](../reference/store.md#wake-failure-reports) to the default role of the app at
+[wake failure report](../reference/store.md#wake-failure-reports) to the default crew of the app at
 `.`. [Wakes](../reference/store.md#wakes) lists every guard and outcome.
 
 ## Pause wakes
@@ -40,7 +40,7 @@ than its own question, a hold or a wake pause, the watchdog sends one
 Messages are still stored and inboxes stay readable. `ck wake resume` restarts wakes and
 `ck status` reports the pause as `wakes.paused`; see [workspace wake pause](../reference/store.md#workspace-wake-pause).
 
-## Rename an app or a role
+## Rename an app or a crew
 
 [`app rename` and `crew rename`](../reference/commands.md#app-rename-and-crew-rename) rename an app, `ck app rename OLD NEW`, or
 one crew of an app, `ck crew rename APP/OLD APP/NEW`. Run it as the operator or from a session of that app. Commit `coordination-kit.json` and the work files whose `owner`
@@ -68,7 +68,7 @@ An app belongs to [one root](../reference/configuration.md#one-root-per-app). To
 2. From a plain shell or the coordinator's session, run `ck app retire APP`, then commit
    `coordination-kit.json`. The app's history stays readable in this root's store.
 3. Add the app to the other root's `coordination-kit.json`, commit it, and run `ck crew join CREW`
-   in each role's new session there. The app's work files stay in its checkout, so that root's
+   in each crew's new session there. The app's work files stay in its checkout, so that root's
    `work list` reads them.
 4. Update the scripts, instructions and other kits' configuration that name the former root.
 
@@ -83,7 +83,7 @@ events.
 [`store prune`](../reference/commands.md#store-prune) is the only command that shrinks the store.
 Setup and everyday coordination do not need it. `ck store prune` holds the writer lock while it
 writes a fresh journal of the events that still carry live state and swaps it in. Open messages,
-outstanding wakes, each role's latest session, open work records and the finish of each finished
+outstanding wakes, each crew's latest session, open work records and the finish of each finished
 item, and every question, decision, hold, rename and retirement stay. Closed messages, settled wakes,
 earlier sessions and the other events of finished work go. Writers that meet the lock wait, then
 retry on the transient `journal-busy`. An interrupted prune leaves the old or the new journal
@@ -101,7 +101,7 @@ there. When the last consumer releases it, verify that no live work, hold or job
 needs it, keep the small durable evidence that verifies the result, then let the owner remove the
 exact payload. The owner stays responsible until that release.
 
-Before removing a role's or a worker's resource, such as a worktree, branch or scratch folder, check
+Before removing a crew's or a worker's resource, such as a worktree, branch or scratch folder, check
 `ck crew list`, `ck work show ID` and wake receipts for a
 consumer. Close or continue each linked message as
 [read and close messages](../reference/messages.md#read-and-close-messages) describes.

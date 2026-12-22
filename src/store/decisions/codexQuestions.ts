@@ -16,7 +16,7 @@ export function normalizeCodexQuestion(
   actor: Actor,
   input: CodexQuestionInput,
 ): CodexQuestionInput {
-  if (!isCanonicalUuid(input.thread) || input.thread !== actor.nativeId) {
+  if (!isCanonicalUuid(input.thread) || input.thread !== actor.conversation) {
     throw new StoreError("question-thread-mismatch");
   }
   return { thread: input.thread };
