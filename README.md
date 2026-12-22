@@ -23,11 +23,49 @@ roles across one Git repository or the apps of a shared workspace.
 <a id="find-work-by-description"></a>
 <a id="clean-up-agent-owned-resources"></a>
 
-1. Install Node, Git and `flock`.
-2. Download and verify a [release](https://github.com/andornaut/coordination-kit/releases).
-3. Run `init` in a new standalone project, or `role join` your role in an existing workspace.
+These steps set up one project. To run several projects together, start with
+[Workspace Kit](https://github.com/andornaut/workspace-kit#get-started). To join a workspace that already uses
+Coordination Kit, run `role join` in it.
 
-[Getting started](docs/guides/getting-started.md) walks through each step.
+You need Node 24.21.0 or later, Git, `flock` and `curl`. Run the commands in the project's primary checkout, which
+needs a Git remote.
+
+1. Verify the latest release and install it. Projects without a `package.json` get one, which pins the kit.
+
+   ```sh
+   repo=https://github.com/andornaut/coordination-kit
+   version=$(curl -fsSLo /dev/null -w '%{url_effective}' "$repo/releases/latest" | sed 's|.*/v||')
+   release="$repo/releases/download/v$version"
+   (
+     set -e
+     cd "$(mktemp -d)"
+     curl -fsSLO "$release/coordination-kit-$version.tgz" -O "$release/SOURCE_COMMIT" -O "$release/SHA256SUMS"
+     sha256sum -c SHA256SUMS
+   ) && npm install --save-dev --ignore-scripts "$release/coordination-kit-$version.tgz"
+   ```
+
+2. Ignore the state, worktree and package folders, then set the project up. `SHORT` is a name of at most eight
+   characters.
+
+   ```sh
+   printf '/.*-kit/\n.worktrees/\nnode_modules/\n' >> .gitignore
+   npx --no-install coordination-kit init --short SHORT
+   ```
+
+3. Commit `coordination-kit.json`, `package.json`, `package-lock.json` and `.gitignore`, then check the setup:
+
+   ```sh
+   npx --no-install coordination-kit check
+   ```
+
+4. In the agent session that works on the project, run `npx --no-install coordination-kit role join APP`. `init` prints the
+   app's name as `app`. Commit the `.agents/skills` and `.claude/skills` it adds.
+
+[Getting started](docs/guides/getting-started.md) covers several roles, shared workspaces and the first work item.
+
+To have an agent do the setup, give it this README or install the
+[agent-kits skill](https://github.com/andornaut/dotfiles/blob/main/root/%24HOME/.agents/skills/agent-kits/SKILL.md),
+which chooses the kit.
 
 ## Safety
 
