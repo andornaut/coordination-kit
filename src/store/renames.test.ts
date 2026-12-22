@@ -26,7 +26,15 @@ function recorded(...steps: RenameStep[]) {
 
 const renames = recorded(
   { from: "game-coordinator", kind: "app", to: "games-workspace" },
-  { from: "dogs/tech", kind: "role", to: "dogs/eng" },
+  {
+    from: "dogs/tech",
+    kind: "role",
+    sessions: [
+      { from: "dog-tech", to: "dog-eng" },
+      { from: "dog-tech-2", to: "dog-eng-2" },
+    ],
+    to: "dogs/eng",
+  },
 );
 
 function event(kind: string, key: string, payload: StoredEvent["payload"], role = "dogs/tech") {
@@ -73,6 +81,20 @@ describe("renameEvent", () => {
       event("question.answered", "k2", { by: "user", role: "game-coordinator" }),
     );
     expect(answer.payload).toEqual({ by: "user", role: "games-workspace" });
+    const broadcast = {
+      broadcast: ["dog-tech", "dog-art"],
+      session: "dog-tech-2",
+      to: "dogs/tech",
+    };
+    expect(renameEvent(renames, event("msg.sent", "m-3", broadcast)).payload).toEqual({
+      broadcast: ["dog-eng", "dog-art"],
+      session: "dog-eng-2",
+      to: "dogs/eng",
+    });
+    expect(
+      renameEvent(renames, event("session.left", "k3", { lead: "dog-tech-2", session: "dog-tech" }))
+        .payload,
+    ).toEqual({ lead: "dog-eng-2", session: "dog-eng" });
   });
 
   it("maps names inside event keys and leaves unchanged events as they are", () => {
