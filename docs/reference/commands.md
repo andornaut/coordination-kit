@@ -56,7 +56,7 @@ identity `coordination-kit/operator`. No command takes an identity flag.
 Vibe's `VIBE_SESSION=1` identifies the Mistral harness only. A Vibe caller needs an active
 marker matching its live `vibe-rs` ancestor, conversation, crew and checkout. Unverified callers
 are `caller-unbound`; a simultaneous Claude or Codex session ID is `caller-ambiguous`. A wake whose
-target is a Mistral session is `guarded` with `manual-inbox-required` when the other guards clear. Pending originals
+target is a Mistral session is `guarded` with `manual-inbox-required` when the other guards clear. Pending messages
 remain in the inbox. Mistral AI review is unsupported; the review model map accepts Claude and Codex.
 
 `msg send --from ADDRESS` is the one command that names its sender; see [msg send](#msg-send).
@@ -69,9 +69,9 @@ addressed and stored as `APP`, so `APP/ROLE` is refused for it. Where a value mu
 role (`msg send --to` and `--from`, `crew join`, a work file's `owner` and
 `--owner`), `APP` of an app with several roles is refused: `msg send --to` and `crew join`
 refuse it with `role-ambiguous`, and `msg send --from` with `sender-invalid`.
-`msg send --to APP --default-role` and `crew join APP --default-role` name the app's
+`msg send --to APP --default-crew` and `crew join APP --default-crew` name the app's
 [default role](configuration.md#apps-and-roles), which for a single-role app is its only role;
-`--default-role` with `APP/ROLE` is a usage error. App IDs and role names are slugs; see
+`--default-crew` with `APP/ROLE` is a usage error. App IDs and role names are slugs; see
 [apps and roles](configuration.md#apps-and-roles). A malformed address, including `APP/*`, is a
 usage error (exit 2); a well-formed one that names no configured role is a refusal (exit 3,
 `address-unknown` where the command has no more specific code). The exceptions are `msg send --from`
@@ -231,7 +231,7 @@ coordination-kit status [ADDRESS] [--format json|text]
 ```
 
 Read-only report of what needs attention in every configured app, or in one app (`APP`) or role
-(`APP/ROLE`): pending questions, unread originals with their wake evidence, active holds, stale
+(`APP/ROLE`): pending questions, unread messages with their wake evidence, active holds, stale
 wake servers and whether workspace wakes are paused. It reads the store and the configuration once, runs no Git command and uses no
 network. An absent store reports `absent`. [work list](#work-list) lists the work items and
 [work show](#work-show) prints one.
@@ -243,17 +243,22 @@ schema            4
 root, store       {status: available | absent | unavailable, reason?}; reason is the store's
                   refusal code, or store-unreadable for any other failure
 filters           {address}
-pendingQuestions  [{id, role, title, work, options, state, openedAt, decision, ...}]
-unread            [{id, from, to, wake}]
-activeHolds       [{id, role, scope, source, reason, state, setAt, releasedAt}]
+pendingQuestions  [{id, crew, session, title, work, options, state, openedAt, decision, ...}]
+unread            [{id, from, to, session, wake}]
+activeHolds       [{id, crew, scope, source, reason, state, setAt, releasedAt}]; scope is crew,
+                  crew:ADDRESS, app:APP or work:APP:WORK_ID
 staleServers      [{session, crew, wake, at}]: sessions whose latest wake was guarded with
                   wake-server-stale; reconnect the server (/mcp) or restart the session
 complete          false when a source, such as the store, could not be read: the report is partial
 wakes             {paused}: whether workspace wakes are paused (wake pause)
 ```
 
-`--format text` prints the wake pause, pending questions, unread originals, active holds and any
-stale channel servers.
+- `to` in `unread` is the crew's address. `session` is the asker's name in a question, or the lead
+  it passed to when the asker left; in a message it is the session sent to with `--session`. It is
+  null when there is none.
+
+`--format text` prints the wake pause, pending questions, unread messages, active holds and any
+stale wake servers.
 
 The command exits 0 whenever it prints a report, partial or not; `store.reason` names why the store
 could not be read. Without a report it refuses: an unknown app or role is `address-unknown`, and a
@@ -271,13 +276,13 @@ start resumes the conversation.
 
 A session runs when its wake server's process lives (Claude), the Codex control socket lists its
 thread as loaded (Codex) or its live marker exists (Mistral). The kit checks this only when it is
-needed: to choose a wake target, in `app retire` and in the commands that show it.
+needed: to choose a wake target, in `msg inbox`, in `app retire` and in the commands that show it.
 
 ### crew join
 
 ```text
-coordination-kit crew join [CREW] [--default-role]
-coordination-kit crew join CREW [--default-role] --harness HARNESS --conversation ID
+coordination-kit crew join [CREW] [--default-crew]
+coordination-kit crew join CREW [--default-crew] --harness HARNESS --conversation ID
 coordination-kit crew join CREW --mistral-hook
 ```
 
@@ -290,10 +295,11 @@ the session start and prints its orientation:
  cleared?: {from}, instructions?, next}
 ```
 
-- `joined` is false when the membership already existed. `next` names the next command: `msg inbox`
-  with open messages, else `question list` with pending questions, else `work show ITEM` for the
+- `joined` is false when the membership already existed. `counts.inbox` counts the crew's open
+  messages that wait for this session. `next` names the next command: `msg inbox` with such
+  messages, else `question list` with pending questions, else `work show ITEM` for the
   session's first item, else null.
-- `CREW` is `APP/CREW`, `APP` of a single-crew app, or `APP --default-role` for the app's default
+- `CREW` is `APP/CREW`, `APP` of a single-crew app, or `APP --default-crew` for the app's default
   crew. `APP` of an app with several crews is `role-ambiguous`.
 - A session that is already a member resumes. An address of another crew is `session-in-crew`, with
   its crew as `reason`. A session that is no member and gives no address is `caller-unbound`.
@@ -327,7 +333,10 @@ conversation blocks identity until the ambiguity clears.
 coordination-kit crew leave [SESSION]
 ```
 
-Removes the calling session, or the named one, from its crew and removes its wake files. Prints
+Removes the calling session, or the named one, from its crew and removes its wake files. The store
+records the leave: the open messages sent to that session alone close, it leaves each broadcast,
+the messages it had taken return to `sent` and wake a running session of the crew, and its pending
+questions pass to the lead. Prints
 `{schema: 1, session, crew, lead}`, where `lead` is the crew's lead afterwards or null. A session
 may name itself; naming another needs the operator or a session of the app at `.`
 (`crew-not-authorized`). The operator must name a session (`session-required`); an unknown name is
@@ -341,7 +350,7 @@ coordination-kit session end CREW
 
 Vibe's main `session_end` hook passes its JSON on stdin. Coordination Kit marks the matching
 process, crew and conversation marker inactive, keeping it for a later clear. A delayed end for
-another conversation has no effect. Prints `{schema: 1, role, conversation, retired}`, with
+another conversation has no effect. Prints `{schema: 1, crew, conversation, retired}`, with
 `retired` true only when an active marker changed.
 
 ### session rebind
@@ -520,7 +529,7 @@ another event.
   | `session-unknown` | session name  | The Codex control socket does not answer, so whether the session runs is unknown. |
   | `hold`            | hold ID       | An active hold is owned by a crew of the app or holds one, the app or its work.   |
   | `question`        | question ID   | A crew of the app has a pending question.                                         |
-  | `message`         | message ID    | A message to a crew of the app is not closed, collected or not.                   |
+  | `message`         | message ID    | A message to a crew of the app is not closed, taken or not.                       |
   | `work`            | `APP:WORK_ID` | A work item of the app, or owned by one of its crews, is started and unfinished.  |
   | `work-file`       | `APP:WORK_ID` | The journal closes an item whose committed work file is still open.               |
 
@@ -592,14 +601,19 @@ Wakes for a server that has not are guarded with `wake-server-stale`; see
 ### msg send
 
 ```text
-coordination-kit msg send --to ADDRESS [--default-role] [--from ADDRESS] [--key KEY] --body-file FILE [--link KIND:ID ...]
-coordination-kit msg send --to ADDRESS [--default-role] [--from ADDRESS] [--key KEY] --body TEXT [--link KIND:ID ...]
+coordination-kit msg send --to ADDRESS|APP:WORK_ID [--default-crew] [--from ADDRESS] [--key KEY] --body-file FILE [--link KIND:ID ...]
+coordination-kit msg send --to ADDRESS|APP:WORK_ID [--default-crew] [--from ADDRESS] [--key KEY] --body TEXT [--link KIND:ID ...]
+coordination-kit msg send --broadcast CREW [--from ADDRESS] [--key KEY] --body TEXT [--link KIND:ID ...]
+coordination-kit msg send --session NAME [--from ADDRESS] [--key KEY] --body TEXT [--link KIND:ID ...]
 ```
 
-Stores a message for the one registered role `--to` names, then attempts one guarded wake. The
-recipient is `APP/ROLE`, `APP` of a single-role app, or with `--default-role` the default role of
-`APP`; `--to APP` of an app with several roles is `role-ambiguous`. The sender is the session's
-binding, the operator at a plain shell, or the address
+Stores a message for a crew, an item, every session of a crew or one session, then attempts its
+guarded wakes; see [send a message](messages.md#send-a-message) for who is offered it. A crew is
+`APP/CREW`, `APP` of a single-crew app, or with `--default-crew` the default crew of `APP`; `--to
+APP` of an app with several crews is `role-ambiguous`. `--to APP:WORK_ID` addresses the crew that
+owns the open item. `--session` is for the operator or a session of the app at `.`. The message
+records `session`, `item` and `broadcast`. The sender is the calling session's crew, the operator at
+a plain shell, or the address
 `--from` names, which need not be configured
 or registered: a configured app's address must name one of its roles, and any other well-formed
 address except a reserved `coordination-kit` one is a declared sender label. `--key` makes a
@@ -611,13 +625,17 @@ retry the same message. `--body-file` is read relative to the working directory 
 ### msg inbox
 
 ```text
-coordination-kit msg inbox [--all] [--peek]
+coordination-kit msg inbox [--peek]
 ```
 
-Collects the session role's open messages with their bodies and records delivery: it marks `sent`
-messages `delivered`, clears the role's wake state and starts a new wake failure streak. The output
-depends only on the open set. `--all` adds closed messages. `--peek` prints the same listing and
-records nothing, so it works while the role is held. Prints `{schema, role, count, messages}`.
+Takes the messages offered to the calling session in one transaction, including those a session
+that no longer runs or has left had taken, clears a wake that went to it and starts a new wake
+failure streak for the crew. Prints
+`{schema, crew, session, count, messages, others, next}`: `messages` are the session's messages with
+their bodies, `others` the crew's other open messages without bodies, each with `takenBy`, the
+session that has it, or null. `next` is `msg close ID` for the first message, preceded by the count
+when there are several, else null. `--peek` prints the same listing and takes nothing, so it works
+while the crew is held.
 
 ### msg show
 
@@ -636,14 +654,14 @@ coordination-kit msg close ID --superseded-by ID --also ID ... [--work [APP:]WOR
 coordination-kit msg close ID --continue work:[APP:]WORK_ID|question:ID|message:ID --evidence REF ... [--acceptance MESSAGE_ID]
 ```
 
-Closes a message as handled, or as superseded with `--superseded-by`, recording `--work` as
-`APP:WORK_ID`. Only the recipient or the operator closes a message (`not-recipient`).
-`--question` cites the recipient's answered question linked to this message as `question:ID`
-evidence. `--also` closes further originals with the same
+Closes a message, taken or not, recording `--superseded-by` and `--work` as `APP:WORK_ID`. Any
+session of the message's crew, or the operator, closes it (`not-recipient`). `--question` cites the
+crew's answered question linked to this message as `question:ID` evidence. `--also` closes further
+messages with the same
 successor and evidence in one transaction that writes nothing if any of them fails; it prints
 `{schema, results}` in input order. Repeating the same close is a no-op.
 
-`--continue` closes a collected message and records where it continues, in one write: a started
+`--continue` closes a taken message (`message-not-taken` otherwise) and records where it continues, in one write: a started
 work item that is open on the default branch, whose owner becomes the new owner, a pending question
 or an open successor message that links this one. It needs `--evidence` and does not combine with
 `--work`, `--superseded-by`, `--question` or `--also`. A target that is not live is
@@ -675,7 +693,8 @@ Records the session role's prompt before the prompt is shown. Choices are option
 there are 1 to 8 (`invalid-options` otherwise), and `--option` and `--option-json` do not combine.
 Each `--option-json` is one choice, a label or `{"label": TEXT, "description": TEXT}` with an
 optional description.
-`--message` links a collected original for a later `msg close --question`. `--depends-on` fences
+`--message` links a message the crew has taken for a later `msg close --question`. The question
+records the asking session. `--depends-on` fences
 those work items until the question closes and is recorded as the question's `dependsOn`, from
 each supported harness; a Codex session's question also has `codex` with its thread. `--work` names the item the answer's decision line goes to, which
 must belong to the session role's app (`work-app-mismatch`). Needs a session.
@@ -691,7 +710,8 @@ Records the answer, closes the question and writes the decision line into the an
 if any: `<app path>/docs/work/<id>.md` in the main checkout of the question role's app, which must
 be on the default branch. The changed work file is left unstaged. The work item must belong to that
 app (`work-app-mismatch`). `--supersedes` needs `--work` when the question names no work item. On
-success it attempts one guarded wake of the question's role. When an answer fails and the question
+success it attempts one guarded wake of the question's crew, aimed at the session that asked, else
+the lead. When an answer fails and the question
 stays pending, a refusal line adds `pending: {question, wakeGuard}`, and any other failure adds a
 `Hint:` line naming the question and the role whose wakes it withholds.
 
@@ -722,8 +742,8 @@ coordination-kit question list [ADDRESS] [--state pending|answered|cancelled]
 ```
 
 Lists questions in opening order, optionally only those of the addressed roles, each answered one
-with its decision. Prints `{schema: 1, questions: [{id, role, state, ...}]}`; `role` is the
-question's address.
+with its decision. Prints `{schema: 1, questions: [{id, crew, session, state, ...}]}`, with `crew`
+and `session` as in [status](#status).
 
 ### hold set
 

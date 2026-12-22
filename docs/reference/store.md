@@ -100,11 +100,11 @@ Coordination Kit writes these kinds:
 
 | Family    | Kinds                                                                                                                                   |
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Messages  | `msg.sent`, `inbox.read`, `msg.collected`, `msg.closed`                                                                                 |
+| Messages  | `msg.sent`, `msg.taken`, `msg.closed`                                                                                                   |
 | Wakes     | `wake.claimed`, `wake.completed`, `wake.guarded`, `wake.coalesced`                                                                      |
 | Questions | `question.opened`, `question.answer-recorded`, `question.answer-work`, `question.answered`, `question.projection`, `question.cancelled` |
 | Holds     | `hold.set`, `hold.released`                                                                                                             |
-| Sessions  | `session.started`                                                                                                                       |
+| Sessions  | `session.started`, `session.left`                                                                                                       |
 | Work      | `work.started`, `work.blocked`, `work.unblocked`, `work.ready`, `work.finished`                                                         |
 | Names     | `name.renamed`, `app.retired`                                                                                                           |
 
@@ -113,34 +113,36 @@ next rebuild.
 
 Projections, rebuilt from the events:
 
-- `messages`: one row per message: sender, recipient, body and `body_sha256`, links, state
-  (`sent`, `delivered`, `handled` or `superseded`), delivery and close times, work ID, successor,
-  evidence and transfer.
-- `wake_state`, `wake_failures`, `wakes` and `message_wakes`: per recipient, whether a wake is
-  pending and which is outstanding, and the guarded and failed wakes since the last inbox read;
+- `messages`: one row per message: sender, crew, the session or item it was sent to, the remaining
+  recipients of a broadcast, body and `body_sha256`, links, state (`sent`, `taken` or `closed`), the
+  session that took it, take and close times, work ID, successor, evidence and transfer.
+- `wake_state`, `wake_failures`, `wakes` and `message_wakes`: per crew, whether a wake is pending
+  and which is outstanding, and the guarded and failed wakes since the last inbox read;
   the wake log; the wake evidence of each message.
 - `questions`, `question_answers`, `decisions` and `holds`, with the Codex question records.
 - `work`: [work records](#work-records).
-- `sessions`: the latest session start per role.
+- `sessions`: the latest session start per session.
 
 `store rebuild` verifies the whole hash chain and replays the events into fresh projections. It prints `{schema, verified, events, head}`.
 
 ## Message lifecycle
 
-1. `msg send` commits the original as `msg.sent` and marks the recipient wake-pending. Nothing
-   native happens before that commit. The sender is the caller, or the address `--from` names,
-   configured or not. See [send a message](messages.md#send-a-message).
-2. It then attempts at most one [wake](#wakes). The wake outcome never changes the message.
-3. The recipient's `msg inbox` lists every open message with its body and records each `sent`
-   one as `delivered` in one `inbox.read` event, which also clears the recipient's pending and
-   outstanding wake. A read with nothing new writes nothing.
-4. The message stays open until its recipient closes it with `msg close` (`handled`, or
-   `superseded` with `--superseded-by`) or `msg close --continue`. Closing a message that is still `sent`
-   also records its collection.
+1. `msg send` commits the message as `msg.sent` and marks the crew wake-pending. Nothing native
+   happens before that commit. The sender is the caller, or the address `--from` names, configured
+   or not. See [send a message](messages.md#send-a-message).
+2. It then attempts its [wakes](#wakes). The wake outcome never changes the message.
+3. A session's `msg inbox` takes the messages offered to it in one `msg.taken` event, which also
+   clears a wake that went to that session. A read with nothing new writes nothing. A broadcast
+   stays `sent` until each recipient has taken it, then closes.
+4. The message stays open until a session of the crew closes it with `msg close` or
+   `msg close --continue`.
+5. `crew leave` records `session.left`: the open messages sent to that session alone close, it
+   leaves each broadcast, the messages it had taken return to `sent`, and its pending questions pass
+   to the lead.
 
 `msg inbox --peek`, `msg show` and `msg history` read without recording anything; see
 [read and close messages](messages.md#read-and-close-messages). A send with a
-[key](messages.md#message-keys) gets a derived ID, so a retry returns the stored original. Repeating
+[key](messages.md#message-keys) gets a derived ID, so a retry returns the stored message. Repeating
 an identical close is a no-op; any other change to a closed message is `already-closed`.
 
 `msg send` refuses a body over 1 MiB (`body-too-large`) and a body that matches a secret shape
@@ -163,28 +165,30 @@ no secret.
 
 ### Continuing an unresolved message
 
-Use `msg close ID --continue TARGET --evidence REF` once the recipient has collected the original
-(`message-collect-required` otherwise) and the remaining action has a live home:
+Use `msg close ID --continue TARGET --evidence REF` once a session has taken the message
+(`message-not-taken` otherwise) and the remaining action has a live home:
 
 - `work:APP:WORK_ID`: started, unfinished work, whoever started it;
 - `question:ID`: a pending question;
-- `message:ID`: an open successor that links the original as `message:ID` or `reply:ID`.
+- `message:ID`: an open successor that links the message as `message:ID` or `reply:ID`.
 
 Anything else is `message-transfer-target-not-live`. The close event records the destination, its
 owner and the evidence. When the destination belongs to another role, pass `--acceptance` with a
-message from that owner to the recipient, sent after the original and collected by the recipient,
-whose links include `event-kind:message-transfer-accepted`, `message:<original ID>` and the target
+message from that owner to the recipient crew, sent after the message and taken there, whose links
+include `event-kind:message-transfer-accepted`, `message:<message ID>` and the target
 (`message-transfer-acceptance-required` otherwise). An identical retry after closure is a no-op.
 
 ## Wakes
 
 A wake carries no message payload: it is a fixed [notice](messages.md#wake-notices) telling a
-session to collect its crew's inbox, and it grants no authority. It goes to one session of the
-crew: the lead when it runs, else the longest-joined session that runs, or may run when the Codex
-control socket cannot tell. With none running, the wake is `guarded` with `session-not-running`,
-which does not count toward the [failure streak](#wake-failure-reports), and the messages wait.
-While the workspace pause or the store guard withholds the crew's wakes, the lead stands in without
-the running check. One adapter per harness delivers the wake:
+session to read its inbox, and it grants no authority. It goes to one session of the crew: for a
+message to one session or a broadcast recipient, that session alone; otherwise the item's assignee
+or the asker of an answered question when it runs, else the lead when it runs, else the
+longest-joined session that runs, or may run when the Codex control socket cannot tell. With none,
+the wake is `guarded` with `session-not-running`, which does not count toward the
+[failure streak](#wake-failure-reports), and the messages wait. While the workspace pause or the
+store guard withholds the crew's wakes, the first of those sessions stands in without the running
+check. The wake counts the untaken messages that session may take. One adapter per harness delivers the wake:
 
 - Claude: the session's [wake file](messages.md#wake-files) advances by one, and the
   [wake server](messages.md#wake-channel) serving the session announces it. When the session's
@@ -234,9 +238,10 @@ listing fails, `codex-control-socket-invalid` for an invalid socket path, `codex
 when the working directory cannot be read and `codex-replacement-write-conflict` when the registry
 changed or is locked. Any other error is not a guard: it fails the send with its own code.
 
-An inbox read clears the outstanding wake on either harness. A `guarded` or `failed` wake leaves
-nothing outstanding, so the next stored original attempts one new wake. An `accepted` or Codex
-`ambiguous` wake stays outstanding until the recipient reads its inbox. An adapter error raised
+An inbox read by the woken session clears the outstanding wake on either harness. A `guarded` or
+`failed` wake leaves nothing outstanding, so the next stored message attempts one new wake. An
+`accepted` or Codex `ambiguous` wake stays outstanding until that session reads its inbox; a wake
+for another session of the crew does not coalesce with it. An adapter error raised
 before anything reaches the harness is `failed`, with its cause as the reason: the refusal code,
 `wake-error-CODE` for a system error such as `wake-error-enoent`, else `wake-error`. Only a Codex
 error after the queue request may have gone out is `ambiguous`. A claim with no completion after

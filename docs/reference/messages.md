@@ -1,8 +1,8 @@
 # Messages
 
-Roles exchange messages through the coordination store. Sending stores the original, then attempts
-one wake that tells the recipient to collect its inbox. A wake carries no payload. Collection
-records delivery, and the recipient closes each message once handled.
+Crews exchange messages through the coordination store. Sending stores the message, then attempts
+a wake that tells a session of the crew to read its inbox. A wake carries no payload. The session
+that reads a message with `msg inbox` takes it, and any session of the crew closes it once handled.
 
 ```sh
 coordination-kit msg send --to dashboard/builder --body-file note.md --link work:dashboard:dash-0017
@@ -13,15 +13,29 @@ coordination-kit msg close 00000000-0000-4000-8000-000000000001 --work dashboard
 
 ## Send a message
 
-[`msg send`](commands.md#msg-send) gives the recipient, sender, body and link options. Each
-message reports `senderVerification`:
+[`msg send`](commands.md#msg-send) gives the addressee, sender, body and link options. A message
+goes to one of:
+
+- a crew, `--to APP/CREW` or `--to APP` (with `--default-crew` for the app's default crew): it is
+  offered to the crew's lead;
+- an item, `--to APP:WORK_ID`: it goes to the crew that owns the open item and is offered to the
+  item's assignee, else the lead;
+- every session of a crew, `--broadcast CREW`: a notice each session that was in the crew when it
+  was sent takes on its own. It stays `sent` until each has taken it, then closes;
+- one session, `--session NAME`: it is offered to and wakes only that session. Only the operator or
+  a session of the app at `.` may send it, for a tool that launches the session.
+
+When the session a crew or item message is offered to does not run, the longest-joined session
+that runs may take it.
+
+Each message reports `senderVerification`:
 
 - `verified` when the sending session is bound to the sender role, and for the watchdog's own
   reports.
 - `declared` for a `--from` sender without that session, such as a delivery runner, and for the
   operator. See [declared senders](../design/messages.md) for how a recipient weighs it.
 
-`fromConversation` is the conversation that sent a `verified` original, null for a `declared` one
+`fromConversation` is the conversation that sent a `verified` message, null for a `declared` one
 and for the watchdog.
 
 A body is valid UTF-8, nonempty, at most 1 MiB and matches no
@@ -31,14 +45,15 @@ A body is valid UTF-8, nonempty, at most 1 MiB and matches no
 
 `--key KEY` makes a send safe to retry. A key is 1 to 256 characters from `A-Z`, `a-z`, `0-9` and
 `.`, `_`, `:`, `-`. The message ID is the UUIDv5, in the URL namespace, of
-`coordination-kit:msg:SENDER:KEY`, where `SENDER` is the sender's role key. So:
+`coordination-kit:msg:SENDER:KEY`, where `SENDER` is the sender's crew address, also with
+`--session`. So:
 
-- the same sender, key and recipient again returns the stored original with `duplicate: true` and
+- the same sender, key and addressee again returns the stored message with `duplicate: true` and
   exit 0 without storing it again. The first write wins: a different body or links on a retry are
-  ignored. While the original is unread and no recorded wake attempt covers it on the recipient's
-  current binding, such as after a send that exited 1 before recording its wake or after a rebind,
-  the retry attempts the wake under the same guards as a first send; otherwise it attempts none;
-- the same sender and key for a different recipient is `id-conflict`;
+  ignored. While the message is untaken and no recorded wake attempt covers it for a current
+  session of the crew, such as after a send that exited 1 before recording its wake, the retry
+  attempts the wake under the same guards as a first send; otherwise it attempts none;
+- the same sender and key for a different addressee is `id-conflict`;
 - different senders may use the same key.
 
 Without `--key` each send stores a new message with a random ID.
@@ -47,7 +62,8 @@ Without `--key` each send stores a new message with a random ID.
 
 `msg send` exits 0 for a stored message or a duplicate, and otherwise follows the
 [exit status rule](commands.md#output-and-exit-status): 2 for usage, including a malformed address
-or key, `--default-role` with `--to APP/ROLE` and an unreadable `--body-file`; 3 for a refusal;
+or key, not exactly one of `--to`, `--broadcast` and `--session`, `--default-crew` without
+`--to APP` and an unreadable `--body-file`; 3 for a refusal;
 and 1 for a transient failure, such as `journal-busy` or `registry-unavailable`, which a retry may
 clear.
 
@@ -55,8 +71,12 @@ The refusal codes for exit 3 are:
 
 | Code                         | Cause                                                                        |
 | ---------------------------- | ---------------------------------------------------------------------------- |
-| `recipient-unregistered`     | `--to` names an unknown app or role, or a role with no registry entry.       |
-| `role-ambiguous`             | `--to APP` without `--default-role` names an app with several roles.         |
+| `recipient-unregistered`     | `--to` or `--broadcast` names an unknown app or crew.                        |
+| `role-ambiguous`             | `--to APP` without `--default-crew` names an app with several crews.         |
+| `work-not-open`              | `--to APP:WORK_ID` names an item without an open work file.                  |
+| `crew-empty`                 | `--broadcast` names a crew without sessions.                                 |
+| `session-unknown`            | `--session` names no session.                                                |
+| `crew-not-authorized`        | `--session` from a caller other than the operator or the app at `.`.         |
 | `sender-invalid`             | `--from` names a reserved identity, or no single configured role of its app. |
 | `caller-unbound`             | Without `--from`, the session matches no registered role.                    |
 | `caller-ambiguous`           | Without `--from`, both session variables are set or the session binds twice. |
@@ -77,11 +97,12 @@ coordination-kit --root /path/to/workspace msg send --from delivery-kit \
 
 ## Read and close messages
 
-- [`msg inbox`](commands.md#msg-inbox) collects the session role's open messages with their
-  bodies. It marks `sent` messages `delivered`, clears the role's wake state and starts a new wake
-  failure streak. A repeated read prints the same messages until the recipient closes them.
-  `--all` also lists the role's closed messages, and `--peek` prints the listing without recording
-  delivery.
+- [`msg inbox`](commands.md#msg-inbox) takes the messages offered to the calling session in one
+  transaction, including those a session that no longer runs or has left had taken, and prints
+  them with their bodies. It lists the crew's other open messages without bodies, with the session
+  that has each. Taking clears a wake that went to the session and starts a new wake failure streak
+  for the crew. A repeated read prints the same messages until they are closed. `--peek` prints the
+  listing without taking anything.
 - [`msg show ID`](commands.md#msg-show) prints one message with its body and wake diagnostics for
   any caller.
 - [`msg history [ADDRESS]`](commands.md#msg-history) prints message events in order, metadata
@@ -90,13 +111,14 @@ coordination-kit --root /path/to/workspace msg send --from delivery-kit \
 Message reads have no access control: any caller that can run the CLI against the store can read
 every message. Restrict filesystem access to the store instead.
 
-A message is `sent`, then `delivered` when the recipient collects it with `msg inbox` or closes
-it, then `handled` or `superseded`. It stays open until the recipient, or the operator, runs
-[`msg close`](commands.md#msg-close), with `--continue` when it continues elsewhere. An open
-message the recipient has read but not acted on stays in its inbox; track a wait in the work item,
-question or hold it depends on.
+A message is `sent`, then `taken` when a session takes it with `msg inbox`, then `closed`. It stays
+open until a session of the crew, or the operator, runs [`msg close`](commands.md#msg-close), with
+`--continue` when it continues elsewhere; an untaken message may be closed too. A taken message
+stays with its session while that session runs; track a wait in the work item, question or hold it
+depends on. [`crew leave`](commands.md#crew-leave) closes the open messages sent to the leaving
+session alone and returns the ones it had taken to `sent`, waking a running session of the crew.
 
-To supersede several originals with one successor, name each additional original with `--also` and
+To supersede several messages with one successor, name each additional message with `--also` and
 cite the same evidence:
 
 ```sh
@@ -104,7 +126,7 @@ coordination-kit msg close "$first" --also "$second" --also "$third" \
   --superseded-by "$successor" --evidence "$decision"
 ```
 
-The batch writes the same successor and evidence on every listed original in one transaction, or
+The batch writes the same successor and evidence on every listed message in one transaction, or
 nothing if any of them cannot be closed.
 
 For `--evidence`, cite a durable artifact, commit or receipt as one token of at most 512
@@ -114,7 +136,7 @@ characters from letters, digits and `._:/#@+-`, starting with a letter or digit,
 
 ## Record a user decision
 
-When a message asks for an action that needs the user's decision, collect it with `msg inbox`,
+When a message asks for an action that needs the user's decision, take it with `msg inbox`,
 record the prompt and choices in a question linked to that message, then record the user's exact
 answer. Close the message after acting within that answer, or after recording the decline.
 
@@ -127,13 +149,14 @@ coordination-kit msg close "$message_id" --question "$question_id"
 
 The question records the message ID and body digest. `msg close --question` checks that the
 recipient owns the answered question and that it links to the same message, and records it as
-evidence.
+evidence. An answer wakes the session that asked, else the crew's lead.
 
 ## Wake notices
 
-`msg send` marks the recipient wake-pending and attempts at most one guarded wake. A wake outcome
-never changes message state. A wake goes to one running session of the recipient crew; see
-[wakes](store.md#wakes). A wake for a Claude session writes its [wake file](#wake-files), which its
+`msg send` marks the crew wake-pending and attempts one guarded wake, or one per recipient of a
+broadcast. A wake outcome never changes message state. A wake goes to one running session of the
+crew: the addressed session alone for `--session` and each broadcast recipient, else the item's
+assignee or the lead first; see [wakes](store.md#wakes). A wake for a Claude session writes its [wake file](#wake-files), which its
 [wake server](#wake-channel) announces. A wake for a Codex session adds one guarded input to the
 conversation's queue through the Codex control socket. Both carry the same fixed notice, text
 format `action-v4`:
@@ -143,9 +166,10 @@ Coordination Kit notice: run `coordination-kit msg inbox`, act on requests withi
 ```
 
 The send reports its attempt as `wake.status`: `accepted`, `guarded`, `failed` or `ambiguous`;
-`coalesced` when an outstanding wake already covers the original's sender; or `none` when no wake
-is due. A sender the outstanding wake does not cover gets a new wake, so an accepted wake that
-never reached the conversation holds back only further originals from the senders it covers.
+`coalesced` when an outstanding wake already covers the message's sender; or `none` when no wake
+is due. A broadcast reports its first `accepted` wake, else its last. A sender the outstanding wake
+does not cover gets a new wake, so an accepted wake that never reached the conversation holds back
+only further messages from the senders it covers.
 A guarded wake leaves the messages in the inbox. [Wakes](store.md#wakes) gives the conditions,
 guards and outcomes, and repeated failed or guarded wakes send one
 [wake failure report](store.md#wake-failure-reports). `msg show ID` shows the first wake and the

@@ -127,7 +127,7 @@ identity flags.
 
 In a new agent session started by hand, join the session to its crew once with
 [`crew join`](../reference/commands.md#crew-join) and the crew's address: `APP/CREW`,
-`APP --default-role` for the app's `defaultRole`, or `APP` alone for a single-crew app. A bare
+`APP --default-crew` for the app's `defaultRole`, or `APP` alone for a single-crew app. A bare
 `APP` of an app with several crews is refused with `role-ambiguous`. A session a launcher such as
 Workspace Kit started is already joined.
 

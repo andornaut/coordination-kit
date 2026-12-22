@@ -135,7 +135,7 @@ ck init --role maintainer --role implementation
 
 `init` writes `docs/roles/maintainer.md` and `docs/roles/implementation.md` and records the
 first role, `maintainer`, as the app's `defaultRole`, which
-`msg send --to ops --default-role` and `crew join ops --default-role` use; elsewhere `ops` means both
+`msg send --to ops --default-crew` and `crew join ops --default-crew` use; elsewhere `ops` means both
 roles. Both agents use the same primary root and
 installed CLI. Each runs `crew join` once in its own session:
 

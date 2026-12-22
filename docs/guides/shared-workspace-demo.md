@@ -35,7 +35,7 @@ printf 'Workspace: %s\nDashboard: %s\n' "$workspace" "$app"
 ### Operator: install the kit and configure the roles
 
 The workspace has one app with two roles. `defaultRole` names the builder as the role that
-`msg send --to dashboard --default-role` and `crew join dashboard --default-role` use; elsewhere
+`msg send --to dashboard --default-crew` and `crew join dashboard --default-crew` use; elsewhere
 `dashboard` means both roles. The workspace has no app at `.`, so no role receives
 [wake failure reports](../reference/configuration.md#wake-failure-reports). Each declared role
 needs its own [instructions](../reference/configuration.md#instructions) in the default
@@ -93,8 +93,8 @@ In the planner session, send a test message.
 ck msg send --to dashboard/builder --body 'Dashboard workspace is ready.'
 ```
 
-In the builder session, pull the inbox and copy the returned message ID to `setup_note_id`. The
-read records `delivered`. Closing the message records `handled`.
+In the builder session, take the inbox and copy the returned message ID to `setup_note_id`. The
+read records `taken`. Closing the message records `closed`.
 
 ```sh
 ck msg inbox

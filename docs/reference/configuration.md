@@ -75,7 +75,7 @@ Its key in `apps` is the app ID.
   [crew list](commands.md#crew-list); it is not an address.
 - `roles`: two or more role names. Omit it for a single-role app.
 - `defaultRole`: one of `roles`, required with `roles`, so adding a role means choosing one. It is
-  the role `msg send --to APP --default-role` and `crew join APP --default-role` use, and the owner
+  the role `msg send --to APP --default-crew` and `crew join APP --default-crew` use, and the owner
   [work new](commands.md#work-new) names without `--owner`. A single-role app takes no `defaultRole`: its one role is the default.
 - `instructionsRoot`: the directory holding this app's [instructions](#instructions), relative to
   the root. It overrides the top-level `instructionsRoot` for this app.
