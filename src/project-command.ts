@@ -1,18 +1,13 @@
 import { codexProject } from "./codex-project.ts";
 import { EXIT_OK, EXIT_PROBLEMS, UsageError, workspaceRoot } from "./command-line.ts";
 import { CONVERSATION_ID, readRoleList, resolveAddresses, roleEntry } from "./coordination-cli.ts";
-import { inPeerRange, installedMessaging } from "./installed-kits.ts";
 import { Refusal } from "./refusal.ts";
 import type { Ports, Request, RoleList } from "./types.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 interface ProjectPorts extends Ports {
   codexProject?: typeof codexProject;
-  installedMessaging?: typeof installedMessaging;
 }
-
-// Native project assignment requires a Coordination Kit with project-scoped session resolution.
-const ASSIGNMENT_PEER = ">=24.2.2 <25.0.0";
 
 interface SelectedThread {
   role: string;
@@ -54,24 +49,6 @@ function selectThreads(list: RoleList, addresses: string[]): SelectedThread[] {
   });
 }
 
-function requireAssignmentKit(ports: ProjectPorts, root: string): void {
-  const installed = (ports.installedMessaging ?? installedMessaging)(root);
-  if (
-    installed.status !== "available" ||
-    !installed.version ||
-    !inPeerRange(ASSIGNMENT_PEER, installed.version)
-  ) {
-    throw new Refusal(
-      "project-assignment-unsupported",
-      "Coordination Kit does not support project assignment",
-      {
-        required: ASSIGNMENT_PEER,
-        ...(installed.version ? { installed: installed.version } : {}),
-      },
-    );
-  }
-}
-
 /** Check or change project membership without changing the role bindings or launching sessions. */
 export async function runProjectCommand(ports: ProjectPorts, request: Request): Promise<number> {
   if (!request.project || !CONVERSATION_ID.test(request.project) || !request.addresses.length) {
@@ -80,9 +57,6 @@ export async function runProjectCommand(ports: ProjectPorts, request: Request): 
   const root = workspaceRoot(ports.env ?? process.env, request);
   readWorkspaceSettings(root, ports.readFile);
   const assign = request.command === "project-assign";
-  if (assign) {
-    requireAssignmentKit(ports, root);
-  }
   const list = readRoleList(ports, root);
   const selected = selectThreads(list, request.addresses);
   const socket = list.codexControlSocket;
@@ -109,12 +83,7 @@ export async function runProjectCommand(ports: ProjectPorts, request: Request): 
       ...(nativeCwd ? { nativeCwd } : {}),
     })),
     assign,
-    assign
-      ? () => {
-          requireAssignmentKit(ports, root);
-          revalidate();
-        }
-      : undefined,
+    assign ? revalidate : undefined,
   );
   revalidate();
   const threads = selected.map(({ cwd, nativeCwd, role, threadId }) => {

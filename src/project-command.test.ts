@@ -45,17 +45,11 @@ function fixture() {
   ]);
   const calls: { threads: { threadId: string; cwd: string }[]; assign: boolean }[] = [];
   const output: string[] = [];
-  const versions = { current: "24.2.2" };
   const before = { mutate: () => {}, report: () => {} };
   const ports = {
     ck: coordinationKit(state),
     readFile: () => '{"schema":6}',
     output: (value: string) => output.push(value),
-    installedMessaging: () => ({
-      status: "available" as const,
-      version: versions.current,
-      cli: "/fixture/ck",
-    }),
     codexProject: async (
       actualSocket: string,
       projectId: string,
@@ -85,12 +79,11 @@ function fixture() {
       return { project: { id: projectId, name: "Fixture" }, threads: rows };
     },
   };
-  return { calls, state, membership, output, ports, versions, before };
+  return { calls, state, membership, output, ports, before };
 }
 
 test("project check uses only explicit effective Codex bindings and reports native memberships", async () => {
-  const { calls, membership, output, ports, versions } = fixture();
-  versions.current = "24.2.1";
+  const { calls, membership, output, ports } = fixture();
   assert.equal(await runProjectCommand(ports, request("project-check", "app", "app/a")), 1);
   assert.deepEqual(calls, [{ threads: [thread1, thread2], assign: false }]);
   assert.deepEqual(JSON.parse(output[0]!), {
@@ -139,20 +132,6 @@ test("the commands require an explicit project and address scope", () => {
       assert.throws(() => parseCommand([command, ...args]), UsageError);
     }
   }
-});
-
-test("assignment refuses CK versions without the compatible project-aware release", async () => {
-  const { calls, ports, versions } = fixture();
-  for (const current of ["24.2.1", "24.2.2-rc.1", "25.0.0"]) {
-    versions.current = current;
-    // eslint-disable-next-line no-await-in-loop
-    await assert.rejects(
-      runProjectCommand(ports, request("project-assign", "app")),
-      (error) => error instanceof Refusal && error.code === "project-assignment-unsupported",
-    );
-  }
-  assert.deepEqual(calls, []);
-  assert.deepEqual(ports.ck.calls, []);
 });
 
 test("invalid and ambiguous role selection refuses before making any native call", async () => {

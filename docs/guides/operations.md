@@ -99,8 +99,8 @@ effective Codex role addresses to check membership:
 workspace-kit project-check --project ID ADDRESS...
 ```
 
-When the operator requests a project assignment, run the assignment once a
-compatible stable Coordination Kit 24.2.2 or later is installed, then check it again:
+When the operator requests a project assignment, run the assignment, then
+check it again:
 
 ```sh
 workspace-kit project-assign --project ID ADDRESS...

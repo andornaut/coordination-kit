@@ -568,10 +568,8 @@ must have a distinct registered thread ID on the workspace's Codex control
 socket. The commands support the native project API in Codex 0.179.0.
 
 `project-check` reads the project and each exact thread, including its saved
-working directory and project ID. It exits 1 for a membership mismatch and
-works with any supported Coordination Kit peer version.
-`project-assign` requires an explicit assignment request and a compatible
-stable Coordination Kit release at least 24.2.2. It checks the full selection first, then
+working directory and project ID. It exits 1 for a membership mismatch.
+`project-assign` requires an explicit assignment request. It checks the full selection first, then
 rechecks the registered bindings before changing the project ID of each
 selected thread as needed. It verifies the native thread ID, project ID and
 working directory after the update. A failure after an earlier change may
@@ -587,8 +585,7 @@ A completed native check or assignment prints one JSON report:
 
 Exit 0 confirms the selection matches the requested project. Exit 1 indicates
 an observed mismatch or a native API failure. Exit 3 reports a structured refusal on stderr: `project-role-unverified`,
-`project-thread-ambiguous`, `project-socket-unavailable`,
-`project-assignment-unsupported` or `project-registry-changed`. The common
+`project-thread-ambiguous`, `project-socket-unavailable` or `project-registry-changed`. The common
 `unknown-address` refusal applies to address selection.
 
 These commands leave the registered checkouts, conversation IDs, tmux windows
