@@ -4,7 +4,8 @@
 //
 //   {"op":"create","project","folder","name"}   {"session"}: a session in FOLDER, in the project
 //                                               PROJECT, with its default model or the server's;
-//                                               refused without one
+//                                               refused without one. A new project lies in the
+//                                               optional absolute "projectFolder", else in FOLDER
 //   {"op":"list","sessions":[ID...]}            {"sessions":[{"session","name","state"}]}, the state
 //                                               idle, working, archived or missing
 //   {"op":"name","session","name"}
@@ -14,7 +15,7 @@ import { randomBytes } from "node:crypto";
 import { lstatSync, unlinkSync } from "node:fs";
 import { chmod, lstat, rename as renameFile } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 import {
   type Context,
@@ -94,6 +95,12 @@ async function create(request: Request, ctx: Root) {
   const folder = text(request, "folder");
   const name = text(request, "name");
   const project = text(request, "project");
+  // The folder of a project that this request makes; an existing project keeps its own.
+  const projectFolder =
+    request.projectFolder === undefined ? folder : text(request, "projectFolder");
+  if (request.projectFolder !== undefined && !isAbsolute(projectFolder)) {
+    throw new Error("projectFolder must be an absolute path");
+  }
   const things = await ctx.get(Things, {});
   const pi = await things.pi({}, ctx);
   const by = { kind: "person", person: await things.owner({}, ctx) } as const;
@@ -114,7 +121,7 @@ async function create(request: Request, ctx: Root) {
       await makeWorkspace(
         things,
         Project,
-        { by, input: { folder }, name: project, workspace: pi },
+        { by, input: { folder: projectFolder }, name: project, workspace: pi },
         ctx,
       )
     ).workspace;

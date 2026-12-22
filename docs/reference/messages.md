@@ -362,9 +362,12 @@ follow-up when a turn runs, and ends the relay by closing its stdin, also by end
 - The plugin also serves a private socket for Workspace Kit, an interface for Workspace Kit only:
   `<server data folder>/coordination-kit.sock`, mode `0600`. A connection sends one JSON line and
   gets one back, `{"ok": true, "root", ...}` with the root or null, or `{"ok": false, "error"}`.
-  The requests are `create` (`project`, `folder`, `name`; gives `session`), `list` (`sessions`;
-  gives each `session`, `name` and `state`: `idle`, `working`, `archived` or `missing`, the name
-  null for the last two), `name` (`session`, `name`), `archive` (`session`; stops a running turn
-  first) and `restore` (`session`; can bring back an archived project with it). `create` uses the
-  live project of that name below the Pi, or makes it in `folder`, one request at a time, and gives
-  the session the project's default model, else the server's; it is refused when there is none.
+  The requests are `create` (`project`, `folder`, `name`, optional `projectFolder`; gives
+  `session`), `list` (`sessions`; gives each `session`, `name` and `state`: `idle`, `working`,
+  `archived` or `missing`, the name null for the last two), `name` (`session`, `name`), `archive`
+  (`session`; stops a running turn first) and `restore` (`session`; can bring back an archived
+  project with it). `create` uses the live project of that name below the Pi, which keeps its
+  folder, or makes it in `projectFolder`, an absolute path, else in `folder`, one request at a time;
+  the session opens in `folder`. A `projectFolder` that is not a nonempty absolute path is refused.
+  `create` gives the session the project's default model, else the server's; it is refused when
+  there is none.
