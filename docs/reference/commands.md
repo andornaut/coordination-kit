@@ -782,7 +782,7 @@ CR, VT, FF, NEL, LS and PS become line breaks, and other control characters exce
 exact body. `Item` is the item the message was sent to and `Links` its links. A message from a
 session of another workspace reads `From: CREW in PATH`, followed by
 `Reply: msg send --workspace PATH --to CREW --body TEXT`; from a session whose crew is unknown,
-`From: unknown session in PATH` and the reply without `--to`.
+`From: unknown session in PATH` and the reply with `--to CREW` for a crew to name there.
 
 A message for information only is closed by the read, also when the output is then lost.
 Until a [store prune](#store-prune), [msg history](#msg-history) still lists it and

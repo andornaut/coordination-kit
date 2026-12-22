@@ -34,13 +34,13 @@ function sender(message: Sender): string {
   return message.fromRoot === null ? name : `${name} in ${message.fromRoot}`;
 }
 
-/** The command that answers a message from another workspace; an unknown session's default crew. */
+/** The command that answers a message from another workspace; CREW for an unknown session. */
 function reply({ from, fromRoot }: Sender): string[] {
   if (fromRoot === null) {
     return [];
   }
-  const to = from === ELSEWHERE ? "" : ` --to ${from}`;
-  return [`Reply: msg send --workspace ${shellWord(fromRoot)}${to} --body TEXT`];
+  const to = from === ELSEWHERE ? "CREW" : from;
+  return [`Reply: msg send --workspace ${shellWord(fromRoot)} --to ${to} --body TEXT`];
 }
 
 function messageLines(message: MessageView, position: string | null): string[] {

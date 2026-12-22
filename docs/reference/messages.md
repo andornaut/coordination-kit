@@ -62,12 +62,14 @@ worktree, the target's or the caller's own, stands for its main checkout when th
   such as `caller-unbound`, `caller-ambiguous` or an unreadable registry or configuration of its
   own root, is an unknown session: JSON gives `from` as `coordination-kit/workspace` and `fromRoot`
   as its root, or null without one. The text reads `From: unknown session in PATH` with
-  `Reply: msg send --workspace PATH --body TEXT`, which reaches that root's default crew, or
+  `Reply: msg send --workspace PATH --to CREW --body TEXT`, CREW being a crew to name there, or
   `From: unknown session` without a reply when it has no root.
 - `--key`, `--body-file` and `--fyi` work as within a root; a key is the sender's own in its root,
   by the root's resolved path. `--from`, `--session`, an `APP:WORK_ID` recipient and a `work` link
   are usage errors.
-- A PATH that is the caller's own root sends as without `--workspace`.
+- A PATH that is the caller's own root sends as without `--workspace`, from a registered session
+  or the operator; an unknown session sends there as to another workspace.
+- Where Git is missing or fails, a folder whose `.git` is a file is its own root.
 - A configuration, registry or journal this version cannot read is `workspace-unreadable`, naming
   the path and the problem; nothing is stored. A Coordination Kit from 27.0.0 on reads a stored
   message as one from `coordination-kit/workspace`.

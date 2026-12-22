@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -166,7 +166,7 @@ describe("msg send --workspace", () => {
     expect(out).toContain(
       [
         `From: unknown session in ${hereRoot}`,
-        `Reply: msg send --workspace ${hereRoot} --body TEXT`,
+        `Reply: msg send --workspace ${hereRoot} --to CREW --body TEXT`,
       ].join("\n"),
     );
     expect(out).toMatch(/^From: unknown session\nSent: /mu);
@@ -207,6 +207,29 @@ describe("msg send --workspace", () => {
     const tech = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
     expect((await tech("msg", "send", "--workspace", root, "--body", "x")).json).toMatchObject({
       message: { from: TECH_CREW, fromRoot: null, senderVerification: "verified" },
+    });
+    // An unknown session there is never refused for its sender.
+    const unbound = cli(root, base, {
+      CLAUDE_CODE_SESSION_ID: "00000000-0000-4000-8000-0000000000e2",
+    });
+    expect((await unbound("msg", "send", "--workspace", root, "--body", "x")).json).toMatchObject({
+      message: { from: ELSEWHERE, fromRoot: realpathSync(root) },
+    });
+  });
+
+  it("takes the folder itself as the root when Git fails there", async () => {
+    const there = storeFixture();
+    const operator = (...argv: string[]) => runCli(there.base, { HOME: "/home/fixture" }, argv);
+    const send = ["msg", "send", "--workspace", there.root, "--body", "x"];
+    expect((await operator(...send)).code).toBe(EXIT_OK);
+    // A `.git` file that Git cannot follow, in a root whose store exists.
+    rmSync(join(there.root, ".git"), { recursive: true });
+    writeFileSync(join(there.root, ".git"), "gitdir: /nonexistent\n");
+    const sent = await operator(...send);
+    expect(sent.code, sent.err).toBe(EXIT_OK);
+    expect(sent.json).toMatchObject({ message: { from: OPERATOR } });
+    withStore(there.layout, (store) => {
+      expect(store.events({ kinds: ["msg.sent"] })).toHaveLength(2);
     });
   });
 });

@@ -201,8 +201,13 @@ function checkoutRoot(env: NodeJS.ProcessEnv, path: string): string {
   if (lstatSync(join(real, ".git"), { throwIfNoEntry: false })?.isFile() !== true) {
     return real;
   }
-  const main = realpathSync(repositoryRoot(systemGit(env), real));
-  return existsSync(join(main, CONFIG_FILE_NAME)) ? main : real;
+  try {
+    const main = realpathSync(repositoryRoot(systemGit(env), real));
+    return existsSync(join(main, CONFIG_FILE_NAME)) ? main : real;
+  } catch {
+    // Without a working Git the folder is its own root.
+    return real;
+  }
 }
 
 /** The layout of the root at `path`: `workspace-missing` without one there. */
@@ -331,9 +336,14 @@ export const msgSend: Handler = async (io, root, args) => {
       const path = resolve(io.cwd, request.workspace);
       const layout = workspaceLayout(io.env, path);
       const own = ownRoot(io.env, root);
-      if (own === null || own.root !== layout.root) {
+      const elsewhere = origin(io, own);
+      // The own root takes a local send, except from an unknown session, which it cannot identify.
+      if (
+        own === null ||
+        own.root !== layout.root ||
+        (elsewhere !== "operator" && elsewhere.crew === null)
+      ) {
         const context = workspaceContext(io, layout);
-        const elsewhere = origin(io, own);
         try {
           const result = await storeSend(context, {
             ...request.send,
@@ -349,7 +359,7 @@ export const msgSend: Handler = async (io, root, args) => {
       }
       here = own.root;
     }
-    // A send without --workspace, or to the caller's own root.
+    // A send without --workspace, or to the caller's own root from a known session or the operator.
     const context = storeContext(io, here);
     const result = await storeSend(context, {
       ...request.send,
