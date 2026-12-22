@@ -87,7 +87,7 @@ test(
         "status",
       ],
       [["check", "--format=yaml"], "Unsupported --format yaml: only json is supported", "check"],
-      [["start", "app"], "start needs --harness claude, codex, mistral, pi or pi-roam", "start"],
+      [["start", "app", "--count", "2"], "--count needs --harness", "start"],
       [["start", "--harness", "claude", "--all"], "Unknown option --all for start", "start"],
       [
         ["start", "--harness", "claude", "--count", "0"],
@@ -101,11 +101,10 @@ test(
         "stop",
       ],
       [
-        ["project-check", "--project", "00000000-0000-4000-8000-000000000010"],
-        "project-check needs a selection: project-check --project ID NAME...|--crew C|--all",
-        "project-check",
+        ["restart"],
+        "restart needs a selection: restart NAME...|--crew C|--harness H|--all",
+        "restart",
       ],
-      [["project-assign", "example"], "project-assign needs --project UUID", "project-assign"],
       [
         ["stop", "example", "--all"],
         "Select sessions by NAME, by --crew and --harness, or with --all",
@@ -138,15 +137,7 @@ test("help COMMAND prints the help that COMMAND --help prints", { timeout: CLI_T
   assert.equal(run("help"), top);
   assert.equal(run(), top);
   assert.equal(run("--root", "/nonexistent", "-h"), top);
-  for (const command of [
-    "check",
-    "status",
-    "instructions",
-    "start",
-    "stop",
-    "project-check",
-    "project-assign",
-  ]) {
+  for (const command of ["check", "status", "instructions", "start", "stop", "restart"]) {
     const help = run(command, "--help");
     assert.match(help, new RegExp(`^Usage: workspace-kit ${command}\\b`));
     assert.equal(run("help", command), help);
@@ -202,13 +193,12 @@ test("the CLI refuses an unknown session or crew with exit 3", (t) => {
   writeFileSync(entry, `console.log(${JSON.stringify(stdout)});\n`);
   writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 6 }));
   const session = { error: "unknown-session", session: "nobody" };
-  const project = ["--project", "00000000-0000-4000-8000-000000000010"];
   for (const [args, refusal] of [
     [["check", "nobody"], session],
     [["status", "nobody"], session],
     [["instructions", "nobody"], session],
     [["stop", "nobody"], session],
-    [["project-check", "nobody", ...project], session],
+    [["restart", "nobody"], session],
     [["status", "--crew", "nobody"], { error: "unknown-crew", crew: "nobody" }],
     [["start", "nobody", "--harness", "claude"], { error: "unknown-crew", crew: "nobody" }],
   ] as [string[], object][]) {
@@ -597,8 +587,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
       code: "wake-server-stale",
       message:
         "example-ops: the wake server runs a Coordination Kit that is no longer installed; " +
-        "reconnect /mcp in the session, or run workspace-kit stop example-ops, " +
-        "then workspace-kit start example/ops --harness codex",
+        "reconnect /mcp in the session, or run workspace-kit restart example-ops",
       subject: "example-ops",
     },
   ]);

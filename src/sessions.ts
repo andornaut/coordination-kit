@@ -33,7 +33,7 @@ import { owedInstructions, oweInstructions } from "./owed-instructions.ts";
 import { CHANNEL_SERVER, namePrompt } from "./pane-prompt.ts";
 import { launchPiRoam } from "./pi-roam.ts";
 import { frontendFile, writePrivate } from "./private-file.ts";
-import { type Problem, problem, type ProblemCode, restartCommands } from "./problems.ts";
+import { type Problem, problem, type ProblemCode, restartCommand } from "./problems.ts";
 import {
   type GroupingContext,
   groupingContext,
@@ -424,7 +424,7 @@ function sessionProblems(
     problems.push(
       problem(
         "remote-configuration-mismatch",
-        `${name}: live frontend lacks matching remote configuration. To apply it, ${restartCommands(session)}`,
+        `${name}: live frontend lacks matching remote configuration. To apply it, ${restartCommand(name)}`,
         name,
       ),
     );
@@ -433,7 +433,7 @@ function sessionProblems(
     problems.push(
       problem(
         "mode-mismatch",
-        `${name}: live frontend does not run in the configured ${mode} mode. To apply it, ${restartCommands(session)}`,
+        `${name}: live frontend does not run in the configured ${mode} mode. To apply it, ${restartCommand(name)}`,
         name,
       ),
     );

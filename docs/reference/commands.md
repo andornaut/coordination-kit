@@ -10,20 +10,19 @@ workspace-kit --help
 workspace-kit --version [--json]
 ```
 
-| Command                                                                    | Does                                                    | Without a selection                             |
-| -------------------------------------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------- |
-| [`init --app PATH...`](#init)                                              | Sets up a workspace root, or adds an app to it          | A usage error                                   |
-| [`check [NAME...]`](#check)                                                | Checks the configuration and kit installs               | Checks every crew                               |
-| [`status [NAME...]`](#status)                                              | Reports sessions, crews, wakes and the runner           | Reports every session                           |
-| [`pick [NAME...]`](#pick)                                                  | Switches to a verified live session in tmux             | Lists every session                             |
-| [`instructions NAME...`](#instructions)                                    | Writes, and with `--send` sends, startup instructions   | A usage error                                   |
-| [`start [CREW...] --harness HARNESS`](#start)                              | Starts the sessions of a harness                        | Starts every crew, the managed runner and wakes |
-| [`stop NAME...`](#stop)                                                    | Ends sessions within a bounded time                     | A usage error                                   |
-| [`regroup NAME...`](#regroup)                                              | Corrects the group of live sessions in their native app | A usage error                                   |
-| [`project-check --project ID NAME...`](#project-check-and-project-assign)  | Checks the native project of Codex sessions             | A usage error                                   |
-| [`project-assign --project ID NAME...`](#project-check-and-project-assign) | Assigns Codex sessions to an existing native project    | A usage error                                   |
-| [`rebind --pane %ID`](#rebind)                                             | Reconciles a managed Codex thread change                | A usage error                                   |
-| [`help [COMMAND]`](#help)                                                  | Prints help                                             | Prints the top-level help                       |
+| Command                                 | Does                                                    | Without a selection                             |
+| --------------------------------------- | ------------------------------------------------------- | ----------------------------------------------- |
+| [`init --app PATH...`](#init)           | Sets up a workspace root, or adds an app to it          | A usage error                                   |
+| [`check [NAME...]`](#check)             | Checks the configuration and kit installs               | Checks every crew                               |
+| [`status [NAME...]`](#status)           | Reports sessions, crews, wakes and the runner           | Reports every session                           |
+| [`pick [NAME...]`](#pick)               | Switches to a verified live session in tmux             | Lists every session                             |
+| [`instructions NAME...`](#instructions) | Writes, and with `--send` sends, startup instructions   | A usage error                                   |
+| [`start [CREW...]`](#start)             | Starts sessions, and with `--harness` creates them      | Starts every crew, the managed runner and wakes |
+| [`restart NAME...`](#restart)           | Stops sessions and starts them again                    | A usage error                                   |
+| [`stop NAME...`](#stop)                 | Ends sessions within a bounded time                     | A usage error                                   |
+| [`regroup NAME...`](#regroup)           | Corrects the group of live sessions in their native app | A usage error                                   |
+| [`rebind --pane %ID`](#rebind)          | Reconciles a managed Codex thread change                | A usage error                                   |
+| [`help [COMMAND]`](#help)               | Prints help                                             | Prints the top-level help                       |
 
 `workspace-kit --help` lists the commands and `workspace-kit COMMAND --help`
 lists each command's options. An unknown command or option is a usage error.
@@ -46,26 +45,22 @@ one of three ways:
 - `--crew CREW`, `--harness HARNESS` or both: the sessions that match;
 - `--all`: every session.
 
-`project-check` and `project-assign` select only Codex sessions and take no
-`--harness`.
-
 ### Options
 
-| Option                 | Commands                                                                          | Meaning                                                                                                      |
-| ---------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `--root DIR`           | All                                                                               | The workspace root; see [Root](#root).                                                                       |
-| `--format json`        | All                                                                               | The output format. JSON is the only format, so it changes nothing. Any other value is a usage error.         |
-| `-h`, `--help`         | All                                                                               | Show the command's help, or the top-level help without a command.                                            |
-| `--crew CREW`, `--all` | All that select sessions                                                          | See [Selection](#selection).                                                                                 |
-| `--harness HARNESS`    | `start`, and all that select sessions except `project-check` and `project-assign` | `claude`, `codex`, `mistral`, `pi` or `pi-roam`. `start` requires it, and elsewhere it limits the selection. |
-| `--app PATH`           | `init`                                                                            | The primary checkout of an app. Can be given more than once.                                                 |
-| `--count N`            | `start`                                                                           | The least number of sessions of the harness in each crew, from 1 to 99. Defaults to 1.                       |
-| `--trust PATH`         | `start`                                                                           | The user agrees that the harness trusts exactly this [directory](#trust). Can be given more than once.       |
-| `--now`                | `stop`                                                                            | Interrupt a running turn at once instead of waiting for its end.                                             |
-| `--when-idle`          | `regroup`                                                                         | Wait up to 10 minutes until each session is idle, then regroup it.                                           |
-| `--send`               | `instructions`                                                                    | Send the startup instructions to each verified live session.                                                 |
-| `--project ID`         | `project-check`, `project-assign`                                                 | The UUID of an existing native Codex project.                                                                |
-| `--pane %ID`           | `rebind`                                                                          | The tmux pane of the managed Codex frontend.                                                                 |
+| Option                 | Commands                              | Meaning                                                                                                |
+| ---------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `--root DIR`           | All                                   | The workspace root; see [Root](#root).                                                                 |
+| `--format json`        | All                                   | The output format. JSON is the only format, so it changes nothing. Any other value is a usage error.   |
+| `-h`, `--help`         | All                                   | Show the command's help, or the top-level help without a command.                                      |
+| `--crew CREW`, `--all` | All that select sessions              | See [Selection](#selection).                                                                           |
+| `--harness HARNESS`    | `start`, and all that select sessions | `claude`, `codex`, `mistral`, `pi` or `pi-roam`. In `start` it also creates missing sessions.          |
+| `--app PATH`           | `init`                                | The primary checkout of an app. Can be given more than once.                                           |
+| `--count N`            | `start`                               | The least number of sessions of the harness in each crew, from 1 to 99. Defaults to 1.                 |
+| `--trust PATH`         | `start`                               | The user agrees that the harness trusts exactly this [directory](#trust). Can be given more than once. |
+| `--now`                | `stop`, `restart`                     | Interrupt a running turn at once instead of waiting for its end.                                       |
+| `--when-idle`          | `regroup`                             | Wait up to 10 minutes until each session is idle, then regroup it.                                     |
+| `--send`               | `instructions`                        | Send the startup instructions to each verified live session.                                           |
+| `--pane %ID`           | `rebind`                              | The tmux pane of the managed Codex frontend.                                                           |
 
 `--root`, `--format`, `--help` and `--version` are global: they may come
 before or after the command, anywhere before `--`.
@@ -76,7 +71,7 @@ the same. Each other option belongs to the commands listed above.
 ### Output and exit status
 
 Commands that report results print one JSON report on stdout. Its `schema` is 4
-for `instructions`, 2 for `project-check`, `project-assign` and `rebind`, and 3
+for `instructions`, 2 for `rebind`, and 3
 for the others. `pick`, `help`, `--help` and
 `--version` print text. A usage error prints two lines on stderr, the message
 and a hint, and never the full usage:
@@ -90,27 +85,25 @@ The hint names the command when one is known, else it is
 `Hint: run workspace-kit --help`. A failure prints `workspace-kit: MESSAGE`
 on stderr, and a refusal prints one JSON line on stderr.
 
-| Exit | Meaning                                                                                                                                                                                                                                                                                                                       |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | Success. `status` always exits 0 after printing its report, even with `complete: false`, and `instructions` does unless `--send` reports an orientation as `not-sent` or `unavailable`.                                                                                                                                       |
-| 1    | `check`, `start`, `regroup` or `stop` lists [problems](#problems), `instructions --send` reports an orientation as `not-sent` or `unavailable`, a `project-check` reports a membership mismatch, or a command failed.                                                                                                         |
-| 2    | Usage error.                                                                                                                                                                                                                                                                                                                  |
-| 3    | Refusal, as one JSON line on stderr: `workspace-kit.json` is missing (`{"error": "config-missing", "path": PATH}`), a session is unknown (`{"error": "unknown-session", "session": NAME}`), a crew is unknown (`{"error": "unknown-crew", "crew": CREW}`), or a [project command](#project-check-and-project-assign) refuses. |
+| Exit | Meaning                                                                                                                                                                                                                                                       |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Success. `status` always exits 0 after printing its report, even with `complete: false`, and `instructions` does unless `--send` reports an orientation as `not-sent` or `unavailable`.                                                                       |
+| 1    | `check`, `start`, `restart`, `regroup` or `stop` lists [problems](#problems), `instructions --send` reports an orientation as `not-sent` or `unavailable`, or a command failed.                                                                               |
+| 2    | Usage error.                                                                                                                                                                                                                                                  |
+| 3    | Refusal, as one JSON line on stderr: `workspace-kit.json` is missing (`{"error": "config-missing", "path": PATH}`), a session is unknown (`{"error": "unknown-session", "session": NAME}`), or a crew is unknown (`{"error": "unknown-crew", "crew": CREW}`). |
 
-| Command                           | Report                                                                                                                                                                                 |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `check`                           | `ok`, `revision`, `kits`, `coordination.check`, `delivery` (`managed` and `check`), `problems` and `warnings`                                                                          |
-| `status`                          | `complete`, `revision`, `verification`, `codexControlSocket`, `crewCheck`, `wakes`, `coordination`, `delivery` (`managed`, `runner` and `apps`), `sessions`, `problems` and `warnings` |
-| `instructions`                    | `revision`, `verification`, `codexControlSocket`, `sessions` with each session's `instructions` (`path` and `hash`) and, with `--send`, its `orientation`, `problems` and `warnings`   |
-| `start`                           | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`), `problems` and `warnings`                                                                                        |
-| `project-check`, `project-assign` | `revision`, `project`, `threads`, `ok`                                                                                                                                                 |
-| `regroup`                         | `sessions` (`name`, `harness`, `action`, `reason`, `group` and any `orientation`), `problems` and `warnings`                                                                           |
-| `stop`                            | `sessions`, `runner`, `wakes`, `problems` and `warnings`                                                                                                                               |
+| Command            | Report                                                                                                                                                                                 |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check`            | `ok`, `revision`, `kits`, `coordination.check`, `delivery` (`managed` and `check`), `problems` and `warnings`                                                                          |
+| `status`           | `complete`, `revision`, `verification`, `codexControlSocket`, `crewCheck`, `wakes`, `coordination`, `delivery` (`managed`, `runner` and `apps`), `sessions`, `problems` and `warnings` |
+| `instructions`     | `revision`, `verification`, `codexControlSocket`, `sessions` with each session's `instructions` (`path` and `hash`) and, with `--send`, its `orientation`, `problems` and `warnings`   |
+| `start`, `restart` | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`), `problems` and `warnings`                                                                                        |
+| `regroup`          | `sessions` (`name`, `harness`, `action`, `reason`, `group` and any `orientation`), `problems` and `warnings`                                                                           |
+| `stop`             | `sessions`, `runner`, `wakes`, `problems` and `warnings`                                                                                                                               |
 
 `verification` in the `status` and `instructions` reports is a fixed note:
 the native project, pending questions, quota, HOLD and Remote Control
-connection need separate verification. For Codex project membership, use
-[`project-check`](#project-check-and-project-assign). In both reports, each
+connection need separate verification. In both reports, each
 `sessions` entry has the session's `name`, `crew`, `lead`, `harness`,
 `conversation`, `state`, tmux session and pane, working directory `cwd`, launch
 [mode](configuration.md#launch-modes) and, for a Claude session that launches
@@ -390,16 +383,24 @@ outcome is unverified and the orientation is `unavailable`. Both exit 1.
 ## start
 
 ```text
-workspace-kit start [CREW...] --harness HARNESS [--count N] [--trust PATH]... [--root DIR]
+workspace-kit start [CREW...] [--harness HARNESS [--count N]] [--trust PATH]... [--root DIR]
 ```
 
-In each selected crew, launches the harness's sessions that do not run, which
-resumes their conversations, and [creates](../design/architecture.md#new-conversations)
-sessions until the crew has at least `--count` of that harness. Running sessions
-and those of other harnesses are left alone, so repeating it changes nothing. It
-is the command after a reboot, a crash or a power loss, and the one that brings a
-second harness into running crews. With `--harness codex` it first starts the
-Codex app server unless that runs.
+In each selected crew, launches the sessions that do not run, which resumes their
+conversations, each on its own harness. It creates none, and fails when the selected
+crews have no session.
+
+With `--harness` it takes only the sessions of that harness, and
+[creates](../design/architecture.md#new-conversations) sessions until the crew has at
+least `--count` of it. This sets up a crew, and brings a second harness into a
+running one.
+
+Running sessions are left alone, so repeating it changes nothing. It is the command
+after a reboot, a crash or a power loss. It first starts the Codex app server when it
+starts Codex sessions, unless that runs. When a harness's server does not start,
+`start` without `--harness` blocks the sessions of that harness and starts the others.
+
+It deletes the private files of conversations that no session has.
 
 Without `CREW` it selects every crew, also starts the workspace's Delivery Kit
 runner when the workspace [manages it](../design/architecture.md#runner-lifecycle)
@@ -425,11 +426,11 @@ for a Claude session that an earlier `start` left before its checkout.
 
 ### Trust
 
-`--trust PATH` says that the user agreed that this harness trusts PATH, with any
+`--trust PATH` says that the user agreed that the harnesses of the selected sessions trust PATH, with any
 skills and plugins in it. When Claude, Codex
 or Pi does not trust a directory that `--trust` did not name, `start` asks on
-stderr when stdin and stderr are a terminal. One question lists the directories
-of the selected sessions, for Codex only those that it does not trust, and only `y` or `yes` agrees. Without a terminal the
+stderr when stdin and stderr are a terminal. One question for each harness lists the
+directories of its selected sessions, for Codex only those that it does not trust, and only `y` or `yes` agrees. Without a terminal the
 session is not started and `directory-not-trusted` gives the command to run once
 the user agrees. A PATH that no selected session uses is a usage error. Vibe and Pi Roam
 ask nothing, so they take no `--trust`. See the
@@ -450,7 +451,7 @@ it. It gets no wake, so its orientation names `coordination-kit msg inbox`.
 `runner` is a single entry, `kept`, `started` or `blocked`, or `null` when
 `start` left the runner alone. `wakes` has `paused`, `resumed` and any `reason`.
 
-With `--harness pi-roam` it first starts the workspace's
+For Pi Roam sessions it first starts the workspace's
 [Pi Roam server](configuration.md#pi-roam-server) unless it runs. The sessions
 have no `pane`. A created or restored one is live once the server reports it, and
 an archived one is restored.
@@ -520,41 +521,25 @@ A session with several processes, or with one that cannot be read, is `blocked`,
 and gets no key and no signal. `runner` is `stopped`, `already-stopped`, or `blocked` with
 Delivery Kit's `reason`.
 
-## project-check and project-assign
+## restart
 
 ```text
-workspace-kit project-check --project ID NAME...|--crew C|--all [--root DIR]
-workspace-kit project-assign --project ID NAME...|--crew C|--all [--root DIR]
+workspace-kit restart NAME...|--crew C|--harness H|--all [--now] [--root DIR]
 ```
 
-Check or assign the native project of the selected Codex sessions, through the
-workspace's Codex control socket. The project must exist. The commands support
-the native project API in Codex 0.179.0.
+Stops the selected sessions as [`stop`](#stop) does, and then starts the same ones
+as [`start`](#start) does. Their conversations continue with the installed kits and
+the current settings. A selected session that does not run is started too.
 
-`project-check` reads the project and each exact thread, including its saved
-working directory and project ID. It exits 1 for a membership mismatch.
-`project-assign` checks the full selection first, and
-checks the sessions again before changing the project ID of each
-selected thread as needed. It verifies the native thread ID, project ID and
-working directory after the update. A failure after an earlier change may
-leave a partially assigned selection. Repeat `project-check` on the same
-explicit scope to inspect it, then retry `project-assign` if needed.
+`--all` also restarts the runner when the workspace manages it, and pauses wakes
+in between. When the selection includes the session that runs the command, a
+detached process does the whole restart after that session's turn. Every `state`
+is then `scheduled`, and [`status`](#status) shows the outcome.
 
-A completed native check or assignment prints one JSON report:
-
-```text
-{schema: 2, revision, project: {id, name},
- threads: [{name, threadId, cwd, projectId, previousProjectId}], ok}
-```
-
-Exit 0 confirms the selection matches the requested project. Exit 1 indicates
-an observed mismatch or a native API failure. Exit 3 is a refusal:
-`project-session-unsupported` for a `NAME` of another harness,
-`project-socket-unavailable` or `project-sessions-changed`.
-
-`start` and `rebind` leave native
-project membership as it is. See
-[Codex projects](../guides/operations.md#codex-projects).
+The report is that of `start`. Its sessions also have `endedBy`, `interrupted` and
+`draftLost` of [`stop`](#stop). A session that did not stop is `blocked` and still
+runs. When a directory is not trusted, the problem names the `start` command to
+run once the user agrees.
 
 ## rebind
 

@@ -72,10 +72,8 @@ export function problem(code: ProblemCode, message: string, subject?: string): P
   return subject === undefined ? { code, message } : { code, message, subject };
 }
 
-/** The commands that restart a session, which applies its settings and installed kits. */
-export const restartCommands = (session: { crew: string; harness: string; name: string }): string =>
-  `run workspace-kit stop ${session.name}, then ` +
-  `workspace-kit start ${session.crew} --harness ${session.harness}`;
+/** The command that applies the settings and installed kits to the session NAME. */
+export const restartCommand = (name: string): string => `run workspace-kit restart ${name}`;
 
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 

@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { isAbsolute, resolve } from "node:path";
 
 import { type InstalledCli, installedMessaging } from "./installed-kits.ts";
-import { normaliseProblems, type Problem, problem, restartCommands } from "./problems.ts";
+import { normaliseProblems, type Problem, problem, restartCommand } from "./problems.ts";
 import { Refusal } from "./refusal.ts";
 import type {
   AppEntry,
@@ -773,7 +773,7 @@ export function staleServerProblems(
       problem(
         "wake-server-stale",
         `${name}: the wake server runs a Coordination Kit that is no longer installed; ` +
-          `reconnect /mcp in the session, or ${restartCommands(sessionEntry(crewList, name))}`,
+          `reconnect /mcp in the session, or ${restartCommand(sessionEntry(crewList, name).name)}`,
         name,
       ),
     );

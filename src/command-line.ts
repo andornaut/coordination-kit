@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-import { CONVERSATION_ID, errorMessage, isHarness } from "./coordination-cli.ts";
+import { errorMessage, isHarness } from "./coordination-cli.ts";
 import type { Request } from "./types.ts";
 
 // One table defines every command, its options and its help text.
@@ -56,11 +56,6 @@ interface CommandSpec {
 }
 
 export const options: Record<string, OptionSpec> = {
-  project: {
-    type: "string",
-    value: "ID",
-    description: "Exact native Codex project UUID.",
-  },
   pane: {
     type: "string",
     value: "%ID",
@@ -99,7 +94,8 @@ export const options: Record<string, OptionSpec> = {
   harness: {
     type: "string",
     value: "HARNESS",
-    description: "claude, codex, mistral, pi or pi-roam. Except in start, it limits the selection.",
+    description:
+      "claude, codex, mistral, pi or pi-roam. In start, also create its missing sessions.",
   },
   crew: {
     type: "string",
@@ -182,16 +178,27 @@ export const commands: Record<string, CommandSpec> = {
   start: {
     selects: "crews",
     options: ["harness", "count", "trust"],
-    title: "Start the sessions of a harness in each crew.",
+    title: "Start the sessions of each crew.",
     description:
-      "In each CREW, by default every crew, launch the harness's sessions that do not run " +
-      "and resume their conversations, and create sessions until the crew has --count of " +
-      "that harness. Running sessions and those of other harnesses are left alone, so " +
-      "repeating it changes nothing. It is also the recovery after a crash. Each launched " +
-      "session gets its startup instructions. A directory that the harness does not trust " +
-      "yet needs the user's agreement: --trust, or their answer at a terminal. Wakes " +
-      "resume once every selected session is live. Without CREW, also start the " +
-      "workspace's Delivery Kit runner if this workspace manages it.",
+      "In each CREW, by default every crew, launch the sessions that do not run and resume " +
+      "their conversations, each on its own harness. With --harness, take only the sessions " +
+      "of that harness, and create sessions until each crew has --count of it. Running " +
+      "sessions are left alone, so repeating it changes nothing. It is also the recovery " +
+      "after a crash. Each launched session gets its startup instructions. A directory that " +
+      "a harness does not trust yet needs the user's agreement: --trust, or their answer at " +
+      "a terminal. Wakes resume once every selected session is live. Without CREW, also " +
+      "start the workspace's Delivery Kit runner if this workspace manages it.",
+  },
+  restart: {
+    selects: "required",
+    options: ["crew", "harness", "all", "now"],
+    title: "Stop sessions and start them again.",
+    description:
+      "Stop the selected sessions as stop does, then start the same sessions as start does. " +
+      "Use it to apply a new kit version or changed settings. Their conversations continue. " +
+      "When the selection includes the session that runs it, the restart happens after that " +
+      "session's turn. --all also restarts the workspace's Delivery Kit runner if this " +
+      "workspace manages it.",
   },
   stop: {
     selects: "required",
@@ -215,24 +222,6 @@ export const commands: Record<string, CommandSpec> = {
       "A session that is busy, holds a draft, shows a dialog, has a pending question or cannot " +
       "be verified is skipped. The session that runs the command is regrouped once it is idle. " +
       "Exits 1 when a session is skipped or fails.",
-  },
-  "project-check": {
-    selects: "required",
-    options: ["project", "crew", "all"],
-    title: "Check the native project of Codex sessions.",
-    description:
-      "Read-only. Verify the exact conversation and checkout of each selected Codex session " +
-      "on the workspace control socket. Print a report and exit 1 if one is outside the " +
-      "explicitly named project.",
-  },
-  "project-assign": {
-    selects: "required",
-    options: ["project", "crew", "all"],
-    title: "Assign Codex sessions to a native project.",
-    description:
-      "Assign the conversations of the selected Codex sessions to the exact project ID, and " +
-      "check each session again before its assignment. Print verified native membership. No " +
-      "session launch or checkout change.",
   },
   rebind: {
     selects: "pane",
@@ -275,16 +264,15 @@ function synopsis(command: string): string {
     return "help [COMMAND]";
   }
   const { options: names, selects } = spec(command);
-  const project = names.includes("project") ? " --project ID" : "";
   const harness = names.includes("harness") ? "|--harness H" : "";
   const selection = {
     pane: "--pane %ID",
     apps: "--app PATH...",
-    crews: "[CREW...] --harness HARNESS",
+    crews: "[CREW...] [--harness HARNESS]",
     optional: `[NAME...|--crew C${harness}]`,
     required: `NAME...|--crew C${harness}|--all`,
   }[selects];
-  return `${command}${project} ${selection}`;
+  return `${command} ${selection}`;
 }
 
 // Wrap text to 80 columns, indenting continuation lines.
@@ -450,12 +438,11 @@ function parseRequest(command: string, args: string[]): Request {
   const usage = (problem: string) => new UsageError(problem, command);
   const { positionals, values } = parseOptions(command, [...names, ...GLOBAL_OPTIONS], args);
   const given = [...new Set(positionals)];
-  const [count = "1", crew, harness, pane, project] = [
+  const [count = "1", crew, harness, pane] = [
     values.count,
     values.crew,
     values.harness,
     values.pane,
-    values.project,
   ].map(text);
   const all = values.all === true;
   if (harness !== undefined && !isHarness(harness)) {
@@ -480,7 +467,6 @@ function parseRequest(command: string, args: string[]): Request {
     ...(crew === undefined ? {} : { crew }),
     ...(harness === undefined ? {} : { harness }),
     ...(pane === undefined ? {} : { pane }),
-    ...(project === undefined ? {} : { project }),
   };
   if (request.help) {
     return request;
@@ -491,11 +477,8 @@ function parseRequest(command: string, args: string[]): Request {
   if (selects === "apps" && (!request.apps.length || given.length)) {
     throw usage(`${command} needs --app PATH and no argument`);
   }
-  if (names.includes("project") && !CONVERSATION_ID.test(project ?? "")) {
-    throw usage(`${command} needs --project UUID`);
-  }
-  if (selects === "crews" && harness === undefined) {
-    throw usage(`${command} needs --harness claude, codex, mistral, pi or pi-roam`);
+  if (values.count !== undefined && harness === undefined) {
+    throw usage("--count needs --harness");
   }
   if (selects === "optional" || selects === "required") {
     const filtered = crew !== undefined || harness !== undefined;

@@ -17,10 +17,10 @@ import {
 import { errorMessage } from "./coordination-cli.ts";
 import { runInit } from "./init.ts";
 import { runPick } from "./pick.ts";
-import { runProjectCommand } from "./project-command.ts";
 import { runRebind } from "./rebind.ts";
 import { Refusal } from "./refusal.ts";
 import { runRegroup } from "./regroup.ts";
+import { runRestart } from "./restart.ts";
 import { runSessionCommand } from "./sessions.ts";
 import { runStart } from "./start.ts";
 import { runStop } from "./stop.ts";
@@ -71,8 +71,8 @@ export async function main(args: string[], entry: string): Promise<number> {
     if (request.command === "start") {
       return await runStart({}, request);
     }
-    if (request.command === "project-check" || request.command === "project-assign") {
-      return await runProjectCommand({}, request);
+    if (request.command === "restart") {
+      return await runRestart({}, request);
     }
     if (request.command === "rebind") {
       return await runRebind({}, request);

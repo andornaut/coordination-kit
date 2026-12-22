@@ -283,7 +283,7 @@ export interface Request {
   send: boolean;
   /** start: the least number of sessions of the harness in each crew. */
   count: number;
-  /** stop: interrupt a running turn at once. */
+  /** stop and restart: interrupt a running turn at once. */
   now: boolean;
   /** regroup: wait until each session is idle. */
   whenIdle: boolean;
@@ -292,8 +292,6 @@ export interface Request {
   /** init: the checkouts to register. */
   apps: string[];
   pane?: string;
-  /** project-check and project-assign: the exact native Codex project ID. */
-  project?: string;
 }
 
 export interface Work {

@@ -505,7 +505,10 @@ test("help comes from the command table without inspecting the workspace", async
   assert.doesNotMatch(top, /--send/);
   assert.match(await help("instructions", "-h"), /Usage: .* instructions NAME\.\.\.\|--crew C/);
   assert.match(output, /--send/);
-  assert.match(await help("start", "--help"), /Usage: .* start \[CREW\.\.\.\] --harness HARNESS/);
+  assert.match(
+    await help("start", "--help"),
+    /Usage: .* start \[CREW\.\.\.\] \[--harness HARNESS\]/,
+  );
   assert.match(output, /--count N/);
   assert.doesNotMatch(output, /--all/);
 });

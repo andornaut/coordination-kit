@@ -37,7 +37,8 @@ belongs to a session only while that session runs, so another session can take
 the items of one that stopped or crashed. Coordination Kit decides that, and
 Workspace Kit does nothing about items when it stops or starts a session.
 
-No harness is a default: `start` names the harness each time.
+No harness is a default. `start` resumes each session on its own harness, and
+creates one only on the harness that `--harness` names.
 
 ### Session identity
 
@@ -386,21 +387,28 @@ does not unload the thread.
 within 90 seconds. The app server unloads a conversation after 60 seconds
 without a client, and the rest is margin. `stop` does not wait for it.
 
+### Restarting a session
+
+`restart` is `stop` and then `start` for the same sessions. A session that restarts
+itself cannot run that in its own turn, so a detached process in the tmux server
+does it. The server outlives the stop, because each window keeps a shell.
+
 ### Recovery
 
 `start` is the only recovery after a crash or a power loss. Nothing that an
 earlier process left behind blocks it:
 
-| Left behind                                             | Handling                                                                     |
-| ------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| A dead pane in a session's window                       | The session launches in it again, also when it has no markers yet.           |
-| A dead pane that the session left under an earlier name | The session launches in it again, which renames its window and markers.      |
-| A lock file                                             | A lock is held by a process, not by its file.                                |
-| A launch or instructions file cut short                 | Each launch writes it again.                                                 |
-| The registration record of an ended process             | It counts only for the process with its PID and start time.                  |
-| A Codex app server that no longer runs                  | `start --harness codex` runs `codex app-server daemon start` first.          |
-| Startup instructions that were not sent                 | A record from before the launch or reset names them, and `start` sends them. |
-| A scheduled `regroup`                                   | The launch removes its record and verifies the group itself.                 |
+| Left behind                                             | Handling                                                                                            |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| A dead pane in a session's window                       | The session launches in it again, also when it has no markers yet.                                  |
+| A dead pane that the session left under an earlier name | The session launches in it again, which renames its window and markers.                             |
+| A lock file                                             | A lock is held by a process, not by its file.                                                       |
+| A launch or instructions file cut short                 | Each launch writes it again.                                                                        |
+| The registration record of an ended process             | It counts only for the process with its PID and start time.                                         |
+| A Codex app server that no longer runs                  | A start of Codex sessions runs `codex app-server daemon start` first.                               |
+| Startup instructions that were not sent                 | A record from before the launch or reset names them, and `start` sends them.                        |
+| Private files of conversations that no session has      | `start` deletes them. A session keeps those of the conversations that it was cleared or reset from. |
+| A scheduled `regroup`                                   | The launch removes its record and verifies the group itself.                                        |
 
 ## Startup instructions
 
@@ -436,7 +444,8 @@ The instructions are in
 
 Coordination Kit resolves and checks the instructions files; see its
 [instructions](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/configuration.md#instructions).
-A reported file that cannot be read fails the startup instructions.
+A reported file that cannot be read fails the startup instructions. A new file
+replaces the conversation's earlier one.
 
 The message key covers the session, its conversation and the text, so a repeated
 send returns the stored message and a changed fact sends a new one. A Vibe
@@ -473,7 +482,7 @@ A wake server replaces itself after an install of Coordination Kit, and the
 Claude session keeps its connection. Coordination Kit refuses the wakes of a
 server that has not been replaced and lists it under `staleServers` in its
 `status`. Workspace Kit's `status` reports each such session as
-`wake-server-stale` with the commands that restart it.
+`wake-server-stale` with the command that restarts it.
 
 ## Runner lifecycle
 
@@ -496,7 +505,7 @@ the runner's pushes use the repository's SSH configuration, such as a key or an
 | -------------------------------------------- | --------------------------------------------------------------- |
 | `check` unless `delivery.managed` is `false` | `check --root ROOT`                                             |
 | `status`                                     | `status --root ROOT`                                            |
-| `start --harness H`                          | `status --root ROOT`, then `runner start --root ROOT` if needed |
+| `start`                                      | `status --root ROOT`, then `runner start --root ROOT` if needed |
 | `stop --all`                                 | `runner stop --root ROOT`                                       |
 | `start CREW`, `stop` without `--all`         | None                                                            |
 

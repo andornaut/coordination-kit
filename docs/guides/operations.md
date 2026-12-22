@@ -4,24 +4,20 @@ Run these commands from the workspace root. [Commands](../reference/commands.md)
 defines each command's options, report and exit status. A report that leaves
 something to do names the next command in its `problems`.
 
-| To                                                             | Run                                                                    |
-| -------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Check the configuration and kit installs                       | `workspace-kit check`                                                  |
-| See the sessions, crews, wakes and runner                      | `workspace-kit status`                                                 |
-| Start every crew, also after a reboot, a crash or a power loss | `workspace-kit start --harness H`                                      |
-| Start one crew                                                 | `workspace-kit start CREW --harness H`                                 |
-| Bring a second harness into running crews                      | `workspace-kit start --harness OTHER`                                  |
-| Run at least two sessions of a harness in a crew               | `workspace-kit start CREW --harness H --count 2`                       |
-| Stop one harness, such as one whose quota runs out             | `workspace-kit stop --harness H`                                       |
-| Stop everything before a reboot                                | `workspace-kit stop --all`                                             |
-| Put a session under its heading in the Claude or Codex app     | `workspace-kit regroup NAME`                                           |
-| Finish the start of a session that did not reach its checkout  | `workspace-kit start CREW --harness H`                                 |
-| Send a session its startup instructions again                  | `workspace-kit instructions --send NAME`                               |
-| Apply a changed launch mode or Remote Control setting          | `workspace-kit stop NAME`, then `workspace-kit start CREW --harness H` |
-
-In a workspace whose crews use different harnesses, name the crews after a reboot:
-a `start` without names adds a session of its harness to each crew that has none
-of that harness.
+| To                                                             | Run                                              |
+| -------------------------------------------------------------- | ------------------------------------------------ |
+| Check the configuration and kit installs                       | `workspace-kit check`                            |
+| See the sessions, crews, wakes and runner                      | `workspace-kit status`                           |
+| Resume every session, such as after a reboot or a power loss   | `workspace-kit start`                            |
+| Create a session of a harness in each crew without one         | `workspace-kit start --harness H`                |
+| Resume the sessions of one crew                                | `workspace-kit start CREW`                       |
+| Run at least two sessions of a harness in a crew               | `workspace-kit start CREW --harness H --count 2` |
+| Stop one harness, such as one whose quota runs out             | `workspace-kit stop --harness H`                 |
+| Stop everything before a reboot                                | `workspace-kit stop --all`                       |
+| Put a session under its heading in the Claude or Codex app     | `workspace-kit regroup NAME`                     |
+| Finish the start of a session that did not reach its checkout  | `workspace-kit start CREW`                       |
+| Send a session its startup instructions again                  | `workspace-kit instructions --send NAME`         |
+| Apply a new kit version, launch mode or Remote Control setting | `workspace-kit restart NAME`                     |
 
 Remove a session from its crew for good with Coordination Kit's
 `crew leave NAME` after `stop NAME`.
@@ -51,19 +47,7 @@ client that has no interface for it:
 - **Vibe messages.** Vibe has no transport for wakes, so the session collects
   its messages with `coordination-kit msg inbox`.
 
-## Codex projects
-
-The native project of a Codex conversation is the user's choice. Check the
-membership of sessions, and change it when the user asks for it, with the UUID of
-an existing project:
-
-```sh
-workspace-kit project-check --project ID NAME...
-workspace-kit project-assign --project ID NAME...
-```
-
-Codex can reject the assignment of an empty conversation, such as one that
-`start` or `/clear` created. Run it again after the first turn.
+## Codex conversations
 
 The Codex app groups a conversation by its saved directory: the workspace root
 for an app with one crew, and the checkout for an app with several. The frontend
@@ -160,7 +144,7 @@ Run every command from a plain shell outside the workspace's sessions.
    files.
 7. Run `git worktree repair` in the root, and in each app inside it, with the paths
    of its linked worktrees.
-8. Run `workspace-kit start --harness H --root NEW_ROOT` for each harness, and then
+8. Run `workspace-kit start --root NEW_ROOT`, and then
    `workspace-kit status --root NEW_ROOT`. The start registers Claude sessions again
    and moves Codex conversations from the old path.
 
@@ -182,5 +166,7 @@ downtime. Each release's notes list its required changes.
    ```
 
 3. Run `workspace-kit check`.
-4. Run `workspace-kit start --harness H` for each harness, and start an external
-   runner with its supervisor.
+4. Run `workspace-kit start`, and start an external runner with its supervisor.
+
+When the release notes ask only for a restart, install the packages while the
+sessions run, and then run `workspace-kit check` and `workspace-kit restart --all`.

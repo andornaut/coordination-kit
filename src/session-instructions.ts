@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync } from "node:fs";
-import { relative, resolve } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { basename, relative, resolve } from "node:path";
 
 import { ckJson, crewEntry, errorMessage, isObject, workspaceLayout } from "./coordination-cli.ts";
 import { kitCommands } from "./installed-kits.ts";
@@ -76,6 +76,11 @@ export function startupInstructions(
   const instructionsDir = resolve(stateDir, "session-instructions");
   const path = resolve(instructionsDir, `${conversation}-${hash}.md`);
   writeInstructions([stateDir, instructionsDir], path, text);
+  for (const file of readdirSync(instructionsDir)) {
+    if (file.startsWith(`${conversation}-`) && file !== basename(path)) {
+      rmSync(resolve(instructionsDir, file), { force: true });
+    }
+  }
   return { path, hash };
 }
 

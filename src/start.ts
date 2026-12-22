@@ -31,6 +31,7 @@ import { classifyPane, PROMPT_REASONS, showsDialog, trustSelection } from "./pan
 import { piRoam, type RoamRequest, startPiRoam } from "./pi-roam.ts";
 import { settlePi } from "./pi-start.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
+import { pruneConversations } from "./prune.ts";
 import { sessionGroup } from "./session-group.ts";
 import {
   CODEX_NOT_IDLE,
@@ -496,17 +497,20 @@ export function reconcileRunner(ports: RunnerPorts, root: string, notify: string
   }
 }
 
+/** What start, stop and restart did. */
+export interface LifecycleReport<S extends object = object> {
+  sessions: S[];
+  runner: RunnerResult | null;
+  wakes: Json | null;
+  problems: Problem[];
+}
+
 /**
- * The JSON report of start and stop: {schema, sessions, runner, wakes, problems, warnings}. The
+ * The JSON report of start, stop and restart: {schema, sessions, runner, wakes, problems, warnings}. The
  * runner is null when the command left the workspace's Delivery Kit runner alone, and wakes is null
  * when stop left the wake pause alone.
  */
-export function formatReport(
-  sessions: object[],
-  runner: RunnerResult | null,
-  wakes: Json | null,
-  problems: Problem[],
-): string {
+export function formatReport({ problems, runner, sessions, wakes }: LifecycleReport): string {
   return JSON.stringify(
     {
       schema: 3,
@@ -674,15 +678,46 @@ function scheduleBusy(
   }
 }
 
-/**
- * Run a parsed `start` and return its exit code. It is also the recovery after a crash, so it relies on
- * no record of an earlier process.
- */
+/** Run a parsed `start` and return its exit code. */
 export async function runStart(ports: Ports, request: Request): Promise<number> {
+  const report = await startSessions(ports, request);
+  (ports.output ?? console.log)(formatReport(report));
+  return report.problems.length ? EXIT_PROBLEMS : EXIT_OK;
+}
+
+/** The directories of CREW that HARNESS can ask to trust. */
+function trustDirectories(crewList: CrewList, crew: string, harness: Harness): string[] {
+  const { claudeLaunchCwd, cwd } = crewEntry(crewList, crew);
+  return {
+    claude: [claudeLaunchCwd, cwd],
+    codex: codexDirectories(crewList, crew),
+    mistral: [],
+    pi: [cwd],
+    "pi-roam": [],
+  }[harness];
+}
+
+/** Start the server that the sessions of HARNESS run in, unless it runs. */
+function startServer(ports: Ports, settings: SessionSettings, harness: Harness, env: Env): void {
+  if (harness === "codex") {
+    (ports.codexServerStart ?? startCodexServer)(env);
+  }
+  if (harness === "pi-roam") {
+    (ports.piRoamStart ?? startPiRoam)(settings["pi-roam"].server, env);
+  }
+}
+
+/**
+ * Start the sessions of the selected crews, or only the sessions `names` of `restart`. It is also the
+ * recovery after a crash, so it relies on no record of an earlier process.
+ */
+export async function startSessions(
+  ports: Ports,
+  request: Request,
+): Promise<LifecycleReport<SessionResult>> {
   const env = ports.env ?? process.env;
   const root = workspaceRoot(env, request);
   const settings = readWorkspaceSettings(root, ports.readFile);
-  const harness = request.harness!;
   // Only a start of the whole workspace manages the runner.
   const whole = !request.crews.length;
   const wake = workspaceWakeControl(root, ports);
@@ -694,57 +729,92 @@ export async function runStart(ports: Ports, request: Request): Promise<number> 
       (crew) => crewEntry(before, crew).address,
     );
     assertNotifyAddresses(before, settings.deliveryNotify);
-    const directories = crews.flatMap((crew) => {
-      const { claudeLaunchCwd, cwd } = crewEntry(before, crew);
-      return {
-        claude: [claudeLaunchCwd, cwd],
-        codex: codexDirectories(before, crew),
-        mistral: [],
-        pi: [cwd],
-        "pi-roam": [],
-      }[harness];
-    });
-    const trust = new Trust("ask" in ports ? ports.ask : terminalQuestion(), request, directories);
-    if (harness === "codex") {
-      (ports.codexServerStart ?? startCodexServer)(env);
-      trust.narrow(await untrustedByCodex(ports, before, [...new Set(directories)]));
+    const select = (crewList: CrewList) =>
+      crews
+        .flatMap((crew) => crewEntry(crewList, crew).sessions)
+        .filter((name) => !request.names.length || request.names.includes(name))
+        .map((name) => sessionEntry(crewList, name))
+        .filter(({ harness }) => request.harness === undefined || harness === request.harness)
+        .sort((a, b) => (a.name < b.name ? -1 : 1));
+    const existing = select(before);
+    if (!existing.length && request.harness === undefined) {
+      throw new Error(
+        "The selected crews have no session. Create one in each with --harness HARNESS",
+      );
     }
-    if (harness === "pi-roam") {
-      (ports.piRoamStart ?? startPiRoam)(settings["pi-roam"].server, env);
+    // With a harness, each crew can get a session of it. Else only the crews' own ones count.
+    const members: { crew: string; harness: Harness }[] =
+      request.harness === undefined
+        ? existing
+        : crews.map((crew) => ({ crew, harness: request.harness! }));
+    const directoriesOf = (harness: Harness) =>
+      members
+        .filter((member) => member.harness === harness)
+        .flatMap(({ crew }) => trustDirectories(before, crew, harness));
+    const harnesses = [...new Set(members.map(({ harness }) => harness))];
+    Trust.assertUsed(request.trust, harnesses.flatMap(directoriesOf));
+    const ask = "ask" in ports ? ports.ask : terminalQuestion();
+    const trusts = new Map<Harness, Trust>();
+    const unserved = new Map<Harness, string>();
+    for (const harness of harnesses) {
+      const trust = new Trust(ask, request, harness, directoriesOf(harness));
+      trusts.set(harness, trust);
+      try {
+        startServer(ports, settings, harness, env);
+      } catch (error) {
+        if (request.harness !== undefined) {
+          throw error;
+        }
+        // The sessions of the other harnesses still start.
+        unserved.set(harness, errorMessage(error));
+        continue;
+      }
+      if (harness === "codex") {
+        const directories = [...new Set(directoriesOf(harness))];
+        // eslint-disable-next-line no-await-in-loop
+        trust.narrow(await untrustedByCodex(ports, before, directories));
+      }
     }
     const wakesWerePaused = wake.paused?.() === true;
-    const { added, problems: notCreated } = await fillCrews(
-      ports,
-      before,
-      crews,
-      harness,
-      request.count,
-      trust,
-      settings,
-    );
+    const { added, problems: notCreated } =
+      request.harness === undefined
+        ? { added: new Set<string>(), problems: [] }
+        : await fillCrews(
+            ports,
+            before,
+            crews,
+            request.harness,
+            request.count,
+            trusts.get(request.harness)!,
+            settings,
+          );
     const crewList = added.size ? readCrewList(ports, root) : before;
+    pruneConversations(crewList);
     const context = groupingContext(ports, settings, crewList);
-    const names = crews
-      .flatMap((crew) => crewEntry(crewList, crew).sessions)
-      .filter((name) => crewList.sessions[name]?.harness === harness)
-      .sort();
+    const sessions = added.size ? select(crewList) : existing;
+    const names = sessions.map(({ name }) => name);
     const check = crewCheck(ports, root, crews);
     const launched: SessionResult[] = [];
-    for (const name of names) {
-      // eslint-disable-next-line no-await-in-loop
-      launched.push(await startSession(context, check, name, added.has(name), trust));
+    for (const { crew, harness, name } of sessions) {
+      const reason = unserved.get(harness);
+      launched.push(
+        reason === undefined
+          ? // eslint-disable-next-line no-await-in-loop
+            await startSession(context, check, name, added.has(name), trusts.get(harness)!)
+          : { name, crew, harness, created: false, state: "blocked", reason },
+      );
     }
     const prompts = await confirmChannelPrompts(
       context.ports,
       60000,
-      launched.flatMap(({ action, launchCwd, name, pane, prompt }) => {
+      launched.flatMap(({ action, harness, launchCwd, name, pane, prompt }) => {
         const launching = action === "launch-requested" || action === "continued";
         if (!launching || prompt !== undefined || harness !== "claude" || !pane) {
           return [];
         }
         const directory = launchCwd ?? sessionEntry(crewList, name).cwd;
         const claude = openPane(context, { name, pane });
-        const answerTrust = () => claude.answerTrust(trust, directory);
+        const answerTrust = () => claude.answerTrust(trusts.get(harness)!, directory);
         return [{ name, pane, answerTrust }];
       }),
     );
@@ -752,7 +822,7 @@ export async function runStart(ports: Ports, request: Request): Promise<number> 
       mergePrompts(launched, prompts).map((result) =>
         result.prompt !== undefined &&
         (result.launchCwd || settings.claude.remoteControl || result.action === "continued")
-          ? reachCheckout(context, result, trust)
+          ? reachCheckout(context, result, trusts.get(result.harness)!)
           : result,
       ),
     );
@@ -823,15 +893,11 @@ export async function runStart(ports: Ports, request: Request): Promise<number> 
       } catch (error) {
         const reason = errorMessage(error);
         problems.push(
-          problem(
-            "wakes-not-resumed",
-            `wakes not resumed: ${reason}. Run workspace-kit start --harness ${harness} again`,
-          ),
+          problem("wakes-not-resumed", `wakes not resumed: ${reason}. Run the start again`),
         );
         wakes = { paused: true, resumed: false, reason };
       }
     }
-    (ports.output ?? console.log)(formatReport(report, runner, wakes, problems));
-    return problems.length ? EXIT_PROBLEMS : EXIT_OK;
+    return { sessions: report, runner, wakes, problems };
   });
 }

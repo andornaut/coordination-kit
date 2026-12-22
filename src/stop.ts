@@ -17,7 +17,7 @@ import {
   runDetached,
 } from "./session-grouping.ts";
 import { observeSessions, readProcesses } from "./session-observation.ts";
-import { blockedProblems, formatReport } from "./start.ts";
+import { blockedProblems, formatReport, type LifecycleReport } from "./start.ts";
 import type { Ports, ProcessInfo, Request, Session } from "./types.ts";
 import { withWorkspaceLifecycle, workspaceWakeControl } from "./workspace-lifecycle.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
@@ -33,7 +33,7 @@ const POLL_MS = 250;
 const DETACHED_WAIT_SECONDS = 7200;
 
 interface StopResult extends Pick<Session, "crew" | "harness" | "name" | "problemCode"> {
-  state: "stopped" | "blocked";
+  state: "stopped" | "blocked" | "scheduled";
   action?: "already-stopped";
   /** The step that ended the frontend. */
   endedBy?: "exit" | "sigterm" | "sigkill" | "archive";
@@ -287,6 +287,18 @@ class Stopper {
 
 /** Run a parsed `stop` and return its exit code. */
 export async function runStop(ports: Ports, request: Request): Promise<number> {
+  const report = await stopSessions(ports, request);
+  (ports.output ?? console.log)(formatReport(report));
+  return report.problems.length ? EXIT_PROBLEMS : EXIT_OK;
+}
+
+export interface StopReport extends LifecycleReport<StopResult> {
+  /** Whether a detached process does the whole command, because it ends the session that runs this. */
+  scheduled: boolean;
+}
+
+/** Stop the selected sessions for REQUEST, a `stop` or a `restart`. */
+export async function stopSessions(ports: Ports, request: Request): Promise<StopReport> {
   const env = ports.env ?? process.env;
   const root = workspaceRoot(env, request);
   const settings = readWorkspaceSettings(root, ports.readFile);
@@ -303,7 +315,7 @@ export async function runStop(ports: Ports, request: Request): Promise<number> {
   if (ownsCaller(planned, selected.map(target))) {
     // The stop would end its own command with the turn that runs it.
     runDetached(planned.ports.tmux, root, [
-      "stop",
+      request.command,
       ...(request.all ? ["--all"] : names),
       ...(request.now ? ["--now"] : []),
     ]);
@@ -311,10 +323,9 @@ export async function runStop(ports: Ports, request: Request): Promise<number> {
       name,
       crew,
       harness,
-      state: "scheduled",
+      state: "scheduled" as const,
     }));
-    (ports.output ?? console.log)(formatReport(scheduled, null, null, []));
-    return EXIT_OK;
+    return { scheduled: true, sessions: scheduled, runner: null, wakes: null, problems: [] };
   }
   const operation = async () => {
     if (request.all) {
@@ -343,10 +354,8 @@ export async function runStop(ports: Ports, request: Request): Promise<number> {
             ],
       ),
     ];
-    (ports.output ?? console.log)(
-      formatReport(report, runner, request.all ? { paused: true } : null, problems),
-    );
-    return problems.length ? EXIT_PROBLEMS : EXIT_OK;
+    const wakes = request.all ? { paused: true } : null;
+    return { scheduled: false, sessions: report, runner, wakes, problems };
   };
   return withWorkspaceLifecycle(
     planned,

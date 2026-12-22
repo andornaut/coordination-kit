@@ -139,8 +139,7 @@ Workspace Kit keeps a live frontend that does not match and never restarts it:
 - `start` reports the session as blocked with that reason and keeps the wake pause.
 - `instructions --send` reports the orientation as `not-sent`.
 
-To apply the setting, run `workspace-kit stop NAME` and then
-`workspace-kit start CREW --harness H`. The match covers the command line only; the
+To apply the setting, run `workspace-kit restart NAME`. The match covers the command line only; the
 Remote Control connection itself needs the caller's own verification. A Claude
 session launched while `harnesses.claude.remoteControl` is `false` or omitted
 receives its startup instructions without Remote Control.
@@ -166,5 +165,4 @@ restarts it:
 - `start` reports the session as blocked with that reason and keeps the wake pause.
 - `instructions --send` reports the orientation as `not-sent`.
 
-To apply the setting, run `workspace-kit stop NAME` and then
-`workspace-kit start CREW --harness H`.
+To apply the setting, run `workspace-kit restart NAME`.
