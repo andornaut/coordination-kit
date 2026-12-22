@@ -191,7 +191,8 @@ is only assumed to run: it keeps what it took, but a wake to it is `refused` wit
 `manual-inbox-required`. A stopped target leaves the wake `refused` with `session-not-running`.
 Neither counts toward the [failure streak](#wake-failure-reports), and the messages wait. While the
 workspace pause or a hold withholds the crew's wakes, the addressee stands in without the running
-check. The wake counts the untaken messages that session may take. One adapter per harness delivers the wake:
+check. The wake counts the messages offered to that session that its next inbox read takes, by the
+session states the choice probed, less work notices no longer current. One adapter per harness delivers the wake:
 
 - Claude: the session's [wake file](messages.md#wake-files) advances by one, and the
   [wake server](messages.md#wake-channel) serving the session announces it. When the session's

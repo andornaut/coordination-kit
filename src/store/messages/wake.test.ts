@@ -280,6 +280,10 @@ describe("wake targets", () => {
     const other = await wakeRecipient(context, TECH_CREW, { session: TECH_2 });
     expect(other).toMatchObject({ status: "accepted" });
     expect([seq(TECH_SESSION), seq(TECH_2)]).toEqual([1, 1]);
+    // Each wake counts only the messages offered to its session: the crew's message is the lead's.
+    const count = (session: string) =>
+      (onDisk(wakeFilePath(context.layout, session)) as { count: number }).count;
+    expect([count(TECH_SESSION), count(TECH_2)]).toEqual([1, 1]);
     expect(outstandingWake(store, TECH_CREW, TECH_SESSION)?.id).toBe(lead.wake);
     expect(outstandingWake(store, TECH_CREW, TECH_2)?.id).toBe(other.wake);
     // The lead's read settles its own wake only.

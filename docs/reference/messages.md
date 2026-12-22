@@ -185,7 +185,7 @@ after the session, so the session `dashboard-builder` uses `wake/dashboard-build
 { "schema": 2, "seq": 3, "session": "dashboard-builder", "count": 2 }
 ```
 
-`seq` increases by one per write and `count` is the number of unread messages the wake covers.
+`seq` increases by one per write and `count` is the number of messages offered to the session that its next inbox read takes.
 The file is replaced atomically under a per-session lock. A torn or malformed file, whose seq is
 unknown, is refused, and the wake fails. Because the file is keyed by the session's name, a new
 conversation changes nothing for the server. [crew leave](commands.md#crew-leave) removes it.

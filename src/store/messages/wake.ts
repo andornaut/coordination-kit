@@ -50,7 +50,7 @@ import {
 } from "../types.ts";
 import { codexReceiptDirectory, removeCompletedCodexReceipt } from "./codexReceipts.ts";
 import { codexWakeProof } from "./codexWakeProof.ts";
-import { messageRows } from "./messages.ts";
+import { messageRows, offeredIds } from "./messages.ts";
 import { reportWakeFailures } from "./recovery.ts";
 import { isCurrentWorkAction } from "./workActions.ts";
 
@@ -97,6 +97,9 @@ interface Target {
   readonly conversation: string;
   /** A Claude session without a wake server: it reads its inbox by hand. */
   readonly manual?: true;
+  /** The crew's sessions in joining order and the state of each as the choice probed it. */
+  readonly sessions: readonly string[];
+  readonly state: (name: string) => RunState;
 }
 
 type Choice = Target | { readonly reason: string; readonly harness: Harness | null };
@@ -161,23 +164,27 @@ async function chooseTarget(context: WakeContext, crew: string, aim: WakeAim): P
   const names = members.map(({ name }) => name);
   const addressee = aim.session ?? aim.prefer ?? names[0];
   let name = addressee;
-  let state: RunState = true;
+  // Unprobed: the addressee stands in, and the others' states are unknown.
+  let states = new Map<string, RunState>(addressee === undefined ? [] : [[addressee, true]]);
   if (addressee !== undefined && !crewWakesHeld(context, crew)) {
     const probed = aim.session === undefined ? members : members.filter((s) => s.name === name);
-    const states = await sessionStates(context, probed);
+    states = await sessionStates(context, probed);
     const of = (session: string): RunState => (states.has(session) ? states.get(session)! : false);
     name = aim.session ?? offerTarget(names, of, addressee);
-    state = of(name);
   }
+  const state = (session: string): RunState =>
+    states.has(session) ? states.get(session)! : names.includes(session) ? null : false;
   const session = members.find((member) => member.name === name);
-  return session === undefined || state === false
+  return session === undefined || state(session.name) === false
     ? { harness: crewLead(registry, crew)?.harness ?? null, reason: SESSION_NOT_RUNNING }
     : {
         conversation: session.conversation,
         harness: session.harness,
-        ...(state === "assumed" ? { manual: true } : {}),
+        ...(state(session.name) === "assumed" ? { manual: true } : {}),
         revision: registry.revision,
         session: session.name,
+        sessions: names,
+        state,
       };
 }
 
@@ -501,11 +508,13 @@ export async function wakeRecipient(
   }
   const chosen = await chooseTarget(context, crew, aim);
   const claim = store.transaction<(WakeResult & { reported?: string | null }) | WakeClaim>(() => {
-    const messages = untakenIds(
-      store,
-      crew,
-      "session" in chosen ? chosen.session : (aim.session ?? null),
-    );
+    // A wake to a session counts what its next read takes, less work notices no longer current.
+    const messages =
+      "session" in chosen
+        ? offeredIds(store, crew, chosen.session, chosen.sessions, chosen.state).filter((id) =>
+            isCurrentWorkAction(store, store.index.get("messages", [id])!),
+          )
+        : untakenIds(store, crew, aim.session ?? null);
     const count = messages.length;
     if (count === 0) {
       return { status: "none" };

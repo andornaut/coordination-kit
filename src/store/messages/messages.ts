@@ -222,6 +222,22 @@ function offered(
   return addressee !== undefined && offerTarget(sessions, state, addressee) === caller;
 }
 
+/**
+ * The open messages of `crew` offered to `session` that it has not taken: what its next inbox read
+ * takes, by the crew's `sessions` and their `state`.
+ */
+export function offeredIds(
+  store: Reader,
+  crew: string,
+  session: string,
+  sessions: readonly string[],
+  state: (name: string) => RunState,
+): string[] {
+  return messageRows(store, crew, OPEN_MESSAGE_STATES)
+    .filter((row) => row.taken_by !== session && offered(store, row, session, sessions, state))
+    .map(({ id }) => id as string);
+}
+
 /** The session an `APP:WORK_ID` item is assigned to, or null. */
 export function itemAssignee(store: Pick<Store, "index">, item: string): string | null {
   const at = item.indexOf(":");
