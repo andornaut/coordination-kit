@@ -172,8 +172,9 @@ export const commands: Record<string, CommandSpec> = {
       "that harness. Running sessions and those of other harnesses are left alone, so " +
       "repeating it changes nothing. It is also the recovery after a crash. Each launched " +
       "session gets its startup instructions. A directory that the harness does not trust " +
-      "yet needs the user's agreement: --trust, or their answer at a terminal. Without CREW, also start the workspace's " +
-      "Delivery Kit runner if this workspace manages it, and resume workspace wakes.",
+      "yet needs the user's agreement: --trust, or their answer at a terminal. Wakes " +
+      "resume once every selected session is live. Without CREW, also start the " +
+      "workspace's Delivery Kit runner if this workspace manages it.",
   },
   stop: {
     selects: "required",

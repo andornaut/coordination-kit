@@ -9,6 +9,8 @@ import { join } from "node:path";
 import { test, type TestContext } from "vitest";
 
 import { main as check } from "./check.ts";
+import { trustSelection } from "./pane-prompt.ts";
+import { main as regroup } from "./regroup.ts";
 import { main as sessions } from "./sessions.ts";
 import { main as startCommand } from "./start.ts";
 import { coordinationKit, crew, type FixtureState } from "./testing/coordination-kit.ts";
@@ -31,6 +33,15 @@ const dialog = [
   "❯ 1. I am using this for local development",
   "  2. Exit",
 ].join("\n");
+
+/** The captured trust dialog NAME for DIRECTORY, with the option that accepts it highlighted for YES. */
+const trustDialog = (name: "move" | "trust", directory: string, yes = false): string => {
+  const text = readFileSync(
+    new URL(`testing/dialogs/claude-${name}.txt`, import.meta.url),
+    "utf8",
+  ).replace(/\/workspace\/\w+/, directory);
+  return yes ? text.replace("❯ No", "  No").replace("  Yes", "❯ Yes") : text;
+};
 
 /** Claude's prompt as `capture-pane -e -p` prints it, holding TEXT, between its rules. */
 const promptOf = (text = "") => `────\n\u001b[39m❯\u00a0${text}\n────\n  ? for shortcuts`;
@@ -72,6 +83,12 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
     copyMode: false,
     /** When `/cd` was submitted. */
     submitted: 0,
+    /** The directories that Claude asks about. */
+    untrusted: [] as string[],
+    /** The trust dialog that shows. */
+    question: null as { name: "move" | "trust"; directory: string; yes: boolean } | null,
+    /** Whether Down changes the highlighted option. */
+    selects: true,
   };
   const screen = () => [world.screen, promptOf(world.prompt)].join("\n");
   const process: ProcessInfo = {
@@ -119,10 +136,16 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
         world.confirmed = false;
         world.submitted = 0;
         process.cwd = args[args.indexOf("-c") + 1]!;
+        ask("trust", process.cwd);
         return "%1";
       }
       if (args[0] === "capture-pane") {
-        return world.confirmed ? screen() : dialog;
+        const { question } = world;
+        return question
+          ? `Welcome back\n${trustDialog(question.name, question.directory, question.yes)}\n\n`
+          : world.confirmed
+            ? screen()
+            : dialog;
       }
       if (args[0] === "send-keys") {
         world.confirmed = true;
@@ -132,7 +155,10 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
       }
       if (args[0] === "if-shell") {
         const text = typedKeys(args);
-        if (text === "Enter") {
+        if (world.question) {
+          answer(text);
+        } else if (text === "Enter") {
+          ask("move", world.prompt.replace("/cd ", ""));
           world.submitted = world.now;
           world.prompt = "";
         } else {
@@ -147,19 +173,39 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
       world.now += ms;
       if (world.confirmed && world.exits) {
         exit();
-      } else if (world.submitted && world.moves) {
+      } else if (world.submitted && world.moves && !world.question) {
         process.cwd = cwd;
       }
     },
     startupWait: async () => {},
     pendingSessions: () => new Set(),
     setWakePaused: () => {},
+    ask: undefined,
     output: (text) => (report = JSON.parse(text)),
   };
   const exit = () => {
     running = false;
     pane.dead = true;
     pane.frontends = [];
+  };
+  const ask = (name: "move" | "trust", directory: string) => {
+    if (world.untrusted.includes(directory)) {
+      world.question = { name, directory, yes: false };
+    }
+  };
+  const answer = (key: string) => {
+    const { directory, name, yes } = world.question!;
+    if (key === "Down") {
+      world.question!.yes = world.selects;
+      return;
+    }
+    assert.equal(key, "Enter");
+    assert.ok(yes, "Enter was sent while the declining option was highlighted");
+    world.question = null;
+    world.untrusted = world.untrusted.filter((path) => path !== directory);
+    if (name === "move") {
+      process.cwd = directory;
+    }
   };
   const run = async (
     command: (ports: Ports, argv: string[]) => number | Promise<number>,
@@ -467,4 +513,157 @@ test("a start interrupted before the move leaves a session that every command re
   assert.equal(launches().length, 1);
   assert.deepEqual(typed(), []);
   assert.deepEqual(sent, []);
+});
+
+test("the user's yes on the command line answers both trust dialogs, and nothing less does", async (t) => {
+  const { cwd, launches, root, run, sent, typed, world } = workspace(t, { moves: true });
+  world.untrusted = [root, cwd];
+  const command = `run workspace-kit start app --harness claude --root '${root}' --trust '${root}' --trust '${cwd}'`;
+  const refused = ({ report }: { report: any }, directory: string) => {
+    const [found] = report.problems;
+    assert.equal(found.code, "directory-not-trusted");
+    assert.ok(found.message.startsWith(`app: claude does not trust ${directory}. Ask the user`));
+    assert.ok(found.message.endsWith(command), found.message);
+  };
+  refused(await run(start, "app"), root);
+  // Agreement to another directory is none to this one.
+  refused(await run(start, "app", "--trust", cwd), root);
+  assert.deepEqual(typed(), []);
+  await assert.rejects(
+    run(start, "app", "--trust", "/elsewhere"),
+    /\/elsewhere: no selected session uses it/,
+  );
+  // Each start goes on from the dialog that the one before it left.
+  refused(await run(start, "app", "--trust", root), cwd);
+  assert.deepEqual(typed(), ["Down", "Enter", `/cd ${cwd}`, "Enter"]);
+  assert.deepEqual(sent, []);
+  const { code, report } = await run(start, "app", "--trust", root, "--trust", cwd);
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.deepEqual(typed().slice(4), ["Down", "Enter"]);
+  assert.equal(report.sessions[0].action, "continued");
+  assert.equal(launches().length, 1);
+  assert.equal(sent.length, 1);
+});
+
+test("a terminal asks one question for every directory, and only a yes answers the dialogs", async (t) => {
+  for (const [reply, agrees] of [
+    ["y", true],
+    [" Yes ", true],
+    ["", false],
+    ["n", false],
+    ["yep", false],
+  ] as const) {
+    const { cwd, ports, root, run, sent, typed, world } = workspace(t, { moves: true });
+    world.untrusted = [root, cwd];
+    const questions: string[] = [];
+    ports.ask = async (question) => {
+      questions.push(question);
+      world.now += 600000;
+      return reply;
+    };
+    // eslint-disable-next-line no-await-in-loop
+    const { code } = await run(start, "app");
+    assert.deepEqual(questions, [`Trust ${root}, ${cwd} for claude? [y/N] `]);
+    assert.equal(code, agrees ? 0 : 1, reply);
+    assert.equal(typed().length, agrees ? 6 : 0);
+    assert.equal(sent.length, agrees ? 1 : 0);
+  }
+});
+
+test("no Enter goes to a trust dialog for another directory, or with the other option highlighted", async (t) => {
+  const { cwd, root, run, typed, world } = workspace(t, { moves: true });
+  const agreed = ["app", "--trust", root, "--trust", cwd];
+  world.untrusted = [root];
+  world.selects = false;
+  const stuck = await run(start, ...agreed);
+  assert.match(stuck.report.problems[0].message, /prompt changed and was not answered$/);
+  assert.deepEqual(typed(), ["Down"]);
+  world.question!.directory = `${root}/other`;
+  const other = await run(start, ...agreed);
+  assert.match(other.report.problems[0].message, /Directory-trust prompt is waiting for the user$/);
+  assert.deepEqual(typed(), ["Down"]);
+});
+
+test("only start answers a trust dialog, and the others name it", async (t) => {
+  const { cwd, root, run, typed, world } = workspace(t, { moves: true });
+  world.untrusted = [cwd];
+  await run(start, "app");
+  const before = typed().length;
+  for (const [command, ...args] of [
+    [regroup, "app"],
+    [sessions, "status", "app"],
+    [sessions, "instructions", "--send", "app"],
+  ] as [typeof start, ...string[]][]) {
+    // eslint-disable-next-line no-await-in-loop
+    const { report } = await run(command, ...args);
+    assert.match(JSON.stringify(report.problems), /Directory-trust prompt is waiting/);
+  }
+  assert.equal(typed().length, before);
+  assert.equal((await run(start, "app", "--trust", root, "--trust", cwd)).code, 0);
+});
+
+test("start continues a session at the channels dialog or in its launch directory", async (t) => {
+  const { cwd, launches, ports, run, sent, typed, world } = workspace(t, { moves: true });
+  const { sleep } = ports;
+  const interrupted = async () => {
+    ports.sleep = async () => {
+      throw new Error("interrupted");
+    };
+    await run(start, "app").catch(() => {});
+    ports.sleep = sleep!;
+  };
+  await interrupted();
+  world.confirmed = false;
+  await interrupted();
+  assert.deepEqual([typed(), sent, world.confirmed], [[], [], true]);
+  world.confirmed = false;
+  assert.equal((await run(start, "app")).code, 0);
+  assert.deepEqual(typed(), [`/cd ${cwd}`, "Enter"]);
+  assert.equal(sent.length, 1);
+  assert.equal(launches().length, 1);
+});
+
+test("a stranded session that is busy is not typed in", async (t) => {
+  const { run, sent, typed, world } = workspace(t);
+  await run(start, "app");
+  const before = typed().length;
+  world.moves = true;
+  world.submitted = 0;
+  world.screen = "✻ Working (esc to interrupt)";
+  const busy = await run(start, "app");
+  assert.match(busy.report.problems[0].message, /The session is busy$/);
+  assert.equal(typed().length, before);
+  world.screen = "Welcome back";
+  assert.equal((await run(start, "app")).code, 0);
+  assert.equal(sent.length, 1);
+});
+
+test("a live session whose conversation quotes a trust dialog is kept", async (t) => {
+  const { cwd, root, run, typed, world } = workspace(t, { moves: true });
+  await run(start, "app");
+  const before = typed().length;
+  world.screen = trustDialog("trust", root);
+  const { code, report } = await run(start, "app", "--trust", root, "--trust", cwd);
+  assert.equal(code, 0);
+  assert.equal(report.sessions[0].action, "preserved");
+  assert.equal(typed().length, before);
+});
+
+test("only the captured dialogs for exactly one directory can be answered", () => {
+  for (const name of ["trust", "move"] as const) {
+    const text = trustDialog(name, "/w/ada");
+    assert.equal(trustSelection(`before\n${text}\n\n`, "/w/ada"), "no");
+    assert.equal(trustSelection(trustDialog(name, "/w/ada", true), "/w/ada"), "yes");
+    for (const changed of [
+      trustDialog(name, "/w/ada-2"),
+      trustDialog(name, "/w\n /ada"),
+      text.replace("Learn more", "Learn more\n This folder configures hooks that run commands"),
+      text.replace("  Yes", "❯ Yes"),
+      text.replace("❯ No", "  No"),
+      text.replace(/Yes, .*/, "Yes, and its repository"),
+      `${text}\n❯\u00a0`,
+    ]) {
+      assert.equal(trustSelection(changed, "/w/ada"), null, changed);
+    }
+  }
 });

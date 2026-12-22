@@ -4,6 +4,30 @@ import type { Session, Tmux } from "./types.ts";
 
 const OPTION = "1. I am using this for local development";
 
+/** Claude's question whether to trust a directory, as Claude 2.1.354 shows it. */
+interface TrustDialog {
+  title: string;
+  body: string;
+  no: string;
+  yes: string;
+}
+const LAUNCH_DIALOG: TrustDialog = {
+  title: "Trust this folder?",
+  body: "Files here can run code without asking. Learn more",
+  no: "No, exit",
+  yes: "Yes, I trust this folder",
+};
+/** The question after a `/cd`. */
+const MOVE_DIALOG: TrustDialog = {
+  title: "Moving to a new directory:",
+  body:
+    "This session hasn't worked here before. Is this a directory you created or one you trust? " +
+    "Claude Code'll be able to read, edit, and execute files here. " +
+    "Files here can run code and change settings without asking. Learn more",
+  no: "No, stay put",
+  yes: "Yes, move here",
+};
+
 export type PaneKind = "channels" | "other-prompt" | "trust" | "none";
 
 export const PROMPT_REASONS: Record<Exclude<PaneKind, "none">, string> = {
@@ -24,7 +48,10 @@ export function classifyPane(text: string, channel: string | undefined): PaneKin
     const draft = lines.some((line) => /^[│|]?\s*>\s*\S/.test(line));
     return highlighted && exactChannel && pointers === 1 && !draft ? "channels" : "other-prompt";
   }
-  if (/trust (?:this folder|the files)|Do you trust/i.test(text)) {
+  if (
+    /trust (?:this folder|the files)|Do you trust/i.test(text) ||
+    (lines.includes(MOVE_DIALOG.title) && lines.some((line) => line.endsWith(MOVE_DIALOG.no)))
+  ) {
     return "trust";
   }
   if (lines.some((line) => /^❯\s*\d+\.\s/.test(line))) {
@@ -35,27 +62,30 @@ export function classifyPane(text: string, channel: string | undefined): PaneKin
 
 /**
  * The option that Claude's trust dialog for exactly DIRECTORY highlights, or null when TEXT does not end
- * with that dialog, as Claude 2.1.354 shows it. A dialog that trusts more, such as a repository, or that
- * lists what the directory's settings run, differs. So does one whose path is wrapped or cut short.
+ * with that dialog. A dialog that also lists what the directory's settings run, or that trusts more,
+ * differs. So does one whose path is wrapped or cut short.
  */
 export function trustSelection(text: string, directory: string): "no" | "yes" | null {
   const lines = text
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
-  const [path = "", ...rest] = lines.slice(lines.lastIndexOf("Trust this folder?") + 1);
-  if (!lines.includes("Trust this folder?") || path.replace(/^~(?=\/)/, homedir()) !== directory) {
-    return null;
+  for (const { body, no, title, yes } of [LAUNCH_DIALOG, MOVE_DIALOG]) {
+    const start = lines.lastIndexOf(title);
+    const [path = "", ...rest] = start < 0 ? [] : lines.slice(start + 1);
+    if (path.replace(/^~(?=\/)/, homedir()) === directory) {
+      // Claude wraps the body to the width of the pane.
+      const shown = rest.join(" ");
+      const footer = "enter to confirm · esc to cancel";
+      if (shown === `${body} ❯ ${no} ${yes} ${footer}`) {
+        return "no";
+      }
+      if (shown === `${body} ${no} ❯ ${yes} ${footer}`) {
+        return "yes";
+      }
+    }
   }
-  const shows = (no: string, yes: string): boolean =>
-    rest.join("\n") ===
-    [
-      "Files here can run code without asking. Learn more",
-      `${no}No, exit`,
-      `${yes}Yes, I trust this folder`,
-      "enter to confirm · esc to cancel",
-    ].join("\n");
-  return shows("❯ ", "") ? "no" : shows("", "❯ ") ? "yes" : null;
+  return null;
 }
 
 /** SESSION with the prompt that its pane shows added to its reason, when it is blocked. */

@@ -200,6 +200,9 @@ export function workspace(
         }
         return "";
       }
+      case "rename-window":
+        clientOf(target)!.pane.window = args.at(-1)!;
+        return "";
       case "capture-pane":
         return clientOf(target)!.screen();
       case "display-message":

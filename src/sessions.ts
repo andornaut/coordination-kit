@@ -313,6 +313,7 @@ export function launchSession(
       session.launchCwd ?? session.cwd,
       command,
     ]);
+    tmux(["rename-window", "-t", pane, session.name]);
   } else {
     let tmuxSessions: string[];
     try {
@@ -411,7 +412,8 @@ const CHECKOUT_PROBLEMS: ProblemCode[] = [
 export class LaunchRefused extends Error {
   readonly problemCode: ProblemCode | undefined;
   constructor(problems: Problem[]) {
-    super(problems.map(({ message }) => message).join("; "));
+    // The report of start names the session.
+    super(problems.map(({ message, subject }) => message.replace(`${subject}: `, "")).join("; "));
     this.problemCode = CHECKOUT_PROBLEMS.find((code) =>
       problems.every((entry) => entry.code === code),
     );

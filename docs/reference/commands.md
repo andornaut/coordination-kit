@@ -49,19 +49,20 @@ one of three ways:
 
 ### Options
 
-| Option                 | Commands                                                                          | Meaning                                                                                              |
-| ---------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `--root DIR`           | All                                                                               | The workspace root; see [Root](#root).                                                               |
-| `--format json`        | All                                                                               | The output format. JSON is the only format, so it changes nothing. Any other value is a usage error. |
-| `-h`, `--help`         | All                                                                               | Show the command's help, or the top-level help without a command.                                    |
-| `--crew CREW`, `--all` | All that select sessions                                                          | See [Selection](#selection).                                                                         |
-| `--harness HARNESS`    | `start`, and all that select sessions except `project-check` and `project-assign` | `claude`, `codex` or `mistral`. `start` requires it, and elsewhere it limits the selection.          |
-| `--count N`            | `start`                                                                           | The least number of sessions of the harness in each crew, from 1 to 99. Defaults to 1.               |
-| `--now`                | `stop`                                                                            | Interrupt a running turn at once instead of waiting for its end.                                     |
-| `--when-idle`          | `regroup`                                                                         | Wait up to 10 minutes until each session is idle, then regroup it.                                   |
-| `--send`               | `instructions`                                                                    | Send the startup instructions to each verified live session.                                         |
-| `--project ID`         | `project-check`, `project-assign`                                                 | The UUID of an existing native Codex project.                                                        |
-| `--pane %ID`           | `rebind`                                                                          | The tmux pane of the managed Codex frontend.                                                         |
+| Option                 | Commands                                                                          | Meaning                                                                                                |
+| ---------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `--root DIR`           | All                                                                               | The workspace root; see [Root](#root).                                                                 |
+| `--format json`        | All                                                                               | The output format. JSON is the only format, so it changes nothing. Any other value is a usage error.   |
+| `-h`, `--help`         | All                                                                               | Show the command's help, or the top-level help without a command.                                      |
+| `--crew CREW`, `--all` | All that select sessions                                                          | See [Selection](#selection).                                                                           |
+| `--harness HARNESS`    | `start`, and all that select sessions except `project-check` and `project-assign` | `claude`, `codex` or `mistral`. `start` requires it, and elsewhere it limits the selection.            |
+| `--count N`            | `start`                                                                           | The least number of sessions of the harness in each crew, from 1 to 99. Defaults to 1.                 |
+| `--trust PATH`         | `start`                                                                           | The user agrees that the harness trusts exactly this [directory](#trust). Can be given more than once. |
+| `--now`                | `stop`                                                                            | Interrupt a running turn at once instead of waiting for its end.                                       |
+| `--when-idle`          | `regroup`                                                                         | Wait up to 10 minutes until each session is idle, then regroup it.                                     |
+| `--send`               | `instructions`                                                                    | Send the startup instructions to each verified live session.                                           |
+| `--project ID`         | `project-check`, `project-assign`                                                 | The UUID of an existing native Codex project.                                                          |
+| `--pane %ID`           | `rebind`                                                                          | The tmux pane of the managed Codex frontend.                                                           |
 
 `--root`, `--format`, `--help` and `--version` are global: they may come
 before or after the command, anywhere before `--`.
@@ -165,6 +166,7 @@ Workspace Kit's own codes.
 | `wake-server-stale`              | `status`                                   | A session's wake server runs a Coordination Kit that is no longer installed.                                                                                                                                                                                               |
 | `runner-blocked`                 | `start`, `stop`                            | Delivery Kit's runner is blocked.                                                                                                                                                                                                                                          |
 | `session-not-created`            | `start`                                    | A crew got no new session. Its other sessions still start.                                                                                                                                                                                                                 |
+| `directory-not-trusted`          | `start`                                    | The harness does not trust a directory of a session, and the user has not [agreed](#trust) to it. The other sessions still start.                                                                                                                                          |
 | `instructions-not-sent`          | `start`, `regroup`                         | A session is live, but its startup instructions were not sent.                                                                                                                                                                                                             |
 | `group-unverified`               | `status`, `start`                          | Workspace Kit cannot verify the [group](../design/architecture.md#session-groups) of a live session in its native app. The session works.                                                                                                                                  |
 | `regroup-skipped`                | `regroup`                                  | A session was not ready, and nothing was changed. The message gives the reason.                                                                                                                                                                                            |
@@ -342,7 +344,7 @@ outcome is unverified and the orientation is `unavailable`. Both exit 1.
 ## start
 
 ```text
-workspace-kit start [CREW...] --harness HARNESS [--count N] [--root DIR]
+workspace-kit start [CREW...] --harness HARNESS [--count N] [--trust PATH]... [--root DIR]
 ```
 
 In each selected crew, launches the harness's sessions that do not run, which
@@ -354,8 +356,8 @@ second harness into running crews.
 
 Without `CREW` it selects every crew, also starts the workspace's Delivery Kit
 runner when the workspace [manages it](../design/architecture.md#runner-lifecycle)
-and it is not running, and resumes wakes after verifying every session. With
-`CREW` it leaves the runner and the wake pause alone.
+and it is not running. With `CREW` it leaves the runner alone. Either way it
+resumes paused wakes after verifying every selected session.
 
 | Step                      | Behaviour                                                                                                                                                                                                                                                                                                                                                  |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -371,11 +373,25 @@ and it is not running, and resumes wakes after verifying every session. With
 
 Each entry of `sessions` has `name`, `crew`, `harness`, `state`, and `created`,
 which is `true` when the launch began a new Claude or Vibe conversation. Its
-`action` is `launch-requested`, `preserved` or `markers-repaired`.
+`action` is `launch-requested`, `preserved`, `markers-repaired`, or `continued`
+for a Claude session that an earlier `start` left before its checkout.
 
-The development-channels warning is the only prompt Workspace Kit answers. A
-launched Claude session is blocked when the pane shows a directory-trust prompt
-or any other prompt, when the pane is unavailable, or when the warning does not
+### Trust
+
+`--trust PATH` says that the user agreed that this harness trusts PATH. When Claude
+or Codex does not trust a directory that `--trust` did not name, `start` asks on
+stderr when stdin and stderr are a terminal. One question lists every directory
+of the selected sessions, and only `y` or `yes` agrees. Without a terminal the
+session is not started and `directory-not-trusted` gives the command to run once
+the user agrees. A PATH that no selected session uses is a usage error. Vibe asks
+nothing, so it takes no `--trust`. See the
+[decision](../design/architecture.md#directory-trust).
+
+### Prompts and report
+
+Workspace Kit answers only the development-channels warning and, with the user's
+yes, the directory-trust prompt. A launched Claude session is blocked when the
+pane shows any other prompt, when the pane is unavailable, or when the warning does not
 appear, or is still shown, after 60 seconds.
 
 A Vibe session is live only when its
@@ -409,8 +425,8 @@ the `orientation` of its startup instructions.
 
 `regroup` exits 1 when a session is `skipped` or `failed`, or its startup
 instructions were not sent. It holds the same
-locks as `start` and `stop`, so it fails while one of them runs. With
-`--when-idle` it waits without the locks.
+locks as `start` and `stop`. Each of the three waits up to 10 seconds for another
+and then fails. With `--when-idle` it waits without the locks.
 
 ## stop
 

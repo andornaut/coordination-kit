@@ -69,6 +69,7 @@ import type {
   Regrouped,
   Request,
   Session,
+  Work,
 } from "./types.ts";
 import { withWorkspaceLifecycle, workspaceWakeControl } from "./workspace-lifecycle.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
@@ -209,8 +210,7 @@ interface SessionResult extends Pick<
   created: boolean;
   /** A turn kept the session from being regrouped. */
   busy?: true;
-  /** The session asks whether to trust the checkout that it moves to. */
-  moving?: true;
+  /** The outcome of the channels prompt. Only a session that has it can be typed in. */
   prompt?: string;
   /** The Codex thread name outcome, `failed` with `nameReason`. */
   nameStatus?: NameStatus | "failed";
@@ -242,36 +242,36 @@ async function nameThread(
 }
 
 /**
- * The Claude session NAME when an earlier start left it at a directory-trust prompt. It goes on from
- * there like a launched one.
+ * The running Claude session NAME that an earlier start did not finish: it waits at the channels or a
+ * trust dialog, or is not in its checkout. It goes on from there like a launched one.
  */
-function atTrustPrompt(
+function unfinished(
   { crewList, observe, ports }: GroupingContext,
-  check: CrewCheckReport,
+  work: Work,
   name: string,
-): SessionResult | null {
-  const { crew, cwd, harness } = sessionEntry(crewList, name);
+): Partial<SessionResult> | null {
+  const { cwd, harness } = sessionEntry(crewList, name);
   const session = harness === "claude" ? observe(name) : undefined;
   // Only a session whose frontend is verified has a directory.
   if (!session?.pane || session.frontendCwd === undefined) {
     return null;
   }
-  const text = ports.tmux(["capture-pane", "-p", "-J", "-t", session.pane]);
-  if (classifyPane(text, CHANNEL_SERVER) !== "trust") {
-    return null;
-  }
-  return {
-    name,
-    crew,
-    harness,
-    created: false,
-    state: "live",
-    action: "continued",
-    pane: session.pane,
-    ...(session.launchCwd ? { launchCwd: session.launchCwd } : {}),
-    ...(session.frontendCwd !== cwd && trustSelection(text, cwd) ? { moving: true } : {}),
-    work: workOf(check, name),
-  };
+  const { launchCwd, pane } = session;
+  const text = ports.tmux(["capture-pane", "-p", "-J", "-t", pane]);
+  const kind = classifyPane(text, CHANNEL_SERVER);
+  const launching = kind === "channels" || trustSelection(text, launchCwd ?? cwd) !== null;
+  const stranded =
+    session.frontendCwd !== cwd && (kind === "none" || trustSelection(text, cwd) !== null);
+  return launching || stranded
+    ? {
+        state: "live",
+        action: "continued",
+        pane,
+        work,
+        ...(launchCwd ? { launchCwd } : {}),
+        ...(launching ? {} : { prompt: "channel prompt confirmed" }),
+      }
+    : null;
 }
 
 /**
@@ -298,9 +298,9 @@ async function startSession(
   const { create } = decision;
   let session: Session;
   try {
-    const waiting = atTrustPrompt(context, check, name);
-    if (waiting) {
-      return waiting;
+    const found = unfinished(context, workOf(check, name), name);
+    if (found) {
+      return { ...label, created: create, state: "live", ...found };
     }
     session = await launchPlanned(context, { create, name });
   } catch (error) {
@@ -542,11 +542,12 @@ async function reachCheckout(
     if (!session) {
       throw new StepFailed("The session could not be verified");
     }
-    if (result.moving) {
+    const continued = result.action === "continued";
+    if (continued && pane.trustSelection(cwd)) {
       await arriveIn(pane, cwd, trust);
     }
     established = await groupingFor("claude").establish(context, session, result.created);
-    await moveSession(pane, cwd, READY_TIMEOUT_MS, false, trust);
+    await moveSession(pane, cwd, READY_TIMEOUT_MS, continued, trust);
   } catch (error) {
     const exited = error instanceof FrontendExited;
     const untrusted = error instanceof DirectoryNotTrusted;
@@ -632,7 +633,7 @@ export async function runStart(ports: Ports, request: Request): Promise<number> 
   const root = workspaceRoot(env, request);
   const settings = readWorkspaceSettings(root, ports.readFile);
   const harness = request.harness!;
-  // Only a start of the whole workspace manages the runner and resumes wakes.
+  // Only a start of the whole workspace manages the runner.
   const whole = !request.crews.length;
   const wake = workspaceWakeControl(root, ports);
   const { stateDir } = workspaceLayout({ root });
@@ -675,9 +676,9 @@ export async function runStart(ports: Ports, request: Request): Promise<number> 
     const prompts = await confirmChannelPrompts(
       context.ports,
       60000,
-      launched.flatMap(({ action, launchCwd, moving, name, pane }) => {
-        const waits = action === "launch-requested" || (action === "continued" && !moving);
-        if (!waits || harness !== "claude" || !pane) {
+      launched.flatMap(({ action, launchCwd, name, pane, prompt }) => {
+        const launching = action === "launch-requested" || action === "continued";
+        if (!launching || prompt !== undefined || harness !== "claude" || !pane) {
           return [];
         }
         const directory = launchCwd ?? sessionEntry(crewList, name).cwd;
@@ -690,9 +691,8 @@ export async function runStart(ports: Ports, request: Request): Promise<number> 
     );
     const settled = await Promise.all(
       mergePrompts(launched, prompts).map((result) =>
-        result.moving ||
-        (result.prompt !== undefined &&
-          (result.launchCwd || settings.claude.remoteControl || result.action === "continued"))
+        result.prompt !== undefined &&
+        (result.launchCwd || settings.claude.remoteControl || result.action === "continued")
           ? reachCheckout(context, result, trust)
           : result,
       ),
@@ -744,7 +744,7 @@ export async function runStart(ports: Ports, request: Request): Promise<number> 
       notCreated.length > 0 ||
       report.some(({ state }) => state === "blocked") ||
       runner?.action === "blocked";
-    if (wakesWerePaused && whole && !blocked) {
+    if (wakesWerePaused && !blocked) {
       try {
         await resumeLock(resolve(stateDir, "session-resume.lock"), async () => {
           const ready = (session: Session) =>

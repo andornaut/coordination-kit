@@ -30,66 +30,58 @@ export function terminalQuestion(
     });
 }
 
+/** The user's agreement that the harness of a start trusts directories. */
 export class Trust {
   readonly #ask: Ports["ask"];
   readonly #request: Request;
+  readonly #needed: string[];
   readonly #named: Set<string>;
-  readonly #answers = new Map<string, Promise<boolean>>();
-  #last: Promise<unknown> = Promise.resolve();
+  #answer: Promise<boolean> | undefined;
 
-  /** NEEDED are the directories that the selected sessions could ask about. */
-  constructor(ask: Ports["ask"], request: Request, needed: string[]) {
+  /** DIRECTORIES are those that the harness can ask about for the selected sessions. */
+  constructor(ask: Ports["ask"], request: Request, directories: string[]) {
     this.#ask = ask;
     this.#request = request;
-    const known = new Set(needed.map(realPath));
+    this.#needed = [...new Set(directories.map(realPath))];
     this.#named = new Set(request.trust.map(realPath));
     for (const directory of this.#named) {
-      if (!known.has(directory)) {
-        throw new UsageError(`--trust ${directory}: no selected session needs it`, "start");
+      if (!this.#needed.includes(directory)) {
+        throw new UsageError(`--trust ${directory}: no selected session uses it`, "start");
       }
     }
   }
 
-  /** Whether the user agrees that the harness trusts DIRECTORY. Asks once for each directory. */
-  allows(directory: string): Promise<boolean> {
+  /** Whether the user agrees to DIRECTORY. Asks once, for every directory that --trust did not name. */
+  async allows(directory: string): Promise<boolean> {
     const path = realPath(directory);
-    const known = this.#answers.get(path);
-    if (known) {
-      return known;
+    if (this.#named.has(path)) {
+      return true;
     }
-    const answer = this.#named.has(path) ? Promise.resolve(true) : this.#question(path);
-    this.#answers.set(path, answer);
-    return answer;
+    if (!this.#ask || !this.#needed.includes(path)) {
+      return false;
+    }
+    const others = this.#needed.filter((needed) => !this.#named.has(needed));
+    this.#answer ??= this.#ask(
+      `Trust ${others.join(", ")} for ${this.#request.harness}? [y/N] `,
+    ).then((answer) => /^y(?:es)?$/i.test(answer.trim()));
+    return this.#answer;
   }
 
   /** The error for DIRECTORY, with the command that states the user's agreement. */
   refusal(directory: string): DirectoryNotTrusted {
-    const { count, crews, harness, root, trust } = this.#request;
+    const { count, crews, harness, root } = this.#request;
     const command = [
       "workspace-kit start",
       ...crews,
       `--harness ${harness}`,
       ...(count === 1 ? [] : [`--count ${count}`]),
       ...(root === undefined ? [] : [`--root ${quote(root)}`]),
-      ...[...trust, realPath(directory)].map((path) => `--trust ${quote(path)}`),
+      ...this.#needed.map((path) => `--trust ${quote(path)}`),
     ].join(" ");
     return new DirectoryNotTrusted(
-      `${harness} does not trust ${directory}. Ask the user whether to trust it, and only if ` +
-        `they agree run ${command}`,
+      `${harness} does not trust ${directory}. Ask the user whether to trust ` +
+        `${this.#needed.join(", ")}. Only if they agree, run ${command}`,
     );
-  }
-
-  #question(path: string): Promise<boolean> {
-    const ask = this.#ask;
-    if (!ask) {
-      return Promise.resolve(false);
-    }
-    // Sessions start at the same time, and the terminal takes one question at a time.
-    const answer = this.#last.then(async () =>
-      /^y(?:es)?$/i.test((await ask(`Trust ${path} for ${this.#request.harness}? [y/N] `)).trim()),
-    );
-    this.#last = answer.catch(() => {});
-    return answer;
   }
 }
 

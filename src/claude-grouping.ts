@@ -16,6 +16,7 @@ import { errorMessage, isObject, sessionEntry } from "./coordination-cli.ts";
 import { frontendFile, readPrivateJson, writePrivate } from "./private-file.ts";
 import type { GroupingContext } from "./session-grouping.ts";
 import { checkoutPathReason, groupDirectory } from "./session-plan.ts";
+import type { Trust } from "./trust.ts";
 import type { Group, Regrouped, Session } from "./types.ts";
 
 /** How long `start` waits for Claude to report its registration. */
@@ -226,7 +227,7 @@ export async function arriveIn(pane: ClaudePane, directory: string, trust?: Trus
   const arrived = () => (pane.directory() === directory ? "arrived" : null);
   let shown = await pane.until(
     MOVE_STEP_TIMEOUT_MS,
-    () => arrived() ?? (trust && pane.view().obstacle === PROMPT_REASONS.trust ? "trust" : null),
+    () => arrived() ?? (trust && pane.trustSelection(directory) ? "trust" : null),
   );
   if (trust && shown === "trust") {
     await pane.answerTrust(trust, directory);

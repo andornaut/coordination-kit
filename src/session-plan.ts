@@ -186,7 +186,6 @@ const INTERNAL_FIELDS = new Set([
   "frontendPid",
   "frontendStartTime",
   "missingMarkers",
-  "moving",
   "problemCode",
   "remoteRequested",
   "requestedMode",
@@ -387,8 +386,9 @@ function planSession(
   // The frontend of this pane has exited, so the pane can launch the session again.
   const reusable = (exited: Pane): boolean =>
     (exited.name === name && exited.harness === harness && own(exited.conversation)) ||
-    // The process of a dead pane in the session's own window has nothing left to preserve.
-    (exited.dead === true && inWindow(exited)) ||
+    // A dead pane in the session's window, or with its conversation under an earlier name, has nothing
+    // left to preserve.
+    (exited.dead === true && (inWindow(exited) || own(exited.conversation))) ||
     (isPrevious(exited) &&
       (!exited.name || exited.name === name) &&
       (!exited.harness || exited.harness === harness) &&
@@ -448,7 +448,8 @@ function planSession(
       if (stranded !== undefined) {
         return {
           ...blocked(
-            `Frontend is in ${stranded}, not its checkout ${cwd}. Run workspace-kit regroup ${name}`,
+            `Frontend is in ${stranded}, not its checkout ${cwd}. ` +
+              `Run workspace-kit start ${session.crew} --harness ${harness}`,
           ),
           problemCode: "checkout-not-reached",
         };
@@ -467,7 +468,7 @@ function planSession(
     }
     return reusable(pane)
       ? { state: "dead" }
-      : blocked("The dead pane is not in the window of this session");
+      : blocked("The dead pane does not belong to this session");
   };
   const result = outcome();
   const verified = result.state === "live" || result.problemCode !== undefined;

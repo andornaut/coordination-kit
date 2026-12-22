@@ -261,27 +261,37 @@ export class ClaudePane {
     }
   }
 
+  /** The option that a trust dialog for exactly DIRECTORY highlights; see trustSelection. */
+  trustSelection(directory: string): "no" | "yes" | null {
+    const text = this.#ports.tmux(["capture-pane", "-p", "-J", "-t", this.#pane]);
+    return trustSelection(text, directory);
+  }
+
   /**
-   * Accept the trust dialog for exactly DIRECTORY, when the user agrees. Its first option exits, so
+   * Accept the trust dialog for exactly DIRECTORY, when the user agrees. Its first option declines, so
    * Enter is sent only once the pane shows the other one highlighted.
    */
   async answerTrust(trust: Trust, directory: string): Promise<void> {
-    const selection = () =>
-      trustSelection(this.#ports.tmux(["capture-pane", "-p", "-J", "-t", this.#pane]), directory);
-    if (!selection()) {
+    if (this.trustSelection(directory) === null) {
       throw new StepFailed(PROMPT_REASONS.trust);
     }
     if (!(await trust.allows(directory))) {
       throw trust.refusal(directory);
     }
     const press = (selected: "no" | "yes", key: "Down" | "Enter") => {
-      if (this.directory() === null || selection() !== selected || !this.#send(key)) {
-        throw new StepFailed("The directory-trust prompt changed");
+      if (
+        this.directory() === null ||
+        this.trustSelection(directory) !== selected ||
+        !this.#send(key)
+      ) {
+        throw new StepFailed("The directory-trust prompt changed and was not answered");
       }
     };
-    if (selection() === "no") {
+    if (this.trustSelection(directory) === "no") {
       press("no", "Down");
-      await this.until(TYPED_TIMEOUT_MS, () => (selection() === "yes" ? true : null));
+      await this.until(TYPED_TIMEOUT_MS, () =>
+        this.trustSelection(directory) === "yes" ? true : null,
+      );
     }
     press("yes", "Enter");
   }

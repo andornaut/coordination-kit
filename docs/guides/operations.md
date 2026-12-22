@@ -15,7 +15,7 @@ something to do names the next command in its `problems`.
 | Stop one harness, such as one whose quota runs out             | `workspace-kit stop --harness H`                                       |
 | Stop everything before a reboot                                | `workspace-kit stop --all`                                             |
 | Put a session under its heading in the Claude or Codex app     | `workspace-kit regroup NAME`                                           |
-| Finish the move of a session that did not reach its checkout   | `workspace-kit regroup NAME`                                           |
+| Finish the start of a session that did not reach its checkout  | `workspace-kit start CREW --harness H`                                 |
 | Send a session its startup instructions again                  | `workspace-kit instructions --send NAME`                               |
 | Apply a changed launch mode or Remote Control setting          | `workspace-kit stop NAME`, then `workspace-kit start CREW --harness H` |
 
@@ -27,9 +27,13 @@ Remove a session from its crew for good with Coordination Kit's
 Workspace Kit does not answer these, because each is a decision or happens in a
 client that has no interface for it:
 
-- **Trust, sign-in and other first-run prompts.** `start` and `status` name the
-  prompt that waits in a pane. Answer it there and run `start` again. For a new
-  Codex project, run `codex` once in its checkout and answer its prompt.
+- **Directory trust.** At a terminal, `start` asks you once for the directories
+  of the harness. To an agent it reports `directory-not-trusted` with the command
+  to run once you agree, which names them with `--trust`. Claude's dialog stays
+  for you when it lists what the directory's settings run: answer it in the pane
+  and run `start` again.
+- **Sign-in and other first-run prompts.** `start` and `status` name the prompt
+  that waits in a pane. Answer it there and run `start` again.
 - **A blocked session whose pane or process is not verified.** Inspect the pane.
   Workspace Kit never ends a process that it cannot identify.
 - **A session that worked in the workspace root.** It has loaded the root's

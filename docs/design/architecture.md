@@ -99,11 +99,38 @@ current conversation.
 to the crew before the launch. Claude and Vibe take a fresh ID with
 `--session-id`. For Codex, Workspace Kit creates the thread through the control
 socket without a model turn. It first reads with `config/read` that the user
-trusts the directory, because `thread/start` would trust it without asking. Then
+trusts the directory, because `thread/start` trusts it without asking. A
+directory that is not trusted needs the [user's yes](#directory-trust). Then
 it calls `thread/start`, then `thread/name/set`, because
 Codex saves only a thread that has content, and then a `thread/read` of its
 turns, which fails while it is not saved. When a step fails, no session is
 created and `start` reports `session-not-created`.
+
+### Directory trust
+
+Claude and Codex ask the user before they work in a new directory. `start` passes
+on a yes that the user gave, with `--trust PATH` or at the terminal, and never
+answers without one. The agreement covers the harness of that `start` and exactly
+the named directories, compared by real path. No other command answers a trust
+prompt.
+
+- **Codex** records the trust itself when `thread/start` creates the thread.
+- **Claude** asks in its pane, at the launch and again after a `/cd` into a
+  directory that it does not trust. Workspace Kit answers only the dialogs that
+  it knows word for word, for the expected directory. Their first option
+  declines, so it sends Down, reads the pane again, and sends Enter only when the
+  accepting option is highlighted. A dialog that says more, such as one that lists
+  the hooks and permissions of the directory, or whose path does not fit on one
+  line, stays for the user.
+
+Workspace Kit does not read Claude's own trust records, so it cannot know which
+directories Claude will ask about. The question and the command in the
+`directory-not-trusted` problem therefore name every directory that the selected
+sessions of the harness use.
+
+**Decision:** an agent can pass `--trust`, because the user often answers in the
+agent's conversation and not at a terminal. Workspace Kit cannot verify that the
+agent asked. The problem's message tells it to.
 
 ### Codex thread names
 
@@ -194,8 +221,10 @@ A session that launches in its checkout skips step 2. With Remote Control on,
 its instructions also follow step 1, because they start a turn.
 
 Until it arrives, the session is `blocked` with the problem
-`checkout-not-reached`: it is preserved and receives no instructions.
-[`regroup`](../reference/commands.md#regroup) finishes the move.
+`checkout-not-reached`: it is preserved and receives no instructions. The next
+`start` continues it from where it waits: the trust or development-channels
+dialog, its launch directory, or the question that `/cd` asks. It types `/cd` in
+such a session only while it is idle.
 
 A session that runs in its checkout is live whichever
 directory it launched in, so the launch directory takes effect at the next
@@ -267,9 +296,9 @@ symbolic link, holds any other entry or belongs to another repository. The root'
 path has the same limits as a checkout's, which leave no glob characters.
 
 A session that an interrupted `start` or `regroup` left in the root or in that
-directory is `blocked` as `checkout-not-reached`. `regroup` continues from there:
-it reconnects Remote Control when the group is not verified, moves the session to
-its checkout and sends its startup instructions, whose message key keeps them
+directory is `blocked` as `checkout-not-reached`. `start` and `regroup` continue from there:
+they reconnect Remote Control when the group is not verified, move the session to
+its checkout and send its startup instructions, whose message key keeps them
 from being sent twice.
 
 ### Stopping a session
@@ -303,13 +332,14 @@ without a client, and the rest is margin. `stop` does not wait for it.
 `start` is the only recovery after a crash or a power loss. Nothing that an
 earlier process left behind blocks it:
 
-| Left behind                                 | Handling                                                           |
-| ------------------------------------------- | ------------------------------------------------------------------ |
-| A dead pane in a session's window           | The session launches in it again, also when it has no markers yet. |
-| A lock file                                 | A lock is held by a process, not by its file.                      |
-| A launch or instructions file cut short     | Each launch writes it again.                                       |
-| The registration record of an ended process | It counts only for the process with its PID and start time.        |
-| A scheduled `regroup`                       | The launch removes its record and verifies the group itself.       |
+| Left behind                                             | Handling                                                                |
+| ------------------------------------------------------- | ----------------------------------------------------------------------- |
+| A dead pane in a session's window                       | The session launches in it again, also when it has no markers yet.      |
+| A dead pane that the session left under an earlier name | The session launches in it again, which renames its window and markers. |
+| A lock file                                             | A lock is held by a process, not by its file.                           |
+| A launch or instructions file cut short                 | Each launch writes it again.                                            |
+| The registration record of an ended process             | It counts only for the process with its PID and start time.             |
+| A scheduled `regroup`                                   | The launch removes its record and verifies the group itself.            |
 
 ## Startup instructions
 
@@ -437,7 +467,7 @@ imports no Coordination Kit modules and reads none of its files.
 | `session rebind NAME --from ID --to ID`        | A Codex thread change that `rebind` observed                                                                                                                                                                            |
 | `check`                                        | Part of `check`: each app's work files and documentation                                                                                                                                                                |
 | `question list --state pending`                | Sessions that `regroup` must leave alone                                                                                                                                                                                |
-| `wake pause`, `wake resume`                    | Around `stop --all` and `start` without a crew                                                                                                                                                                          |
+| `wake pause`, `wake resume`                    | By `stop --all` and the next `start`                                                                                                                                                                                    |
 | `status --format json`                         | The wake pause, and each crew's pending questions, active holds and unread messages and stale wake servers                                                                                                              |
 | `msg send --session NAME --key KEY`            | Startup instructions, keyed so a retry returns the stored original                                                                                                                                                      |
 | `wake serve`                                   | The MCP server in each Claude frontend's launch configuration, behind the [filter](#wakes) when it launches in the root                                                                                                 |

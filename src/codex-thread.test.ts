@@ -39,7 +39,10 @@ test("a new conversation is named and read back without a turn", async () => {
     },
     "thread/read": () => ({ thread: { id: threadId, cwd: "/ada" } }),
   });
-  assert.equal(await createThread(() => fixture.transport, 1000, socket, "/ada", "ada"), threadId);
+  assert.equal(
+    await createThread(() => fixture.transport, 1000, socket, "/ada", "ada", false),
+    threadId,
+  );
   assert.deepEqual(methods(fixture), [
     "config/read",
     "thread/start",
@@ -54,11 +57,22 @@ test("no conversation is created in a directory that the user has not trusted", 
     const fixture = server({ "config/read": () => config });
     // eslint-disable-next-line no-await-in-loop
     await assert.rejects(
-      createThread(() => fixture.transport, 1000, socket, "/ada", "ada"),
-      /does not trust \/ada\. Run codex there once/,
+      createThread(() => fixture.transport, 1000, socket, "/ada", "ada", false),
+      /does not trust \/ada$/,
     );
     assert.deepEqual(methods(fixture), ["config/read"]);
   }
+  // The user agreed, and Codex records the trust itself.
+  const agreed = server({
+    "config/read": () => trust("untrusted"),
+    "thread/start": () => ({ thread: { id: threadId } }),
+    "thread/name/set": () => ({}),
+    "thread/read": () => ({ thread: { id: threadId, cwd: "/ada" } }),
+  });
+  assert.equal(
+    await createThread(() => agreed.transport, 1000, socket, "/ada", "ada", true),
+    threadId,
+  );
 });
 
 test("a conversation that Codex does not save is a failure", async () => {
@@ -73,13 +87,13 @@ test("a conversation that Codex does not save is a failure", async () => {
     });
     // eslint-disable-next-line no-await-in-loop
     await assert.rejects(
-      createThread(() => fixture.transport, 1000, socket, "/ada", "ada"),
+      createThread(() => fixture.transport, 1000, socket, "/ada", "ada", false),
       reason,
     );
   }
   const unnamed = server({ "thread/start": () => ({ thread: { id: "x" } }) });
   await assert.rejects(
-    createThread(() => unnamed.transport, 1000, socket, "/ada", "ada"),
+    createThread(() => unnamed.transport, 1000, socket, "/ada", "ada", false),
     /no conversation ID/,
   );
 });

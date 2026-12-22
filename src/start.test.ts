@@ -1,5 +1,15 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -7,11 +17,13 @@ import { test } from "vitest";
 
 import { workspaceDk } from "./delivery-runner.ts";
 import { classifyPane } from "./pane-prompt.ts";
+import { main as regroup } from "./regroup.ts";
 import { main as sessions } from "./sessions.ts";
 import { blockedProblems, confirmChannelPrompts, main as start, reconcileRunner } from "./start.ts";
 import { main as stop } from "./stop.ts";
 import { callsOf, crew } from "./testing/coordination-kit.ts";
 import { codes, id, SOCKET, workspace } from "./testing/workspace.ts";
+import { DirectoryNotTrusted } from "./trust.ts";
 import type { Env, Tmux } from "./types.ts";
 
 const root = "/workspace";
@@ -411,7 +423,7 @@ test("a launch joins the crew first, and tells the session its place, items and 
   assert.ok(second!.includes(`--root '${root}' help`));
 });
 
-test("only a start of the whole workspace manages the runner and resumes wakes", async (t) => {
+test("only a start of the whole workspace manages the runner, and each one resumes wakes", async (t) => {
   const { ports, root, run, state } = workspace(
     t,
     (dir) => [
@@ -426,8 +438,10 @@ test("only a start of the whole workspace manages the runner and resumes wakes",
   const scoped = await run(start, "sample", ...CODEX);
   assert.equal(scoped.code, 0, JSON.stringify(scoped.report.problems));
   assert.equal(scoped.report.runner, null);
-  assert.deepEqual(scoped.report.wakes, { paused: true, resumed: false });
+  assert.deepEqual(scoped.report.wakes, { paused: false, resumed: true });
+  assert.equal(state.paused, false);
   assert.equal(native.calls.length, 0);
+  state.paused = true;
   const whole = await run(start, ...CODEX);
   assert.equal(whole.code, 0, JSON.stringify(whole.report.problems));
   assert.deepEqual(whole.report.runner, { pid: 5151, action: "started" });
@@ -527,7 +541,7 @@ test("a launch that is refused or cannot be verified is blocked and not instruct
   const cwd = join(root, "ada");
   rmSync(cwd, { recursive: true });
   const missing = await run(start, ...CODEX);
-  assert.match(missing.report.problems[0].message, new RegExp(`directory missing: ${cwd}`));
+  assert.equal(missing.report.problems[0].message, `ada: working directory missing: ${cwd}`);
   assert.equal(launches().length, 0);
   mkdirSync(cwd);
   // Another process shows in the pane instead.
@@ -611,23 +625,90 @@ test("a start that is cut off leaves nothing that blocks the next one", async (t
   assert.equal(status.sessions[0].regroup, undefined);
 });
 
-test("start and stop exclude each other", async (t) => {
-  const { ports, run } = workspace(t, (dir) => [crew("ada", { cwd: dir })]);
-  let allow = () => {};
-  const gate = new Promise<void>((resolve) => {
-    allow = resolve;
-  });
-  const entered = new Promise<void>((resolve) => {
-    ports.setWakePaused = async () => {
-      resolve();
-      await gate;
-    };
-  });
-  const stopping = run(stop, "--all");
-  await entered;
-  await assert.rejects(run(start, ...CLAUDE), /lock unavailable/);
-  allow();
-  assert.equal((await stopping).code, 0);
+test("start, stop and regroup wait for a command that holds the lifecycle lock", async (t) => {
+  const { ports, root, run } = workspace(t, (dir) => [crew("ada", { cwd: dir })]);
+  const lock = join(root, ".workspace-kit/workspace-lifecycle.lock");
+  const released = join(root, "released");
+  mkdirSync(join(root, ".workspace-kit"), { recursive: true });
+  const { tmux } = ports;
+  ports.tmux = (args) => {
+    assert.ok(existsSync(released), "the command ran while the lock was held");
+    return tmux!(args);
+  };
+  for (const [command, ...args] of [
+    [start, ...CLAUDE],
+    [regroup, "--all"],
+    [stop, "--all"],
+  ] as [typeof start, ...string[]][]) {
+    const holder = spawn("flock", [
+      ...[lock, "sh", "-c", 'echo held; sleep 1; touch "$1"', "sh", released],
+    ]);
+    // eslint-disable-next-line no-await-in-loop
+    await once(holder.stdout, "data");
+    // eslint-disable-next-line no-await-in-loop
+    const { code, report } = await run(command, ...args);
+    assert.equal(code, 0, JSON.stringify(report.problems));
+    assert.ok(existsSync(released));
+    rmSync(released);
+  }
+});
+
+test("a crew whose directory Codex does not trust gets no session without the user's yes", async (t) => {
+  const { clients, ports, root, run } = workspace(t, (dir) => [
+    crew("ada", { cwd: join(dir, "ada") }),
+    crew("ops", { cwd: join(dir, "ops") }),
+  ]);
+  const ada = join(root, "ada");
+  const created: string[] = [];
+  ports.codexThreadStart = async (_socket, cwd, _name, trusted) => {
+    if (cwd === ada && !trusted) {
+      throw new DirectoryNotTrusted(`Codex does not trust ${cwd}`);
+    }
+    created.push(cwd);
+    return id(900 + created.length);
+  };
+  ports.ask = undefined;
+  const first = await run(start, ...CODEX);
+  assert.deepEqual(codes(first.report), ["directory-not-trusted"]);
+  assert.equal(first.report.problems[0].subject, "ada");
+  assert.ok(
+    first.report.problems[0].message.endsWith(
+      `run workspace-kit start --harness codex --root '${root}' ` +
+        `--trust '${ada}' --trust '${join(root, "ops")}'`,
+    ),
+  );
+  assert.deepEqual(created, [join(root, "ops")], "the other crew starts");
+  // Agreement to another directory is none to this one.
+  const other = await run(start, ...CODEX, "--trust", join(root, "ops"));
+  assert.deepEqual(codes(other.report), ["directory-not-trusted"]);
+  await assert.rejects(run(start, "ops", ...CODEX, "--trust", ada), /no selected session uses it/);
+  const agreed = await run(start, ...CODEX, "--trust", ada, "--trust", join(root, "ops"));
+  assert.equal(agreed.code, 0, JSON.stringify(agreed.report.problems));
+  assert.deepEqual(created, [join(root, "ops"), ada]);
+  assert.equal(clients.length, 2);
+});
+
+test("a session renamed while it was stopped starts again in its pane, under its new name", async (t) => {
+  const { clients, launches, run, state } = workspace(t, (dir) => [
+    crew("ada", { cwd: dir }, { conversation: id(1) }),
+  ]);
+  assert.equal((await run(start, ...CODEX)).code, 0);
+  clients[0]!.exit();
+  state.crews = [crew("eve", { cwd: state.crews[0]!.cwd }, { conversation: id(1) })];
+  const stopping = await run(stop, "eve");
+  assert.equal(stopping.code, 0, JSON.stringify(stopping.report.problems));
+  assert.equal(stopping.report.sessions[0].action, "already-stopped");
+  const { code, report } = await run(start, ...CODEX);
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.deepEqual(
+    launches().map(([command]) => command),
+    ["new-session", "respawn-pane"],
+  );
+  assert.deepEqual([clients[0]!.pane.window, clients[0]!.pane.name], ["eve", "eve"]);
+  // The dead pane of another conversation stays.
+  clients[0]!.exit();
+  Object.assign(clients[0]!.pane, { window: "other", conversation: id(2) });
+  assert.match((await run(start, ...CODEX)).report.problems[0].message, /does not belong/);
 });
 
 test("a blocked session without a reason still gets one in its problem", () => {
