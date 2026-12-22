@@ -43,6 +43,7 @@ const CLIENTS: Record<Harness, string> = {
   codex: "codex",
   mistral: "vibe",
   pi: "pi",
+  "pi-roam": "pi-roam",
 };
 
 /** The resolved directory when it is the top of a primary Git checkout, else a refusal. */

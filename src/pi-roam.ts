@@ -1,0 +1,174 @@
+// The sessions of Pi Roam: workers of a background server, without a terminal. Coordination Kit's
+// plugin serves a private socket in the server's data folder, one JSON line for each connection.
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+
+import { errorMessage, harnessExtension, isObject, processFailure } from "./coordination-cli.ts";
+import { quote } from "./shell-quote.ts";
+import type { CrewList, Env, Ports, Session, SessionEntry, SessionSettings } from "./types.ts";
+
+export type RoamRequest =
+  | { op: "create"; project: string; folder: string; name: string }
+  | { op: "list"; sessions: string[] }
+  | { op: "name"; session: string; name: string }
+  | { op: "archive" | "restore"; session: string };
+
+const START_MS = 60_000;
+/** An archive waits up to 10 seconds for the session's turn to stop. */
+const REQUEST_MS = 30_000;
+
+/** Print the reply to argv[2] from the socket argv[1], or fail with the socket's error code. */
+const ASK = `
+const connection = require("node:net").connect(process.argv[1]);
+connection.on("connect", () => connection.write(process.argv[2] + "\\n"));
+connection.on("error", ({ code }) => { console.error(code); process.exitCode = 1; });
+connection.pipe(process.stdout);
+`;
+
+const sockets = new Map<string, string>();
+
+/** Send REQUEST to the Pi Roam server NAME, and return its reply. The planning reads synchronously. */
+export function askPiRoam(name: string, request: RoamRequest): unknown {
+  const options = { encoding: "utf8", timeout: REQUEST_MS } as const;
+  let socket = sockets.get(name);
+  if (socket === undefined) {
+    const paths = spawnSync("pi-roam", ["paths", "--pi", name, "--json"], options);
+    if (paths.status !== 0) {
+      throw new Error(`pi-roam paths failed: ${processFailure(paths)}`);
+    }
+    socket = join((JSON.parse(paths.stdout) as { data: string }).data, "coordination-kit.sock");
+    sockets.set(name, socket);
+  }
+  const reply = spawnSync(process.execPath, ["-e", ASK, socket, JSON.stringify(request)], options);
+  if (reply.status !== 0) {
+    throw new Error(`its socket does not answer: ${processFailure(reply)}`);
+  }
+  return JSON.parse(reply.stdout);
+}
+
+/** Start the Pi Roam server NAME unless it runs. */
+export function startPiRoam(name: string, env: Env): void {
+  // Its output holds a sign-in link, so it is not read.
+  const result = spawnSync("pi-roam", ["start", "--pi", name], {
+    encoding: "utf8",
+    env,
+    stdio: "ignore",
+    timeout: START_MS,
+  });
+  if (result.status !== 0) {
+    throw new Error(
+      `Pi Roam server ${name} did not start: ${processFailure(result)}. Run pi-roam start --pi ${name}`,
+    );
+  }
+}
+
+/** The reply of the workspace's Pi Roam server to REQUEST, or an error that says what to do. */
+export function piRoam(
+  ports: Ports,
+  { root }: Pick<CrewList, "root">,
+  settings: SessionSettings,
+  request: RoamRequest,
+): Record<string, unknown> {
+  const { server } = settings["pi-roam"];
+  let reply: unknown;
+  try {
+    reply = (ports.piRoam ?? askPiRoam)(server, request);
+  } catch (error) {
+    let folder = "$(coordination-kit harness extension pi-roam)";
+    try {
+      folder = quote(harnessExtension(ports, root, "pi-roam"));
+    } catch {
+      // The command that prints the folder stays in the message.
+    }
+    throw new Error(
+      `Pi Roam server ${server} is unavailable: ${errorMessage(error)}. Run pi-roam start --pi ${server}. ` +
+        `If it lacks Coordination Kit's plugin, run pi-roam plugin install ${folder} --pi ${server}`,
+      { cause: error },
+    );
+  }
+  if (!isObject(reply) || reply.ok !== true) {
+    const reason = isObject(reply) ? String(reply.error) : "unexpected reply";
+    throw new Error(`Pi Roam server ${server} refused ${request.op}: ${reason}`);
+  }
+  if (reply.root !== root) {
+    throw new Error(
+      `Pi Roam server ${server} serves the workspace ${String(reply.root)}. ` +
+        "Set harnesses.pi-roam.server to a server of this workspace",
+    );
+  }
+  return reply;
+}
+
+/** The sessions ENTRIES as their server reports them. An archived one is stopped. */
+export function observePiRoam(
+  ports: Ports,
+  crewList: CrewList,
+  settings: SessionSettings,
+  entries: SessionEntry[],
+): Session[] {
+  const sessions = entries.map(({ conversation, crew, cwd, lead, name }) => ({
+    name,
+    crew,
+    lead,
+    harness: "pi-roam" as const,
+    conversation,
+    cwd,
+    mode: settings["pi-roam"].mode,
+  }));
+  let found: unknown;
+  try {
+    const ids = sessions.map(({ conversation }) => conversation);
+    found = piRoam(ports, crewList, settings, { op: "list", sessions: ids }).sessions;
+    if (!Array.isArray(found) || !found.every(isObject)) {
+      throw new Error("Unexpected reply of the Pi Roam server");
+    }
+  } catch (error) {
+    const reason = errorMessage(error);
+    return sessions.map((session) => ({ ...session, state: "blocked", reason }));
+  }
+  const rows = found as Record<string, unknown>[];
+  return sessions.map((session): Session => {
+    const row = rows.find((entry) => entry.session === session.conversation);
+    switch (row?.state) {
+      case "idle":
+      case "working":
+        return {
+          ...session,
+          state: "live",
+          requestedMode: session.mode,
+          busy: row.state === "working",
+          ...(row.name === session.name ? {} : { missingMarkers: true }),
+        };
+      case "archived":
+        return { ...session, state: "dead" };
+      default:
+        return {
+          ...session,
+          state: "blocked",
+          reason:
+            `Pi Roam has no session ${session.conversation}. ` +
+            `Run coordination-kit crew leave ${session.name}, then start to create another session`,
+        };
+    }
+  });
+}
+
+/** Restore the archived SESSION, or keep the live one, and give it its name. NEW is one just created. */
+export function launchPiRoam(
+  ports: Ports,
+  crewList: CrewList,
+  settings: SessionSettings,
+  session: Session,
+  isNew: boolean,
+): Session {
+  const { conversation, name, state } = session;
+  if (state === "dead") {
+    piRoam(ports, crewList, settings, { op: "restore", session: conversation });
+  }
+  if (state === "dead" || session.missingMarkers) {
+    piRoam(ports, crewList, settings, { op: "name", session: conversation, name });
+  }
+  const launched = state === "dead" || isNew;
+  const kept = session.missingMarkers ? "markers-repaired" : "preserved";
+  return { ...session, action: launched ? "launch-requested" : kept };
+}

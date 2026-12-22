@@ -6,6 +6,7 @@ import { join } from "node:path";
 
 import type { TestContext } from "vitest";
 
+import type { RoamRequest } from "../pi-roam.ts";
 import { operatorMessageId } from "../session-instructions.ts";
 import { identity } from "../session-plan.ts";
 import type { Pane, Ports, ProcessInfo } from "../types.ts";
@@ -222,6 +223,41 @@ export function workspace(
     }
   };
 
+  /** The sessions of the Pi Roam server, whose requests are in `asked`. */
+  const roam = {
+    asked: [] as RoamRequest[],
+    failure: undefined as string | undefined,
+    root,
+    sessions: new Map<string, { name: string; folder: string; state: string }>(),
+  };
+  const piRoam = (_server: string, request: RoamRequest): unknown => {
+    roam.asked.push(request);
+    if (roam.failure !== undefined) {
+      throw new Error(roam.failure);
+    }
+    const ok = (reply: object) => ({ ok: true, root: roam.root, ...reply });
+    if (request.op === "list") {
+      const row = (session: string) =>
+        roam.sessions.get(session) ?? { name: null, state: "missing" };
+      return ok({ sessions: request.sessions.map((session) => ({ session, ...row(session) })) });
+    }
+    if (request.op === "create") {
+      const session = id(800 + ++created);
+      roam.sessions.set(session, { name: request.name, folder: request.folder, state: "idle" });
+      return ok({ session });
+    }
+    const session = roam.sessions.get(request.session);
+    if (!session) {
+      return { ok: false, error: "no such session" };
+    }
+    if (request.op === "name") {
+      session.name = request.name;
+    } else {
+      session.state = request.op === "archive" ? "archived" : "idle";
+    }
+    return ok({});
+  };
+
   const ports: Ports = {
     env: { HOME: join(root, "home") },
     ck,
@@ -235,7 +271,9 @@ export function workspace(
       signals.push([pid, signal]);
       clients.find((client) => client.running && client.process.pid === pid)!.receive(signal);
     },
-    piExtension: () => "/kit/pi.js",
+    harnessExtension: (_root, harness) => `/kit/${harness}`,
+    piRoam,
+    piRoamStart: () => {},
     codexServerStart: () => {},
     codexTrust: async () => true,
     codexThreadStart: async () => id(900 + ++created),
@@ -256,6 +294,7 @@ export function workspace(
     /** Change each client as it launches. */
     onLaunch: (change: (client: Client) => void) => (hooks.launch = change),
     ports,
+    roam,
     root,
     run: async (
       command: (ports: Ports, argv: string[]) => number | Promise<number>,

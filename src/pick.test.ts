@@ -47,6 +47,7 @@ function fixture() {
       codex: { mode: "auto" },
       mistral: { mode: "auto" },
       pi: { mode: "bypass" },
+      "pi-roam": { mode: "bypass", server: "default" },
       stopTimeoutSeconds: 60,
       deliveryManaged: false,
       deliveryNotify: [],

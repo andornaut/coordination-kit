@@ -45,6 +45,7 @@ level, in `harnesses`, in any harness or in `delivery` is refused.
 | `harnesses.claude.remoteControl` | `false`                   | `true` launches Claude with `--remote-control`. Other harnesses are unaffected.      |
 | `harnesses.codex.mode`           | `auto`                    | The Codex [launch mode](#launch-modes): `bypass` or `auto`.                          |
 | `harnesses.mistral.mode`         | `auto`                    | The Vibe [launch mode](#launch-modes): `bypass` or `auto`.                           |
+| `harnesses.pi-roam.server`       | `default`                 | The [Pi Roam server](#pi-roam-server) that runs the sessions.                        |
 | `delivery.managed`               | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner.      |
 | `delivery.notify`                | `[]`                      | Distinct extra app or crew addresses for runner reports, one `--notify` each.        |
 
@@ -66,9 +67,9 @@ running turn to end before it interrupts the turn. The steps after it take up to
 
 ### harnesses
 
-`harnesses` holds one object per harness, `claude`, `codex` and `mistral`
-(Vibe). Pi has no setting here: it has no permission prompts, so a Pi session runs
-every command without confirmation.
+`harnesses` holds one object per harness, `claude`, `codex`, `mistral` (Vibe) and
+`pi-roam`. Pi has no setting here. Pi and Pi Roam have no permission prompts, so
+their sessions run every command without confirmation.
 `harnesses.claude.remoteControl: true` adds `--remote-control NAME` to each
 Claude launch, with the name described under
 [Session names](../design/architecture.md#session-names). A live Claude
@@ -84,6 +85,14 @@ Workspace Kit does not configure:
   every Codex session. Manage it on the daemon, for example with
   `codex app-server daemon enable-remote-control`.
 - The Claude model. Set it in Claude's own settings or with `/model`.
+
+### Pi Roam server
+
+`harnesses.pi-roam.server` is the name of a Pi Roam server, as `pi-roam --pi NAME`
+takes it: lower-case letters, digits, `-` and `_`. A server serves one workspace,
+because Coordination Kit's plugin in it belongs to one root. Give each further
+workspace its own server. Each server has its own data, plugins, sign-ins and
+page. See [Set up Pi Roam](../guides/operations.md#set-up-pi-roam).
 
 ### Launch modes
 
@@ -120,7 +129,7 @@ remote option its launch would give it:
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Claude           | `harnesses.claude.remoteControl` is `false` or omitted, or it is `true` and the frontend runs with `--remote-control`. |
 | Codex            | The frontend runs with `--remote unix://SOCKET`, where `SOCKET` is the Codex control socket that `crew list` reports.  |
-| Pi               | Always. Wakes arrive through Coordination Kit's extension.                                                             |
+| Pi, Pi Roam      | Always. Wakes arrive through Coordination Kit's extension or plugin.                                                   |
 | Vibe (`mistral`) | Local frontend only. Remote Control and automatic native inbox wakes are unavailable.                                  |
 
 Workspace Kit keeps a live frontend that does not match and never restarts it:
@@ -144,7 +153,7 @@ Workspace Kit reads a live frontend's mode from its command line:
 | ---------------- | ------------------------------------------------------------------------- | --------------------------------- |
 | Claude           | `--dangerously-skip-permissions` or `--permission-mode bypassPermissions` | `--permission-mode auto`          |
 | Codex            | `--dangerously-bypass-approvals-and-sandbox`                              | `--approve-for-me`                |
-| Pi               | Always                                                                    | Not available                     |
+| Pi, Pi Roam      | Always                                                                    | Not available                     |
 | Vibe (`mistral`) | `--approval-policy auto-approve`                                          | `--approval-policy smart-approve` |
 
 A frontend matches when it runs in the configured mode of its harness. One

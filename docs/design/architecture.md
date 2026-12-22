@@ -28,7 +28,7 @@ Every action is a command. The package ships no agent skill, and the
 
 A crew is the scope that sessions join: an inbox, a queue of work items and a
 lead, which is the first session. Any number of sessions can join a crew, from
-any harness (Claude, Codex, Pi, or Vibe, selected as `mistral`), and several from
+any harness (Claude, Codex, Pi, Pi Roam, or Vibe, selected as `mistral`), and several from
 one harness. All sessions of a crew work in the same checkout.
 
 A session is one conversation of one harness. It keeps its crew while it is
@@ -186,6 +186,26 @@ After `/fork` or `/clone` the pane runs a conversation that belongs to no crew,
 and the session is blocked as unverified. Run `stop` and then `start` to return
 to the session's own conversation.
 
+### Pi Roam sessions
+
+Pi Roam runs its sessions in the workers of a background server, so they have no
+tmux window. Workspace Kit reaches the server through the private socket of
+Coordination Kit's plugin, in the server's data folder. The same plugin gives each
+session's commands its identity and delivers wakes. The socket creates, lists,
+names, archives and restores sessions. Its replies name the workspace root of the
+plugin, and Workspace Kit refuses a server of another one.
+
+- `start` creates a session in the Pi Roam project named after the app, made when
+  it is missing, with the checkout as its directory, and then joins it to the
+  crew. A session that cannot join is archived.
+- A session is live while the server has it and it is not archived. Its worker
+  can be idle or stopped, because Pi Roam starts it on the next message.
+- `stop` waits for the turn and archives the session, which ends its worker and
+  its wakes. `start` restores it with its conversation. A deleted session is
+  blocked and not replaced.
+- Workspace Kit does not install the plugin. When the socket does not answer, the
+  problem names the command that does.
+
 ### Working directories
 
 Every session works in its app's directory in the app's primary checkout, which
@@ -269,6 +289,7 @@ session's group and corrects it. `start`, `status` and
 | Claude  | The Git repository of the directory in which it registered Remote Control     | Disconnect and reconnect Remote Control in the launch directory, through the session's pane                       |
 | Codex   | The conversation's native directory, which `crew list` gives as its app needs | Set the directory through the control socket while no turn runs (state `idle` or `systemError`), and read it back |
 | Pi      | None, reported as `unsupported`                                               | None                                                                                                              |
+| Pi Roam | The project of the app, reported as `unsupported`                             | None                                                                                                              |
 | Vibe    | None, reported as `unsupported`                                               | None                                                                                                              |
 
 Claude shows a registration only in its pane, as the session URL in

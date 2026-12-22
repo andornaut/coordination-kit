@@ -17,7 +17,8 @@ export class ConfigMissing extends Refusal {
 
 /**
  * Read workspace-kit.json at the workspace root: `{schema: 6, tmuxSessionSuffix,
- * stopTimeoutSeconds, harnesses: {claude, codex, mistral}, delivery}`. Every key is optional except the schema.
+ * stopTimeoutSeconds, harnesses: {claude, codex, mistral, pi-roam}, delivery}`.
+ * Every key is optional except the schema.
  */
 export function readWorkspaceSettings(
   root: string,
@@ -101,10 +102,13 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   ) {
     throw new Error(`${file}: stopTimeoutSeconds must be a whole number from 0 to 3600`);
   }
-  if (!isObject(harnesses) || unknownKeys(harnesses, ["claude", "codex", "mistral"]).length) {
-    throw new Error(`${file}: harnesses must contain only claude, codex and mistral`);
+  if (
+    !isObject(harnesses) ||
+    unknownKeys(harnesses, ["claude", "codex", "mistral", "pi-roam"]).length
+  ) {
+    throw new Error(`${file}: harnesses must contain only claude, codex, mistral and pi-roam`);
   }
-  const { claude = {}, codex = {}, mistral = {} } = harnesses;
+  const { claude = {}, codex = {}, mistral = {}, "pi-roam": piRoam = {} } = harnesses;
   if (!isObject(claude) || unknownKeys(claude, ["mode", "remoteControl"]).length) {
     throw new Error(`${file}: harnesses.claude must contain only mode and remoteControl`);
   }
@@ -118,6 +122,15 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   if (!isObject(mistral) || unknownKeys(mistral, ["mode"]).length) {
     throw new Error(`${file}: harnesses.mistral must contain only mode`);
   }
+  if (!isObject(piRoam) || unknownKeys(piRoam, ["server"]).length) {
+    throw new Error(`${file}: harnesses.pi-roam must contain only server`);
+  }
+  const { server = "default" } = piRoam;
+  if (typeof server !== "string" || !/^[a-z0-9][a-z0-9_-]*$/.test(server)) {
+    throw new Error(
+      `${file}: harnesses.pi-roam.server must have only lower-case letters, digits, - and _`,
+    );
+  }
   return {
     tmuxSessionSuffix,
     stopTimeoutSeconds,
@@ -125,6 +138,7 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
     codex: { mode: launchMode(file, "codex", codex.mode) },
     mistral: { mode: launchMode(file, "mistral", mistral.mode) },
     pi: { mode: "bypass" },
+    "pi-roam": { mode: "bypass", server },
     deliveryManaged: managed,
     deliveryNotify: notify as string[],
   };

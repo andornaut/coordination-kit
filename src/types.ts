@@ -1,8 +1,9 @@
 // Shapes shared across Workspace Kit modules.
 
+import type { RoamRequest } from "./pi-roam.ts";
 import type { Problem, ProblemCode } from "./problems.ts";
 
-export type Harness = "claude" | "codex" | "mistral" | "pi";
+export type Harness = "claude" | "codex" | "mistral" | "pi" | "pi-roam";
 export type Env = Record<string, string | undefined>;
 export type Json = Record<string, unknown>;
 
@@ -115,6 +116,8 @@ export interface SessionSettings {
   mistral: ModeSettings;
   /** Pi has no permission prompts, so its mode is fixed. */
   pi: ModeSettings;
+  /** Pi Roam has none either. SERVER is the name of the server that runs the sessions. */
+  "pi-roam": ModeSettings & { server: string };
 }
 
 /** workspace-kit.json with every default applied. */
@@ -185,7 +188,8 @@ export interface Session {
   cwd: string;
   /** Claude only: the directory the session launches in before it moves to `cwd`, when it differs. */
   launchCwd?: string;
-  tmuxSession: string;
+  /** Absent for a Pi Roam session, which has no terminal. */
+  tmuxSession?: string;
   /** Claude only: launch with `--remote-control`. Codex sessions omit it. */
   remoteControl?: boolean;
   /** The configured launch mode of the session's harness. */
@@ -223,6 +227,8 @@ export interface Session {
   channelConfig?: string;
   /** Coordination Kit's extension for a Pi session. */
   extension?: string;
+  /** Whether a turn runs in a Pi Roam session. */
+  busy?: boolean;
   /** The `--settings` file of a session with a `launchCwd`. */
   settingsFile?: string;
   /** The work items at the launch. */
@@ -383,8 +389,12 @@ export interface Ports {
   codexInterrupt?: (socket: string, conversation: string) => Promise<boolean>;
   /** Install kit archives at the root; see installKits. */
   installKits?: (root: string, archives: string[], env: Env) => void;
-  /** The path of Coordination Kit's extension for Pi; see piExtension. */
-  piExtension?: (root: string) => string;
+  /** The path of Coordination Kit's extension for a harness; see harnessExtension. */
+  harnessExtension?: (root: string, harness: "pi" | "pi-roam") => string;
+  /** Ask a Pi Roam server; see askPiRoam. */
+  piRoam?: (server: string, request: RoamRequest) => unknown;
+  /** Start a Pi Roam server unless it runs; see startPiRoam. */
+  piRoamStart?: (server: string, env: Env) => void;
   /** Send a signal to a process. */
   signal?: (pid: number, signal: "SIGTERM" | "SIGKILL") => void;
 }

@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 
-import { isHarness } from "./coordination-cli.ts";
+import { isHarness, sessionEntry } from "./coordination-cli.ts";
+import { observePiRoam } from "./pi-roam.ts";
 import { identity, plan } from "./session-plan.ts";
 import type {
   CrewList,
@@ -58,7 +59,11 @@ export function processes(proc: string, socket: string | null): ProcessInfo[] {
     const entry = { pid: Number(pid), ppid };
     const exited = fields[0] === "Z";
     const harness =
-      comm === "vibe-rs" ? "mistral" : isHarness(comm) && comm !== "mistral" ? comm : null;
+      comm === "vibe-rs"
+        ? "mistral"
+        : isHarness(comm) && comm !== "mistral" && comm !== "pi-roam"
+          ? comm
+          : null;
     if (!harness || exited) {
       all.push(entry);
       continue;
@@ -173,17 +178,25 @@ export function inspectPanes(all: ProcessInfo[], tmux: Tmux = runTmux): Pane[] {
     });
 }
 
-/** The sessions NAMES of CREW-LIST as the process table and tmux show them now. */
+/** The sessions NAMES of CREW-LIST as the process table, tmux and Pi Roam show them now. */
 export function observeSessions(
   crewList: CrewList,
   settings: SessionSettings,
-  ports: Pick<Ports, "panes" | "processes">,
+  ports: Ports,
   names: string[],
 ): Session[] {
   if (!names.length) {
     return [];
   }
+  const inServer = (name: string) => crewList.sessions[name]?.harness === "pi-roam";
+  const entries = names.filter(inServer).map((name) => sessionEntry(crewList, name));
+  const served = entries.length ? observePiRoam(ports, crewList, settings, entries) : [];
+  if (served.length === names.length) {
+    return served;
+  }
   const all = readProcesses(ports, crewList);
   const panes = (ports.panes ?? inspectPanes)(all);
-  return plan(crewList, { names, settings }, panes, all);
+  const inPanes = names.filter((name) => !inServer(name));
+  const found = [...served, ...plan(crewList, { names: inPanes, settings }, panes, all)];
+  return names.map((name) => found.find((session) => session.name === name)!);
 }

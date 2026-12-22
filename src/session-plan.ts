@@ -79,7 +79,7 @@ export type LaunchTarget = Pick<Session, "conversation" | "cwd" | "harness" | "m
   Partial<Session>;
 
 /** The command-line option that requests each launch mode, per harness that has them. */
-const MODE_ARGS: Record<Exclude<Harness, "pi">, Record<LaunchMode, string[]>> = {
+const MODE_ARGS: Record<Exclude<Harness, "pi" | "pi-roam">, Record<LaunchMode, string[]>> = {
   claude: { bypass: ["--dangerously-skip-permissions"], auto: ["--permission-mode", "auto"] },
   codex: { bypass: ["--dangerously-bypass-approvals-and-sandbox"], auto: ["--approve-for-me"] },
   mistral: {
@@ -172,6 +172,7 @@ export function remoteMatches(
   return (
     session.harness === "mistral" ||
     session.harness === "pi" ||
+    session.harness === "pi-roam" ||
     session.remoteRequested === true ||
     (session.harness === "claude" && !settings.claude.remoteControl)
   );

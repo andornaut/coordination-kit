@@ -1,4 +1,5 @@
 // The group of a session in its native app, behind one interface per harness.
+import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { applyClaude, inspectClaude, obstacleClaude } from "./claude-grouping.ts";
@@ -14,7 +15,12 @@ import {
 } from "./coordination-cli.ts";
 import { workspaceCliPath } from "./installed-kits.ts";
 import { frontendFile, readPrivateJson, writePrivate } from "./private-file.ts";
-import { observeSessions, readProcesses, runTmux } from "./session-observation.ts";
+import {
+  missingTmuxServer,
+  observeSessions,
+  readProcesses,
+  runTmux,
+} from "./session-observation.ts";
 import { quote } from "./shell-quote.ts";
 import type {
   CrewList,
@@ -177,12 +183,12 @@ const codex: HarnessGrouping = {
   apply: applyCodex,
 };
 
-/** The grouping of CLIENT, which has no session groups. */
-function ungrouped(client: string): HarnessGrouping {
+/** The grouping of a harness whose sessions are not moved, for REASON. */
+function ungrouped(reason: string): HarnessGrouping {
   const group: Group = {
     state: "unsupported",
     directory: null,
-    reason: `${client} has no session groups`,
+    reason,
   };
   return {
     inspect: async () => group,
@@ -194,8 +200,9 @@ function ungrouped(client: string): HarnessGrouping {
 const GROUPINGS: Record<Harness, HarnessGrouping> = {
   claude,
   codex,
-  mistral: ungrouped("Vibe"),
-  pi: ungrouped("Pi"),
+  mistral: ungrouped("Vibe has no session groups"),
+  pi: ungrouped("Pi has no session groups"),
+  "pi-roam": ungrouped("Pi Roam keeps the session in the project of its app"),
 };
 
 export const groupingFor = (harness: Harness): HarnessGrouping => GROUPINGS[harness];
@@ -237,14 +244,20 @@ export function ownsCaller({ crewList, ports }: GroupingContext, sessions: Sessi
       runsUnder(all, ports.pid ?? process.pid, session) ||
       // The app server, not the frontend, runs the commands of a Codex session.
       (session.harness === "codex" &&
-        (ports.env ?? process.env).CODEX_THREAD_ID === session.conversation),
+        (ports.env ?? process.env).CODEX_THREAD_ID === session.conversation) ||
+      // The server's worker runs those of a Pi Roam session.
+      (session.harness === "pi-roam" &&
+        (ports.env ?? process.env).PI_ROAM_SESSION_ID === session.conversation),
   );
 }
 
 /** Set for a command of runDetached, whose failure nobody sees. */
 export const DETACHED = "WORKSPACE_KIT_DETACHED";
 
-/** Have the tmux server run the Workspace Kit command ARGS, so that it outlives the caller's turn. */
+/**
+ * Have the tmux server run the Workspace Kit command ARGS, so that it outlives the caller's turn. A
+ * workspace whose sessions are all in Pi Roam can have no tmux server.
+ */
 export function runDetached(tmux: Tmux, root: string, args: string[]): void {
   const command = [
     // The server can have the environment of the session that started it.
@@ -261,7 +274,15 @@ export function runDetached(tmux: Tmux, root: string, args: string[]): void {
     .join(" ")
     // tmux expands formats in the command.
     .replaceAll("#", "##");
-  tmux(["run-shell", "-b", `${command} >/dev/null 2>&1`]);
+  try {
+    tmux(["run-shell", "-b", `${command} >/dev/null 2>&1`]);
+  } catch (error) {
+    if (!missingTmuxServer(error)) {
+      throw error;
+    }
+    const options = { detached: true, stdio: "ignore" } as const;
+    spawn("sh", ["-c", command.replaceAll("##", "#")], options).unref();
+  }
 }
 
 /** Regroup the session NAME once it is idle. */

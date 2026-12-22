@@ -51,21 +51,21 @@ one of three ways:
 
 ### Options
 
-| Option                 | Commands                                                                          | Meaning                                                                                                |
-| ---------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `--root DIR`           | All                                                                               | The workspace root; see [Root](#root).                                                                 |
-| `--format json`        | All                                                                               | The output format. JSON is the only format, so it changes nothing. Any other value is a usage error.   |
-| `-h`, `--help`         | All                                                                               | Show the command's help, or the top-level help without a command.                                      |
-| `--crew CREW`, `--all` | All that select sessions                                                          | See [Selection](#selection).                                                                           |
-| `--harness HARNESS`    | `start`, and all that select sessions except `project-check` and `project-assign` | `claude`, `codex`, `mistral` or `pi`. `start` requires it, and elsewhere it limits the selection.      |
-| `--app PATH`           | `init`                                                                            | The primary checkout of an app. Can be given more than once.                                           |
-| `--count N`            | `start`                                                                           | The least number of sessions of the harness in each crew, from 1 to 99. Defaults to 1.                 |
-| `--trust PATH`         | `start`                                                                           | The user agrees that the harness trusts exactly this [directory](#trust). Can be given more than once. |
-| `--now`                | `stop`                                                                            | Interrupt a running turn at once instead of waiting for its end.                                       |
-| `--when-idle`          | `regroup`                                                                         | Wait up to 10 minutes until each session is idle, then regroup it.                                     |
-| `--send`               | `instructions`                                                                    | Send the startup instructions to each verified live session.                                           |
-| `--project ID`         | `project-check`, `project-assign`                                                 | The UUID of an existing native Codex project.                                                          |
-| `--pane %ID`           | `rebind`                                                                          | The tmux pane of the managed Codex frontend.                                                           |
+| Option                 | Commands                                                                          | Meaning                                                                                                      |
+| ---------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `--root DIR`           | All                                                                               | The workspace root; see [Root](#root).                                                                       |
+| `--format json`        | All                                                                               | The output format. JSON is the only format, so it changes nothing. Any other value is a usage error.         |
+| `-h`, `--help`         | All                                                                               | Show the command's help, or the top-level help without a command.                                            |
+| `--crew CREW`, `--all` | All that select sessions                                                          | See [Selection](#selection).                                                                                 |
+| `--harness HARNESS`    | `start`, and all that select sessions except `project-check` and `project-assign` | `claude`, `codex`, `mistral`, `pi` or `pi-roam`. `start` requires it, and elsewhere it limits the selection. |
+| `--app PATH`           | `init`                                                                            | The primary checkout of an app. Can be given more than once.                                                 |
+| `--count N`            | `start`                                                                           | The least number of sessions of the harness in each crew, from 1 to 99. Defaults to 1.                       |
+| `--trust PATH`         | `start`                                                                           | The user agrees that the harness trusts exactly this [directory](#trust). Can be given more than once.       |
+| `--now`                | `stop`                                                                            | Interrupt a running turn at once instead of waiting for its end.                                             |
+| `--when-idle`          | `regroup`                                                                         | Wait up to 10 minutes until each session is idle, then regroup it.                                           |
+| `--send`               | `instructions`                                                                    | Send the startup instructions to each verified live session.                                                 |
+| `--project ID`         | `project-check`, `project-assign`                                                 | The UUID of an existing native Codex project.                                                                |
+| `--pane %ID`           | `rebind`                                                                          | The tmux pane of the managed Codex frontend.                                                                 |
 
 `--root`, `--format`, `--help` and `--version` are global: they may come
 before or after the command, anywhere before `--`.
@@ -431,8 +431,8 @@ or Pi does not trust a directory that `--trust` did not name, `start` asks on
 stderr when stdin and stderr are a terminal. One question lists the directories
 of the selected sessions, for Codex only those that it does not trust, and only `y` or `yes` agrees. Without a terminal the
 session is not started and `directory-not-trusted` gives the command to run once
-the user agrees. A PATH that no selected session uses is a usage error. Vibe asks
-nothing, so it takes no `--trust`. See the
+the user agrees. A PATH that no selected session uses is a usage error. Vibe and Pi Roam
+ask nothing, so they take no `--trust`. See the
 [decision](../design/architecture.md#directory-trust).
 
 ### Prompts and report
@@ -449,6 +449,11 @@ it. It gets no wake, so its orientation names `coordination-kit msg inbox`.
 
 `runner` is a single entry, `kept`, `started` or `blocked`, or `null` when
 `start` left the runner alone. `wakes` has `paused`, `resumed` and any `reason`.
+
+With `--harness pi-roam` it first starts the workspace's
+[Pi Roam server](configuration.md#pi-roam-server) unless it runs. The sessions
+have no `pane`. A created or restored one is live once the server reports it, and
+an archived one is restored.
 
 ## regroup
 

@@ -122,6 +122,24 @@ end hook ends that proof. After Vibe's `/clear` they record the new conversation
 A resumed Vibe conversation can keep its earlier saved directory. Vibe's `/cd`
 within the checkout is supported.
 
+## Set up Pi Roam
+
+1. Choose the server. `default` is the one that plain `pi-roam` starts. A server
+   that already serves another workspace cannot serve this one: set
+   [`harnesses.pi-roam.server`](../reference/configuration.md#pi-roam-server) to
+   another name.
+2. Start it with `pi-roam start --pi SERVER`, open the page it prints, and sign in
+   to a model provider there. Pi Roam does not use the sign-ins of the `pi` program.
+3. Install Coordination Kit's plugin from the root:
+
+   ```sh
+   pi-roam plugin install "$(npx coordination-kit harness extension pi-roam)" --pi SERVER
+   ```
+
+4. Run `workspace-kit start --harness pi-roam`.
+
+After an update of Coordination Kit, run `pi-roam apply --pi SERVER`.
+
 ## Rename the workspace root
 
 Run every command from a plain shell outside the workspace's sessions.

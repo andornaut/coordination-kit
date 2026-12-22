@@ -18,9 +18,9 @@ import {
   countCoordination,
   crewCheck,
   errorMessage,
+  harnessExtension,
   IDENTITY_VARIABLES,
   joinCrew,
-  piExtension,
   readCoordinationStore,
   readCrewList,
   selectedCrews,
@@ -31,6 +31,7 @@ import { deliveryDiagnostics } from "./delivery-runner.ts";
 import { installedMessaging } from "./installed-kits.ts";
 import { owedInstructions, oweInstructions } from "./owed-instructions.ts";
 import { CHANNEL_SERVER, namePrompt } from "./pane-prompt.ts";
+import { launchPiRoam } from "./pi-roam.ts";
 import { frontendFile, writePrivate } from "./private-file.ts";
 import { type Problem, problem, type ProblemCode, restartCommands } from "./problems.ts";
 import {
@@ -266,6 +267,7 @@ export function launchSession(
       codex: [`CODEX_CONTROL_SOCKET=${socket}`],
       mistral: [`COORDINATION_KIT_ROOT=${root}`, `WORKSPACE_KIT_MISTRAL_CREW=${session.crew}`],
       pi: [`COORDINATION_KIT_ROOT=${root}`],
+      "pi-roam": [],
     }[session.harness],
   ];
   const launch = ["env", ...launchEnv, ...launchArgs(session, socket)].map(quote).join(" ");
@@ -307,7 +309,7 @@ export function launchSession(
       }
       tmuxSessions = [];
     }
-    const { name, tmuxSession } = session;
+    const { name, tmuxSession = "" } = session;
     const existing = tmuxSessions.includes(tmuxSession);
     pane = tmux([
       existing ? "new-window" : "new-session",
@@ -535,7 +537,7 @@ export async function launchPlanned(
   context: GroupingContext,
   { create, name, settle }: LaunchRequest,
 ): Promise<Session> {
-  const { crewList, ports, stateDir } = context;
+  const { crewList, ports, settings, stateDir } = context;
   const { codexControlSocket, root } = crewList;
   const { tmux } = ports;
   const current = observeCurrent(context, name);
@@ -549,25 +551,31 @@ export async function launchPlanned(
   }
   let target = planned;
   let work = owedInstructions(stateDir, planned.conversation);
-  if (planned.state !== "live") {
+  // Pi Roam creates a session running.
+  const served = planned.harness === "pi-roam";
+  if (planned.state !== "live" || (served && create)) {
     // Before the join, because a launch without it cannot be verified.
-    const extension = planned.harness === "pi" ? piExtension(ports, root) : undefined;
+    const extension = planned.harness === "pi" ? harnessExtension(ports, root, "pi") : undefined;
     work = joinCrew(ports, root, planned);
     oweInstructions(stateDir, planned.conversation, work);
     // A regroup that was scheduled for the earlier frontend ended with it.
     rmSync(frontendFile(stateDir, planned.conversation, "regroup.json"), { force: true });
-    target = writeLaunchSettings(
-      { stateDir },
-      wakeServer({ root, stateDir }, true, {
-        ...planned,
-        ...(create ? { create } : {}),
-        ...(extension ? { extension } : {}),
-      }),
-      startupInstructions(crewList, planned, work).path,
-      ports.env ?? process.env,
-    );
+    if (!served) {
+      target = writeLaunchSettings(
+        { stateDir },
+        wakeServer({ root, stateDir }, true, {
+          ...planned,
+          ...(create ? { create } : {}),
+          ...(extension ? { extension } : {}),
+        }),
+        startupInstructions(crewList, planned, work).path,
+        ports.env ?? process.env,
+      );
+    }
   }
-  const result = launchSession(target, codexControlSocket, tmux, root);
+  const result = served
+    ? launchPiRoam(ports, crewList, settings, target, create)
+    : launchSession(target, codexControlSocket, tmux, root);
   const launched = result.action === "launch-requested";
   const moving = launched && (target.launchCwd !== undefined || target.remoteControl === true);
   const observe = () => observeCurrent(context, name);

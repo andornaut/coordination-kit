@@ -28,6 +28,7 @@ import {
 } from "./delivery-runner.ts";
 import { owedInstructions } from "./owed-instructions.ts";
 import { classifyPane, PROMPT_REASONS, showsDialog, trustSelection } from "./pane-prompt.ts";
+import { piRoam, type RoamRequest, startPiRoam } from "./pi-roam.ts";
 import { settlePi } from "./pi-start.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
 import {
@@ -63,6 +64,7 @@ import type {
   Regrouped,
   Request,
   Session,
+  SessionSettings,
   Work,
 } from "./types.ts";
 import { withWorkspaceLifecycle, workspaceWakeControl } from "./workspace-lifecycle.ts";
@@ -395,6 +397,7 @@ async function addSession(
   crew: string,
   harness: Harness,
   trust: Trust,
+  settings: SessionSettings,
 ): Promise<string> {
   let conversation: string = randomUUID();
   if (harness === "codex") {
@@ -402,6 +405,19 @@ async function addSession(
     const socket = codexSocket(crewList);
     await trustCodex(ports, crewList, crew, trust);
     conversation = await (ports.codexThreadStart ?? startCodexThread)(socket, codexNativeCwd, base);
+  }
+  if (harness === "pi-roam") {
+    const { app, base, cwd: folder } = crewEntry(crewList, crew);
+    const ask = (request: RoamRequest) => piRoam(ports, crewList, settings, request);
+    const { session } = ask({ op: "create", project: app, folder, name: base });
+    conversation = String(session);
+    try {
+      return joinCrew(ports, crewList.root, { conversation, crew, harness }).name;
+    } catch (error) {
+      // A session outside every crew would stay in Pi Roam.
+      ask({ op: "archive", session: conversation });
+      throw error;
+    }
   }
   return joinCrew(ports, crewList.root, { conversation, crew, harness }).name;
 }
@@ -414,6 +430,7 @@ async function fillCrews(
   harness: Harness,
   count: number,
   trust: Trust,
+  settings: SessionSettings,
 ): Promise<{ added: Set<string>; problems: Problem[] }> {
   const added = new Set<string>();
   const problems: Problem[] = [];
@@ -424,7 +441,7 @@ async function fillCrews(
     try {
       for (let have = members.length; have < count; have++) {
         // eslint-disable-next-line no-await-in-loop
-        added.add(await addSession(ports, crewList, crew, harness, trust));
+        added.add(await addSession(ports, crewList, crew, harness, trust, settings));
       }
     } catch (error) {
       problems.push(
@@ -677,12 +694,16 @@ export async function runStart(ports: Ports, request: Request): Promise<number> 
         codex: codexDirectories(before, crew),
         mistral: [],
         pi: [cwd],
+        "pi-roam": [],
       }[harness];
     });
     const trust = new Trust("ask" in ports ? ports.ask : terminalQuestion(), request, directories);
     if (harness === "codex") {
       (ports.codexServerStart ?? startCodexServer)(env);
       trust.narrow(await untrustedByCodex(ports, before, [...new Set(directories)]));
+    }
+    if (harness === "pi-roam") {
+      (ports.piRoamStart ?? startPiRoam)(settings["pi-roam"].server, env);
     }
     const wakesWerePaused = wake.paused?.() === true;
     const { added, problems: notCreated } = await fillCrews(
@@ -692,6 +713,7 @@ export async function runStart(ports: Ports, request: Request): Promise<number> 
       harness,
       request.count,
       trust,
+      settings,
     );
     const crewList = added.size ? readCrewList(ports, root) : before;
     const context = groupingContext(ports, settings, crewList);

@@ -27,6 +27,7 @@ const workspaceDefaults: SessionSettings & { stopTimeoutSeconds: number } = {
   codex: { mode: "auto" },
   mistral: { mode: "auto" },
   pi: { mode: "bypass" },
+  "pi-roam": { mode: "bypass", server: "default" },
   stopTimeoutSeconds: 60,
 };
 const read = (...crews: FixtureCrew[]) =>
@@ -289,6 +290,7 @@ test("reads schema 6 settings with defaults for every key but the schema", () =>
       codex: { mode: "bypass" },
       mistral: { mode: "auto" },
       pi: { mode: "bypass" },
+      "pi-roam": { mode: "bypass", server: "default" },
       stopTimeoutSeconds: 0,
       deliveryManaged: false,
       deliveryNotify: [],
@@ -331,7 +333,10 @@ test("rejects other schemas, unknown keys and invalid values", () => {
   }
   const harnesses = (value: unknown) => settings({ schema: 6, harnesses: value });
   for (const value of [null, { gemini: {} }]) {
-    assert.throws(() => harnesses(value), /harnesses must contain only claude, codex and mistral$/);
+    assert.throws(
+      () => harnesses(value),
+      /harnesses must contain only claude, codex, mistral and pi-roam$/,
+    );
   }
   for (const claude of [null, { model: "opus" }]) {
     assert.throws(

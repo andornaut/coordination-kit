@@ -25,7 +25,7 @@ import type {
 // Workspace Kit reads Coordination Kit state only through the installed CLI.
 // Each normalise function below is the one place that knows a command's JSON shape.
 
-const HARNESSES: readonly string[] = ["claude", "codex", "mistral", "pi"];
+const HARNESSES: readonly string[] = ["claude", "codex", "mistral", "pi", "pi-roam"];
 export const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
@@ -278,15 +278,17 @@ export function normaliseCrewList(raw: unknown): CrewList {
   return { revision, root, stateDir, codexControlSocket, apps, crews, sessions };
 }
 
-/** The absolute path of the extension that identifies and wakes a Pi session. */
-export function piExtension(ports: Ports, root: string): string {
-  if (ports.piExtension) {
-    return ports.piExtension(root);
+/** The absolute path of the extension or plugin that identifies and wakes the sessions of HARNESS. */
+export function harnessExtension(ports: Ports, root: string, harness: "pi" | "pi-roam"): string {
+  if (ports.harnessExtension) {
+    return ports.harnessExtension(root, harness);
   }
-  const result = runCk(ports, root, ["harness", "extension", "pi"]);
+  const result = runCk(ports, root, ["harness", "extension", harness]);
   const path = result.stdout?.trim();
   if (result.status !== 0 || !absolute(path) || path.includes("\n")) {
-    throw new Error(`coordination-kit harness extension pi failed: ${processFailure(result)}`);
+    throw new Error(
+      `coordination-kit harness extension ${harness} failed: ${processFailure(result)}`,
+    );
   }
   return path;
 }
@@ -573,8 +575,8 @@ export function launchDecision(
     };
   }
   // Vibe proves a conversation only while its frontend runs, so an unknown one resumes. Pi resumes or
-  // creates one by the same option.
-  if (entry.exists === null && harness !== "mistral" && harness !== "pi") {
+  // creates one by the same option, and Pi Roam's server says it itself.
+  if (entry.exists === null && (harness === "claude" || harness === "codex")) {
     return { reason: `Whether conversation ${conversation} exists is unknown` };
   }
   return { create: harness !== "codex" && (fresh || entry.exists === false) };

@@ -1,0 +1,121 @@
+import assert from "node:assert/strict";
+import { join } from "node:path";
+
+import { test, type TestContext } from "vitest";
+
+import { runSessionCommand } from "./sessions.ts";
+import { runStart } from "./start.ts";
+import { runStop } from "./stop.ts";
+import { command } from "./testing/command.ts";
+import { callsOf, crew } from "./testing/coordination-kit.ts";
+import { codes, workspace } from "./testing/workspace.ts";
+
+const sessions = command(runSessionCommand);
+const start = command(runStart, "start");
+const stop = command(runStop, "stop");
+const ROAM = ["--harness", "pi-roam"];
+
+const world = (t: TestContext, settings = {}) =>
+  workspace(t, (dir) => [crew("ada", { cwd: join(dir, "ada") })], settings);
+
+test("start creates a Pi Roam session in the app's project, without tmux, and keeps it", async (t) => {
+  const { clients, roam, root, run, sent, state } = world(t);
+  const first = await run(start, ...ROAM);
+  assert.equal(first.code, 0, JSON.stringify(first.report.problems));
+  const [{ action, created, name, state: shown }] = first.report.sessions;
+  assert.deepEqual([name, shown, action, created], ["ada", "live", "launch-requested", true]);
+  const [[conversation, session]] = [...roam.sessions] as [[string, object]];
+  assert.deepEqual(session, { name: "ada", folder: join(root, "ada"), state: "idle" });
+  assert.equal(state.crews[0]!.sessions[0]!.conversation, conversation);
+  assert.deepEqual(roam.asked[0], {
+    op: "create",
+    project: "ada",
+    folder: join(root, "ada"),
+    name: "ada",
+  });
+  const again = await run(start, ...ROAM);
+  assert.deepEqual([again.code, again.report.sessions[0].action], [0, "preserved"]);
+  assert.deepEqual([clients.length, sent.length, roam.sessions.size], [0, 1, 1]);
+  // A second session gets its own name once it has joined.
+  await run(start, "ada", ...ROAM, "--count", "2");
+  assert.deepEqual(
+    [...roam.sessions.values()].map((entry) => entry.name),
+    ["ada", "ada-2"],
+  );
+});
+
+test("stop waits for the turn, archives the session, and start restores it", async (t) => {
+  const { clock, roam, run, sent } = world(t);
+  await run(start, ...ROAM);
+  const [session] = [...roam.sessions.values()];
+  session!.state = "working";
+  const began = clock.now();
+  clock.at(began + 5000, () => (session!.state = "idle"));
+  const stopped = await run(stop, "ada");
+  assert.equal(stopped.code, 0, JSON.stringify(stopped.report.problems));
+  assert.ok(clock.now() - began >= 5000);
+  assert.deepEqual(stopped.report.sessions, [
+    { name: "ada", crew: "ada", harness: "pi-roam", state: "stopped", endedBy: "archive" },
+  ]);
+  assert.equal(session!.state, "archived");
+  assert.equal((await run(stop, "ada")).report.sessions[0].action, "already-stopped");
+
+  session!.name = "renamed by the user";
+  const restored = await run(start, ...ROAM);
+  assert.deepEqual(
+    [restored.code, restored.report.sessions[0].action, restored.report.sessions[0].created],
+    [0, "launch-requested", false],
+  );
+  assert.deepEqual([session!.state, session!.name, roam.sessions.size], ["idle", "ada", 1]);
+  assert.ok(sent.length >= 1);
+
+  session!.state = "working";
+  const now = await run(stop, "ada", "--now");
+  assert.equal(now.report.sessions[0].interrupted, true);
+});
+
+test("a server that is down, serves another workspace or lost the session blocks it", async (t) => {
+  const { ck, roam, run } = world(t, { harnesses: { "pi-roam": { server: "games" } } });
+  await run(start, ...ROAM);
+  roam.failure = "its socket does not answer: ENOENT";
+  const down = await run(sessions, "status");
+  assert.deepEqual(codes(down.report).slice(0, 1), ["session-blocked"]);
+  assert.match(down.report.problems[0].message, /Pi Roam server games is unavailable: .*ENOENT/);
+  assert.match(
+    down.report.problems[0].message,
+    /pi-roam plugin install '\/kit\/pi-roam' --pi games$/,
+  );
+  assert.equal((await run(stop, "ada")).code, 1);
+
+  roam.failure = undefined;
+  roam.root = "/other";
+  const joins = callsOf(ck, "crew join").length;
+  const other = await run(start, "ada", ...ROAM, "--count", "2");
+  assert.deepEqual(codes(other.report), ["session-not-created", "session-blocked"]);
+  assert.match(other.report.problems[0].message, /serves the workspace \/other/);
+  assert.equal(callsOf(ck, "crew join").length, joins);
+});
+
+test("a session that Pi Roam no longer has is not created again", async (t) => {
+  const { roam, run } = world(t);
+  await run(start, ...ROAM);
+  roam.sessions.clear();
+  const { code, report } = await run(start, ...ROAM);
+  assert.equal(code, 1);
+  assert.match(report.problems[0].message, /Pi Roam has no session .* crew leave ada/);
+  assert.equal(roam.sessions.size, 0);
+});
+
+test("a created session that cannot join its crew is archived", async (t) => {
+  const { ports, roam, run } = world(t);
+  const { ck } = ports;
+  ports.ck = (root, args, env) =>
+    args[1] === "join" ? { status: 1, stderr: "refused" } : ck!(root, args, env);
+  const { code, report } = await run(start, ...ROAM);
+  assert.equal(code, 1);
+  assert.deepEqual(codes(report), ["session-not-created"]);
+  assert.deepEqual(
+    [...roam.sessions.values()].map((entry) => entry.state),
+    ["archived"],
+  );
+});

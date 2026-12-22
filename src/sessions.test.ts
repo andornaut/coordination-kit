@@ -87,7 +87,7 @@ test(
         "status",
       ],
       [["check", "--format=yaml"], "Unsupported --format yaml: only json is supported", "check"],
-      [["start", "app"], "start needs --harness claude, codex, mistral or pi", "start"],
+      [["start", "app"], "start needs --harness claude, codex, mistral, pi or pi-roam", "start"],
       [["start", "--harness", "claude", "--all"], "Unknown option --all for start", "start"],
       [
         ["start", "--harness", "claude", "--count", "0"],
@@ -97,7 +97,7 @@ test(
       [["stop"], "stop needs a selection: stop NAME...|--crew C|--harness H|--all", "stop"],
       [
         ["stop", "--harness", "gemini"],
-        "Unknown harness gemini: use claude, codex, mistral or pi",
+        "Unknown harness gemini: use claude, codex, mistral, pi or pi-roam",
         "stop",
       ],
       [

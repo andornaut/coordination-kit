@@ -157,7 +157,7 @@ function crewCheck(state: FixtureState, addresses: string[]) {
           harness,
           conversation,
           exists:
-            harness === "mistral" || harness === "pi" || code === "codex-socket-unavailable"
+            ["mistral", "pi", "pi-roam"].includes(harness) || code === "codex-socket-unavailable"
               ? null
               : code === undefined,
           running: null,

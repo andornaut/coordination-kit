@@ -7,6 +7,7 @@ import { EXIT_OK, EXIT_PROBLEMS, workspaceRoot } from "./command-line.ts";
 import { codexSocket, errorMessage, readCrewList, selectedSessions } from "./coordination-cli.ts";
 import { stopCommandTimeout, stopManagedRunner, workspaceDk } from "./delivery-runner.ts";
 import { namePrompt } from "./pane-prompt.ts";
+import { piRoam } from "./pi-roam.ts";
 import { problem } from "./problems.ts";
 import {
   DETACHED,
@@ -35,7 +36,7 @@ interface StopResult extends Pick<Session, "crew" | "harness" | "name" | "proble
   state: "stopped" | "blocked";
   action?: "already-stopped";
   /** The step that ended the frontend. */
-  endedBy?: "exit" | "sigterm" | "sigkill";
+  endedBy?: "exit" | "sigterm" | "sigkill" | "archive";
   /** A turn still ran when its time was over. */
   interrupted?: true;
   /** Claude's prompt held text that was not submitted. */
@@ -190,6 +191,9 @@ class Stopper {
       // A frontend that crashed, or an earlier stop, can leave its turn running.
       return session.harness === "codex" ? this.#endTurn(stopped, session.conversation) : stopped;
     }
+    if (session.harness === "pi-roam") {
+      return this.#archive(session, label);
+    }
     const frontend = session.frontendPid === undefined ? undefined : this.#frontend(session, true);
     if (!frontend) {
       const { problemCode, reason } = namePrompt(this.#context.ports.tmux, session);
@@ -227,6 +231,27 @@ class Stopper {
       ...(draft ? { draftLost: true } : {}),
     };
     return session.harness === "codex" ? this.#endTurn(stopped, session.conversation) : stopped;
+  }
+
+  /** Wait for the turn of a Pi Roam session, then archive it, which ends its worker and its wakes. */
+  async #archive(session: Session, label: Pick<Session, "crew" | "harness" | "name">) {
+    const { crewList, ports, settings } = this.#context;
+    let current: Session | undefined = session;
+    const idle = await this.#until(
+      session.state === "live" ? this.#turnMs : 0,
+      () => current?.busy !== true,
+      () => (current = this.#context.observe(session.name)),
+    );
+    if (current?.state !== "live") {
+      return { ...label, state: "blocked" as const, reason: current?.reason };
+    }
+    piRoam(ports, crewList, settings, { op: "archive", session: session.conversation });
+    return {
+      ...label,
+      state: "stopped" as const,
+      endedBy: "archive" as const,
+      ...(idle ? {} : { interrupted: true as const }),
+    };
   }
 
   /** Codex runs turns in its app server, where they outlive the frontend. */
