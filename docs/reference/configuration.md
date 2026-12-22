@@ -54,7 +54,7 @@ A clone of a non-empty remote has its HEAD ref; a clone of an empty remote, or a
 remote was added later, needs `set-head`.
 `status`, `work`, AI review and [crew list](commands.md#crew-list) use the same branch.
 [work sync](commands.md#work-sync) refuses a checkout without a remote with `remote-missing` and
-one with several with `remote-ambiguous`. [work verify](commands.md#work-verify) skips the push
+one with several with `remote-ambiguous`. [work close](commands.md#work-close) skips the push
 check in both cases; for a `done` item it then has no CI to wait for without a remote, and refuses
 several remotes with `remote-ambiguous`.
 
@@ -197,7 +197,7 @@ registry does not bind that role, no report is sent.
 The optional `review` array holds at most one stage, the AI review. An absent field or `[]`
 disables review. [AI review](../guides/ai-review.md#configure-a-review) has an example. Any other
 stage is `config-invalid`: the project merges by its own procedure, and
-[work verify](commands.md#work-verify) closes an item once its commit is on the default branch and
+[work close](commands.md#work-close) closes an item once its commit is on the default branch and
 every CI run passed.
 
 The AI stage, `{"type": "ai", ...}`, runs before an item is ready. `type`, `maxRounds` and
@@ -221,7 +221,7 @@ The AI stage, `{"type": "ai", ...}`, runs before an item is ready. `type`, `maxR
 
 ## CI
 
-[work verify](commands.md#work-verify) waits for every CI run the forge reports on the released
+[work close](commands.md#work-close) waits for every CI run the forge reports on the released
 commit and requires each to pass. There is nothing to configure.
 
 The forge is GitHub: each checkout's remote URL names an `OWNER/REPO` repository on `github.com`.

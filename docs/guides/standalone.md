@@ -20,7 +20,7 @@ declared role without them. A single-role project needs none. The landing exampl
 checkout's one Git remote, whose HEAD ref names the default branch, normally `origin/main`. A
 checkout whose remote was added after `git init` needs `git remote set-head origin --auto`
 ([remote and default branch](../reference/configuration.md#remote-and-default-branch)). Without a
-remote, `check` reports `remote-missing` and `work verify` skips the push check.
+remote, `check` reports `remote-missing` and `work close` skips the push check.
 
 Every role's session runs in the primary checkout on the default branch
 ([role directories](../reference/configuration.md#role-directories)). A role edits there only to
@@ -55,14 +55,15 @@ ck work new ops-0001 --title "Validate service settings" \
 
 `work new` writes the standard [work file](../reference/work-files.md#new-items)
 `docs/work/ops-0001.md` and returns its path as JSON. Without `--approved` the file says
-`status: proposed`. Commit the file to the default branch; the item exists from then on. Once the user agrees to the work,
-start it and create its worktree.
+`status: proposed`. Commit the file to the default branch; the item exists from then on. Once the
+user agrees to the work, take it and create its worktree with the command `work take` prints as
+`next`.
 
 ```sh
 git add docs/work/ops-0001.md
 git commit -m "Add ops-0001"
-ck work start ops-0001
-git worktree add -b ops-0001 .worktrees/ops-0001
+ck work take ops-0001
+git worktree add -b ops-0001 .worktrees/ops-0001 main
 ```
 
 Work in that worktree. Keep the scope. Fill in Verification before editing the role: for example,
@@ -73,7 +74,7 @@ commands. Record each check by reference, such as a CI run or a durable report p
 reviewers can read it. Run `ck check` in the worktree: from a linked worktree it reads that
 worktree's work files and documentation, and from the primary checkout the primary's.
 
-If AI review is required, run `ck work ai-review ops-0001` from the worktree now
+If AI review is required, run `ck work review ops-0001` from the worktree now
 ([AI review](ai-review.md#run-and-resolve-a-review)), then record the candidate ready.
 
 ```sh
@@ -84,7 +85,7 @@ ck work ready ops-0001 \
 ck work show ops-0001
 ```
 
-`work ready` records the summary and evidence references on the item. Use `work cancel ID` once
+`work ready` records the summary and evidence references on the item. Use `work close ID` once
 the work file on the default branch says `cancelled`. To make an item wait for another, block it
 with `ck work block ID --reason TEXT`.
 
@@ -111,11 +112,11 @@ carries it. Once the project authorizes the push, run the following from the pri
 git merge --ff-only ops-0001
 ck check
 git push origin main
-ck work verify ops-0001
+ck work close ops-0001
 ck work show ops-0001
 ```
 
-[`work verify`](../reference/commands.md#work-verify) closes the item once the commit that set its
+[`work close`](../reference/commands.md#work-close) closes the item once the commit that set its
 work file to `done` is on the remote's default branch and its CI runs passed, reached through the
 locally authenticated `gh` CLI. A run that failed or still runs when the wait ends leaves the item
 open and reports the runs under `ci`. At a safe boundary, rerun verification or prepare a fix-forward
@@ -214,7 +215,7 @@ journals. The first sync creates an independent branch, with no history shared w
 branch. Each fetch and push updates the remote-tracking ref, so `git log
 origin/coordination-kit-work` shows the journal as of the last sync. Every reader of the repository can read
 the shared items, so trust its writers with work decisions and restrict branch writes
-accordingly. Session bindings, messages, dispatch paths, holds, block reasons, ready summaries
+accordingly. Sessions, assignments, messages, holds, block reasons, ready summaries
 and evidence references stay local. The CLI never copies the private journal to Git.
 
 ### Resolve divergent work

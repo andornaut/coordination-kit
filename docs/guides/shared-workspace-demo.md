@@ -146,13 +146,13 @@ to start.
 
 ### Builder: claim the item and prepare the change
 
-Read the assignment and set `assignment_id` to its message ID. Start the exact item, close the
+Read the assignment and set `assignment_id` to its message ID. Take the exact item, close the
 assignment message, then make the change in a worker worktree
 ([role directories](../reference/configuration.md#role-directories)).
 
 ```sh
 ck msg inbox
-ck work start dashboard:dash-0001
+ck work take dashboard:dash-0001
 ck msg close "${assignment_id:?}" --work dashboard:dash-0001
 cd "$app"
 git worktree add -b dash-0001 .worktrees/dash-0001
@@ -191,19 +191,19 @@ ck msg close "${review_id:?}" --work dashboard:dash-0001
 ### Builder: verify the published revision and close the item
 
 Set `candidate` to the same revision and confirm it is the integrated and published head, then
-close the item with `work verify`.
+close the item with `work close`.
 
 ```sh
 cd "$app"
 git fetch origin main
 test "$(git rev-parse main)" = "$candidate"
 test "$(git rev-parse origin/main)" = "$candidate"
-ck work verify dashboard:dash-0001
+ck work close dashboard:dash-0001
 ck work show dashboard:dash-0001
 ck work list dash-0001
 ```
 
-`work verify` finds the commit that set the work file to `done`, confirms that the remote default
+`work close` finds the commit that set the work file to `done`, confirms that the remote default
 branch contains it, waits for its CI runs (a remote outside GitHub has none) and records the item
 done with that commit. `work show` reports the finished store record with `commit` set to the
 candidate, and `work list` shows `dash-0001` with milestone `done`.

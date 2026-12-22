@@ -105,7 +105,7 @@ Coordination Kit writes these kinds:
 | Questions | `question.opened`, `question.answer-recorded`, `question.answer-work`, `question.answered`, `question.projection`, `question.cancelled` |
 | Holds     | `hold.set`, `hold.released`                                                                                                             |
 | Sessions  | `session.started`, `session.left`                                                                                                       |
-| Work      | `work.started`, `work.blocked`, `work.unblocked`, `work.ready`, `work.finished`                                                         |
+| Work      | `work.started`, `work.taken`, `work.dropped`, `work.blocked`, `work.unblocked`, `work.ready`, `work.finished`                           |
 | Names     | `name.renamed`, `app.retired`                                                                                                           |
 
 A kind without a projection is still stored and chained, so a later projection can read it on its
@@ -380,7 +380,7 @@ ID again with the same owner, scope and reason while it is active is a no-op; an
 including after release, is `id-conflict`. `hold release HOLD_ID` releases a hold for its owner or
 the operator (`not-owner` otherwise); a repeat is a no-op.
 
-A role or app hold withholds wakes to each role it holds. `work start` refuses an item that a hold
+A role or app hold withholds wakes to each role it holds. `work take` refuses an item that a hold
 covers (`work-held`): a role hold covers the items its role owns, an app hold every item of its
 app, and a work hold its item. Releasing a hold attempts one guarded wake of each role it held.
 
@@ -466,28 +466,32 @@ operator writes (`not-owner` otherwise). The work file is read from the checkout
 branch (`work-file-missing` when absent, `work-file-invalid` when it is not a regular file, lacks
 valid front matter or names another ID, or Git cannot read it, with the cause as its `reason`).
 
-| Verb                                       | Event            | Rule                                                                                                                    |
-| ------------------------------------------ | ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| [`work start`](commands.md#work-start)     | `work.started`   | Status `proposed` or `approved` (`work-not-open`), no covering hold (`work-held`). Another parent is `parent-conflict`. |
-| [`work block`](commands.md#work-block)     | `work.blocked`   | Not finished. A named owner must be a registered role (`owner-unregistered`).                                           |
-| [`work unblock`](commands.md#work-unblock) | `work.unblocked` | Clears the open block.                                                                                                  |
-| [`work ready`](commands.md#work-ready)     | `work.ready`     | Started (`work-not-started`), not blocked (`work-blocked`), not finished, and its AI review passed when required.       |
-| [`work verify`](commands.md#work-verify)   | `work.finished`  | See [verify and close](#verify-and-close).                                                                              |
-| [`work cancel`](commands.md#work-cancel)   | `work.finished`  | The work file says `cancelled` (`work-not-cancelled`).                                                                  |
+| Verb                                       | Event                        | Rule                                                                                                                                                        |
+| ------------------------------------------ | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`work take`](commands.md#work-take)       | `work.started`, `work.taken` | Status `proposed` or `approved` (`work-not-open`), no covering hold (`work-held`). The first take adds `work.started`. Another parent is `parent-conflict`. |
+| [`work drop`](commands.md#work-drop)       | `work.dropped`               | The session that has the item, or the operator (`work-taken`).                                                                                              |
+| [`work block`](commands.md#work-block)     | `work.blocked`               | Not finished. A named owner must be a registered crew (`owner-unregistered`).                                                                               |
+| [`work unblock`](commands.md#work-unblock) | `work.unblocked`             | Clears the open block.                                                                                                                                      |
+| [`work ready`](commands.md#work-ready)     | `work.ready`                 | Started (`work-not-started`), not blocked (`work-blocked`), not finished, and its AI review passed when required.                                           |
+| [`work close`](commands.md#work-close)     | `work.finished`              | See [close](#close).                                                                                                                                        |
+
+`work.taken` records `{repository, id, session, harness, conversation}`, and `work.dropped`
+`{repository, id, session}`. A take from another session, a drop and `session.left` move the
+assignee to the record's `previous`. `work sync` shares `work.started` without the session.
 
 Reasons and references are single lines and refused when secret-shaped (`secret-shaped-text`).
 
-A new block naming a role sends that role a notice, and a child becoming ready sends its parent's
+A new block naming a crew sends that crew a notice, and a child becoming ready sends its parent's
 owner a notice. The transition and its notice commit together, then one guarded wake follows. A
 repeated transition writes nothing.
 
-### Verify and close
+### Close
 
-`work verify WORK` closes a `done` item once it is released and a `superseded` item once a
-successor names it; see [work verify](commands.md#work-verify).
+`work close WORK` closes a `done` item once it is released, a `superseded` item once a successor
+names it, and a `cancelled` item; see [work close](commands.md#work-close).
 
 The `work.finished` payload is `{repository, id, owner, sha}` for `done`, where `repository` holds
 the app ID and `sha` the released commit; it adds `status` for `cancelled`, and `status` and
 `successors` for `superseded`. A record's `commit` is that `sha`. A record's `state` is `finished`, else `blocked`, else `ready`, else `started`, else `recorded`.
-`work show` prints the owner, the work file's status and title, the record or null, and the
-covering holds. `work history` prints the item's events in order.
+`work show` prints the owner, the work file's status and title, the record or null, the covering
+holds, the assignment, the branch and the worktree. `work history` prints the item's events in order.

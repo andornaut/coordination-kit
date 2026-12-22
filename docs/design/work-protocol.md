@@ -8,13 +8,13 @@ and the owner commits; the file's status records its approval, and starting it a
 
 An item is done when it is released: the commit that set its work file to `done` is on the
 remote's default branch and every [CI](../reference/configuration.md#ci) run the forge reports on
-it passed. `work verify` checks that and records the commit on the close; nothing records stages
+it passed. `work close` checks that and records the commit on the close; nothing records stages
 or shipment by hand, and `work list` reads the work files and those records without walking Git
 history. Deployment and acceptance follow under the project's own process.
 
 Items land through the forge or a fast-forward push of the default branch, by the project's own
 procedure, so no merge setting or check list is configured. Coordination Kit records the candidate
-with `work ready` and observes the landing with `work verify`.
+with `work ready` and observes the landing with `work close`.
 
 The optional [review stage](../reference/configuration.md#review) in `coordination-kit.json` runs
 AI review before ready. An item's AI override affects only that stage.

@@ -124,14 +124,14 @@ checkout's `HEAD`. Use the [CLI helper](getting-started.md#define-the-cli-helper
 with the workspace or project root.
 
 ```sh
-ck work ai-review dashboard:dash-0001
+ck work review dashboard:dash-0001
 ck work ready dashboard:dash-0001
 ```
 
 When `work ready` refuses with `ai-review-required`, it names the review command
 to run. Run it from the same checkout.
 
-Read the structured review result before continuing. `work ai-review` exits 0 for `off`,
+Read the structured review result before continuing. `work review` exits 0 for `off`,
 `passed` and `advisory`, and 1 otherwise.
 
 - `off` means no AI review ran. Check the item override and configured stages.

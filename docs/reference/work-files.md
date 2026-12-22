@@ -58,7 +58,7 @@ to the work file. Keep related and superseded IDs in front matter for tools that
 | `ai-review`  | `required` or `off` overrides the [project AI review default](../guides/ai-review.md#decide-when-to-review).                     |
 
 Without `owner`, the item belongs to the app's only role; an app with several roles has no
-default. `check`, `work start`, `work show`, `work list` and
+default. `check`, `work take`, `work show`, `work list` and
 `work new --owner` resolve the address the same way; a bare role name such as `builder` names no
 role. An item whose owner resolves to no role is refused with `owner-unresolved`, and `check`
 reports an `owner` that names no role of the app as `field-invalid`.
@@ -117,8 +117,7 @@ separate journals. The remote is the checkout's only Git remote; see
 
 An item is done once it is released: its work file says `done` on the default branch, that commit
 is on the remote's default branch, and every CI run on it passed. Its owner closes it, and a
-`superseded` item, with [work verify](commands.md#work-verify); a `cancelled` item closes with
-[work cancel](commands.md#work-cancel).
+`superseded` or `cancelled` item, with [work close](commands.md#work-close).
 
 ## check
 

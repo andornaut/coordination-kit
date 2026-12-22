@@ -12,7 +12,7 @@ usage errors that name the problem and the help to read.
 ## Usage
 
 The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It uses Git and
-`flock`, and `gh` for the optional CI wait of [work verify](#work-verify).
+`flock`, and `gh` for the optional CI wait of [work close](#work-close).
 
 ### Global options
 
@@ -109,8 +109,8 @@ problem fails the result and a warning does not. Every command follows one exit 
 
 Commands whose normal result can be negative print their report and exit 1 with nothing on
 stderr: [check](#check) and [crew check](#crew-check) with problems,
-[work ai-review](#work-ai-review) with findings or `needs-decision`,
-[work verify](#work-verify) with CI runs that have not passed, and
+[work review](#work-review) with findings or `needs-decision`,
+[work close](#work-close) with CI runs that have not passed, and
 [work sync](#work-sync) with conflicting or invalid items, and each
 [work transition](#sync-after-a-transition) whose sync needs handling. [status](#status) exits 0 whenever it prints a report and
 marks a partial one with `complete: false`. Retry only a transient exit 1, which prints on stderr. A refusal line may add
@@ -299,6 +299,9 @@ the session start and prints its orientation:
   messages that wait for this session. `next` names the next command: `msg inbox` with such
   messages, else `question list` with pending questions, else `work show ITEM` for the
   session's first item, else null.
+- `items` are the open items the session has. `lost` are those another session, named in
+  `session`, took from it since its last start and still has; the join records a new start, so the
+  next join lists none.
 - `CREW` is `APP/CREW`, `APP` of a single-crew app, or `APP --default-crew` for the app's default
   crew. `APP` of an app with several crews is `role-ambiguous`.
 - A session that is already a member resumes. An address of another crew is `session-in-crew`, with
@@ -335,8 +338,8 @@ coordination-kit crew leave [SESSION]
 
 Removes the calling session, or the named one, from its crew and removes its wake files. The store
 records the leave: the open messages sent to that session alone close, it leaves each broadcast,
-the messages it had taken return to `sent` and wake a running session of the crew, and its pending
-questions pass to the lead. Prints
+the messages it had taken return to `sent` and wake a running session of the crew, its items have no
+session, and its pending questions pass to the lead. Prints
 `{schema: 1, session, crew, lead}`, where `lead` is the crew's lead afterwards or null. A session
 may name itself; naming another needs the operator or a session of the app at `.`
 (`crew-not-authorized`). The operator must name a session (`session-required`); an unknown name is
@@ -546,7 +549,7 @@ another event.
       {
         "id": "game:g-0001",
         "kind": "work",
-        "settle": "work verify game:g-0001, or work cancel game:g-0001"
+        "settle": "work close game:g-0001"
       }
     ]
   }
@@ -755,7 +758,7 @@ Sets a hold owned by the caller. `TARGET` is `APP/ROLE` for one role, `APP` for 
 app (scope `app:APP`, which also holds roles added to the app later), or `APP:WORK_ID` for one work
 item. Without `HOLD_ID` the ID is generated as `h-<owner>-<n>`, the owner's address with slashes
 and underscores as dashes. Until it is released, a hold withholds wakes of each role it holds and
-refuses `work start` of each item it covers: the item itself, or any item a held role owns.
+refuses `work take` of each item it covers: the item itself, or any item a held crew owns.
 `crew join` counts a crew's active holds.
 
 ### hold release
@@ -783,14 +786,19 @@ app or role is still listed without the filter.
 A work item is described by its work file on the app's default branch (see
 [work files](work-files.md)), which [work new](#work-new) writes. An absent work file is
 `work-file-missing`; one that is not a regular file, lacks valid front matter or names another ID,
-or that Git cannot read, is `work-file-invalid`, whose `reason` names the cause. Writes accept the
-item's owner or the operator (`not-owner`). Each write prints one JSON object with `duplicate` and
-the item's store `record`.
+or that Git cannot read, is `work-file-invalid`, whose `reason` names the cause. Writes accept a
+session of the item's owner crew or the operator (`not-owner`). Each write prints one JSON object
+with `duplicate`, the item's store `record` and `next`, the next command for the caller or null.
+
+An item is assigned to at most one session, and a session may hold several items. The assignment
+belongs to the session while it runs: an item whose session does not run, or has left, is free for
+another session of the crew to take. Nothing is written when a session stops. A blocked item keeps
+its session. Assignments stay in this store; [work sync](#work-sync) does not share them. No command
+creates, resets or deletes an item's branch or worktree.
 
 ### Sync after a transition
 
-`work new`, `start`, `block`, `unblock`, `ready`, `verify` and `cancel` add `sync` to their
-output. It is null when the app does not set [`workSync`](configuration.md#apps-and-roles); the
+`work new`, `take`, `drop`, `block`, `unblock`, `ready` and `close` add `sync` to their output. It is null when the app does not set [`workSync`](configuration.md#apps-and-roles); the
 command then never runs a sync. Otherwise the command runs [work sync](#work-sync) after it records
 its change, and `sync` reports the result. A failed sync never undoes the recorded change.
 
@@ -825,7 +833,9 @@ coordination-kit work list --state closed [--since ISO_TIMESTAMP] [--audit]
 ```
 
 Lists the open work of every configured app: each item with its app, title, owner, milestone,
-`blocked`, `closedAt` and `commit`. An open item is a work file on the default branch, joined with
+`blocked`, `closedAt`, `commit`, `assignee` and `started`. `assignee` is `{session, running}` or
+null, where `running` is null when it cannot be told; `started` is true once a session first took
+the item. An open item is a work file on the default branch, joined with
 its [store work record](store.md), whose milestone is not `done`, `declined`, `cancelled` or
 `superseded`. A store record without a work file keeps its item, except the records of an app
 [retired](#app-retire) and not configured again. Prints
@@ -845,7 +855,7 @@ complete}`, with `since` normalized to UTC (null without `--since`). `--state` i
 default) or `closed`; `TEXT` takes no `--state`, and `--since` and `--audit` need
 `--state closed`.
 
-`commit` is the released commit [work verify](#work-verify) recorded for a done item, else null.
+`commit` is the released commit [work close](#work-close) recorded for a done item, else null.
 `apps` lists every configured app as `{app, name, path, checkout, roles, status, reason, main}`,
 where `main` is the default branch's commit. Several apps may share a checkout. Each checkout is
 read at its local [default branch](configuration.md#remote-and-default-branch) with no fetch and no
@@ -861,7 +871,7 @@ A work-file item takes the first milestone that applies:
 2. `superseded`: front matter `superseded`, or an active work file on the default branch names it in
    `supersedes`.
 3. `cancelled`, `declined` or `done`: the front-matter status.
-4. `ready`, then `in-progress`: the store recorded the item ready, or started.
+4. `ready`, then `in-progress`: the store recorded the item ready, or a session took it.
 5. `approved`, then `proposed` for `proposed` or any other value.
 
 An open item is `blocked` when its store record has an open block.
@@ -872,12 +882,21 @@ An open item is `blocked` when its store record has an open block.
 coordination-kit work show WORK
 ```
 
-Prints `{schema, app, id, owner, workFile, record, holds}`: the item's owner, its work file's
-`{path, status, title}`, its full store record, null without one, and covering holds. The
-record is `{repository, id, owner, state, parent, children, startedAt, readyAt, finishedAt,
-finishedStatus, successors, block, commit, dispatch?, updatedAt}`. A store record whose
+Prints `{schema, app, id, owner, workFile, record, holds, assignee, previous, branch, worktree}`:
+the item's owner, its work file's `{path, status, title}`, its store record, null without one,
+and covering holds. The record is `{repository, id, owner, state, parent, children, startedAt,
+readyAt, finishedAt, finishedStatus, successors, block, commit, updatedAt}`. A store record whose
 work file is no longer on the default branch prints with `workFile: null`; without a record, that
 item is `work-file-missing`.
+
+- `assignee`: `{session, harness, conversation, takenAt, running}`, or null when no session has the
+  item. `running` is null when it cannot be told.
+- `previous`: the sessions that had the item, oldest first, as `{session, harness, conversation,
+takenAt, droppedAt}`. Harness and conversation identify a session, since a name can be reused.
+- `branch`: the item's branch, named after its ID, in the app's checkout, or null when it does not
+  exist.
+- `worktree`: `{path, dirty}` for the worktree on that branch, or null; `dirty` is whether it has
+  uncommitted changes.
 
 ### work history
 
@@ -905,20 +924,45 @@ is the app's default role: its configured `defaultRole`, or the only role of a s
 `--ai-review` overrides the configured
 [AI review](configuration.md#review) for this item. An ID with a work file on the default branch
 or in the worktree is `work-file-exists`, and one the store records as work is `work-exists`.
-Prints `{schema, app, id, path, status, sync}`.
+Prints `{schema, app, id, path, status, next, sync}`, where `next` is `work take APP:WORK_ID`, to
+run once the file is committed.
 
-### work start
+### work take
 
 ```text
-coordination-kit work start WORK [--parent [APP:]WORK_ID] [--dispatch SESSION_OR_CHECKOUT]
+coordination-kit work take WORK [--parent [APP:]WORK_ID] [--session NAME] [--reassign]
 ```
 
-Starts an open item, one whose work file is `proposed` or `approved` (`work-not-open`), and
-approves it. A covering work, role or app hold refuses it (`work-held`), as does a pending question
-that names it in `--depends-on` (`work-question-pending`). `--parent` links the parent, an item of
-a configured app whose work file is on its default branch (`parent-missing`); the item itself or a
-malformed reference is `invalid-parent`, and another parent is `parent-conflict`. `--dispatch`
-notes the worker's session or checkout; a different note on a repeat is `dispatch-conflict`.
+Assigns an open item, one whose work file is `proposed` or `approved` (`work-not-open`), to the
+calling session. The first take starts the item and approves a proposed one. Taking an item the
+session already has writes nothing. A covering work, crew or app hold refuses it (`work-held`), as
+does a pending question that names it in `--depends-on` (`work-question-pending`). `--parent` links
+the parent, an item of a configured app whose work file is on its default branch
+(`parent-missing`); the item itself or a malformed reference is `invalid-parent`, and another parent
+is `parent-conflict`.
+
+An item another session has is `work-taken`, whose `reason` names that session, while that session
+runs, and `work-assignee-unknown` when that cannot be told. An item whose session does not run is
+taken over. `--reassign` takes it in every case. The session that had it moves to `previous`, and
+the next `crew join` or `crew check` of that session lists the item under `lost`.
+
+`--session NAME` assigns the item to the named session of the owner crew, for the operator or a
+session of the app at `.` (`crew-not-authorized`); an unknown name is `session-unknown`, and a
+session of another crew is `not-owner`. The operator without `--session` is `session-required`.
+
+Prints the [work show](#work-show) fields. `next` is the `git worktree add` command that creates
+`.worktrees/WORK_ID` on branch `WORK_ID` in the app's checkout when no worktree has that branch,
+else `work review APP:WORK_ID`.
+
+### work drop
+
+```text
+coordination-kit work drop WORK
+```
+
+Gives up the item: it keeps its history and state and has no session. Only the session that has it,
+or the operator, may (`work-taken` otherwise). An item that no session has writes nothing. `next` is
+null.
 
 ### work file
 
@@ -935,8 +979,9 @@ root, such as `docs/work/ck-0001.md`.
 coordination-kit work block WORK --reason TEXT [--owner ADDRESS]
 ```
 
-Records the item blocked with a reason and, optionally, the address of the registered role that
-can clear it (`owner-unregistered` otherwise), which gets a notice.
+Records the item blocked with a reason and, optionally, the address of the crew that can clear it
+(`owner-unregistered` otherwise), which gets a notice. The item keeps its session. `next` is
+`work unblock APP:WORK_ID`.
 
 ### work unblock
 
@@ -944,12 +989,12 @@ can clear it (`owner-unregistered` otherwise), which gets a notice.
 coordination-kit work unblock WORK
 ```
 
-Clears the item's open block.
+Clears the item's open block. `next` is `work review APP:WORK_ID`.
 
-### work ai-review
+### work review
 
 ```text
-coordination-kit work ai-review WORK
+coordination-kit work review WORK
 ```
 
 Runs the configured [AI review](../guides/ai-review.md) of the checkout `HEAD` against its merge
@@ -967,7 +1012,9 @@ problem, or a reviewer skill that is missing, empty, too large or not a regular 
 empty scope is `ai-review-scope-unavailable` with its cause. The result's `reviewers` lists each reviewer that ran, with its
 `harness` and `model`. A reviewer runs only on the harnesses its `model` object names. When no reviewer
 runs, it refuses with `ai-review-no-reviewer` (exit 3). See
-[reviewers per harness](../guides/ai-review.md#choose-reviewers-per-harness).
+[reviewers per harness](../guides/ai-review.md#choose-reviewers-per-harness). `next` is
+`work ready APP:WORK_ID --summary TEXT --evidence REF` when the review passed, is advisory or is
+off, else null.
 
 ### work ready
 
@@ -977,23 +1024,24 @@ coordination-kit work ready WORK --summary TEXT --evidence REF ...
 
 Records a started item ready for integration after its required AI review, which refuses with
 `ai-review-no-reviewer` when no reviewer runs on the review's harness. Like
-[work ai-review](#work-ai-review), it runs in a worktree of the app's checkout
+[work review](#work-review), it runs in a worktree of the app's checkout
 (`work-checkout-mismatch`). `--summary` says what the
 candidate does in one line, and each `--evidence` names a check that passed by reference, such as
 `ci:run-42` or a URL, without whitespace (`invalid-ref`). The item records both on its
-`work.ready` event, which [work history](#work-history) prints. An item started with `--parent`
+`work.ready` event, which [work history](#work-history) prints. An item taken with `--parent`
 notifies the parent item's owner. The item then lands through the forge or a fast-forward push of
-the default branch, by the project's own procedure, and [work verify](#work-verify) closes it.
+the default branch, by the project's own procedure, and [work close](#work-close) closes it, which
+`next` names.
 
-### work verify
+### work close
 
 ```text
-coordination-kit work verify WORK [--ci-timeout DURATION]
+coordination-kit work close WORK [--ci-timeout DURATION]
 ```
 
-Closes an item whose work file on the app's
-[default branch](configuration.md#remote-and-default-branch) is `done` or `superseded`
-(`work-not-done` otherwise). A `done` item is released: its released commit, the newest commit on
+Closes an item as its work file on the app's
+[default branch](configuration.md#remote-and-default-branch) says: `done`, `superseded` or
+`cancelled` (`work-not-done` otherwise). A `done` item is released: its released commit, the newest commit on
 the default branch that set the work file to `done` (`work-merge-unobserved` without one), is on
 the remote's default branch (`work-not-pushed` otherwise; a checkout without a remote skips this)
 and every
@@ -1007,17 +1055,9 @@ of the wait have passed, so the forge can register its runs, and then passes; wi
 `--ci-timeout 0` it passes at once, and with a timeout under `2m` it stays pending. A remote that
 names no forge has nothing to wait for. While a
 run has failed or still runs at the end of the wait, the item stays open: the report's `ci` gives
-the commit, its `state` (`failed` or `pending`) and each run's `name` and `state`, and the command
-exits 1. A `superseded` item needs a successor on that branch that names it
-(`successor-missing`).
-
-### work cancel
-
-```text
-coordination-kit work cancel WORK
-```
-
-Closes a work-file item whose file on the default branch says `cancelled`.
+the commit, its `state` (`failed` or `pending`) and each run's `name` and `state`, `next` repeats
+the command, and the command exits 1. A `superseded` item needs a successor on that branch that
+names it (`successor-missing`). A `cancelled` item closes at once.
 
 ### work sync
 
