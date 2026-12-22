@@ -819,7 +819,7 @@ test("regroup refuses a root whose path has glob characters", async (t) => {
   assert.throws(() => statSync(groupDir(root)), /ENOENT/);
 });
 
-test("a Codex frontend that waits at its trust prompt is blocked with that reason everywhere", async (t) => {
+test("a Codex frontend that waits at a prompt is blocked with that reason everywhere", async (t) => {
   const { extra, ports, run, state } = workspace(t, ["codex"]);
   const [codex] = state.crews as [any];
   codex.sessions[0].harness = "codex";
@@ -851,8 +851,9 @@ test("a Codex frontend that waits at its trust prompt is blocked with that reaso
     if (name === "send-keys" || name === "if-shell") {
       keys.push(name);
     }
-    return name === "capture-pane" ? "Do you trust the contents of this directory?" : "";
+    return name === "capture-pane" ? screen : "";
   };
+  let screen = "Do you trust the contents of this directory?";
   for (const [command, ...args] of [
     [start, "codex", "--harness", "codex"],
     [start, "codex", "--harness", "codex"],
@@ -865,5 +866,11 @@ test("a Codex frontend that waits at its trust prompt is blocked with that reaso
     assert.match(found.message, /Directory-trust prompt is waiting for the user/);
     assert.doesNotMatch(found.message, /undefined/);
   }
+  screen = `  This conversation is archived\n  ${conversation(0)}\n\n› 1. Unarchive and resume\n  2. Cancel`;
+  const { report } = await run(start, "codex", "--harness", "codex");
+  assert.match(
+    report.problems[0].message,
+    /archived, and Codex asks the user whether to unarchive/,
+  );
   assert.deepEqual(keys, []);
 });

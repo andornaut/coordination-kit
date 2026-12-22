@@ -28,9 +28,10 @@ const MOVE_DIALOG: TrustDialog = {
   yes: "Yes, move here",
 };
 
-export type PaneKind = "channels" | "other-prompt" | "trust" | "none";
+export type PaneKind = "archived" | "channels" | "other-prompt" | "trust" | "none";
 
 export const PROMPT_REASONS: Record<Exclude<PaneKind, "none">, string> = {
+  archived: "The conversation is archived, and Codex asks the user whether to unarchive it",
   channels: "The development-channels prompt is waiting for the user",
   trust: "Directory-trust prompt is waiting for the user",
   "other-prompt": "An unrecognized prompt is waiting for the user",
@@ -53,6 +54,13 @@ export function classifyPane(text: string, channel: string | undefined): PaneKin
     (lines.includes(MOVE_DIALOG.title) && lines.some((line) => line.endsWith(MOVE_DIALOG.no)))
   ) {
     return "trust";
+  }
+  // Codex 0.179.0 asks this when it resumes one, and shows the other line when one is archived while open.
+  if (
+    lines.includes("This conversation is archived") ||
+    lines.some((line) => line.startsWith("This thread was archived"))
+  ) {
+    return "archived";
   }
   if (lines.some((line) => /^❯\s*\d+\.\s/.test(line))) {
     return "other-prompt";
