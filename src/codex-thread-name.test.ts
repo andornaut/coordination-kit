@@ -93,52 +93,61 @@ function controlSocket(reply: Reply, options: { accept?: string } = {}) {
   return { transport, messages, opcodes, closed: () => closed };
 }
 
-test("groups an exact idle Codex conversation with bounded readback and preserves its project", async () => {
-  const target = { threadId, cwd: "/checkout", nativeCwd: "/workspace" };
-  let changed = false;
-  let readsAfterWrite = 0;
-  let verifications = 0;
-  const fixture = controlSocket(({ id, method, params }) => {
-    if (method === "initialize") {
-      return [{ id, result: { userAgent: "codex-tui/0.179.0" } }];
-    }
-    if (method === "thread/read") {
-      const cwd = changed && ++readsAfterWrite > 1 ? target.nativeCwd : target.cwd;
-      return [
-        {
-          id,
-          result: {
-            thread: { id: threadId, cwd, source: "cli", projectId: null, status: { type: "idle" } },
+test.each(["idle", "systemError"])(
+  "groups an exact Codex conversation in state %s with bounded readback",
+  async (type) => {
+    const target = { threadId, cwd: "/checkout", nativeCwd: "/workspace" };
+    let changed = false;
+    let readsAfterWrite = 0;
+    let verifications = 0;
+    const fixture = controlSocket(({ id, method, params }) => {
+      if (method === "initialize") {
+        return [{ id, result: { userAgent: "codex-tui/0.179.0" } }];
+      }
+      if (method === "thread/read") {
+        const cwd = changed && ++readsAfterWrite > 1 ? target.nativeCwd : target.cwd;
+        return [
+          {
+            id,
+            result: {
+              thread: { id: threadId, cwd, source: "cli", projectId: null, status: { type } },
+            },
           },
+        ];
+      }
+      if (method === "thread/settings/update") {
+        assert.deepEqual(params, { threadId, cwd: target.nativeCwd });
+        changed = true;
+        return [{ id, result: {} }];
+      }
+      return undefined;
+    });
+    assert.equal(
+      await groupCodexThread(
+        () => fixture.transport,
+        1000,
+        socket,
+        target,
+        () => {
+          verifications++;
         },
-      ];
-    }
-    if (method === "thread/settings/update") {
-      assert.deepEqual(params, { threadId, cwd: target.nativeCwd });
-      changed = true;
-      return [{ id, result: {} }];
-    }
-    return undefined;
-  });
-  assert.equal(
-    await groupCodexThread(
-      () => fixture.transport,
-      1000,
-      socket,
-      target,
-      () => {
-        verifications++;
-      },
-    ),
-    "set",
-  );
-  assert.equal(verifications, 2);
-  assert.equal(readsAfterWrite, 2);
-});
+      ),
+      "set",
+    );
+    assert.equal(verifications, 2);
+    assert.equal(readsAfterWrite, 2);
+  },
+);
 
-test("defers active Codex conversations and refuses an unrelated checkout", async () => {
+test("defers Codex conversations in other states and refuses an unrelated checkout", async () => {
   const target = { threadId, cwd: "/checkout", nativeCwd: "/workspace" };
-  for (const cwd of [target.cwd, "/other"]) {
+  for (const [cwd, status] of [
+    [target.cwd, { type: "active" }],
+    [target.cwd, { type: "notLoaded" }],
+    [target.cwd, { type: "later" }],
+    [target.cwd, undefined],
+    ["/other", { type: "active" }],
+  ] as const) {
     const fixture = controlSocket(({ id, method }) => {
       if (method === "initialize") {
         return [{ id, result: { userAgent: "codex-tui/0.179.0" } }];
@@ -153,7 +162,7 @@ test("defers active Codex conversations and refuses an unrelated checkout", asyn
                 cwd,
                 source: "cli",
                 projectId: null,
-                status: { type: "active" },
+                status,
               },
             },
           },

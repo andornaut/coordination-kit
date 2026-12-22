@@ -48,8 +48,9 @@ function withThread<T>(
   });
 }
 
+/** A thread whose last turn failed, for example on a usage limit, runs no turn either. */
 const isIdle = ({ status }: Record<string, unknown>): boolean =>
-  isObject(status) && status.type === "idle";
+  isObject(status) && (status.type === "idle" || status.type === "systemError");
 
 export async function groupCodexThread(
   open: (socket: string) => Transport,
