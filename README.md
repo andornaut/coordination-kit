@@ -66,9 +66,8 @@ needs a Git remote whose HEAD ref names the default branch. A clone has one; aft
 
 [Getting started](docs/guides/getting-started.md) covers several crews, shared workspaces and the first work item.
 
-To have an agent do the setup, give it this README or install the
-[agent-kits skill](https://github.com/andornaut/dotfiles/blob/main/root/%24HOME/.agents/skills/agent-kits/SKILL.md),
-which chooses the kit.
+To have an agent do the setup, give it this README. For a workspace whose agents run in tmux sessions, use the
+[workspace-kit-setup skill](https://github.com/andornaut/workspace-kit/blob/main/skills/workspace-kit-setup/SKILL.md).
 
 ## Safety
 
