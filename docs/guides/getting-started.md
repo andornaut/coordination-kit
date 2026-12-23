@@ -62,9 +62,12 @@ pauses wakes and stops the workspace, and the next verified `start` resumes both
 
 [Delivery Kit](https://github.com/andornaut/delivery-kit) is an optional add-on for scheduled, checked
 delivery. Follow
-[its guide for a workspace](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/getting-started.md#an-existing-coordination-kit-workspace)
+[its guide for a workspace](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/getting-started.md#a-workspace)
 to install it and to give an app a `delivery-kit.json`. For a runner that Workspace Kit starts and stops,
 also set [`delivery.managed`](../reference/configuration.md#delivery) to `true`.
+
+[Remove Delivery Kit](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/operations.md#remove-delivery-kit)
+gives the steps to take it out again.
 
 ## Next step
 

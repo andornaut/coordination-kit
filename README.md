@@ -6,13 +6,13 @@
 
 Workspace Kit runs crews of agent sessions of a Coordination Kit workspace in tmux and sends each its startup instructions. With the optional Delivery Kit, it can also start and stop the workspace's delivery runner.
 
-## Which kits to install
+## Choose the kits
 
-| You want                                                         | Install                                |
-| ---------------------------------------------------------------- | -------------------------------------- |
-| One project whose agents track work, messages and decisions      | Coordination Kit                       |
-| Several projects run together, with their agent sessions in tmux | Coordination Kit and **Workspace Kit** |
-| Scheduled, checked delivery as well                              | add Delivery Kit to either             |
+| You want                                                         | Install                                                                              |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| One project whose agents track work, messages and decisions      | [Coordination Kit](https://github.com/andornaut/coordination-kit)                    |
+| Several projects run together, with their agent sessions in tmux | Coordination Kit and **[Workspace Kit](https://github.com/andornaut/workspace-kit)** |
+| Scheduled, checked delivery as well                              | add [Delivery Kit](https://github.com/andornaut/delivery-kit) to either              |
 
 ## Get started
 
