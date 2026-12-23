@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -213,5 +214,15 @@ describe("store messages", () => {
       messages: [{ body: BODY, from: "delivery-kit", id }],
     });
     expect(await ok({}, send)).toMatchObject({ duplicate: true, message: { id } });
+  });
+
+  it("reads the body from stdin for --body-file -", async () => {
+    const ws = workspace();
+    configure(ws);
+    const send = ["--format=json", "msg", "send", "--to", ws.game, "--body-file", "-"];
+    const sent = await execute(bare(ws, send), { input: BODY });
+    expect(sent.code, sent.stderr).toBe(0);
+    const bodySha256 = createHash("sha256").update(BODY).digest("hex");
+    expect(JSON.parse(sent.stdout)).toMatchObject({ message: { bodySha256 } });
   });
 });

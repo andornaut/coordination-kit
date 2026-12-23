@@ -798,7 +798,8 @@ Stores a message for a crew, an item or one session, then attempts its wake.
   names, which need not be configured or registered: a configured app's address must name one of
   its crews, `APP` alone being its default crew, and any other well-formed address except a reserved `coordination-kit` one is a
   declared sender label.
-- `--body-file` is read relative to the working directory and must be UTF-8. `--link` values are
+- `--body-file` is read relative to the working directory, or from stdin when it is `-`, and must
+  be UTF-8. `--link` values are
   `KIND:ID`, such as `work:ck-0017`; the kind ends at the first `:`. `--fyi` marks a message
   [for information only](messages.md#messages-for-information-only).
 

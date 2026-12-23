@@ -418,7 +418,7 @@ export function readyWork(store: Store, actor: Actor, input: ReadyInput): WorkWr
   }
   for (const reference of input.evidence ?? []) {
     if (reference.length > 512 || /\s/u.test(reference)) {
-      throw new ReasonedStoreError("ref-invalid", REF_FORM);
+      throw new ReasonedStoreError("ref-invalid", `a reference is ${REF_FORM}`);
     }
     workText(reference, "ref-invalid");
   }

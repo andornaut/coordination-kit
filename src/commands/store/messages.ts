@@ -282,6 +282,9 @@ function addressee(context: ReturnType<typeof storeContext>, send: Addressee): A
   return { crew: owner, item };
 }
 
+/** The descriptor that `--body-file -` reads. */
+const STDIN = 0;
+
 export const msgSend: Handler = async (io, root, args) => {
   let request;
   let bytes: Buffer | undefined;
@@ -290,7 +293,7 @@ export const msgSend: Handler = async (io, root, args) => {
     if (request.file !== undefined) {
       // A body file that cannot be read is a usage error, like any other bad argument.
       try {
-        bytes = readFileSync(resolve(io.cwd, request.file));
+        bytes = readFileSync(request.file === "-" ? STDIN : resolve(io.cwd, request.file));
       } catch (error) {
         // The system's message names the path, which a usage error never repeats.
         const code = error instanceof Error && "code" in error ? ` (${String(error.code)})` : "";

@@ -357,6 +357,9 @@ describe("store message commands", () => {
     });
     expect((inbox.json?.messages as { body: string }[])[0]?.body).toBe("Exact body.\n\n");
 
+    expect((await tech("msg", "close", ID, "--evidence", "free text")).err).toContain(
+      "--evidence must be one word without spaces or commas, such as commit:SHA",
+    );
     const closed = await tech(
       "msg",
       "close",

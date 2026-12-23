@@ -85,7 +85,7 @@ export const SPECS = {
       "store a message from your crew, the operator or --from to a crew, an item or one session, " +
       "then attempt its wake; --fyi marks it as information only, which wakes nobody and closes " +
       "when read; --workspace sends to the root at PATH on this machine, by default to the " +
-      "default crew of its app at the root; exit 3 is a permanent refusal",
+      "default crew of its app at the root; --body-file - reads stdin; exit 3 is a permanent refusal",
     values: { session: "NAME", to: "ADDRESS|APP:WORK_ID", workspace: "PATH" },
   },
   "msg inbox": INBOX,

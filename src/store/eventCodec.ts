@@ -14,7 +14,7 @@ import {
 export const REF = /^[A-Za-z0-9][A-Za-z0-9._:/#@+-]{0,511}$/;
 /** What `REF` accepts, as refusals say it. */
 export const REF_FORM =
-  "a reference is one word without spaces or commas, such as commit:SHA, work:APP:ID or a path";
+  "one word without spaces or commas, such as commit:SHA, work:APP:ID or a path";
 const LINK_KIND = /^[a-z][a-z0-9-]{0,31}$/;
 
 /** JSON with object keys sorted at every depth and no whitespace; the hash input form. */
@@ -76,7 +76,7 @@ export function normalizeLinks(links: readonly MessageLink[]): MessageLink[] {
     if (!LINK_KIND.test(link.kind) || !REF.test(link.ref)) {
       throw new ReasonedStoreError(
         "link-invalid",
-        `use KIND:ID with a lowercase KIND; ${REF_FORM}`,
+        `use KIND:ID with a lowercase KIND; the ID is ${REF_FORM}`,
       );
     }
     seen.set(`${link.kind}=${link.ref}`, { kind: link.kind, ref: link.ref });
