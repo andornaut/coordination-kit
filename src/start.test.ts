@@ -16,11 +16,12 @@ import { join } from "node:path";
 import { test } from "vitest";
 
 import { workspaceDk } from "./delivery-runner.ts";
+import { blockedProblems } from "./lifecycle-report.ts";
 import { owedInstructions, oweInstructions } from "./owed-instructions.ts";
 import { classifyPane } from "./pane-prompt.ts";
 import { runRegroup } from "./regroup.ts";
 import { runSessionCommand } from "./sessions.ts";
-import { blockedProblems, confirmChannelPrompts, reconcileRunner, runStart } from "./start.ts";
+import { confirmChannelPrompts, reconcileRunner, runStart } from "./start.ts";
 import { runStop } from "./stop.ts";
 import { command } from "./testing/command.ts";
 import { callsOf, crew } from "./testing/coordination-kit.ts";
@@ -131,6 +132,7 @@ test(
 test("startup requires an exact receipt and the same running PID with both locks", () => {
   const scenarios: [unknown, unknown, RegExp][] = [
     [{ ...receipt, started: false }, running, /exact startup receipt/],
+    [{ ...receipt, method: "other" }, running, /exact startup receipt/],
     [receipt, { apps: [] }, /did not describe the runner/],
     [receipt, { runner: { ...runner, identity: { pid: 5152 } } }, /PID differs/],
     [receipt, { runner: { ...runner, loopLockHeld: false } }, /loop lock/],
@@ -926,4 +928,26 @@ test("sessions renamed while they were stopped start in their panes, under their
 test("a blocked session without a reason still gets one in its problem", () => {
   const [found] = blockedProblems([{ name: "app", state: "blocked" }], null);
   assert.equal(found!.message, "app: The session could not be verified. Inspect its pane");
+});
+
+test("a wake server configuration that cannot be written blocks only its session, before the join", async (t) => {
+  const { ck, root, run } = workspace(t, (dir) => [
+    crew("ada", { cwd: join(dir, "ada") }, { harness: "claude", conversation: id(1) }),
+    crew("ops", { cwd: dir }, { harness: "claude", conversation: id(2) }),
+  ]);
+  mkdirSync(join(root, `.workspace-kit/session-frontends/${id(1)}.mcp.json`), { recursive: true });
+  const { code, report } = await run(start, ...CLAUDE);
+  assert.equal(code, 1);
+  assert.deepEqual(
+    report.sessions.map(({ name, state }: any) => [name, state]),
+    [
+      ["ada", "blocked"],
+      ["ops", "live"],
+    ],
+  );
+  assert.match(report.sessions[0].reason, /mcp\.json is not an owned file/);
+  assert.deepEqual(
+    callsOf(ck, "crew join").map((args) => args.includes(id(1))),
+    [false],
+  );
 });

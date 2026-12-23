@@ -1,4 +1,5 @@
-export const CODEX_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+import { CONVERSATION_ID } from "./coordination-cli.ts";
+
 const PREFIX = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{5}\.\.\.$/;
 const SEPARATOR = " | ";
 /** Codex 0.179 emits an unnamed thread's full ID and a 29-character ID prefix. */
@@ -18,7 +19,7 @@ export function codexTitle(title: string | undefined): { label: string; prefix: 
 export function unnamedCodexTitle(title: string | undefined): string | null {
   const parsed = codexTitle(title);
   return parsed &&
-    CODEX_ID.test(parsed.label) &&
+    CONVERSATION_ID.test(parsed.label) &&
     parsed.prefix === `${parsed.label.slice(0, 29)}...`
     ? parsed.label
     : null;
@@ -29,8 +30,8 @@ export function codexTitleMatches(title: string | undefined, id: string): boolea
   const parsed = codexTitle(title);
   return (
     parsed !== null &&
-    CODEX_ID.test(id) &&
+    CONVERSATION_ID.test(id) &&
     parsed.prefix === `${id.slice(0, 29)}...` &&
-    (!CODEX_ID.test(parsed.label) || parsed.label === id)
+    (!CONVERSATION_ID.test(parsed.label) || parsed.label === id)
   );
 }

@@ -1,24 +1,21 @@
 // `workspace-kit stop`: end sessions within a bounded time, by the client's own exit, then SIGTERM, then
 // SIGKILL. The membership and the conversation stay, so the next start resumes them.
-import { sendKeys, viewPane } from "./claude-pane.ts";
+import { viewPane } from "./claude-pane.ts";
 import { interruptCodexTurn } from "./codex-thread.ts";
 import { CodexUnreachable } from "./codex-thread-name.ts";
 import { EXIT_OK, EXIT_PROBLEMS, workspaceRoot } from "./command-line.ts";
-import { codexSocket, errorMessage, readCrewList, selectedSessions } from "./coordination-cli.ts";
+import { codexSocket, readCrewList, selectedSessions } from "./coordination-cli.ts";
 import { stopCommandTimeout, stopManagedRunner, workspaceDk } from "./delivery-runner.ts";
+import { blockedProblems, type LifecycleReport, printLifecycle } from "./lifecycle-report.ts";
 import { namePrompt } from "./pane-prompt.ts";
 import { piRoam } from "./pi-roam.ts";
 import { problem } from "./problems.ts";
-import {
-  DETACHED,
-  type GroupingContext,
-  groupingContext,
-  ownsCaller,
-  runDetached,
-} from "./session-grouping.ts";
+import { type SessionContext, sessionContext } from "./session-context.ts";
+import { DETACHED, ownsCaller, runDetached } from "./session-grouping.ts";
 import { observeSessions, readProcesses } from "./session-observation.ts";
-import { blockedProblems, type LifecycleReport, printLifecycle } from "./start.ts";
+import { sendKeys } from "./tmux.ts";
 import type { Ports, ProcessInfo, Request, Session } from "./types.ts";
+import { errorMessage } from "./values.ts";
 import { withWorkspaceLifecycle, workspaceWakeControl } from "./workspace-lifecycle.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
@@ -55,7 +52,7 @@ interface Shown {
   dialog: boolean;
 }
 
-function show({ ports }: GroupingContext, { harness, pane }: Session): Shown {
+function show({ ports }: SessionContext, { harness, pane }: Session): Shown {
   if (!pane) {
     return { busy: false, draft: false, dialog: false };
   }
@@ -72,7 +69,7 @@ function show({ ports }: GroupingContext, { harness, pane }: Session): Shown {
   }
 }
 
-function press({ ports }: GroupingContext, { harness, pane }: Session, key: string): void {
+function press({ ports }: SessionContext, { harness, pane }: Session, key: string): void {
   try {
     sendKeys(ports.tmux, String(pane), harness, key);
   } catch {
@@ -92,11 +89,11 @@ function target(session: Session): Session {
 }
 
 class Stopper {
-  readonly #context: GroupingContext;
+  readonly #context: SessionContext;
   readonly #turnMs: number;
   #snapshot: { at: number; all: ProcessInfo[] } | undefined;
 
-  constructor(context: GroupingContext, turnMs: number) {
+  constructor(context: SessionContext, turnMs: number) {
     this.#context = context;
     this.#turnMs = turnMs;
   }
@@ -292,7 +289,7 @@ export async function runStop(ports: Ports, request: Request): Promise<number> {
   return report.problems.length ? EXIT_PROBLEMS : EXIT_OK;
 }
 
-export interface StopReport extends LifecycleReport<StopResult> {
+interface StopReport extends LifecycleReport<StopResult> {
   /** Whether a detached process does the whole command, because it ends the session that runs this. */
   scheduled: boolean;
 }
@@ -306,7 +303,7 @@ export async function stopSessions(ports: Ports, request: Request): Promise<Stop
     const crewList = readCrewList(ports, root);
     const names = selectedSessions(crewList, request);
     return {
-      context: groupingContext(ports, settings, crewList),
+      context: sessionContext(ports, settings, crewList),
       names,
       selected: observeSessions(crewList, settings, ports, names),
     };
@@ -314,7 +311,7 @@ export async function stopSessions(ports: Ports, request: Request): Promise<Stop
   const { context: planned, names, selected } = select();
   if (ownsCaller(planned, selected.map(target))) {
     // The stop would end its own command with the turn that runs it.
-    runDetached(planned.ports.tmux, root, [
+    const detachedOutput = runDetached(planned.ports.tmux, root, [
       request.command,
       ...(request.all ? ["--all"] : names),
       ...(request.now ? ["--now"] : []),
@@ -325,7 +322,14 @@ export async function stopSessions(ports: Ports, request: Request): Promise<Stop
       harness,
       state: "scheduled" as const,
     }));
-    return { scheduled: true, sessions: scheduled, runner: null, wakes: null, problems: [] };
+    return {
+      scheduled: true,
+      sessions: scheduled,
+      runner: null,
+      wakes: null,
+      detachedOutput,
+      problems: [],
+    };
   }
   const operation = async () => {
     if (request.all) {

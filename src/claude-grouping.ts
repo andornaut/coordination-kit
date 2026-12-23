@@ -6,12 +6,13 @@ import { lstatSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 import { ClaudePane, FrontendExited, idleObstacle, StepFailed } from "./claude-pane.ts";
-import { errorMessage, isObject, sessionEntry } from "./coordination-cli.ts";
+import { sessionEntry } from "./coordination-cli.ts";
 import { frontendFile, readPrivateJson, writePrivate } from "./private-file.ts";
-import type { GroupingContext } from "./session-grouping.ts";
+import type { SessionContext } from "./session-context.ts";
 import { checkoutPathReason, groupDirectory } from "./session-plan.ts";
 import type { Trust } from "./trust.ts";
 import type { Group, Regrouped, Session } from "./types.ts";
+import { errorMessage, isObject } from "./values.ts";
 
 /** How long `start` waits for Claude to report its registration. */
 const REGISTRATION_TIMEOUT_MS = 30000;
@@ -71,7 +72,7 @@ interface Registration {
 }
 
 /** The records of the session's conversation and of those it was cleared from. */
-function readRecords({ crewList, stateDir }: GroupingContext, session: Session): Registration[] {
+function readRecords({ crewList, stateDir }: SessionContext, session: Session): Registration[] {
   const { clearedFrom } = sessionEntry(crewList, session.name);
   return [session.conversation, ...clearedFrom.toReversed()].flatMap((id) => {
     const record = readPrivateJson(frontendFile(stateDir, id, "registration.json"));
@@ -87,7 +88,7 @@ function readRecords({ crewList, stateDir }: GroupingContext, session: Session):
 
 /** Record a registration of SESSION, which AT says was created earlier. */
 function writeRecord(
-  { ports, stateDir }: GroupingContext,
+  { ports, stateDir }: SessionContext,
   session: Session,
   registration: string,
   directory: string,
@@ -115,13 +116,13 @@ const unverified = (reason: string, directory: string | null = null): Group => (
 });
 
 export function openPane(
-  { observe, ports }: GroupingContext,
+  { observe, ports }: SessionContext,
   { name, pane }: Pick<Session, "name" | "pane">,
 ): ClaudePane {
   return new ClaudePane(ports, String(pane), () => observe(name));
 }
 
-export function inspectClaude(context: GroupingContext, session: Session): Group {
+export function inspectClaude(context: SessionContext, session: Session): Group {
   if (!context.settings.claude.remoteControl) {
     return none("Remote Control is off");
   }
@@ -149,7 +150,7 @@ export function inspectClaude(context: GroupingContext, session: Session): Group
     : unverified(`The session registered in ${directory}`, directory);
 }
 
-export function obstacleClaude(context: GroupingContext, session: Session): string | null {
+export function obstacleClaude(context: SessionContext, session: Session): string | null {
   try {
     return idleObstacle(openPane(context, session).view());
   } catch (error) {
@@ -303,8 +304,7 @@ function groupDirectoryReason(launchCwd: string): string | null {
       return `${directory} is not in the Git repository of ${launchCwd}`;
     }
     const stat = lstatSync(settings, { throwIfNoEntry: false });
-    const owned = stat?.isFile() && stat.uid === process.getuid?.();
-    if (!owned || readFileSync(settings, "utf8") !== text) {
+    if (!stat?.isFile() || readFileSync(settings, "utf8") !== text) {
       writePrivate(settings, text);
     }
     return null;
@@ -319,7 +319,7 @@ function groupDirectoryReason(launchCwd: string): string | null {
  * first. The session stays there.
  */
 async function reconnect(
-  context: GroupingContext,
+  context: SessionContext,
   pane: ClaudePane,
   session: Session,
   readyMs: number,
@@ -358,7 +358,7 @@ async function reconnect(
   });
 }
 
-export async function applyClaude(context: GroupingContext, session: Session): Promise<Regrouped> {
+export async function applyClaude(context: SessionContext, session: Session): Promise<Regrouped> {
   const { cwd, name } = session;
   const directory = launchDirectory(session);
   const pane = openPane(context, session);
@@ -438,7 +438,7 @@ function showsBusy(pane: ClaudePane): boolean {
  * directory. FRESH is whether the launch created the conversation.
  */
 export async function establishClaude(
-  context: GroupingContext,
+  context: SessionContext,
   session: Session,
   fresh: boolean,
 ): Promise<Regrouped> {

@@ -2,10 +2,10 @@
 // it concerns one, the session name, crew address or app as its subject. The problems and warnings of
 // Coordination Kit's check and crew check and of Delivery Kit's check keep their own codes and add
 // the file path and line they give.
+import { isObject } from "./values.ts";
 
 /** Workspace Kit's own stable problem codes. docs/reference/commands.md describes each. */
 export type ProblemCode =
-  // check
   | "settings-invalid"
   | "crew-list-unavailable"
   | "kit-missing"
@@ -15,18 +15,13 @@ export type ProblemCode =
   | "notify-address-unknown"
   | "coordination-check-failed"
   | "delivery-check-failed"
-  // check, status, instructions
   | "working-directory-missing"
-  // check, status, instructions, start
   | "checkout-path-unsupported"
   | "checkout-settings-invalid"
-  // check, status
   | "remote-control-origin-rejected"
-  // status, instructions
   | "remote-configuration-mismatch"
   | "mode-mismatch"
   | "wake-server-invalid"
-  // status
   | "tmux-unavailable"
   | "pi-roam-unavailable"
   | "crew-check-unavailable"
@@ -34,19 +29,13 @@ export type ProblemCode =
   | "coordination-unavailable"
   | "delivery-unavailable"
   | "wake-server-stale"
-  // status, instructions, start, stop
   | "session-blocked"
   | "checkout-not-reached"
-  // status, start
   | "group-unverified"
-  // regroup
   | "regroup-skipped"
   | "regroup-failed"
-  // start, stop
   | "runner-blocked"
-  // stop
   | "codex-turn-not-interrupted"
-  // start
   | "session-not-created"
   | "directory-not-trusted"
   | "instructions-not-sent"
@@ -77,6 +66,10 @@ export function problem(code: ProblemCode, message: string, subject?: string): P
 /** The command that applies the settings and installed kits to the session NAME. */
 export const restartCommand = (name: string): string => `run workspace-kit restart ${name}`;
 
+/** What to do when the session NAME did not get its startup instructions. A repeat sends them once. */
+export const sendInstructionsAction = (name: string): string =>
+  `Run workspace-kit instructions --send ${name}`;
+
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 
 /**
@@ -89,10 +82,10 @@ export function normaliseProblems(raw: unknown): Problem[] | null {
   }
   const problems: Problem[] = [];
   for (const entry of raw as unknown[]) {
-    if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
+    if (!isObject(entry)) {
       return null;
     }
-    const { code, line, message, path, subject } = entry as Record<string, unknown>;
+    const { code, line, message, path, subject } = entry;
     if (
       !text(code) ||
       !text(message) ||

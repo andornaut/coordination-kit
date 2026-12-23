@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { statSync } from "node:fs";
 import { join } from "node:path";
 
 import { test, type TestContext } from "vitest";
@@ -8,6 +9,7 @@ import { runStart } from "./start.ts";
 import { runStop } from "./stop.ts";
 import { command } from "./testing/command.ts";
 import { crew } from "./testing/coordination-kit.ts";
+import { installKit } from "./testing/installed-kit.ts";
 import { type Client, codes, id, SOCKET, workspace } from "./testing/workspace.ts";
 import type { ProcessInfo } from "./types.ts";
 
@@ -310,28 +312,37 @@ test("a stop that includes the caller's own session runs detached from its turn"
     ["codex", ["--harness", "codex"], "'stop' 'ada-3'"],
   ] as [string, string[], string][]) {
     // eslint-disable-next-line no-await-in-loop
-    const { client, clients, ports, run, tmuxCalls } = await running(t);
+    const { client, clients, ports, root, run, tmuxCalls } = await running(t);
+    const output = join(root, ".workspace-kit/detached-output.log");
     if (harness === "claude") {
       ports.pid = client("ada").process.pid!;
     } else {
       ports.env = { ...ports.env, CODEX_THREAD_ID: id(3) };
     }
     // eslint-disable-next-line no-await-in-loop
+    const refused = await run(stop, ...args).catch((error: unknown) => error);
+    assert.match(String(refused), /Not scheduled: .*missing: .*workspace-kit\/dist\/cli\.js$/);
+    assert.equal(tmuxCalls.filter(([name]) => name === "run-shell").length, 0);
+    installKit(root, "workspace-kit");
+    // eslint-disable-next-line no-await-in-loop
     const { code, report } = await run(stop, ...args);
     assert.equal(code, 0);
     assert.ok(report.sessions.every(({ state }: any) => state === "scheduled"));
+    assert.equal(report.detachedOutput, output);
+    assert.equal(statSync(output).mode & 0o777, 0o600);
     assert.ok(clients.every((found) => found.running && !found.received.length));
     const [scheduled] = tmuxCalls.filter(([name]) => name === "run-shell");
     assert.match(scheduled![2]!, /^'env' .*'-u' 'CODEX_THREAD_ID' .*'WORKSPACE_KIT_DETACHED=1' /);
-    assert.ok(scheduled![2]!.endsWith(`${detached} >/dev/null 2>&1`), scheduled![2]);
+    assert.ok(scheduled![2]!.endsWith(`${detached} >'${output}' 2>&1`), scheduled![2]);
   }
 });
 
 test("a blocked session that stops itself is still recognised", async (t) => {
-  const { client, clients, ports, run } = await running(t);
+  const { client, clients, ports, root, run } = await running(t);
   const { process } = client("ada");
   process.cwd = "/elsewhere";
   ports.pid = process.pid!;
+  installKit(root, "workspace-kit");
   const { report } = await run(stop, "ada");
   assert.equal(report.sessions[0].state, "scheduled");
   assert.ok(clients.every(({ received }) => !received.length));

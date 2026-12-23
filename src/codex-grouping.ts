@@ -3,7 +3,8 @@ import { isAbsolute } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { codexProxy, type Transport, withCodexControl } from "./codex-thread-name.ts";
-import { CONVERSATION_ID, isObject } from "./coordination-cli.ts";
+import { CONVERSATION_ID } from "./coordination-cli.ts";
+import { isObject } from "./values.ts";
 
 interface Target {
   threadId: string;

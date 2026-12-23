@@ -3,9 +3,9 @@
 // the next one.
 import { rmSync } from "node:fs";
 
-import { isObject } from "./coordination-cli.ts";
 import { frontendFile, readPrivateJson, writePrivate } from "./private-file.ts";
 import type { Work } from "./types.ts";
+import { isObject } from "./values.ts";
 
 const recordFile = (stateDir: string, conversation: string): string =>
   frontendFile(stateDir, conversation, "owed.json");

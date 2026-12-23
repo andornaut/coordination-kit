@@ -35,7 +35,7 @@ const MOVE_DIALOG: TrustDialog = {
   yes: "Yes, move here",
 };
 
-export type PaneKind = "archived" | "channels" | "other-prompt" | "trust" | "none";
+type PaneKind = "archived" | "channels" | "other-prompt" | "trust" | "none";
 
 export const PROMPT_REASONS: Record<Exclude<PaneKind, "none">, string> = {
   archived: "The conversation is archived, and Codex asks the user whether to unarchive it",
@@ -44,7 +44,10 @@ export const PROMPT_REASONS: Record<Exclude<PaneKind, "none">, string> = {
   "other-prompt": "An unrecognized prompt is waiting for the user",
 };
 
-// Classifies captured pane text; only the exact development channel dialog is confirmable.
+/**
+ * What the captured TEXT of a pane shows. Only the exact development-channels dialog is `channels`,
+ * which `start` confirms; a variant of it is `other-prompt`.
+ */
 export function classifyPane(text: string): PaneKind {
   const lines = text.split("\n").map((line) => line.trim());
   if (lines.some((line) => line.includes("Loading development channels"))) {

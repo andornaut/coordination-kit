@@ -1,7 +1,9 @@
 # Operations
 
-Run these commands from the workspace root. [Commands](../reference/commands.md)
-defines each command's options, report and exit status. A report that leaves
+Run these commands from the workspace root, where `workspace-kit` stands for
+`npx --no-install workspace-kit`; see [Usage](../reference/commands.md#usage).
+[Commands](../reference/commands.md) defines each command's options, report and
+exit status. A report that leaves
 something to do names the next command in its `problems`.
 
 | To                                                             | Run                                              |
@@ -16,7 +18,7 @@ something to do names the next command in its `problems`.
 | Stop everything before a reboot                                | `workspace-kit stop --all`                       |
 | Put a session under its heading in the Claude or Codex app     | `workspace-kit regroup NAME`                     |
 | Finish the start of a session that did not reach its checkout  | `workspace-kit start CREW`                       |
-| Send a session its startup instructions again                  | `workspace-kit instructions --send NAME`         |
+| Send a session the changes of its startup instructions         | `workspace-kit instructions --send NAME`         |
 | Apply a new kit version, launch mode or Remote Control setting | `workspace-kit restart NAME`                     |
 
 Remove a session from its crew for good with Coordination Kit's

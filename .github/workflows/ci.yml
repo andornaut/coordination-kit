@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   # The lint, build and test jobs run the same make targets as local checks, each in its check
-  # container; the package job builds the release archive on the runner.
+  # container; the package job builds the release archive in a container and checks it there.
   # Each timeout-minutes caps its job at several times its normal run, so a job still running at
   # the cap has hung rather than run slowly.
   # A push or pull request that changes only docs/ runs lint alone; build, test and package report
@@ -79,20 +79,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.2.0
-        with:
-          node-version-file: .nvmrc
       - name: Set up Docker
         uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833 # v5.8.0
         with:
           version: v29.10.2
-      - name: Install locked dependencies
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Inspect the package
-        run: npm run build && npm run package:check
       # The release container builds the archived exact commit offline from the npm cache volume
-      # filled here from the lockfile; docker cp copies the three release files out.
-      - name: Build the npm release asset offline
+      # filled here from the lockfile and runs the package check on the archive; docker cp copies
+      # the three release files out.
+      - name: Build and inspect the npm release asset offline
         run: |
           image="node:$(sed 's/^v//' .nvmrc)"
           docker run --rm --memory 4g --user 19001:19001 --env HOME=/tmp \
@@ -124,7 +118,8 @@ jobs:
               cp -R /var/tmp/npm /tmp/npm-cache
               npm ci --offline --ignore-scripts --no-audit --no-fund
               node scripts/build.mjs
-              node scripts/release-package.mjs /tmp/release /tmp/out'
+              node scripts/release-package.mjs /tmp/release /tmp/out
+              node scripts/package-check.ts "/tmp/out/workspace-kit-$(cat VERSION).tgz"'
           docker start --attach workspace-kit-release
           mkdir "$RUNNER_TEMP/release"
           docker cp --quiet workspace-kit-release:/tmp/out/. "$RUNNER_TEMP/release/"

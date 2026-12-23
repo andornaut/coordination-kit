@@ -7,12 +7,12 @@ import { deliveryCheck, deliveryDiagnostics, stopManagedRunner } from "./deliver
 import { reconcileRunner } from "./start.ts";
 import type { DkPort } from "./types.ts";
 
-// Real Delivery Kit 23.0.0 output, with Coordination Kit 23.1.0, for one throwaway root at
+// Real Delivery Kit 29.0.0 output, with Coordination Kit 29.0.0, for one throwaway root at
 // /workspace whose app qual at /workspace/app delivers. dk-check-problem and
 // dk-runner-start-check-problem ran with loadLimit 0, dk-check-no-apps without delivery-kit.json
 // and dk-check-runtime-error at a root without Coordination Kit.
 const captured = JSON.parse(
-  readFileSync(new URL("testing/delivery-kit-23.json", import.meta.url), "utf8"),
+  readFileSync(new URL("testing/delivery-kit.json", import.meta.url), "utf8"),
 ) as Record<string, { status: number; stdout: string; stderr: string }>;
 const root = "/workspace";
 const env = { PATH: "/bin" };
@@ -64,6 +64,7 @@ test("check carries Delivery Kit's problems with each app as subject, and a runt
     captured["dk-unknown"]!,
     { status: 1, stdout: captured["dk-check"]!.stdout },
     { status: 0, stdout: captured["dk-check-problem"]!.stdout },
+    { status: 0, stdout: JSON.stringify({ ...report, ok: false }) },
     { status: 0, stdout: JSON.stringify({ ...report, warnings: undefined }) },
     { status: 0, stdout: JSON.stringify({ ...report, apps: [{ appId: "qual", problems: [] }] }) },
     { status: 0, stdout: JSON.stringify({ ...report, schema: 2 }) },
@@ -73,7 +74,7 @@ test("check carries Delivery Kit's problems with each app as subject, and a runt
   }
 });
 
-test("status reads the Delivery Kit 23 runner with idle, notify and its resident version", () => {
+test("status reads the runner with idle, notify and its resident version", () => {
   assert.deepEqual(deliveryDiagnostics({ ...replay("dk-status-running"), env }, root), {
     runner: {
       status: "running",
@@ -82,9 +83,11 @@ test("status reads the Delivery Kit 23 runner with idle, notify and its resident
       idle: true,
       notify: ["ws"],
       identityStatus: "current",
-      deliveryKitVersion: "23.0.0",
+      deliveryKitVersion: "29.0.0",
     },
-    apps: [{ app: "qual", deliveryMode: null, initialEnabled: null, desiredState: "enabled" }],
+    apps: [
+      { app: "qual", deliveryMode: "scheduled", initialEnabled: true, desiredState: "enabled" },
+    ],
   });
   assert.deepEqual(deliveryDiagnostics({ ...replay("dk-status-stopped"), env }, root).runner, {
     status: "not running",
@@ -95,6 +98,12 @@ test("status reads the Delivery Kit 23 runner with idle, notify and its resident
     identityStatus: "absent",
     deliveryKitVersion: null,
   });
+  // The resident version counts only for the runner whose identity is current.
+  const stale = JSON.parse(captured["dk-status-running"]!.stdout);
+  stale.runner.identityStatus = "stale";
+  const result = { status: 0, stdout: JSON.stringify(stale), stderr: "" };
+  const { runner } = deliveryDiagnostics({ dk: () => result, env }, root);
+  assert.deepEqual([runner.identityStatus, runner.deliveryKitVersion], ["stale", null]);
 });
 
 test("status reports the last push's CI and deployment, and only known states", () => {
@@ -109,8 +118,8 @@ test("status reports the last push's CI and deployment, and only known states", 
   assert.deepEqual(outcome({ pushSha, ci: "superseded", deployment: "skipped", lastDeployedSha }), [
     {
       app: "qual",
-      deliveryMode: null,
-      initialEnabled: null,
+      deliveryMode: "scheduled",
+      initialEnabled: true,
       desiredState: "enabled",
       outcome: { pushSha, ci: "superseded", deployment: "skipped", lastDeployedSha },
     },
@@ -118,8 +127,8 @@ test("status reports the last push's CI and deployment, and only known states", 
   assert.deepEqual(outcome({ pushSha, ci: "success", deployment: "disabled" }), [
     {
       app: "qual",
-      deliveryMode: null,
-      initialEnabled: null,
+      deliveryMode: "scheduled",
+      initialEnabled: true,
       desiredState: "enabled",
       outcome: { pushSha, ci: "success", deployment: null, lastDeployedSha: null },
     },
@@ -168,14 +177,14 @@ test("start starts a stopped runner, keeps a running one and reports the refusal
     ...replay("dk-status-stopped", "dk-runner-start", "dk-status-running"),
     env,
   };
-  assert.deepEqual(reconcileRunner(ports, root, ["ws"]), { pid: 169, action: "started" });
+  assert.deepEqual(reconcileRunner(ports, root, ["ws"]), { pid: 372, action: "started" });
   assert.deepEqual(ports.calls, [
     ["status", "--root", root],
     ["runner", "start", "--root", root, "--notify", "ws"],
     ["status", "--root", root],
   ]);
   assert.deepEqual(reconcileRunner({ ...replay("dk-status-running"), env }, root, ["ws"]), {
-    pid: 169,
+    pid: 372,
     action: "kept",
   });
   // A runner that starts between status and runner start makes Delivery Kit refuse.
@@ -215,9 +224,9 @@ test("start starts a stopped runner, keeps a running one and reports the refusal
   );
 });
 
-test("stop accepts the Delivery Kit 23 signal and none receipts and reports its problems", () => {
+test("stop accepts the signal and none receipts and reports its problems", () => {
   const signal = replay("dk-runner-stop-signal");
-  assert.deepEqual(stopManagedRunner({ ...signal, env }, root), { pid: 169, action: "stopped" });
+  assert.deepEqual(stopManagedRunner({ ...signal, env }, root), { pid: 372, action: "stopped" });
   assert.deepEqual(signal.calls, [["runner", "stop", "--root", root]]);
   assert.deepEqual(stopManagedRunner({ ...replay("dk-runner-stop-none"), env }, root), {
     action: "already-stopped",

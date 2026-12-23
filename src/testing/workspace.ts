@@ -6,10 +6,10 @@ import { join } from "node:path";
 
 import type { TestContext } from "vitest";
 
-import { MissingPiRoam, type RoamRequest } from "../pi-roam.ts";
+import { MissingPiRoam } from "../pi-roam.ts";
 import { operatorMessageId } from "../session-instructions.ts";
 import { identity } from "../session-plan.ts";
-import type { Pane, Ports, ProcessInfo } from "../types.ts";
+import type { Pane, Ports, ProcessInfo, RoamRequest } from "../types.ts";
 import { virtualClock } from "./clock.ts";
 import { coordinationKit, type FixtureCrew, type FixtureState } from "./coordination-kit.ts";
 import { installKit } from "./installed-kit.ts";

@@ -80,10 +80,7 @@ test("shows one shared list for all harnesses and switches only to the verified 
   assert.deepEqual(switches, [["switch-client", "-c", "/dev/pts/2", "-t", "%1"]]);
   assert.deepEqual(
     ck.calls.map(({ args }) => args),
-    [
-      ["crew", "list"],
-      ["crew", "list"],
-    ],
+    [["crew", "list"]],
   );
 });
 
@@ -97,26 +94,6 @@ test("filtering one session preserves its app grouping", async () => {
     "No verified live panes",
   ]);
   assert.deepEqual(switches, []);
-});
-
-test("refuses a stale selection after the frontend or the session changes", async () => {
-  await Promise.all(
-    (["process", "conversation"] as const).map(async (change) => {
-      const { ck, pane, ports, switches } = fixture();
-      await assert.rejects(
-        runPick(ports, parseCommand(["pick"]), () => {
-          if (change === "process") {
-            pane.frontends[0]!.pid = 124;
-          } else {
-            ck.state.crews[1]!.sessions[0]!.conversation = "33333333-1234-1234-1234-123456789abc";
-          }
-          return Promise.resolve("1");
-        }),
-        /changed/,
-      );
-      assert.deepEqual(switches, []);
-    }),
-  );
 });
 
 test("does not switch an ambiguous tmux client or inject an answer as a command", async () => {

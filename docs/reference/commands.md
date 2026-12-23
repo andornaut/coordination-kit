@@ -27,6 +27,11 @@ workspace-kit --version [--json]
 `workspace-kit --help` lists the commands and `workspace-kit COMMAND --help`
 lists each command's options. An unknown command or option is a usage error.
 
+The kits are installed in the workspace root, so `workspace-kit` stands for
+`npx --no-install workspace-kit` in the root. From another directory it is
+`npm --prefix ROOT exec -- workspace-kit` with `--root ROOT`, the form that
+[`init`](#init) prints.
+
 ### Root
 
 Run Workspace Kit from the workspace root, set `COORDINATION_KIT_ROOT`, or
@@ -53,7 +58,7 @@ one of three ways:
 | `--format text\|json`  | All                                   | The [output format](#output-and-exit-status), text by default.                                         |
 | `-h`, `--help`         | All                                   | Show the command's help, or the top-level help without a command.                                      |
 | `--crew CREW`, `--all` | All that select sessions              | See [Selection](#selection).                                                                           |
-| `--harness HARNESS`    | `start`, and all that select sessions | `claude`, `codex`, `mistral`, `pi` or `pi-roam`. In `start` it also creates missing sessions.          |
+| `--harness HARNESS`    | `start`, and all that select sessions | The sessions of `claude`, `codex`, `mistral`, `pi` or `pi-roam`. `start` also creates missing ones.    |
 | `--app PATH`           | `init`                                | The primary checkout of an app. Can be given more than once.                                           |
 | `--count N`            | `start`                               | The least number of sessions of the harness in each crew, from 1 to 99. Defaults to 1.                 |
 | `--trust PATH`         | `start`                               | The user agrees that the harness trusts exactly this [directory](#trust). Can be given more than once. |
@@ -75,8 +80,9 @@ default, for the person or agent that ran the command: the sessions, what is ope
 in their crews, the wakes, the problems and any next command. The text can change
 in any release. `--format json` prints the whole report for a tool. This reference
 gives the fields of that report. Its `schema` is 4
-for `instructions`, 2 for `rebind`, and 3
-for the others. `rebind`, which a tmux hook runs, always prints
+for `instructions`, 2 for `init` and `rebind`, and 3
+for the others. A report's `schema` rises when one of its fields changes its shape or
+is removed, and not when a field is added. `rebind`, which a tmux hook runs, always prints
 JSON. `pick`, `help`, `--help` and `--version` always print text. A usage error prints two lines on stderr, the message
 and a hint, and never the full usage:
 
@@ -90,21 +96,22 @@ The hint names the command when one is known, else it is
 on stderr. A refusal prints `workspace-kit: MESSAGE [CODE]` on stderr, or one JSON
 line with `--format json`.
 
-| Exit | Meaning                                                                                                                                                                                                                                                         |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | Success. `status` always exits 0 after printing its report, even with `complete: false`, and `instructions` does unless `--send` reports an orientation as `not-sent` or `unavailable`.                                                                         |
-| 1    | `check`, `start`, `restart`, `regroup` or `stop` lists [problems](#problems), `instructions --send` reports an orientation as `not-sent` or `unavailable`, or a command failed.                                                                                 |
-| 2    | Usage error.                                                                                                                                                                                                                                                    |
-| 3    | Refusal, here as with `--format json`: `workspace-kit.json` is missing (`{"error": "config-missing", "path": PATH}`), a session is unknown (`{"error": "unknown-session", "session": NAME}`), or a crew is unknown (`{"error": "unknown-crew", "crew": CREW}`). |
+| Exit | Meaning                                                                                                                                                                                                                                                                                  |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Success. `status` always exits 0 after printing its report, even with `complete: false`, and `instructions` does unless `--send` reports an orientation as `not-sent` or `unavailable`.                                                                                                  |
+| 1    | `init`, `check`, `start`, `restart`, `regroup` or `stop` lists [problems](#problems), `rebind` reports the pane as `unverified`, `instructions --send` reports an orientation as `not-sent` or `unavailable`, or a command failed.                                                       |
+| 2    | Usage error.                                                                                                                                                                                                                                                                             |
+| 3    | Refusal, here as with `--format json`: `workspace-kit.json` is missing (`{"error": "config-missing", "path": PATH}`), a session is unknown (`{"error": "unknown-session", "session": NAME}`), a crew is unknown (`{"error": "unknown-crew", "crew": CREW}`), or `init` [refuses](#init). |
 
 | Command            | Report                                                                                                                                                                                 |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `check`            | `ok`, `revision`, `kits`, `coordination.check`, `delivery` (`managed` and `check`), `problems` and `warnings`                                                                          |
 | `status`           | `complete`, `revision`, `verification`, `codexControlSocket`, `crewCheck`, `wakes`, `coordination`, `delivery` (`managed`, `runner` and `apps`), `sessions`, `problems` and `warnings` |
 | `instructions`     | `revision`, `verification`, `codexControlSocket`, `sessions` with each session's `instructions` (`path` and `hash`) and, with `--send`, its `orientation`, `problems` and `warnings`   |
-| `start`, `restart` | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`), `problems` and `warnings`                                                                                        |
-| `regroup`          | `sessions` (`name`, `harness`, `action`, `reason`, `group` and any `orientation`), `problems` and `warnings`                                                                           |
-| `stop`             | `sessions`, `runner`, `wakes`, `problems` and `warnings`                                                                                                                               |
+| `start`, `restart` | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`), any `detachedOutput`, `problems` and `warnings`                                                                  |
+| `regroup`          | `sessions` (`name`, `harness`, `action`, `reason`, `group` and any `orientation`), any `detachedOutput`, `problems` and `warnings`                                                     |
+| `stop`             | `sessions`, `runner`, `wakes` (`paused`), any `detachedOutput`, `problems` and `warnings`                                                                                              |
+| `init`, `rebind`   | See [`init`](#init) and [`rebind`](#rebind)                                                                                                                                            |
 
 `verification` in the `status` and `instructions` reports is a fixed note:
 the native project, pending questions, quota and Remote Control
@@ -159,7 +166,7 @@ Workspace Kit's own codes.
 | `mode-mismatch`                  | `status`, `instructions`                   | A live frontend does not run in its [launch mode](configuration.md#launch-mode-match).                                                                                                                                                                                     |
 | `wake-server-invalid`            | `status`, `instructions`                   | A session's wake server cannot be configured.                                                                                                                                                                                                                              |
 | `tmux-unavailable`               | `status`                                   | tmux inspection failed, so each selected session is blocked.                                                                                                                                                                                                               |
-| `pi-roam-unavailable`            | `status`, `instructions`                   | The Pi Roam server cannot be asked, so the state of each selected Pi Roam session is unknown. The message gives the reason.                                                                                                                                                |
+| `pi-roam-unavailable`            | `status`, `instructions`                   | The Pi Roam server cannot be asked, or reports a state that this version does not know, so the state of the Pi Roam session is unknown. The message gives the reason.                                                                                                      |
 | `session-blocked`                | `status`, `instructions`, `start`, `stop`  | A session is blocked. The message gives the reason and names a prompt that waits in the pane.                                                                                                                                                                              |
 | `checkout-not-reached`           | `status`, `instructions`, `start`          | A Claude session launched in the workspace root is not in its [checkout](../design/architecture.md#claude-launch-directory).                                                                                                                                               |
 | `crew-check-unavailable`         | `status`                                   | `coordination-kit crew check` did not run.                                                                                                                                                                                                                                 |
@@ -170,10 +177,10 @@ Workspace Kit's own codes.
 | `runner-blocked`                 | `start`, `stop`                            | Delivery Kit's runner is blocked.                                                                                                                                                                                                                                          |
 | `session-not-created`            | `start`                                    | A crew got no new session. Its other sessions still start.                                                                                                                                                                                                                 |
 | `directory-not-trusted`          | `start`                                    | The harness does not trust a directory of a session, and the user has not [agreed](#trust) to it. The other sessions still start.                                                                                                                                          |
-| `instructions-not-sent`          | `start`, `regroup`                         | A session is live, but its startup instructions were not sent.                                                                                                                                                                                                             |
+| `instructions-not-sent`          | `start`, `regroup`, `instructions`         | A session's startup instructions were not sent. After `start` and `regroup` the session is live.                                                                                                                                                                           |
 | `group-unverified`               | `status`, `start`                          | Workspace Kit cannot verify the [group](../design/architecture.md#session-groups) of a live session in its native app. The session works.                                                                                                                                  |
 | `regroup-skipped`                | `regroup`                                  | A session was not ready, and nothing was changed. The message gives the reason.                                                                                                                                                                                            |
-| `regroup-failed`                 | `regroup`                                  | A step failed. The message names the step, where the session is and how to finish.                                                                                                                                                                                         |
+| `regroup-failed`                 | `regroup`, `start`                         | A step failed. The message names the step, where the session is and how to finish. After `start`, the regroup of a busy session could not be scheduled.                                                                                                                    |
 | `codex-pane-hook-failed`         | `start`                                    | A Codex title event hook could not be installed. The live frontend is preserved.                                                                                                                                                                                           |
 | `codex-thread-name-failed`       | `start`                                    | A Codex thread was not named.                                                                                                                                                                                                                                              |
 | `codex-thread-grouping-failed`   | `start`                                    | A Codex conversation was not moved to its group's directory.                                                                                                                                                                                                               |
@@ -202,17 +209,21 @@ because in an agent's session it names that session's workspace.
   without the words it shares with other apps, which you can change;
 - creates `workspace-kit.json` with only its `schema`;
 - creates `docs/work/` in each app that it adds;
+- runs `coordination-kit init`, which writes Coordination Kit's
+  [general rules](../design/architecture.md#startup-instructions) for each app;
 - runs [`check`](#check).
 
 It commits nothing, starts no session and answers no trust prompt.
 
-| Field                  | Value                                                                                                                                                          |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps`                 | Each PATH's app `id`, `path` and `action`: `added` or `unchanged`                                                                                              |
-| `kits`                 | The installed version of each kit                                                                                                                              |
-| `changed`              | The files to commit                                                                                                                                            |
-| `problems`, `warnings` | Those of `check`                                                                                                                                               |
-| `next`                 | The `start` command of each harness whose client is on `PATH`, or the `check` command when there is a problem other than `remote-missing`. Any problem exits 1 |
+| Field                  | Value                                                                                                                                                                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ok`                   | `true` when `check` lists no problem                                                                                                                                                        |
+| `root`                 | The workspace root                                                                                                                                                                          |
+| `apps`                 | Each PATH's app `id`, `path` and `action`: `added` or `unchanged`                                                                                                                           |
+| `kits`                 | As in [`check`](#check)                                                                                                                                                                     |
+| `changed`              | The files to commit                                                                                                                                                                         |
+| `problems`, `warnings` | Those of `check`                                                                                                                                                                            |
+| `next`                 | The `start` command of each harness whose client is on `PATH`, with `HARNESS` when none is, or the `check` command when there is a problem other than `remote-missing`. Any problem exits 1 |
 
 `init` exits 3 before it changes anything with one of these refusals:
 
@@ -226,7 +237,7 @@ It commits nothing, starts no session and answers no trust prompt.
 ## check
 
 ```text
-workspace-kit check [NAME...|--crew C|--harness H] [--root DIR]
+workspace-kit check [NAME...|[--crew C] [--harness H]|--all] [--root DIR]
 ```
 
 Checks configuration. It validates `workspace-kit.json`, including its
@@ -252,17 +263,13 @@ runtime state.
 | `kits`     | `launcherVersion`, the running Workspace Kit's version; `installed`, each kit's installed version; `coordinationInterface`, the interface number of the installed Coordination Kit or `null`; `unreadable`; and `peerRanges`, the Coordination Kit and Delivery Kit peer ranges. An install whose `package.json` exists but cannot be read, parsed or matched to its package has version `null` and is listed in `unreadable` as `PATH: REASON`. |
 | `delivery` | `managed`, and `check`: Delivery Kit's check output, `{error}` when the call fails, or `null` when `delivery.managed` is `false`, since Delivery Kit reports a root with no delivery app as a problem.                                                                                                                                                                                                                                           |
 
-A kit that is missing at the workspace root or outside its peer range is a
-problem, as is an unreadable install, such as
-`Workspace Delivery Kit install unreadable: PATH: REASON`. A failed Delivery
-Kit call is the problem `delivery-check-failed`. Delivery Kit exits 0 or 1
-with a check report, or 1 without one on a runtime error, which is reported as
-`{error}`.
+Delivery Kit exits 0 or 1 with a check report, or 1 without one on a runtime
+error, which is the failed call.
 
 ## pick
 
 ```text
-workspace-kit pick [NAME...|--crew C|--harness H] [--root DIR]
+workspace-kit pick [NAME...|[--crew C] [--harness H]|--all] [--root DIR]
 ```
 
 Run this in an attached tmux terminal. The picker lists the crews of single-crew
@@ -276,7 +283,7 @@ starts no session. It prints a list rather than a report.
 ## status
 
 ```text
-workspace-kit status [NAME...|--crew C|--harness H] [--root DIR]
+workspace-kit status [NAME...|[--crew C] [--harness H]|--all] [--root DIR]
 ```
 
 Reports runtime only and changes nothing: each selected session's tmux pane,
@@ -310,7 +317,7 @@ version, or `null`). When the Delivery Kit status call fails, `runner` is
   `delivery.runner.status` is `unavailable`;
 - tmux pane inspection fails, other than finding no tmux server. Each selected
   session is then reported as `blocked`
-  with the failure as its `reason`, such as `tmux inspection unavailable`.
+  with the failure as its `reason`, `tmux inspection unavailable: CAUSE`.
 
 Each of these also adds a problem. When `workspace-kit.json` or
 `coordination-kit crew list` cannot be read, `status` prints no report and
@@ -371,7 +378,7 @@ Workspace Kit does not read prompts from panes.
 ## instructions
 
 ```text
-workspace-kit instructions NAME...|--crew C|--harness H|--all [--send] [--root DIR]
+workspace-kit instructions NAME...|[--crew C] [--harness H]|--all [--send] [--root DIR]
 ```
 
 Writes the [startup instructions](../design/architecture.md#startup-instructions)
@@ -452,8 +459,8 @@ A Pi session is blocked when it does not
 [hook](../guides/operations.md#configure-mistral-vibes-identity-hooks) has proven
 it. It gets no wake, so its orientation names `coordination-kit msg inbox`.
 
-`runner` is a single entry, `kept`, `started` or `blocked`, or `null` when
-`start` left the runner alone. `wakes` has `paused`, `resumed` and any `reason`.
+`runner` has the `action` `kept`, `started` or `blocked`, the last with a
+`reason`, or is `null` when `start` left the runner alone.
 
 For Pi Roam sessions it first starts the workspace's
 [Pi Roam server](configuration.md#pi-roam-server) unless it runs. The sessions
@@ -463,7 +470,7 @@ an archived one is restored.
 ## regroup
 
 ```text
-workspace-kit regroup NAME...|--crew C|--harness H|--all [--when-idle] [--root DIR]
+workspace-kit regroup NAME...|[--crew C] [--harness H]|--all [--when-idle] [--root DIR]
 ```
 
 Puts live sessions under their [group](../design/architecture.md#session-groups)
@@ -482,6 +489,10 @@ A session that an interrupted `start` or `regroup` left outside its checkout is
 [finished from there](../design/architecture.md#session-groups). Its entry adds
 the `orientation` of its startup instructions.
 
+When a session is `scheduled`, `detachedOutput` names the file with the output of
+the detached process, as for [`stop`](#stop). Without the installed CLI the session
+is `failed`.
+
 `regroup` exits 1 when a session is `skipped` or `failed`, or its startup
 instructions were not sent. It holds the same
 lock as `start` and `stop`. Each of the three waits up to 10 seconds for another
@@ -490,18 +501,13 @@ and then fails. With `--when-idle` it waits without the lock.
 ## stop
 
 ```text
-workspace-kit stop NAME...|--crew C|--harness H|--all [--now] [--root DIR]
+workspace-kit stop NAME...|[--crew C] [--harness H]|--all [--now] [--root DIR]
 ```
 
 Ends the selected sessions at the same time, in at most about a minute and a half
-with the default [`stopTimeoutSeconds`](configuration.md#stoptimeoutseconds):
-
-1. Waits for a running turn to end, or with `--now` does not wait.
-2. Interrupts a turn that still runs, and exits the client.
-3. Sends SIGTERM after 10 seconds, and SIGKILL after 10 more.
-
+with the default [`stopTimeoutSeconds`](configuration.md#stoptimeoutseconds).
 [Stopping a session](../design/architecture.md#stopping-a-session) describes the
-steps. The sessions stay in their crews, and the next `start` resumes their
+steps and their limits. The sessions stay in their crews, and the next `start` resumes their
 conversations. No model turn is needed, so it works without quota.
 
 `--all` pauses wakes first, and after the sessions stops the runner when the
@@ -511,34 +517,41 @@ workspace manages it, which waits until every app is idle. Otherwise `runner` an
 When the selection includes the session that runs the command, a detached process
 in the tmux server does the whole stop, so that it outlives the turn. Every
 `state` is then `scheduled`, and [`status`](#status) shows the outcome.
+`detachedOutput` names the private file that gets the output of that process,
+`.workspace-kit/detached-output.log`. Each detached command replaces it. Nothing is
+scheduled, and the command fails, when the CLI that the process would run,
+`node_modules/@andornaut/workspace-kit/dist/cli.js` in the root, is missing. [`start`](#start)
+names the same file when it schedules the regroup of a busy session.
 
-| Field         | Value                                                                               |
-| ------------- | ----------------------------------------------------------------------------------- |
-| `state`       | `stopped`, `scheduled`, or `blocked` with a `reason`                                |
-| `action`      | `already-stopped` when the session did not run                                      |
-| `endedBy`     | The step that ended the client: `exit`, `sigterm` or `sigkill`                      |
-| `interrupted` | `true` when a turn still ran and was interrupted                                    |
-| `draftLost`   | `true` when Claude's prompt held text that was not submitted                        |
-| `itemsFree`   | For a stopped Codex session, when others can take its work items: within 90 seconds |
+| Field         | Value                                                                                    |
+| ------------- | ---------------------------------------------------------------------------------------- |
+| `state`       | `stopped`, `scheduled`, or `blocked` with a `reason`                                     |
+| `action`      | `already-stopped` when the session did not run                                           |
+| `endedBy`     | The step that ended the client: `exit`, `sigterm` or `sigkill`, or `archive` for Pi Roam |
+| `interrupted` | `true` when a turn still ran and was interrupted                                         |
+| `draftLost`   | `true` when Claude's prompt held text that was not submitted                             |
+| `itemsFree`   | For a stopped Codex session, when others can take its work items: within 90 seconds      |
 
 A session with several processes, or with one that cannot be read, is `blocked`,
-and gets no key and no signal. `runner` is `stopped`, `already-stopped`, or `blocked` with
-Delivery Kit's `reason`.
+and gets no key and no signal. The `action` of `runner` is `stopped`, `already-stopped`, or
+`blocked` with Delivery Kit's `reason`.
 
 ## restart
 
 ```text
-workspace-kit restart NAME...|--crew C|--harness H|--all [--now] [--root DIR]
+workspace-kit restart NAME...|[--crew C] [--harness H]|--all [--now] [--root DIR]
 ```
 
 Stops the selected sessions as [`stop`](#stop) does, and then starts the same ones
 as [`start`](#start) does. Their conversations continue with the installed kits and
-the current settings. A selected session that does not run is started too.
+the current settings. A selected session that does not run is started too. A
+`--crew` or `--harness` selection that matches no session does nothing and exits 0.
 
 `--all` also restarts the runner when the workspace manages it, and pauses wakes
 in between. When the selection includes the session that runs the command, a
 detached process does the whole restart after that session's turn. Every `state`
-is then `scheduled`, and [`status`](#status) shows the outcome.
+is then `scheduled`, and [`status`](#status) shows the outcome. `detachedOutput`
+names the file with its output, as for [`stop`](#stop).
 
 The report is that of `start`. Its sessions also have `endedBy`, `interrupted` and
 `draftLost` of [`stop`](#stop). A session that did not stop is `blocked` and still
@@ -570,6 +583,16 @@ and resume the current ID with `start CREW --harness codex`. The hook keeps othe
 hook entries and reports a conflict if installation would shadow an inherited
 hook. A hook failure appears in the `start` report while the frontend and other
 selected launches continue. `status` reads these facts without rebinding.
+
+The report has `pane` and a `state`. `verified` and `rebound` add `session`, `crew`,
+`conversation`, `groupingStatus` and any `orientation`.
+
+| `state`      | Meaning                                                  | Exit |
+| ------------ | -------------------------------------------------------- | ---- |
+| `unmanaged`  | The pane is not a managed Codex pane of the workspace    | 0    |
+| `unverified` | The pane, its process or the new thread was not verified | 1    |
+| `verified`   | The pane runs the session's recorded thread              | 0    |
+| `rebound`    | Coordination Kit recorded the thread that the pane runs  | 0    |
 
 ## help
 

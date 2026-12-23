@@ -1,15 +1,14 @@
 // `check [NAME...]`: read-only configuration check. It validates workspace-kit.json, the kits
-// installed at the workspace root, the selected crews' working directories, and the notify
-// addresses, then runs `coordination-kit check` and, unless delivery.managed is false,
-// `delivery-kit check --root ROOT`, and lists their problems and warnings. It reads no runtime
-// state: no process, pane, conversation or Coordination Kit store.
+// installed at the workspace root, the selected crews' working directories, what the selected Claude
+// sessions need to launch, and the notify addresses, then runs `coordination-kit check` and, unless
+// delivery.managed is false, `delivery-kit check --root ROOT`, and lists their problems and warnings.
+// It reads no runtime state: no process, pane, conversation or Coordination Kit store.
 import { existsSync } from "node:fs";
 
 import { claudeLaunchProblems } from "./claude-launch.ts";
 import { EXIT_OK, EXIT_PROBLEMS, workspaceRoot } from "./command-line.ts";
 import {
   coordinationCheck,
-  errorMessage,
   readCrewList,
   selectedCrews,
   selectedSessions,
@@ -21,6 +20,7 @@ import { type Problem, problem, type ProblemCode } from "./problems.ts";
 import { Refusal } from "./refusal.ts";
 import { printReport } from "./report.ts";
 import type { Ports, Request, WorkspaceSettings } from "./types.ts";
+import { errorMessage } from "./values.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 /** Run a parsed `check`: print its report and return 1 when it lists problems. */

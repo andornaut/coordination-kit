@@ -2,9 +2,10 @@ import { stdin, stdout } from "node:process";
 import { createInterface } from "node:readline";
 
 import { EXIT_OK, UsageError, workspaceRoot } from "./command-line.ts";
-import { readCrewList, sameSession, selectedCrews, selectedSessions } from "./coordination-cli.ts";
-import { sessionGroup } from "./session-group.ts";
-import { inspectPanes, observeSessions, runTmux } from "./session-observation.ts";
+import { readCrewList, selectedCrews, selectedSessions } from "./coordination-cli.ts";
+import { groupName } from "./group-name.ts";
+import { inspectPanes, observeSessions } from "./session-observation.ts";
+import { runTmux, unquoteField } from "./tmux.ts";
 import type { Ports, Request, Session, Tmux } from "./types.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
@@ -23,7 +24,7 @@ function clientAtPane(tmux: Tmux, pane: string): string {
     .split("\n")
     .flatMap((row) => {
       const [name, id] = row.split(" | ");
-      return id === pane && name ? [name.replace(/\\(.)/gu, "$1")] : [];
+      return id === pane && name ? [unquoteField(name)] : [];
     });
   if (clients.length !== 1 || !clients[0]) {
     throw new UsageError("Open the picker from a pane viewed by exactly one tmux client", "pick");
@@ -58,7 +59,7 @@ export async function runPick(
   const { list, sessions } = observe(request);
   const groups = new Map<string, Session[]>();
   for (const crew of selectedCrews(list, request)) {
-    const group = sessionGroup(list, crew);
+    const group = groupName(list, crew);
     const members = sessions.filter((session) => session.crew === crew.address);
     groups.set(group, [...(groups.get(group) ?? []), ...members]);
   }
@@ -88,18 +89,6 @@ export async function runPick(
     throw new UsageError("Select a listed number", "pick");
   }
 
-  const { name, pane } = choice;
-  const current = observe({ ...request, names: [name] });
-  const [live] = current.sessions;
-  if (
-    !sameSession(list, current.list, name) ||
-    live?.state !== "live" ||
-    live.pane !== pane ||
-    live.frontendPid !== choice.frontendPid ||
-    clientAtPane(tmux, sourcePane) !== client
-  ) {
-    throw new Error("The session or tmux client changed. Open the picker again.");
-  }
-  tmux(["switch-client", "-c", client, "-t", pane]);
+  tmux(["switch-client", "-c", client, "-t", choice.pane]);
   return EXIT_OK;
 }

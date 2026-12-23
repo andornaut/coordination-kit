@@ -309,14 +309,6 @@ test("a session that stays in its launch directory is reported, preserved and no
   assert.equal(sent.length, 1);
 });
 
-test("a prompt that keeps a session in its launch directory is part of the reason", async (t) => {
-  const { run, world } = workspace(t);
-  world.screen = "Do you trust the files in this folder?";
-  const { report } = await run(start, "app");
-  assert.equal(report.problems[0].code, "checkout-not-reached");
-  assert.match(report.problems[0].message, /Directory-trust prompt is waiting for the user$/);
-});
-
 test("a frontend that exits before it moves is blocked without waiting for the timeout", async (t) => {
   const { launches, run, sent, world } = workspace(t, { exits: true });
   const { code, report } = await run(start, "app");
@@ -345,12 +337,13 @@ test("a live session without its instructions is a problem that does not block i
 });
 
 test("a session whose launch directory is its checkout launches there without a move", async (t) => {
-  const { cwd, launches, run, sent, state } = workspace(t);
+  const { cwd, launches, run, sent, state, typed } = workspace(t);
   state.crews[0]!.claudeLaunchCwd = cwd;
   assert.equal((await run(start, "app")).code, 0);
   const [launch] = launches();
   assert.equal(launch![launch!.indexOf("-c") + 1], cwd);
   assert.doesNotMatch(launch!.at(-1)!, /\/cd |'--'/);
+  assert.deepEqual(typed(), []);
   assert.equal(sent.length, 1);
 });
 
@@ -430,7 +423,10 @@ test("a pane that is not ready is never typed in, and the reason names only the 
     [{ prompt: "\u001b[38;2;1;2;3mSECRET" }, /holds a draft/],
     [{ prompt: "\n  SECRET second line" }, /holds a draft/],
     [{ copyMode: true }, /in copy mode/],
-    [{ screen: "Do you trust the files in this folder?" }, /Directory-trust prompt/],
+    [
+      { screen: "Do you trust the files in this folder?" },
+      /Directory-trust prompt is waiting for the user$/,
+    ],
     [{ screen: "❯ 1. Yes\n  2. No" }, /unrecognized prompt/],
   ] as [Partial<ReturnType<typeof workspace>["world"]>, RegExp][]) {
     const { cwd, run, sent, typed, world } = workspace(t, { moves: true });

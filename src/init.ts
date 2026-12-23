@@ -17,15 +17,16 @@ import { basename, delimiter, join, relative, resolve } from "node:path";
 
 import workspacePackage from "../package.json" with { type: "json" };
 import { runCheck } from "./check.ts";
-import { ckJson, errorMessage, isObject } from "./coordination-cli.ts";
+import { ckJson } from "./coordination-cli.ts";
 import { kitProblems, kitVersions } from "./installed-kits.ts";
 import { Refusal } from "./refusal.ts";
 import { printReport } from "./report.ts";
 import { quote } from "./shell-quote.ts";
 import type { Env, Harness, Json, Ports, Request } from "./types.ts";
+import { errorMessage, isObject } from "./values.ts";
+import { SETTINGS_SCHEMA } from "./workspace-settings.ts";
 
 const COORDINATION_SCHEMA = 3;
-const SETTINGS_SCHEMA = 6;
 /** Coordination Kit's longest app ID, display name and short name. */
 const MAX = { id: 64, name: 32, short: 8 };
 const IGNORED = ["/node_modules/", "/.*-kit/"];
@@ -63,10 +64,14 @@ function primaryCheckout(path: string): string {
     lines = execFileSync(
       "git",
       ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"],
-      { cwd: directory, encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"] },
+      { cwd: directory, encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"] },
     ).split("\n");
-  } catch {
-    throw refuse("not a Git checkout");
+  } catch (error) {
+    const { code, stderr } = error as NodeJS.ErrnoException & { stderr?: string };
+    if (code === "ENOENT") {
+      throw refuse("git is not installed or not on PATH");
+    }
+    throw refuse(`not a Git checkout: ${String(stderr ?? "").trim() || errorMessage(error)}`);
   }
   const [top, gitDir, commonDir] = lines;
   if (top !== directory) {
@@ -233,11 +238,11 @@ export function runInit(ports: Ports, request: Request): number {
   const packageJson = readObject(packageFile);
   readObject(settingsFile);
   const { apps, report } = addApps(root, appsFile, config, directories);
-  const { installed } = kitVersions(root);
+  const kits = kitVersions(root);
   const missing = (Object.keys(ARCHIVES) as (keyof typeof ARCHIVES)[]).filter(
-    (kit) => installed[kit] === null,
+    (kit) => kits.installed[kit] === null,
   );
-  const wrong = kitProblems(kitVersions(root)).filter(({ code }) => code !== "kit-missing");
+  const wrong = kitProblems(kits).filter(({ code }) => code !== "kit-missing");
   if (wrong.length) {
     const reason = wrong.map(({ message }) => message).join("; ");
     throw new Refusal("kits-incompatible", reason, { reason });
@@ -314,11 +319,11 @@ export function runInit(ports: Ports, request: Request): number {
         (name) => `${kit} start --harness ${name} ${at}`,
       );
   printReport(ports, request, {
-    schema: 1,
+    schema: 2,
     ok: code === 0,
     root,
     apps: report,
-    kits: kitVersions(root).installed,
+    kits: kitVersions(root),
     changed,
     problems: check.problems,
     warnings: check.warnings,

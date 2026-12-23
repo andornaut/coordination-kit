@@ -73,9 +73,7 @@ export function checkoutPathReason(cwd: string): string | null {
         "200 characters, only letters, digits, `.`, `_`, `+`, `-` and `/`";
 }
 
-// The harnesses start without --add-dir: an added directory in another repository raises a Claude
-// directory-trust prompt, and Codex resume rejects the flag.
-export type LaunchTarget = Pick<Session, "conversation" | "cwd" | "harness" | "mode" | "name"> &
+type LaunchTarget = Pick<Session, "conversation" | "cwd" | "harness" | "mode" | "name"> &
   Partial<Session>;
 
 /** The command-line option that requests each launch mode, per harness that has them. */
@@ -90,6 +88,8 @@ const MODE_ARGS: Record<Exclude<Harness, "pi" | "pi-roam">, Record<LaunchMode, s
 
 export const CODEX_TITLE_CONFIG = 'tui.terminal_title=["thread-title","thread-id"]';
 
+// The harnesses start without --add-dir: an added directory in another repository raises a Claude
+// directory-trust prompt, and Codex resume rejects the flag.
 export function launchArgs(session: LaunchTarget, socket: string | null): string[] {
   if (session.harness === "codex") {
     // identity expects `resume` right after the global options, so the mode option follows it.
@@ -205,7 +205,7 @@ const INTERNAL_FIELDS = new Set([
 export const reportedSession = <S extends object>(session: S): S =>
   Object.fromEntries(Object.entries(session).filter(([key]) => !INTERNAL_FIELDS.has(key))) as S;
 
-export interface FrontendIdentity {
+interface FrontendIdentity {
   harness: Harness;
   conversation: string | undefined;
   remoteRequested: boolean;
@@ -308,7 +308,7 @@ export const conversationsOf = ({
   conversation,
 }: SessionEntry): Set<string> => new Set([conversation, ...clearedFrom, ...codexResetFrom]);
 
-export interface PlanOptions {
+interface PlanOptions {
   names: string[];
   settings: SessionSettings;
 }

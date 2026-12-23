@@ -1,0 +1,62 @@
+{
+  "dk-check": {
+    "status": 0,
+    "stdout": "{\"schema\":1,\"apps\":[{\"appId\":\"qual\",\"config\":\"/workspace/app/delivery-kit.json\",\"deliveryMode\":\"scheduled\",\"initialEnabled\":true,\"loadLimit\":4,\"loadLimitSource\":\"default\",\"problems\":[],\"warnings\":[]}],\"ok\":true,\"problems\":[],\"warnings\":[]}\n",
+    "stderr": ""
+  },
+  "dk-check-no-apps": {
+    "status": 1,
+    "stdout": "{\"schema\":1,\"apps\":[],\"ok\":false,\"problems\":[{\"code\":\"apps-none\",\"message\":\"lists no delivery apps: no listed app checkout holds delivery-kit.json\",\"path\":\"/workspace\"}],\"warnings\":[]}\n",
+    "stderr": "delivery-kit: /workspace: lists no delivery apps: no listed app checkout holds delivery-kit.json\n"
+  },
+  "dk-check-problem": {
+    "status": 1,
+    "stdout": "{\"schema\":1,\"apps\":[{\"appId\":\"qual\",\"config\":\"/workspace/app/delivery-kit.json\",\"deliveryMode\":null,\"initialEnabled\":null,\"loadLimit\":null,\"loadLimitSource\":null,\"problems\":[{\"code\":\"config-invalid\",\"message\":\"/loadLimit: must be a number above 0\",\"path\":\"/workspace/app/delivery-kit.json\"}],\"warnings\":[]}],\"ok\":false,\"problems\":[],\"warnings\":[]}\n",
+    "stderr": "delivery-kit: /workspace/app/delivery-kit.json: /loadLimit: must be a number above 0\n"
+  },
+  "dk-check-runtime-error": {
+    "status": 1,
+    "stdout": "",
+    "stderr": "delivery-kit: Coordination Kit is not installed: /empty/node_modules/@andornaut/coordination-kit/dist/cli.js is missing\n"
+  },
+  "dk-runner-start": {
+    "status": 0,
+    "stdout": "{\"schema\":1,\"method\":\"spawn\",\"pid\":372,\"started\":true,\"status\":{\"idle\":true,\"running\":true}}\n",
+    "stderr": ""
+  },
+  "dk-runner-start-again": {
+    "status": 3,
+    "stdout": "",
+    "stderr": "{\"error\":\"runner-active\",\"reason\":\"the root runner is already running; nothing started\"}\n"
+  },
+  "dk-runner-start-check-problem": {
+    "status": 1,
+    "stdout": "",
+    "stderr": "delivery-kit: /workspace/app/delivery-kit.json: /loadLimit: must be a number above 0\ndelivery-kit: runner start: the root check reported problems; nothing started\n"
+  },
+  "dk-runner-stop-none": {
+    "status": 0,
+    "stdout": "{\"schema\":1,\"locksFree\":true,\"method\":\"none\",\"pid\":null,\"problems\":[],\"stopped\":true,\"warnings\":[]}\n",
+    "stderr": ""
+  },
+  "dk-runner-stop-signal": {
+    "status": 0,
+    "stdout": "{\"schema\":1,\"locksFree\":true,\"method\":\"signal\",\"pid\":372,\"problems\":[],\"stopped\":true,\"warnings\":[]}\n",
+    "stderr": ""
+  },
+  "dk-status-running": {
+    "status": 0,
+    "stdout": "{\"schema\":1,\"apps\":[{\"appId\":\"qual\",\"config\":\"/workspace/app/delivery-kit.json\",\"configStatus\":\"loaded\",\"control\":{\"desired\":{\"reason\":\"enabled on first claim\",\"revision\":1,\"state\":\"enabled\",\"updatedAt\":\"2026-12-23T00:16:56.000Z\"},\"draining\":false,\"mismatch\":false,\"mismatchReason\":null,\"observed\":{\"sha\":null,\"state\":\"idle\",\"updatedAt\":\"2026-12-23T00:16:56.000Z\"},\"observedStatus\":\"current\"},\"delivery\":{\"ci\":null,\"deployment\":null,\"lastDeployedSha\":null,\"pushSha\":null},\"deliveryMode\":\"scheduled\",\"deploymentReceiptBlockers\":[],\"gateFailed\":[],\"identity\":{\"pid\":372},\"identityStatus\":\"current\",\"idle\":true,\"idleBlockers\":[],\"initialEnabled\":true,\"loadLimit\":4,\"loadLimitSource\":\"default\",\"loopLockHeld\":true,\"nextDelivery\":\"2027-01-01T00:00:00Z\",\"outboxParked\":0,\"outboxPending\":0,\"problems\":[],\"repo\":\"/workspace/app\",\"runnerLockHeld\":true,\"state\":\"/workspace/.delivery-kit/apps/qual/bus\",\"status\":\"running\",\"warnings\":[]}],\"runner\":{\"deploymentReceiptBlockers\":[],\"identity\":{\"pid\":372},\"identityStatus\":\"current\",\"idle\":true,\"loopLockHeld\":true,\"notify\":[\"ws\"],\"provenance\":{\"installed\":{\"cliSha256\":\"debb71bd8ac7f2ee870b1f53a65871a2f381ad0b20ebfab0f0e7356dde43d778\",\"sourceCommit\":\"e72dd305e071bd13b3378f1c6f412850e3672d6d\",\"version\":\"29.0.0\"},\"resident\":{\"cliSha256\":\"debb71bd8ac7f2ee870b1f53a65871a2f381ad0b20ebfab0f0e7356dde43d778\",\"sourceCommit\":\"e72dd305e071bd13b3378f1c6f412850e3672d6d\",\"version\":\"29.0.0\"},\"residentStatus\":\"attested\"},\"runnerLockHeld\":true,\"state\":\"/workspace/.delivery-kit\",\"status\":\"running\"}}\n",
+    "stderr": ""
+  },
+  "dk-status-stopped": {
+    "status": 0,
+    "stdout": "{\"schema\":1,\"apps\":[{\"appId\":\"qual\",\"config\":\"/workspace/app/delivery-kit.json\",\"configStatus\":null,\"control\":{\"desired\":null,\"draining\":false,\"mismatch\":null,\"mismatchReason\":\"control_missing\",\"observed\":null,\"observedStatus\":\"missing\"},\"delivery\":{\"ci\":null,\"deployment\":null,\"lastDeployedSha\":null,\"pushSha\":null},\"deliveryMode\":\"scheduled\",\"deploymentReceiptBlockers\":[],\"gateFailed\":[],\"identity\":null,\"identityStatus\":\"absent\",\"idle\":true,\"idleBlockers\":[],\"initialEnabled\":true,\"loadLimit\":4,\"loadLimitSource\":\"default\",\"loopLockHeld\":false,\"nextDelivery\":null,\"outboxParked\":0,\"outboxPending\":0,\"problems\":[],\"repo\":\"/workspace/app\",\"runnerLockHeld\":false,\"state\":\"/workspace/.delivery-kit/apps/qual/bus\",\"status\":\"not running\",\"warnings\":[]}],\"runner\":{\"deploymentReceiptBlockers\":[],\"identity\":null,\"identityStatus\":\"absent\",\"idle\":true,\"loopLockHeld\":false,\"notify\":null,\"provenance\":{\"installed\":{\"cliSha256\":\"debb71bd8ac7f2ee870b1f53a65871a2f381ad0b20ebfab0f0e7356dde43d778\",\"sourceCommit\":\"e72dd305e071bd13b3378f1c6f412850e3672d6d\",\"version\":\"29.0.0\"},\"resident\":{\"cliSha256\":null,\"sourceCommit\":null,\"version\":null},\"residentStatus\":\"unknown\"},\"runnerLockHeld\":false,\"state\":\"/workspace/.delivery-kit\",\"status\":\"not running\"}}\n",
+    "stderr": ""
+  },
+  "dk-unknown": {
+    "status": 2,
+    "stdout": "",
+    "stderr": "delivery-kit: unknown command: start\nHint: run delivery-kit --help\n"
+  }
+}

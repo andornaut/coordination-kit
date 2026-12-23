@@ -3,16 +3,18 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
-import { errorMessage, harnessExtension, isObject, processFailure } from "./coordination-cli.ts";
+import { harnessExtension, processFailure } from "./coordination-cli.ts";
 import { quote } from "./shell-quote.ts";
-import type { CrewList, Env, Ports, Session, SessionEntry, SessionSettings } from "./types.ts";
-
-export type RoamRequest =
-  /** PROJECT-FOLDER is that of a project that the request makes, FOLDER that of the session. */
-  | { op: "create"; project: string; projectFolder: string; folder: string; name: string }
-  | { op: "list"; sessions: string[] }
-  | { op: "name"; session: string; name: string }
-  | { op: "archive" | "restore"; session: string };
+import type {
+  CrewList,
+  Env,
+  Ports,
+  RoamRequest,
+  Session,
+  SessionEntry,
+  SessionSettings,
+} from "./types.ts";
+import { errorMessage, isObject } from "./values.ts";
 
 const START_MS = 60_000;
 /** An archive waits up to 10 seconds for the session's turn to stop. */
@@ -47,14 +49,27 @@ export function askPiRoam(name: string, request: RoamRequest): unknown {
     if (paths.status !== 0) {
       throw new Error(`pi-roam paths failed: ${processFailure(paths)}`);
     }
-    socket = join((JSON.parse(paths.stdout) as { data: string }).data, "coordination-kit.sock");
+    let data: unknown;
+    try {
+      ({ data } = JSON.parse(paths.stdout) as { data?: unknown });
+    } catch {
+      // Reported below.
+    }
+    if (typeof data !== "string" || !data) {
+      throw new Error("pi-roam paths printed no data folder");
+    }
+    socket = join(data, "coordination-kit.sock");
     sockets.set(name, socket);
   }
   const reply = spawnSync(process.execPath, ["-e", ASK, socket, JSON.stringify(request)], options);
   if (reply.status !== 0) {
     throw new Error(`its socket does not answer: ${processFailure(reply)}`);
   }
-  return JSON.parse(reply.stdout);
+  try {
+    return JSON.parse(reply.stdout);
+  } catch {
+    throw new Error("its socket gave no JSON reply");
+  }
 }
 
 /** Start the Pi Roam server NAME unless it runs. */
@@ -160,13 +175,23 @@ export function observePiRoam(
         };
       case "archived":
         return { ...session, state: "dead" };
-      default:
+      case undefined:
+      case "missing":
         return {
           ...session,
           state: "blocked",
           reason:
             `Pi Roam has no session ${session.conversation}. ` +
             `Run coordination-kit crew leave ${session.name}, then start to create another session`,
+        };
+      default:
+        return {
+          ...session,
+          state: "blocked",
+          problemCode: "pi-roam-unavailable",
+          reason:
+            "The session's state is unknown. " +
+            `Pi Roam reports a state that this Workspace Kit does not know: ${String(row?.state)}`,
         };
     }
   });

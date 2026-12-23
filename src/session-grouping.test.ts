@@ -48,6 +48,7 @@ function workspace(t: TestContext, names = ["app"], directory = "workspace") {
   const root = join(dir, directory);
   mkdirSync(root);
   installKit(root);
+  installKit(root, "workspace-kit");
   writeFileSync(
     join(root, "workspace-kit.json"),
     JSON.stringify({
@@ -516,8 +517,10 @@ test("the caller's own session is regrouped by a detached process once it is idl
   assert.deepEqual(app.submitted, []);
   const [scheduled] = tmuxCalls.filter(([name]) => name === "run-shell");
   assert.equal(scheduled![1], "-b");
+  const output = join(root, ".workspace-kit/detached-output.log");
+  assert.equal(report.detachedOutput, output);
   assert.ok(
-    scheduled![2]!.endsWith(`'--root' '${root}' 'regroup' '--when-idle' 'app' >/dev/null 2>&1`),
+    scheduled![2]!.endsWith(`'--root' '${root}' 'regroup' '--when-idle' 'app' >'${output}' 2>&1`),
   );
   const last = async () => (await run(sessions, "status", "app")).report.sessions[0].regroup;
   assert.equal((await last()).action, "scheduled");
@@ -891,4 +894,20 @@ test("a Codex frontend that waits at a prompt is blocked with that reason everyw
     /archived, and Codex asks the user whether to unarchive/,
   );
   assert.deepEqual(keys, []);
+});
+
+test("a start that cannot schedule the regroup of a busy session reports why", async (t) => {
+  const { launch, root, run, tmuxCalls } = workspace(t);
+  launch.register = (claude: FakeClaude) => {
+    claude.register();
+    claude.footer = "  esc to interrupt";
+  };
+  rmSync(join(root, "node_modules/@andornaut/workspace-kit"), { recursive: true });
+  const { code, report } = await run(startClaude, "app");
+  assert.equal(code, 1);
+  assert.deepEqual(codes(report), ["regroup-failed", "group-unverified"]);
+  assert.match(report.problems[0].message, /^app: Not scheduled: .*dist\/cli\.js$/);
+  assert.equal(report.sessions[0].regroup.action, "failed");
+  assert.equal(report.detachedOutput, undefined);
+  assert.equal(tmuxCalls.filter(([name]) => name === "run-shell").length, 0);
 });

@@ -17,11 +17,11 @@ In the Git repository that is to be the workspace root, run this with the checko
 
 ```sh
 npx --yes --legacy-peer-deps \
-  https://github.com/andornaut/workspace-kit/releases/download/v8.0.0/workspace-kit-8.0.0.tgz \
+  https://github.com/andornaut/workspace-kit/releases/download/v9.0.0/workspace-kit-9.0.0.tgz \
   init --app PATH
 ```
 
-It installs the three kits, writes their configuration, checks it and prints the command that starts the sessions. `--app` can be given more than once, and running it again adds a project. For a workspace of one project, run it there with `--app .`.
+It installs the three kits, writes their configuration, checks it and prints one command that starts the sessions for each harness on `PATH`. `--app` can be given more than once, and running it again adds a project. For a workspace of one project, run it there with `--app .`.
 
 [Getting started](docs/guides/getting-started.md) lists the prerequisites and the full setup.
 

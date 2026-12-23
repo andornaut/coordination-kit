@@ -8,6 +8,7 @@ import { runRestart } from "./restart.ts";
 import { runStart } from "./start.ts";
 import { command } from "./testing/command.ts";
 import { crew } from "./testing/coordination-kit.ts";
+import { installKit } from "./testing/installed-kit.ts";
 import { codes, id, workspace } from "./testing/workspace.ts";
 
 const start = command(runStart, "start");
@@ -94,7 +95,8 @@ test("restart ends the selected sessions and resumes the same ones", async (t) =
 });
 
 test("restart --all pauses wakes and resumes them, and one that includes its caller is detached", async (t) => {
-  const { client, ports, run, tmuxCalls } = world(t);
+  const { client, ports, root, run, tmuxCalls } = world(t);
+  installKit(root, "workspace-kit");
   await run(start);
   const all = await run(restart, "--all");
   assert.equal(all.code, 0, JSON.stringify(all.report.problems));
@@ -106,8 +108,30 @@ test("restart --all pauses wakes and resumes them, and one that includes its cal
   assert.deepEqual(actions(own.report), [["ada", undefined]]);
   assert.equal(own.report.sessions[0].state, "scheduled");
   const [scheduled] = tmuxCalls.filter(([name]) => name === "run-shell");
-  assert.ok(scheduled![2]!.endsWith("'restart' 'ada' >/dev/null 2>&1"), scheduled![2]);
+  const output = join(root, ".workspace-kit/detached-output.log");
+  assert.equal(own.report.detachedOutput, output);
+  assert.ok(scheduled![2]!.endsWith(`'restart' 'ada' >'${output}' 2>&1`), scheduled![2]);
   assert.ok(client("ada").running);
+});
+
+test("restart with a selection that matches no session starts and stops nothing", async (t) => {
+  const { launches, ports, run, state } = world(t, { delivery: { managed: true } });
+  const delivery: string[][] = [];
+  ports.dk = (args) => {
+    delivery.push(args);
+    return { status: 1, stdout: "", stderr: "unused" };
+  };
+  state.paused = true;
+  for (const selection of [
+    ["--harness", "mistral"],
+    ["--crew", "ops"],
+  ]) {
+    // eslint-disable-next-line no-await-in-loop
+    const { code, report } = await run(restart, ...selection);
+    assert.equal(code, 0, JSON.stringify(report.problems));
+    assert.deepEqual([report.sessions, report.runner, report.wakes], [[], null, null]);
+  }
+  assert.deepEqual([launches(), delivery, state.paused], [[], [], true]);
 });
 
 test("a session that does not stop is reported as blocked, although it still runs", async (t) => {

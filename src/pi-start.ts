@@ -1,12 +1,11 @@
 // Pi's start. Pi blanks its command line, so only the proof that Coordination Kit's extension records
 // shows which session a pane runs, and that extension loads after Pi's question whether to trust the
 // project.
-import { sendKeys } from "./claude-pane.ts";
-import { errorMessage } from "./coordination-cli.ts";
-import type { GroupingContext } from "./session-grouping.ts";
-import { observeCurrent } from "./sessions.ts";
+import { observeCurrent, type SessionContext } from "./session-context.ts";
+import { sendKeys } from "./tmux.ts";
 import type { Trust } from "./trust.ts";
 import type { Session } from "./types.ts";
+import { errorMessage } from "./values.ts";
 
 const TITLE = "Trust project folder?";
 const BODY =
@@ -20,7 +19,7 @@ const START_MS = 30_000;
  * Whether TEXT ends with Pi's question whether to trust exactly DIRECTORY, as Pi 1.11.0 shows it, with
  * the answer for that directory alone highlighted.
  */
-export function asksTrust(text: string, directory: string): boolean {
+function asksTrust(text: string, directory: string): boolean {
   const lines = text
     .split("\n")
     .map((line) => line.trim())
@@ -41,7 +40,7 @@ export function asksTrust(text: string, directory: string): boolean {
  * ONLY-ASKED, return at once unless the pane shows that question, which an earlier start left there.
  */
 export async function settlePi(
-  context: GroupingContext,
+  context: SessionContext,
   name: string,
   trust: Trust,
   onlyAsked = false,

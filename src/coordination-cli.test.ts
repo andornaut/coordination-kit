@@ -88,7 +88,7 @@ test("a crew list that breaks the contract is refused", () => {
     [(value) => (value.apps[0].app = "Games"), /app Games/],
     [(value) => (value.apps[0].instructions = "docs/a.md"), /app games: invalid instructions/],
     [(value) => (value.crews = {}), /crews/],
-    [(value) => value.crews.push(value.crews[0]), /games/],
+    [(value) => value.crews.push(value.crews[2]), /: ada\/art$/],
     [(value) => (value.crews[0].app = "unlisted"), /games/],
     [(value) => (value.crews[0].cwd = "."), /games/],
     [(value) => (value.crews[0].codexNativeCwd = "/other"), /games/],
@@ -359,6 +359,7 @@ test("the crew check carries its problems, items and exit status", () => {
   for (const [status, fields] of [
     [1, {}],
     [1, { ok: false }],
+    [0, { ok: false }],
     [0, { problems: [missing] }],
     [1, { ok: false, problems: [{ code: "x" }] }],
     [1, { ok: false, problems: [{ ...missing, line: 0 }] }],

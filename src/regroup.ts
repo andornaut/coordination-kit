@@ -2,7 +2,6 @@
 import { EXIT_OK, EXIT_PROBLEMS, workspaceRoot } from "./command-line.ts";
 import {
   crewCheck,
-  errorMessage,
   pendingQuestionSessions,
   readCrewList,
   selectedSessions,
@@ -11,9 +10,9 @@ import {
 import { namePrompt } from "./pane-prompt.ts";
 import { type Problem, problem } from "./problems.ts";
 import { printReport } from "./report.ts";
+import { type SessionContext, sessionContext } from "./session-context.ts";
 import {
-  type GroupingContext,
-  groupingContext,
+  detachedOutput,
   groupingFor,
   isStranded,
   ownsCaller,
@@ -21,8 +20,10 @@ import {
   recordRegroup,
   scheduleRegroup,
 } from "./session-grouping.ts";
-import { instructMoved, isUnsent, unsentProblem, workOf } from "./sessions.ts";
+import { instructMoved } from "./session-launch.ts";
+import { isUnsent, unsentProblem, workOf } from "./sessions.ts";
 import type { Group, Harness, Orientation, Ports, Regrouped, Request, Session } from "./types.ts";
+import { errorMessage } from "./values.ts";
 import { withWorkspaceLifecycle } from "./workspace-lifecycle.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
@@ -66,15 +67,17 @@ const failure = (reason: string): Regrouped => ({
 });
 
 class Regroup {
-  readonly #context: GroupingContext;
+  readonly #context: SessionContext;
   readonly names: string[];
+  readonly root: string;
 
   constructor(ports: Ports, request: Request) {
     const root = workspaceRoot(ports.env ?? process.env, request);
+    this.root = root;
     const settings = readWorkspaceSettings(root, ports.readFile);
     const crewList = readCrewList(ports, root);
     this.names = selectedSessions(crewList, request);
-    this.#context = groupingContext(ports, settings, crewList);
+    this.#context = sessionContext(ports, settings, crewList);
   }
 
   /** Hold the lock that start and stop hold, so that no two commands type in one pane. */
@@ -210,6 +213,13 @@ export async function runRegroup(ports: Ports, request: Request): Promise<number
       )
     : await regroup.locked(() => pooled(regroup.names, (name) => regroup.run(name, true)));
   const problems = regroupProblems(results);
-  printReport(ports, request, { schema: 3, sessions: results, problems, warnings: [] });
+  const scheduled = results.some(({ action }) => action === "scheduled");
+  printReport(ports, request, {
+    schema: 3,
+    sessions: results,
+    ...(scheduled ? { detachedOutput: detachedOutput(regroup.root) } : {}),
+    problems,
+    warnings: [],
+  });
   return problems.length ? EXIT_PROBLEMS : EXIT_OK;
 }

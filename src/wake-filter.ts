@@ -7,9 +7,9 @@ import { readlinkSync } from "node:fs";
 import { constants } from "node:os";
 
 import { EXIT_PROBLEMS } from "./command-line.ts";
-import { isObject } from "./coordination-cli.ts";
 import { workspaceCliPath } from "./installed-kits.ts";
 import { groupDirectory } from "./session-plan.ts";
+import { isObject } from "./values.ts";
 
 /** The hidden command that runs the filter. It is not in the command table or the help. */
 export const WAKE_FILTER = "wake-filter";

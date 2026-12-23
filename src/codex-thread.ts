@@ -4,8 +4,9 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { isIdle, requireQualified } from "./codex-grouping.ts";
 import { codexProxy, type Transport, withCodexControl } from "./codex-thread-name.ts";
-import { CONVERSATION_ID, isObject, operatorEnv, processFailure } from "./coordination-cli.ts";
+import { CONVERSATION_ID, operatorEnv, processFailure } from "./coordination-cli.ts";
 import type { Env } from "./types.ts";
+import { isObject } from "./values.ts";
 
 type Open = (socket: string) => Transport;
 type Client = Parameters<Parameters<typeof withCodexControl>[4]>[0];

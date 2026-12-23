@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 
-import { ckJson, crewEntry, errorMessage, isObject, workspaceLayout } from "./coordination-cli.ts";
+import { ckJson, crewEntry, workspaceLayout } from "./coordination-cli.ts";
 import { kitCommands, kitVersionLine } from "./installed-kits.ts";
 import { settleInstructions } from "./owed-instructions.ts";
 import { writePrivate } from "./private-file.ts";
+import { sendInstructionsAction } from "./problems.ts";
 import type { CrewList, Orientation, Ports, Session, StartupInstructions, Work } from "./types.ts";
+import { errorMessage, isObject } from "./values.ts";
 
 /** An instructions file, verbatim under a heading that names its kind and path, or nothing. */
 function instructionsSection(kind: "App" | "Crew", path: string | null): string {
@@ -69,7 +71,11 @@ export function startupInstructions(
   const hash = createHash("sha256").update(text).digest("hex");
   const instructionsDir = resolve(stateDir, "session-instructions");
   const path = resolve(instructionsDir, `${conversation}-${hash}.md`);
-  writeInstructions([stateDir, instructionsDir], path, text);
+  mkdirSync(instructionsDir, { recursive: true, mode: 0o700 });
+  // A crash can leave a file without its whole text.
+  if (!existsSync(path) || readFileSync(path, "utf8") !== text) {
+    writePrivate(path, text);
+  }
   for (const file of readdirSync(instructionsDir)) {
     if (
       file !== basename(path) &&
@@ -80,23 +86,6 @@ export function startupInstructions(
     }
   }
   return { path, hash };
-}
-
-function writeInstructions(directories: string[], path: string, text: string): void {
-  for (const directory of directories) {
-    if (!existsSync(directory)) {
-      mkdirSync(directory, { mode: 0o700 });
-      continue;
-    }
-    const stat = lstatSync(directory);
-    if (!stat.isDirectory() || stat.uid !== process.getuid?.()) {
-      throw new Error("Instructions directory is not an owned directory");
-    }
-  }
-  // A crash can leave a file without its whole text.
-  if (!existsSync(path) || readFileSync(path, "utf8") !== text) {
-    writePrivate(path, text);
-  }
 }
 
 /** The `msg send --key` of a session's orientation for one version of its startup instructions. */
@@ -190,7 +179,7 @@ export function queueOrientation(
       state: "unavailable",
       handling: "unverified",
       reason: `The store send outcome is unverified: ${errorMessage(error)}`,
-      nextAction: `Check coordination-kit msg show ${id} with the canonical coordinator root before any retry`,
+      nextAction: sendInstructionsAction(session.name),
     };
   }
 }

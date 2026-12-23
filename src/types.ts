@@ -1,6 +1,5 @@
 // Shapes shared across Workspace Kit modules.
 
-import type { RoamRequest } from "./pi-roam.ts";
 import type { Problem, ProblemCode } from "./problems.ts";
 
 export type Harness = "claude" | "codex" | "mistral" | "pi" | "pi-roam";
@@ -97,13 +96,13 @@ export interface Layout {
 export type LaunchMode = "bypass" | "auto";
 
 /** `harnesses.claude` in workspace-kit.json, resolved. */
-export interface ClaudeSettings {
+interface ClaudeSettings {
   mode: LaunchMode;
   remoteControl: boolean;
 }
 
 /** Harnesses with a launch mode and no Remote Control option. */
-export interface ModeSettings {
+interface ModeSettings {
   mode: LaunchMode;
 }
 
@@ -338,6 +337,14 @@ export type CodexThreadNamePort = (
   name: string,
   verify?: boolean,
 ) => Promise<NameStatus>;
+
+/** A request to the socket of Coordination Kit's plugin in a Pi Roam server. */
+export type RoamRequest =
+  /** PROJECT-FOLDER is that of a project that the request makes, FOLDER that of the session. */
+  | { op: "create"; project: string; projectFolder: string; folder: string; name: string }
+  | { op: "list"; sessions: string[] }
+  | { op: "name"; session: string; name: string }
+  | { op: "archive" | "restore"; session: string };
 
 export type Tmux = (args: string[]) => string;
 export type Sleep = (ms: number) => Promise<unknown>;

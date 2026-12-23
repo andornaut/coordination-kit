@@ -1,8 +1,8 @@
 # Configuration
 
 `workspace-kit.json` at the workspace root holds all Workspace Kit
-configuration. Every command reads it, and a missing file exits 3; see
-[exit status](commands.md#output-and-exit-status). Apps, crews, short names
+configuration. Every command except [`init`](commands.md#init) reads it, and a
+missing file exits 3; see [exit status](commands.md#output-and-exit-status). Apps, crews, short names
 and the instructions directory, `instructionsRoot`, are set in
 `coordination-kit.json`; see Coordination Kit's
 [configuration](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/configuration.md).
@@ -117,8 +117,7 @@ Set `delivery.managed` to `true` for a runner that Workspace Kit starts and
 stops, or leave it `false` for a runner managed elsewhere or no runner; see
 [Runner lifecycle](../design/architecture.md#runner-lifecycle). Each
 `delivery.notify` entry must be an app or crew address in `crew list`, and
-`check` reports any other. `start` passes one `--notify ADDRESS` for each
-entry.
+`check` reports any other.
 
 ## Remote configuration
 
@@ -134,12 +133,12 @@ remote option its launch would give it:
 
 Workspace Kit keeps a live frontend that does not match and never restarts it:
 
-- `status` and `instructions` add the problem
-  `NAME: live frontend lacks matching remote configuration; preserved`.
+- `status` and `instructions` add the problem `remote-configuration-mismatch`,
+  whose message names the command that applies the setting, `workspace-kit restart NAME`.
 - `start` reports the session as blocked with that reason and keeps the wake pause.
 - `instructions --send` reports the orientation as `not-sent`.
 
-To apply the setting, run `workspace-kit restart NAME`. The match covers the command line only; the
+The match covers the command line only; the
 Remote Control connection itself needs the caller's own verification. A Claude
 session launched while `harnesses.claude.remoteControl` is `false` or omitted
 receives its startup instructions without Remote Control.
@@ -157,12 +156,5 @@ Workspace Kit reads a live frontend's mode from its command line:
 
 A frontend matches when it runs in the configured mode of its harness. One
 with options for neither mode, or for both, has no known mode and matches
-neither. Workspace Kit keeps a live frontend that does not match and never
-restarts it:
-
-- `status` and `instructions` add the problem `mode-mismatch`:
-  `NAME: live frontend does not run in the configured MODE mode; preserved`.
-- `start` reports the session as blocked with that reason and keeps the wake pause.
-- `instructions --send` reports the orientation as `not-sent`.
-
-To apply the setting, run `workspace-kit restart NAME`.
+neither. Workspace Kit handles a live frontend that does not match as under
+[Remote configuration](#remote-configuration), with the problem `mode-mismatch`.

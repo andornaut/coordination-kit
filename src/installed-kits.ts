@@ -68,7 +68,7 @@ function readInstalledPackage(root: string, name: string): InstalledRead {
 
 type KitKey = "coordinationKit" | "deliveryKit" | "workspaceKit";
 
-export interface KitVersions {
+interface KitVersions {
   launcherVersion: string;
   /** Each kit's installed version, `null` when it is missing or unreadable. */
   installed: Record<KitKey, string | null>;
@@ -129,7 +129,7 @@ function compareVersions(left: number[], right: number[]): number {
 }
 
 /** Whether a stable version lies in a `>=A.B.C` or `>=A.B.C <D.E.F` peer range. */
-export function inPeerRange(range: string, version: string): boolean {
+function inPeerRange(range: string, version: string): boolean {
   const bounds = /^>=(\d+\.\d+\.\d+)(?: <(\d+\.\d+\.\d+))?$/.exec(range);
   const parsed = stable.exec(version);
   if (!bounds || !parsed) {
@@ -201,7 +201,7 @@ export interface InstalledCli {
 }
 
 /** A kit package and the `bin` entry Workspace Kit runs. */
-export interface KitCli {
+interface KitCli {
   name: string;
   bin: string;
   label: string;

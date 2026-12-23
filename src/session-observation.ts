@@ -1,9 +1,9 @@
-import { execFileSync } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 
 import { isHarness, sessionEntry } from "./coordination-cli.ts";
 import { observePiRoam } from "./pi-roam.ts";
 import { identity, plan } from "./session-plan.ts";
+import { missingTmuxServer, runTmux, unquoteField } from "./tmux.ts";
 import type {
   CrewList,
   Pane,
@@ -13,12 +13,6 @@ import type {
   SessionSettings,
   Tmux,
 } from "./types.ts";
-
-export const runTmux: Tmux = (args) =>
-  execFileSync("tmux", args, {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  }).replace(/\r?\n$/u, "");
 
 const errorCode = (error: unknown): string | undefined =>
   (error as NodeJS.ErrnoException | null)?.code;
@@ -112,12 +106,6 @@ const PANE_FIELDS = [
 ];
 const PANE_SEPARATOR = " | ";
 
-export function missingTmuxServer(error: unknown): boolean {
-  return /^(?:no server running|no sessions|error connecting to .* \(No such file or directory\))/m.test(
-    String((error as { stderr?: unknown } | null)?.stderr),
-  );
-}
-
 export function inspectPanes(all: ProcessInfo[], tmux: Tmux = runTmux): Pane[] {
   let output;
   try {
@@ -132,15 +120,15 @@ export function inspectPanes(all: ProcessInfo[], tmux: Tmux = runTmux): Pane[] {
     if (missingTmuxServer(error)) {
       return [];
     }
-    throw new Error("tmux inspection unavailable", { cause: error });
+    const { message, stderr } = error as { message?: unknown; stderr?: unknown };
+    const detail = String(stderr ?? "").trim() || String(message);
+    throw new Error(`tmux inspection unavailable: ${detail}`, { cause: error });
   }
   return output
     .split("\n")
     .filter(Boolean)
     .map((line) => {
-      const fields = line.includes("\t")
-        ? line.split("\t")
-        : line.split(PANE_SEPARATOR).map((field) => field.replace(/\\(.)/gu, "$1"));
+      const fields = line.split(PANE_SEPARATOR).map(unquoteField);
       const [
         pane = "",
         tmuxSession = "",

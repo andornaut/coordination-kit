@@ -14,7 +14,6 @@ import {
   parseCommandLine,
   UsageError,
 } from "./command-line.ts";
-import { errorMessage } from "./coordination-cli.ts";
 import { runInit } from "./init.ts";
 import { runPick } from "./pick.ts";
 import { runRebind } from "./rebind.ts";
@@ -24,6 +23,7 @@ import { runRestart } from "./restart.ts";
 import { runSessionCommand } from "./sessions.ts";
 import { runStart } from "./start.ts";
 import { runStop } from "./stop.ts";
+import { errorMessage } from "./values.ts";
 import { runWakeFilter, WAKE_FILTER } from "./wake-filter.ts";
 
 /**

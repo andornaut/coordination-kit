@@ -21,13 +21,12 @@ import type {
   SessionEntry,
   Work,
 } from "./types.ts";
+import { errorMessage, isObject } from "./values.ts";
 
 // Workspace Kit reads Coordination Kit state only through the installed CLI.
 // Each normalise function below is the one place that knows a command's JSON shape.
 
 const HARNESSES: readonly string[] = ["claude", "codex", "mistral", "pi", "pi-roam"];
-export const isObject = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 const absolute = (value: unknown): value is string => text(value) && isAbsolute(value);
 /** Coordination Kit's slug rule, which app IDs and session names follow. */
@@ -35,15 +34,12 @@ const SLUG = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const slug = (value: unknown): value is string => typeof value === "string" && SLUG.test(value);
 /** Coordination Kit's canonical conversation ID: a lowercase UUID. */
 export const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const isConversation = (value: unknown): value is string =>
+  typeof value === "string" && CONVERSATION_ID.test(value);
 const conversationIds = (value: unknown): value is string[] =>
-  Array.isArray(value) &&
-  value.every((id) => typeof id === "string" && CONVERSATION_ID.test(id)) &&
-  new Set(value).size === value.length;
+  Array.isArray(value) && value.every(isConversation) && new Set(value).size === value.length;
 export const isHarness = (value: unknown): value is Harness =>
   typeof value === "string" && HARNESSES.includes(value);
-
-export const errorMessage = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /** Run an installed kit CLI with this Node.js. A missing or unsupported install fails the call. */
 export function runKit(
@@ -70,8 +66,10 @@ export function runKit(
 export const jsonArgs = (args: string[]): string[] =>
   args.includes("--format") || args[0] === "harness" ? args : ["--format", "json", ...args];
 
-/** The default CLI port: run the workspace's installed Coordination Kit. */
-// `wake pause` waits up to 30 seconds for in-flight wakes before it answers.
+/**
+ * The default CLI port: run the workspace's installed Coordination Kit. The timeout covers
+ * `wake pause`, which waits up to 30 seconds for in-flight wakes before it answers.
+ */
 const installedCk: CkPort = (root, args, env) =>
   runKit(installedMessaging(root), ["--root", root, ...jsonArgs(args)], env, 60000);
 
@@ -126,9 +124,6 @@ function ckOutput(ports: Ports, root: string, args: string[], accepted: number[]
 
 export const ckJson = (ports: Ports, root: string, args: string[]): unknown =>
   ckOutput(ports, root, args, [0]).output;
-
-const isConversation = (value: unknown): value is string =>
-  typeof value === "string" && CONVERSATION_ID.test(value);
 
 /** The proof of a session's frontend, null without any and undefined when it is malformed. */
 function frontendProof(value: unknown): FrontendProof | null | undefined {
@@ -378,7 +373,7 @@ export function selectedCrews(crewList: CrewList, selection: Selection): CrewEnt
   return crew === undefined ? Object.values(crewList.crews) : [crewEntry(crewList, crew)];
 }
 
-export interface Question {
+interface Question {
   id: string;
   crew: string;
   /** The session that asked, null when it has left. */
@@ -422,14 +417,14 @@ export function pendingQuestionSessions(ports: Ports, root: string): Set<string>
  * Normalise `wake pause` and `wake resume` output, `{"schema": 1, "paused": BOOLEAN}`.
  * `wake pause` waits for in-flight wakes.
  */
-export function normaliseWakeState(raw: unknown): boolean {
+function normaliseWakeState(raw: unknown): boolean {
   if (!isObject(raw) || raw.schema !== 1 || typeof raw.paused !== "boolean") {
     throw new Error("Unexpected coordination-kit wake output");
   }
   return raw.paused;
 }
 
-export interface CkWakeControl {
+interface CkWakeControl {
   paused: () => boolean;
   set: (paused: boolean) => void;
 }
@@ -447,15 +442,18 @@ export function wakeControl(ports: Ports, root: string): CkWakeControl {
   };
 }
 
+type Validation = Record<string, unknown> & {
+  ok: boolean;
+  problems: Problem[];
+  warnings: Problem[];
+};
+
 /**
  * Normalise a Coordination Kit validation result, `{"schema": 1, "ok": BOOLEAN, "problems",
  * "warnings", ...}`, which exits 0 when ok and 1 otherwise. Returns it with its problems and
  * warnings normalised, or null when `ok` disagrees with the exit status or with its problems.
  */
-function normaliseValidation(
-  raw: unknown,
-  passed: boolean,
-): (Record<string, unknown> & { ok: boolean; problems: Problem[]; warnings: Problem[] }) | null {
+function normaliseValidation(raw: unknown, passed: boolean): Validation | null {
   if (!isObject(raw) || raw.schema !== 1 || raw.ok !== passed) {
     return null;
   }
@@ -523,9 +521,7 @@ export function crewCheck(ports: Ports, root: string, crews: string[]): CrewChec
 }
 
 /** A `coordination-kit check` report, or {error} when the call failed or printed anything else. */
-export type CoordinationCheck =
-  | (Record<string, unknown> & { ok: boolean; problems: Problem[]; warnings: Problem[] })
-  | { error: string };
+type CoordinationCheck = Validation | { error: string };
 
 /**
  * Run `coordination-kit check`, which validates each app's work files and
@@ -589,7 +585,7 @@ export function launchDecision(
 }
 
 /** The store sections and wake pause of `status` that Workspace Kit reads. */
-export interface CoordinationStore {
+interface CoordinationStore {
   /** Coordination Kit's store status: `absent` means nothing is recorded. */
   status: "available" | "absent" | "unavailable";
   reason?: string;
@@ -615,7 +611,7 @@ const STORE_STATES: readonly unknown[] = ["available", "absent", "unavailable"];
  * A stale server is a Claude session's wake server that runs code which is no longer installed, so
  * Coordination Kit refuses its wakes. `complete` is false when the store is unavailable.
  */
-export function normaliseCoordinationStatus(raw: unknown): CoordinationStore & { paused: boolean } {
+function normaliseCoordinationStatus(raw: unknown): CoordinationStore & { paused: boolean } {
   const invalid = (detail: string) =>
     new Error(`Unexpected coordination-kit status output: ${detail}`);
   if (!isObject(raw) || raw.schema !== 4) {
@@ -668,13 +664,13 @@ export function normaliseCoordinationStatus(raw: unknown): CoordinationStore & {
 }
 
 /** One crew's Coordination Kit counts; each is null when unknown. */
-export interface CrewCoordination {
+interface CrewCoordination {
   pendingQuestions: number | null;
   unread: number | null;
 }
 
 /** The coordination part of `status`: the store status and the counts of each selected crew. */
-export interface CoordinationReport {
+interface CoordinationReport {
   status: CoordinationStore["status"];
   reason?: string;
   crews: Record<string, CrewCoordination>;
@@ -687,15 +683,13 @@ export function countCoordination(crews: string[], store: CoordinationStore): Co
     status: store.status,
     ...(store.reason === undefined ? {} : { reason: store.reason }),
     crews: Object.fromEntries(
-      crews.map((address) => {
-        return [
-          address,
-          {
-            pendingQuestions: count(store.pendingQuestions.filter(({ crew }) => crew === address)),
-            unread: count(store.unread.filter(({ to }) => to === address)),
-          },
-        ];
-      }),
+      crews.map((address) => [
+        address,
+        {
+          pendingQuestions: count(store.pendingQuestions.filter(({ crew }) => crew === address)),
+          unread: count(store.unread.filter(({ to }) => to === address)),
+        },
+      ]),
     ),
   };
 }

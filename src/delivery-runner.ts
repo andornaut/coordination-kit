@@ -1,14 +1,8 @@
-import {
-  errorMessage,
-  isObject,
-  jsonArgs,
-  operatorEnv,
-  processFailure,
-  runKit,
-} from "./coordination-cli.ts";
+import { jsonArgs, operatorEnv, processFailure, runKit } from "./coordination-cli.ts";
 import { deliveryCli, installedCli } from "./installed-kits.ts";
 import { normaliseProblems, type Problem, problem } from "./problems.ts";
 import type { CrewList, DkPort, Env, Json, Ports, ProcessResult } from "./types.ts";
+import { errorMessage, isObject } from "./values.ts";
 
 // Delivery Kit takes the workspace root as an argument, so the environment carries no kit root,
 // no SSH agent and never the caller's native session identity. Pushes use the repository's SSH
@@ -45,11 +39,11 @@ export function assertNotifyAddresses(crewList: CrewList, notify: string[]): voi
 const rootFlag = "--root";
 
 /**
- * Delivery Kit 23 command lines for the workspace's one runner. Every Delivery
+ * Delivery Kit command lines for the workspace's one runner. Every Delivery
  * Kit call takes its arguments from here. `runner start` passes the complete
  * notify set; without addresses the runner has no other recipients.
  */
-export const dkCommand = {
+const dkCommand = {
   check: (root: string) => ["check", rootFlag, root],
   start: (root: string, notify: string[]) => [
     "runner",
@@ -70,8 +64,7 @@ const commandName = (args: string[]) =>
  * A `delivery-kit check` report with every problem and warning: the root's, then each app's with
  * the app ID as its subject. Or {error} when the call failed or printed anything else.
  */
-export type DeliveryCheck =
-  { report: Json; problems: Problem[]; warnings: Problem[] } | { error: string };
+type DeliveryCheck = { report: Json; problems: Problem[]; warnings: Problem[] } | { error: string };
 
 /**
  * Normalise a `check` report, `{"schema": 1, "apps": [{"appId", "problems", "warnings", ...}],
@@ -134,7 +127,7 @@ export function deliveryCheck(ports: Ports, root: string): DeliveryCheck {
   };
 }
 
-export function isRunnerPid(pid: unknown): pid is number {
+function isRunnerPid(pid: unknown): pid is number {
   return typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0;
 }
 
@@ -152,11 +145,11 @@ export interface RunnerStatus {
 }
 
 /**
- * The root runner from Delivery Kit 23 `status --root`: its `status`
+ * The root runner from Delivery Kit `status --root`: its `status`
  * ("running" or "not running"), `runnerLockHeld`, `loopLockHeld`,
  * `identityStatus`, `identity.pid`, `idle`, `notify` and `provenance`.
  */
-export function rootRunner(status: unknown): RunnerStatus {
+function rootRunner(status: unknown): RunnerStatus {
   const runner = isObject(status) ? status.runner : undefined;
   if (
     !isObject(runner) ||
@@ -278,7 +271,7 @@ function parseDkResult(args: string[], result: ProcessResult): unknown {
 }
 
 /** Run one Delivery Kit command and parse its JSON stdout; throw unless it exits 0. */
-export function dkJson(ports: { dk: DkPort }, args: string[], env: Env): unknown {
+function dkJson(ports: { dk: DkPort }, args: string[], env: Env): unknown {
   return parseDkResult(args, ports.dk(args, env));
 }
 

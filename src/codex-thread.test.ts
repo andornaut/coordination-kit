@@ -10,7 +10,7 @@ const threadId = "019a0000-0000-7000-8000-000000000001";
 
 const trust = (level: string) => ({ config: { projects: { "/ada": { trust_level: level } } } });
 
-/** A control socket that answers each method with the result, or the error message, of REPLIES. */
+/** A control socket that answers each method with the result, or the error message, of GIVEN. */
 function server(given: Record<string, (params: any) => object | string>) {
   return controlSocket(({ id, method, params }) => {
     if (method === "initialize") {

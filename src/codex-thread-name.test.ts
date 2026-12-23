@@ -156,6 +156,50 @@ test("groups a conversation that records the workspace root's earlier path", asy
   }
 });
 
+test("refuses a thread that is not the exact root conversation, or that changes projects", async () => {
+  const target = { threadId, cwd: "/checkout", nativeCwd: "/workspace" };
+  const exact = { id: threadId, cwd: target.cwd, source: "cli", projectId: null };
+  const group = (thread: (written: boolean) => object, verify: () => void) => {
+    let written = false;
+    const open = () =>
+      controlSocket(({ id, method }) => {
+        if (method === "initialize") {
+          return [{ id, result: { userAgent: "codex-tui/0.179.0" } }];
+        }
+        if (method === "thread/settings/update") {
+          written = true;
+          return [{ id, result: {} }];
+        }
+        const result = { thread: { ...thread(written), status: { type: "idle" } } };
+        return method === "thread/read" ? [{ id, result }] : undefined;
+      }).transport;
+    return groupCodexThread(open, 1000, socket, target, verify);
+  };
+  for (const change of [
+    { id: "019a0000-0000-7000-8000-000000000002" },
+    { parentThreadId: threadId },
+    { source: "subAgent" },
+    { projectId: "project" },
+  ]) {
+    // eslint-disable-next-line no-await-in-loop
+    await assert.rejects(
+      group(
+        () => ({ ...exact, ...change }),
+        () => assert.fail("must not change the binding"),
+      ),
+      /did not confirm the exact root conversation/,
+      JSON.stringify(change),
+    );
+  }
+  await assert.rejects(
+    group(
+      (written) => ({ ...exact, projectId: written ? threadId : null }),
+      () => {},
+    ),
+    /changed projects during grouping/,
+  );
+});
+
 // Responses shaped like InitializeResponse and ThreadReadResponse of codex-cli 0.174's
 // `codex app-server generate-json-schema`.
 const initialized = {

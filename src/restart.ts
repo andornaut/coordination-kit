@@ -1,6 +1,7 @@
 // `workspace-kit restart`: stop sessions as `stop` does, and then start the same ones.
 import { EXIT_OK, EXIT_PROBLEMS } from "./command-line.ts";
-import { printLifecycle, startSessions } from "./start.ts";
+import { printLifecycle } from "./lifecycle-report.ts";
+import { startSessions } from "./start.ts";
 import { stopSessions } from "./stop.ts";
 import type { Ports, Request } from "./types.ts";
 
@@ -12,6 +13,11 @@ export async function runRestart(ports: Ports, request: Request): Promise<number
     return EXIT_OK;
   }
   const { sessions } = stopped;
+  // A start without a session or a crew would take the whole workspace.
+  if (!request.all && !sessions.length) {
+    printLifecycle(ports, request, stopped);
+    return EXIT_OK;
+  }
   const started = await startSessions(ports, {
     command: "start",
     help: false,

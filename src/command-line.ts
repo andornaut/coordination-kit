@@ -1,8 +1,9 @@
 import { realpathSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-import { errorMessage, isHarness } from "./coordination-cli.ts";
+import { isHarness } from "./coordination-cli.ts";
 import type { Request } from "./types.ts";
+import { errorMessage } from "./values.ts";
 
 // One table defines every command, its options and its help text.
 
@@ -55,7 +56,7 @@ interface CommandSpec {
   description: string;
 }
 
-export const options: Record<string, OptionSpec> = {
+const options: Record<string, OptionSpec> = {
   pane: {
     type: "string",
     value: "%ID",
@@ -95,7 +96,8 @@ export const options: Record<string, OptionSpec> = {
     type: "string",
     value: "HARNESS",
     description:
-      "claude, codex, mistral, pi or pi-roam. In start, also create its missing sessions.",
+      "Select the sessions of one harness: claude, codex, mistral, pi or pi-roam. In start, " +
+      "also create its missing sessions.",
   },
   crew: {
     type: "string",
@@ -122,7 +124,7 @@ export const options: Record<string, OptionSpec> = {
 /** The options every command line accepts, before or after the command. */
 const GLOBAL_OPTIONS = ["root", "format", "help"];
 
-export const commands: Record<string, CommandSpec> = {
+const commands: Record<string, CommandSpec> = {
   init: {
     selects: "apps",
     options: ["app"],
@@ -132,7 +134,8 @@ export const commands: Record<string, CommandSpec> = {
       "of this release. Create coordination-kit.json and workspace-kit.json where they do not " +
       "exist, register each app, and run check. Print one report with the changed files " +
       "and the command that starts the sessions. Repeating it changes nothing, and an existing " +
-      "setting is kept. It commits nothing and starts no session.",
+      "setting is kept. It commits nothing and starts no session. The root is --root or the " +
+      "current directory: COORDINATION_KIT_ROOT is not read.",
   },
   check: {
     selects: "optional",
@@ -154,7 +157,8 @@ export const commands: Record<string, CommandSpec> = {
       "and group, coordination-kit crew check, the workspace wake pause, each crew's " +
       "pending questions and unread messages, and delivery-kit status for " +
       "the runner. Print one report and exit 0. Without a selection, report every " +
-      "session.",
+      "session. The text gives each session's state, pane and whether it is the lead. Its " +
+      "conversation, group and working directory, and each delivery app, need --format json.",
   },
   pick: {
     selects: "optional",
@@ -173,7 +177,8 @@ export const commands: Record<string, CommandSpec> = {
     description:
       "Write each session's startup instructions under the state directory and print the " +
       "report. --send also sends them to each verified live session, and exits 1 when " +
-      "it reports an orientation as not-sent or unavailable.",
+      "it reports an orientation as not-sent or unavailable. The text gives each file's path. " +
+      "Its hash needs --format json.",
   },
   start: {
     selects: "crews",
@@ -246,7 +251,7 @@ const ARGUMENTS: Record<SelectionMode, [string, string] | null> = {
 };
 
 /** What a command line asks for: help, the version or a command. */
-export type Invocation =
+type Invocation =
   | { kind: "help"; command: string | undefined }
   | { kind: "version"; json: boolean }
   | { kind: "command"; request: Request };
@@ -264,13 +269,13 @@ function synopsis(command: string): string {
     return "help [COMMAND]";
   }
   const { options: names, selects } = spec(command);
-  const harness = names.includes("harness") ? "|--harness H" : "";
+  const filter = names.includes("harness") ? "[--crew C] [--harness H]" : "--crew C";
   const selection = {
     pane: "--pane %ID",
     apps: "--app PATH...",
     crews: "[CREW...] [--harness HARNESS]",
-    optional: `[NAME...|--crew C${harness}]`,
-    required: `NAME...|--crew C${harness}|--all`,
+    optional: `[NAME...|${filter}|--all]`,
+    required: `NAME...|${filter}|--all`,
   }[selects];
   return `${command} ${selection}`;
 }
@@ -431,9 +436,6 @@ const text = (value: string | boolean | (string | boolean)[] | undefined) =>
 
 /** Parse the arguments of COMMAND, which may come before or after it. */
 function parseRequest(command: string, args: string[]): Request {
-  if (!Object.hasOwn(commands, command)) {
-    throw new UsageError(`Unknown command: ${command}`);
-  }
   const { options: names, selects } = spec(command);
   const usage = (problem: string) => new UsageError(problem, command);
   const { positionals, values } = parseOptions(command, [...names, ...GLOBAL_OPTIONS], args);

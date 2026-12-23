@@ -9,6 +9,7 @@ import { createHash, randomBytes } from "node:crypto";
 
 import workspacePackage from "../package.json" with { type: "json" };
 import type { CodexThreadNamePort, NameStatus } from "./types.ts";
+import { isObject } from "./values.ts";
 
 /** A byte stream to the control socket. */
 export interface Transport {
@@ -52,7 +53,7 @@ export function acceptKey(key: string): string {
     .digest("base64");
 }
 
-export function upgradeRequest(key: string): string {
+function upgradeRequest(key: string): string {
   return [
     "GET / HTTP/1.1",
     "Host: localhost",
@@ -88,7 +89,7 @@ function bigEndian64(value: number): Buffer {
   return bytes;
 }
 
-export interface Frame {
+interface Frame {
   fin: boolean;
   opcode: number;
   payload: Buffer;
@@ -257,11 +258,7 @@ class ControlClient {
     let response: Record<string, unknown> | undefined;
     const match = () => {
       const index = this.messages.findIndex(
-        (message) =>
-          message !== null &&
-          typeof message === "object" &&
-          (message as Record<string, unknown>).id === id &&
-          !("method" in message),
+        (message) => isObject(message) && message.id === id && !("method" in message),
       );
       if (index >= 0) {
         response = this.messages.splice(index, 1)[0] as Record<string, unknown>;
@@ -278,7 +275,7 @@ class ControlClient {
 }
 
 /** The thread name in a `thread/read` result: `{thread: {name: string | null, ...}}`. */
-export function threadName(result: unknown): string | null {
+function threadName(result: unknown): string | null {
   const thread = (result as { thread?: { name?: unknown } } | null)?.thread;
   if (thread === null || typeof thread !== "object") {
     throw new Error("thread/read returned no thread");

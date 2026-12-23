@@ -6,7 +6,7 @@ import type { CrewEntry, CrewList } from "./types.ts";
  * The heading and Pi Roam project of CREW's sessions: the workspace for the crew of a single-crew
  * app, else its app.
  */
-export function sessionGroup({ crews, root }: CrewList, crew: CrewEntry): string {
+export function groupName({ crews, root }: CrewList, crew: CrewEntry): string {
   if (crew.codexNativeCwd !== root) {
     return crew.app;
   }

@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { test, type TestContext } from "vitest";
+import { test, type TestContext, vi } from "vitest";
 
+import { askPiRoam, MissingPiRoam } from "./pi-roam.ts";
 import { runSessionCommand } from "./sessions.ts";
 import { runStart } from "./start.ts";
 import { runStop } from "./stop.ts";
@@ -136,6 +139,16 @@ test("a session that Pi Roam no longer has is not created again", async (t) => {
   assert.equal(roam.sessions.size, 0);
 });
 
+test("a state that Pi Roam reports and Workspace Kit does not know blocks the session", async (t) => {
+  const { roam, run } = world(t);
+  await run(start, ...ROAM);
+  [...roam.sessions.values()][0]!.state = "starting";
+  const { report } = await run(sessions, "status");
+  assert.deepEqual(codes(report).slice(0, 1), ["pi-roam-unavailable"]);
+  assert.match(report.problems[0].message, /does not know: starting$/);
+  assert.doesNotMatch(report.problems[0].message, /crew leave/);
+});
+
 test("a created session that cannot join its crew is archived", async (t) => {
   const { ports, roam, run } = world(t);
   const { ck } = ports;
@@ -148,4 +161,26 @@ test("a created session that cannot join its crew is archived", async (t) => {
     [...roam.sessions.values()].map((entry) => entry.state),
     ["archived"],
   );
+});
+
+test("a pi-roam command that is missing, fails or names no data folder says which", (t) => {
+  const bin = mkdtempSync(join(tmpdir(), "pi-roam-bin-"));
+  t.onTestFinished(() => {
+    vi.unstubAllEnvs();
+    rmSync(bin, { recursive: true });
+  });
+  vi.stubEnv("PATH", bin);
+  // Each server name is asked for its paths once.
+  const ask = (server: string) => () => askPiRoam(server, { op: "list", sessions: [] });
+  const prints = (script: string) =>
+    writeFileSync(join(bin, "pi-roam"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  assert.throws(ask("absent"), MissingPiRoam);
+  prints("echo refused >&2; exit 2");
+  assert.throws(ask("failing"), /^Error: pi-roam paths failed: refused$/);
+  for (const output of ["text", "{}", '{"data":""}']) {
+    prints(`echo '${output}'`);
+    assert.throws(ask("vague"), /^Error: pi-roam paths printed no data folder$/, output);
+  }
+  prints(`echo '{"data":"${bin}"}'`);
+  assert.throws(ask("down"), /^Error: its socket does not answer: ENOENT$/);
 });

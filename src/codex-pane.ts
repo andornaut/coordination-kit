@@ -1,4 +1,4 @@
-import { CODEX_ID } from "./codex-title.ts";
+import { CONVERSATION_ID } from "./coordination-cli.ts";
 import { workspaceCliPath } from "./installed-kits.ts";
 import { quote } from "./shell-quote.ts";
 import type { Tmux } from "./types.ts";
@@ -7,7 +7,7 @@ const SHORT = "@codex_thread_short";
 const HOOK = "pane-title-changed[1000]";
 
 export function setCodexThreadShort(tmux: Tmux, pane: string, id: string | null): void {
-  const desired = id && CODEX_ID.test(id) ? id.slice(-12) : "";
+  const desired = id && CONVERSATION_ID.test(id) ? id.slice(-12) : "";
   if (tmux(["show-options", "-Apqv", "-t", pane, SHORT]) !== desired) {
     tmux(["set-option", "-p", "-t", pane, SHORT, desired]);
   }

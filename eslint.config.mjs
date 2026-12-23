@@ -15,13 +15,10 @@ const MODULE_FILES = [...KIT_FILES, "scripts/**/*.{ts,mts,mjs}"];
 const TEST_FILES = ["src/**/*.test.ts", "scripts/**/*.test.ts"];
 const SUPPORT_FOLDER = "testing";
 
-// Production imports only Node builtins and local Workspace Kit modules.
 const OUTSIDE_NODE = {
   message: "Workspace Kit source imports only Node builtins and its own relative modules.",
   regex: `^(?!node:|\\.{1,2}/)`,
 };
-// Workspace Kit runs the installed Coordination Kit and Delivery Kit CLIs as child processes and
-// never imports either package.
 const NO_KITS = {
   message: "Workspace Kit runs the other kits' CLIs and never imports them.",
   regex: "^@andornaut/(?:coordination|delivery)-kit(?:/|$)",

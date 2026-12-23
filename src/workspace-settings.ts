@@ -1,10 +1,13 @@
 import { readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 
-import { isObject } from "./coordination-cli.ts";
 import { Refusal } from "./refusal.ts";
 import { TMUX_NAME, TMUX_NAME_RULE } from "./session-plan.ts";
 import type { LaunchMode, WorkspaceSettings } from "./types.ts";
+import { isObject } from "./values.ts";
+
+/** The schema of workspace-kit.json that this version reads and `init` writes. */
+export const SETTINGS_SCHEMA = 6;
 
 type ReadFile = (path: string, encoding: "utf8") => string;
 
@@ -57,8 +60,8 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   if (!isObject(metadata)) {
     throw new Error(`${file}: expected an object`);
   }
-  if (metadata.schema !== 6) {
-    throw new Error(`${file}: schema must be 6`);
+  if (metadata.schema !== SETTINGS_SCHEMA) {
+    throw new Error(`${file}: schema must be ${SETTINGS_SCHEMA}`);
   }
   const extra = unknownKeys(metadata, [
     "schema",

@@ -15,7 +15,7 @@
 
    ```sh
    npx --yes --legacy-peer-deps \
-     https://github.com/andornaut/workspace-kit/releases/download/v8.0.0/workspace-kit-8.0.0.tgz \
+     https://github.com/andornaut/workspace-kit/releases/download/v9.0.0/workspace-kit-9.0.0.tgz \
      init --app ../ada --app ../archie
    ```
 
@@ -23,8 +23,8 @@
    configuration and runs `check`. `--legacy-peer-deps` keeps `npx` from looking
    for the other two kits in the npm registry. See [`init`](../reference/commands.md#init).
 
-3. Commit the files that the report lists as `changed`, each in its own
-   repository, and run the command under `next`.
+3. Commit the files that the report lists under "Changed files", each in its own
+   repository, and run one of the commands under "Next", for the harness you want.
 
 Run `init` again with another `--app` to add an app later. To give an app
 several crews, another name or instructions, edit `coordination-kit.json`. See
@@ -62,9 +62,9 @@ the missing runner. Each session runs in its app's
 npx --no-install workspace-kit start --harness claude --root .
 ```
 
-`workspace-kit status --root .` then reports the sessions, their crews, the
-wake pause and the runner. `workspace-kit stop --all --root .` pauses wakes
-and stops the workspace, and the next verified `start` resumes both. See
+`npx --no-install workspace-kit status --root .` then reports the sessions, their
+crews, the wake pause and the runner. `npx --no-install workspace-kit stop --all --root .`
+pauses wakes and stops the workspace, and the next verified `start` resumes both. See
 [Operations](operations.md) for daily use, and
 [Commands](../reference/commands.md) for every command and report.
 

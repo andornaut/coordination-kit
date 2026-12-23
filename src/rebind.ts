@@ -3,13 +3,14 @@ import { ownedCodexPaneHook, setCodexThreadShort } from "./codex-pane.ts";
 import { codexThreadName } from "./codex-thread-name.ts";
 import { codexTitleMatches, unnamedCodexTitle } from "./codex-title.ts";
 import { EXIT_OK, EXIT_PROBLEMS, workspaceRoot } from "./command-line.ts";
-import { ckJson, crewCheck, isObject, readCrewList, workspaceLayout } from "./coordination-cli.ts";
+import { ckJson, crewCheck, readCrewList, workspaceLayout } from "./coordination-cli.ts";
 import { owedInstructions, oweInstructions } from "./owed-instructions.ts";
 import { startupInstructions } from "./session-instructions.ts";
-import { inspectPanes, readProcesses, runTmux } from "./session-observation.ts";
+import { markPane } from "./session-launch.ts";
+import { inspectPanes, readProcesses } from "./session-observation.ts";
 import { conversationsOf, managedPane, marker } from "./session-plan.ts";
-import { markPane } from "./sessions.ts";
 import { sendStartupMessage } from "./startup-message.ts";
+import { runTmux } from "./tmux.ts";
 import type {
   CrewList,
   Orientation,
@@ -17,8 +18,10 @@ import type {
   Ports,
   Request,
   SessionEntry,
+  Tmux,
   WorkspaceSettings,
 } from "./types.ts";
+import { isObject } from "./values.ts";
 import { withWorkspaceLifecycle } from "./workspace-lifecycle.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
@@ -92,7 +95,7 @@ function samePane(
   );
 }
 
-/** Send the conversation that a reset started its startup instructions; see queueOrientation. */
+/** Send the conversation that a reset started its startup instructions; see sendStartupMessage. */
 function sendInstructions(
   ports: Ports,
   root: string,
@@ -119,7 +122,134 @@ function verifiedCurrent(ports: Ports, root: string, observed: Observation): boo
   );
 }
 
-/** Reconcile one exact WK-owned pane, triggered by its native title change. */
+/** Whether RECEIPT confirms that `session rebind` bound the session NAME of CREW from FROM to TO. */
+function rebindConfirmed(
+  receipt: unknown,
+  { crew, name }: SessionEntry,
+  from: string,
+  to: string,
+): boolean {
+  return (
+    isObject(receipt) &&
+    receipt.schema === 1 &&
+    receipt.harness === "codex" &&
+    receipt.session === name &&
+    receipt.crew === crew &&
+    receipt.conversation === to &&
+    typeof receipt.bound === "boolean" &&
+    receipt.duplicate !== receipt.bound &&
+    typeof receipt.duplicate === "boolean" &&
+    isObject(receipt.registry) &&
+    Number.isSafeInteger(receipt.registry.revision) &&
+    (!receipt.bound ||
+      (isObject(receipt.replaced) &&
+        receipt.replaced.from === from &&
+        receipt.replaced.revision === receipt.registry.revision))
+  );
+}
+
+/**
+ * Bind the session of ORIGINAL to the unnamed thread that its pane title shows. Returns the thread's
+ * ID, or null when the title shows none that is free.
+ */
+function rebindToTitle(
+  ports: Ports,
+  root: string,
+  stateDir: string,
+  original: Observation,
+): string | null {
+  const { conversation, name } = original.entry;
+  const candidate = unnamedCodexTitle(original.pane.title);
+  // Another session of the crew can show its conversation in the same directory.
+  if (
+    !candidate ||
+    Object.values(original.crewList.sessions).some((entry) => conversationsOf(entry).has(candidate))
+  ) {
+    return null;
+  }
+  // Before the registry changes, after which nothing else shows the reset.
+  oweInstructions(stateDir, candidate, { items: [], lost: [] });
+  const receipt = ckJson(ports, root, [
+    "session",
+    "rebind",
+    name,
+    "--from",
+    conversation,
+    "--to",
+    candidate,
+  ]);
+  if (!rebindConfirmed(receipt, original.entry, conversation, candidate)) {
+    throw new Error("Coordination Kit did not confirm the exact Codex rebind");
+  }
+  return candidate;
+}
+
+/** Set the markers of the observed pane to the conversation ID. Returns false when it has them. */
+function repairMarkers(
+  tmux: Tmux,
+  settings: WorkspaceSettings,
+  { entry, pane }: Observation,
+  id: string,
+): boolean {
+  const own = marker(entry.name, "codex", id);
+  if (pane.marker === own && pane.conversation === id) {
+    return false;
+  }
+  markPane(
+    {
+      ...entry,
+      mode: settings.codex.mode,
+      tmuxSession: pane.tmuxSession,
+      pane: pane.pane,
+      marker: own,
+    },
+    tmux,
+  );
+  return true;
+}
+
+/**
+ * Put the thread ID of VERIFIED under its group, then send it the startup instructions that a reset
+ * owes it. LOOK observes the pane again.
+ */
+async function groupThread(
+  ports: Ports,
+  root: string,
+  stateDir: string,
+  look: () => Observation | null,
+  original: Observation,
+  verified: Observation,
+  id: string,
+) {
+  const nativeCwd = verified.entry.codexNativeCwd;
+  const verifyBinding = () => {
+    const latest = look();
+    if (
+      !samePane(original, latest, id) ||
+      latest.entry.codexNativeCwd !== nativeCwd ||
+      !verifiedCurrent(ports, root, latest)
+    ) {
+      throw new Error("Exact live Codex binding changed during grouping");
+    }
+  };
+  let groupingStatus;
+  let orientation;
+  try {
+    groupingStatus = await (ports.codexThreadGrouping ?? codexThreadGrouping)(
+      verified.crewList.codexControlSocket!,
+      { threadId: id, cwd: verified.entry.cwd, nativeCwd },
+      verifyBinding,
+    );
+  } finally {
+    // Last, because the turn that the message starts defers the grouping.
+    if (owedInstructions(stateDir, id)) {
+      orientation = sendInstructions(ports, root, verified);
+    }
+  }
+  return { groupingStatus, orientation };
+}
+
+/** Reconcile the one pane of the request, which Workspace Kit launched, after its title changed. */
 export async function runRebind(ports: Ports, request: Request): Promise<number> {
   const root = workspaceRoot(ports.env ?? process.env, request);
   const paneId = request.pane!;
@@ -139,74 +269,40 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
     output(JSON.stringify({ schema: 2, pane: paneId, state, ...details }));
     return code;
   };
+  const unverified = () => {
+    hide();
+    return finish("unverified", EXIT_PROBLEMS);
+  };
   try {
     settings = (ports.readWorkspaceSettings ?? readWorkspaceSettings)(root);
     const selectedSettings = settings;
+    const look = () => observe(ports, root, selectedSettings, paneId);
     const { stateDir } = workspaceLayout({ root });
     return await withWorkspaceLifecycle(
       { stateDir },
       async () => {
-        const original = observe(ports, root, selectedSettings, paneId);
+        const original = look();
         if (!original) {
           hide();
           return finish("unmanaged", EXIT_OK);
         }
         managed = true;
         if (!original.valid) {
-          hide();
-          return finish("unverified", EXIT_PROBLEMS);
+          return unverified();
         }
         const { conversation, crew, name } = original.entry;
         let id = conversation;
         if (!codexTitleMatches(original.pane.title, id)) {
           hide();
-          const candidate = unnamedCodexTitle(original.pane.title);
-          // Another session of the crew can show its conversation in the same directory.
-          if (
-            !candidate ||
-            Object.values(original.crewList.sessions).some((entry) =>
-              conversationsOf(entry).has(candidate),
-            )
-          ) {
+          const candidate = rebindToTitle(ports, root, stateDir, original);
+          if (!candidate) {
             return finish("unverified", EXIT_PROBLEMS);
-          }
-          // Before the registry changes, after which nothing else shows the reset.
-          oweInstructions(stateDir, candidate, { items: [], lost: [] });
-          const receipt = ckJson(ports, root, [
-            "session",
-            "rebind",
-            name,
-            "--from",
-            id,
-            "--to",
-            candidate,
-          ]);
-          if (
-            !isObject(receipt) ||
-            receipt.schema !== 1 ||
-            receipt.harness !== "codex" ||
-            receipt.session !== name ||
-            receipt.crew !== crew ||
-            receipt.conversation !== candidate ||
-            typeof receipt.bound !== "boolean" ||
-            receipt.duplicate === receipt.bound ||
-            typeof receipt.duplicate !== "boolean" ||
-            !isObject(receipt.registry) ||
-            !Number.isSafeInteger(receipt.registry.revision) ||
-            (receipt.bound &&
-              (!isObject(receipt.replaced) ||
-                receipt.replaced.from !== id ||
-                receipt.replaced.revision !== receipt.registry.revision))
-          ) {
-            throw new Error("Coordination Kit did not confirm the exact Codex rebind");
           }
           id = candidate;
         }
-        const current =
-          id === conversation ? original : observe(ports, root, selectedSettings, paneId);
+        const current = id === conversation ? original : look();
         if (!samePane(original, current, id) || !verifiedCurrent(ports, root, current)) {
-          hide();
-          return finish("unverified", EXIT_PROBLEMS);
+          return unverified();
         }
         const nameStatus = await (ports.codexThreadName ?? codexThreadName)(
           current.crewList.codexControlSocket!,
@@ -214,56 +310,26 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
           name,
           true,
         );
-        const own = marker(name, "codex", id);
-        const repaired = current.pane.marker !== own || current.pane.conversation !== id;
-        if (repaired) {
-          markPane(
-            {
-              ...current.entry,
-              mode: selectedSettings.codex.mode,
-              tmuxSession: current.pane.tmuxSession,
-              pane: paneId,
-              marker: own,
-            },
-            tmux,
-          );
-        }
+        const repaired = repairMarkers(tmux, selectedSettings, current, id);
         const changed = repaired || nameStatus === "set";
-        const verified = changed ? observe(ports, root, selectedSettings, paneId) : current;
+        const verified = changed ? look() : current;
         if (
           !samePane(original, verified, id) ||
           verified.pane.conversation !== id ||
           (changed && !verifiedCurrent(ports, root, verified))
         ) {
-          hide();
-          return finish("unverified", EXIT_PROBLEMS);
+          return unverified();
         }
         setCodexThreadShort(tmux, paneId, id);
-        const nativeCwd = verified.entry.codexNativeCwd;
-        const verifyBinding = () => {
-          const latest = observe(ports, root, selectedSettings, paneId);
-          if (
-            !samePane(original, latest, id) ||
-            latest.entry.codexNativeCwd !== nativeCwd ||
-            !verifiedCurrent(ports, root, latest)
-          ) {
-            throw new Error("Exact live Codex binding changed during grouping");
-          }
-        };
-        let groupingStatus;
-        let orientation;
-        try {
-          groupingStatus = await (ports.codexThreadGrouping ?? codexThreadGrouping)(
-            verified.crewList.codexControlSocket!,
-            { threadId: id, cwd: verified.entry.cwd, nativeCwd },
-            verifyBinding,
-          );
-        } finally {
-          // Last, because the turn that the message starts defers the grouping.
-          if (owedInstructions(stateDir, id)) {
-            orientation = sendInstructions(ports, root, verified);
-          }
-        }
+        const { groupingStatus, orientation } = await groupThread(
+          ports,
+          root,
+          stateDir,
+          look,
+          original,
+          verified,
+          id,
+        );
         return finish(id === conversation ? "verified" : "rebound", EXIT_OK, {
           session: name,
           crew,

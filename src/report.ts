@@ -2,11 +2,10 @@
 // report for a tool.
 import type { Problem } from "./problems.ts";
 import type { Ports, Request } from "./types.ts";
+import { isObject as isRow } from "./values.ts";
 
 type Row = Record<string, unknown>;
 
-const isRow = (value: unknown): value is Row =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
 const rows = (value: unknown): Row[] => (Array.isArray(value) ? value.filter(isRow) : []);
 const words = (...parts: unknown[]) => parts.filter((part) => part && part !== true).join(", ");
 
@@ -26,7 +25,12 @@ function sessionLine(session: Row, items: unknown): string {
     orientation ? `instructions ${String(orientation)}` : "",
     isRow(instructions) ? instructions.path : "",
   );
-  const place = words(harness, crew === name ? "" : crew);
+  const place = words(
+    harness,
+    session.lead === true ? "lead" : "",
+    crew === name ? "" : crew,
+    typeof session.pane === "string" ? `pane ${session.pane}` : "",
+  );
   return `  ${String(name)} (${place}): ${facts}`;
 }
 
@@ -44,27 +48,33 @@ function crewLines(crews: unknown): string[] {
 const section = (title: string, lines: string[]) => (lines.length ? [title, ...lines] : []);
 
 /** The text of REPORT. Its sections depend on which fields the command reports. */
-export function reportText(report: Row): string {
+function reportText(report: Row): string {
   const { coordination, crewCheck, kits, wakes } = report;
   const delivery = isRow(report.delivery) ? report.delivery : {};
   const runner = isRow(report.runner) ? report.runner : delivery.managed ? delivery.runner : null;
   const checked = rows(isRow(crewCheck) ? crewCheck.sessions : []);
   const itemsOf = (name: unknown) => checked.find((session) => session.name === name)?.items;
-  const installed = isRow(kits) ? (isRow(kits.installed) ? kits.installed : kits) : {};
+  const installed = isRow(kits) && isRow(kits.installed) ? kits.installed : {};
+  const unreadable = isRow(kits) && isRow(kits.unreadable) ? kits.unreadable : {};
   const found = (title: string, list: unknown) =>
     section(
       title,
-      (rows(list) as unknown as Problem[]).map(({ code, message, subject }) => {
-        // The other kits leave the subject out of their messages.
+      (rows(list) as unknown as Problem[]).map(({ code, line, message, path, subject }) => {
+        // The other kits leave the subject and the file out of their messages.
         const about = subject && !message.includes(subject) ? `${subject}: ` : "";
-        return `  ${about}${message} [${code}]`;
+        const named = path && (message.includes(path) || subject?.includes(path));
+        const file = path && !named ? `${path}${line ? `:${line}` : ""}: ` : "";
+        return `  ${about}${file}${message} [${code}]`;
       }),
     );
   const problems = found("Problems:", report.problems);
   return [
     ...section(
       "Kits:",
-      Object.entries(installed).map(([kit, version]) => `  ${kit} ${String(version ?? "missing")}`),
+      Object.entries(installed).map(
+        ([kit, version]) =>
+          `  ${kit} ${String(version ?? (kit in unreadable ? "unreadable" : "missing"))}`,
+      ),
     ),
     ...section(
       "Apps:",
@@ -74,10 +84,14 @@ export function reportText(report: Row): string {
       "Changed files:",
       ((report.changed ?? []) as string[]).map((path) => `  ${path}`),
     ),
+    ...(Array.isArray(report.sessions) && !report.sessions.length ? ["Sessions: none"] : []),
     ...section(
       "Sessions:",
       rows(report.sessions).map((session) => sessionLine(session, itemsOf(session.name))),
     ),
+    ...(typeof report.detachedOutput === "string"
+      ? [`Output of the detached command: ${report.detachedOutput}`]
+      : []),
     ...section("Open in the crews:", crewLines(isRow(coordination) ? coordination.crews : null)),
     ...(isRow(wakes)
       ? [`Wakes: ${wakes.paused === null ? "unknown" : wakes.paused ? "paused" : "running"}`]

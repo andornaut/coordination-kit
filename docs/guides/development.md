@@ -36,11 +36,14 @@ make check
 
 ## Package check
 
-The package ships `LICENSE`, `README.md`, `dist/cli.js` and the docs that
-`package.json` `files` lists, but not `docs/work/`. Add each new shipped doc to
-`files`. The package check packs the build and fails when:
+The package ships `LICENSE`, `README.md`, `dist/cli.js`, the docs that
+`package.json` `files` lists and, in the [release asset](#release-asset),
+`SOURCE_COMMIT`, but not `docs/work/`. Add each new shipped doc to
+`files`. `node scripts/package-check.ts [ARCHIVE]` inspects ARCHIVE, a release
+asset, or without it packs the build. It fails when:
 
-- the shipped files differ from that list;
+- the shipped files differ from that list, or `SOURCE_COMMIT` is missing from a
+  release asset or present in any other archive;
 - the package version differs from `VERSION`;
 - `bin` is not `workspace-kit` pointing at `dist/cli.js`, or the licence is
   not MIT;
@@ -48,7 +51,10 @@ The package ships `LICENSE`, `README.md`, `dist/cli.js` and the docs that
 - `dist/cli.js` is not executable, imports anything other than `node:`
   modules, or fails `--help` or `--version`;
 - a packaged doc links by relative path to a file outside the package. Link to
-  other repository files with their GitHub URL.
+  other repository files with their GitHub URL;
+- the [README](../../README.md#get-started) or
+  [getting started](getting-started.md#install-and-register-the-workspace) does
+  not name the archive of `VERSION`, or names another version's.
 
 ## Release asset
 
@@ -57,8 +63,9 @@ commit in an offline container with the pinned Node image and the read-only
 `workspace-kit-npm-check` cache volume, which it fills from the lockfile
 first; a missing dependency fails without fallback. The build keeps the
 commit's source epoch and writes `workspace-kit-VERSION.tgz`, which ships the
-built `dist/cli.js`, with the commit's `SOURCE_COMMIT` and `SHA256SUMS`. No
-host command builds a release.
+built `dist/cli.js`, with the commit's `SOURCE_COMMIT` and `SHA256SUMS`. The
+same container then runs the [package check](#package-check) on that archive.
+No host command builds a release.
 
 ## CI
 
@@ -66,12 +73,12 @@ The CI workflow runs on pushes to `main` and `release-*` branches and on pull
 requests. The `lint`, `build` and `test` jobs run the same `make` targets as local
 checks, in the same containers and admission.
 
-| Job       | Runs                                                                                                                                                                                                         |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `lint`    | `make lint`                                                                                                                                                                                                  |
-| `build`   | `make build`                                                                                                                                                                                                 |
-| `test`    | `make test`                                                                                                                                                                                                  |
-| `package` | The build and the package check, then fills the cache volume and builds the [release asset](#release-asset) for the exact commit. On `main`, retains the three files as `workspace-kit-release-SHA-ATTEMPT`. |
+| Job       | Runs                                                                                                                                                                                                 |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lint`    | `make lint`                                                                                                                                                                                          |
+| `build`   | `make build`                                                                                                                                                                                         |
+| `test`    | `make test`                                                                                                                                                                                          |
+| `package` | Fills the cache volume, builds the [release asset](#release-asset) for the exact commit and runs the package check on it. On `main`, retains the three files as `workspace-kit-release-SHA-ATTEMPT`. |
 
 `build`, `test` and `package` run alongside `lint`, independent of its result,
 unless a push or pull request changes only `docs/`. The AI attributions
@@ -85,6 +92,7 @@ workflow checks every push and pull request with
    that differs from `VERSION`.
 2. Update the Workspace Kit pin in the [README](../../README.md#get-started) and in
    [Install and register the workspace](getting-started.md#install-and-register-the-workspace).
+   The package check refuses any other pin.
 3. Push to `main` and wait for CI. The `package` job retains the release asset
    built from that commit.
 4. After the CI and AI attributions workflows pass on that commit, download the

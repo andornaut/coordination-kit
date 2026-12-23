@@ -13,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { test, type TestContext } from "vitest";
+import { test, type TestContext, vi } from "vitest";
 
 import workspacePackage from "../package.json" with { type: "json" };
 import { runInit, shortName } from "./init.ts";
@@ -99,6 +99,12 @@ test("init sets up an empty repository, and a repeat changes nothing", (t) => {
   const { dir, installs, json, root, run, text } = repositories(t, "games", "ada", "Dog.Walks");
   const { code, report } = run("ada", "Dog.Walks");
   assert.equal(code, 0, JSON.stringify(report.problems));
+  // The kits have the shape of check's report.
+  assert.deepEqual(Object.keys(report.kits.installed).sort(), [
+    "coordinationKit",
+    "deliveryKit",
+    "workspaceKit",
+  ]);
   assert.deepEqual(json("coordination-kit.json"), {
     schema: 3,
     apps: { ada: { path: "../ada" }, "dog-walks": { short: "dog", path: "../Dog.Walks" } },
@@ -171,10 +177,19 @@ test("init refuses before it writes anything", (t) => {
   mkdirSync(join(dir, "other/ada"));
   git(join(dir, "other/ada"), "init", "-q");
   assert.match(refusal("none"), /^not-a-primary-checkout: \/none: not a directory/);
-  assert.match(refusal("plain"), /not a Git checkout/);
+  assert.match(refusal("plain"), /not a Git checkout: .*not a git repository/);
   assert.match(refusal("ada/inner"), /not the top of its Git checkout, which is \/ada/);
   assert.match(refusal("linked"), /a linked worktree/);
   assert.match(refusal("ada", "other/ada"), /^app-id-unavailable: .*app ID ada is taken/);
+  vi.stubEnv("PATH", join(dir, "bin"));
+  try {
+    assert.match(
+      refusal("ada"),
+      /^not-a-primary-checkout: .*: git is not installed or not on PATH$/,
+    );
+  } finally {
+    vi.unstubAllEnvs();
+  }
   assert.ok(!existsSync(join(root, ".gitignore")));
   for (const [name, content] of [
     ["coordination-kit.json", '{"schema":2,"apps":{}}'],

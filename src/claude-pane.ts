@@ -1,9 +1,10 @@
 // Drive one live Claude session through its tmux pane. Every step waits for an exact screen state,
 // and keys go only to the verified process.
-import { errorMessage } from "./coordination-cli.ts";
 import { classifyPane, PROMPT, PROMPT_REASONS, trustSelection } from "./pane-prompt.ts";
+import { sendKeys } from "./tmux.ts";
 import type { Trust } from "./trust.ts";
-import type { Harness, Session, Sleep, Tmux } from "./types.ts";
+import type { Session, Sleep, Tmux } from "./types.ts";
+import { errorMessage } from "./values.ts";
 
 /** One captured character with the attributes that tell a draft from Claude's own text. */
 interface Cell {
@@ -77,7 +78,7 @@ function typedText(lines: Cell[][]): string | null {
   return suggestion ? "" : plain(cells.filter(({ dim }) => !dim));
 }
 
-export interface PaneView {
+interface PaneView {
   lines: string[];
   /** Why keys must not go to the pane, else null. It never quotes the pane. */
   obstacle: string | null;
@@ -124,24 +125,6 @@ export function viewPane(tmux: Tmux, pane: string): PaneView {
   return { lines, obstacle, typed, busy: showsTurn(lines) };
 }
 
-/** Send KEYS only while HARNESS runs in the foreground of PANE outside copy mode. Whether they were sent. */
-export function sendKeys(tmux: Tmux, pane: string, harness: Harness, keys: string): boolean {
-  const running =
-    harness === "mistral"
-      ? "#{||:#{==:#{pane_current_command},vibe},#{==:#{pane_current_command},vibe-rs}}"
-      : `#{==:#{pane_current_command},${harness}}`;
-  return (
-    tmux([
-      "if-shell",
-      "-F",
-      "-t",
-      pane,
-      `#{&&:${running},#{==:#{pane_in_mode},0}}`,
-      `send-keys -t ${pane} ${keys} ; display-message -p sent`,
-    ]) === "sent"
-  );
-}
-
 /** A step that did not reach its expected screen state. The message says why. */
 export class StepFailed extends Error {}
 
@@ -180,8 +163,8 @@ export class ClaudePane {
 
   /**
    * The directory of the verified session: its checkout, its launch directory or the group
-   * directory. Null when the
-   * identity is not verified. Throws when the frontend ended or another process replaced it.
+   * directory. Null when the identity is not verified. Throws when the frontend ended or another
+   * process replaced it.
    */
   directory(): string | null {
     this.session = this.#observe();

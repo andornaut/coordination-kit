@@ -1,7 +1,7 @@
 // The message that carries a session's startup instructions. The first copy in a conversation is whole.
 // Later ones hold only what changed, because a resumed conversation has the earlier copy.
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, resolve } from "node:path";
 
 import { workspaceLayout } from "./coordination-cli.ts";
@@ -62,25 +62,30 @@ export function sendStartupMessage(
   const sent = resolve(directory, `${conversation}-sent.md`);
   const path = resolve(directory, `${conversation}-${instructions.hash}.message.md`);
   const text = readFileSync(instructions.path, "utf8");
+  const known = existsSync(sent) ? readFileSync(sent, "utf8") : text;
+  const changed = known === text ? "" : changes(known, text);
+  const isMessage = (file: string) =>
+    file.startsWith(`${conversation}-`) && file.endsWith(".message.md");
+  if (known !== text && !changed) {
+    // Only spacing or the order of lines differs, so the last message stands for this text too.
+    const last = readdirSync(directory).find(isMessage);
+    if (last !== undefined) {
+      renameSync(resolve(directory, last), path);
+    }
+  }
   // A retry sends the same message, whose key keeps it from arriving twice.
   if (!existsSync(path) || !readFileSync(path, "utf8").endsWith(END)) {
-    const known = existsSync(sent) ? readFileSync(sent, "utf8") : text;
-    const [opening, body] =
-      known === text
-        ? ["These are your startup instructions. They need no reply.", text.trimEnd()]
-        : [
-            `Your startup instructions changed since your copy of ${statSync(sent).mtime.toISOString()}. ` +
-              "Only the changes follow, and they need no reply.",
-            changes(known, text),
-          ];
+    const [opening, body] = !changed
+      ? ["These are your startup instructions. They need no reply.", text.trimEnd()]
+      : [
+          `Your startup instructions changed since your copy of ${statSync(sent).mtime.toISOString()}. ` +
+            "Only the changes follow, and they need no reply.",
+          changed,
+        ];
     const copy = `The latest copy is in ${sent}: read it again after a context compaction.`;
     writePrivate(path, `${REASONS[reason]} ${opening} ${copy}\n\n${body}\n\n${END}`);
     for (const file of readdirSync(directory)) {
-      if (
-        file.startsWith(`${conversation}-`) &&
-        file.endsWith(".message.md") &&
-        file !== basename(path)
-      ) {
+      if (isMessage(file) && file !== basename(path)) {
         rmSync(resolve(directory, file), { force: true });
       }
     }

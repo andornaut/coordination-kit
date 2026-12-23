@@ -1,4 +1,6 @@
-// Pack the built package and inspect the archive: version, bin, files and a self-contained CLI.
+// Inspect a package archive: version, bin, files, install pins and a self-contained CLI.
+// Usage: node scripts/package-check.ts [ARCHIVE]. Without ARCHIVE it packs the built checkout,
+// which has no SOURCE_COMMIT. ARCHIVE is a release archive, which must hold one.
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -10,7 +12,7 @@ import {
   statSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The module specifiers a bundle imports or re-exports, statically or dynamically. */
@@ -60,21 +62,47 @@ function brokenLinks(pkg: string, docs: string[]): string[] {
   return broken;
 }
 
-function inspectPackage(root: string): void {
+/** The docs that give the install command, which names the archive of the release. */
+const PINNED = ["README.md", "docs/guides/getting-started.md"];
+
+/** `DOC: REASON` for each of PINNED in PKG that does not name the archive of VERSION alone. */
+function wrongPins(pkg: string, version: string): string[] {
+  const pin = `/workspace-kit/releases/download/v${version}/workspace-kit-${version}.tgz`;
+  return PINNED.flatMap((doc) => {
+    const path = join(pkg, doc);
+    const found = existsSync(path)
+      ? [
+          ...readFileSync(path, "utf8").matchAll(
+            /\/workspace-kit\/releases\/download\/[^/\s]+\/workspace-kit-[^/\s]+?\.tgz/g,
+          ),
+        ].map(([url]) => url)
+      : [];
+    const other = found.filter((url) => url !== pin);
+    return other.length ? [`${doc}: ${other.join(", ")}`] : found.length ? [] : [`${doc}: none`];
+  });
+}
+
+/** Pack the built checkout at ROOT into DIRECTORY and return the archive's path. */
+function pack(root: string, directory: string): string {
+  const packed = spawnSync(
+    "npm",
+    ["pack", "--offline", "--ignore-scripts", "--json", "--pack-destination", directory],
+    { cwd: root, encoding: "utf8" },
+  );
+  if (packed.status !== 0) {
+    throw new Error(`npm pack failed: ${packed.stderr}`);
+  }
+  const [metadata] = JSON.parse(packed.stdout) as [{ filename: string }];
+  return join(directory, metadata.filename);
+}
+
+function inspectPackage(root: string, release?: string): void {
   const proof = mkdtempSync(join(tmpdir(), "workspace-kit-package-check-"));
   try {
-    const packed = spawnSync(
-      "npm",
-      ["pack", "--offline", "--ignore-scripts", "--json", "--pack-destination", proof],
-      { cwd: root, encoding: "utf8" },
-    );
-    if (packed.status !== 0) {
-      throw new Error(`npm pack failed: ${packed.stderr}`);
-    }
-    const [metadata] = JSON.parse(packed.stdout) as [{ filename: string }];
+    const archive = release ?? pack(root, proof);
     const extracted = join(proof, "unpacked");
     mkdirSync(extracted);
-    const untar = spawnSync("tar", ["-xzf", join(proof, metadata.filename), "-C", extracted]);
+    const untar = spawnSync("tar", ["-xzf", archive, "-C", extracted]);
     if (untar.status !== 0) {
       throw new Error("archive extraction failed");
     }
@@ -108,13 +136,26 @@ function inspectPackage(root: string): void {
       throw new Error("package must not list docs/work");
     }
     const shipped = files(pkg);
-    const expected = [...docs, "LICENSE", "dist/cli.js", "package.json"].sort();
+    // A release archive holds SOURCE_COMMIT, which the release build writes, and no other does.
+    const listed = manifest.files.filter((file) => file !== "dist" && file !== "SOURCE_COMMIT");
+    const expected = [
+      ...listed,
+      ...(release === undefined ? [] : ["SOURCE_COMMIT"]),
+      "dist/cli.js",
+      "package.json",
+    ].sort();
     if (JSON.stringify(shipped) !== JSON.stringify(expected)) {
       throw new Error(`package files differ: ${shipped.join(", ")}`);
     }
     const broken = brokenLinks(pkg, docs);
     if (broken.length) {
       throw new Error(`packaged docs link outside the package: ${broken.join(", ")}`);
+    }
+    const pins = wrongPins(pkg, manifest.version);
+    if (pins.length) {
+      throw new Error(
+        `install pins differ from workspace-kit-${manifest.version}.tgz: ${pins.join("; ")}`,
+      );
     }
     if ((statSync(join(pkg, "dist/cli.js")).mode & 0o111) === 0) {
       throw new Error("dist/cli.js is not executable");
@@ -138,7 +179,7 @@ function inspectPackage(root: string): void {
       throw new Error("packaged CLI --version failed");
     }
     console.log(
-      JSON.stringify({ archive: metadata.filename, files: shipped, version: manifest.version }),
+      JSON.stringify({ archive: basename(archive), files: shipped, version: manifest.version }),
     );
   } finally {
     rmSync(proof, { force: true, recursive: true });
@@ -146,7 +187,11 @@ function inspectPackage(root: string): void {
 }
 
 try {
-  inspectPackage(resolve(dirname(fileURLToPath(import.meta.url)), ".."));
+  const [release] = process.argv.slice(2);
+  inspectPackage(
+    resolve(dirname(fileURLToPath(import.meta.url)), ".."),
+    release === undefined ? undefined : resolve(release),
+  );
 } catch (error) {
   console.error(`package-check: ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = 1;

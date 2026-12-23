@@ -156,8 +156,7 @@ Codex launches request `tui.terminal_title=["thread-title","thread-id"]`.
 An unnamed `/clear` or `/new` target emits its full UUID and the independent
 29-character ID prefix. A named thread emits its name and prefix. The
 [rebind command](../reference/commands.md#rebind) uses the complete unnamed
-UUID for a reset and lets Coordination Kit verify native ownership. The pane
-option `@codex_thread_short` exposes only the verified final 12 digits.
+UUID for a reset and lets Coordination Kit verify native ownership.
 
 ### Vibe native sessions
 
@@ -216,9 +215,6 @@ plugin, and Workspace Kit refuses a server of another one.
 Every session works in its app's directory in the app's primary checkout, which
 `crew list` reports as each crew's `cwd`. Changes happen in worktrees, which the
 sessions create; Workspace Kit creates no worktree or branch.
-
-`start` reports a session whose working directory is missing as blocked without
-launching it. `check`, `status` and `instructions` report it as a problem.
 
 ### Claude launch directory
 
@@ -358,8 +354,7 @@ from being sent twice.
 ### Stopping a session
 
 `stop` always ends, like SIGTERM followed by SIGKILL. It handles all selected
-sessions at the same time, so the default limits add up to about a minute and a
-half.
+sessions at the same time, so the limits below bound the whole command.
 
 1. Wait for a running turn to end, for up to
    [`stopTimeoutSeconds`](../reference/configuration.md#stoptimeoutseconds), or
@@ -392,7 +387,10 @@ without a client, and the rest is margin. `stop` does not wait for it.
 
 `restart` is `stop` and then `start` for the same sessions. A session that restarts
 itself cannot run that in its own turn, so a detached process in the tmux server
-does it. The server outlives the stop, because each window keeps a shell.
+does it. The server outlives the stop, because each window keeps a shell. The
+output of a detached command goes to the private file
+`.workspace-kit/detached-output.log`, which the next one replaces, and the report
+of the command that scheduled it names the file in `detachedOutput`.
 
 ### Recovery
 
@@ -415,7 +413,7 @@ earlier process left behind blocks it:
 
 `start` writes the startup instructions of each session that it launches and
 sends them once the session is verified. `instructions --send` sends them to a
-live session again. Both send only to a frontend that matches its
+live session on request. Both send only to a frontend that matches its
 [remote configuration](../reference/configuration.md#remote-configuration) and
 [launch mode](../reference/configuration.md#launch-mode-match).
 
@@ -476,8 +474,9 @@ checkout runs `wake serve` directly.
 
 `stop --all` pauses automatic wakes with
 `coordination-kit wake pause`, which wake publishers and Claude channels of
-the same workspace observe. A verified `start` without a crew resumes them. A
-`start` of selected crews and a failed one keep the pause.
+the same workspace observe. A `start` that verifies every selected session
+resumes them, with or without a crew. One that leaves a session or the runner
+blocked keeps the pause.
 
 ### Stale wake servers
 
@@ -562,10 +561,10 @@ or clear meanwhile.
 Each kit keeps its configuration in `<root>/<kit>.json` and its state in
 `<root>/.<kit>/`, where the root is the workspace root from `crew list`.
 
-| Kit           | State                                                                                     |
-| ------------- | ----------------------------------------------------------------------------------------- |
-| Workspace Kit | Locks, startup instructions and frontend configurations in `.workspace-kit/`.             |
-| Delivery Kit  | Runner locks and each app's bus in `.delivery-kit/`. Workspace Kit passes nothing for it. |
+| Kit           | State                                                                                                                  |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Workspace Kit | Locks, startup instructions, frontend configurations and the output of the last detached command in `.workspace-kit/`. |
+| Delivery Kit  | Runner locks and each app's bus in `.delivery-kit/`. Workspace Kit passes nothing for it.                              |
 
 Ignore the state folders in Git. Configuration stays tracked:
 `delivery-kit.json` in each app's repository, and `coordination-kit.json` and
