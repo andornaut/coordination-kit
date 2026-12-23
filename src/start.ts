@@ -45,11 +45,11 @@ import {
   recordRegroup,
   scheduleRegroup,
 } from "./session-grouping.ts";
-import { instructMoved, launchPlanned, LaunchRefused } from "./session-launch.ts";
+import { instructMoved, launchPlanned, LaunchRefused, sendInstructions } from "./session-launch.ts";
 import { observeSessions } from "./session-observation.ts";
 import { modeMatches, remoteMatches } from "./session-plan.ts";
 import { isUnsent, unsentProblem, unverifiedGroupProblems, workOf } from "./sessions.ts";
-import type { MessageReason } from "./startup-message.ts";
+import { crewChanged, type MessageReason } from "./startup-message.ts";
 import { DirectoryNotTrusted, terminalQuestion, Trust } from "./trust.ts";
 import type {
   CrewCheckReport,
@@ -465,6 +465,19 @@ async function fillCrews(
     }
   }
   return { added, problems };
+}
+
+/** Tell the live sessions of CREWS whose crew has other sessions than their last message named. */
+function tellCrews(context: SessionContext, crews: string[], check: CrewCheckReport): Problem[] {
+  const { crewList } = context;
+  return crews
+    .flatMap((crew) => crewEntry(crewList, crew).sessions)
+    .filter((name) => crewChanged(crewList, sessionEntry(crewList, name)))
+    .filter((name) => context.observe(name)?.state === "live")
+    .flatMap((name) => {
+      const orientation = sendInstructions(context, name, workOf(check, name), "crew");
+      return isUnsent(orientation) ? [unsentProblem(name, orientation)] : [];
+    });
 }
 
 interface RunnerPorts {
@@ -891,7 +904,10 @@ export async function startSessions(
         : null;
     // Last, because a scheduled regroup waits only a bounded time for the locks of start.
     const report = settled.map((result) => scheduleBusy(context, result));
-    const problems = startProblems(report, notCreated, runner);
+    const problems = [
+      ...startProblems(report, notCreated, runner),
+      ...tellCrews(context, crews, check),
+    ];
     let wakes: Json = { paused: wakesWerePaused, resumed: false };
     const blocked =
       notCreated.length > 0 ||

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 
-import { ckJson, crewEntry, workspaceLayout } from "./coordination-cli.ts";
+import { ckJson, crewEntry, sessionEntry, workspaceLayout } from "./coordination-cli.ts";
 import { deliverySources } from "./delivery-runner.ts";
 import { kitCommands, kitVersionLine } from "./installed-kits.ts";
 import { settleInstructions } from "./owed-instructions.ts";
@@ -18,6 +18,9 @@ import type {
   WorkspaceSettings,
 } from "./types.ts";
 import { errorMessage, isObject } from "./values.ts";
+
+/** How the line of crewLine starts. */
+export const CREW_LINE = "Other sessions of the crew: ";
 
 /** An instructions file, verbatim under a heading that names its kind and path, or nothing. */
 function instructionsSection(kind: "App" | "Crew", path: string | null): string {
@@ -38,11 +41,22 @@ function instructionsSection(kind: "App" | "Crew", path: string | null): string 
   );
 }
 
+/** The line that names the other sessions of the crew of the session NAME, or null when it has none. */
+export function crewLine(crewList: CrewList, name: string): string | null {
+  const others = crewEntry(crewList, sessionEntry(crewList, name).crew)
+    .sessions.filter((other) => other !== name)
+    .map((other) => {
+      const { harness, lead } = sessionEntry(crewList, other);
+      return `${other} (${harness}${lead ? ", lead" : ""})`;
+    });
+  return others.length ? `${CREW_LINE}${others.join(", ")}.` : null;
+}
+
 /**
- * Write a session's startup instructions. They carry only facts and commands: the session, its crew and
- * lead, its items, the kits' commands and the working directory. The app instructions and then the crew
- * instructions follow verbatim, each when Coordination Kit reports it. The general rules are Coordination
- * Kit's, in the managed section of AGENTS.md.
+ * Write a session's startup instructions. They carry only facts and commands: the session, its crew with
+ * its lead and other sessions, its items, the kits' commands and the working directory. The app
+ * instructions and then the crew instructions follow verbatim, each when Coordination Kit reports it. The
+ * general rules are Coordination Kit's, in the managed section of AGENTS.md.
  */
 export function startupInstructions(
   { crewList, settings }: { crewList: CrewList; settings: WorkspaceSettings },
@@ -53,12 +67,14 @@ export function startupInstructions(
   const { conversation, cwd, harness, lead, name } = session;
   const crew = crewEntry(crewList, session.crew);
   const delivery = deliverySources(root, crewList, settings).length > 0;
+  const others = crewLine(crewList, name);
   const taken = lost.map(({ item, session: taker }) => `${item} (${taker})`);
   const facts = [
     `Session ${name} of crew ${crew.address}, on ${harness}.`,
     lead
       ? "You lead the crew: its messages come to you, unless they name another session or its item."
       : `${crew.sessions[0]} leads the crew, and the crew's messages go there.`,
+    ...(others === null ? [] : [others]),
     `Working directory: ${cwd}`,
     `Permission mode: ${settings[harness].mode}.`,
     ...(harness === "codex" && crew.codexNativeCwd !== cwd

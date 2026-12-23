@@ -6,12 +6,13 @@ import { basename, resolve } from "node:path";
 
 import { workspaceLayout } from "./coordination-cli.ts";
 import { writePrivate } from "./private-file.ts";
-import { queueOrientation } from "./session-instructions.ts";
+import { CREW_LINE, crewLine, queueOrientation } from "./session-instructions.ts";
 import type { CrewList, Orientation, Ports, Session, StartupInstructions } from "./types.ts";
 
 const REASONS = {
   start: "Workspace Kit started or resumed this session.",
   restart: "Workspace Kit restarted this session with workspace-kit restart.",
+  crew: "The sessions of your crew changed.",
   move: "Workspace Kit moved this session to its checkout.",
   clear: "This conversation replaced the session's earlier one.",
   request: "Sent on request to a running session. It was not restarted.",
@@ -49,6 +50,24 @@ function changes(before: string, now: string): string {
   ].join("\n\n");
 }
 
+const sentCopy = (stateDir: string, conversation: string) =>
+  resolve(stateDir, "session-instructions", `${conversation}-sent.md`);
+
+/** Whether the crew of a session has other sessions now than the last message of its conversation named. */
+export function crewChanged(
+  crewList: CrewList,
+  { conversation, name }: Pick<Session, "conversation" | "name">,
+): boolean {
+  const sent = sentCopy(workspaceLayout(crewList).stateDir, conversation);
+  if (!existsSync(sent)) {
+    return false;
+  }
+  const known = readFileSync(sent, "utf8")
+    .split("\n")
+    .find((line) => line.startsWith(CREW_LINE));
+  return (known ?? null) !== crewLine(crewList, name);
+}
+
 /** Whether only the kit versions differ between two texts, which no session has to act on. */
 function sameButVersions(before: string, now: string): boolean {
   const rest = (text: string) => text.replace(/^Kit versions: .*$/m, "");
@@ -66,7 +85,7 @@ export function sendStartupMessage(
   const { root, stateDir } = workspaceLayout(crewList);
   const directory = resolve(stateDir, "session-instructions");
   const { conversation } = session;
-  const sent = resolve(directory, `${conversation}-sent.md`);
+  const sent = sentCopy(stateDir, conversation);
   const path = resolve(directory, `${conversation}-${instructions.hash}.message.md`);
   const text = readFileSync(instructions.path, "utf8");
   const known = existsSync(sent) ? readFileSync(sent, "utf8") : text;

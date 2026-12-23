@@ -1,4 +1,5 @@
 // A Coordination Kit CLI port that serves its JSON output from a mutable state.
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { CkPort, ProcessResult, Work } from "../types.ts";
@@ -246,6 +247,15 @@ export function coordinationKit(state: FixtureState): FixturePort {
         complete: (coordination.store as { status?: unknown }).status !== "unavailable",
         wakes: { paused: Boolean(state.paused) },
       };
+    } else if (command === "crew add") {
+      const file = join(state.root!, "coordination-kit.json");
+      const config = JSON.parse(readFileSync(file, "utf8"));
+      const [id, name] = args[2]!.split("/") as [string, string];
+      const app = config.apps[id];
+      Object.assign(app, { crews: [...(app.crews ?? ["main"]), name] });
+      app.defaultCrew ??= "main";
+      writeFileSync(file, JSON.stringify(config));
+      reply = { schema: 1, workFiles: [] };
     } else if (args[0] === "init") {
       reply = { schema: 1, instructions: [] };
     } else if (command === "question list") {

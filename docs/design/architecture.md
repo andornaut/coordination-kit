@@ -21,7 +21,8 @@ project is one app at `.`. Workspace Kit takes the crews, their sessions,
 conversations, working directories and instructions files from Coordination
 Kit's `crew list`.
 
-Every action is a command. The package ships no agent skill, and the
+Every action is a command. Daily use needs no agent skill. The one skill of this repository,
+[`workspace-kit-setup`](../../skills/workspace-kit-setup/SKILL.md), only guides the setup, and the
 [startup instructions](#startup-instructions) name each kit's command.
 
 ## Crews and sessions
@@ -425,7 +426,7 @@ by itself.
 The instructions are in
 `.workspace-kit/session-instructions/<conversation>-<hash>.md`. They carry:
 
-- the session's name, crew and harness, and which session leads;
+- the session's name, crew and harness, which session leads, and the crew's other sessions with their harnesses;
 - its working directory and permission mode;
 - the work items that it holds, and those that others took since its last start;
 - the versions of the kits installed at the root, and one line for each kit: its
@@ -443,6 +444,9 @@ Coordination Kit resolves and checks the instructions files; see its
 [instructions](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/configuration.md#instructions).
 A reported file that cannot be read fails the startup instructions. A new file
 replaces the conversation's earlier one.
+
+When a crew has other sessions than the last message of a running one named, the next `start` of the crew sends
+that session the change.
 
 The message starts with the reason it was sent, says that it needs no reply and
 names the latest copy, `<conversation>-sent.md`, for a session that lost the text

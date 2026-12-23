@@ -16,7 +16,15 @@ Workspace Kit runs crews of agent sessions of a Coordination Kit workspace in tm
 
 ## Get started
 
-In the Git repository that is to be the workspace root, run this with the checkout of each project:
+Tell your agent, such as Claude Code, Codex, Vibe or Pi:
+
+```text
+Read https://raw.githubusercontent.com/andornaut/workspace-kit/main/skills/workspace-kit-setup/SKILL.md and set up a workspace for me.
+```
+
+It looks at your projects, asks a few questions, sets everything up and starts the sessions. It works for existing and new projects, and later adds a project, a role or a harness.
+
+To do it yourself, run this in the Git repository that is to be the workspace root, with the checkout of each project:
 
 ```sh
 npx --yes --legacy-peer-deps \
@@ -26,9 +34,7 @@ npx --yes --legacy-peer-deps \
 
 It installs Coordination Kit and Workspace Kit, writes their configuration, checks it and prints one command that starts the sessions for each harness on `PATH`. `--app` can be given more than once, and running it again adds a project. For a workspace of one project, run it there with `--app .`.
 
-[Getting started](docs/guides/getting-started.md) lists the prerequisites and the full setup, and how to [add delivery](docs/guides/getting-started.md#add-delivery).
-
-To have an agent do the setup, give it this README or install the [agent-kits skill](https://github.com/andornaut/dotfiles/blob/main/root/%24HOME/.agents/skills/agent-kits/SKILL.md), which chooses the kit.
+[Getting started](docs/guides/getting-started.md) has the prerequisites, [examples](docs/guides/getting-started.md#examples) and how to [add delivery](docs/guides/getting-started.md#add-delivery). [Commands](docs/reference/commands.md) lists every command.
 
 ## Documentation
 

@@ -6,35 +6,88 @@
 - A Git repository for the workspace root and a primary Git checkout of each app.
   Each app needs at least one commit and one Git remote, or `check` reports a problem.
 
-## Install and register the workspace
+## Set up with your agent
+
+The easiest way is to tell an agent, such as Claude Code, Codex, Vibe or Pi:
+
+```text
+Read https://raw.githubusercontent.com/andornaut/workspace-kit/main/skills/workspace-kit-setup/SKILL.md and set up a workspace for me.
+```
+
+It finds your projects and tools, asks which projects, roles, harness and mode you want, shows a summary, and then
+runs the commands on this page. It asks you before it trusts a folder or creates a remote repository. Tell it
+the same later to add a project, a role or a harness.
+
+To keep it as the skill `workspace-kit-setup`, save the file as
+`~/.agents/skills/workspace-kit-setup/SKILL.md`, and for Claude Code link that folder from
+`~/.claude/skills/workspace-kit-setup`.
+
+## Set up yourself
 
 1. Choose the workspace root. For one app, use the app's primary checkout. For
    a shared workspace, use a repository of its own beside the apps.
-2. In the root, run `init` with the primary checkout of each app, or with
-   `--app .` for the root itself:
-
-   ```sh
-   npx --yes --legacy-peer-deps \
-     https://github.com/andornaut/workspace-kit/releases/download/v10.3.0/workspace-kit-10.3.0.tgz \
-     init --app ../ada --app ../archie
-   ```
-
-   It installs Coordination Kit and Workspace Kit, writes the configuration and
-   runs `check`. `--legacy-peer-deps` keeps `npx` from looking for Coordination
-   Kit in the npm registry. See [`init`](../reference/commands.md#init).
-
+2. In the root, run [`init`](../reference/commands.md#init) as in the [examples](#examples). It installs
+   Coordination Kit and Workspace Kit, writes the configuration and runs `check`. `--legacy-peer-deps`
+   keeps `npx` from looking for Coordination Kit in the npm registry.
 3. Commit the files that the report lists under "Changed files", each in its own
    repository, and run one of the commands under "Next", for the harness you want.
 
-Run `init` again with another `--app` to add an app later. To give an app
-several crews, another name or instructions, edit `coordination-kit.json`. See
-[Coordination Kit's configuration](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/configuration.md),
-[Session names](../design/architecture.md#session-names) and
-[Startup instructions](../design/architecture.md#startup-instructions).
-[Configuration](../reference/configuration.md) lists the settings of
-`workspace-kit.json`.
-
 In a clone of a configured workspace, run `npm ci` instead.
+
+## Examples
+
+### One project
+
+In the project's checkout:
+
+```sh
+npx --yes --legacy-peer-deps \
+  https://github.com/andornaut/workspace-kit/releases/download/v10.3.0/workspace-kit-10.3.0.tgz \
+  init --app .
+npx --no-install workspace-kit start --harness claude
+tmux attach -t claude-PROJECT
+```
+
+PROJECT is the name of the directory.
+
+### Several projects
+
+Give the workspace a repository of its own beside them:
+
+```sh
+git init games-workspace && cd games-workspace
+npx --yes --legacy-peer-deps \
+  https://github.com/andornaut/workspace-kit/releases/download/v10.3.0/workspace-kit-10.3.0.tgz \
+  init --app ../ada --app ../archie
+npx --no-install workspace-kit start --harness claude
+```
+
+Each project has one window in the tmux session `claude-games-workspace`. Its agents can send each other messages.
+
+### A project with several roles
+
+Each role is a crew with its own session, messages and work items. In the root:
+
+```sh
+npx --no-install workspace-kit init --app ../ada --crew build --crew review
+```
+
+Then describe each role in `docs/crews/build.md` and `docs/crews/review.md` of the project, and run `start`. An app
+that has one crew keeps it under the name `main` when you add another.
+
+### Add a project or a harness later
+
+```sh
+npx --no-install workspace-kit init --app ../bella
+npx --no-install workspace-kit start --harness claude
+npx --no-install workspace-kit start ada --harness codex
+```
+
+The first `start` creates a session only where one is missing. The second gives `ada` a Codex session next to its
+Claude session, and tells the Claude session about it.
+
+[Coordination Kit's configuration](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/configuration.md)
+and [`workspace-kit.json`](../reference/configuration.md) list every setting, such as names and launch modes.
 
 ## Check, start and stop
 

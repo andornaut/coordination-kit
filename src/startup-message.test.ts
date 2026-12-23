@@ -111,3 +111,24 @@ test("a message that changes only kit versions wakes nobody", async (t) => {
   state.work = { ada: { items: ["ada:ada-0001"], lost: [] } };
   assert.equal(await send(), false);
 });
+
+test("start tells a running session that its crew has another one, once", async (t) => {
+  const { run, sent, state } = workspace(t, (dir) => [
+    crew("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
+  ]);
+  const toAda = () => sent.filter((args) => args[args.indexOf("--session") + 1] === "ada");
+  await run(start);
+  const { code, report } = await run(start, "ada", "--harness", "codex");
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  const args = toAda().at(-1)!;
+  const body = readFileSync(args[args.indexOf("--body-file") + 1]!, "utf8");
+  assert.match(body, /^The sessions of your crew changed\. /);
+  assert.match(body, /Now:\n- Other sessions of the crew: ada-2 \(codex\)\.\n\nEnd of/);
+  assert.equal(toAda().length, 2);
+  await run(start);
+  assert.equal(toAda().length, 2);
+
+  state.crews[0]!.sessions.pop();
+  await run(start);
+  assert.equal(toAda().length, 3);
+});

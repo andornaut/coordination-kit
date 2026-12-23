@@ -11,7 +11,8 @@ type Row = Record<string, unknown>;
 const rows = (value: unknown): Row[] => (Array.isArray(value) ? value.filter(isRow) : []);
 const words = (...parts: unknown[]) => parts.filter((part) => part && part !== true).join(", ");
 
-function sessionLine(session: Row, items: unknown): string {
+/** CROWDED: the crew has other sessions in the report, so that each of them names it. */
+function sessionLine(session: Row, items: unknown, crowded: boolean): string {
   const { action, busy, crew, draftLost, endedBy, harness, instructions, interrupted, name } =
     session;
 
@@ -32,7 +33,7 @@ function sessionLine(session: Row, items: unknown): string {
   const place = words(
     harness,
     session.lead === true ? "lead" : "",
-    crew === name ? "" : crew,
+    crew === name && !crowded ? "" : crew,
     typeof session.pane === "string" ? `pane ${session.pane}` : "",
   );
   return `  ${String(name)} (${place}): ${facts}`;
@@ -95,6 +96,7 @@ function reportText(report: Row): string {
   const runner = isRow(report.runner) ? report.runner : delivery.managed ? delivery.runner : null;
   const checked = rows(isRow(crewCheck) ? crewCheck.sessions : []);
   const itemsOf = (name: unknown) => checked.find((session) => session.name === name)?.items;
+  const sessions = rows(report.sessions);
   const installed = isRow(kits) && isRow(kits.installed) ? kits.installed : {};
   const unreadable = isRow(kits) && isRow(kits.unreadable) ? kits.unreadable : {};
   return [
@@ -119,7 +121,13 @@ function reportText(report: Row): string {
     ...(Array.isArray(report.sessions) && !report.sessions.length ? ["Sessions: none"] : []),
     ...section(
       "Sessions:",
-      rows(report.sessions).map((session) => sessionLine(session, itemsOf(session.name))),
+      sessions.map((session) =>
+        sessionLine(
+          session,
+          itemsOf(session.name),
+          sessions.filter(({ crew }) => crew === session.crew).length > 1,
+        ),
+      ),
     ),
     ...(typeof report.detachedOutput === "string"
       ? [`Output of the detached command: ${report.detachedOutput}`]

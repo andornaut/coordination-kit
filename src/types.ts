@@ -298,6 +298,8 @@ export interface Request {
   trust: string[];
   /** init: the checkouts to register. */
   apps: string[];
+  /** init: the crews that the one app is to have. */
+  crews: string[];
   pane?: string;
 }
 

@@ -66,6 +66,7 @@ A session name is never an ADDRESS. When no crew or app has the name, the refusa
 | `--session NAME`      | All that select sessions                          | See [Selection](#selection). Can be given more than once.                                              |
 | `--all`               | `stop`, `restart`, `regroup`, `instructions send` | See [Selection](#selection).                                                                           |
 | `--harness HARNESS`   | All that select sessions                          | See [Selection](#selection).                                                                           |
+| `--crew CREW`         | `init`                                            | A crew that the one app of `--app` is to have. Can be given more than once.                            |
 | `--app PATH`          | `init`                                            | The primary checkout of an app. Can be given more than once.                                           |
 | `--count N`           | `start`                                           | The least number of sessions of the harness in each crew, from 1 to 99. Defaults to 1.                 |
 | `--trust PATH`        | `start`                                           | The user agrees that the harness trusts exactly this [directory](#trust). Can be given more than once. |
@@ -220,13 +221,18 @@ Workspace Kit's own codes.
 ## init
 
 ```text
-workspace-kit init --app PATH [--app PATH]... [--root DIR]
+workspace-kit init --app PATH [--app PATH]... [--crew CREW]... [--root DIR]
 ```
 
 Sets up a workspace root and registers each PATH as an app. The root and each
 PATH must be the top of a primary Git checkout, not a linked worktree. The root
 is `--root` or the working directory. `COORDINATION_KIT_ROOT` is not read,
 because in an agent's session it names that session's workspace.
+
+`--crew CREW` says that the app of the one `--app` is to have this
+[crew](../design/architecture.md#crews-and-sessions). It can be given more than once. A new app needs at
+least two, and the first is its default. An app that is already registered gets the ones it lacks through
+`coordination-kit crew add`, and its only crew is then called `main`.
 
 `init` does the following, and leaves alone what is there already:
 
@@ -239,6 +245,8 @@ because in an agent's session it names that session's workspace.
   without the words it shares with other apps, which you can change;
 - creates `workspace-kit.json` with only its `schema`;
 - creates `docs/work/` in each app that it adds;
+- creates `docs/crews/CREW.md` in the app for each crew without instructions, for you to
+  fill in. An `instructionsRoot` that the configuration has is kept;
 - runs `coordination-kit init`, which writes Coordination Kit's
   [general rules](../design/architecture.md#startup-instructions) for each app;
 - runs [`check`](#check).
@@ -249,7 +257,7 @@ It commits nothing, starts no session and answers no trust prompt.
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ok`                   | `true` when `check` lists no problem                                                                                                                                                        |
 | `root`                 | The workspace root                                                                                                                                                                          |
-| `apps`                 | Each PATH's app `id`, `path` and `action`: `added` or `unchanged`                                                                                                                           |
+| `apps`                 | Each PATH's app `id`, `path` and `action`: `added`, `crews-added` or `unchanged`                                                                                                            |
 | `kits`                 | As in [`check`](#check)                                                                                                                                                                     |
 | `changed`              | The files to commit                                                                                                                                                                         |
 | `problems`, `warnings` | Those of `check`                                                                                                                                                                            |
@@ -262,6 +270,7 @@ It commits nothing, starts no session and answers no trust prompt.
 | `checkout-not-primary` | The root or a PATH is not the top of a primary Git checkout                                          |
 | `config-invalid`       | A JSON file in the root cannot be read, or `coordination-kit.json` has another `schema`              |
 | `app-id-unavailable`   | Another app has the ID, or the directory's name gives none. Add the app to the file yourself         |
+| `crew-alone`           | A new app got one `--crew`. Name at least two, or none                                               |
 | `kit-unsupported`      | An installed kit is unreadable or outside the [peer ranges](../design/architecture.md#compatibility) |
 
 ## check
@@ -461,7 +470,7 @@ resumes paused wakes after verifying every selected session.
 | Claude prompt             | Watches each launched Claude pane for up to 60 seconds for Claude's development-channels warning ("Loading development channels"). When the warning names exactly the `coordination-kit` server and has the local-development option selected, sends Enter to confirm it.                                                                                  |
 | Claude group and checkout | With Remote Control on, verifies the [group](../design/architecture.md#session-groups) of each launched session, reconnects it when needed and reports `group`. A session launched in the workspace root then moves to its [checkout](../design/architecture.md#claude-launch-directory). One that does not arrive is blocked with `checkout-not-reached`. |
 | Codex thread              | Gives each launched or kept thread the session's [name](../design/architecture.md#codex-thread-names), and reports `nameStatus`: `set`, `unchanged`, or `failed` with `nameReason`.                                                                                                                                                                        |
-| Instructions              | Sends each launched session its [startup instructions](../design/architecture.md#startup-instructions) once it is verified.                                                                                                                                                                                                                                |
+| Instructions              | Sends each launched session its [startup instructions](../design/architecture.md#startup-instructions) once it is verified. Also tells the live sessions of the selected crews when their crew's other sessions changed.                                                                                                                                   |
 
 Each entry of `sessions` has `name`, `crew`, `harness`, `state`, and `created`,
 which is `true` when the launch began a new Claude, Pi or Vibe conversation. Its

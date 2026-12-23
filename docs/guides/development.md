@@ -108,8 +108,9 @@ ESLint enforces both.
 1. Set the new version in `VERSION`, `package.json` and `package-lock.json`.
    The package check and the release build refuse a `package.json` version
    that differs from `VERSION`.
-2. Update the Workspace Kit pin in the [README](../../README.md#get-started) and in
-   [Install and register the workspace](getting-started.md#install-and-register-the-workspace).
+2. Update the Workspace Kit pin in the [README](../../README.md#get-started) in
+   [Getting started](getting-started.md#examples) and in the
+   [setup skill](../../skills/workspace-kit-setup/SKILL.md).
    The package check refuses any other pin.
 3. Push to `main` and wait for CI. The `package` job retains the release archive
    built from that commit.

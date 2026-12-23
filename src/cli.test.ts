@@ -69,6 +69,16 @@ test("usage errors print the message and a help hint on stderr and exit 2", asyn
     [["start", "--bogus=value"], "unknown option --bogus", "start"],
     [["check", "--format=yaml"], "--format must be text or json", "check"],
     [["start", "app", "--count", "2"], "--count needs --harness", "start"],
+    [
+      ["init", "--app", "a", "--app", "b", "--crew", "art"],
+      "--crew needs exactly one --app",
+      "init",
+    ],
+    [
+      ["init", "--app", "a", "--crew", "Art"],
+      '--crew Art: a name has lowercase letters, digits, "-" and "_", at most 64',
+      "init",
+    ],
     [["start", "--harness", "claude", "--all"], "unknown option --all", "start"],
     [["status", "--all"], "unknown option --all", "status"],
     [["stop", "--session"], "--session needs a value", "stop"],

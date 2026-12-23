@@ -13,7 +13,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { basename, delimiter, join, relative, resolve } from "node:path";
+import { basename, delimiter, dirname, join, relative, resolve } from "node:path";
 
 import workspacePackage from "../package.json" with { type: "json" };
 import { runCheck } from "./check.ts";
@@ -140,21 +140,35 @@ const appId = (directory: string): string =>
 interface AppReport {
   id: string;
   path: string;
-  action: "added" | "unchanged";
+  action: "added" | "crews-added" | "unchanged";
 }
 
-/** CONFIG with an app for each of DIRECTORIES that it does not have yet. */
+/** Where the instructions of an app's crews are by default: in its own checkout, relative to ROOT. */
+const instructionsRoot = (root: string, directory: string): Json =>
+  directory === root ? {} : { instructionsRoot: join(relative(root, directory), "docs/crews") };
+
+/** The crews that APP declares. An app without them has one crew, named after the app. */
+const crewsOf = (app: unknown): string[] =>
+  isObject(app) && Array.isArray(app.crews) ? app.crews.map(String) : [];
+
+/**
+ * CONFIG with an app for each of DIRECTORIES that it does not have yet, and with CREWS when it is new.
+ * ADD names the crews that an existing app lacks, which Coordination Kit adds later, because it also
+ * moves the app's records.
+ */
 function addApps(
   root: string,
   file: string,
   config: Json | null,
   directories: string[],
-): { apps: Json; report: AppReport[] } {
+  crews: string[],
+): { apps: Json; add: string[]; report: AppReport[] } {
   if (config !== null && (config.schema !== COORDINATION_SCHEMA || !isObject(config.apps))) {
     const reason = `needs schema ${COORDINATION_SCHEMA} and apps`;
     throw new Refusal("config-invalid", `${file}: ${reason}`, { path: file });
   }
   const apps: Json = { ...(config?.apps as Json | undefined) };
+  let add: string[] = [];
   const pathOf = (app: unknown) =>
     isObject(app) && typeof app.path === "string" ? resolve(root, app.path) : null;
   const report = directories.map((directory): AppReport => {
@@ -163,7 +177,22 @@ function addApps(
       return path !== null && existsSync(path) && realpathSync(path) === directory;
     });
     if (present !== undefined) {
-      return { id: present, path: directory, action: "unchanged" };
+      const app = apps[present] as Json;
+      add = crews.filter((crew) => !crewsOf(app).includes(crew));
+      if (!add.length) {
+        return { id: present, path: directory, action: "unchanged" };
+      }
+      if (app.instructionsRoot === undefined && config?.instructionsRoot === undefined) {
+        apps[present] = { ...app, ...instructionsRoot(root, directory) };
+      }
+      return { id: present, path: directory, action: "crews-added" };
+    }
+    if (crews.length === 1) {
+      throw new Refusal(
+        "crew-alone",
+        `${directory}: a new app has one crew without --crew. Name at least two crews, or none`,
+        { path: directory },
+      );
     }
     const id = appId(directory);
     const taken = new Set(
@@ -184,11 +213,26 @@ function addApps(
       ...(id.length > MAX.name ? { name: id.slice(0, MAX.name) } : {}),
       ...(short === id ? {} : { short }),
       path: relative(root, directory) || ".",
+      ...(crews.length
+        ? { crews, defaultCrew: crews[0], ...instructionsRoot(root, directory) }
+        : {}),
     };
     return { id, path: directory, action: "added" };
   });
-  return { apps, report };
+  return { apps, add, report };
 }
+
+/** The instructions files that the crews of the app ID need and do not have. */
+function crewInstructions(root: string, config: Json, id: string): string[] {
+  const app = (config.apps as Json)[id] as Json;
+  const directory = String(app.instructionsRoot ?? config.instructionsRoot ?? "docs/crews");
+  return crewsOf(app)
+    .map((crew) => resolve(root, directory, `${crew}.md`))
+    .filter((path) => !existsSync(path));
+}
+
+const crewTemplate = (crew: string): string =>
+  `# ${crew}\n\nState this crew's responsibilities, its boundaries and how it works with the other crews.\n`;
 
 /** Install the kits ARCHIVES names, and what package.json already names, at ROOT. */
 export function installKits(root: string, archives: string[], env: Env): void {
@@ -236,7 +280,7 @@ export function runInit(ports: Ports, request: Request): number {
   const config = readObject(appsFile);
   const packageJson = readObject(packageFile);
   readObject(settingsFile);
-  const { apps, report } = addApps(root, appsFile, config, directories);
+  const { add, apps, report } = addApps(root, appsFile, config, directories, request.crews);
   const kits = kitVersions(root);
   const missing = (Object.keys(ARCHIVES) as (keyof typeof ARCHIVES)[]).filter(
     (kit) => kits.installed[kit] === null,
@@ -282,7 +326,7 @@ export function runInit(ports: Ports, request: Request): number {
       changed.push(packageFile, file("package-lock.json"));
     }
   }
-  if (report.some(({ action }) => action === "added")) {
+  if (report.some(({ action }) => action !== "unchanged")) {
     writeJson(appsFile, { ...(config ?? { schema: COORDINATION_SCHEMA }), apps });
   }
   if (!existsSync(settingsFile)) {
@@ -293,6 +337,18 @@ export function runInit(ports: Ports, request: Request): number {
     if (action === "added" && !existsSync(work)) {
       mkdirSync(work, { recursive: true });
       write(join(work, ".gitkeep"), "");
+    }
+  }
+
+  if (request.crews.length) {
+    const { id } = report[0]!;
+    for (const crew of add) {
+      const { workFiles } = ckJson(ports, root, ["crew", "add", `${id}/${crew}`]) as Json;
+      changed.push(...(Array.isArray(workFiles) ? workFiles.map(String) : []));
+    }
+    for (const path of crewInstructions(root, readObject(appsFile)!, id)) {
+      mkdirSync(dirname(path), { recursive: true });
+      write(path, crewTemplate(basename(path, ".md")));
     }
   }
 

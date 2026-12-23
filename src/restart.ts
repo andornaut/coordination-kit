@@ -28,6 +28,7 @@ export async function runRestart(ports: Ports, request: Request): Promise<number
       whenIdle: false,
       count: 1,
       apps: [],
+      crews: [],
       trust: [],
       root: request.root,
       format: request.format,

@@ -72,6 +72,13 @@ function repositories(t: TestContext, ...names: string[]) {
     code: init(ports, [...apps.flatMap((name) => ["--app", join(dir, name)]), "--root", root]),
     report,
   });
+  const withCrews = (name: string, ...crews: string[]) => ({
+    code: init(ports, [
+      ...["--app", join(dir, name), ...crews.flatMap((crew) => ["--crew", crew])],
+      ...["--root", root],
+    ]),
+    report,
+  });
   const text = (name: string) => readFileSync(join(root, name), "utf8");
   const refusal = (...apps: string[]): string => {
     try {
@@ -91,6 +98,7 @@ function repositories(t: TestContext, ...names: string[]) {
     root,
     run,
     text,
+    withCrews,
   };
 }
 
@@ -163,6 +171,43 @@ test("another app is added, and what the user wrote is kept", (t) => {
     [["coordination-kit"]],
   );
   assert.ok(!existsSync(join(dir, "ada/docs")), "a registered app is left alone");
+});
+
+test("--crew gives an app its crews, each with instructions in the app's checkout", (t) => {
+  const { dir, json, root, run, withCrews } = repositories(t, "games", "ada", "bob");
+  const instructions = (app: string, crew: string) => join(dir, app, `docs/crews/${crew}.md`);
+  const { code, report } = withCrews("ada", "tech", "art");
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  const ada = {
+    path: "../ada",
+    crews: ["tech", "art"],
+    defaultCrew: "tech",
+    instructionsRoot: "../ada/docs/crews",
+  };
+  assert.deepEqual(json("coordination-kit.json").apps, { ada });
+  assert.match(readFileSync(instructions("ada", "art"), "utf8"), /^# art\n/);
+  assert.ok(report.changed.includes(instructions("ada", "tech")));
+  // What the user wrote stays, and a repeat changes nothing.
+  writeFileSync(instructions("ada", "art"), "Draw.\n");
+  assert.deepEqual(withCrews("ada", "tech", "art").report.changed, []);
+  assert.equal(readFileSync(instructions("ada", "art"), "utf8"), "Draw.\n");
+
+  // An app with one crew keeps it as main.
+  run("bob");
+  const added = withCrews("bob", "review").report;
+  assert.equal(added.apps[0].action, "crews-added");
+  assert.deepEqual(json("coordination-kit.json").apps.bob, {
+    path: "../bob",
+    instructionsRoot: "../bob/docs/crews",
+    crews: ["main", "review"],
+    defaultCrew: "main",
+  });
+  assert.deepEqual(added.changed, [
+    join(root, "coordination-kit.json"),
+    instructions("bob", "main"),
+    instructions("bob", "review"),
+  ]);
+  assert.throws(() => withCrews("games", "review"), { code: "crew-alone" });
 });
 
 test("init refuses before it writes anything", (t) => {

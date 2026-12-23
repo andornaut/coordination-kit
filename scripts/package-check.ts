@@ -32,7 +32,11 @@ function files(root: string): string[] {
 }
 
 /** The docs that give the install command, which names the archive of the release. */
-const PINNED = ["README.md", "docs/guides/getting-started.md"];
+const PINNED = [
+  "README.md",
+  "docs/guides/getting-started.md",
+  "skills/workspace-kit-setup/SKILL.md",
+];
 
 /** `DOC: REASON` for each of PINNED in PKG that does not name the archive of VERSION alone. */
 function wrongPins(pkg: string, version: string): string[] {

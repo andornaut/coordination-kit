@@ -215,6 +215,7 @@ test("instructions state the facts, each kit's command, and the app and crew ins
     [
       `Session ada-tech of crew ada/tech, on codex.`,
       "You lead the crew: its messages come to you, unless they name another session or its item.",
+      "Other sessions of the crew: ada-tech-2 (claude).",
       `Working directory: ${root}/ada`,
       "Permission mode: auto.",
       `The conversation's own directory is ${root}, which only groups it.`,
@@ -226,6 +227,7 @@ test("instructions state the facts, each kit's command, and the app and crew ins
     [
       `Session ada-tech-2 of crew ada/tech, on claude.`,
       "ada-tech leads the crew, and the crew's messages go there.",
+      "Other sessions of the crew: ada-tech (codex, lead).",
       `Working directory: ${root}/ada`,
       "Permission mode: auto.",
       ...shared,

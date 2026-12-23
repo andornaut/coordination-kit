@@ -119,6 +119,14 @@ const options: Record<string, OptionSpec> = {
     multiple: true,
     description: "The primary checkout of an app. Can be given more than once.",
   },
+  crew: {
+    type: "string",
+    value: "CREW",
+    multiple: true,
+    description:
+      "A crew that the one app of --app is to have, for work with several roles, such as review. " +
+      "Can be given more than once. A new app needs at least two; the first is the default.",
+  },
   harness: {
     type: "string",
     value: "HARNESS",
@@ -161,12 +169,12 @@ const SELECTORS = ["session", "harness"];
 const commands: Record<string, CommandSpec> = {
   init: {
     selects: "apps",
-    options: ["app"],
+    options: ["app", "crew"],
     title: "Set up a workspace root, or add an app to it.",
     description:
       "Install the kits that are missing at the root, a primary Git checkout, at the versions " +
       "of this release. Create coordination-kit.json and workspace-kit.json where they do not " +
-      "exist, register each app, and run check. Print one report with the changed files " +
+      "exist, register each app, with the crews of --crew, and run check. Print one report with the changed files " +
       "and the command that starts the sessions. Repeating it changes nothing, and an existing " +
       "setting is kept. It commits nothing and starts no session. The root is --root or the " +
       "working directory: COORDINATION_KIT_ROOT is not read, and a linked worktree is refused.",
@@ -304,7 +312,7 @@ function synopsis(command: string): string {
   const sessions = "[ADDRESS...] [--session NAME]... [--harness HARNESS]";
   const selection = {
     pane: "--pane %ID",
-    apps: "--app PATH [--app PATH]...",
+    apps: "--app PATH [--app PATH]... [--crew CREW]...",
     optional: sessions,
     required: `${sessions}|--all`,
   }[spec(command).selects];
@@ -508,6 +516,7 @@ function parseRequest(command: string, args: string[]): Request {
     count: Number(count),
     trust: list(values.trust),
     apps: list(values.app),
+    crews: [...new Set(list(values.crew))],
     ...(harness === undefined ? {} : { harness }),
     ...(pane === undefined ? {} : { pane }),
   };
@@ -519,6 +528,13 @@ function parseRequest(command: string, args: string[]): Request {
   }
   if (selects === "apps" && (!request.apps.length || given.length)) {
     throw usage("--app PATH is required, without another argument");
+  }
+  if (request.crews.length && request.apps.length !== 1) {
+    throw usage("--crew needs exactly one --app");
+  }
+  const crew = request.crews.find((name) => !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(name));
+  if (crew !== undefined) {
+    throw usage(`--crew ${crew}: a name has lowercase letters, digits, "-" and "_", at most 64`);
   }
   if (values.count !== undefined && harness === undefined) {
     throw usage("--count needs --harness");
