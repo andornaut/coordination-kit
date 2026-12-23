@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-Coordination Kit is layer 1 of the [stack](../../README.md#stack) and needs no other kit.
+Coordination Kit needs no other kit; the README lists [which kits to install](../../README.md#choose-the-kits).
 
 - Node 24.24.0 or later, with npm.
 - Git.

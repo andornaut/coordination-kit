@@ -7,14 +7,13 @@
 Coordination Kit is a CLI that records the messages, decisions, sessions and work of agent
 crews across one Git repository or the apps of a shared workspace.
 
-## Stack
+## Choose the kits
 
-| Layer | Project                                                               | Builds on                                     | Provides                                                              |
-| ----- | --------------------------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------- |
-| 4     | [Games Workspace](https://github.com/andornaut/games-workspace)       | Workspace Kit, Delivery Kit, Coordination Kit | The games workspace: crews, shared policies and operations            |
-| 3     | [Workspace Kit](https://github.com/andornaut/workspace-kit)           | Delivery Kit, Coordination Kit                | Agent sessions in tmux, startup instructions and the runner lifecycle |
-| 2     | [Delivery Kit](https://github.com/andornaut/delivery-kit)             | Coordination Kit                              | Scheduled, gated delivery of each app                                 |
-| **1** | **[Coordination Kit](https://github.com/andornaut/coordination-kit)** | **None**                                      | **Crews, registry, messages, wakes and work records**                 |
+| You want                                                         | Install                                                                              |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| One project whose agents track work, messages and decisions      | **[Coordination Kit](https://github.com/andornaut/coordination-kit)**                |
+| Several projects run together, with their agent sessions in tmux | **Coordination Kit** and [Workspace Kit](https://github.com/andornaut/workspace-kit) |
+| Scheduled, checked delivery as well                              | add [Delivery Kit](https://github.com/andornaut/delivery-kit) to either              |
 
 ## Get started
 

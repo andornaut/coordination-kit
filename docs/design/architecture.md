@@ -1,6 +1,6 @@
 # Architecture
 
-Coordination Kit is layer 1 of the [stack](../../README.md#stack). It records who each agent crew
+Coordination Kit is the lowest layer: Delivery Kit and Workspace Kit build on it. It records who each agent crew
 is, what it was asked and what it delivered, and builds on Git alone. The design areas in the
 [design map](README.md) apply this model to one topic each.
 
