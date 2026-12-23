@@ -42,6 +42,19 @@ test("Bash wrapper descendants are inspected without pane_start_command or termi
   );
 });
 
+test("a harness that a pane's frontend started is not a frontend of the pane", () => {
+  const nested: ProcessInfo = { pid: 45, ppid: 44, harness: "claude", cwd: "/other" };
+  const beside: ProcessInfo = { pid: 46, ppid: 41, harness: "pi", cwd: "/repo" };
+  const row = "%1 | codex-fixture | ada | 0 | 40 |  |  |  | codex |  | title";
+  const frontends = (...more: ProcessInfo[]) =>
+    inspectPanes(
+      [{ pid: 40, ppid: 1 }, { pid: 41, ppid: 40 }, frontend, { pid: 44, ppid: 42 }, ...more],
+      () => row,
+    )[0]!.frontends;
+  assert.deepEqual(frontends(nested), [frontend]);
+  assert.deepEqual(frontends(nested, beside), [frontend, beside]);
+});
+
 test("a failed pane inspection names its cause, and a missing server has no panes", () => {
   const failing = (stderr: string) => () => {
     throw Object.assign(new Error("Command failed: tmux list-panes"), { stderr });

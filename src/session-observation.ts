@@ -106,6 +106,20 @@ const PANE_FIELDS = [
 ];
 const PANE_SEPARATOR = " | ";
 
+/**
+ * The outermost harness processes from PID down. A harness that one of them started, such as in a test
+ * that its agent runs, is not a frontend of the pane.
+ */
+function frontendsOf(all: ProcessInfo[], pid: number): ProcessInfo[] {
+  const process = all.find((p) => p.pid === pid);
+  if (process?.harness) {
+    return [process];
+  }
+  return all
+    .filter((p) => p.ppid === pid)
+    .flatMap((child) => (child.pid === undefined ? [] : frontendsOf(all, child.pid)));
+}
+
 export function inspectPanes(all: ProcessInfo[], tmux: Tmux = runTmux): Pane[] {
   let output;
   try {
@@ -145,11 +159,6 @@ export function inspectPanes(all: ProcessInfo[], tmux: Tmux = runTmux): Pane[] {
       if (fields.length !== PANE_FIELDS.length || !/^%\d+$/.test(pane)) {
         throw new Error("tmux returned an invalid pane inventory");
       }
-      const descendants = new Set<number | undefined>([Number(pid)]);
-      for (let size = -1; size !== descendants.size;) {
-        size = descendants.size;
-        all.filter((p) => descendants.has(p.ppid)).forEach((p) => descendants.add(p.pid));
-      }
       return {
         pane,
         tmuxSession,
@@ -161,7 +170,7 @@ export function inspectPanes(all: ProcessInfo[], tmux: Tmux = runTmux): Pane[] {
         conversation,
         marker,
         title,
-        frontends: all.filter((p) => descendants.has(p.pid) && p.harness),
+        frontends: frontendsOf(all, Number(pid)),
       };
     });
 }
