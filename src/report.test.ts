@@ -111,7 +111,7 @@ test("the text of a report counts its problems, and names the next commands", ()
   });
   assert.equal(
     stdout,
-    "Kits:\n  coordinationKit 29.0.0\n  deliveryKit missing\n  workspaceKit unreadable\n" +
+    "Kits:\n  coordinationKit 29.0.0\n  workspaceKit unreadable\n" +
       "Changed files:\n  /w/package.json\n" +
       "Sessions: none\nNext:\n  workspace-kit start\n" +
       "warning: ada:docs/a.md:3: look here (w)\nwarning: /w/a.json: unreadable twice (x)\n" +

@@ -1,9 +1,18 @@
-import { resolve } from "node:path";
+import { lstatSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 import { jsonArgs, kitRefusal, operatorEnv, processFailure, runKit } from "./coordination-cli.ts";
 import { deliveryCli, installedCli } from "./installed-kits.ts";
 import { normaliseProblems, type Problem, problem } from "./problems.ts";
-import type { CrewList, DkPort, Env, Json, Ports, ProcessResult } from "./types.ts";
+import type {
+  CrewList,
+  DkPort,
+  Env,
+  Json,
+  Ports,
+  ProcessResult,
+  WorkspaceSettings,
+} from "./types.ts";
 import { errorMessage, isObject } from "./values.ts";
 
 // Delivery Kit takes the workspace root as an argument, so the environment carries no kit root,
@@ -15,6 +24,35 @@ export function runnerEnv(base: Env): Env {
   delete env.COORDINATION_KIT_ROOT;
   delete env.SSH_AUTH_SOCK;
   return env;
+}
+
+/** Whether PATH may exist: only a missing entry is absent, and not one that cannot be read. */
+function present(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    return !["ENOENT", "ENOTDIR"].includes(String((error as NodeJS.ErrnoException).code));
+  }
+}
+
+/**
+ * What configures delivery at the workspace ROOT: the delivery settings of workspace-kit.json when they
+ * differ from the defaults, and the delivery-kit.json of each app. Delivery Kit is an add-on: without an
+ * entry here, no command calls or names it. Unreadable settings or crews, null here, have their own problem.
+ */
+export function deliverySources(
+  root: string,
+  crewList: Pick<CrewList, "crews"> | null,
+  settings: Pick<WorkspaceSettings, "deliveryManaged" | "deliveryNotify"> | null,
+): string[] {
+  const directories = new Set(Object.values(crewList?.crews ?? {}).map(({ cwd }) => cwd));
+  return [
+    ...(settings && (settings.deliveryManaged || settings.deliveryNotify.length)
+      ? [`${resolve(root, "workspace-kit.json")}/delivery`]
+      : []),
+    ...[...directories].map((cwd) => join(cwd, "delivery-kit.json")).filter(present),
+  ];
 }
 
 /** A problem for each delivery.notify entry that is neither a crew address nor an app. */

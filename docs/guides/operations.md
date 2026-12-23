@@ -174,8 +174,10 @@ downtime. Each release's notes list its required changes.
 
    ```sh
    npm install --save-dev --strict-peer-deps --ignore-scripts \
-     COORDINATION_KIT_URL DELIVERY_KIT_URL WORKSPACE_KIT_URL
+     COORDINATION_KIT_URL WORKSPACE_KIT_URL
    ```
+
+   Add the URL of Delivery Kit when the workspace has it.
 
 3. Run `workspace-kit check`.
 4. Run `workspace-kit start`, and start an external runner with its supervisor.

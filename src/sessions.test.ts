@@ -91,8 +91,21 @@ test("status reports the sessions with the crew check, wakes and counts of their
   assert.equal(every.complete, true);
 });
 
+test("status leaves delivery out of a workspace that does not configure it", async (t) => {
+  const { ports, run } = workspace(t, crews);
+  ports.dk = () => assert.fail("status calls no Delivery Kit");
+  const { code, report } = await run(sessions, "status");
+  assert.equal(code, 0);
+  assert.deepEqual(report.delivery, {
+    managed: false,
+    configuredBy: [],
+    runner: { status: "not configured" },
+    apps: [],
+  });
+});
+
 test("status is complete only when it read every source", async (t) => {
-  const { ck, ports, run, state } = workspace(t, crews);
+  const { ck, ports, run, state } = workspace(t, crews, { delivery: { managed: true } });
   const failCk =
     (command: string): CkPort =>
     (dir, args, env) =>
@@ -231,6 +244,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
   };
   assert.deepEqual(output.delivery, {
     managed: true,
+    configuredBy: [`${join(root, "workspace-kit.json")}/delivery`],
     runner,
     apps: [
       {

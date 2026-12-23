@@ -100,10 +100,13 @@ function reportText(report: Row): string {
   return [
     ...section(
       "Kits:",
-      Object.entries(installed).map(
-        ([kit, version]) =>
-          `  ${kit} ${String(version ?? (kit in unreadable ? "unreadable" : "missing"))}`,
-      ),
+      Object.entries(installed)
+        // Delivery Kit is optional, and a missing one that is needed is a problem of the report.
+        .filter(([kit, version]) => kit !== "deliveryKit" || version !== null || kit in unreadable)
+        .map(
+          ([kit, version]) =>
+            `  ${kit} ${String(version ?? (kit in unreadable ? "unreadable" : "missing"))}`,
+        ),
     ),
     ...section(
       "Apps:",

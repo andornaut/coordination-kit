@@ -1,7 +1,7 @@
 // `check [ADDRESS...]`: read-only configuration check. It validates workspace-kit.json, the kits
 // installed at the workspace root, the selected crews' working directories, what the selected Claude
-// sessions need to launch, and the notify addresses, then runs `coordination-kit check` and, unless
-// delivery.managed is false, `delivery-kit check --root ROOT`, and lists their problems and warnings.
+// sessions need to launch, and the notify addresses, then runs `coordination-kit check` and, when delivery
+// is configured, `delivery-kit check --root ROOT`, and lists their problems and warnings.
 // It reads no runtime state: no process, pane, conversation or Coordination Kit store.
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -15,7 +15,7 @@ import {
   selectedSessions,
   sessionEntry,
 } from "./coordination-cli.ts";
-import { deliveryCheck, notifyProblems } from "./delivery-runner.ts";
+import { deliveryCheck, deliverySources, notifyProblems } from "./delivery-runner.ts";
 import { kitProblems, kitVersions } from "./installed-kits.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
 import { Refusal } from "./refusal.ts";
@@ -71,7 +71,8 @@ export function runCheck(ports: Ports, request: Request): number {
     }
   }
   const kits = kitVersions(root);
-  problems.push(...kitProblems(kits));
+  const configuredBy = deliverySources(root, crewList, settings);
+  problems.push(...kitProblems(kits, configuredBy));
   const coordination = coordinationCheck(ports, root);
   const warnings: Problem[] = [];
   if ("error" in coordination) {
@@ -86,9 +87,9 @@ export function runCheck(ports: Ports, request: Request): number {
     problems.push(...coordination.problems);
     warnings.push(...coordination.warnings);
   }
-  // A workspace that does not manage its runner may have no delivery app, which Delivery Kit
-  // reports as a problem. Unreadable settings still run the check.
-  const delivery = settings?.deliveryManaged === false ? null : deliveryCheck(ports, root);
+  // A kit that is not installed or unreadable already is a problem.
+  const delivery =
+    configuredBy.length && kits.installed.deliveryKit !== null ? deliveryCheck(ports, root) : null;
   if (delivery && "error" in delivery) {
     problems.push(
       problem("delivery-check-failed", `check failed: ${delivery.error}`, "delivery-kit"),
@@ -105,6 +106,7 @@ export function runCheck(ports: Ports, request: Request): number {
     coordination: { check: coordination },
     delivery: {
       managed: settings?.deliveryManaged ?? null,
+      configuredBy,
       check: delivery && !("error" in delivery) ? delivery.report : delivery,
     },
     problems,

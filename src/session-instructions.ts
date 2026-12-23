@@ -3,11 +3,20 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:f
 import { basename, dirname, resolve } from "node:path";
 
 import { ckJson, crewEntry, workspaceLayout } from "./coordination-cli.ts";
+import { deliverySources } from "./delivery-runner.ts";
 import { kitCommands, kitVersionLine } from "./installed-kits.ts";
 import { settleInstructions } from "./owed-instructions.ts";
 import { writePrivate } from "./private-file.ts";
 import { sendInstructionsAction } from "./problems.ts";
-import type { CrewList, Orientation, Ports, Session, StartupInstructions, Work } from "./types.ts";
+import type {
+  CrewList,
+  Orientation,
+  Ports,
+  Session,
+  StartupInstructions,
+  Work,
+  WorkspaceSettings,
+} from "./types.ts";
 import { errorMessage, isObject } from "./values.ts";
 
 /** An instructions file, verbatim under a heading that names its kind and path, or nothing. */
@@ -36,13 +45,14 @@ function instructionsSection(kind: "App" | "Crew", path: string | null): string 
  * Kit's, in the managed section of AGENTS.md.
  */
 export function startupInstructions(
-  crewList: CrewList,
+  { crewList, settings }: { crewList: CrewList; settings: WorkspaceSettings },
   session: Pick<Session, "conversation" | "crew" | "cwd" | "harness" | "lead" | "name">,
   { items, lost }: Work,
 ): StartupInstructions {
   const { root, stateDir } = workspaceLayout(crewList);
   const { conversation, cwd, harness, lead, name } = session;
   const crew = crewEntry(crewList, session.crew);
+  const delivery = deliverySources(root, crewList, settings).length > 0;
   const taken = lost.map(({ item, session: taker }) => `${item} (${taker})`);
   const facts = [
     `Session ${name} of crew ${crew.address}, on ${harness}.`,
@@ -58,8 +68,8 @@ export function startupInstructions(
       ? [`Taken by other sessions since your last start: ${taken.join(", ")}.`]
       : []),
     "",
-    `Kit versions: ${kitVersionLine(root)}.`,
-    ...kitCommands(root),
+    `Kit versions: ${kitVersionLine(root, delivery)}.`,
+    ...kitCommands(root, delivery),
     "Each command prints the next one.",
     ...(harness === "mistral" ? ["Messages do not wake you: collect them with msg inbox."] : []),
     "",

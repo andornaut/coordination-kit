@@ -483,6 +483,25 @@ test("wakes stay paused when a session is blocked or ends during start", async (
   assert.deepEqual((await run(start, ...CODEX)).report.wakes, { paused: true, resumed: false });
 });
 
+test("start refuses a managed runner without Delivery Kit and keeps the wakes paused", async (t) => {
+  const { ports, run, state } = workspace(
+    t,
+    (dir) => [crew("ada", { cwd: dir }, { harness: "claude", conversation: id(1) })],
+    {
+      delivery: { managed: true },
+    },
+  );
+  delete ports.dk;
+  state.paused = true;
+  const { code, report } = await run(start);
+  assert.equal(code, 1);
+  assert.equal(report.sessions[0].state, "live");
+  assert.equal(report.runner.action, "blocked");
+  assert.match(report.runner.reason, /Workspace Delivery Kit CLI missing/);
+  assert.deepEqual(codes(report), ["runner-blocked"]);
+  assert.equal(state.paused, true);
+});
+
 test("start rejects invalid settings, crews and notify addresses before it changes anything", async (t) => {
   const { ck, root, run, tmuxCalls } = workspace(t, (dir) => [crew("ada", { cwd: dir })]);
   const configure = (value: unknown) =>

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -66,10 +66,28 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.deepEqual(report.problems, [
     {
       code: "kit-missing",
-      message: `not installed at the workspace root (peer range ${report.kits.peerRanges.deliveryKit})`,
+      message:
+        `not installed at the workspace root (peer range ${report.kits.peerRanges.deliveryKit}). ` +
+        `Delivery is configured by ${join(root, "workspace-kit.json")}/delivery`,
       subject: "delivery-kit",
     },
   ]);
+  const { check: skipped } = report.delivery;
+  assert.equal(skipped, null);
+  // Without delivery settings and a delivery app, the workspace does not need Delivery Kit.
+  write({ schema: 6, delivery: { managed: false, notify: [] } });
+  assert.equal(check(ports, args), 0);
+  assert.deepEqual([report.problems, report.warnings], [[], []]);
+  assert.deepEqual({ ...report.delivery }, { managed: false, configuredBy: [], check: null });
+  // The delivery-kit.json of an app configures delivery, also when its link is broken.
+  const appConfig = join(root, "delivery-kit.json");
+  symlinkSync("missing.json", appConfig);
+  assert.equal(check(ports, args), 1);
+  assert.deepEqual(report.delivery.configuredBy, [appConfig]);
+  assert.match(report.problems[0].message, /Delivery is configured by .*\/delivery-kit\.json$/);
+  assert.deepEqual(dkCalls, []);
+  rmSync(appConfig);
+  write({ schema: 6 });
   assert.equal(report.schema, 3);
   assert.deepEqual(report.warnings, []);
   assert.equal(report.ok, false);
@@ -78,6 +96,7 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.equal(report.kits.installed.workspaceKit, "0.5.1");
 
   for (const version of ["29.0.0", "31.0.0"]) {
+    // Reported whether delivery is configured or not.
     installKit(root, "delivery-kit", version);
     check(ports, args);
     assert.deepEqual(report.problems, [
@@ -89,6 +108,7 @@ test("check validates configuration and kit installs without inspecting sessions
     ]);
   }
   installKit(root, "delivery-kit", "30.0.0");
+  write({ schema: 6, delivery: { managed: true } });
   dkCalls.length = 0;
   assert.equal(check(ports, args), 0);
   assert.deepEqual(dkCalls, [["check", "--root", root]]);
@@ -100,6 +120,7 @@ test("check validates configuration and kit installs without inspecting sessions
     coordination: { check: { schema: 1, apps: [], ok: true, problems: [], warnings: [] } },
     delivery: {
       managed: true,
+      configuredBy: [`${join(root, "workspace-kit.json")}/delivery`],
       check: {
         schema: 1,
         apps: [{ appId: "example", config: root, problems: [], warnings: [] }],
@@ -183,13 +204,12 @@ test("check validates configuration and kit installs without inspecting sessions
   ]);
   assert.deepEqual(report.warnings, [deprecated]);
 
-  // An unmanaged runner, such as in a sessions-only workspace with no delivery app, skips
-  // Delivery Kit's check.
+  // Without delivery, an installed Delivery Kit is not called.
   write({ schema: 6 });
   dkCalls.length = 0;
   assert.equal(check(ports, args), 1);
   assert.deepEqual(dkCalls, []);
-  assert.deepEqual(report.delivery, { managed: false, check: null });
+  assert.deepEqual({ ...report.delivery }, { managed: false, configuredBy: [], check: null });
   assert.deepEqual(
     report.problems.map(({ code }: { code: string }) => code),
     ["work-files-missing"],

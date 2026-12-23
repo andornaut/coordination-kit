@@ -32,10 +32,9 @@ const COORDINATION_SCHEMA = 3;
 const MAX = { id: 64, name: 32, short: 8 };
 const IGNORED = ["/node_modules/", "/.*-kit/"];
 
-/** The release archive of each kit that this release was built and tested with. */
+/** The release archive of each kit that a workspace needs, as this release was built and tested with. */
 const ARCHIVES = {
   coordinationKit: workspacePackage.devDependencies["@andornaut/coordination-kit"],
-  deliveryKit: workspacePackage.devDependencies["@andornaut/delivery-kit"],
   workspaceKit:
     "https://github.com/andornaut/workspace-kit/releases/download/" +
     `v${workspacePackage.version}/workspace-kit-${workspacePackage.version}.tgz`,
@@ -242,7 +241,7 @@ export function runInit(ports: Ports, request: Request): number {
   const missing = (Object.keys(ARCHIVES) as (keyof typeof ARCHIVES)[]).filter(
     (kit) => kits.installed[kit] === null,
   );
-  const wrong = kitProblems(kits).filter(({ code }) => code !== "kit-missing");
+  const wrong = kitProblems(kits, []).filter(({ code }) => code !== "kit-missing");
   if (wrong.length) {
     const reason = wrong.map(({ message, subject }) => `${subject}: ${message}`).join("; ");
     throw new Refusal("kit-unsupported", reason);

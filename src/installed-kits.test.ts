@@ -12,6 +12,7 @@ import {
   installedMessaging,
   kitCommands,
   kitProblems,
+  kitVersionLine,
   kitVersions,
 } from "./installed-kits.ts";
 import { installKit } from "./testing/installed-kit.ts";
@@ -42,7 +43,8 @@ test("messaging discovers stable Coordination Kit CLIs in the declared peer rang
   installKit(layout.root, "coordination-kit", "31.0.0", 4);
   assert.equal(installedMessaging(layout.root).status, "missing");
   assert.deepEqual(
-    kitProblems(kitVersions(layout.root)).filter(({ code }) => code === "kit-unsupported").length,
+    kitProblems(kitVersions(layout.root), []).filter(({ code }) => code === "kit-unsupported")
+      .length,
     1,
   );
   // The lookup applies the whole peer range, not only its major versions.
@@ -77,7 +79,7 @@ test("an install whose package.json exists but cannot be read is unreadable, not
     `${join(root, "node_modules/@andornaut/delivery-kit/package.json")}: EISDIR`,
   );
   assert.equal(kits.unreadable.workspaceKit, undefined);
-  assert.deepEqual(kitProblems(kits), [
+  assert.deepEqual(kitProblems(kits, []), [
     {
       code: "kit-missing",
       message: "not installed at the workspace root",
@@ -111,7 +113,13 @@ test("an install whose package.json exists but cannot be read is unreadable, not
 test("the installed kits give one line each with their exact command", (t) => {
   const { root } = workspace(t);
   const cli = installKit(root);
-  assert.deepEqual(kitCommands(root), [
-    `Coordination Kit, messages, questions and work items: node '${cli}' --root '${root}' help`,
+  const shipping = installKit(root, "delivery-kit");
+  const coordination = `Coordination Kit, messages, questions and work items: node '${cli}' --root '${root}' help`;
+  assert.deepEqual(kitCommands(root, false), [coordination]);
+  assert.equal(kitVersionLine(root, false), "Coordination Kit 30.0.0");
+  assert.deepEqual(kitCommands(root, true), [
+    coordination,
+    `Delivery Kit, shipping: node '${shipping}' --root '${root}' help`,
   ]);
+  assert.equal(kitVersionLine(root, true), "Coordination Kit 30.0.0, Delivery Kit 30.0.0");
 });

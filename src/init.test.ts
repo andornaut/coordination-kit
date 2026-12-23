@@ -24,7 +24,6 @@ import { installKit } from "./testing/installed-kit.ts";
 import type { Ports } from "./types.ts";
 
 const init = command(runInit, "init");
-const PEERS = Object.keys(workspacePackage.peerDependencies);
 
 function git(cwd: string, ...args: string[]): void {
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
@@ -113,14 +112,12 @@ test("init sets up an empty repository, and a repeat changes nothing", (t) => {
   assert.equal(text(".gitignore"), "/node_modules/\n/.*-kit/\n");
   assert.deepEqual(json("package.json"), { private: true });
   assert.ok(existsSync(join(dir, "ada/docs/work/.gitkeep")));
-  // The archives are the tested ones, and lie in the peer ranges that this release accepts.
+  // The archives are the tested ones. Delivery Kit is an add-on that init leaves out.
   assert.equal(installs.length, 1);
-  for (const name of PEERS) {
-    const url = workspacePackage.devDependencies[name as "@andornaut/delivery-kit"];
-    assert.ok(installs[0]!.includes(url), url);
-  }
-  const { version } = workspacePackage;
-  assert.ok(installs[0]!.some((url) => url.endsWith(`/v${version}/workspace-kit-${version}.tgz`)));
+  const { devDependencies, version } = workspacePackage;
+  assert.equal(installs[0]!.length, 2);
+  assert.equal(installs[0]![0], devDependencies["@andornaut/coordination-kit"]);
+  assert.ok(installs[0]![1]!.endsWith(`/v${version}/workspace-kit-${version}.tgz`));
   assert.deepEqual(
     report.next,
     ["claude", "mistral"].map(
@@ -143,7 +140,7 @@ test("another app is added, and what the user wrote is kept", (t) => {
   writeFileSync(join(root, "coordination-kit.json"), JSON.stringify(written));
   writeFileSync(join(root, "workspace-kit.json"), '{"schema":6,"tmuxSessionSuffix":"games"}');
   writeFileSync(join(root, ".gitignore"), "/dist/\n/node_modules/");
-  const names = { "@andornaut/coordination-kit": "x", "@andornaut/workspace-kit": "x" };
+  const names = { "@andornaut/workspace-kit": "x" };
   writeFileSync(join(root, "package.json"), JSON.stringify({ devDependencies: names }));
   const { report } = run("ada", "bob", "games");
   assert.deepEqual(json("coordination-kit.json"), {
@@ -163,7 +160,7 @@ test("another app is added, and what the user wrote is kept", (t) => {
   // A kit that package.json names keeps its version.
   assert.deepEqual(
     installs.map((urls) => urls.map((url) => url.split("/")[4])),
-    [["delivery-kit"]],
+    [["coordination-kit"]],
   );
   assert.ok(!existsSync(join(dir, "ada/docs")), "a registered app is left alone");
 });

@@ -99,6 +99,7 @@ function samePane(
 function sendInstructions(
   ports: Ports,
   root: string,
+  settings: WorkspaceSettings,
   { crewList, entry }: Observation,
 ): Orientation {
   const work = crewCheck(ports, root, [entry.crew]).sessions.find(
@@ -107,7 +108,7 @@ function sendInstructions(
   if (!work) {
     throw new Error("Coordination Kit did not report the reset session");
   }
-  const instructions = startupInstructions(crewList, entry, work);
+  const instructions = startupInstructions({ crewList, settings }, entry, work);
   return sendStartupMessage(ports, crewList, entry, instructions, "clear");
 }
 
@@ -215,6 +216,7 @@ function repairMarkers(
 async function groupThread(
   ports: Ports,
   root: string,
+  settings: WorkspaceSettings,
   stateDir: string,
   look: () => Observation | null,
   original: Observation,
@@ -243,7 +245,7 @@ async function groupThread(
   } finally {
     // Last, because the turn that the message starts defers the grouping.
     if (owedInstructions(stateDir, id)) {
-      orientation = sendInstructions(ports, root, verified);
+      orientation = sendInstructions(ports, root, settings, verified);
     }
   }
   return { groupingStatus, orientation };
@@ -324,6 +326,7 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
         const { groupingStatus, orientation } = await groupThread(
           ports,
           root,
+          selectedSettings,
           stateDir,
           look,
           original,

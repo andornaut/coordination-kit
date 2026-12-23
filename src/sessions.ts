@@ -10,7 +10,7 @@ import {
   selectedSessions,
   staleServerProblems,
 } from "./coordination-cli.ts";
-import { deliveryDiagnostics } from "./delivery-runner.ts";
+import { deliveryDiagnostics, deliverySources } from "./delivery-runner.ts";
 import { owedInstructions } from "./owed-instructions.ts";
 import { namePrompt } from "./pane-prompt.ts";
 import { type Problem, problem, sendInstructionsAction } from "./problems.ts";
@@ -114,7 +114,7 @@ function instructionsReport(context: SessionContext, request: Request, send: boo
     const work = owedInstructions(stateDir, session.conversation) ?? workOf(check, session.name);
     return {
       ...reportedSession(session),
-      instructions: startupInstructions(crewList, session, work),
+      instructions: startupInstructions(context, session, work),
       ...(send ? { orientation: sendInstructions(context, session.name, work, "request") } : {}),
     };
   });
@@ -219,7 +219,10 @@ async function statusReport(context: SessionContext, request: Request) {
       ),
     );
   }
-  const delivery = deliveryDiagnostics(ports, root);
+  const configuredBy = deliverySources(root, crewList, settings);
+  const delivery = configuredBy.length
+    ? deliveryDiagnostics(ports, root)
+    : { runner: { status: "not configured" }, apps: [] };
   if (delivery.runner.status === "unavailable") {
     complete = false;
     problems.push(
@@ -238,7 +241,7 @@ async function statusReport(context: SessionContext, request: Request) {
     crewCheck: check,
     wakes: { paused },
     coordination,
-    delivery: { managed: settings.deliveryManaged, ...delivery },
+    delivery: { managed: settings.deliveryManaged, configuredBy, ...delivery },
     sessions: sessions.map((session) => reportedSession(session)),
     problems,
     warnings,

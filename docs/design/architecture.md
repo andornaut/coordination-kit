@@ -488,28 +488,29 @@ server that has not been replaced and lists it under `staleServers` in its
 
 ## Runner lifecycle
 
-A workspace has one Delivery Kit runner, which schedules every delivery app.
+Delivery Kit is an optional add-on. A workspace with
+[configured delivery](../reference/configuration.md#delivery) has one Delivery Kit runner, which schedules every delivery app.
 Delivery Kit decides which apps deliver: the `crew list` apps whose checkout
 has a `delivery-kit.json`. With [`delivery.managed`](../reference/configuration.md#delivery)
 `true`, Workspace Kit starts and stops the runner; otherwise it is managed
 elsewhere.
 
-Workspace Kit requires Delivery Kit, and Delivery Kit requires Coordination
-Kit. Install the exact Delivery Kit archive at the workspace root, beside
-Coordination Kit. App checkouts do not need it. Workspace Kit runs that install
+Delivery Kit requires Coordination Kit. Install the exact Delivery Kit archive at
+the workspace root, beside Coordination Kit. App checkouts do not need it. Workspace Kit runs that install
 with `--root ROOT` and removes `DELIVERY_KIT_ROOT`, `COORDINATION_KIT_ROOT`,
 `SSH_AUTH_SOCK` and the caller's native session IDs from its environment, so
 the runner's pushes use the repository's SSH configuration, such as a key or an
-`IdentityAgent` in the SSH config. A missing install fails each call, and
-`check` reports it as a problem.
+`IdentityAgent` in the SSH config. Without configured delivery it calls
+no Delivery Kit. With it, a missing install fails each call, `check` reports it as
+`kit-missing`, and `start` reports the runner as `blocked` and keeps a wake pause.
 
-| Command                                      | Delivery Kit call                                               |
-| -------------------------------------------- | --------------------------------------------------------------- |
-| `check` unless `delivery.managed` is `false` | `check --root ROOT`                                             |
-| `status`                                     | `status --root ROOT`                                            |
-| `start`                                      | `status --root ROOT`, then `runner start --root ROOT` if needed |
-| `stop --all`                                 | `runner stop --root ROOT`                                       |
-| `start CREW`, `stop` without `--all`         | None                                                            |
+| Command                              | Delivery Kit call                                               |
+| ------------------------------------ | --------------------------------------------------------------- |
+| `check`                              | `check --root ROOT`                                             |
+| `status`                             | `status --root ROOT`                                            |
+| `start`                              | `status --root ROOT`, then `runner start --root ROOT` if needed |
+| `stop --all`                         | `runner stop --root ROOT`                                       |
+| `start CREW`, `stop` without `--all` | None                                                            |
 
 `ROOT` is the workspace root. `start` and `stop` manage the runner only when
 `delivery.managed` is `true`.
@@ -572,7 +573,7 @@ Ignore the state folders in Git. Configuration stays tracked:
 
 ## Compatibility
 
-Package peers are Coordination Kit `>=30.0.0` and Delivery Kit `>=30.0.0 <31.0.0`.
+Package peers are Coordination Kit `>=30.0.0` and, optionally, Delivery Kit `>=30.0.0 <31.0.0`.
 Coordination Kit's `package.json` states its interface number in
 `coordinationKitInterface`. It changes only when a command, output field or exit
 code that Workspace Kit uses changes incompatibly, so the range has no upper end.

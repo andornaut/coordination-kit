@@ -19,9 +19,9 @@
      init --app ../ada --app ../archie
    ```
 
-   It installs Coordination Kit, Delivery Kit and Workspace Kit, writes the
-   configuration and runs `check`. `--legacy-peer-deps` keeps `npx` from looking
-   for the other two kits in the npm registry. See [`init`](../reference/commands.md#init).
+   It installs Coordination Kit and Workspace Kit, writes the configuration and
+   runs `check`. `--legacy-peer-deps` keeps `npx` from looking for Coordination
+   Kit in the npm registry. See [`init`](../reference/commands.md#init).
 
 3. Commit the files that the report lists under "Changed files", each in its own
    repository, and run one of the commands under "Next", for the harness you want.
@@ -36,15 +36,6 @@ several crews, another name or instructions, edit `coordination-kit.json`. See
 
 In a clone of a configured workspace, run `npm ci` instead.
 
-## Choose who runs delivery
-
-| Delivery                        | Setup                                                                                                                                                                                                                                                |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Runner started by Workspace Kit | Follow [Delivery Kit's coordinated setup](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/getting-started.md#an-existing-coordination-kit-workspace) and set [`delivery.managed`](../reference/configuration.md#delivery) to `true`. |
-| Runner managed elsewhere        | Follow the same coordinated setup and omit `delivery` or leave `delivery.managed` `false`.                                                                                                                                                           |
-| Sessions only                   | Omit `delivery` or leave `delivery.managed` `false`.                                                                                                                                                                                                 |
-| Independent delivery            | Use [Delivery Kit's standalone setup](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/getting-started.md#a-lone-repository).                                                                                                         |
-
 ## Check, start and stop
 
 Check the configuration and kit installs before starting. The read-only check
@@ -54,8 +45,7 @@ prints one report and exits 1 if it finds problems.
 npx --no-install workspace-kit check --root .
 ```
 
-Start a session of the harness in each crew and, when the workspace manages it,
-the missing runner. Each session runs in its app's
+Start a session of the harness in each crew. Each session runs in its app's
 [working directory](../design/architecture.md#working-directories).
 
 ```sh
@@ -63,10 +53,18 @@ npx --no-install workspace-kit start --harness claude --root .
 ```
 
 `npx --no-install workspace-kit status --root .` then reports the sessions, their
-crews, the wake pause and the runner. `npx --no-install workspace-kit stop --all --root .`
+crews and the wake pause. `npx --no-install workspace-kit stop --all --root .`
 pauses wakes and stops the workspace, and the next verified `start` resumes both. See
 [Operations](operations.md) for daily use, and
 [Commands](../reference/commands.md) for every command and report.
+
+## Add delivery
+
+[Delivery Kit](https://github.com/andornaut/delivery-kit) is an optional add-on for scheduled, checked
+delivery. Follow
+[its guide for a workspace](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/getting-started.md#an-existing-coordination-kit-workspace)
+to install it and to give an app a `delivery-kit.json`. For a runner that Workspace Kit starts and stops,
+also set [`delivery.managed`](../reference/configuration.md#delivery) to `true`.
 
 ## Next step
 

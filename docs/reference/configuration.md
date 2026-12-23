@@ -113,6 +113,12 @@ Workspace Kit never adds `--trust`. A live frontend must match its mode; see
 
 ### delivery
 
+Delivery is configured when an app's checkout has a `delivery-kit.json`, or when `delivery.managed` is
+`true` or `delivery.notify` has an entry. The workspace then needs
+[Delivery Kit](../guides/getting-started.md#add-delivery), and `check` reports a missing one with the
+files that configure delivery. Without configured delivery, every command and the startup instructions
+leave Delivery Kit out.
+
 Set `delivery.managed` to `true` for a runner that Workspace Kit starts and
 stops, or leave it `false` for a runner managed elsewhere or no runner; see
 [Runner lifecycle](../design/architecture.md#runner-lifecycle). Each

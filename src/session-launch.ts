@@ -329,7 +329,7 @@ export function sendInstructions(
   if (!session) {
     return { id: "unknown", state: "not-sent", reason: RECORD_CHANGED };
   }
-  const instructions = startupInstructions(crewList, session, work);
+  const instructions = startupInstructions(context, session, work);
   const problems = sessionProblems(context, session).map(({ message }) => message);
   if (session.state !== "live" || problems.length) {
     return {
@@ -421,7 +421,7 @@ export async function launchPlanned(
       target = writeLaunchSettings(
         { stateDir },
         configured,
-        startupInstructions(crewList, planned, work).path,
+        startupInstructions(context, planned, work).path,
         ports.env ?? process.env,
       );
     }

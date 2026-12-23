@@ -143,8 +143,11 @@ function inPeerRange(range: string, version: string): boolean {
   );
 }
 
-/** Problems with the kits installed at the workspace root. */
-export function kitProblems(kits: KitVersions): Problem[] {
+/**
+ * Problems with the kits installed at the workspace root. A missing Delivery Kit is one only when
+ * DELIVERY names what configures delivery; see deliverySources.
+ */
+export function kitProblems(kits: KitVersions, delivery: string[]): Problem[] {
   const problems = [];
   if (kits.unreadable.workspaceKit !== undefined) {
     problems.push(
@@ -167,9 +170,12 @@ export function kitProblems(kits: KitVersions): Problem[] {
     if (unreadable !== undefined) {
       problems.push(problem("kit-unreadable", `install unreadable: ${unreadable}`, label));
     } else if (version === null) {
-      problems.push(
-        problem("kit-missing", `not installed at the workspace root (peer range ${range})`, label),
-      );
+      if (kit === "coordinationKit" || delivery.length) {
+        const needed =
+          kit === "deliveryKit" ? `. Delivery is configured by ${delivery.join(", ")}` : "";
+        const message = `not installed at the workspace root (peer range ${range})${needed}`;
+        problems.push(problem("kit-missing", message, label));
+      }
     } else if (!inPeerRange(range, version)) {
       problems.push(
         problem("kit-unsupported", `version ${version} is outside the peer range ${range}`, label),
@@ -285,13 +291,16 @@ const workspaceCli: KitCli = {
 export const workspaceCliPath = (root: string): string =>
   resolve(root, "node_modules/@andornaut/workspace-kit/dist/cli.js");
 
-/** One line for each kit installed at ROOT: its purpose and its exact command. */
-export function kitCommands(root: string): string[] {
+/**
+ * One line for each kit installed at ROOT: its purpose and its exact command. Delivery Kit has one only
+ * when DELIVERY is configured.
+ */
+export function kitCommands(root: string, delivery: boolean): string[] {
   return (
     [
       [coordinationCli, "messages, questions and work items"],
       [workspaceCli, "start, stop, status and grouping of sessions"],
-      [deliveryCli, "shipping"],
+      ...(delivery ? ([[deliveryCli, "shipping"]] as const) : []),
     ] as const
   ).flatMap(([kit, purpose]) => {
     const { cli } = installedCli(root, kit);
@@ -301,12 +310,12 @@ export function kitCommands(root: string): string[] {
   });
 }
 
-/** The versions of the kits installed at ROOT, in one line. */
-export function kitVersionLine(root: string): string {
+/** The versions of the kits installed at ROOT, in one line, with Delivery Kit's when DELIVERY is configured. */
+export function kitVersionLine(root: string, delivery: boolean): string {
   const { coordinationKit, deliveryKit, workspaceKit } = kitVersions(root).installed;
   return [
     ["Coordination Kit", coordinationKit],
-    ["Delivery Kit", deliveryKit],
+    ["Delivery Kit", delivery ? deliveryKit : null],
     ["Workspace Kit", workspaceKit],
   ]
     .flatMap(([label, version]) => (version ? [`${label} ${version}`] : []))

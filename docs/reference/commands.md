@@ -126,15 +126,15 @@ with the fields below.
 
 [`init`](#init) has its own refusals.
 
-| Command                                   | Report                                                                                                                                                                                 |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `check`                                   | `revision`, `kits`, `coordination.check`, `delivery` (`managed` and `check`), `problems` and `warnings`                                                                                |
-| `status`                                  | `complete`, `revision`, `verification`, `codexControlSocket`, `crewCheck`, `wakes`, `coordination`, `delivery` (`managed`, `runner` and `apps`), `sessions`, `problems` and `warnings` |
-| `instructions write`, `instructions send` | `revision`, `verification`, `codexControlSocket`, `sessions` with each session's `instructions` (`path` and `hash`) and, after a send, its `orientation`, `problems` and `warnings`    |
-| `start`, `restart`                        | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`), any `detachedOutput`, `problems` and `warnings`                                                                  |
-| `regroup`                                 | `sessions` (`name`, `harness`, `action`, `reason`, `group` and any `orientation`), any `detachedOutput`, `problems` and `warnings`                                                     |
-| `stop`                                    | `sessions`, `runner`, `wakes` (`paused`), any `detachedOutput`, `problems` and `warnings`                                                                                              |
-| `init`, `rebind`                          | See [`init`](#init) and [`rebind`](#rebind)                                                                                                                                            |
+| Command                                   | Report                                                                                                                                                                                                 |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `check`                                   | `revision`, `kits`, `coordination.check`, `delivery` (`managed`, `configuredBy` and `check`), `problems` and `warnings`                                                                                |
+| `status`                                  | `complete`, `revision`, `verification`, `codexControlSocket`, `crewCheck`, `wakes`, `coordination`, `delivery` (`managed`, `configuredBy`, `runner` and `apps`), `sessions`, `problems` and `warnings` |
+| `instructions write`, `instructions send` | `revision`, `verification`, `codexControlSocket`, `sessions` with each session's `instructions` (`path` and `hash`) and, after a send, its `orientation`, `problems` and `warnings`                    |
+| `start`, `restart`                        | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`), any `detachedOutput`, `problems` and `warnings`                                                                                  |
+| `regroup`                                 | `sessions` (`name`, `harness`, `action`, `reason`, `group` and any `orientation`), any `detachedOutput`, `problems` and `warnings`                                                                     |
+| `stop`                                    | `sessions`, `runner`, `wakes` (`paused`), any `detachedOutput`, `problems` and `warnings`                                                                                                              |
+| `init`, `rebind`                          | See [`init`](#init) and [`rebind`](#rebind)                                                                                                                                                            |
 
 `verification` in the `status` and `instructions` reports is a fixed note:
 the native project, pending questions, quota and Remote Control
@@ -231,9 +231,9 @@ because in an agent's session it names that session's workspace.
 `init` does the following, and leaves alone what is there already:
 
 - adds `/node_modules/` and `/.*-kit/` to the root's `.gitignore`;
-- installs each missing kit with npm and pins it in `package.json`: Workspace Kit
-  at the version that runs, the others at the versions it was tested with. A kit
-  that `package.json` names keeps its version;
+- installs Coordination Kit and Workspace Kit with npm when they are missing and pins
+  them in `package.json`: Workspace Kit at the version that runs, Coordination Kit at
+  the version it was tested with. A kit that `package.json` names keeps its version;
 - registers each app in `coordination-kit.json`, whose ID is the name of its
   directory in lower case. An ID longer than eight characters gets a `short`
   without the words it shares with other apps, which you can change;
@@ -273,25 +273,25 @@ workspace-kit check [ADDRESS...] [--session NAME]... [--harness HARNESS] [--root
 Checks configuration. It validates `workspace-kit.json`, including its
 [`tmuxSessionSuffix`](configuration.md#tmuxsessionsuffix), and checks that:
 
-- Coordination Kit, Delivery Kit and Workspace Kit are installed and readable
-  at the workspace root and inside the
-  [peer ranges](../design/architecture.md#compatibility);
+- Coordination Kit and Workspace Kit are installed and readable at the workspace
+  root and inside the [peer ranges](../design/architecture.md#compatibility), and
+  Delivery Kit too when it is installed or
+  [delivery is configured](configuration.md#delivery);
 - the working directory of each selected session's crew exists;
 - each selected Claude session that launches in the workspace root has a checkout
   path and Claude settings that the launch can use, and the root's `origin` is
   one that Remote Control accepts when it is on;
 - each `delivery.notify` entry is a crew address or an app.
 
-It then runs `coordination-kit check` and, unless `delivery.managed` is
-`false`, `delivery-kit check --root ROOT`, and lists their problems and
-warnings. `check` reads no runtime state: no
+It then runs `coordination-kit check` and, when delivery is configured,
+`delivery-kit check --root ROOT`, and lists their problems and warnings. `check` reads no runtime state: no
 process, pane, conversation or Coordination Kit store. `status` reports
 runtime state.
 
 | Field      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `kits`     | `launcherVersion`, the running Workspace Kit's version; `installed`, each kit's installed version; `coordinationInterface`, the interface number of the installed Coordination Kit or `null`; `unreadable`; and `peerRanges`, the Coordination Kit and Delivery Kit peer ranges. An install whose `package.json` exists but cannot be read, parsed or matched to its package has version `null` and is listed in `unreadable` as `PATH: REASON`. |
-| `delivery` | `managed`, and `check`: Delivery Kit's check output, `{error}` when the call fails, or `null` when `delivery.managed` is `false`, since Delivery Kit reports a root with no delivery app as a problem.                                                                                                                                                                                                                                           |
+| `delivery` | `managed`; `configuredBy`, what [configures delivery](configuration.md#delivery); and `check`: Delivery Kit's check output, `{error}` when the call fails, or `null` when delivery is not configured or the kit is not installed.                                                                                                                                                                                                                |
 
 Delivery Kit exits 0 or 1 with a check report, or 1 without one on a runtime
 error, which is the failed call.
@@ -318,8 +318,9 @@ workspace-kit status [ADDRESS...] [--session NAME]... [--harness HARNESS] [--roo
 
 Reports runtime only and changes nothing: each selected session's tmux pane,
 conversation and group, `coordination-kit crew check` with its problems, the
-workspace wake pause, each crew's [coordination counts](#coordination-counts), and
-`delivery-kit status --root ROOT` for the runner and each delivery app.
+workspace wake pause, each crew's [coordination counts](#coordination-counts) and, when
+[delivery is configured](configuration.md#delivery), `delivery-kit status --root ROOT` for the runner
+and each delivery app.
 
 Each delivery app reports its configured `deliveryMode` (`scheduled` or `one-off`),
 `initialEnabled` setting, persisted `desiredState` (`enabled` or `paused`), and
@@ -329,7 +330,8 @@ An initially paused app may have an enabled persisted control after resuming.
 `delivery.runner` has `status`, `runnerLockHeld`, `loopLockHeld`, `idle`,
 `notify` (the runner's `--notify` addresses, or `null` unless its identity is
 current), `identityStatus` and `deliveryKitVersion` (the attested resident
-version, or `null`). When the Delivery Kit status call fails, `runner` is
+version, or `null`). Without configured delivery, `runner` is `{"status": "not configured"}` and
+`apps` is empty. When the Delivery Kit status call fails, `runner` is
 `{"status": "unavailable", "reason": REASON}` and `problems` adds
 `delivery-unavailable`.
 
