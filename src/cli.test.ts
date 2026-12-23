@@ -214,7 +214,7 @@ test("the CLI takes --root anywhere, then COORDINATION_KIT_ROOT, and exits 3 wit
   assert.deepEqual(JSON.parse(result.stderr), missing(fromFlag));
 });
 
-test("a directory in a linked worktree means the primary checkout as the root", (t) => {
+test("a directory in a linked worktree means the same one of the primary checkout as the root", (t) => {
   const root = realpathSync(workspace(t).root);
   const linked = join(root, "linked");
   const git = join(root, "app/.git");
@@ -224,12 +224,15 @@ test("a directory in a linked worktree means the primary checkout as the root", 
   writeFileSync(join(git, "worktrees/linked/commondir"), "../..\n");
   writeFileSync(join(linked, ".git"), `gitdir: ${join(git, "worktrees/linked")}\n`);
   const app = join(root, "app");
-  for (const directory of [linked, nested, app]) {
-    assert.equal(workspaceRoot({}, { root: directory }), app, directory);
+  for (const [directory, expected] of [
+    [linked, app],
+    [nested, join(app, "docs")],
+    [app, app],
+  ] as const) {
+    assert.equal(workspaceRoot({}, { root: directory }), expected);
     assert.equal(
       workspaceRoot({ COORDINATION_KIT_ROOT: directory }, { root: undefined }),
-      app,
-      directory,
+      expected,
     );
   }
   // A submodule has a .git file too, and is its own checkout.

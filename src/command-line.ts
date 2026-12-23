@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { isHarness } from "./coordination-cli.ts";
@@ -27,7 +27,7 @@ export const EXIT_PROBLEMS = 1;
 export const EXIT_USAGE = 2;
 export const EXIT_REFUSED = 3;
 
-/** The primary checkout of the linked worktree that contains DIRECTORY, else DIRECTORY. */
+/** The folder of the primary checkout that DIRECTORY is in its linked worktree, else DIRECTORY. */
 function primaryDirectory(directory: string): string {
   for (let path = directory; ; path = dirname(path)) {
     const git = resolve(path, ".git");
@@ -38,7 +38,10 @@ function primaryDirectory(directory: string): string {
         : undefined;
       const common = gitDir === undefined ? "" : resolve(path, gitDir, "commondir");
       return common && existsSync(common)
-        ? dirname(resolve(dirname(common), readFileSync(common, "utf8").trim()))
+        ? resolve(
+            dirname(resolve(dirname(common), readFileSync(common, "utf8").trim())),
+            relative(path, directory),
+          )
         : directory;
     }
     if (path === dirname(path)) {
@@ -49,7 +52,7 @@ function primaryDirectory(directory: string): string {
 
 /**
  * The workspace root: --root, then COORDINATION_KIT_ROOT, then the working directory. A directory in a
- * linked worktree means the primary checkout.
+ * linked worktree means the same folder of the primary checkout.
  */
 export function workspaceRoot(
   env: Record<string, string | undefined>,

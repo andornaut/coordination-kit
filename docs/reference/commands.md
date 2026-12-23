@@ -34,7 +34,7 @@ The kits are installed in the workspace root, so `workspace-kit` stands for
 ### Root
 
 The root is `--root DIR`, else `COORDINATION_KIT_ROOT`, else the working directory. A
-directory in a linked worktree means the primary checkout of its repository. Every command
+directory in a linked worktree means the same directory of the primary checkout. Every command
 except [`init`](#init) reads [`workspace-kit.json`](configuration.md) at the root.
 
 ### Selection
