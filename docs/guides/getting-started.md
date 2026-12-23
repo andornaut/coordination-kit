@@ -72,7 +72,7 @@ Each role is a crew with its own session, messages and work items. In the root:
 npx --no-install workspace-kit init --app ../ada --crew build --crew review
 ```
 
-Then describe each role in `docs/crews/build.md` and `docs/crews/review.md` of the project, and run `start`. An app
+Then describe each role in `docs/crews/build.md` and `docs/crews/review.md` of the project, and run `start` with `--harness`. An app
 that has one crew keeps it under the name `main` when you add another.
 
 ### Add a project or a harness later

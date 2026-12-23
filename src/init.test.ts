@@ -194,7 +194,8 @@ test("--crew gives an app its crews, each with instructions in the app's checkou
 
   // An app with one crew keeps it as main.
   run("bob");
-  const added = withCrews("bob", "review").report;
+  assert.equal(withCrews("bob", "main").report.apps[0].action, "unchanged");
+  const added = withCrews("bob", "main", "review").report;
   assert.equal(added.apps[0].action, "crews-added");
   assert.deepEqual(json("coordination-kit.json").apps.bob, {
     path: "../bob",

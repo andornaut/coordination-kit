@@ -178,7 +178,10 @@ function addApps(
     });
     if (present !== undefined) {
       const app = apps[present] as Json;
-      add = crews.filter((crew) => !crewsOf(app).includes(crew));
+      const declared = crewsOf(app);
+      // Coordination Kit calls an app's only crew main once the app gets another one.
+      const known = declared.length ? declared : ["main"];
+      add = crews.filter((crew) => !known.includes(crew));
       if (!add.length) {
         return { id: present, path: directory, action: "unchanged" };
       }
