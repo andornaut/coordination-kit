@@ -1,6 +1,6 @@
 {
   "name": "@andornaut/workspace-kit",
-  "version": "10.1.0",
+  "version": "10.2.0",
   "description": "Workspace orchestration for apps using Coordination Kit",
   "license": "MIT",
   "repository": "github:andornaut/workspace-kit",
