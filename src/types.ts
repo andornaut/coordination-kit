@@ -42,6 +42,14 @@ interface Directories {
   claudeLaunchCwd: string;
 }
 
+/** A Codex conversation, its checkout, the directory that groups it and the workspace root. */
+export interface CodexTarget {
+  threadId: string;
+  cwd: string;
+  nativeCwd: string;
+  root: string;
+}
+
 export interface CrewEntry extends Directories {
   address: string;
   app: string;
@@ -372,13 +380,13 @@ export interface Ports {
   codexThreadName?: CodexThreadNamePort;
   codexThreadGrouping?: (
     socket: string,
-    target: { threadId: string; cwd: string; nativeCwd: string },
+    target: CodexTarget,
     verifyBinding: () => void,
   ) => Promise<"unchanged" | "set" | "deferred">;
   /** Read where a Codex thread is, without a change. */
   codexThreadGroup?: (
     socket: string,
-    target: { threadId: string; cwd: string; nativeCwd: string },
+    target: CodexTarget,
   ) => Promise<{ directory: string; idle: boolean }>;
   /** This process, whose ancestors show which session runs the command. */
   pid?: number;

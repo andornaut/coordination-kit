@@ -4,30 +4,27 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { codexProxy, type Transport, withCodexControl } from "./codex-thread-name.ts";
 import { CONVERSATION_ID } from "./coordination-cli.ts";
+import type { CodexTarget } from "./types.ts";
 import { isObject } from "./values.ts";
-
-interface Target {
-  threadId: string;
-  cwd: string;
-  nativeCwd: string;
-}
 
 type Read = () => Promise<Record<string, unknown> & { cwd: string }>;
 type Call = (method: string, params: Record<string, unknown>) => Promise<unknown>;
 
 /**
- * Whether DIRECTORY, which a thread records, belongs to TARGET. After a rename of the workspace root
+ * Whether DIRECTORY, which a thread records, belongs to TARGET. A thread that began in the workspace root
+ * stays there until it is moved, also when its app gets a second crew. After a rename of the workspace root
  * the recorded path no longer exists, or is a link to the new one.
  */
-function belongs(directory: unknown, { cwd, nativeCwd }: Target): directory is string {
+function belongs(directory: unknown, { cwd, nativeCwd, root }: CodexTarget): directory is string {
   if (typeof directory !== "string" || !isAbsolute(directory)) {
     return false;
   }
-  if (directory === cwd || directory === nativeCwd) {
+  const own = [cwd, nativeCwd, root];
+  if (own.includes(directory)) {
     return true;
   }
   try {
-    return [cwd, nativeCwd].includes(realpathSync(directory));
+    return own.includes(realpathSync(directory));
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "ENOENT";
   }
@@ -49,7 +46,7 @@ function withThread<T>(
   open: (socket: string) => Transport,
   timeoutMs: number,
   socket: string,
-  target: Target,
+  target: CodexTarget,
   action: (read: Read, call: Call) => Promise<T>,
 ): Promise<T> {
   const { threadId } = target;
@@ -83,7 +80,7 @@ export async function groupCodexThread(
   open: (socket: string) => Transport,
   timeoutMs: number,
   socket: string,
-  target: Target,
+  target: CodexTarget,
   verifyBinding: () => void,
 ): Promise<"unchanged" | "set" | "deferred"> {
   const { nativeCwd, threadId } = target;
@@ -120,7 +117,7 @@ export function readCodexThreadGroup(
   open: (socket: string) => Transport,
   timeoutMs: number,
   socket: string,
-  target: Target,
+  target: CodexTarget,
 ): Promise<{ directory: string; idle: boolean }> {
   return withThread(open, timeoutMs, socket, target, async (read) => {
     const thread = await read();
@@ -128,10 +125,14 @@ export function readCodexThreadGroup(
   });
 }
 
-export function codexThreadGroup(socket: string, target: Target) {
+export function codexThreadGroup(socket: string, target: CodexTarget) {
   return readCodexThreadGroup(codexProxy, 15000, socket, target);
 }
 
-export function codexThreadGrouping(socket: string, target: Target, verifyBinding: () => void) {
+export function codexThreadGrouping(
+  socket: string,
+  target: CodexTarget,
+  verifyBinding: () => void,
+) {
   return groupCodexThread(codexProxy, 15000, socket, target, verifyBinding);
 }

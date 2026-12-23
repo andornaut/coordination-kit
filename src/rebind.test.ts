@@ -201,6 +201,7 @@ function codexPane(t: TestContext) {
         threadId: member.conversation,
         cwd: entry.cwd,
         nativeCwd: root,
+        root,
       });
       verify();
       grouped.push(target.threadId);

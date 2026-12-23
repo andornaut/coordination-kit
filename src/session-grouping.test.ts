@@ -82,7 +82,9 @@ function workspace(t: TestContext, names = ["app"], directory = "workspace") {
   let pids = 100;
   /** The session NAME, live in its checkout and registered there. */
   const live = (name: string): FakeClaude => {
-    const { cwd: checkout, sessions: members } = state.crews.find(({ base }) => base === name)!;
+    const { cwd: checkout, sessions: members } = state.crews.find((entry) =>
+      entry.sessions.some((member) => member.name === name),
+    )!;
     const id = members[0]!.conversation;
     const process: ProcessInfo = {
       pid: ++pids,
@@ -655,6 +657,32 @@ test("a record of another launch directory does not verify a resumed conversatio
   const { group } = (await run(sessions, "status", "--session", "app")).report.sessions[0];
   assert.equal(group.state, "unverified");
   assert.equal(group.directory, cwd("app"));
+});
+
+test("a second crew leaves the first one's session live, and its next start resumes it in the checkout", async (t) => {
+  const { claudes, cwd, run, state, tmuxCalls } = workspace(t);
+  state.failures = { app: "conversation-missing" };
+  await run(startClaude, "app");
+  delete state.failures;
+  const old = claudes.app!.registration!;
+  // `coordination-kit crew add app/ops`, while the session runs under its name.
+  const [first] = state.crews;
+  const checkout = { cwd: cwd("app") };
+  state.crews = [
+    { ...crew("app/main", { ...checkout, default: true }), sessions: first!.sessions },
+    crew("app/ops", checkout),
+  ];
+  const [live] = (await run(sessions, "status", "--session", "app")).report.sessions;
+  assert.deepEqual([live.state, live.crew], ["live", "app/main"]);
+  claudes.app!.running = false;
+  tmuxCalls.length = 0;
+  const { code, report } = await run(start, "app/main");
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  const { createdIn, registration } = claudes.app!;
+  assert.notEqual(registration, old);
+  assert.equal(createdIn[registration!], cwd("app"));
+  const launch = tmuxCalls.flat().find((text) => text.includes("--resume"));
+  assert.ok(launch?.includes(conversation(0)), JSON.stringify(tmuxCalls));
 });
 
 test("no menu key reaches the prompt when a message closes the menu", async (t) => {

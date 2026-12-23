@@ -16,7 +16,7 @@ const threadId = "019a0000-0000-7000-8000-000000000001";
 test.each(["idle", "systemError"])(
   "groups an exact Codex conversation in state %s with bounded readback",
   async (type) => {
-    const target = { threadId, cwd: "/checkout", nativeCwd: "/workspace" };
+    const target = { threadId, cwd: "/checkout", nativeCwd: "/workspace", root: "/workspace" };
     let changed = false;
     let readsAfterWrite = 0;
     let verifications = 0;
@@ -60,7 +60,7 @@ test.each(["idle", "systemError"])(
 );
 
 test("defers Codex conversations in other states and refuses an unrelated checkout", async () => {
-  const target = { threadId, cwd: "/checkout", nativeCwd: "/workspace" };
+  const target = { threadId, cwd: "/checkout", nativeCwd: "/workspace", root: "/workspace" };
   for (const [cwd, status] of [
     [target.cwd, { type: "active" }],
     [target.cwd, { type: "notLoaded" }],
@@ -114,13 +114,17 @@ test("groups a conversation that records the workspace root's earlier path", asy
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "codex-root-")));
   t.onTestFinished(() => rmSync(dir, { recursive: true }));
   const [nativeCwd, link, other] = [join(dir, "new"), join(dir, "link"), join(dir, "other")];
+  // The thread began in the root when its app had one crew, and now belongs in its checkout.
+  const root = join(dir, "root");
   mkdirSync(nativeCwd);
+  mkdirSync(root);
   mkdirSync(other);
   symlinkSync(nativeCwd, link);
-  const target = { threadId, cwd: join(dir, "app"), nativeCwd };
+  const target = { threadId, cwd: join(dir, "app"), nativeCwd, root };
   for (const [recorded, accepted] of [
     [join(dir, "old"), true],
     [link, true],
+    [root, true],
     [other, false],
     ["old", false],
   ] as const) {
@@ -157,7 +161,7 @@ test("groups a conversation that records the workspace root's earlier path", asy
 });
 
 test("refuses a thread that is not the exact root conversation, or that changes projects", async () => {
-  const target = { threadId, cwd: "/checkout", nativeCwd: "/workspace" };
+  const target = { threadId, cwd: "/checkout", nativeCwd: "/workspace", root: "/workspace" };
   const exact = { id: threadId, cwd: target.cwd, source: "cli", projectId: null };
   const group = (thread: (written: boolean) => object, verify: () => void) => {
     let written = false;

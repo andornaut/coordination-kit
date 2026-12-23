@@ -237,7 +237,7 @@ async function groupThread(
   try {
     groupingStatus = await (ports.codexThreadGrouping ?? codexThreadGrouping)(
       verified.crewList.codexControlSocket!,
-      { threadId: id, cwd: verified.entry.cwd, nativeCwd },
+      { threadId: id, cwd: verified.entry.cwd, nativeCwd, root },
       verifyBinding,
     );
   } finally {

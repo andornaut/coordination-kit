@@ -50,7 +50,7 @@ function codexTarget({ crewList }: SessionContext, { conversation, cwd, name }: 
   const nativeCwd = crewList.sessions[name]?.codexNativeCwd;
   const socket = crewList.codexControlSocket;
   return nativeCwd && socket
-    ? { socket, target: { threadId: conversation, cwd, nativeCwd } }
+    ? { socket, target: { threadId: conversation, cwd, nativeCwd, root: crewList.root } }
     : null;
 }
 
