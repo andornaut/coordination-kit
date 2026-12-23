@@ -1,8 +1,7 @@
 #!/bin/sh
 set -eu
 
-# Admit a check while the one-minute load is below twice the CPU count, Delivery Kit's default
-# loadLimit.
+# Admit a check while the one-minute load is below twice the CPU count.
 if [ ! -r /proc/loadavg ]; then
     printf '%s\n' 'Resource admission requires the current one-minute load.' >&2
     exit 75

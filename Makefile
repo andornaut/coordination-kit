@@ -1,7 +1,9 @@
 .DEFAULT_GOAL := check
 
 NODE_IMAGE := node:$(shell sed 's/^v//' .nvmrc)
-SHELLCHECK_IMAGE := koalaman/shellcheck:v0.12.0
+SHELLCHECK_IMAGE := koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149
+
+export NODE_IMAGE
 
 # Both images receive a Git-selected snapshot as their only source mount.
 USER_ID := $(shell id -u)
@@ -15,27 +17,37 @@ NODE_RUN = $(DOCKER_RUN) --env NODE_OPTIONS=--no-experimental-sqlite --workdir /
 	cp -a /source/. .; \
 	npm ci --ignore-scripts --no-audit --no-fund; \
 	$(1)'
-
-SHELLCHECK_RUN := $(DOCKER_RUN) --network none --workdir /source $(SHELLCHECK_IMAGE) tests/container/admit
+SHELLCHECK_RUN := $(DOCKER_RUN) --network none --workdir /source --entrypoint /bin/shellcheck \
+	$(SHELLCHECK_IMAGE) -x -P SCRIPTDIR tests/container/admit tests/container/pack
 
 # The npm scripts name each step; CI runs the same make targets.
 LINT := npm run check && npm run lint
 TEST := npm run build && npm test
 BUILD := npm run build && npm run package:check
 
+# tests/container/admit refuses with exit 75 while the one-minute load is at or above twice the
+# CPU count.
 define VERIFY
 	@set -eu; tests/container/admit; \
 	snapshot=$$(mktemp -d); trap 'rm -rf -- "$$snapshot"' EXIT; \
 	node scripts/check-source.ts "$$snapshot"; \
-	$(call NODE_RUN,$(1))$(2)
+	$(1)
 endef
 
-.PHONY: check lint test build
+# check runs lint, test and build. lint also runs shellcheck on the container scripts, which
+# shellcheck runs alone.
+.PHONY: check lint shellcheck test build pack
 check:
-	$(call VERIFY,$(LINT) && $(TEST) && npm run package:check, && $(SHELLCHECK_RUN))
+	$(call VERIFY,$(SHELLCHECK_RUN) && $(call NODE_RUN,$(LINT) && $(TEST) && npm run package:check))
 lint:
-	$(call VERIFY,$(LINT), && $(SHELLCHECK_RUN))
+	$(call VERIFY,$(SHELLCHECK_RUN) && $(call NODE_RUN,$(LINT)))
+shellcheck:
+	$(call VERIFY,$(SHELLCHECK_RUN))
 test:
-	$(call VERIFY,$(TEST))
+	$(call VERIFY,$(call NODE_RUN,$(TEST)))
 build:
-	$(call VERIFY,$(BUILD))
+	$(call VERIFY,$(call NODE_RUN,$(BUILD)))
+
+# The release archive of the exact commit COMMIT, in the new absolute directory OUT.
+pack:
+	@./tests/container/pack "$(COMMIT)" "$(OUT)"

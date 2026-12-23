@@ -10,7 +10,7 @@ env:
 jobs:
   # The lint, build and test jobs run the same make targets as local checks, each in its check
   # container; make needs Node on the runner only to snapshot the source. The package job builds
-  # the release archive on the runner.
+  # the release archive in a container.
   # A push or pull request that changes only docs/ runs lint alone; build, test and package
   # report as skipped. Anything it cannot classify runs every job.
   changes:
@@ -58,7 +58,7 @@ jobs:
           node-version-file: .nvmrc
       # lint:docs checks the packaged docs against package.json files, so a docs-only change that
       # adds, drops or links a doc is checked here rather than only in the skipped package job.
-      - name: Types and lint
+      - name: Types, lint and ShellCheck
         run: make lint
   build:
     needs: changes
@@ -93,22 +93,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.2.0
-        with:
-          node-version-file: .nvmrc
       - name: Set up Docker
         uses: docker/setup-docker-action@v5.8.0
         with:
           version: v29.10.2
-      - name: Install locked dependencies
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      # The exact-commit host controller starts its own offline release container, which
-      # reads the npm cache volume filled here from the lockfile.
+      # Fills the npm cache volume from the commit's lockfile, then builds offline in the release
+      # container.
       - name: Build the npm release asset offline
-        run: |
-          docker run --rm --cpus 4 --memory 4g --user 19001:19001 --env HOME=/tmp \
-            --mount type=volume,src=coordination-kit-npm-check,dst=/var/tmp \
-            --mount type=bind,src="$PWD",dst=/source,readonly \
-            "node:$(sed 's/^v//' .nvmrc)" sh -ec \
-            'cp /source/package.json /source/package-lock.json /tmp && cd /tmp && npm ci --ignore-scripts --no-audit --no-fund --cache /var/tmp/npm'
-          npm run pack -- "$GITHUB_SHA" "$RUNNER_TEMP/release"
+        run: make pack COMMIT="$GITHUB_SHA" OUT="$RUNNER_TEMP/release"

@@ -1,8 +1,9 @@
-node_modules/
-dist/
+/.*-kit/
+/.agents/
+/.claude/
 .worktrees/
-/.claude/*
-/.agents/*
 AGENTS.md
 CLAUDE.md
 GEMINI.md
+dist/
+node_modules/

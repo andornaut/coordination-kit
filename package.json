@@ -6,7 +6,7 @@
   "license": "MIT",
   "type": "module",
   "engines": {
-    "node": ">=24.21.0"
+    "node": ">=24.24.0"
   },
   "bin": {
     "coordination-kit": "dist/cli.js"
@@ -63,7 +63,6 @@
     "lint:docs": "node scripts/docs-check.ts",
     "lint:markdown": "markdownlint-cli2",
     "lint:node": "prettier --check . && eslint --max-warnings 0 .",
-    "pack": "node scripts/pack.ts",
     "prepare": "husky",
     "test": "vitest run --maxWorkers=4",
     "verify": "make check",
@@ -71,20 +70,20 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@types/node": "^26.6.12",
+    "@types/node": "^24.19.5",
     "eslint": "^10.17.0",
-    "eslint-plugin-import-x": "4.20.0",
+    "eslint-plugin-import-x": "4.20.4",
     "eslint-plugin-simple-import-sort": "^14.0.0",
     "eslint-plugin-sort-destructure-keys": "^3.0.0",
-    "globals": "^17.15.0",
+    "globals": "^17.15.1",
     "husky": "^9.1.7",
-    "lint-staged": "^17.7.0",
-    "markdownlint-cli2": "0.24.2",
-    "prettier": "^3.10.2",
+    "lint-staged": "^17.7.1",
+    "markdownlint-cli2": "0.25.0",
+    "prettier": "^3.10.3",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "typescript-7": "npm:typescript@^7.0.2",
-    "typescript-eslint": "^8.75.0",
-    "vite": "^8.4.2",
+    "typescript-7": "npm:typescript@^7.1.2",
+    "typescript-eslint": "^8.77.0",
+    "vite": "^8.4.5",
     "vitest": "^5.1.2"
   },
   "repository": {
@@ -93,19 +92,7 @@
   },
   "homepage": "https://github.com/andornaut/coordination-kit#readme",
   "overrides": {
-    "@eslint/config-array": {
-      "minimatch": "11.0.12"
-    },
-    "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.12"
-    },
-    "eslint": {
-      "minimatch": "11.0.12"
-    },
-    "eslint-plugin-import-x": {
-      "minimatch": "11.0.12"
-    },
-    "markdownlint-cli2@0.24.2": {
+    "markdownlint-cli2": {
       "katex": "0.19.1"
     }
   }

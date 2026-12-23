@@ -1,4 +1,4 @@
-// The host-side guards of check-source.ts and pack.ts, exercised without docker.
+// The source snapshot of check-source.ts, exercised without docker.
 import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
@@ -16,7 +16,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { copyCheckSource } from "./check-source.ts";
-import { validPackArgs } from "./guards.ts";
 
 let root: string;
 
@@ -30,7 +29,7 @@ function git(...args: string[]): void {
 }
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "guards-"));
+  root = mkdtempSync(join(tmpdir(), "check-source-"));
 });
 
 afterEach(() => {
@@ -69,17 +68,5 @@ describe("check source lists", () => {
     for (const missing of [".git", "gone.txt", "ignored", "former/file"]) {
       expect(() => readFileSync(join(destination, missing))).toThrow(/ENOENT/);
     }
-  });
-});
-
-describe("validPackArgs", () => {
-  it("requires an exact SHA and a new absolute directory", () => {
-    const sha = "0".repeat(40);
-    expect(validPackArgs([sha, join(root, "out")])).toBe(true);
-    expect(validPackArgs([sha, root])).toBe(false);
-    expect(validPackArgs([sha, "relative/out"])).toBe(false);
-    expect(validPackArgs(["0".repeat(39), join(root, "out")])).toBe(false);
-    expect(validPackArgs([sha])).toBe(false);
-    expect(validPackArgs([sha, join(root, "out"), "extra"])).toBe(false);
   });
 });
