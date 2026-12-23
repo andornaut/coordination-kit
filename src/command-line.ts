@@ -464,7 +464,9 @@ function parseOptions(
       ),
     });
   } catch (error) {
-    throw usage(errorMessage(error).split(". ")[0] ?? "");
+    const message = errorMessage(error);
+    const valueless = /^Option '.*?(--[\w-]+)\b.*argument (?:missing|is ambiguous)/.exec(message);
+    throw usage(valueless ? `${valueless[1]} needs a value` : (message.split(". ")[0] ?? ""));
   }
   const { format } = parsed.values;
   if (format !== undefined && format !== "json" && format !== "text") {

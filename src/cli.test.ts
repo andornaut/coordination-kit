@@ -71,6 +71,9 @@ test("usage errors print the message and a help hint on stderr and exit 2", asyn
     [["start", "app", "--count", "2"], "--count needs --harness", "start"],
     [["start", "--harness", "claude", "--all"], "unknown option --all", "start"],
     [["status", "--all"], "unknown option --all", "status"],
+    [["stop", "--session"], "--session needs a value", "stop"],
+    [["stop", "--harness", "--all"], "--harness needs a value", "stop"],
+    [["check", "--root"], "--root needs a value", "check"],
     [
       ["start", "--harness", "claude", "--count", "0"],
       "--count must be a whole number from 1 to 99",
