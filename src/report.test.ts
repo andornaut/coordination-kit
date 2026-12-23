@@ -78,6 +78,7 @@ test("the text of a report without problems says so, and names the next commands
     warnings: [
       { code: "w", message: "look here", subject: "ada", path: "docs/a.md", line: 3 },
       { code: "x", message: "/w/a.json: unreadable", path: "/w/a.json" },
+      { code: "y", message: "no remote", subject: "ada", path: "." },
     ],
     next: ["workspace-kit start"],
   });
@@ -86,6 +87,7 @@ test("the text of a report without problems says so, and names the next commands
     "Kits:\n  coordinationKit 29.0.0\n  deliveryKit missing\n  workspaceKit unreadable\n" +
       "Changed files:\n  /w/package.json\n" +
       "Sessions: none\nWarnings:\n  ada: docs/a.md:3: look here [w]\n  /w/a.json: unreadable [x]\n" +
+      "  ada: no remote [y]\n" +
       "No problems.\nNext:\n  workspace-kit start",
   );
 });

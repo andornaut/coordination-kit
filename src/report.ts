@@ -63,7 +63,7 @@ function reportText(report: Row): string {
         // The other kits leave the subject and the file out of their messages.
         const about = subject && !message.includes(subject) ? `${subject}: ` : "";
         const named = path && (message.includes(path) || subject?.includes(path));
-        const file = path && !named ? `${path}${line ? `:${line}` : ""}: ` : "";
+        const file = path && path !== "." && !named ? `${path}${line ? `:${line}` : ""}: ` : "";
         return `  ${about}${file}${message} [${code}]`;
       }),
     );
