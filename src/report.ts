@@ -14,11 +14,13 @@ const words = (...parts: unknown[]) => parts.filter((part) => part && part !== t
 function sessionLine(session: Row, items: unknown): string {
   const { action, busy, crew, draftLost, endedBy, harness, instructions, interrupted, name } =
     session;
+
   const orientation = isRow(session.orientation) ? session.orientation.state : undefined;
   const held = Array.isArray(items) && items.length ? `items ${items.join(" ")}` : "";
   const facts = words(
     session.state,
     action,
+    session.waitsForAnswer ? "waits for the user's answer" : "",
     busy ? "busy" : "",
     endedBy ? `ended by ${String(endedBy)}` : "",
     interrupted ? "turn interrupted" : "",

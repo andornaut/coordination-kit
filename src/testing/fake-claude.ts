@@ -2,6 +2,22 @@
 // that Workspace Kit types.
 import type { Pane, ProcessInfo } from "../types.ts";
 
+/** Claude 2.1.356 as it asks the user a question. */
+export const QUESTION_DIALOG = [
+  "────────────────────────────────────────",
+  "  Ask · Colour",
+  "",
+  "  Pick a colour?",
+  "",
+  "  ❯ 1. Red",
+  "       The colour red",
+  "    2. Blue",
+  "    3. Type something else",
+  "",
+  "  ↑/↓ to navigate · enter to select · esc to cancel",
+  "────────────────────────────────── ada ─",
+].join("\n");
+
 let registrations = 0;
 
 export class FakeClaude {

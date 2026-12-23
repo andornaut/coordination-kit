@@ -142,7 +142,8 @@ connection need separate verification. In both reports, each
 `sessions` entry has the session's `name`, `crew`, `lead`, `harness`,
 `conversation`, `state`, tmux session and pane, working directory `cwd`, launch
 [mode](configuration.md#launch-modes) and, for a Claude session that launches
-elsewhere, `launchCwd`. A blocked session has a `reason`.
+elsewhere, `launchCwd`. A blocked session has a `reason`. A live
+Claude session that shows a question to the user has `waitsForAnswer: true`, which is no problem.
 
 ### Problems
 

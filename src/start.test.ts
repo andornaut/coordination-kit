@@ -25,6 +25,7 @@ import { confirmChannelPrompts, reconcileRunner, runStart } from "./start.ts";
 import { runStop } from "./stop.ts";
 import { command } from "./testing/command.ts";
 import { callsOf, crew } from "./testing/coordination-kit.ts";
+import { QUESTION_DIALOG } from "./testing/fake-claude.ts";
 import { codes, id, SOCKET, workspace } from "./testing/workspace.ts";
 import type { Env, Tmux } from "./types.ts";
 
@@ -740,6 +741,31 @@ test("a live Claude session that waits at an unknown dialog blocks start and sta
   assert.equal(report.sessions[0].state, "blocked");
   const none = await run(sessions, "status", "--harness", "mistral");
   assert.deepEqual([none.report.sessions, none.report.crewCheck], [[], null]);
+});
+
+test("a Claude session that asks the user a question is live and no problem", async (t) => {
+  const { client, run } = workspace(t, (dir) => [
+    crew("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
+  ]);
+  assert.equal((await run(start, ...CLAUDE)).code, 0);
+  const review = QUESTION_DIALOG.replace("Ask · Colour", "Ask  Fruits   Size   Submit")
+    .replace("1. Red", "1. Submit answers")
+    .replace("navigate ·", "navigate · ←/→ to switch ·");
+  for (const dialog of [QUESTION_DIALOG, review]) {
+    client("ada").dialog = dialog;
+    // eslint-disable-next-line no-await-in-loop
+    const { report } = await run(sessions, "status", "--session", "ada");
+    assert.ok(!codes(report).includes("session-blocked"));
+    assert.deepEqual([report.sessions[0].state, report.sessions[0].waitsForAnswer], ["live", true]);
+    // eslint-disable-next-line no-await-in-loop
+    assert.equal((await run(start, ...CLAUDE)).code, 0);
+  }
+  // A question that the conversation quotes does not hide another dialog below it.
+  client("ada").dialog =
+    `${QUESTION_DIALOG}\n  Allow this command?\n  ❯ 1. Yes\n    2. No\n  Esc to cancel`;
+  const { report } = await run(sessions, "status", "--session", "ada");
+  assert.equal(report.sessions[0].state, "blocked");
+  assert.match(report.problems[0].message, /unrecognized prompt/);
 });
 
 test("no launch inherits the identity of the session that started the tmux server", async (t) => {

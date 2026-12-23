@@ -203,6 +203,8 @@ export interface Session {
   mode: LaunchMode;
   state?: SessionState;
   reason?: string;
+  /** Whether a live Claude session shows a question to the user. */
+  waitsForAnswer?: boolean;
   /** The problem code of a blocked session, when it has its own. */
   problemCode?: ProblemCode;
   remoteRequested?: boolean;

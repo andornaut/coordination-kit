@@ -16,6 +16,7 @@ const report = {
       state: "live",
       pane: "%5",
       busy: true,
+      waitsForAnswer: true,
     },
     { name: "ada-2", crew: "ada", harness: "codex", state: "scheduled" },
     {
@@ -60,7 +61,7 @@ function printed(
 
 const TEXT = [
   "Sessions:",
-  "  ada (claude, lead, pane %5): live, busy, items ada:ada-0001",
+  "  ada (claude, lead, pane %5): live, waits for the user's answer, busy, items ada:ada-0001",
   "  ada-2 (codex, ada): scheduled",
   "  ada-tech (pi, ada/tech): blocked",
   "Output of the detached command: /s/detached-output.log",

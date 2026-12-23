@@ -24,7 +24,7 @@ import { runStart } from "./start.ts";
 import { virtualClock } from "./testing/clock.ts";
 import { command } from "./testing/command.ts";
 import { coordinationKit, crew, type FixtureState } from "./testing/coordination-kit.ts";
-import { FakeClaude } from "./testing/fake-claude.ts";
+import { FakeClaude, QUESTION_DIALOG } from "./testing/fake-claude.ts";
 import { installKit } from "./testing/installed-kit.ts";
 import type { Pane, Ports, ProcessInfo } from "./types.ts";
 
@@ -375,6 +375,7 @@ test("regroup skips a session that is not ready, types nothing and continues wit
     [(claude) => (claude.prompt = "SECRET"), /holds a draft/],
     [(claude) => (claude.copyMode = true), /copy mode/],
     [(claude) => (claude.dialog = "❯ 1. Yes\n  2. No"), /unrecognized prompt/],
+    [(claude) => (claude.dialog = QUESTION_DIALOG), /question is waiting for the user's answer/],
     [(claude) => (claude.menu = 2), /shows no Claude prompt/],
     [(claude) => (claude.process.cwd = "/elsewhere"), /identity is ambiguous/],
     [(_, ports) => (ports.pendingSessions = () => new Set(["app"])), /pending question/],

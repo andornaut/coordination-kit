@@ -35,14 +35,33 @@ const MOVE_DIALOG: TrustDialog = {
   yes: "Yes, move here",
 };
 
-type PaneKind = "archived" | "channels" | "other-prompt" | "trust" | "none";
+type PaneKind = "archived" | "channels" | "other-prompt" | "question" | "trust" | "none";
 
 export const PROMPT_REASONS: Record<Exclude<PaneKind, "none">, string> = {
   archived: "The conversation is archived, and Codex asks the user whether to unarchive it",
   channels: "The development-channels prompt is waiting for the user",
+  question: "A question is waiting for the user's answer",
   trust: "Directory-trust prompt is waiting for the user",
   "other-prompt": "An unrecognized prompt is waiting for the user",
 };
+
+const RULE = /^─{8,}/;
+
+/**
+ * Whether LINES end with the dialog in which Claude 2.1.356 asks the user a question: a header such as
+ * `Ask · Colour` or `Ask  Fruits   Size   Submit` under a rule, and the keys as the last line. Permission
+ * and trust dialogs have no such header.
+ */
+function asksQuestion(lines: string[]): boolean {
+  const shown = lines.filter(Boolean);
+  const keys = shown.findLast((line) => !RULE.test(line)) ?? "";
+  return (
+    /^↑\/↓ to navigate · .*esc to cancel$/.test(keys) &&
+    shown.some(
+      (line, index) => /^Ask(?: · | {2,})\S/.test(line) && RULE.test(shown[index - 1] ?? ""),
+    )
+  );
+}
 
 /**
  * What the captured TEXT of a pane shows. Only the exact development-channels dialog is `channels`,
@@ -50,6 +69,9 @@ export const PROMPT_REASONS: Record<Exclude<PaneKind, "none">, string> = {
  */
 export function classifyPane(text: string): PaneKind {
   const lines = text.split("\n").map((line) => line.trim());
+  if (asksQuestion(lines)) {
+    return "question";
+  }
   if (lines.some((line) => line.includes("Loading development channels"))) {
     const highlighted = lines.some((line) => line === `❯ ${OPTION}`);
     const channels = lines.filter((line) => line.startsWith("Channels:"));
@@ -112,12 +134,11 @@ export const showsDialog = (text: string): boolean =>
 
 /**
  * SESSION with the prompt that its pane shows added to its reason, when it is blocked. A live Claude
- * session that waits at a dialog is blocked by it.
+ * session that waits at a dialog is blocked by it, except at a question, which only the user can answer.
  */
-export function namePrompt<S extends Pick<Session, "harness" | "pane" | "reason" | "state">>(
-  tmux: Tmux,
-  session: S,
-): S {
+export function namePrompt<
+  S extends Pick<Session, "harness" | "pane" | "reason" | "state" | "waitsForAnswer">,
+>(tmux: Tmux, session: S): S {
   const live = session.state === "live" && session.harness === "claude";
   if ((session.state !== "blocked" && !live) || !session.pane) {
     return session;
@@ -128,6 +149,9 @@ export function namePrompt<S extends Pick<Session, "harness" | "pane" | "reason"
     kind = live && !showsDialog(text) ? "none" : classifyPane(text);
   } catch {
     return session;
+  }
+  if (live && kind === "question") {
+    return { ...session, waitsForAnswer: true };
   }
   return kind === "none"
     ? session
