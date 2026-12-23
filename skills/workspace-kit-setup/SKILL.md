@@ -25,6 +25,7 @@ Find out yourself what the machine can tell. Change nothing yet.
 - An existing workspace: a `coordination-kit.json` and a `workspace-kit.json` in the working directory or
   a folder beside it. If there is one, run `npx --no-install workspace-kit check` and `status` in it, and
   use it unless the user wants another.
+  If `status` lists a session as `blocked`, settle that with the user before you add anything.
 - Projects: the working directory, the Git repositories beside it, and what the user named.
 
 If the user has one project and wants no tmux sessions, use only
