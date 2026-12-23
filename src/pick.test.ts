@@ -87,7 +87,10 @@ test("shows one shared list for all harnesses and switches only to the verified 
 test("filtering one session preserves its app grouping", async () => {
   const { output, ports, switches } = fixture();
   const unusedChoice = () => Promise.reject(new Error("cannot select a dormant session"));
-  assert.equal(await runPick(ports, parseCommand(["pick", "game-tech"]), unusedChoice), 0);
+  assert.equal(
+    await runPick(ports, parseCommand(["pick", "--session", "game-tech"]), unusedChoice),
+    0,
+  );
   assert.deepEqual(output, [
     "game",
     "     game-tech (mistral) [dormant]",
@@ -100,7 +103,7 @@ test("does not switch an ambiguous tmux client or inject an answer as a command"
   const { ports, switches } = fixture();
   await assert.rejects(
     runPick(ports, parseCommand(["pick"]), () => Promise.resolve("1; kill-server")),
-    /Select a listed number/,
+    /must be a listed number/,
   );
   await assert.rejects(
     runPick(

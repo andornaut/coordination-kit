@@ -267,7 +267,7 @@ test("start launches in the root, and instructs the session only in its checkout
   assert.equal(session.launchCwd, root);
   assert.equal(session.orientation.state, "sent");
   // The moved session is the crew's live session, and a second start keeps it.
-  const status = await run(sessions, "status", "app");
+  const status = await run(sessions, "status", "--session", "app");
   assert.equal(status.report.sessions[0].state, "live");
   assert.ok(!status.report.problems.some((found: any) => found.subject === "app"));
   assert.equal((await run(start, "app")).report.sessions[0].action, "preserved");
@@ -288,24 +288,24 @@ test("a session that stays in its launch directory is reported, preserved and no
     assert.equal(Object.hasOwn(report.sessions[0], "problemCode"), false);
   };
   blocked(first.report);
-  blocked((await run(sessions, "status", "app")).report);
+  blocked((await run(sessions, "status", "--session", "app")).report);
   const again = await run(start, "app");
   assert.equal(again.code, 1);
   blocked(again.report);
   assert.equal(launches().length, 1, "a second start launches no duplicate");
-  const unsent = await run(sessions, "instructions", "--send", "app");
+  const unsent = await run(sessions, "instructions", "send", "--session", "app");
   assert.equal(unsent.code, 1);
   blocked({ ...unsent.report });
   assert.equal(unsent.report.sessions[0].orientation.state, "not-sent");
   assert.deepEqual(sent, []);
   // Only the launch directory has this code: any other directory is an unverified identity.
   process.cwd = "/elsewhere";
-  const elsewhere = (await run(sessions, "status", "app")).report.problems;
+  const elsewhere = (await run(sessions, "status", "--session", "app")).report.problems;
   assert.ok(elsewhere.some((found: any) => found.code === "session-blocked"));
   assert.ok(!elsewhere.some((found: any) => found.code === "checkout-not-reached"));
   // Once the user moves it, the existing command delivers the instructions.
   process.cwd = cwd;
-  assert.equal((await run(sessions, "instructions", "--send", "app")).code, 0);
+  assert.equal((await run(sessions, "instructions", "send", "--session", "app")).code, 0);
   assert.equal(sent.length, 1);
 });
 
@@ -350,7 +350,10 @@ test("a session whose launch directory is its checkout launches there without a 
 test("an unusable checkout path or settings file refuses the launch with its own code", async (t) => {
   const { cwd, dir, launches, ports, root, run, state } = workspace(t);
   const refused = async (code: string) => {
-    for (const { report } of [await run(start, "app"), await run(sessions, "status", "app")]) {
+    for (const { report } of [
+      await run(start, "app"),
+      await run(sessions, "status", "--session", "app"),
+    ]) {
       assert.ok(
         report.problems.some((found: any) => found.code === code && found.subject === "app"),
       );
@@ -369,8 +372,8 @@ test("an unusable checkout path or settings file refuses the launch with its own
 test("a rejected root origin is reported only for Remote Control launches from the root", async (t) => {
   const { configure, cwd, root, run, state } = workspace(t);
   const codes = async () => {
-    const status = await run(sessions, "status", "app");
-    const checked = await run(check, "app");
+    const status = await run(sessions, "status", "--session", "app");
+    const checked = await run(check, "--session", "app");
     return [status, checked].map(({ report }) =>
       report.problems
         .filter((found: any) => found.code === "remote-control-origin-rejected")
@@ -512,8 +515,8 @@ test("a start interrupted before the move leaves a session that every command re
   await run(start, "app");
   ports.sleep = sleep!;
   for (const [command, ...args] of [
-    [sessions, "status", "app"],
-    [sessions, "instructions", "--send", "app"],
+    [sessions, "status", "--session", "app"],
+    [sessions, "instructions", "send", "--session", "app"],
     [start, "app"],
   ] as [typeof start, ...string[]][]) {
     // eslint-disable-next-line no-await-in-loop
@@ -532,17 +535,14 @@ test("the user's yes on the command line answers both trust dialogs, and nothing
   const refused = ({ report }: { report: any }, directory: string) => {
     const [found] = report.problems;
     assert.equal(found.code, "directory-not-trusted");
-    assert.ok(found.message.startsWith(`app: claude does not trust ${directory}. Ask the user`));
+    assert.ok(found.message.startsWith(`claude does not trust ${directory}. Ask the user`));
     assert.ok(found.message.endsWith(command), found.message);
   };
   refused(await run(start, "app"), root);
   // Agreement to another directory is none to this one.
   refused(await run(start, "app", "--trust", cwd), root);
   assert.deepEqual(typed(), []);
-  await assert.rejects(
-    run(start, "app", "--trust", "/elsewhere"),
-    /\/elsewhere: no selected session uses it/,
-  );
+  await assert.rejects(run(start, "app", "--trust", "/elsewhere"), /no selected session uses/);
   // Each start goes on from the dialog that the one before it left.
   refused(await run(start, "app", "--trust", root), cwd);
   assert.deepEqual(typed(), ["Down", "Enter", `/cd ${cwd}`, "Enter"]);
@@ -618,9 +618,9 @@ test("only start answers a trust dialog, and the others name it", async (t) => {
   await run(start, "app");
   const before = typed().length;
   for (const [command, ...args] of [
-    [regroup, "app"],
-    [sessions, "status", "app"],
-    [sessions, "instructions", "--send", "app"],
+    [regroup, "--session", "app"],
+    [sessions, "status", "--session", "app"],
+    [sessions, "instructions", "send", "--session", "app"],
   ] as [typeof start, ...string[]][]) {
     // eslint-disable-next-line no-await-in-loop
     const { report } = await run(command, ...args);

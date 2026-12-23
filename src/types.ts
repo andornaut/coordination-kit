@@ -268,19 +268,16 @@ export interface LastRegroup {
 export interface Request {
   command: string;
   help: boolean;
+  /** The selected crews: crew addresses, and apps, which mean all their crews. */
+  addresses: string[];
   /** The selected sessions. */
   names: string[];
-  /** start: the selected crews. */
-  crews: string[];
-  /** Select the sessions of one crew, of one harness, or of both together. */
-  crew?: string;
+  /** Keep only the sessions of one harness. */
   harness?: Harness;
   /** Select every session. */
   all: boolean;
   root: string | undefined;
   format: "text" | "json";
-  /** instructions: send them. */
-  send: boolean;
   /** start: the least number of sessions of the harness in each crew. */
   count: number;
   /** stop and restart: interrupt a running turn at once. */
@@ -358,6 +355,8 @@ export interface Ports {
   dk?: DkPort;
   env?: Env;
   output?: (text: string) => void;
+  /** Prints to stderr, why an action was not done. */
+  errorOutput?: (text: string) => void;
   readFile?: (path: string, encoding: "utf8") => string;
   readWorkspaceSettings?: (root: string) => WorkspaceSettings;
   processes?: () => ProcessInfo[];

@@ -132,7 +132,7 @@ test("invalid checkout settings are reported by file without their contents", (t
     write(`{"${secret}": ${secret}`);
     const found = checkoutProblem("app", cwd, env);
     assert.equal(found?.code, "checkout-settings-invalid");
-    assert.match(found.message, /^app: \/.*settings(?:\.local)?\.json: /);
+    assert.match(found.message, /^\/.*settings(?:\.local)?\.json: /);
     assert.doesNotMatch(found.message, /SECRET/);
     write({});
   }

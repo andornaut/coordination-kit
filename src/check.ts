@@ -1,9 +1,10 @@
-// `check [NAME...]`: read-only configuration check. It validates workspace-kit.json, the kits
+// `check [ADDRESS...]`: read-only configuration check. It validates workspace-kit.json, the kits
 // installed at the workspace root, the selected crews' working directories, what the selected Claude
 // sessions need to launch, and the notify addresses, then runs `coordination-kit check` and, unless
 // delivery.managed is false, `delivery-kit check --root ROOT`, and lists their problems and warnings.
 // It reads no runtime state: no process, pane, conversation or Coordination Kit store.
 import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 
 import { claudeLaunchProblems } from "./claude-launch.ts";
 import { EXIT_OK, EXIT_PROBLEMS, workspaceRoot } from "./command-line.ts";
@@ -27,28 +28,33 @@ import { readWorkspaceSettings } from "./workspace-settings.ts";
 export function runCheck(ports: Ports, request: Request): number {
   const root = workspaceRoot(ports.env ?? process.env, request);
   const problems: Problem[] = [];
-  // A refusal, such as a missing workspace-kit.json, stops the check; any other failure is a problem.
-  const attempt = <T>(code: ProblemCode, action: () => T): T | null => {
+  // A missing workspace-kit.json stops the check; any other failure is a problem.
+  const attempt = <T>(code: ProblemCode, subject: string, action: () => T): T | null => {
     try {
       return action();
     } catch (error) {
-      if (error instanceof Refusal) {
+      if (error instanceof Refusal && error.code === "config-missing") {
         throw error;
       }
-      problems.push(problem(code, errorMessage(error)));
+      problems.push(problem(code, errorMessage(error), subject));
       return null;
     }
   };
-  const settings: WorkspaceSettings | null = attempt("settings-invalid", () =>
-    ports.readWorkspaceSettings
-      ? ports.readWorkspaceSettings(root)
-      : readWorkspaceSettings(root, ports.readFile),
+  const settings: WorkspaceSettings | null = attempt(
+    "config-invalid",
+    resolve(root, "workspace-kit.json"),
+    () =>
+      ports.readWorkspaceSettings
+        ? ports.readWorkspaceSettings(root)
+        : readWorkspaceSettings(root, ports.readFile),
   );
-  const crewList = attempt("crew-list-unavailable", () => readCrewList(ports, root));
+  const crewList = attempt("crew-list-unavailable", "coordination-kit", () =>
+    readCrewList(ports, root),
+  );
   if (crewList) {
     for (const { address, cwd } of selectedCrews(crewList, request)) {
       if (!existsSync(cwd)) {
-        const message = `${address}: working directory missing: ${cwd}`;
+        const message = `working directory missing: ${cwd}`;
         problems.push(problem("working-directory-missing", message, address));
       }
     }
@@ -70,7 +76,11 @@ export function runCheck(ports: Ports, request: Request): number {
   const warnings: Problem[] = [];
   if ("error" in coordination) {
     problems.push(
-      problem("coordination-check-failed", `coordination-kit check failed: ${coordination.error}`),
+      problem(
+        "coordination-check-failed",
+        `check failed: ${coordination.error}`,
+        "coordination-kit",
+      ),
     );
   } else {
     problems.push(...coordination.problems);
@@ -80,12 +90,14 @@ export function runCheck(ports: Ports, request: Request): number {
   // reports as a problem. Unreadable settings still run the check.
   const delivery = settings?.deliveryManaged === false ? null : deliveryCheck(ports, root);
   if (delivery && "error" in delivery) {
-    problems.push(problem("delivery-check-failed", `delivery-kit check failed: ${delivery.error}`));
+    problems.push(
+      problem("delivery-check-failed", `check failed: ${delivery.error}`, "delivery-kit"),
+    );
   } else if (delivery) {
     problems.push(...delivery.problems);
     warnings.push(...delivery.warnings);
   }
-  printReport(ports, request, {
+  printReport(ports, request, "answer", {
     schema: 3,
     ok: !problems.length,
     revision: crewList?.revision ?? null,

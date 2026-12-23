@@ -278,15 +278,13 @@ export function sessionProblems(
   const { cwd, launchCwd, mode, name, state } = session;
   const problems: Problem[] = [];
   if (state === "blocked") {
-    problems.push(
-      problem(session.problemCode ?? "session-blocked", `${name}: ${session.reason}`, name),
-    );
+    problems.push(problem(session.problemCode ?? "session-blocked", String(session.reason), name));
   }
   if (state === "live" && !remoteMatches(settings, session)) {
     problems.push(
       problem(
         "remote-configuration-mismatch",
-        `${name}: live frontend lacks matching remote configuration. To apply it, ${restartCommand(name)}`,
+        `live frontend lacks matching remote configuration. To apply it, ${restartCommand(name)}`,
         name,
       ),
     );
@@ -295,15 +293,13 @@ export function sessionProblems(
     problems.push(
       problem(
         "mode-mismatch",
-        `${name}: live frontend does not run in the configured ${mode} mode. To apply it, ${restartCommand(name)}`,
+        `live frontend does not run in the configured ${mode} mode. To apply it, ${restartCommand(name)}`,
         name,
       ),
     );
   }
   if (!existsSync(cwd)) {
-    problems.push(
-      problem("working-directory-missing", `${name}: working directory missing: ${cwd}`, name),
-    );
+    problems.push(problem("working-directory-missing", `working directory missing: ${cwd}`, name));
   }
   if (state !== "live") {
     try {

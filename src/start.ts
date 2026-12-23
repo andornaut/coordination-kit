@@ -14,7 +14,9 @@ import {
   crewEntry,
   joinCrew,
   launchDecision,
+  namedCrews,
   readCrewList,
+  selectedSessions,
   sessionEntry,
   workspaceLayout,
 } from "./coordination-cli.ts";
@@ -455,7 +457,7 @@ async function fillCrews(
       problems.push(
         problem(
           problemCodeOf(error) ?? "session-not-created",
-          `${crew}: no ${harness} session created: ${errorMessage(error)}`,
+          `no ${harness} session created: ${errorMessage(error)}`,
           crew,
         ),
       );
@@ -506,9 +508,7 @@ const notices = (
 ): Problem[] =>
   results.flatMap((result) => {
     const found = reason(result);
-    return found === undefined
-      ? []
-      : [problem(code, `${result.name}: ${text}: ${found}`, result.name)];
+    return found === undefined ? [] : [problem(code, `${text}: ${found}`, result.name)];
   });
 
 function mergePrompts(results: SessionResult[], prompts: PromptItem[]): SessionResult[] {
@@ -700,9 +700,7 @@ function startProblems(
       .map(({ name, orientation }) => unsentProblem(name, orientation)),
     ...report
       .filter(({ regroup }) => regroup?.action === "failed")
-      .map(({ name, regroup }) =>
-        problem("regroup-failed", `${name}: ${String(regroup?.reason)}`, name),
-      ),
+      .map(({ name, regroup }) => problem("regroup-failed", String(regroup?.reason), name)),
     ...unverifiedGroupProblems(
       // A Codex conversation that is not idle at its launch keeps its earlier directory.
       report.map((result) => {
@@ -764,7 +762,9 @@ async function resumeWakes(
     const reason = errorMessage(error);
     return {
       wakes: { paused: true, resumed: false, reason },
-      problems: [problem("wakes-not-resumed", `wakes not resumed: ${reason}. Run the start again`)],
+      problems: [
+        problem("wakes-not-resumed", `not resumed: ${reason}. Run the start again`, "wakes"),
+      ],
     };
   }
 }
@@ -812,23 +812,16 @@ export async function startSessions(
   const root = workspaceRoot(env, request);
   const settings = readWorkspaceSettings(root, ports.readFile);
   // Only a start of the whole workspace manages the runner.
-  const whole = !request.crews.length;
+  const whole = !request.addresses.length && !request.names.length;
   const wake = workspaceWakeControl(root, ports);
   const { stateDir } = workspaceLayout({ root });
   return withWorkspaceLifecycle({ stateDir }, async () => {
     // Read under the lock, so that two starts do not both add a session.
     const before = readCrewList(ports, root);
-    const crews = (whole ? Object.keys(before.crews) : request.crews).map(
-      (crew) => crewEntry(before, crew).address,
-    );
+    const crews = namedCrews(before, request).map(({ address }) => address);
     assertNotifyAddresses(before, settings.deliveryNotify);
     const select = (crewList: CrewList) =>
-      crews
-        .flatMap((crew) => crewEntry(crewList, crew).sessions)
-        .filter((name) => !request.names.length || request.names.includes(name))
-        .map((name) => sessionEntry(crewList, name))
-        .filter(({ harness }) => request.harness === undefined || harness === request.harness)
-        .sort((a, b) => (a.name < b.name ? -1 : 1));
+      selectedSessions(crewList, request).map((name) => sessionEntry(crewList, name));
     const existing = select(before);
     if (!existing.length && request.harness === undefined) {
       throw new Error(

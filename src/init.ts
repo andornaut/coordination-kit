@@ -19,6 +19,7 @@ import workspacePackage from "../package.json" with { type: "json" };
 import { runCheck } from "./check.ts";
 import { ckJson } from "./coordination-cli.ts";
 import { kitProblems, kitVersions } from "./installed-kits.ts";
+import type { Problem } from "./problems.ts";
 import { Refusal } from "./refusal.ts";
 import { printReport } from "./report.ts";
 import { quote } from "./shell-quote.ts";
@@ -51,7 +52,7 @@ const CLIENTS: Record<Harness, string> = {
 /** The resolved directory when it is the top of a primary Git checkout, else a refusal. */
 function primaryCheckout(path: string): string {
   const refuse = (reason: string) =>
-    new Refusal("not-a-primary-checkout", `${path}: ${reason}`, { path, reason });
+    new Refusal("checkout-not-primary", `${path}: ${reason}`, { path });
   if (!existsSync(path) || !statSync(path).isDirectory()) {
     throw refuse("not a directory");
   }
@@ -96,7 +97,7 @@ function readObject(path: string): Json | null {
     reason = errorMessage(error);
   }
   if (!isObject(value)) {
-    throw new Refusal("file-invalid", `${path}: ${reason}`, { path, reason });
+    throw new Refusal("config-invalid", `${path}: ${reason}`, { path });
   }
   return value;
 }
@@ -152,7 +153,7 @@ function addApps(
 ): { apps: Json; report: AppReport[] } {
   if (config !== null && (config.schema !== COORDINATION_SCHEMA || !isObject(config.apps))) {
     const reason = `needs schema ${COORDINATION_SCHEMA} and apps`;
-    throw new Refusal("file-invalid", `${file}: ${reason}`, { path: file, reason });
+    throw new Refusal("config-invalid", `${file}: ${reason}`, { path: file });
   }
   const apps: Json = { ...(config?.apps as Json | undefined) };
   const pathOf = (app: unknown) =>
@@ -176,7 +177,6 @@ function addApps(
       const reason = id ? `app ID ${id} is taken` : "its name gives no app ID";
       throw new Refusal("app-id-unavailable", `${directory}: ${reason}. Add it to ${file}`, {
         path: directory,
-        reason,
       });
     }
     const ids = [...Object.keys(apps), ...directories.map(appId)].filter((other) => other !== id);
@@ -244,8 +244,8 @@ export function runInit(ports: Ports, request: Request): number {
   );
   const wrong = kitProblems(kits).filter(({ code }) => code !== "kit-missing");
   if (wrong.length) {
-    const reason = wrong.map(({ message }) => message).join("; ");
-    throw new Refusal("kits-incompatible", reason, { reason });
+    const reason = wrong.map(({ message, subject }) => `${subject}: ${message}`).join("; ");
+    throw new Refusal("kit-unsupported", reason);
   }
 
   const changed: string[] = [];
@@ -318,15 +318,14 @@ export function runInit(ports: Ports, request: Request): number {
     : (harnesses.length ? harnesses : ["HARNESS"]).map(
         (name) => `${kit} start --harness ${name} ${at}`,
       );
-  printReport(ports, request, {
+  printReport(ports, request, "cause", {
     schema: 2,
-    ok: code === 0,
     root,
     apps: report,
     kits: kitVersions(root),
     changed,
-    problems: check.problems,
-    warnings: check.warnings,
+    problems: check.problems as Problem[],
+    warnings: check.warnings as Problem[],
     next,
   });
   return code;

@@ -1,4 +1,6 @@
-import { jsonArgs, operatorEnv, processFailure, runKit } from "./coordination-cli.ts";
+import { resolve } from "node:path";
+
+import { jsonArgs, kitRefusal, operatorEnv, processFailure, runKit } from "./coordination-cli.ts";
 import { deliveryCli, installedCli } from "./installed-kits.ts";
 import { normaliseProblems, type Problem, problem } from "./problems.ts";
 import type { CrewList, DkPort, Env, Json, Ports, ProcessResult } from "./types.ts";
@@ -23,7 +25,11 @@ export function notifyProblems(crewList: CrewList, notify: string[]): Problem[] 
         !Object.hasOwn(crewList.crews, address) && !Object.hasOwn(crewList.apps, address),
     )
     .map((address) =>
-      problem("notify-address-unknown", `Unknown address in delivery.notify: ${address}`, address),
+      problem(
+        "notify-address-unknown",
+        `no crew or app ${address}`,
+        `${resolve(crewList.root, "workspace-kit.json")}#/delivery/notify`,
+      ),
     );
 }
 
@@ -31,7 +37,7 @@ export function notifyProblems(crewList: CrewList, notify: string[]): Problem[] 
 export function assertNotifyAddresses(crewList: CrewList, notify: string[]): void {
   const [first] = notifyProblems(crewList, notify);
   if (first) {
-    throw new Error(first.message);
+    throw new Error(`${first.subject}: ${first.message}`);
   }
 }
 
@@ -176,18 +182,6 @@ function startReceiptPid(receipt: unknown): number | null {
 // holds the root's locks.
 const startRefused = 3;
 
-/** The refusal line, the last line on stderr: `{"error": CODE, "reason"?: TEXT, ...subject}`. */
-function refusal(result: ProcessResult): { error: string; reason?: unknown } | null {
-  try {
-    const line: unknown = JSON.parse((result.stderr ?? "").trim().split("\n").at(-1) ?? "");
-    return isObject(line) && typeof line.error === "string"
-      ? (line as { error: string; reason?: unknown })
-      : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Run `delivery-kit runner start` and return the PID of its exact startup receipt.
  * Throws when Delivery Kit refuses (a runner holds the locks), fails or prints
@@ -202,12 +196,12 @@ export function startRunner(
   const args = dkCommand.start(root, notify);
   const result = ports.dk(args, env);
   if (!result.error && result.status === startRefused) {
-    const refused = refusal(result);
-    const detail = typeof refused?.reason === "string" ? refused.reason : processFailure(result);
+    const refused = kitRefusal(result);
+    const detail = refused?.reason ?? processFailure(result);
     throw new Error(
       refused?.error === "runner-active"
         ? `Delivery Kit refused to start: a root runner holds the root's locks (${detail})`
-        : `Delivery Kit refused to start: ${refused?.error ?? "refused"} (${detail})`,
+        : `Delivery Kit refused to start: ${processFailure(result)}`,
     );
   }
   const pid = startReceiptPid(parseDkResult(args, result));
@@ -270,14 +264,19 @@ function parseDkResult(args: string[], result: ProcessResult): unknown {
   }
 }
 
-/** Run one Delivery Kit command and parse its JSON stdout; throw unless it exits 0. */
-function dkJson(ports: { dk: DkPort }, args: string[], env: Env): unknown {
-  return parseDkResult(args, ports.dk(args, env));
+/** The report of `delivery-kit status`, which it prints also when it exits non-zero over a source. */
+function dkStatus(ports: { dk: DkPort }, root: string, env: Env): unknown {
+  const args = dkCommand.status(root);
+  const result = ports.dk(args, env);
+  return parseDkResult(
+    args,
+    !result.error && result.stdout?.trim() ? { ...result, status: 0 } : result,
+  );
 }
 
 /** The root runner's status fields. */
 export function runnerStatus(ports: { dk: DkPort }, root: string, env: Env): RunnerStatus {
-  return rootRunner(dkJson(ports, dkCommand.status(root), env));
+  return rootRunner(dkStatus(ports, root, env));
 }
 
 // `runner stop` waits its default 15 minutes for every app to be idle and 150 seconds more for
@@ -407,7 +406,7 @@ function observeRunner(runner: RunnerStatus) {
 export function deliveryDiagnostics(ports: Ports, root: string): { runner: Json; apps: Json[] } {
   const env = runnerEnv(ports.env ?? process.env);
   try {
-    const status = dkJson({ dk: ports.dk ?? workspaceDk(root, 3000) }, dkCommand.status(root), env);
+    const status = dkStatus({ dk: ports.dk ?? workspaceDk(root, 3000) }, root, env);
     const runner = observeRunner(rootRunner(status));
     const apps: unknown[] =
       isObject(status) && Array.isArray(status.apps) ? (status.apps as unknown[]) : [];

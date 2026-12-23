@@ -35,24 +35,23 @@ import { errorMessage } from "./values.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 /**
- * Run a parsed `status` or `instructions`. Both print one report and exit 0, except that
- * `instructions --send` exits 1 when it reports an orientation as not-sent or unavailable.
+ * Run a parsed `status`, `instructions write` or `instructions send`. `status` exits 1 when it could not
+ * read a source, and `instructions send` when a session did not get its instructions.
  */
 export async function runSessionCommand(ports: Ports, request: Request): Promise<number> {
   const { command } = request;
-  if (command !== "status" && command !== "instructions") {
-    throw new Error(`Run workspace-kit ${command} through its own entry point`);
-  }
   const root = workspaceRoot(ports.env ?? process.env, request);
   const settings = (ports.readWorkspaceSettings ?? readWorkspaceSettings)(root);
   const context = sessionContext(ports, settings, readCrewList(ports, root));
-  const report =
-    command === "status"
-      ? await statusReport(context, request)
-      : instructionsReport(context, request);
-  printReport(ports, request, report);
-  const unsent = report.sessions.some(({ orientation }) => isUnsent(orientation));
-  return request.send && unsent ? EXIT_PROBLEMS : EXIT_OK;
+  if (command === "status") {
+    const report = await statusReport(context, request);
+    printReport(ports, request, "answer", report);
+    return report.complete ? EXIT_OK : EXIT_PROBLEMS;
+  }
+  const send = command === "instructions send";
+  const report = instructionsReport(context, request, send);
+  printReport(ports, request, send ? "cause" : "answer", report);
+  return report.sessions.some(({ orientation }) => isUnsent(orientation)) ? EXIT_PROBLEMS : EXIT_OK;
 }
 
 /** Whether an attempt to send a session's instructions did not store them. */
@@ -62,7 +61,7 @@ export const isUnsent = (orientation: Orientation | undefined): boolean =>
 export const unsentProblem = (name: string, orientation: Orientation | undefined): Problem =>
   problem(
     "instructions-not-sent",
-    `${name}: startup instructions not sent: ${String(orientation?.reason)}. ${sendInstructionsAction(name)}`,
+    `startup instructions not sent: ${String(orientation?.reason)}. ${sendInstructionsAction(name)}`,
     name,
   );
 
@@ -75,10 +74,10 @@ export function unverifiedGroupProblems(
     .map(({ group, name, regroup }) =>
       problem(
         "group-unverified",
-        `${name}: the session's group in its app is not verified: ${String(group?.reason)}. ${
+        `the session's group in its app is not verified: ${String(group?.reason)}. ${
           regroup?.action === "scheduled"
             ? "A regroup is scheduled for when the session is idle"
-            : `Run workspace-kit regroup ${name}`
+            : `Run workspace-kit regroup --session ${name}`
         }`,
         name,
       ),
@@ -97,8 +96,8 @@ const reportHead = ({ crewList }: SessionContext) => ({
   codexControlSocket: crewList.codexControlSocket,
 });
 
-/** Write the startup instructions of the selected sessions, and send them with --send. */
-function instructionsReport(context: SessionContext, request: Request) {
+/** Write the startup instructions of the selected sessions, and with SEND send them. */
+function instructionsReport(context: SessionContext, request: Request, send: boolean) {
   const { crewList, ports, settings, stateDir } = context;
   const observed = observeSessions(
     crewList,
@@ -116,9 +115,7 @@ function instructionsReport(context: SessionContext, request: Request) {
     return {
       ...reportedSession(session),
       instructions: startupInstructions(crewList, session, work),
-      ...(request.send
-        ? { orientation: sendInstructions(context, session.name, work, "request") }
-        : {}),
+      ...(send ? { orientation: sendInstructions(context, session.name, work, "request") } : {}),
     };
   });
   // After the send, so that an exit status of 1 comes with its problem.
@@ -193,7 +190,7 @@ async function statusReport(context: SessionContext, request: Request) {
     }
   } catch (error) {
     complete = false;
-    problems.push(problem("crew-check-unavailable", errorMessage(error)));
+    problems.push(problem("crew-check-unavailable", errorMessage(error), "coordination-kit"));
   }
   // One `coordination-kit status` gives the store and the wake pause.
   const store = readCoordinationStore(ports, root);
@@ -209,7 +206,7 @@ async function statusReport(context: SessionContext, request: Request) {
   }
   if (paused === null) {
     complete = false;
-    problems.push(problem("wakes-unavailable", pauseFailure));
+    problems.push(problem("wakes-unavailable", pauseFailure, "wakes"));
   }
   const coordination = countCoordination(crews, store);
   if (coordination.status === "unavailable") {
@@ -217,7 +214,8 @@ async function statusReport(context: SessionContext, request: Request) {
     problems.push(
       problem(
         "coordination-unavailable",
-        `coordination-kit status unavailable: ${String(coordination.reason)}`,
+        `status unavailable: ${String(coordination.reason)}`,
+        "coordination-kit",
       ),
     );
   }
@@ -227,7 +225,8 @@ async function statusReport(context: SessionContext, request: Request) {
     problems.push(
       problem(
         "delivery-unavailable",
-        `delivery-kit status unavailable: ${String(delivery.runner.reason)}`,
+        `status unavailable: ${String(delivery.runner.reason)}`,
+        "delivery-kit",
       ),
     );
   }

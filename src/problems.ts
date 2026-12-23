@@ -6,12 +6,11 @@ import { isObject } from "./values.ts";
 
 /** Workspace Kit's own stable problem codes. docs/reference/commands.md describes each. */
 export type ProblemCode =
-  | "settings-invalid"
+  | "config-invalid"
   | "crew-list-unavailable"
   | "kit-missing"
   | "kit-unreadable"
-  | "kit-interface"
-  | "kit-peer-range"
+  | "kit-unsupported"
   | "notify-address-unknown"
   | "coordination-check-failed"
   | "delivery-check-failed"
@@ -48,7 +47,10 @@ export interface Problem {
   /** A ProblemCode, or the code of a problem that a Coordination Kit or Delivery Kit check reports. */
   code: string;
   message: string;
-  /** The session name, crew address or app the problem concerns. */
+  /**
+   * The most specific thing to fix: a session name, crew address, app, kit or file. Workspace Kit always
+   * gives it.
+   */
   subject?: string;
   /**
    * The file a kit's problem concerns: relative to the subject app's directory, else to the root,
@@ -59,16 +61,19 @@ export interface Problem {
   line?: number;
 }
 
-export function problem(code: ProblemCode, message: string, subject?: string): Problem {
-  return subject === undefined ? { code, message } : { code, message, subject };
-}
+export const problem = (code: ProblemCode, message: string, subject: string): Problem => ({
+  code,
+  message,
+  subject,
+});
 
 /** The command that applies the settings and installed kits to the session NAME. */
-export const restartCommand = (name: string): string => `run workspace-kit restart ${name}`;
+export const restartCommand = (name: string): string =>
+  `run workspace-kit restart --session ${name}`;
 
 /** What to do when the session NAME did not get its startup instructions. A repeat sends them once. */
 export const sendInstructionsAction = (name: string): string =>
-  `Run workspace-kit instructions --send ${name}`;
+  `Run workspace-kit instructions send --session ${name}`;
 
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 

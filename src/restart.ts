@@ -13,7 +13,7 @@ export async function runRestart(ports: Ports, request: Request): Promise<number
     return EXIT_OK;
   }
   const { sessions } = stopped;
-  // A start without a session or a crew would take the whole workspace.
+  // A start without a selection would take the whole workspace.
   if (!request.all && !sessions.length) {
     printLifecycle(ports, request, stopped);
     return EXIT_OK;
@@ -22,7 +22,6 @@ export async function runRestart(ports: Ports, request: Request): Promise<number
     command: "start",
     help: false,
     all: false,
-    send: false,
     now: false,
     whenIdle: false,
     count: 1,
@@ -31,7 +30,7 @@ export async function runRestart(ports: Ports, request: Request): Promise<number
     root: request.root,
     format: request.format,
     names: request.all ? [] : sessions.map(({ name }) => name),
-    crews: request.all ? [] : [...new Set(sessions.map(({ crew }) => crew))],
+    addresses: [],
   });
   const report = {
     ...started,

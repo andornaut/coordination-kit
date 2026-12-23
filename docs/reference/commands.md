@@ -3,29 +3,28 @@
 ## Usage
 
 ```text
-workspace-kit COMMAND [ARGUMENT...] [options]
+workspace-kit COMMAND [ADDRESS...] [options]
 workspace-kit help [COMMAND]
-workspace-kit COMMAND --help
-workspace-kit --help
-workspace-kit --version [--json]
+workspace-kit --version
 ```
 
-| Command                                 | Does                                                    | Without a selection                             |
-| --------------------------------------- | ------------------------------------------------------- | ----------------------------------------------- |
-| [`init --app PATH...`](#init)           | Sets up a workspace root, or adds an app to it          | A usage error                                   |
-| [`check [NAME...]`](#check)             | Checks the configuration and kit installs               | Checks every crew                               |
-| [`status [NAME...]`](#status)           | Reports sessions, crews, wakes and the runner           | Reports every session                           |
-| [`pick [NAME...]`](#pick)               | Switches to a verified live session in tmux             | Lists every session                             |
-| [`instructions NAME...`](#instructions) | Writes, and with `--send` sends, startup instructions   | A usage error                                   |
-| [`start [CREW...]`](#start)             | Starts sessions, and with `--harness` creates them      | Starts every crew, the managed runner and wakes |
-| [`restart NAME...`](#restart)           | Stops sessions and starts them again                    | A usage error                                   |
-| [`stop NAME...`](#stop)                 | Ends sessions within a bounded time                     | A usage error                                   |
-| [`regroup NAME...`](#regroup)           | Corrects the group of live sessions in their native app | A usage error                                   |
-| [`rebind --pane %ID`](#rebind)          | Reconciles a managed Codex thread change                | A usage error                                   |
-| [`help [COMMAND]`](#help)               | Prints help                                             | Prints the top-level help                       |
+| Command                               | Does                                                    | Without a selection                             |
+| ------------------------------------- | ------------------------------------------------------- | ----------------------------------------------- |
+| [`init`](#init)                       | Sets up a workspace root, or adds an app to it          | Needs `--app`                                   |
+| [`check`](#check)                     | Checks the configuration and kit installs               | Checks every crew                               |
+| [`status`](#status)                   | Reports sessions, crews, wakes and the runner           | Reports every session                           |
+| [`pick`](#pick)                       | Switches to a verified live session in tmux             | Lists every session                             |
+| [`instructions write`](#instructions) | Writes startup instructions                             | Writes every session's                          |
+| [`instructions send`](#instructions)  | Writes startup instructions and sends them              | A usage error                                   |
+| [`start`](#start)                     | Starts sessions, and with `--harness` creates them      | Starts every crew, the managed runner and wakes |
+| [`restart`](#restart)                 | Stops sessions and starts them again                    | A usage error                                   |
+| [`stop`](#stop)                       | Ends sessions within a bounded time                     | A usage error                                   |
+| [`regroup`](#regroup)                 | Corrects the group of live sessions in their native app | A usage error                                   |
+| [`help`](#help)                       | Prints help                                             | Prints the top-level help                       |
 
-`workspace-kit --help` lists the commands and `workspace-kit COMMAND --help`
-lists each command's options. An unknown command or option is a usage error.
+Kit code runs one more command, [`rebind`](#rebind), which the help does not list.
+
+`workspace-kit --help` lists the commands, and `workspace-kit COMMAND --help` the options of one.
 
 The kits are installed in the workspace root, so `workspace-kit` stands for
 `npx --no-install workspace-kit` in the root. From another directory it is
@@ -34,84 +33,108 @@ The kits are installed in the workspace root, so `workspace-kit` stands for
 
 ### Root
 
-Run Workspace Kit from the workspace root, set `COORDINATION_KIT_ROOT`, or
-pass `--root DIR`. `--root` takes precedence over the variable, and the
-variable over the current directory. Every command except
-[`init`](#init) reads
-[`workspace-kit.json`](configuration.md) at the root.
+The root is `--root DIR`, else `COORDINATION_KIT_ROOT`, else the working directory. A
+directory in a linked worktree means the primary checkout of its repository. Every command
+except [`init`](#init) reads [`workspace-kit.json`](configuration.md) at the root.
 
 ### Selection
 
-`start` takes crew addresses, `APP` or `APP/CREW`, as
-`coordination-kit crew list` prints them. The other commands take sessions, in
-one of three ways:
+```text
+[ADDRESS...] [--session NAME]... [--harness HARNESS]
+```
 
-- `NAME...`: [session names](../design/architecture.md#session-names);
-- `--crew CREW`, `--harness HARNESS` or both: the sessions that match;
-- `--all`: every session.
+- `ADDRESS` is a crew, `APP` or `APP/CREW`, as `coordination-kit crew list` prints it. `APP` alone
+  means every crew of the app.
+- `--session NAME` is one session, by its [name](../design/architecture.md#session-names). It adds
+  to the crews that ADDRESS selects.
+- `--harness HARNESS` keeps only the sessions of that harness: `claude`, `codex`, `mistral`, `pi`
+  or `pi-roam`. For `start` it also [creates](#start) missing ones, so it does not go with
+  `--session`.
+- `--all` is every session. `stop`, `restart`, `regroup` and `instructions send` need it, or
+  another selection.
+
+A session name is never an ADDRESS. When no crew or app has the name, the refusal gives the
+`--session` form.
 
 ### Options
 
-| Option                 | Commands                              | Meaning                                                                                                |
-| ---------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `--root DIR`           | All                                   | The workspace root; see [Root](#root).                                                                 |
-| `--format text\|json`  | All                                   | The [output format](#output-and-exit-status), text by default.                                         |
-| `-h`, `--help`         | All                                   | Show the command's help, or the top-level help without a command.                                      |
-| `--crew CREW`, `--all` | All that select sessions              | See [Selection](#selection).                                                                           |
-| `--harness HARNESS`    | `start`, and all that select sessions | The sessions of `claude`, `codex`, `mistral`, `pi` or `pi-roam`. `start` also creates missing ones.    |
-| `--app PATH`           | `init`                                | The primary checkout of an app. Can be given more than once.                                           |
-| `--count N`            | `start`                               | The least number of sessions of the harness in each crew, from 1 to 99. Defaults to 1.                 |
-| `--trust PATH`         | `start`                               | The user agrees that the harness trusts exactly this [directory](#trust). Can be given more than once. |
-| `--now`                | `stop`, `restart`                     | Interrupt a running turn at once instead of waiting for its end.                                       |
-| `--when-idle`          | `regroup`                             | Wait up to 10 minutes until each session is idle, then regroup it.                                     |
-| `--send`               | `instructions`                        | Send the startup instructions to each verified live session.                                           |
-| `--pane %ID`           | `rebind`                              | The tmux pane of the managed Codex frontend.                                                           |
+| Option                | Commands                                          | Meaning                                                                                                |
+| --------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `--root DIR`          | All                                               | See [Root](#root).                                                                                     |
+| `--format text\|json` | All                                               | The [output format](#output-and-exit-status), text by default.                                         |
+| `-h`, `--help`        | All                                               | Show the command's help, or the top-level help without a command.                                      |
+| `--session NAME`      | All that select sessions                          | See [Selection](#selection). Can be given more than once.                                              |
+| `--all`               | `stop`, `restart`, `regroup`, `instructions send` | See [Selection](#selection).                                                                           |
+| `--harness HARNESS`   | All that select sessions                          | See [Selection](#selection).                                                                           |
+| `--app PATH`          | `init`                                            | The primary checkout of an app. Can be given more than once.                                           |
+| `--count N`           | `start`                                           | The least number of sessions of the harness in each crew, from 1 to 99. Defaults to 1.                 |
+| `--trust PATH`        | `start`                                           | The user agrees that the harness trusts exactly this [directory](#trust). Can be given more than once. |
+| `--now`               | `stop`, `restart`                                 | Interrupt a running turn at once instead of waiting for its end.                                       |
+| `--when-idle`         | `regroup`                                         | Wait up to 10 minutes until each session is idle, then regroup it.                                     |
+| `--pane %ID`          | `rebind`                                          | The tmux pane of the managed Codex frontend.                                                           |
 
 `--root`, `--format`, `--help` and `--version` are global: they may come
 before or after the command, anywhere before `--`.
 `workspace-kit --root DIR status` and `workspace-kit status --root DIR` are
 the same. Each other option belongs to the commands listed above.
-`--version` takes only `--json`.
 
 ### Output and exit status
 
-Commands that report results print one report on stdout. It is short text by
-default, for the person or agent that ran the command: the sessions, what is open
-in their crews, the wakes, the problems and any next command. The text can change
-in any release. `--format json` prints the whole report for a tool. This reference
-gives the fields of that report. Its `schema` is 4
-for `instructions`, 2 for `init` and `rebind`, and 3
-for the others. A report's `schema` rises when one of its fields changes its shape or
-is removed, and not when a field is added. `rebind`, which a tmux hook runs, always prints
-JSON. `pick`, `help`, `--help` and `--version` always print text. A usage error prints two lines on stderr, the message
-and a hint, and never the full usage:
+Commands that report results print one report on stdout. It is short text by default, for the
+person or agent that ran the command. The text can change in any release. `--format json` prints
+the whole report as one line for a program, and this reference gives its fields. `schema` comes
+first: 4 for `instructions write` and `instructions send`, 2 for `init` and `rebind`, and 3 for the
+others. It rises when a field changes its shape or is removed, and not when a field is added. `ok`
+is `true` when `problems` is empty. `rebind`, which a tmux hook runs, always prints JSON. `pick` and
+`help` always print text.
+
+stdout has the answer to what was asked, and stderr has why a command did not do it. In text, each
+[problem](#problems) is one line, and nothing is on both:
+
+- `check`, `status` and `instructions write` print problems and warnings on stdout, and then their
+  count, such as `2 problems, 1 warning` or `No problems`;
+- `init`, `start`, `stop`, `restart`, `regroup` and `instructions send` print on stdout what they
+  did, and problems and warnings on stderr.
+
+A usage error prints the message and a hint on stderr, and never the value of an option:
 
 ```text
-workspace-kit: Unknown option --bogus for start
+workspace-kit: unknown option --bogus
 Hint: run workspace-kit start --help
 ```
 
-The hint names the command when one is known, else it is
-`Hint: run workspace-kit --help`. A failure prints `workspace-kit: MESSAGE`
-on stderr. A refusal prints `workspace-kit: MESSAGE [CODE]` on stderr, or one JSON
-line with `--format json`.
+A failure prints `workspace-kit: MESSAGE` on stderr. A refusal prints
+`workspace-kit: REASON (CODE)`, or with `--format json` one line `{"error": CODE, "reason": REASON}`
+with the fields below.
 
-| Exit | Meaning                                                                                                                                                                                                                                                                                  |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | Success. `status` always exits 0 after printing its report, even with `complete: false`, and `instructions` does unless `--send` reports an orientation as `not-sent` or `unavailable`.                                                                                                  |
-| 1    | `init`, `check`, `start`, `restart`, `regroup` or `stop` lists [problems](#problems), `rebind` reports the pane as `unverified`, `instructions --send` reports an orientation as `not-sent` or `unavailable`, or a command failed.                                                       |
-| 2    | Usage error.                                                                                                                                                                                                                                                                             |
-| 3    | Refusal, here as with `--format json`: `workspace-kit.json` is missing (`{"error": "config-missing", "path": PATH}`), a session is unknown (`{"error": "unknown-session", "session": NAME}`), a crew is unknown (`{"error": "unknown-crew", "crew": CREW}`), or `init` [refuses](#init). |
+| Exit | Meaning                                                                                                                                                            |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0    | Success                                                                                                                                                            |
+| 1    | The command found or had problems, or it failed. For `status`, only a source that it [could not read](#status) counts, and for `instructions write` only a failure |
+| 2    | Usage error                                                                                                                                                        |
+| 3    | Refusal                                                                                                                                                            |
 
-| Command            | Report                                                                                                                                                                                 |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `check`            | `ok`, `revision`, `kits`, `coordination.check`, `delivery` (`managed` and `check`), `problems` and `warnings`                                                                          |
-| `status`           | `complete`, `revision`, `verification`, `codexControlSocket`, `crewCheck`, `wakes`, `coordination`, `delivery` (`managed`, `runner` and `apps`), `sessions`, `problems` and `warnings` |
-| `instructions`     | `revision`, `verification`, `codexControlSocket`, `sessions` with each session's `instructions` (`path` and `hash`) and, with `--send`, its `orientation`, `problems` and `warnings`   |
-| `start`, `restart` | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`), any `detachedOutput`, `problems` and `warnings`                                                                  |
-| `regroup`          | `sessions` (`name`, `harness`, `action`, `reason`, `group` and any `orientation`), any `detachedOutput`, `problems` and `warnings`                                                     |
-| `stop`             | `sessions`, `runner`, `wakes` (`paused`), any `detachedOutput`, `problems` and `warnings`                                                                                              |
-| `init`, `rebind`   | See [`init`](#init) and [`rebind`](#rebind)                                                                                                                                            |
+| Refusal           | Field     | Meaning                                                                                             |
+| ----------------- | --------- | --------------------------------------------------------------------------------------------------- |
+| `config-missing`  | `path`    | `workspace-kit.json` is missing                                                                     |
+| `config-invalid`  | `path`    | `workspace-kit.json` is invalid                                                                     |
+| `address-unknown` | `address` | No crew or app has the ADDRESS                                                                      |
+| `session-unknown` | `session` | No session has the name                                                                             |
+| `kit-missing`     |           | A kit that the command needs is not installed                                                       |
+| `kit-unreadable`  |           | A needed kit's `package.json` cannot be read                                                        |
+| `kit-unsupported` |           | A needed kit is outside the [versions](../design/architecture.md#compatibility) that this one reads |
+
+[`init`](#init) has its own refusals.
+
+| Command                                   | Report                                                                                                                                                                                 |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check`                                   | `revision`, `kits`, `coordination.check`, `delivery` (`managed` and `check`), `problems` and `warnings`                                                                                |
+| `status`                                  | `complete`, `revision`, `verification`, `codexControlSocket`, `crewCheck`, `wakes`, `coordination`, `delivery` (`managed`, `runner` and `apps`), `sessions`, `problems` and `warnings` |
+| `instructions write`, `instructions send` | `revision`, `verification`, `codexControlSocket`, `sessions` with each session's `instructions` (`path` and `hash`) and, after a send, its `orientation`, `problems` and `warnings`    |
+| `start`, `restart`                        | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`), any `detachedOutput`, `problems` and `warnings`                                                                  |
+| `regroup`                                 | `sessions` (`name`, `harness`, `action`, `reason`, `group` and any `orientation`), any `detachedOutput`, `problems` and `warnings`                                                     |
+| `stop`                                    | `sessions`, `runner`, `wakes` (`paused`), any `detachedOutput`, `problems` and `warnings`                                                                                              |
+| `init`, `rebind`                          | See [`init`](#init) and [`rebind`](#rebind)                                                                                                                                            |
 
 `verification` in the `status` and `instructions` reports is a fixed note:
 the native project, pending questions, quota and Remote Control
@@ -123,18 +146,25 @@ elsewhere, `launchCwd`. A blocked session has a `reason`.
 
 ### Problems
 
-`problems` and `warnings` are lists of `{code, message, subject, path, line}`
-objects. `code` is stable, `message` is for people, and `subject` is the
-session, crew or app the entry concerns, absent when it concerns none. `path` and
-`line` appear only on entries from Coordination Kit or Delivery Kit that give
-them:
+`problems` and `warnings` are lists of `{code, message, subject, path, line}` objects. `code` is
+stable and `message` is for people. `subject` is what to fix: a session, crew, app, kit or file.
+Workspace Kit's own entries always have it. `path` and `line` appear only on entries from
+Coordination Kit or Delivery Kit that give them:
 
 ```json
 {
   "code": "working-directory-missing",
-  "message": "example-tech: working directory missing: /workspace/tech",
-  "subject": "example-tech"
+  "message": "working directory missing: /workspace/tech",
+  "subject": "example/tech"
 }
+```
+
+The text form is one line, which starts with `error` for a problem and `warning` for a warning. A
+path that is relative to an app follows the app:
+
+```text
+error: example/tech: working directory missing: /workspace/tech (working-directory-missing)
+error: ada:docs/work/ada-0001.md:3: MESSAGE (CODE)
 ```
 
 `check` lists the problems and warnings of
@@ -149,12 +179,11 @@ Workspace Kit's own codes.
 
 | Code                             | Commands                                   | Meaning                                                                                                                                                                                                                                                                    |
 | -------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `settings-invalid`               | `check`                                    | `workspace-kit.json` is invalid.                                                                                                                                                                                                                                           |
+| `config-invalid`                 | `check`                                    | `workspace-kit.json` is invalid.                                                                                                                                                                                                                                           |
 | `crew-list-unavailable`          | `check`                                    | `coordination-kit crew list` failed.                                                                                                                                                                                                                                       |
 | `kit-missing`                    | `check`                                    | A kit is not installed at the workspace root.                                                                                                                                                                                                                              |
 | `kit-unreadable`                 | `check`                                    | A kit's installed `package.json` cannot be read.                                                                                                                                                                                                                           |
-| `kit-peer-range`                 | `check`                                    | An installed kit is outside its peer range.                                                                                                                                                                                                                                |
-| `kit-interface`                  | `check`                                    | The installed Coordination Kit has an interface number that this version does not read.                                                                                                                                                                                    |
+| `kit-unsupported`                | `check`                                    | An installed kit is outside its peer range, or the installed Coordination Kit has an interface number that this version does not read.                                                                                                                                     |
 | `notify-address-unknown`         | `check`                                    | A `delivery.notify` entry is neither a crew address nor an app.                                                                                                                                                                                                            |
 | `coordination-check-failed`      | `check`                                    | `coordination-kit check` did not run.                                                                                                                                                                                                                                      |
 | `delivery-check-failed`          | `check`                                    | `delivery-kit check` did not run.                                                                                                                                                                                                                                          |
@@ -190,12 +219,12 @@ Workspace Kit's own codes.
 ## init
 
 ```text
-workspace-kit init --app PATH... [--root DIR]
+workspace-kit init --app PATH [--app PATH]... [--root DIR]
 ```
 
 Sets up a workspace root and registers each PATH as an app. The root and each
 PATH must be the top of a primary Git checkout, not a linked worktree. The root
-is `--root` or the current directory. `COORDINATION_KIT_ROOT` is not read,
+is `--root` or the working directory. `COORDINATION_KIT_ROOT` is not read,
 because in an agent's session it names that session's workspace.
 
 `init` does the following, and leaves alone what is there already:
@@ -227,17 +256,17 @@ It commits nothing, starts no session and answers no trust prompt.
 
 `init` exits 3 before it changes anything with one of these refusals:
 
-| Error                    | Meaning                                                                                              |
-| ------------------------ | ---------------------------------------------------------------------------------------------------- |
-| `not-a-primary-checkout` | The root or a PATH is not the top of a primary Git checkout                                          |
-| `file-invalid`           | A JSON file in the root cannot be read, or `coordination-kit.json` has another `schema`              |
-| `app-id-unavailable`     | Another app has the ID, or the directory's name gives none. Add the app to the file yourself         |
-| `kits-incompatible`      | An installed kit is unreadable or outside the [peer ranges](../design/architecture.md#compatibility) |
+| Error                  | Meaning                                                                                              |
+| ---------------------- | ---------------------------------------------------------------------------------------------------- |
+| `checkout-not-primary` | The root or a PATH is not the top of a primary Git checkout                                          |
+| `config-invalid`       | A JSON file in the root cannot be read, or `coordination-kit.json` has another `schema`              |
+| `app-id-unavailable`   | Another app has the ID, or the directory's name gives none. Add the app to the file yourself         |
+| `kit-unsupported`      | An installed kit is unreadable or outside the [peer ranges](../design/architecture.md#compatibility) |
 
 ## check
 
 ```text
-workspace-kit check [NAME...|[--crew C] [--harness H]|--all] [--root DIR]
+workspace-kit check [ADDRESS...] [--session NAME]... [--harness HARNESS] [--root DIR]
 ```
 
 Checks configuration. It validates `workspace-kit.json`, including its
@@ -269,7 +298,7 @@ error, which is the failed call.
 ## pick
 
 ```text
-workspace-kit pick [NAME...|[--crew C] [--harness H]|--all] [--root DIR]
+workspace-kit pick [ADDRESS...] [--session NAME]... [--harness HARNESS] [--root DIR]
 ```
 
 Run this in an attached tmux terminal. The picker lists the crews of single-crew
@@ -283,7 +312,7 @@ starts no session. It prints a list rather than a report.
 ## status
 
 ```text
-workspace-kit status [NAME...|[--crew C] [--harness H]|--all] [--root DIR]
+workspace-kit status [ADDRESS...] [--session NAME]... [--harness HARNESS] [--root DIR]
 ```
 
 Reports runtime only and changes nothing: each selected session's tmux pane,
@@ -301,9 +330,9 @@ An initially paused app may have an enabled persisted control after resuming.
 current), `identityStatus` and `deliveryKitVersion` (the attested resident
 version, or `null`). When the Delivery Kit status call fails, `runner` is
 `{"status": "unavailable", "reason": REASON}` and `problems` adds
-`delivery-kit status unavailable: REASON`.
+`delivery-unavailable`.
 
-`complete` is `false` when `status` could not read a source, and `true` otherwise:
+`complete` is `false`, and the exit code 1, when `status` could not read a source:
 
 - `coordination-kit crew check` fails or prints unexpected output, so
   `crewCheck` is `null`. A check that runs and reports failing sessions is
@@ -321,7 +350,7 @@ version, or `null`). When the Delivery Kit status call fails, `runner` is
 
 Each of these also adds a problem. When `workspace-kit.json` or
 `coordination-kit crew list` cannot be read, `status` prints no report and
-exits 1, or 3 when `workspace-kit.json` is missing.
+exits 3 when Workspace Kit refuses, or else 1.
 
 A live session also adds a problem when it lacks its
 [remote configuration](configuration.md#remote-configuration) or
@@ -370,7 +399,7 @@ selection for every crew:
 `status` is `absent`, with every count `0`, when the workspace has no store
 yet. When the call fails, its output is unexpected or the store is
 unavailable, `status` is `unavailable` with a `reason`, every count is `null`,
-and the report adds the problem `coordination-kit status unavailable: REASON`.
+and the report adds the problem `coordination-unavailable`.
 An unavailable store's reason is its refusal code, such as `store-unreadable`
 or `journal-corrupt`. The counts come from Coordination Kit's records;
 Workspace Kit does not read prompts from panes.
@@ -378,13 +407,14 @@ Workspace Kit does not read prompts from panes.
 ## instructions
 
 ```text
-workspace-kit instructions NAME...|[--crew C] [--harness H]|--all [--send] [--root DIR]
+workspace-kit instructions write [ADDRESS...] [--session NAME]... [--harness HARNESS] [--root DIR]
+workspace-kit instructions send [ADDRESS...] [--session NAME]... [--harness HARNESS]|--all [--root DIR]
 ```
 
-Writes the [startup instructions](../design/architecture.md#startup-instructions)
+`write` writes the [startup instructions](../design/architecture.md#startup-instructions)
 of each selected session and reports their path and hash.
 
-`--send` sends them, or [what changed](../design/architecture.md#startup-instructions)
+`send` also sends them, or [what changed](../design/architecture.md#startup-instructions)
 since the last copy, to each session that is live, verified, and in its
 [remote configuration](configuration.md#remote-configuration) and
 [launch mode](configuration.md#launch-mode-match). Any other session reports its
@@ -394,10 +424,10 @@ outcome is unverified and the orientation is `unavailable`. Both exit 1.
 ## start
 
 ```text
-workspace-kit start [CREW...] [--harness HARNESS [--count N]] [--trust PATH]... [--root DIR]
+workspace-kit start [ADDRESS...] [--session NAME]... [--harness HARNESS [--count N]] [--trust PATH]... [--root DIR]
 ```
 
-In each selected crew, launches the sessions that do not run, which resumes their
+Launches the selected sessions that do not run, which resumes their
 conversations, each on its own harness. It creates none, and fails when the selected
 crews have no session.
 
@@ -413,9 +443,9 @@ starts Codex sessions, unless that runs. When a harness's server does not start,
 
 It deletes the private files of conversations that no session has.
 
-Without `CREW` it selects every crew, also starts the workspace's Delivery Kit
+Without `ADDRESS` or `--session` it selects every crew, also starts the workspace's Delivery Kit
 runner when the workspace [manages it](../design/architecture.md#runner-lifecycle)
-and it is not running. With `CREW` it leaves the runner alone. Either way it
+and it is not running. With either it leaves the runner alone. Either way it
 resumes paused wakes after verifying every selected session.
 
 | Step                      | Behaviour                                                                                                                                                                                                                                                                                                                                                  |
@@ -470,7 +500,7 @@ an archived one is restored.
 ## regroup
 
 ```text
-workspace-kit regroup NAME...|[--crew C] [--harness H]|--all [--when-idle] [--root DIR]
+workspace-kit regroup [ADDRESS...] [--session NAME]... [--harness HARNESS]|--all [--when-idle] [--root DIR]
 ```
 
 Puts live sessions under their [group](../design/architecture.md#session-groups)
@@ -501,7 +531,7 @@ and then fails. With `--when-idle` it waits without the lock.
 ## stop
 
 ```text
-workspace-kit stop NAME...|[--crew C] [--harness H]|--all [--now] [--root DIR]
+workspace-kit stop [ADDRESS...] [--session NAME]... [--harness HARNESS]|--all [--now] [--root DIR]
 ```
 
 Ends the selected sessions at the same time, in at most about a minute and a half
@@ -539,13 +569,13 @@ and gets no key and no signal. The `action` of `runner` is `stopped`, `already-s
 ## restart
 
 ```text
-workspace-kit restart NAME...|[--crew C] [--harness H]|--all [--now] [--root DIR]
+workspace-kit restart [ADDRESS...] [--session NAME]... [--harness HARNESS]|--all [--now] [--root DIR]
 ```
 
 Stops the selected sessions as [`stop`](#stop) does, and then starts the same ones
 as [`start`](#start) does. Their conversations continue with the installed kits and
 the current settings. A selected session that does not run is started too. A
-`--crew` or `--harness` selection that matches no session does nothing and exits 0.
+selection that matches no session does nothing and exits 0.
 
 `--all` also restarts the runner when the workspace manages it, and pauses wakes
 in between. When the selection includes the session that runs the command, a
@@ -579,7 +609,7 @@ hide the option for a dead pane (`#{?pane_dead,,#{@codex_thread_short}}`) becaus
 a process can die without emitting a final title. Coordination Kit retains at most
 16 prior reset IDs. If the original resume ID falls outside that lineage, the
 command refuses further changes in that frontend. Exit it at an idle boundary
-and resume the current ID with `start CREW --harness codex`. The hook keeps other local
+and resume the current ID with `start --session NAME`. The hook keeps other local
 hook entries and reports a conflict if installation would shadow an inherited
 hook. A hook failure appears in the `start` report while the frontend and other
 selected launches continue. `status` reads these facts without rebinding.
@@ -607,9 +637,9 @@ usage error.
 ## version
 
 ```text
-workspace-kit --version [--json]
+workspace-kit --version [--format json]
 ```
 
-Prints the package version and exits 0. `--json` prints
+Prints the package version and exits 0. `--format json` prints
 `{"schema": 1, "version", "distSha256"}`, where `distSha256` is the SHA-256 of
-the running CLI file, like `coordination-kit --version --json`.
+the running CLI file, as in the other kits.

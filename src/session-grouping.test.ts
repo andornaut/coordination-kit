@@ -209,7 +209,7 @@ test("start records the registration of a conversation that it creates", async (
   assert.deepEqual(record, { registration, directory: root, pid: process.pid, startTime: "1" });
   assert.ok(Date.parse(at) >= 0);
   assert.equal(statSync(recordFile()).mode & 0o777, 0o600);
-  const status = (await run(sessions, "status", "app")).report;
+  const status = (await run(sessions, "status", "--session", "app")).report;
   assert.deepEqual(status.sessions[0].group, { state: "verified", directory: root });
   assert.ok(!codes(status).includes("group-unverified"));
 });
@@ -237,7 +237,10 @@ test("start reconnects a resumed conversation without a record, and later trusts
   const second = await run(startClaude, "app");
   assert.equal(second.code, 0);
   assert.deepEqual(claudes.app!.submitted, [`/cd ${cwd("app")}`]);
-  assert.equal((await run(sessions, "status", "app")).report.sessions[0].group.state, "verified");
+  assert.equal(
+    (await run(sessions, "status", "--session", "app")).report.sessions[0].group.state,
+    "verified",
+  );
 });
 
 test("start reconnects a session that launches in its checkout there, without a move", async (t) => {
@@ -287,7 +290,9 @@ test("a session whose group cannot be verified still moves and is instructed", a
     const busy = claudes.app!.footer.includes("interrupt");
     assert.match(
       report.problems[0].message,
-      busy ? /A regroup is scheduled for when the session is idle$/ : /workspace-kit regroup app$/,
+      busy
+        ? /A regroup is scheduled for when the session is idle$/
+        : /workspace-kit regroup --session app$/,
     );
     assert.equal(report.sessions[0].regroup?.action, busy ? "scheduled" : undefined);
     const scheduled = tmuxCalls.filter(([name]) => name === "run-shell");
@@ -328,7 +333,7 @@ test("regroup gives sessions a new registration in their launch directory, once"
   state.crews[1]!.claudeLaunchCwd = cwd("lib");
   const [app, lib] = [live("app"), live("lib")];
   const before = [app.registration, lib.registration];
-  const unverified = (await run(sessions, "status", "app", "lib")).report;
+  const unverified = (await run(sessions, "status", "--session", "app", "--session", "lib")).report;
   assert.equal(codes(unverified).filter((code) => code === "group-unverified").length, 2);
   const { code, report } = await run(regroup, "--all");
   assert.equal(code, 0, JSON.stringify(report.problems));
@@ -355,7 +360,7 @@ test("regroup gives sessions a new registration in their launch directory, once"
     "if-shell",
   ]);
   const count = app.submitted.length;
-  const again = await run(regroup, "app");
+  const again = await run(regroup, "--session", "app");
   assert.equal(again.code, 0);
   assert.equal(again.report.sessions[0].action, "unchanged");
   assert.equal(app.submitted.length, count);
@@ -406,7 +411,7 @@ test("a failed step stops the sequence, and the session returns to its checkout"
       app.ignored.add(ignored.replace("ROOT", groupDir(root)).replace("APP", cwd("app")));
     }
     // eslint-disable-next-line no-await-in-loop
-    const { code, report } = await run(regroup, "app");
+    const { code, report } = await run(regroup, "--session", "app");
     assert.equal(code, 1);
     assert.deepEqual(codes(report), ["regroup-failed"]);
     const [session] = report.sessions;
@@ -414,7 +419,7 @@ test("a failed step stops the sequence, and the session returns to its checkout"
     assert.match(session.reason, reason);
     const at = stays ? groupDir(root) : cwd("app");
     assert.ok(session.reason.includes(`The session is in ${at}.`), session.reason);
-    assert.match(session.reason, /run workspace-kit regroup app once it is idle$/);
+    assert.match(session.reason, /run workspace-kit regroup --session app once it is idle$/);
     assert.equal(app.submitted.length, submitted, app.submitted.join(", "));
     assert.equal(app.process.cwd, at);
     assert.equal(app.menu, null);
@@ -422,7 +427,7 @@ test("a failed step stops the sequence, and the session returns to its checkout"
     app.ignored.clear();
     app.after = () => {};
     // eslint-disable-next-line no-await-in-loop
-    assert.equal((await run(regroup, "app")).code, 0);
+    assert.equal((await run(regroup, "--session", "app")).code, 0);
     assert.equal(app.createdIn[app.registration!], groupDir(root));
     assert.equal(app.process.cwd, cwd("app"));
   }
@@ -434,7 +439,7 @@ test("a reattached registration does not count as a new one", async (t) => {
   const old = app.registration!;
   const register = app.register.bind(app);
   app.register = () => register(old);
-  const { report } = await run(regroup, "app");
+  const { report } = await run(regroup, "--session", "app");
   assert.equal(report.sessions[0].action, "failed");
   assert.match(report.sessions[0].reason, /no new registration/);
   assert.throws(() => readFileSync(recordFile()), /ENOENT/);
@@ -450,7 +455,7 @@ test("a wake during the sequence delays the next step", async (t) => {
       clock.at(clock.now() + 40000, () => (app.footer = idle));
     }
   };
-  assert.equal((await run(regroup, "app")).code, 0);
+  assert.equal((await run(regroup, "--session", "app")).code, 0);
   assert.ok(clock.now() >= 40000);
   assert.equal(app.submitted.length, 8);
 });
@@ -467,15 +472,16 @@ test("a wrapped registration URL is read whole", async (t) => {
       );
     }
   };
-  assert.equal((await run(regroup, "app")).code, 0);
+  assert.equal((await run(regroup, "--session", "app")).code, 0);
   assert.equal(JSON.parse(readFileSync(recordFile(), "utf8")).registration, app.registration);
 });
 
 test("status does not trust a record that the live session may have left", async (t) => {
   const { live, run } = workspace(t);
   const app = live("app");
-  await run(regroup, "app");
-  const group = async () => (await run(sessions, "status", "app")).report.sessions[0].group;
+  await run(regroup, "--session", "app");
+  const group = async () =>
+    (await run(sessions, "status", "--session", "app")).report.sessions[0].group;
   assert.equal((await group()).state, "verified");
   // The message has left the scrollback: the process still vouches for the record.
   const { lines } = app;
@@ -520,9 +526,12 @@ test("the caller's own session is regrouped by a detached process once it is idl
   const output = join(root, ".workspace-kit/detached-output.log");
   assert.equal(report.detachedOutput, output);
   assert.ok(
-    scheduled![2]!.endsWith(`'--root' '${root}' 'regroup' '--when-idle' 'app' >'${output}' 2>&1`),
+    scheduled![2]!.endsWith(
+      `'--root' '${root}' 'regroup' '--when-idle' '--session' 'app' >'${output}' 2>&1`,
+    ),
   );
-  const last = async () => (await run(sessions, "status", "app")).report.sessions[0].regroup;
+  const last = async () =>
+    (await run(sessions, "status", "--session", "app")).report.sessions[0].regroup;
   assert.equal((await last()).action, "scheduled");
   // The detached process waits for the turn to end.
   clock.at(clock.now() + 90000, () => (app.footer = "  ? for shortcuts"));
@@ -541,7 +550,7 @@ test("a scheduled regroup gives up after its bounded wait and says why", async (
   assert.match(report.sessions[0].reason, /holds a draft/);
   assert.ok(clock.now() >= 600000 && clock.now() < 610000);
   assert.deepEqual(app.submitted, []);
-  const { regroup: last } = (await run(sessions, "status", "app")).report.sessions[0];
+  const { regroup: last } = (await run(sessions, "status", "--session", "app")).report.sessions[0];
   assert.equal(last.action, "skipped");
 });
 
@@ -583,10 +592,10 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
       frontends: extra.processes,
     },
   ];
-  const status = (await run(sessions, "status", "codex")).report;
+  const status = (await run(sessions, "status", "--session", "codex")).report;
   assert.equal(status.sessions[0].group.state, "unverified");
   assert.ok(codes(status).includes("group-unverified"));
-  const busy = await run(regroup, "codex");
+  const busy = await run(regroup, "--session", "codex");
   assert.equal(busy.code, 1);
   assert.equal(busy.report.sessions[0].action, "skipped");
   assert.match(busy.report.sessions[0].reason, /not report the conversation as idle/);
@@ -597,7 +606,7 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
   assert.equal(set.code, 0, JSON.stringify(set.report));
   assert.equal(set.report.sessions[0].action, "regrouped");
   assert.deepEqual(writes, [root]);
-  assert.equal((await run(regroup, "codex")).report.sessions[0].action, "unchanged");
+  assert.equal((await run(regroup, "--session", "codex")).report.sessions[0].action, "unchanged");
   assert.equal(writes.length, 1);
   // A launched conversation that stays busy keeps its directory, which start reports.
   const { panes, processes } = extra;
@@ -618,13 +627,13 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
   assert.equal(launched.report.sessions[0].regroup.action, "scheduled");
   assert.match(launched.report.problems.at(-1).message, /A regroup is scheduled/);
   const scheduled = tmuxCalls.filter((args) =>
-    args.at(-1)!.includes("'regroup' '--when-idle' 'codex'"),
+    args.at(-1)!.includes("'regroup' '--when-idle' '--session' 'codex'"),
   );
   assert.equal(scheduled.length, 1);
   // Its commands run under the app server, so only the thread ID identifies the caller.
   directory = codex.cwd;
   ports.env = { ...ports.env, CODEX_THREAD_ID: conversation(0) };
-  assert.equal((await run(regroup, "codex")).report.sessions[0].action, "scheduled");
+  assert.equal((await run(regroup, "--session", "codex")).report.sessions[0].action, "scheduled");
 });
 
 test("a record of another launch directory does not verify a resumed conversation", async (t) => {
@@ -643,7 +652,7 @@ test("a record of another launch directory does not verify a resumed conversatio
   assert.equal(createdIn[registration!], cwd("app"));
   // status compares the live record with the launch directory too.
   state.crews[0]!.claudeLaunchCwd = root;
-  const { group } = (await run(sessions, "status", "app")).report.sessions[0];
+  const { group } = (await run(sessions, "status", "--session", "app")).report.sessions[0];
   assert.equal(group.state, "unverified");
   assert.equal(group.directory, cwd("app"));
 });
@@ -659,7 +668,7 @@ test("no menu key reaches the prompt when a message closes the menu", async (t) 
     }
     return text;
   };
-  const { report } = await run(regroup, "app");
+  const { report } = await run(regroup, "--session", "app");
   assert.equal(report.sessions[0].action, "failed");
   assert.match(report.sessions[0].reason, /menu changed/);
   assert.deepEqual(app.submitted, ["/remote-control"]);
@@ -693,8 +702,8 @@ test("regroup finishes for a session that an interrupted command left outside it
       writeFileSync(recordFile(), JSON.stringify(record));
     });
     for (const [command, ...args] of [
-      [sessions, "status", "app"],
-      [sessions, "instructions", "--send", "app"],
+      [sessions, "status", "--session", "app"],
+      [sessions, "instructions", "send", "--session", "app"],
     ] as [typeof start, ...string[]][]) {
       // eslint-disable-next-line no-await-in-loop
       const { report } = await run(command, ...args);
@@ -704,7 +713,7 @@ test("regroup finishes for a session that an interrupted command left outside it
     }
     assert.deepEqual(sent, []);
     // eslint-disable-next-line no-await-in-loop
-    const { code, report } = await run(regroup, "app");
+    const { code, report } = await run(regroup, "--session", "app");
     assert.equal(code, 0, JSON.stringify(report.problems));
     const [session] = report.sessions;
     assert.equal(session.action, "regrouped");
@@ -715,7 +724,7 @@ test("regroup finishes for a session that an interrupted command left outside it
     assert.deepEqual(app.submitted, [...before, `/cd ${cwd("app")}`]);
     assert.ok(!tmuxCalls.some(([name]) => name === "new-session"));
     // eslint-disable-next-line no-await-in-loop
-    const status = (await run(sessions, "status", "app")).report.sessions[0];
+    const status = (await run(sessions, "status", "--session", "app")).report.sessions[0];
     assert.equal(status.state, "live");
     assert.equal(status.group.state, "verified");
   }
@@ -741,11 +750,11 @@ test("a recovered session without its instructions is a problem that names the c
   const { ck } = ports;
   ports.ck = (dir, args, env) =>
     args[0] === "msg" ? { status: 1, stderr: "store locked" } : ck!(dir, args, env);
-  const { code, report } = await run(regroup, "app");
+  const { code, report } = await run(regroup, "--session", "app");
   assert.equal(code, 1);
   assert.equal(report.sessions[0].action, "regrouped");
   assert.deepEqual(codes(report), ["instructions-not-sent"]);
-  assert.match(report.problems[0].message, /workspace-kit instructions --send app$/);
+  assert.match(report.problems[0].message, /workspace-kit instructions send --session app$/);
 });
 
 test("a session outside its checkout is left there while it is not ready", async (t) => {
@@ -754,7 +763,7 @@ test("a session outside its checkout is left there while it is not ready", async
   const idle = app.footer;
   app.process.cwd = groupDir(root);
   app.footer = "  esc to interrupt";
-  const { report } = await run(regroup, "app");
+  const { report } = await run(regroup, "--session", "app");
   assert.equal(report.sessions[0].action, "skipped");
   assert.match(report.sessions[0].reason, /is busy/);
   assert.deepEqual(app.submitted, []);
@@ -771,7 +780,7 @@ test("regroup excludes the root's instructions in the group directory before it 
   const seen: string[] = [];
   const app = live("app");
   app.after = () => seen.push(readFileSync(settings, "utf8"));
-  assert.equal((await run(regroup, "app")).code, 0);
+  assert.equal((await run(regroup, "--session", "app")).code, 0);
   assert.equal(app.process.cwd, cwd("app"));
   assert.ok(seen.length > 0 && seen.every((text) => text === expected));
   for (const path of [groupDir(root), join(groupDir(root), ".claude")]) {
@@ -780,15 +789,15 @@ test("regroup excludes the root's instructions in the group directory before it 
   assert.equal(statSync(settings).mode & 0o777, 0o600);
   // Equal content is left alone, and other content is corrected.
   const { ino } = statSync(settings);
-  assert.equal((await run(regroup, "app")).report.sessions[0].action, "unchanged");
+  assert.equal((await run(regroup, "--session", "app")).report.sessions[0].action, "unchanged");
   const lib = live("lib");
-  assert.equal((await run(regroup, "lib")).code, 0);
+  assert.equal((await run(regroup, "--session", "lib")).code, 0);
   assert.equal(statSync(settings).ino, ino);
   writeFileSync(settings, "{}");
   lib.register("session_01Other");
   const corrected: string[] = [];
   lib.after = () => corrected.push(readFileSync(settings, "utf8"));
-  assert.equal((await run(regroup, "lib")).report.sessions[0].action, "regrouped");
+  assert.equal((await run(regroup, "--session", "lib")).report.sessions[0].action, "regrouped");
   assert.ok(corrected.length > 0 && corrected.every((text) => text === expected));
 });
 
@@ -822,7 +831,7 @@ test("regroup refuses a group directory that is not its own in the same reposito
     const app = live("app");
     prepare(groupDir(root), cwd("app"));
     // eslint-disable-next-line no-await-in-loop
-    const { report } = await run(regroup, "app");
+    const { report } = await run(regroup, "--session", "app");
     assert.equal(report.sessions[0].action, "skipped");
     assert.match(report.sessions[0].reason, reason);
     assert.deepEqual(app.submitted, []);
@@ -833,7 +842,7 @@ test("regroup refuses a group directory that is not its own in the same reposito
 test("regroup refuses a root whose path has glob characters", async (t) => {
   const { live, root, run } = workspace(t, ["app"], "[a]*");
   const app = live("app");
-  const { report } = await run(regroup, "app");
+  const { report } = await run(regroup, "--session", "app");
   assert.equal(report.sessions[0].action, "skipped");
   assert.match(report.sessions[0].reason, /cannot be moved to .*only letters, digits/);
   assert.deepEqual(app.submitted, []);
@@ -878,8 +887,8 @@ test("a Codex frontend that waits at a prompt is blocked with that reason everyw
   for (const [command, ...args] of [
     [start, "codex", "--harness", "codex"],
     [start, "codex", "--harness", "codex"],
-    [sessions, "status", "codex"],
-    [regroup, "codex"],
+    [sessions, "status", "--session", "codex"],
+    [regroup, "--session", "codex"],
   ] as [typeof start, ...string[]][]) {
     // eslint-disable-next-line no-await-in-loop
     const { report } = await run(command, ...args);
@@ -906,7 +915,7 @@ test("a start that cannot schedule the regroup of a busy session reports why", a
   const { code, report } = await run(startClaude, "app");
   assert.equal(code, 1);
   assert.deepEqual(codes(report), ["regroup-failed", "group-unverified"]);
-  assert.match(report.problems[0].message, /^app: Not scheduled: .*dist\/cli\.js$/);
+  assert.match(report.problems[0].message, /^Not scheduled: .*dist\/cli\.js$/);
   assert.equal(report.sessions[0].regroup.action, "failed");
   assert.equal(report.detachedOutput, undefined);
   assert.equal(tmuxCalls.filter(([name]) => name === "run-shell").length, 0);

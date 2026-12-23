@@ -41,8 +41,8 @@
     "package:check": "node scripts/package-check.ts"
   },
   "peerDependencies": {
-    "@andornaut/coordination-kit": ">=29.0.0",
-    "@andornaut/delivery-kit": ">=29.0.0 <30.0.0"
+    "@andornaut/coordination-kit": ">=30.0.0",
+    "@andornaut/delivery-kit": ">=30.0.0 <31.0.0"
   },
   "devDependencies": {
     "@andornaut/coordination-kit": "https://github.com/andornaut/coordination-kit/releases/download/v29.0.0/coordination-kit-29.0.0.tgz",

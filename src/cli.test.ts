@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +10,7 @@ import { test, type TestContext, vi } from "vitest";
 
 import workspacePackage from "../package.json" with { type: "json" };
 import { main } from "./cli.ts";
+import { workspaceRoot } from "./command-line.ts";
 import { coordinationKit, crew } from "./testing/coordination-kit.ts";
 import { installKit } from "./testing/installed-kit.ts";
 
@@ -40,12 +41,12 @@ async function cli(...args: string[]): Promise<{ status: number; stdout: string;
   }
 }
 
-test("--version prints the package version, and --json adds the CLI digest", () => {
+test("--version prints the package version, and --format json adds the CLI digest", () => {
   const run = (...args: string[]) => spawned(args);
   const plain = run("--version");
   assert.equal(plain.status, 0, plain.stderr);
   assert.equal(plain.stdout, `${workspacePackage.version}\n`);
-  const json = run("--version", "--json");
+  const json = run("--version", "--format", "json");
   assert.equal(json.status, 0, json.stderr);
   assert.deepEqual(JSON.parse(json.stdout), {
     schema: 1,
@@ -58,37 +59,47 @@ test("usage errors print the message and a help hint on stderr and exit 2", asyn
   const usage = (message: string, command?: string) =>
     `workspace-kit: ${message}\nHint: run workspace-kit ${command ? `${command} ` : ""}--help\n`;
   for (const [args, message, command] of [
-    [["bogus"], "Unknown command: bogus"],
-    [["--bogus"], "Unknown option --bogus"],
-    [["--root", "/nonexistent"], "Missing COMMAND"],
-    [["start", "--bogus", "example"], "Unknown option --bogus for start", "start"],
-    [["check", "--format=yaml"], "Unsupported --format yaml: use text or json", "check"],
+    [["bogus"], 'unknown command "bogus"'],
+    [["instructions", "bogus"], 'unknown command "instructions bogus"'],
+    [["instructions"], "VERB is required", "instructions"],
+    [["--bogus"], "unknown option --bogus"],
+    [["--root", "/nonexistent"], "COMMAND is required"],
+    [["start", "--bogus", "example"], "unknown option --bogus", "start"],
+    // An option's value can be a secret, so no message has it.
+    [["start", "--bogus=value"], "unknown option --bogus", "start"],
+    [["check", "--format=yaml"], "--format must be text or json", "check"],
     [["start", "app", "--count", "2"], "--count needs --harness", "start"],
-    [["start", "--harness", "claude", "--all"], "Unknown option --all for start", "start"],
+    [["start", "--harness", "claude", "--all"], "unknown option --all", "start"],
+    [["status", "--all"], "unknown option --all", "status"],
     [
       ["start", "--harness", "claude", "--count", "0"],
       "--count must be a whole number from 1 to 99",
       "start",
     ],
-    [["stop"], "stop needs a selection: stop NAME...|[--crew C] [--harness H]|--all", "stop"],
     [
-      ["stop", "--harness", "gemini"],
-      "Unknown harness gemini: use claude, codex, mistral, pi or pi-roam",
-      "stop",
+      ["start", "--session", "ada", "--harness", "claude"],
+      "--harness creates sessions in a crew, so it cannot be combined with --session",
+      "start",
+    ],
+    [["stop"], "ADDRESS, --session, --harness or --all is required", "stop"],
+    [
+      ["instructions", "send"],
+      "ADDRESS, --session, --harness or --all is required",
+      "instructions send",
     ],
     [
-      ["restart"],
-      "restart needs a selection: restart NAME...|[--crew C] [--harness H]|--all",
-      "restart",
+      ["stop", "--harness", "gemini"],
+      "--harness must be claude, codex, mistral, pi or pi-roam",
+      "stop",
     ],
     [
       ["stop", "example", "--all"],
-      "Select sessions by NAME, by --crew and --harness, or with --all",
+      "--all cannot be combined with ADDRESS, --session or --harness",
       "stop",
     ],
-    [["help", "bogus"], "Unknown command: bogus"],
-    [["help", "start", "stop"], "help takes at most one COMMAND", "help"],
-    [["--version", "--root", "/x"], "Unknown option --root for --version"],
+    [["help", "bogus"], 'unknown command "bogus"'],
+    [["help", "start", "stop"], 'unknown command "start stop"'],
+    [["--version", "--json"], "unknown option --json"],
   ] as [string[], string, string?][]) {
     // eslint-disable-next-line no-await-in-loop
     const result = await cli(...args);
@@ -99,10 +110,7 @@ test("usage errors print the message and a help hint on stderr and exit 2", asyn
     );
   }
   const { status, stderr, stdout } = spawned(["start", "--bogus", "example"]);
-  assert.deepEqual(
-    [status, stdout, stderr],
-    [2, "", usage("Unknown option --bogus for start", "start")],
-  );
+  assert.deepEqual([status, stdout, stderr], [2, "", usage("unknown option --bogus", "start")]);
 });
 
 test("help COMMAND prints the help that COMMAND --help prints", async () => {
@@ -112,26 +120,27 @@ test("help COMMAND prints the help that COMMAND --help prints", async () => {
     return result.stdout;
   };
   const top = await run("--help");
-  assert.match(top, /^Usage: workspace-kit /);
+  assert.match(top, /^usage: workspace-kit /);
   assert.match(top, /\n {2}help +Show the help of COMMAND/);
-  assert.match(top, /\n {2}--format text\|json +Output format/);
+  assert.match(top, /\n {2}--format text\|json +Text by default/);
   assert.equal(await run("help"), top);
   assert.equal(await run(), top);
   assert.equal(await run("--root", "/nonexistent", "-h"), top);
-  for (const command of ["check", "status", "instructions", "start", "stop", "restart"]) {
+  for (const command of ["check", "instructions", "instructions send", "start", "stop"]) {
+    const words = command.split(" ");
     // eslint-disable-next-line no-await-in-loop
-    const help = await run(command, "--help");
-    assert.match(help, new RegExp(`^Usage: workspace-kit ${command}\\b`));
+    const help = await run(...words, "--help");
+    assert.match(help, new RegExp(`^usage: workspace-kit ${command}\\b`));
     for (const other of [
-      ["help", command],
-      ["--format", "json", "help", command],
-      ["-h", command],
+      ["help", ...words],
+      ["--format", "json", "help", ...words],
+      ["-h", ...words],
     ]) {
       // eslint-disable-next-line no-await-in-loop
       assert.equal(await run(...other), help);
     }
   }
-  assert.match(await run("help", "help"), /^Usage: workspace-kit help \[COMMAND\]/);
+  assert.match(await run("help", "help"), /^usage: workspace-kit help \[COMMAND\]/);
   assert.equal(await run("help", "--help"), await run("help", "help"));
   const { status, stdout } = spawned(["help", "start"]);
   assert.deepEqual([status, stdout], [0, await run("start", "--help")]);
@@ -147,8 +156,8 @@ test("help comes from the command table without inspecting the workspace", async
     vi.spyOn(console, "error").mockImplementationOnce(print),
   ];
   onTestFinished(() => spies.forEach((spy) => spy.mockRestore()));
-  assert.equal(await main(["check", "--send"], ""), 2);
-  assert.match(output, /Unknown option --send for check/);
+  assert.equal(await main(["check", "--count"], ""), 2);
+  assert.match(output, /unknown option --count/);
   const help = async (...args: string[]) => {
     assert.equal(await main(args, ""), 0);
     return output;
@@ -157,13 +166,13 @@ test("help comes from the command table without inspecting the workspace", async
   for (const command of ["check", "status", "instructions", "start", "stop", "regroup"]) {
     assert.match(top, new RegExp(`\\n {2}${command} `));
   }
-  assert.doesNotMatch(top, /--send/);
-  assert.match(await help("instructions", "-h"), /Usage: .* instructions NAME\.\.\.\|\[--crew C\]/);
-  assert.match(output, /--send/);
+  // Kit code runs rebind.
+  assert.doesNotMatch(top, /rebind/);
   assert.match(
-    await help("start", "--help"),
-    /Usage: .* start \[CREW\.\.\.\] \[--harness HARNESS\]/,
+    await help("instructions", "send", "-h"),
+    /usage: .* instructions send \[ADDRESS\.\.\.\] \[--session NAME\]\.\.\. \[--harness HARNESS\]\|--all/,
   );
+  assert.match(await help("start", "--help"), /usage: .* start \[ADDRESS\.\.\.\]/);
   assert.match(output, /--count N/);
   assert.doesNotMatch(output, /--all/);
 });
@@ -173,6 +182,7 @@ test("the CLI takes --root anywhere, then COORDINATION_KIT_ROOT, and exits 3 wit
   const fromFlag = realpathSync(workspace(t).root);
   const missing = (root: string) => ({
     error: "config-missing",
+    reason: `${join(root, "workspace-kit.json")}: workspace configuration missing`,
     path: join(root, "workspace-kit.json"),
   });
   vi.stubEnv("COORDINATION_KIT_ROOT", fromEnv);
@@ -204,7 +214,48 @@ test("the CLI takes --root anywhere, then COORDINATION_KIT_ROOT, and exits 3 wit
   assert.deepEqual(JSON.parse(result.stderr), missing(fromFlag));
 });
 
-test("the CLI refuses an unknown session or crew with exit 3", async (t) => {
+test("a directory in a linked worktree means the primary checkout as the root", (t) => {
+  const root = realpathSync(workspace(t).root);
+  const linked = join(root, "linked");
+  const git = join(root, "app/.git");
+  const nested = join(linked, "docs");
+  mkdirSync(join(git, "worktrees/linked"), { recursive: true });
+  mkdirSync(nested, { recursive: true });
+  writeFileSync(join(git, "worktrees/linked/commondir"), "../..\n");
+  writeFileSync(join(linked, ".git"), `gitdir: ${join(git, "worktrees/linked")}\n`);
+  const app = join(root, "app");
+  for (const directory of [linked, nested, app]) {
+    assert.equal(workspaceRoot({}, { root: directory }), app, directory);
+    assert.equal(
+      workspaceRoot({ COORDINATION_KIT_ROOT: directory }, { root: undefined }),
+      app,
+      directory,
+    );
+  }
+  // A submodule has a .git file too, and is its own checkout.
+  const submodule = join(root, "app/module");
+  mkdirSync(join(git, "modules/module"), { recursive: true });
+  mkdirSync(submodule);
+  writeFileSync(join(submodule, ".git"), "gitdir: ../.git/modules/module\n");
+  assert.equal(workspaceRoot({}, { root: submodule }), submodule);
+});
+
+test("a command that needs a missing or unsupported kit is refused with the kit's name", async (t) => {
+  const { root } = workspace(t);
+  writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 6 }));
+  const refusal = async () => {
+    const { status, stderr } = await cli("status", "--root", root, "--format", "json");
+    assert.equal(status, 3, stderr);
+    return JSON.parse(stderr);
+  };
+  const missing = await refusal();
+  assert.equal(missing.error, "kit-missing");
+  assert.match(missing.reason, /Coordination Kit/);
+  installKit(root, "coordination-kit", "29.0.0", 2);
+  assert.equal((await refusal()).error, "kit-unsupported");
+});
+
+test("the CLI refuses an unknown session or address with exit 3", async (t) => {
   const layout = workspace(t);
   const root = realpathSync(layout.root);
   const entry = installKit(layout.root);
@@ -212,15 +263,22 @@ test("the CLI refuses an unknown session or crew with exit 3", async (t) => {
   const { stdout } = ck(root, ["crew", "list"]);
   writeFileSync(entry, `console.log(${JSON.stringify(stdout)});\n`);
   writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 6 }));
-  const session = { error: "unknown-session", session: "nobody" };
+  const address = {
+    error: "address-unknown",
+    reason: "no crew or app nobody",
+    address: "nobody",
+  };
   for (const [args, refusal] of [
-    [["check", "nobody"], session],
-    [["status", "nobody"], session],
-    [["instructions", "nobody"], session],
-    [["stop", "nobody"], session],
-    [["restart", "nobody"], session],
-    [["status", "--crew", "nobody"], { error: "unknown-crew", crew: "nobody" }],
-    [["start", "nobody", "--harness", "claude"], { error: "unknown-crew", crew: "nobody" }],
+    [["check", "nobody"], address],
+    [["status", "nobody"], address],
+    [["instructions", "write", "nobody"], address],
+    [["stop", "nobody"], address],
+    [["restart", "nobody"], address],
+    [["start", "nobody", "--harness", "claude"], address],
+    [
+      ["status", "--session", "nobody"],
+      { error: "session-unknown", reason: "no session nobody", session: "nobody" },
+    ],
   ] as [string[], object][]) {
     // eslint-disable-next-line no-await-in-loop
     const result = await cli(...args, "--root", root, "--format", "json");
@@ -230,6 +288,6 @@ test("the CLI refuses an unknown session or crew with exit 3", async (t) => {
   const text = spawned(["stop", "nobody", "--root", root]);
   assert.deepEqual(
     [text.status, text.stderr],
-    [3, "workspace-kit: Unknown session nobody [unknown-session]\n"],
+    [3, "workspace-kit: no crew or app nobody (address-unknown)\n"],
   );
 });

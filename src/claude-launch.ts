@@ -212,13 +212,13 @@ export function checkoutSettings(cwd: string, env: Env): LaunchSettings {
 export function checkoutProblem(subject: string, cwd: string, env: Env): Problem | null {
   const reason = checkoutPathReason(cwd);
   if (reason) {
-    return problem("checkout-path-unsupported", `${subject}: ${reason}`, subject);
+    return problem("checkout-path-unsupported", reason, subject);
   }
   try {
     checkoutSettings(cwd, env);
     return null;
   } catch (error) {
-    return problem("checkout-settings-invalid", `${subject}: ${errorMessage(error)}`, subject);
+    return problem("checkout-settings-invalid", errorMessage(error), subject);
   }
 }
 
@@ -281,7 +281,8 @@ export function remoteOriginProblems(
     ? [
         problem(
           "remote-control-origin-rejected",
-          `${root}: Claude Remote Control rejects the origin URL, which has a path segment named .git`,
+          "Claude Remote Control rejects the origin URL, which has a path segment named .git",
+          root,
         ),
       ]
     : [];

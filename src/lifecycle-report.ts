@@ -22,11 +22,11 @@ export interface LifecycleReport<S extends object = object> {
  * when stop left the wake pause alone.
  */
 export function printLifecycle(
-  ports: Pick<Ports, "output">,
+  ports: Pick<Ports, "errorOutput" | "output">,
   request: Pick<Request, "format">,
   { detachedOutput, problems, runner, sessions, wakes }: LifecycleReport,
 ): void {
-  printReport(ports, request, {
+  printReport(ports, request, "cause", {
     schema: 3,
     sessions: sessions.map((session) => reportedSession(session)),
     runner,
@@ -56,12 +56,12 @@ export function blockedProblems(
       .map((session) =>
         problem(
           session.problemCode ?? "session-blocked",
-          `${session.name}: ${session.reason ?? UNEXPLAINED}`,
+          session.reason ?? UNEXPLAINED,
           session.name,
         ),
       ),
     ...(runner?.action === "blocked"
-      ? [problem("runner-blocked", `runner: ${String(runner.reason)}`)]
+      ? [problem("runner-blocked", String(runner.reason), "runner")]
       : []),
   ];
 }

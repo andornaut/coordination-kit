@@ -207,7 +207,7 @@ test("start starts a stopped runner, keeps a running one and reports the refusal
     ),
     {
       action: "blocked",
-      reason: 'Delivery Kit refused to start: config-missing ({"error":"config-missing"})',
+      reason: "Delivery Kit refused to start: config-missing",
     },
   );
   // Delivery Kit exits 1 and starts nothing while its root check reports a problem.

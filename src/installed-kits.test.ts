@@ -25,7 +25,7 @@ function workspace(test: TestContext) {
 
 test("messaging discovers stable Coordination Kit CLIs in the declared peer range", (t) => {
   const layout = workspace(t);
-  for (const version of ["29.0.0", "29.7.2", "31.0.0"]) {
+  for (const version of ["30.0.0", "30.7.2", "32.0.0"]) {
     const cli = installKit(layout.root, "coordination-kit", version);
     assert.deepEqual(installedMessaging(layout.root), {
       status: "available",
@@ -33,16 +33,16 @@ test("messaging discovers stable Coordination Kit CLIs in the declared peer rang
       version,
     });
   }
-  for (const version of ["28.0.1", "29.0.0-rc.1", "029.0.0", "29"]) {
+  for (const version of ["29.0.1", "30.0.0-rc.1", "030.0.0", "30"]) {
     installKit(layout.root, "coordination-kit", version);
     const messaging = installedMessaging(layout.root);
     assert.equal(messaging.status, "missing");
-    assert.match(String(messaging.reason), /stable peer range >=29\.0\.0, interface 2/);
+    assert.match(String(messaging.reason), /stable peer range >=30\.0\.0, interface 3/);
   }
-  installKit(layout.root, "coordination-kit", "30.0.0", 3);
+  installKit(layout.root, "coordination-kit", "31.0.0", 4);
   assert.equal(installedMessaging(layout.root).status, "missing");
   assert.deepEqual(
-    kitProblems(kitVersions(layout.root)).filter(({ code }) => code === "kit-interface").length,
+    kitProblems(kitVersions(layout.root)).filter(({ code }) => code === "kit-unsupported").length,
     1,
   );
   // The lookup applies the whole peer range, not only its major versions.
@@ -78,18 +78,25 @@ test("an install whose package.json exists but cannot be read is unreadable, not
   );
   assert.equal(kits.unreadable.workspaceKit, undefined);
   assert.deepEqual(kitProblems(kits), [
-    { code: "kit-missing", message: "Workspace Kit is not installed at the workspace root" },
     {
-      code: "kit-unreadable",
-      message: `Workspace Coordination Kit install unreadable: ${kits.unreadable.coordinationKit}`,
+      code: "kit-missing",
+      message: "not installed at the workspace root",
+      subject: "workspace-kit",
     },
     {
       code: "kit-unreadable",
-      message: `Workspace Delivery Kit install unreadable: ${kits.unreadable.deliveryKit}`,
+      message: `install unreadable: ${kits.unreadable.coordinationKit}`,
+      subject: "coordination-kit",
+    },
+    {
+      code: "kit-unreadable",
+      message: `install unreadable: ${kits.unreadable.deliveryKit}`,
+      subject: "delivery-kit",
     },
   ]);
   assert.deepEqual(installedMessaging(root), {
     status: "unreadable",
+    code: "kit-unreadable",
     reason: `Workspace Coordination Kit install unreadable: ${kits.unreadable.coordinationKit}`,
   });
   assert.equal(installedCli(root, deliveryCli).status, "unreadable");

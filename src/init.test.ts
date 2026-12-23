@@ -176,17 +176,14 @@ test("init refuses before it writes anything", (t) => {
   mkdirSync(join(dir, "plain"));
   mkdirSync(join(dir, "other/ada"));
   git(join(dir, "other/ada"), "init", "-q");
-  assert.match(refusal("none"), /^not-a-primary-checkout: \/none: not a directory/);
+  assert.match(refusal("none"), /^checkout-not-primary: \/none: not a directory/);
   assert.match(refusal("plain"), /not a Git checkout: .*not a git repository/);
   assert.match(refusal("ada/inner"), /not the top of its Git checkout, which is \/ada/);
   assert.match(refusal("linked"), /a linked worktree/);
   assert.match(refusal("ada", "other/ada"), /^app-id-unavailable: .*app ID ada is taken/);
   vi.stubEnv("PATH", join(dir, "bin"));
   try {
-    assert.match(
-      refusal("ada"),
-      /^not-a-primary-checkout: .*: git is not installed or not on PATH$/,
-    );
+    assert.match(refusal("ada"), /^checkout-not-primary: .*: git is not installed or not on PATH$/);
   } finally {
     vi.unstubAllEnvs();
   }
@@ -198,12 +195,12 @@ test("init refuses before it writes anything", (t) => {
     ["package.json", "{"],
   ] as const) {
     writeFileSync(join(root, name), content);
-    assert.match(refusal("ada"), new RegExp(`^file-invalid: /games/${name}: `));
+    assert.match(refusal("ada"), new RegExp(`^config-invalid: /games/${name}: `));
     assert.equal(readFileSync(join(root, name), "utf8"), content);
     rmSync(join(root, name));
   }
   installKit(root, "coordination-kit", "24.7.0");
-  assert.match(refusal("ada"), /^kits-incompatible: .*24\.7\.0 is outside the peer range/);
+  assert.match(refusal("ada"), /^kit-unsupported: .*24\.7\.0 is outside the peer range/);
   assert.ok(!existsSync(join(root, ".gitignore")));
   assert.deepEqual(installs, []);
 });

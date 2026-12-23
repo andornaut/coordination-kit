@@ -14,7 +14,7 @@ const coordinationPeer = workspacePackage.peerDependencies[coordinationKit];
  * The interface of Coordination Kit that this version reads: its commands, output and exit codes. Its
  * package states the number, which changes when they change incompatibly.
  */
-const COORDINATION_INTERFACE = 2;
+const COORDINATION_INTERFACE = 3;
 
 interface InstalledPackage {
   name: string;
@@ -150,38 +150,37 @@ export function kitProblems(kits: KitVersions): Problem[] {
     problems.push(
       problem(
         "kit-unreadable",
-        `Workspace Kit install unreadable: ${kits.unreadable.workspaceKit}`,
+        `install unreadable: ${kits.unreadable.workspaceKit}`,
+        "workspace-kit",
       ),
     );
   } else if (kits.installed.workspaceKit === null) {
-    problems.push(problem("kit-missing", "Workspace Kit is not installed at the workspace root"));
+    problems.push(problem("kit-missing", "not installed at the workspace root", "workspace-kit"));
   }
   for (const [kit, label] of [
-    ["coordinationKit", "Coordination Kit"],
-    ["deliveryKit", "Delivery Kit"],
+    ["coordinationKit", "coordination-kit"],
+    ["deliveryKit", "delivery-kit"],
   ] as const) {
     const version = kits.installed[kit];
     const range = kits.peerRanges[kit];
     const unreadable = kits.unreadable[kit];
     if (unreadable !== undefined) {
-      problems.push(
-        problem("kit-unreadable", `Workspace ${label} install unreadable: ${unreadable}`),
-      );
+      problems.push(problem("kit-unreadable", `install unreadable: ${unreadable}`, label));
     } else if (version === null) {
-      problems.push(problem("kit-missing", `Workspace ${label} missing (peer range ${range})`));
+      problems.push(
+        problem("kit-missing", `not installed at the workspace root (peer range ${range})`, label),
+      );
     } else if (!inPeerRange(range, version)) {
       problems.push(
-        problem(
-          "kit-peer-range",
-          `Workspace ${label} ${version} is outside the peer range ${range}`,
-        ),
+        problem("kit-unsupported", `version ${version} is outside the peer range ${range}`, label),
       );
     } else if (kit === "coordinationKit" && kits.coordinationInterface !== COORDINATION_INTERFACE) {
       problems.push(
         problem(
-          "kit-interface",
-          `Workspace ${label} ${version} has interface ${kits.coordinationInterface ?? "unknown"}, and ` +
+          "kit-unsupported",
+          `version ${version} has interface ${kits.coordinationInterface ?? "unknown"}, and ` +
             `Workspace Kit ${kits.launcherVersion} needs ${COORDINATION_INTERFACE}. Install versions that match`,
+          label,
         ),
       );
     }
@@ -198,6 +197,8 @@ export interface InstalledCli {
   cli?: string;
   version?: string;
   reason?: string;
+  /** The refusal code of a command that needs the kit. */
+  code?: "kit-missing" | "kit-unreadable" | "kit-unsupported";
 }
 
 /** A kit package and the `bin` entry Workspace Kit runs. */
@@ -233,6 +234,7 @@ export function installedCli(root: string, kit: KitCli): InstalledCli {
   if (read.status === "unreadable") {
     return {
       status: "unreadable",
+      code: "kit-unreadable",
       reason: `Workspace ${kit.label} install unreadable: ${read.reason}`,
     };
   }
@@ -259,6 +261,7 @@ export function installedCli(root: string, kit: KitCli): InstalledCli {
   } catch {
     return {
       status: "missing",
+      code: read.status === "missing" ? "kit-missing" : "kit-unsupported",
       reason:
         kit.range === undefined
           ? `Workspace ${kit.label} CLI missing or invalid in ${directory}`

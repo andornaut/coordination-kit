@@ -16,13 +16,13 @@ something to do names the next command in its `problems`.
 | Run at least two sessions of a harness in a crew               | `workspace-kit start CREW --harness H --count 2` |
 | Stop one harness, such as one whose quota runs out             | `workspace-kit stop --harness H`                 |
 | Stop everything before a reboot                                | `workspace-kit stop --all`                       |
-| Put a session under its heading in the Claude or Codex app     | `workspace-kit regroup NAME`                     |
+| Put a session under its heading in the Claude or Codex app     | `workspace-kit regroup --session NAME`           |
 | Finish the start of a session that did not reach its checkout  | `workspace-kit start CREW`                       |
-| Send a session the changes of its startup instructions         | `workspace-kit instructions --send NAME`         |
-| Apply a new kit version, launch mode or Remote Control setting | `workspace-kit restart NAME`                     |
+| Send a session the changes of its startup instructions         | `workspace-kit instructions send --session NAME` |
+| Apply a new kit version, launch mode or Remote Control setting | `workspace-kit restart --session NAME`           |
 
 Remove a session from its crew for good with Coordination Kit's
-`crew leave NAME` after `stop NAME`.
+`crew leave NAME` after `stop --session NAME`.
 
 ## Steps that need you
 

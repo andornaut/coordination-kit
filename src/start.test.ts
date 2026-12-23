@@ -341,7 +341,7 @@ test("a session that cannot be created is a problem of its crew only", async (t)
   assert.deepEqual(report.problems, [
     {
       code: "session-not-created",
-      message: "ada/art: no codex session created: Codex did not save ada-art",
+      message: "no codex session created: Codex did not save ada-art",
       subject: "ada/art",
     },
   ]);
@@ -445,6 +445,9 @@ test("only a start of the whole workspace manages the runner, and each one resum
   assert.equal(scoped.report.runner, null);
   assert.deepEqual(scoped.report.wakes, { paused: false, resumed: true });
   assert.equal(state.paused, false);
+  const named = await run(start, "--session", "sample");
+  assert.equal(named.code, 0, JSON.stringify(named.report.problems));
+  assert.deepEqual([named.report.sessions.length, named.report.runner], [1, null]);
   assert.equal(native.calls.length, 0);
   state.paused = true;
   const whole = await run(start, ...CODEX);
@@ -483,11 +486,11 @@ test("start rejects invalid settings, crews and notify addresses before it chang
   const { ck, root, run, tmuxCalls } = workspace(t, (dir) => [crew("ada", { cwd: dir })]);
   const configure = (value: unknown) =>
     writeFileSync(join(root, "workspace-kit.json"), JSON.stringify(value));
-  await assert.rejects(run(start, "nobody", ...CLAUDE), /Unknown crew nobody/);
+  await assert.rejects(run(start, "nobody", ...CLAUDE), /no crew or app nobody/);
   configure({ schema: 3 });
   await assert.rejects(run(start, ...CLAUDE), /schema must be 6/);
   configure({ schema: 6, delivery: { notify: ["nobody"] } });
-  await assert.rejects(run(start, ...CLAUDE), /Unknown address in delivery.notify: nobody/);
+  await assert.rejects(run(start, ...CLAUDE), /#\/delivery\/notify: no crew or app nobody/);
   assert.deepEqual(tmuxCalls, []);
   assert.deepEqual(callsOf(ck, "crew join"), []);
 });
@@ -515,7 +518,7 @@ test("start names each Codex thread it launches or keeps, and a failure only add
   assert.equal(failed.code, 1);
   assert.deepEqual(failed.report.problems[0], {
     code: "codex-thread-name-failed",
-    message: "ada: Codex thread name not set: no answer",
+    message: "Codex thread name not set: no answer",
     subject: "ada",
   });
   assert.equal(failed.report.sessions[0].state, "live");
@@ -546,7 +549,7 @@ test("a launch that is refused or cannot be verified is blocked and not instruct
   const cwd = join(root, "ada");
   rmSync(cwd, { recursive: true });
   const missing = await run(start, ...CODEX);
-  assert.equal(missing.report.problems[0].message, `ada: working directory missing: ${cwd}`);
+  assert.equal(missing.report.problems[0].message, `working directory missing: ${cwd}`);
   assert.equal(launches().length, 0);
   mkdirSync(cwd);
   // Another process shows in the pane instead.
@@ -687,7 +690,7 @@ test("a start that is cut off leaves nothing that blocks the next one", async (t
   assert.match(bodies[0]!, /Your work items: ada:ada-0001/);
   // The instructions that the earlier start cut short are whole again.
   assert.match(bodies[2]!, /\n- Kit versions: [^]*\nEnd of the startup instructions\.\n$/);
-  const status = (await run(sessions, "status", "ada-2")).report;
+  const status = (await run(sessions, "status", "--session", "ada-2")).report;
   assert.equal(status.sessions[0].regroup, undefined);
 });
 
@@ -733,7 +736,7 @@ test("a live Claude session that waits at an unknown dialog blocks start and sta
   const again = await run(start, ...CLAUDE);
   assert.equal(again.code, 1);
   assert.match(again.report.problems[0].message, /Directory-trust prompt is waiting for the user/);
-  const { report } = await run(sessions, "status", "ada");
+  const { report } = await run(sessions, "status", "--session", "ada");
   assert.equal(report.sessions[0].state, "blocked");
   const none = await run(sessions, "status", "--harness", "mistral");
   assert.deepEqual([none.report.sessions, none.report.crewCheck], [[], null]);
@@ -822,7 +825,7 @@ test("Codex launches only where it trusts both directories or the user agrees", 
   assert.deepEqual(codes(partial.report), ["directory-not-trusted"]);
   assert.ok(partial.report.problems[0].message.includes(`does not trust ${ada}. Ask the user`));
   assert.deepEqual([created, granted, clients.length], [[ops], [], 1]);
-  await assert.rejects(run(start, "ops", ...CODEX, "--trust", ada), /no selected session uses it/);
+  await assert.rejects(run(start, "ops", ...CODEX, "--trust", ada), /no selected session uses/);
   const questions: string[] = [];
   ports.ask = async (question) => {
     questions.push(question);
@@ -927,7 +930,7 @@ test("sessions renamed while they were stopped start in their panes, under their
 
 test("a blocked session without a reason still gets one in its problem", () => {
   const [found] = blockedProblems([{ name: "app", state: "blocked" }], null);
-  assert.equal(found!.message, "app: The session could not be verified. Inspect its pane");
+  assert.equal(found!.message, "The session could not be verified. Inspect its pane");
 });
 
 test("a wake server configuration that cannot be written blocks only its session, before the join", async (t) => {

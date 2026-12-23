@@ -66,27 +66,29 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.deepEqual(report.problems, [
     {
       code: "kit-missing",
-      message: `Workspace Delivery Kit missing (peer range ${report.kits.peerRanges.deliveryKit})`,
+      message: `not installed at the workspace root (peer range ${report.kits.peerRanges.deliveryKit})`,
+      subject: "delivery-kit",
     },
   ]);
   assert.equal(report.schema, 3);
   assert.deepEqual(report.warnings, []);
   assert.equal(report.ok, false);
-  assert.equal(report.kits.installed.coordinationKit, "29.0.0");
+  assert.equal(report.kits.installed.coordinationKit, "30.0.0");
   assert.equal(report.kits.installed.deliveryKit, null);
   assert.equal(report.kits.installed.workspaceKit, "0.5.1");
 
-  for (const version of ["28.0.0", "30.0.0"]) {
+  for (const version of ["29.0.0", "31.0.0"]) {
     installKit(root, "delivery-kit", version);
     check(ports, args);
     assert.deepEqual(report.problems, [
       {
-        code: "kit-peer-range",
-        message: `Workspace Delivery Kit ${version} is outside the peer range >=29.0.0 <30.0.0`,
+        code: "kit-unsupported",
+        message: `version ${version} is outside the peer range >=30.0.0 <31.0.0`,
+        subject: "delivery-kit",
       },
     ]);
   }
-  installKit(root, "delivery-kit", "29.0.0");
+  installKit(root, "delivery-kit", "30.0.0");
   dkCalls.length = 0;
   assert.equal(check(ports, args), 0);
   assert.deepEqual(dkCalls, [["check", "--root", root]]);
@@ -115,8 +117,8 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.deepEqual(report.problems, [
     {
       code: "notify-address-unknown",
-      message: "Unknown address in delivery.notify: nobody",
-      subject: "nobody",
+      message: "no crew or app nobody",
+      subject: `${join(root, "workspace-kit.json")}#/delivery/notify`,
     },
   ]);
 
@@ -128,18 +130,18 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.deepEqual(report.problems, [
     {
       code: "working-directory-missing",
-      message: `example/tech: working directory missing: ${missing}`,
+      message: `working directory missing: ${missing}`,
       subject: "example/tech",
     },
   ]);
-  check(ports, [...args, "example-ops"]);
+  check(ports, [...args, "example/ops"]);
   assert.deepEqual(report.problems, []);
   state.crews.splice(1);
 
   write({ deliveryStartup: "coordinator" });
   check(ports, args);
   const [invalid] = report.problems as { code: string; message: string }[];
-  assert.equal(invalid?.code, "settings-invalid");
+  assert.equal(invalid?.code, "config-invalid");
   assert.match(String(invalid?.message), /schema must be 6/);
   assert.equal(report.delivery.managed, null);
 

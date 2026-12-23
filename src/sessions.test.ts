@@ -48,7 +48,7 @@ test("status reports the sessions with the crew check, wakes and counts of their
   ports.dk = dk;
   await run(start, "ada/tech", ...CODEX);
   ck.calls.length = 0;
-  const { code, report } = await run(sessions, "status", "ada-tech");
+  const { code, report } = await run(sessions, "status", "--session", "ada-tech");
   assert.equal(code, 0);
   assert.equal(report.schema, 3);
   assert.equal(report.complete, true);
@@ -117,8 +117,8 @@ test("status is complete only when it read every source", async (t) => {
   ] as [string[], Partial<Ports>][]) {
     Object.assign(ports, working, failing);
     // eslint-disable-next-line no-await-in-loop
-    const { code, report } = await run(sessions, "status", "ada-tech");
-    assert.equal(code, 0);
+    const { code, report } = await run(sessions, "status", "--session", "ada-tech");
+    assert.equal(code, expected.length ? 1 : 0);
     assert.deepEqual(codes(report), expected);
     assert.equal(report.complete, expected.length === 0, expected.join());
   }
@@ -127,7 +127,7 @@ test("status is complete only when it read every source", async (t) => {
   state.coordination = { store: { status: "absent" } };
   assert.equal((await run(sessions, "status")).report.complete, true);
   state.coordination = { store: { status: "unavailable", reason: "store-unreadable" } };
-  const { report } = await run(sessions, "status", "--crew", "ada/tech");
+  const { report } = await run(sessions, "status", "ada/tech");
   assert.equal(report.complete, false);
   assert.deepEqual(report.coordination, {
     status: "unavailable",
@@ -144,7 +144,7 @@ test("status reports a frontend outside the configured mode or remote configurat
   const { process } = client("ada-tech");
   const problems = async (change: Partial<ProcessInfo>) => {
     Object.assign(process, { mode: "auto", remoteRequested: true }, change);
-    const { report } = await run(sessions, "status", "ada-tech");
+    const { report } = await run(sessions, "status", "--session", "ada-tech");
     assert.equal(report.sessions[0].state, "live");
     return codes(report);
   };
@@ -265,8 +265,8 @@ test("status reports the workspace's delivery runner and each app's last outcome
     {
       code: "wake-server-stale",
       message:
-        "example-ops: the wake server runs a Coordination Kit that is no longer installed; " +
-        "reconnect /mcp in the session, or run workspace-kit restart example-ops",
+        "the wake server runs a Coordination Kit that is no longer installed; " +
+        "reconnect /mcp in the session, or run workspace-kit restart --session example-ops",
       subject: "example-ops",
     },
   ]);
@@ -276,7 +276,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
   delete ckState.coordination;
 
   runnerFields = false;
-  assert.equal(await sessions(ports, ["status", "--root", root]), 0);
+  assert.equal(await sessions(ports, ["status", "--root", root]), 1);
   assert.deepEqual(output.delivery.runner, {
     status: "unavailable",
     reason: "Delivery Kit status did not describe the runner",
@@ -284,14 +284,15 @@ test("status reports the workspace's delivery runner and each app's last outcome
   assert.deepEqual(output.problems, [
     {
       code: "delivery-unavailable",
-      message: "delivery-kit status unavailable: Delivery Kit status did not describe the runner",
+      message: "status unavailable: Delivery Kit status did not describe the runner",
+      subject: "delivery-kit",
     },
   ]);
 });
 
-test("instructions --send reaches only a session that is live as its settings say", async (t) => {
+test("instructions send --session reaches only a session that is live as its settings say", async (t) => {
   const { client, ports, run, sent, state, tmuxCalls } = workspace(t, crews);
-  const send = () => run(sessions, "instructions", "--send", "ada-tech");
+  const send = () => run(sessions, "instructions", "send", "--session", "ada-tech");
   const missing = await send();
   assert.equal(missing.code, 1);
   assert.equal(missing.report.sessions[0].orientation.state, "not-sent");

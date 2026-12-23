@@ -49,7 +49,7 @@ export function runKit(
   timeout: number,
 ): ProcessResult {
   if (kit.cli === undefined) {
-    throw new Error(kit.reason);
+    throw new Refusal(kit.code ?? "kit-missing", kit.reason ?? "a kit is not installed");
   }
   return spawnSync(process.execPath, [kit.cli, ...args], {
     encoding: "utf8",
@@ -100,12 +100,26 @@ function runCk(ports: Ports, root: string, args: string[]): ProcessResult {
   return (ports.ck ?? installedCk)(root, args, operatorEnv(ports.env ?? process.env));
 }
 
+/** A kit's refusal, the last line on stderr: `{"error": CODE, "reason"?: TEXT, ...subject}`. */
+export function kitRefusal(result: ProcessResult): { error: string; reason?: string } | null {
+  try {
+    const line: unknown = JSON.parse((result.stderr ?? "").trim().split("\n").at(-1) ?? "");
+    return isObject(line) && text(line.error)
+      ? { error: line.error, ...(text(line.reason) ? { reason: line.reason } : {}) }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Why a child process failed: its stderr, else its spawn error, else FALLBACK, which defaults to
- * `exit STATUS`.
+ * Why a child process failed: its refusal or its stderr, else its spawn error, else FALLBACK, which
+ * defaults to `exit STATUS`.
  */
 export function processFailure(result: ProcessResult, fallback = `exit ${result.status}`): string {
-  return result.stderr?.trim() || result.error?.message || fallback;
+  const { error, reason } = kitRefusal(result) ?? {};
+  const refused = reason && error ? `${reason} (${error})` : error;
+  return refused || result.stderr?.trim() || result.error?.message || fallback;
 }
 
 /** The JSON of a Coordination Kit command, which must exit with one of ACCEPTED. */
@@ -331,7 +345,7 @@ export function workspaceLayout(crewList: Pick<CrewList, "root">): Layout {
 /** The entry of the session NAME, or a refusal. */
 export function sessionEntry(crewList: CrewList, name: string): SessionEntry {
   if (!Object.hasOwn(crewList.sessions, name)) {
-    throw new Refusal("unknown-session", `Unknown session ${name}`, { session: name });
+    throw new Refusal("session-unknown", `no session ${name}`, { session: name });
   }
   return crewList.sessions[name]!;
 }
@@ -339,38 +353,68 @@ export function sessionEntry(crewList: CrewList, name: string): SessionEntry {
 /** The entry of the crew ADDRESS, or a refusal. */
 export function crewEntry(crewList: CrewList, address: string): CrewEntry {
   if (!Object.hasOwn(crewList.crews, address)) {
-    throw new Refusal("unknown-crew", `Unknown crew ${address}`, { crew: address });
+    throw new Refusal("crew-unknown", `no crew ${address}`, { crew: address });
   }
   return crewList.crews[address]!;
 }
 
-type Selection = Pick<Request, "crew" | "harness" | "names">;
+type Selection = Pick<Request, "addresses" | "harness" | "names">;
 
-/** The sorted names a request selects: its NAMEs, else all that its crew and harness match. */
-export function selectedSessions(
-  crewList: CrewList,
-  { crew, harness, names }: Selection,
-): string[] {
-  if (names.length) {
-    return [...new Set(names.map((name) => sessionEntry(crewList, name).name))].sort();
+/** The crews of ADDRESS, a crew or an app, which means all its crews. A refusal when it is neither. */
+function crewsAt(crewList: CrewList, address: string): CrewEntry[] {
+  if (Object.hasOwn(crewList.crews, address)) {
+    return [crewEntry(crewList, address)];
   }
-  const members =
-    crew === undefined ? Object.keys(crewList.sessions) : crewEntry(crewList, crew).sessions;
-  return members
+  const crews = Object.values(crewList.crews).filter(({ app }) => app === address);
+  if (!crews.length) {
+    const hint = Object.hasOwn(crewList.sessions, address)
+      ? `. It is a session: use --session ${address}`
+      : "";
+    throw new Refusal("address-unknown", `no crew or app ${address}${hint}`, { address });
+  }
+  return crews;
+}
+
+const selectsAll = ({ addresses, names }: Selection) => !addresses.length && !names.length;
+
+/** The sorted names of the sessions a request selects, by default every one. */
+export function selectedSessions(crewList: CrewList, selection: Selection): string[] {
+  const { addresses, harness, names } = selection;
+  const selected = selectsAll(selection)
+    ? Object.keys(crewList.sessions)
+    : [
+        ...addresses.flatMap((address) =>
+          crewsAt(crewList, address).flatMap(({ sessions }) => sessions),
+        ),
+        ...names.map((name) => sessionEntry(crewList, name).name),
+      ];
+  return [...new Set(selected)]
     .filter((name) => harness === undefined || crewList.sessions[name]?.harness === harness)
     .sort();
 }
 
-/** The crews of the selected sessions, and without a NAME or a harness also those without any. */
-export function selectedCrews(crewList: CrewList, selection: Selection): CrewEntry[] {
-  const { crew, harness, names } = selection;
-  if (names.length || harness !== undefined) {
-    const found = selectedSessions(crewList, selection).map(
-      (name) => sessionEntry(crewList, name).crew,
-    );
-    return [...new Set(found)].map((address) => crewEntry(crewList, address));
+/** The crews a request names itself or by a session, by default every one, whatever its harness is. */
+export function namedCrews(crewList: CrewList, selection: Selection): CrewEntry[] {
+  if (selectsAll(selection)) {
+    return Object.values(crewList.crews);
   }
-  return crew === undefined ? Object.values(crewList.crews) : [crewEntry(crewList, crew)];
+  const { addresses, names } = selection;
+  return [
+    ...new Set([
+      ...addresses.flatMap((address) => crewsAt(crewList, address)),
+      ...names.map((name) => crewEntry(crewList, sessionEntry(crewList, name).crew)),
+    ]),
+  ];
+}
+
+/** The named crews, and with a harness only those that have a session of it. */
+export function selectedCrews(crewList: CrewList, selection: Selection): CrewEntry[] {
+  const { harness } = selection;
+  return namedCrews(crewList, selection).filter(
+    ({ sessions }) =>
+      harness === undefined ||
+      sessions.some((name) => crewList.sessions[name]?.harness === harness),
+  );
 }
 
 interface Question {
@@ -432,7 +476,13 @@ interface CkWakeControl {
 /** Wake control through the CLI: `status` reports the wake pause as `wakes.paused`. */
 export function wakeControl(ports: Ports, root: string): CkWakeControl {
   return {
-    paused: () => normaliseCoordinationStatus(ckJson(ports, root, ["status"])).paused,
+    paused: () => {
+      const { paused, reason } = readCoordinationStore(ports, root);
+      if (paused === null) {
+        throw new Error(`coordination-kit status did not report the wake pause: ${String(reason)}`);
+      }
+      return paused;
+    },
     set: (paused) => {
       const args = ["wake", paused ? "pause" : "resume"];
       if (normaliseWakeState(ckJson(ports, root, args)) !== paused) {
@@ -696,8 +746,8 @@ export function countCoordination(crews: string[], store: CoordinationStore): Co
 
 /**
  * Read the workspace's store and wake pause with one `status --format json`, which reads only the
- * store and the configuration and runs no Git command. Coordination Kit exits 0 whenever it prints
- * its report, partial or not. A failed call, unexpected output or an unavailable store is
+ * store and the configuration and runs no Git command. Coordination Kit prints its report also when it
+ * exits non-zero because it could not read a source. A failed call, unexpected output or an unavailable store is
  * `unavailable` with its reason, such as the store's refusal code, and no entries; only a printed
  * report gives the wake pause.
  */
@@ -716,14 +766,13 @@ export function readCoordinationStore(ports: Ports, root: string): CoordinationS
   } catch (error) {
     return unknown(errorMessage(error));
   }
-  if (result.error || result.status !== 0) {
-    return unknown(processFailure(result));
-  }
   let output: unknown;
   try {
     output = JSON.parse(result.stdout ?? "");
   } catch {
-    return unknown("printed invalid JSON");
+    return unknown(
+      result.error || result.status !== 0 ? processFailure(result) : "printed invalid JSON",
+    );
   }
   let store: CoordinationStore;
   try {
@@ -748,7 +797,7 @@ export function staleServerProblems(
     .map((name) =>
       problem(
         "wake-server-stale",
-        `${name}: the wake server runs a Coordination Kit that is no longer installed; ` +
+        "the wake server runs a Coordination Kit that is no longer installed; " +
           `reconnect /mcp in the session, or ${restartCommand(sessionEntry(crewList, name).name)}`,
         name,
       ),

@@ -1,5 +1,7 @@
 // Print a command's report: text for the person or agent that ran it, or with --format json the whole
 // report for a tool.
+import { isAbsolute } from "node:path";
+
 import type { Problem } from "./problems.ts";
 import type { Ports, Request } from "./types.ts";
 import { isObject as isRow } from "./values.ts";
@@ -47,7 +49,41 @@ function crewLines(crews: unknown): string[] {
 
 const section = (title: string, lines: string[]) => (lines.length ? [title, ...lines] : []);
 
-/** The text of REPORT. Its sections depend on which fields the command reports. */
+const problems = (value: unknown) => rows(value) as unknown as Problem[];
+
+/**
+ * A problem as one line, `error: SUBJECT: MESSAGE (CODE)`, the form that the kits share. The subject is
+ * the most specific thing to fix: the file, as APP:PATH when it is relative to an app.
+ */
+function problemLine(
+  kind: "error" | "warning",
+  { code, line, message, path, subject }: Problem,
+): string {
+  const file = path && path !== "." ? `${path}${line ? `:${line}` : ""}` : "";
+  const about =
+    file && (isAbsolute(file) || !subject) ? file : [subject, file].filter(Boolean).join(":");
+  // Another kit's message can start with the file or the subject itself.
+  const start = [path, subject].find((part) => part && message.startsWith(`${part}: `));
+  const text = (start ? message.slice(start.length + 2) : message).replaceAll(/\s*\n\s*/g, "; ");
+  return `${kind}: ${about ? `${about}: ` : ""}${text} (${code})`;
+}
+
+const problemLines = (report: Row): string[] => [
+  ...problems(report.warnings).map((found) => problemLine("warning", found)),
+  ...problems(report.problems).map((found) => problemLine("error", found)),
+];
+
+/** `2 problems, 1 warning`, or `No problems`. */
+function countLine(report: Row): string {
+  const count = (list: unknown, word: string) => {
+    const { length } = problems(list);
+    return length ? `${length} ${word}${length === 1 ? "" : "s"}` : "";
+  };
+  const found = count(report.problems, "problem") || "No problems";
+  return [found, count(report.warnings, "warning")].filter(Boolean).join(", ");
+}
+
+/** The text of REPORT without its problems. Its sections depend on which fields the command reports. */
 function reportText(report: Row): string {
   const { coordination, crewCheck, kits, wakes } = report;
   const delivery = isRow(report.delivery) ? report.delivery : {};
@@ -56,18 +92,6 @@ function reportText(report: Row): string {
   const itemsOf = (name: unknown) => checked.find((session) => session.name === name)?.items;
   const installed = isRow(kits) && isRow(kits.installed) ? kits.installed : {};
   const unreadable = isRow(kits) && isRow(kits.unreadable) ? kits.unreadable : {};
-  const found = (title: string, list: unknown) =>
-    section(
-      title,
-      (rows(list) as unknown as Problem[]).map(({ code, line, message, path, subject }) => {
-        // The other kits leave the subject and the file out of their messages.
-        const about = subject && !message.includes(subject) ? `${subject}: ` : "";
-        const named = path && (message.includes(path) || subject?.includes(path));
-        const file = path && path !== "." && !named ? `${path}${line ? `:${line}` : ""}: ` : "";
-        return `  ${about}${file}${message} [${code}]`;
-      }),
-    );
-  const problems = found("Problems:", report.problems);
   return [
     ...section(
       "Kits:",
@@ -99,8 +123,6 @@ function reportText(report: Row): string {
     ...(isRow(runner)
       ? [`Delivery runner: ${words(runner.status, runner.action, runner.reason)}`]
       : []),
-    ...found("Warnings:", report.warnings),
-    ...(problems.length ? problems : report.complete === false ? [] : ["No problems."]),
     ...section(
       "Next:",
       ((report.next ?? []) as string[]).map((command) => `  ${command}`),
@@ -108,10 +130,31 @@ function reportText(report: Row): string {
   ].join("\n");
 }
 
+/**
+ * Print REPORT. Its problems are an "answer" of a command that was asked for them, which goes to stdout, or
+ * the "cause" why an action was not done, which goes to stderr. JSON always holds them.
+ */
 export function printReport(
-  { output = console.log }: Pick<Ports, "output">,
+  { errorOutput = console.error, output = console.log }: Pick<Ports, "errorOutput" | "output">,
   { format }: Pick<Request, "format">,
-  report: object,
+  problemsAre: "answer" | "cause",
+  report: { schema: number; problems: Problem[]; warnings: Problem[] } & Record<string, unknown>,
 ): void {
-  output(format === "json" ? JSON.stringify(report, null, 2) : reportText(report as Row));
+  const { schema, ...rest } = report;
+  if (format === "json") {
+    output(JSON.stringify({ schema, ok: !report.problems.length, ...rest }));
+    return;
+  }
+  const text = reportText(rest);
+  const lines = problemLines(rest);
+  if (problemsAre === "answer") {
+    output([text, ...lines, countLine(rest)].filter(Boolean).join("\n"));
+    return;
+  }
+  if (text) {
+    output(text);
+  }
+  if (lines.length) {
+    errorOutput(lines.join("\n"));
+  }
 }

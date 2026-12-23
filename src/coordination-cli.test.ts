@@ -123,22 +123,31 @@ test("a crew list that breaks the contract is refused", () => {
   assert.deepEqual(normaliseCrewList(valid).sessions.games?.frontend, proof);
 });
 
-test("sessions are selected by name, crew, harness or all of them", () => {
+test("sessions are selected by crew, app, session name and harness, by default all of them", () => {
   const found = list();
   const select = (selection: Partial<Parameters<typeof selectedSessions>[1]>) =>
-    selectedSessions(found, { names: [], ...selection });
+    selectedSessions(found, { addresses: [], names: [], ...selection });
   assert.deepEqual(select({}), ["ada-tech", "ada-tech-2", "ada-tech-3", "games"]);
   assert.deepEqual(select({ names: ["games", "ada-tech", "games"] }), ["ada-tech", "games"]);
-  assert.deepEqual(select({ crew: "ada/tech" }), ["ada-tech", "ada-tech-2", "ada-tech-3"]);
-  assert.deepEqual(select({ crew: "ada/tech", harness: "codex" }), ["ada-tech-3"]);
+  assert.deepEqual(select({ addresses: ["ada/tech"] }), ["ada-tech", "ada-tech-2", "ada-tech-3"]);
+  assert.deepEqual(select({ addresses: ["ada"] }), ["ada-tech", "ada-tech-2", "ada-tech-3"]);
+  assert.deepEqual(select({ addresses: ["ada/art"], names: ["games"] }), ["games"]);
+  assert.deepEqual(select({ addresses: ["ada/tech"], harness: "codex" }), ["ada-tech-3"]);
   assert.deepEqual(select({ harness: "claude" }), ["ada-tech", "ada-tech-2", "games"]);
-  assert.throws(() => select({ names: ["ada/tech"] }), { code: "unknown-session" });
-  assert.throws(() => select({ crew: "ada" }), { code: "unknown-crew" });
+  assert.throws(() => select({ names: ["ada/tech"] }), { code: "session-unknown" });
+  assert.throws(() => select({ addresses: ["nobody"] }), { code: "address-unknown" });
+  // A session name is no address, and the refusal says how to give one.
+  assert.throws(() => select({ addresses: ["ada-tech-2"] }), {
+    code: "address-unknown",
+    message: /--session ada-tech-2$/,
+  });
   const crews = (selection: Partial<Parameters<typeof selectedCrews>[1]>) =>
-    selectedCrews(found, { names: [], ...selection }).map(({ address }) => address);
+    selectedCrews(found, { addresses: [], names: [], ...selection }).map(({ address }) => address);
   assert.deepEqual(crews({}), ["games", "ada/tech", "ada/art"]);
   assert.deepEqual(crews({ names: ["ada-tech", "ada-tech-2"] }), ["ada/tech"]);
-  assert.deepEqual(crews({ crew: "ada/art" }), ["ada/art"]);
+  assert.deepEqual(crews({ addresses: ["ada/art"] }), ["ada/art"]);
+  assert.deepEqual(crews({ addresses: ["ada"] }), ["ada/tech", "ada/art"]);
+  assert.deepEqual(crews({ addresses: ["ada"], harness: "codex" }), ["ada/tech"]);
 });
 
 test("a planned session is unaffected by other sessions, its lead or its Vibe evidence", () => {
@@ -311,11 +320,27 @@ test("wake control reads the pause from status and requires each transition conf
   wake.set(false);
   assert.deepEqual(
     ck.calls.map(({ args }) => args.join(" ")),
-    ["status", "wake pause", "status", "wake resume"],
+    ["status --format json", "wake pause", "status --format json", "wake resume"],
   );
   const stuck = (stdout: string) => wakeControl({ ck: () => ({ status: 0, stdout }) }, "/");
   assert.throws(() => stuck('{"schema":1,"paused":true}').set(false), /was not confirmed/);
   assert.throws(() => stuck('{"paused":false}').set(false), /Unexpected .* wake output/);
+});
+
+test("a status report that Coordination Kit prints with a failing exit code still gives its facts", () => {
+  const ck = coordinationKit({ ...fixture(), paused: true });
+  const printed = ck("/games", ["status", "--format", "json"], {});
+  const store = readCoordinationStore({ ck: () => ({ ...printed, status: 3 }) }, "/games");
+  assert.deepEqual([store.status, store.paused], ["available", true]);
+  const refused = {
+    status: 3,
+    stdout: "",
+    stderr: '{"error":"store-unreadable","reason":"no access"}',
+  };
+  assert.equal(
+    readCoordinationStore({ ck: () => refused }, "/games").reason,
+    "no access (store-unreadable)",
+  );
 });
 
 test("the crew check carries its problems, items and exit status", () => {
@@ -488,6 +513,6 @@ test("coordination check returns its report on exit 0 or 1 and an error otherwis
     });
   }
   assert.deepEqual(check({ status: 3, stdout: "", stderr: '{"error":"config-missing"}' }), {
-    error: '{"error":"config-missing"}',
+    error: "config-missing",
   });
 });

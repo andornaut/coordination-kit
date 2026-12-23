@@ -56,7 +56,7 @@ test("a server that does not start blocks only the sessions of its harness", asy
   const { code, report } = await run(start);
   assert.equal(code, 1);
   assert.deepEqual(codes(report), ["session-blocked"]);
-  assert.match(report.problems[0].message, /^ada-2: no binary/);
+  assert.match(report.problems[0].message, /^no binary/);
   assert.deepEqual(
     report.sessions.map(({ state }: any) => state),
     ["live", "blocked", "live"],
@@ -67,7 +67,7 @@ test("restart ends the selected sessions and resumes the same ones", async (t) =
   const { clients, run, state } = world(t);
   await run(start);
   const before = structuredClone(state.crews[0]!.sessions.map(({ conversation }) => conversation));
-  const { code, report } = await run(restart, "ada", "ada-3");
+  const { code, report } = await run(restart, "--session", "ada", "--session", "ada-3");
   assert.equal(code, 0, JSON.stringify(report.problems));
   assert.deepEqual(
     report.sessions.map(({ action, endedBy, name, state: shown }: any) => [
@@ -104,13 +104,16 @@ test("restart --all pauses wakes and resumes them, and one that includes its cal
   assert.deepEqual(all.report.wakes, { paused: false, resumed: true });
   ports.pid = client("ada").process.pid!;
   tmuxCalls.length = 0;
-  const own = await run(restart, "ada");
+  const own = await run(restart, "--session", "ada");
   assert.deepEqual(actions(own.report), [["ada", undefined]]);
   assert.equal(own.report.sessions[0].state, "scheduled");
   const [scheduled] = tmuxCalls.filter(([name]) => name === "run-shell");
   const output = join(root, ".workspace-kit/detached-output.log");
   assert.equal(own.report.detachedOutput, output);
-  assert.ok(scheduled![2]!.endsWith(`'restart' 'ada' >'${output}' 2>&1`), scheduled![2]);
+  assert.ok(
+    scheduled![2]!.endsWith(`'restart' '--session' 'ada' >'${output}' 2>&1`),
+    scheduled![2],
+  );
   assert.ok(client("ada").running);
 });
 
@@ -122,10 +125,7 @@ test("restart with a selection that matches no session starts and stops nothing"
     return { status: 1, stdout: "", stderr: "unused" };
   };
   state.paused = true;
-  for (const selection of [
-    ["--harness", "mistral"],
-    ["--crew", "ops"],
-  ]) {
+  for (const selection of [["--harness", "mistral"], ["ops"]]) {
     // eslint-disable-next-line no-await-in-loop
     const { code, report } = await run(restart, ...selection);
     assert.equal(code, 0, JSON.stringify(report.problems));
@@ -142,7 +142,7 @@ test("a session that does not stop is reported as blocked, although it still run
     throw new Error("not permitted");
   };
   ["C-c", "C-d"].forEach((key) => found.ignored.add(key));
-  const { code, report } = await run(restart, "ada");
+  const { code, report } = await run(restart, "--session", "ada");
   assert.equal(code, 1);
   assert.equal(report.sessions[0].state, "blocked");
   assert.match(report.problems[0].message, /not permitted/);

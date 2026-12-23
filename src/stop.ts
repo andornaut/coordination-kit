@@ -313,7 +313,7 @@ export async function stopSessions(ports: Ports, request: Request): Promise<Stop
     // The stop would end its own command with the turn that runs it.
     const detachedOutput = runDetached(planned.ports.tmux, root, [
       request.command,
-      ...(request.all ? ["--all"] : names),
+      ...(request.all ? ["--all"] : names.flatMap((name) => ["--session", name])),
       ...(request.now ? ["--now"] : []),
     ]);
     const scheduled = selected.map(({ crew, harness, name }) => ({
@@ -352,7 +352,7 @@ export async function stopSessions(ports: Ports, request: Request): Promise<Stop
           : [
               problem(
                 "codex-turn-not-interrupted",
-                `${name}: a turn can still run in the Codex app server: ${turnReason}`,
+                `a turn can still run in the Codex app server: ${turnReason}`,
                 name,
               ),
             ],

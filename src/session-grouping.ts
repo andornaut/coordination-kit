@@ -252,7 +252,7 @@ export function runDetached(tmux: Tmux, root: string, args: string[]): string {
 
 /** Regroup the session NAME once it is idle. */
 export const scheduleRegroup = (tmux: Tmux, root: string, name: string): string =>
-  runDetached(tmux, root, ["regroup", "--when-idle", name]);
+  runDetached(tmux, root, ["regroup", "--when-idle", "--session", name]);
 
 /** Whether SESSION is verified outside its checkout, where an interrupted command left it. */
 export const isStranded = (session: Session): boolean =>

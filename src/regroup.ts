@@ -196,7 +196,7 @@ class Regroup {
 function regroupProblems(results: Result[]): Problem[] {
   return results.flatMap(({ action, name, orientation, reason }) => [
     ...(action === "skipped" || action === "failed"
-      ? [problem(`regroup-${action}`, `${name}: ${String(reason)}`, name)]
+      ? [problem(`regroup-${action}`, String(reason), name)]
       : []),
     ...(isUnsent(orientation) ? [unsentProblem(name, orientation)] : []),
   ]);
@@ -214,7 +214,7 @@ export async function runRegroup(ports: Ports, request: Request): Promise<number
     : await regroup.locked(() => pooled(regroup.names, (name) => regroup.run(name, true)));
   const problems = regroupProblems(results);
   const scheduled = results.some(({ action }) => action === "scheduled");
-  printReport(ports, request, {
+  printReport(ports, request, "cause", {
     schema: 3,
     sessions: results,
     ...(scheduled ? { detachedOutput: detachedOutput(regroup.root) } : {}),

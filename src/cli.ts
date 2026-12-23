@@ -28,7 +28,7 @@ import { runWakeFilter, WAKE_FILTER } from "./wake-filter.ts";
 
 /**
  * Print the version, or with json `{schema: 1, version, distSha256}`, where distSha256 is the
- * SHA-256 of the executing CLI file, like `coordination-kit --version --json`.
+ * SHA-256 of the executing CLI file, as the other kits do.
  */
 function printVersion(json: boolean, entry: string): number {
   if (!json) {
@@ -43,7 +43,7 @@ function printVersion(json: boolean, entry: string): number {
 /**
  * Run one command line and return its exit code: 0 ok, 1 for listed problems or a
  * failure, 2 for usage errors and 3 for a refusal: workspace-kit.json is missing or a
- * session or crew is unknown. entry is the executing CLI file, which --version --json hashes.
+ * session or crew is unknown. entry is the executing CLI file, which --version --format json hashes.
  */
 export async function main(args: string[], entry: string): Promise<number> {
   let json = false;
@@ -90,8 +90,8 @@ export async function main(args: string[], entry: string): Promise<number> {
     if (error instanceof Refusal) {
       console.error(
         json
-          ? JSON.stringify({ error: error.code, ...error.detail })
-          : `workspace-kit: ${error.message} [${error.code}]`,
+          ? JSON.stringify({ error: error.code, reason: error.message, ...error.detail })
+          : `workspace-kit: ${error.message} (${error.code})`,
       );
       return EXIT_REFUSED;
     }

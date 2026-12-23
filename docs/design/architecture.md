@@ -263,7 +263,7 @@ for each session independently:
    seconds for that, and never clears a draft.
 3. Wait up to 60 seconds for the frontend's process directory to be the
    checkout, and only then send the startup instructions through the inbox, as
-   `instructions --send` does.
+   `instructions send` does.
 
 A session that launches in its checkout skips step 2. With Remote Control on,
 its instructions also follow step 1, because they start a turn.
@@ -412,7 +412,7 @@ earlier process left behind blocks it:
 ## Startup instructions
 
 `start` writes the startup instructions of each session that it launches and
-sends them once the session is verified. `instructions --send` sends them to a
+sends them once the session is verified. `instructions send` sends them to a
 live session on request. Both send only to a frontend that matches its
 [remote configuration](../reference/configuration.md#remote-configuration) and
 [launch mode](../reference/configuration.md#launch-mode-match).
@@ -572,11 +572,11 @@ Ignore the state folders in Git. Configuration stays tracked:
 
 ## Compatibility
 
-Package peers are Coordination Kit `>=29.0.0` and Delivery Kit `>=29.0.0 <30.0.0`.
+Package peers are Coordination Kit `>=30.0.0` and Delivery Kit `>=30.0.0 <31.0.0`.
 Coordination Kit's `package.json` states its interface number in
 `coordinationKitInterface`. It changes only when a command, output field or exit
 code that Workspace Kit uses changes incompatibly, so the range has no upper end.
-Workspace Kit needs interface 2. Workspace Kit finds each kit's CLI through the `bin` entry
+Workspace Kit needs interface 3. Workspace Kit finds each kit's CLI through the `bin` entry
 of the package installed at the workspace root. It runs Coordination Kit only
 inside the peer range and with that interface, so commands and startup instructions fail with a
 missing or out-of-range install. `check` reports a kit that is missing at the workspace

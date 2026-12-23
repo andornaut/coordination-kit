@@ -256,7 +256,7 @@ test("markers name the session and its conversation", () => {
       ["@session-marker", session!.marker],
     ],
   );
-  assert.throws(() => observe([], read(shared()), ["former"]), /Unknown session former/);
+  assert.throws(() => observe([], read(shared()), ["former"]), /no session former/);
 });
 
 test("launches each harness in its mode, with explicit Claude features", () => {

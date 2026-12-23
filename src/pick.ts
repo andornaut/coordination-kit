@@ -27,7 +27,7 @@ function clientAtPane(tmux: Tmux, pane: string): string {
       return id === pane && name ? [unquoteField(name)] : [];
     });
   if (clients.length !== 1 || !clients[0]) {
-    throw new UsageError("Open the picker from a pane viewed by exactly one tmux client", "pick");
+    throw new UsageError("the picker needs a pane viewed by exactly one tmux client", "pick");
   }
   return clients[0];
 }
@@ -40,10 +40,10 @@ export async function runPick(
   const env = ports.env ?? process.env;
   const sourcePane = env.TMUX_PANE;
   if (!env.TMUX || !sourcePane || !/^%\d+$/.test(sourcePane)) {
-    throw new UsageError("Open the picker inside an attached tmux session", "pick");
+    throw new UsageError("the picker runs only inside an attached tmux session", "pick");
   }
   if (choose === readSelection && (!stdin.isTTY || !stdout.isTTY)) {
-    throw new UsageError("The picker needs an interactive terminal", "pick");
+    throw new UsageError("the picker needs an interactive terminal", "pick");
   }
   const root = workspaceRoot(env, request);
   const tmux = ports.tmux ?? runTmux;
@@ -86,7 +86,7 @@ export async function runPick(
   }
   const choice = /^\d+$/.test(answer) ? choices[Number(answer) - 1] : undefined;
   if (!choice?.pane) {
-    throw new UsageError("Select a listed number", "pick");
+    throw new UsageError("the answer must be a listed number", "pick");
   }
 
   tmux(["switch-client", "-c", client, "-t", choice.pane]);

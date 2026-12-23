@@ -55,7 +55,7 @@ export class Trust {
     const used = new Set(directories.map(realPath));
     for (const directory of trust.map(realPath)) {
       if (!used.has(directory)) {
-        throw new UsageError(`--trust ${directory}: no selected session uses it`, "start");
+        throw new UsageError("--trust names a directory that no selected session uses", "start");
       }
     }
   }
@@ -83,10 +83,11 @@ export class Trust {
 
   /** The error for DIRECTORY, with the command that states the user's agreement. */
   refusal(directory: string): DirectoryNotTrusted {
-    const { count, crews, harness, root } = this.#request;
+    const { addresses, count, harness, names, root } = this.#request;
     const command = [
       "workspace-kit start",
-      ...crews,
+      ...addresses,
+      ...names.map((name) => `--session ${name}`),
       ...(harness === undefined ? [] : [`--harness ${harness}`]),
       ...(count === 1 ? [] : [`--count ${count}`]),
       ...(root === undefined ? [] : [`--root ${quote(root)}`]),

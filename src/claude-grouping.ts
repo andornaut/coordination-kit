@@ -414,7 +414,7 @@ export async function applyClaude(context: SessionContext, session: Session): Pr
     }
     const reason =
       `${errorMessage(error)}. The session is in ${at ?? "an unverified directory"}. ` +
-      `To finish, run workspace-kit regroup ${name} once it is idle`;
+      `To finish, run workspace-kit regroup --session ${name} once it is idle`;
     const now = context.observe(name);
     return {
       action: "failed",

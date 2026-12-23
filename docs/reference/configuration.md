@@ -134,9 +134,9 @@ remote option its launch would give it:
 Workspace Kit keeps a live frontend that does not match and never restarts it:
 
 - `status` and `instructions` add the problem `remote-configuration-mismatch`,
-  whose message names the command that applies the setting, `workspace-kit restart NAME`.
+  whose message names the command that applies the setting, `workspace-kit restart --session NAME`.
 - `start` reports the session as blocked with that reason and keeps the wake pause.
-- `instructions --send` reports the orientation as `not-sent`.
+- `instructions send` reports the orientation as `not-sent`.
 
 The match covers the command line only; the
 Remote Control connection itself needs the caller's own verification. A Claude

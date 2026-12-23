@@ -31,11 +31,11 @@ test("a session gets its instructions whole once, and then only what changed", a
   assert.match(whole, /\nSession ada of crew ada[^]*Share each report\./);
   const first = key();
 
-  await run(sessions, "instructions", "--send", "ada");
+  await run(sessions, "instructions", "send", "--session", "ada");
   assert.deepEqual([key(), body()], [first, whole], "an unchanged text is the same message");
 
   state.work = { ada: { items: ["ada:ada-0001"], lost: [] } };
-  await run(sessions, "instructions", "--send", "ada");
+  await run(sessions, "instructions", "send", "--session", "ada");
   const changed = body();
   assert.match(
     changed,
@@ -49,20 +49,20 @@ test("a session gets its instructions whole once, and then only what changed", a
   // A text that differs only in its spacing is the same message again.
   const [last, count] = [key(), sent.length];
   writeFileSync(file, "Share each report.\n\n\n");
-  await run(sessions, "instructions", "--send", "ada");
+  await run(sessions, "instructions", "send", "--session", "ada");
   assert.deepEqual([key(), body(), sent.length], [last, changed, count + 1]);
-  await run(sessions, "instructions", "--send", "ada");
+  await run(sessions, "instructions", "send", "--session", "ada");
   assert.equal(key(), last);
 
   writeFileSync(file, "Share no report.\n");
-  await run(sessions, "instructions", "--send", "ada");
+  await run(sessions, "instructions", "send", "--session", "ada");
   assert.match(body(), /\n## App instructions: [^]*Share no report\./);
   assert.doesNotMatch(body(), /work items/);
 
   // A text that comes back is a new message.
   writeFileSync(file, "Share each report.\n");
   state.work = {};
-  await run(sessions, "instructions", "--send", "ada");
+  await run(sessions, "instructions", "send", "--session", "ada");
   assert.notEqual(key(), first);
   assert.match(body(), /Now:\n- Your work items: none/);
 });

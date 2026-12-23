@@ -141,7 +141,7 @@ test("Mistral startup orientation reports manual collection after an exact pendi
   ]) {
     const unavailable = result(malformed);
     assert.equal(unavailable.state, "unavailable");
-    assert.match(unavailable.nextAction!, /instructions --send/);
+    assert.match(unavailable.nextAction!, /instructions send/);
   }
 });
 
@@ -169,7 +169,7 @@ test("orientation reuses its key and reports an ambiguous send with its cause", 
     state: "unavailable",
     handling: "unverified",
     reason: "The store send outcome is unverified: coordination-kit msg send failed: store locked",
-    nextAction: "Run workspace-kit instructions --send ada",
+    nextAction: "Run workspace-kit instructions send --session ada",
   });
 });
 
@@ -184,7 +184,7 @@ test("instructions state the facts, each kit's command, and the app and crew ins
   state.appInstructions = { ada: join(documents, "ada.md") };
   state.crews[0]!.instructions = join(documents, "tech.md");
   state.crews[0]!.codexNativeCwd = root;
-  const { code, report } = await run(sessions, "instructions", "--crew", "ada/tech");
+  const { code, report } = await run(sessions, "instructions", "write", "ada/tech");
   assert.equal(code, 0);
   assert.equal(report.schema, 4);
   assert.deepEqual([launches(), sent], [[], []]);
@@ -195,7 +195,7 @@ test("instructions state the facts, each kit's command, and the app and crew ins
   const shared = [
     "Your work items: none.",
     "",
-    "Kit versions: Coordination Kit 29.0.0.",
+    "Kit versions: Coordination Kit 30.0.0.",
     `Coordination Kit, messages, questions and work items: node '${kit}' --root '${root}' help`,
     "Each command prints the next one.",
     "",

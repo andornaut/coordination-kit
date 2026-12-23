@@ -1,4 +1,5 @@
-import { realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { isHarness } from "./coordination-cli.ts";
@@ -26,12 +27,37 @@ export const EXIT_PROBLEMS = 1;
 export const EXIT_USAGE = 2;
 export const EXIT_REFUSED = 3;
 
-/** The workspace root: --root, then COORDINATION_KIT_ROOT, then the current directory. */
+/** The primary checkout of the linked worktree that contains DIRECTORY, else DIRECTORY. */
+function primaryDirectory(directory: string): string {
+  for (let path = directory; ; path = dirname(path)) {
+    const git = resolve(path, ".git");
+    if (existsSync(git)) {
+      // Git writes the file `gitdir: COMMON/worktrees/NAME` in a linked worktree. A submodule has no commondir.
+      const gitDir = statSync(git).isFile()
+        ? /^gitdir: (.+)$/mu.exec(readFileSync(git, "utf8"))?.[1]
+        : undefined;
+      const common = gitDir === undefined ? "" : resolve(path, gitDir, "commondir");
+      return common && existsSync(common)
+        ? dirname(resolve(dirname(common), readFileSync(common, "utf8").trim()))
+        : directory;
+    }
+    if (path === dirname(path)) {
+      return directory;
+    }
+  }
+}
+
+/**
+ * The workspace root: --root, then COORDINATION_KIT_ROOT, then the working directory. A directory in a
+ * linked worktree means the primary checkout.
+ */
 export function workspaceRoot(
   env: Record<string, string | undefined>,
   request: Pick<Request, "root">,
 ): string {
-  return realpathSync(request.root ?? (env.COORDINATION_KIT_ROOT || process.cwd()));
+  return primaryDirectory(
+    realpathSync(request.root ?? (env.COORDINATION_KIT_ROOT || process.cwd())),
+  );
 }
 
 interface OptionSpec {
@@ -45,15 +71,17 @@ interface OptionSpec {
 
 /**
  * What a command acts on: sessions, by default every one (`optional`) or only as selected
- * (`required`), `crews`, `apps`, or the session in a `pane`.
+ * (`required`), `apps`, or the session in a `pane`.
  */
-type SelectionMode = "optional" | "required" | "crews" | "apps" | "pane";
+type SelectionMode = "optional" | "required" | "apps" | "pane";
 
 interface CommandSpec {
   selects: SelectionMode;
   options: string[];
   title: string;
   description: string;
+  /** Kit code runs it, so the list of commands leaves it out. */
+  internal?: true;
 }
 
 const options: Record<string, OptionSpec> = {
@@ -61,10 +89,6 @@ const options: Record<string, OptionSpec> = {
     type: "string",
     value: "%ID",
     description: "Exact tmux pane ID of the managed Codex frontend.",
-  },
-  send: {
-    type: "boolean",
-    description: "Send the startup instructions after verifying the exact live session.",
   },
   "when-idle": {
     type: "boolean",
@@ -99,30 +123,37 @@ const options: Record<string, OptionSpec> = {
       "Select the sessions of one harness: claude, codex, mistral, pi or pi-roam. In start, " +
       "also create its missing sessions.",
   },
-  crew: {
+  session: {
     type: "string",
-    value: "CREW",
-    description: "Select the sessions of one crew instead of NAME.",
+    value: "NAME",
+    multiple: true,
+    description:
+      "Select the session NAME, as coordination-kit crew list prints it. Can be given more than once.",
   },
   all: {
     type: "boolean",
-    description: "Select every session instead of NAME.",
+    description: "Select every session.",
   },
   root: {
     type: "string",
     value: "DIR",
-    description: "Workspace root. Defaults to COORDINATION_KIT_ROOT, then the current directory.",
+    description:
+      "The root; else COORDINATION_KIT_ROOT, else the working directory. A linked worktree means " +
+      "its repository's primary checkout.",
   },
   format: {
     type: "string",
     value: "text|json",
-    description: "Output format. text is the default, and json is for tools.",
+    description: "Text by default; JSON for programs.",
   },
-  help: { type: "boolean", short: "h", description: "Show this help." },
+  help: { type: "boolean", short: "h", description: "Print this help." },
 };
 
 /** The options every command line accepts, before or after the command. */
 const GLOBAL_OPTIONS = ["root", "format", "help"];
+
+/** The options that select sessions, next to the addresses. */
+const SELECTORS = ["session", "harness"];
 
 const commands: Record<string, CommandSpec> = {
   init: {
@@ -135,34 +166,35 @@ const commands: Record<string, CommandSpec> = {
       "exist, register each app, and run check. Print one report with the changed files " +
       "and the command that starts the sessions. Repeating it changes nothing, and an existing " +
       "setting is kept. It commits nothing and starts no session. The root is --root or the " +
-      "current directory: COORDINATION_KIT_ROOT is not read.",
+      "working directory: COORDINATION_KIT_ROOT is not read, and a linked worktree is refused.",
   },
   check: {
     selects: "optional",
-    options: ["crew", "harness", "all"],
+    options: SELECTORS,
     title: "Check the workspace configuration and kit installs.",
     description:
       "Read-only and configuration only. Validate workspace-kit.json, the kits installed at " +
       "the workspace root and their peer ranges, the crews' working directories and the " +
       "notify addresses, and run coordination-kit check and delivery-kit check. Read no " +
-      "runtime state. Print one report and exit 1 if it lists problems. A selection " +
+      "runtime state. Print the problems and exit 1 if there are any. A selection " +
       "limits the working directory checks to the crews of those sessions.",
   },
   status: {
     selects: "optional",
-    options: ["crew", "harness", "all"],
+    options: SELECTORS,
     title: "Report sessions, crews, wakes and the delivery runner.",
     description:
       "Read-only and runtime only. Report each selected session's tmux pane, conversation " +
       "and group, coordination-kit crew check, the workspace wake pause, each crew's " +
       "pending questions and unread messages, and delivery-kit status for " +
-      "the runner. Print one report and exit 0. Without a selection, report every " +
-      "session. The text gives each session's state, pane and whether it is the lead. Its " +
-      "conversation, group and working directory, and each delivery app, need --format json.",
+      "the runner. The problems that it lists do not change the exit code, and a source that " +
+      "could not be read makes it 1. Without a selection, report every session. The text gives " +
+      "each session's state, pane and whether it is the lead. Its conversation, group and " +
+      "working directory, and each delivery app, need --format json.",
   },
   pick: {
     selects: "optional",
-    options: ["crew", "harness", "all"],
+    options: SELECTORS,
     title: "Switch to an existing workspace session in tmux.",
     description:
       "From an attached tmux terminal, choose a verified live session. The crew of a " +
@@ -170,33 +202,39 @@ const commands: Record<string, CommandSpec> = {
       "a selection, show every session, including those with no selectable pane. Press " +
       "Enter without a number to cancel. The picker does not start or change any session.",
   },
-  instructions: {
-    selects: "required",
-    options: ["send", "crew", "harness", "all"],
-    title: "Write the startup instructions of each selected session.",
+  "instructions write": {
+    selects: "optional",
+    options: SELECTORS,
+    title: "Write the startup instructions of each session.",
     description:
-      "Write each session's startup instructions under the state directory and print the " +
-      "report. --send also sends them to each verified live session, and exits 1 when " +
-      "it reports an orientation as not-sent or unavailable. The text gives each file's path. " +
-      "Its hash needs --format json.",
+      "Write each selected session's startup instructions, by default every one's, under the " +
+      "state directory. The text gives each file's path. Its hash needs --format json.",
+  },
+  "instructions send": {
+    selects: "required",
+    options: [...SELECTORS, "all"],
+    title: "Write the startup instructions and send them.",
+    description:
+      "Write the startup instructions as instructions write does, and send them to each " +
+      "selected live session. Exits 1 when a session did not get them.",
   },
   start: {
-    selects: "crews",
-    options: ["harness", "count", "trust"],
+    selects: "optional",
+    options: [...SELECTORS, "count", "trust"],
     title: "Start the sessions of each crew.",
     description:
-      "In each CREW, by default every crew, launch the sessions that do not run and resume " +
+      "In each selected crew, by default every crew, launch the sessions that do not run and resume " +
       "their conversations, each on its own harness. With --harness, take only the sessions " +
       "of that harness, and create sessions until each crew has --count of it. Running " +
       "sessions are left alone, so repeating it changes nothing. It is also the recovery " +
       "after a crash. Each launched session gets its startup instructions. A directory that " +
       "a harness does not trust yet needs the user's agreement: --trust, or their answer at " +
-      "a terminal. Wakes resume once every selected session is live. Without CREW, also " +
+      "a terminal. Wakes resume once every selected session is live. Without a selection, also " +
       "start the workspace's Delivery Kit runner if this workspace manages it.",
   },
   restart: {
     selects: "required",
-    options: ["crew", "harness", "all", "now"],
+    options: [...SELECTORS, "all", "now"],
     title: "Stop sessions and start them again.",
     description:
       "Stop the selected sessions as stop does, then start the same sessions as start does. " +
@@ -207,7 +245,7 @@ const commands: Record<string, CommandSpec> = {
   },
   stop: {
     selects: "required",
-    options: ["crew", "harness", "all", "now"],
+    options: [...SELECTORS, "all", "now"],
     title: "End sessions within a bounded time.",
     description:
       "Wait for a running turn to end, for at most stopTimeoutSeconds of workspace-kit.json, " +
@@ -219,7 +257,7 @@ const commands: Record<string, CommandSpec> = {
   },
   regroup: {
     selects: "required",
-    options: ["crew", "harness", "all", "when-idle"],
+    options: [...SELECTORS, "all", "when-idle"],
     title: "Put live sessions under their group in the native app.",
     description:
       "Correct the group of each selected live Claude or Codex session without a launch, stop " +
@@ -235,20 +273,12 @@ const commands: Record<string, CommandSpec> = {
     description:
       "Reconcile the pane with Coordination Kit when Codex starts an unnamed thread, " +
       "and refresh its verified short thread ID. Installed as a pane-local title event handler.",
+    internal: true,
   },
 };
 
-const NAME: [string, string] = [
-  "  NAME    ",
-  "A session name, as coordination-kit crew list prints it.",
-];
-const ARGUMENTS: Record<SelectionMode, [string, string] | null> = {
-  optional: NAME,
-  required: NAME,
-  crews: ["  CREW    ", "A crew address, as coordination-kit crew list prints it."],
-  apps: null,
-  pane: null,
-};
+const ADDRESS =
+  "A crew address, as coordination-kit crew list prints it. APP alone means every crew of the app.";
 
 /** What a command line asks for: help, the version or a command. */
 type Invocation =
@@ -259,7 +289,7 @@ type Invocation =
 function spec(command: string): CommandSpec {
   const found = Object.hasOwn(commands, command) ? commands[command] : undefined;
   if (found === undefined) {
-    throw new UsageError(`Unknown command: ${command}`);
+    throw new UsageError(`unknown command "${command}"`);
   }
   return found;
 }
@@ -268,15 +298,13 @@ function synopsis(command: string): string {
   if (command === "help") {
     return "help [COMMAND]";
   }
-  const { options: names, selects } = spec(command);
-  const filter = names.includes("harness") ? "[--crew C] [--harness H]" : "--crew C";
+  const sessions = "[ADDRESS...] [--session NAME]... [--harness HARNESS]";
   const selection = {
     pane: "--pane %ID",
-    apps: "--app PATH...",
-    crews: "[CREW...] [--harness HARNESS]",
-    optional: `[NAME...|${filter}|--all]`,
-    required: `NAME...|${filter}|--all`,
-  }[selects];
+    apps: "--app PATH [--app PATH]...",
+    optional: sessions,
+    required: `${sessions}|--all`,
+  }[spec(command).selects];
   return `${command} ${selection}`;
 }
 
@@ -305,29 +333,38 @@ function optionLine(name: string): string {
   return flagLine(option.value ? `${flag} ${option.value}` : flag, option.description);
 }
 
+/** The command words that take a verb, each with its commands. */
+const nouns = Map.groupBy(
+  Object.keys(commands).filter((name) => name.includes(" ")),
+  (name) => name.split(" ")[0] as string,
+);
+
+const commandLine = (name: string) => `  ${name.padEnd(23)} ${spec(name).title}`;
+
 const HELP_TITLE = "Show the help of COMMAND, or this help.";
 
 /** The top-level help, or the help of COMMAND, which may be `help`. */
 export function helpText(command?: string): string {
   if (command === undefined) {
     return [
-      "Usage: workspace-kit COMMAND [ARGUMENT...] [options]",
+      "usage: workspace-kit COMMAND [ADDRESS...] [options]",
       "",
       "Commands:",
-      ...[...Object.keys(commands), "help"].map(
-        (name) => `  ${name.padEnd(23)} ${name === "help" ? HELP_TITLE : spec(name).title}`,
-      ),
+      ...Object.keys(commands)
+        .filter((name) => !spec(name).internal)
+        .map(commandLine),
+      `  ${"help".padEnd(23)} ${HELP_TITLE}`,
       "",
       "Options, accepted before or after COMMAND:",
       ...GLOBAL_OPTIONS.map(optionLine),
-      flagLine("--version [--json]", "Print the version, or JSON with the CLI digest."),
+      flagLine("--version", "The version; with --format json, {schema, version, distSha256}."),
       "",
       "Run workspace-kit help COMMAND or workspace-kit COMMAND --help for its options.",
     ].join("\n");
   }
   if (command === "help") {
     return [
-      "Usage: workspace-kit help [COMMAND]",
+      "usage: workspace-kit help [COMMAND]",
       "",
       wrap("Show the help of COMMAND, as COMMAND --help does, or the top-level help.", 0),
       "",
@@ -335,35 +372,37 @@ export function helpText(command?: string): string {
       ...GLOBAL_OPTIONS.map(optionLine),
     ].join("\n");
   }
+  const verbs = nouns.get(command);
+  if (verbs) {
+    return [
+      `usage: workspace-kit ${command} VERB [options]`,
+      "",
+      "Commands:",
+      ...verbs.map(commandLine),
+      "",
+      `Run workspace-kit help ${command} VERB for its options.`,
+    ].join("\n");
+  }
   const { description, options: names, selects } = spec(command);
-  const argument = ARGUMENTS[selects];
   return [
-    `Usage: workspace-kit ${synopsis(command)} [options]`,
+    `usage: workspace-kit ${synopsis(command)} [options]`,
     "",
     wrap(description, 0),
     "",
-    ...(argument ? ["Arguments:", wrap(argument[1], 11, argument[0]), ""] : []),
+    ...(selects === "optional" || selects === "required"
+      ? ["Arguments:", wrap(ADDRESS, 13, "  ADDRESS   "), ""]
+      : []),
     "Options:",
     ...[...names, ...GLOBAL_OPTIONS].map(optionLine),
   ].join("\n");
 }
 
-/** Parse the arguments besides `--version`: only `--json`. */
-function parseVersion(args: string[]): { json: boolean } {
-  const [first, ...rest] = args;
-  const unknown = first === "--json" ? rest[0] : first;
-  if (unknown !== undefined) {
-    throw new UsageError(`Unknown option ${unknown} for --version`);
-  }
-  return { json: first === "--json" };
-}
-
 /**
- * Find the command word and `--version` before `--`, skipping the value of each option that
- * takes one. `at` is the command's index, or -1.
+ * Find the words and `--version` before `--`, skipping the value of each option that takes one. `words`
+ * has their indexes.
  */
-function scan(argv: string[]): { at: number; version: number } {
-  let at = -1;
+function scan(argv: string[]): { words: number[]; version: number } {
+  const words: number[] = [];
   let version = -1;
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index] as string;
@@ -376,11 +415,11 @@ function scan(argv: string[]): { at: number; version: number } {
       if (options[arg.slice(2)]?.type === "string") {
         index++;
       }
-    } else if (!arg.startsWith("-") && at === -1) {
-      at = index;
+    } else if (!arg.startsWith("-")) {
+      words.push(index);
     }
   }
-  return { at, version };
+  return { words, version };
 }
 
 type ParsedValues = Record<string, string | boolean | (string | boolean)[] | undefined>;
@@ -406,7 +445,7 @@ function parseOptions(
         : null;
     if (name !== null && !names.includes(name)) {
       const option = arg.split("=")[0];
-      throw usage(command ? `Unknown option ${option} for ${command}` : `Unknown option ${option}`);
+      throw usage(`unknown option ${option}`);
     }
   }
   let parsed;
@@ -426,13 +465,15 @@ function parseOptions(
   }
   const { format } = parsed.values;
   if (format !== undefined && format !== "json" && format !== "text") {
-    throw usage(`Unsupported --format ${String(format)}: use text or json`);
+    throw usage("--format must be text or json");
   }
   return parsed;
 }
 
-const text = (value: string | boolean | (string | boolean)[] | undefined) =>
-  typeof value === "string" ? value : undefined;
+const text = (value: ParsedValues[string]) => (typeof value === "string" ? value : undefined);
+const list = (value: ParsedValues[string]) => [
+  ...new Set(Array.isArray(value) ? value.map(String) : []),
+];
 
 /** Parse the arguments of COMMAND, which may come before or after it. */
 function parseRequest(command: string, args: string[]): Request {
@@ -440,15 +481,11 @@ function parseRequest(command: string, args: string[]): Request {
   const usage = (problem: string) => new UsageError(problem, command);
   const { positionals, values } = parseOptions(command, [...names, ...GLOBAL_OPTIONS], args);
   const given = [...new Set(positionals)];
-  const [count = "1", crew, harness, pane] = [
-    values.count,
-    values.crew,
-    values.harness,
-    values.pane,
-  ].map(text);
+  const sessions = list(values.session);
+  const [count = "1", harness, pane] = [values.count, values.harness, values.pane].map(text);
   const all = values.all === true;
   if (harness !== undefined && !isHarness(harness)) {
-    throw usage(`Unknown harness ${harness}: use claude, codex, mistral, pi or pi-roam`);
+    throw usage("--harness must be claude, codex, mistral, pi or pi-roam");
   }
   if (!/^[1-9]\d?$/.test(count)) {
     throw usage("--count must be a whole number from 1 to 99");
@@ -456,18 +493,16 @@ function parseRequest(command: string, args: string[]): Request {
   const request: Request = {
     command,
     help: values.help === true,
-    names: selects === "crews" ? [] : given,
-    crews: selects === "crews" ? given : [],
+    addresses: given,
+    names: sessions,
     all,
     root: text(values.root),
     format: values.format === "json" ? "json" : "text",
-    send: values.send === true,
     now: values.now === true,
     whenIdle: values["when-idle"] === true,
     count: Number(count),
-    trust: Array.isArray(values.trust) ? values.trust.map(String) : [],
-    apps: Array.isArray(values.app) ? values.app.map(String) : [],
-    ...(crew === undefined ? {} : { crew }),
+    trust: list(values.trust),
+    apps: list(values.app),
     ...(harness === undefined ? {} : { harness }),
     ...(pane === undefined ? {} : { pane }),
   };
@@ -475,59 +510,77 @@ function parseRequest(command: string, args: string[]): Request {
     return request;
   }
   if (selects === "pane" && (!/^%\d+$/.test(pane ?? "") || given.length)) {
-    throw usage(`${command} needs --pane %ID and no argument`);
+    throw usage("--pane %ID is required, without another argument");
   }
   if (selects === "apps" && (!request.apps.length || given.length)) {
-    throw usage(`${command} needs --app PATH and no argument`);
+    throw usage("--app PATH is required, without another argument");
   }
   if (values.count !== undefined && harness === undefined) {
     throw usage("--count needs --harness");
   }
-  if (selects === "optional" || selects === "required") {
-    const filtered = crew !== undefined || harness !== undefined;
-    if ([given.length > 0, filtered, all].filter(Boolean).length > 1) {
-      throw usage("Select sessions by NAME, by --crew and --harness, or with --all");
-    }
-    if (selects === "required" && !given.length && !filtered && !all) {
-      throw usage(`${command} needs a selection: ${synopsis(command)}`);
-    }
+  if (command === "start" && sessions.length && harness !== undefined) {
+    throw usage("--harness creates sessions in a crew, so it cannot be combined with --session");
+  }
+  const selected = given.length > 0 || sessions.length > 0 || harness !== undefined;
+  if (selected && all) {
+    throw usage("--all cannot be combined with ADDRESS, --session or --harness");
+  }
+  if (selects === "required" && !selected && !all) {
+    throw usage("ADDRESS, --session, --harness or --all is required");
   }
   return request;
 }
 
 /**
- * Parse a whole command line: `[options] COMMAND [ARGUMENT...] [options]`, `help [COMMAND]`,
- * `--version [--json]` or `--help`. The options --root, --format and --help may come before or
- * after COMMAND. No arguments ask for the top-level help.
+ * Parse a whole command line: `[options] COMMAND [ADDRESS...] [options]`, `help [COMMAND]`,
+ * `--version` or `--help`. The options --root, --format and --help may come before or after
+ * COMMAND, which is one word, or a noun and its verb. No arguments ask for the top-level help.
  */
 export function parseCommandLine(argv: string[]): Invocation {
   if (!argv.length) {
     return { kind: "help", command: undefined };
   }
-  const { at, version } = scan(argv);
+  const { version, words } = scan(argv);
   if (version !== -1) {
-    return { kind: "version", ...parseVersion(argv.toSpliced(version, 1)) };
+    const { positionals, values } = parseOptions(
+      undefined,
+      GLOBAL_OPTIONS,
+      argv.toSpliced(version, 1),
+    );
+    if (positionals.length) {
+      throw new UsageError("--version takes no argument");
+    }
+    return { kind: "version", json: values.format === "json" };
   }
-  const command = at === -1 ? undefined : (argv[at] as string);
-  const args = at === -1 ? argv : argv.toSpliced(at, 1);
+  const [at = -1, verbAt = -1] = words;
+  let command = at === -1 ? undefined : (argv[at] as string);
+  let args = at === -1 ? argv : argv.toSpliced(at, 1);
+  if (command !== undefined && nouns.has(command)) {
+    const noun = command;
+    if (verbAt === -1) {
+      if (parseOptions(noun, GLOBAL_OPTIONS, args).values.help === true) {
+        return { kind: "help", command: noun };
+      }
+      throw new UsageError("VERB is required", noun);
+    }
+    command = `${noun} ${argv[verbAt]}`;
+    args = argv.toSpliced(verbAt, 1).toSpliced(at, 1);
+  }
   if (command === undefined || command === "help") {
     const { positionals, values } = parseOptions(command, GLOBAL_OPTIONS, args);
     if (command === undefined) {
       // Arguments after -- are never a command.
       if (values.help !== true || positionals.length) {
-        throw new UsageError("Missing COMMAND");
+        throw new UsageError("COMMAND is required");
       }
       return { kind: "help", command: undefined };
     }
     if (values.help === true) {
       return { kind: "help", command: "help" };
     }
-    if (positionals.length > 1) {
-      throw new UsageError("help takes at most one COMMAND", "help");
-    }
-    const [topic] = positionals;
-    if (topic !== undefined && topic !== "help" && !Object.hasOwn(commands, topic)) {
-      throw new UsageError(`Unknown command: ${topic}`);
+    const topic = positionals.length ? positionals.join(" ") : undefined;
+    if (topic !== undefined && topic !== "help" && !nouns.has(topic)) {
+      spec(topic);
     }
     return { kind: "help", command: topic };
   }

@@ -169,7 +169,7 @@ function inspectPackage(root: string, release?: string): void {
     const help = spawnSync(process.execPath, [join(pkg, "dist/cli.js"), "--help"], {
       encoding: "utf8",
     });
-    if (help.status !== 0 || !help.stdout.startsWith("Usage: workspace-kit COMMAND")) {
+    if (help.status !== 0 || !help.stdout.startsWith("usage: workspace-kit COMMAND")) {
       throw new Error("packaged CLI help failed");
     }
     const version = spawnSync(process.execPath, [join(pkg, "dist/cli.js"), "--version"], {

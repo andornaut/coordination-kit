@@ -18,6 +18,13 @@ export class ConfigMissing extends Refusal {
   }
 }
 
+/** workspace-kit.json has a value that Workspace Kit does not accept. */
+class ConfigInvalid extends Refusal {
+  constructor(path: string, reason: string) {
+    super("config-invalid", `${path}: ${reason}`, { path });
+  }
+}
+
 /**
  * Read workspace-kit.json at the workspace root: `{schema: 6, tmuxSessionSuffix,
  * stopTimeoutSeconds, harnesses: {claude, codex, mistral, pi-roam}, delivery}`.
@@ -36,7 +43,7 @@ export function readWorkspaceSettings(
       throw new ConfigMissing(file);
     }
     if (error instanceof SyntaxError) {
-      throw new Error(`${file}: invalid JSON: ${error.message}`, { cause: error });
+      throw new ConfigInvalid(file, `invalid JSON: ${error.message}`);
     }
     throw error;
   }
@@ -51,17 +58,17 @@ const LAUNCH_MODES: readonly unknown[] = ["bypass", "auto"] satisfies LaunchMode
 
 function launchMode(file: string, harness: string, mode: unknown = "auto"): LaunchMode {
   if (!LAUNCH_MODES.includes(mode)) {
-    throw new Error(`${file}: harnesses.${harness}.mode must be bypass or auto`);
+    throw new ConfigInvalid(file, `harnesses.${harness}.mode must be bypass or auto`);
   }
   return mode as LaunchMode;
 }
 
 function parseSettings(root: string, file: string, metadata: unknown): WorkspaceSettings {
   if (!isObject(metadata)) {
-    throw new Error(`${file}: expected an object`);
+    throw new ConfigInvalid(file, `expected an object`);
   }
   if (metadata.schema !== SETTINGS_SCHEMA) {
-    throw new Error(`${file}: schema must be ${SETTINGS_SCHEMA}`);
+    throw new ConfigInvalid(file, `schema must be ${SETTINGS_SCHEMA}`);
   }
   const extra = unknownKeys(metadata, [
     "schema",
@@ -71,22 +78,22 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
     "delivery",
   ]);
   if (extra.length) {
-    throw new Error(`${file}: unknown settings ${extra.join(", ")}`);
+    throw new ConfigInvalid(file, `unknown settings ${extra.join(", ")}`);
   }
   const { delivery = {}, harnesses = {} } = metadata;
   if (!isObject(delivery) || unknownKeys(delivery, ["managed", "notify"]).length) {
-    throw new Error(`${file}: delivery must contain only managed and notify`);
+    throw new ConfigInvalid(file, `delivery must contain only managed and notify`);
   }
   const { managed = false, notify = [] } = delivery;
   if (typeof managed !== "boolean") {
-    throw new Error(`${file}: delivery.managed must be true or false`);
+    throw new ConfigInvalid(file, `delivery.managed must be true or false`);
   }
   if (
     !Array.isArray(notify) ||
     !notify.every((address) => typeof address === "string" && address.length > 0) ||
     new Set(notify).size !== notify.length
   ) {
-    throw new Error(`${file}: delivery.notify must be a list of distinct addresses`);
+    throw new ConfigInvalid(file, `delivery.notify must be a list of distinct addresses`);
   }
   // tmux session names follow one rule, so start accepts every name check accepts.
   const tmuxName = (value: unknown): value is string =>
@@ -94,7 +101,7 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   const inferred = basename(root).replaceAll(/[^A-Za-z0-9_-]/g, "-");
   const { tmuxSessionSuffix = tmuxName(inferred) ? inferred : "workspace" } = metadata;
   if (!tmuxName(tmuxSessionSuffix)) {
-    throw new Error(`${file}: invalid tmuxSessionSuffix: ${TMUX_NAME_RULE}`);
+    throw new ConfigInvalid(file, `invalid tmuxSessionSuffix: ${TMUX_NAME_RULE}`);
   }
   const { stopTimeoutSeconds = 60 } = metadata;
   if (
@@ -103,35 +110,36 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
     stopTimeoutSeconds < 0 ||
     stopTimeoutSeconds > 3600
   ) {
-    throw new Error(`${file}: stopTimeoutSeconds must be a whole number from 0 to 3600`);
+    throw new ConfigInvalid(file, `stopTimeoutSeconds must be a whole number from 0 to 3600`);
   }
   if (
     !isObject(harnesses) ||
     unknownKeys(harnesses, ["claude", "codex", "mistral", "pi-roam"]).length
   ) {
-    throw new Error(`${file}: harnesses must contain only claude, codex, mistral and pi-roam`);
+    throw new ConfigInvalid(file, `harnesses must contain only claude, codex, mistral and pi-roam`);
   }
   const { claude = {}, codex = {}, mistral = {}, "pi-roam": piRoam = {} } = harnesses;
   if (!isObject(claude) || unknownKeys(claude, ["mode", "remoteControl"]).length) {
-    throw new Error(`${file}: harnesses.claude must contain only mode and remoteControl`);
+    throw new ConfigInvalid(file, `harnesses.claude must contain only mode and remoteControl`);
   }
   const { remoteControl = false } = claude;
   if (typeof remoteControl !== "boolean") {
-    throw new Error(`${file}: harnesses.claude.remoteControl must be true or false`);
+    throw new ConfigInvalid(file, `harnesses.claude.remoteControl must be true or false`);
   }
   if (!isObject(codex) || unknownKeys(codex, ["mode"]).length) {
-    throw new Error(`${file}: harnesses.codex must contain only mode`);
+    throw new ConfigInvalid(file, `harnesses.codex must contain only mode`);
   }
   if (!isObject(mistral) || unknownKeys(mistral, ["mode"]).length) {
-    throw new Error(`${file}: harnesses.mistral must contain only mode`);
+    throw new ConfigInvalid(file, `harnesses.mistral must contain only mode`);
   }
   if (!isObject(piRoam) || unknownKeys(piRoam, ["server"]).length) {
-    throw new Error(`${file}: harnesses.pi-roam must contain only server`);
+    throw new ConfigInvalid(file, `harnesses.pi-roam must contain only server`);
   }
   const { server = "default" } = piRoam;
   if (typeof server !== "string" || !/^[a-z0-9][a-z0-9_-]*$/.test(server)) {
-    throw new Error(
-      `${file}: harnesses.pi-roam.server must have only lower-case letters, digits, - and _`,
+    throw new ConfigInvalid(
+      file,
+      `harnesses.pi-roam.server must have only lower-case letters, digits, - and _`,
     );
   }
   return {

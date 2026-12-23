@@ -1,6 +1,6 @@
 /**
- * A refusal: the CLI prints `{error: CODE, ...detail}` on stderr and exits 3, like a
- * Delivery Kit or Coordination Kit refusal.
+ * A refusal: the CLI prints `REASON (CODE)` on stderr, or `{error: CODE, reason, ...detail}` with
+ * --format json, and exits 3, like a Delivery Kit or Coordination Kit refusal.
  */
 export class Refusal extends Error {
   readonly code: string;
