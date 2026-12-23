@@ -111,6 +111,8 @@ export interface MessageView {
    * `coordination-kit/workspace` for a session elsewhere whose crew is unknown.
    */
   readonly fromRoot: string | null;
+  /** The session that sent it, of the root it was sent from; null when none is known. */
+  readonly fromSession: string | null;
   /**
    * The conversation that sent a `verified` message: the sender's bound session. Null for a
    * `declared` sender and for Coordination Kit itself.

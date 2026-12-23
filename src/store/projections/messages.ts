@@ -17,9 +17,10 @@ function sent(index: ProjectionIndex, event: StoredEvent): void {
     created_at: text(p, "createdAt"),
     evidence: "[]",
     from_crew: text(p, "from"),
-    // A session of another workspace: its crew and root, beside the reserved sender.
+    // A session of another workspace: its crew, name and root, beside the reserved sender.
     from_root: text(p, "fromRoot"),
     from_sender: text(p, "fromCrew"),
+    from_session: text(p, "bySession") ?? text(p, "fromSession"),
     fyi: p.fyi === true ? 1 : 0,
     id,
     item: text(p, "item"),

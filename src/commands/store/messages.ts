@@ -33,7 +33,12 @@ import {
   storePeekMessage,
   storeSend,
 } from "../../store/messages/service.ts";
-import { identifyCaller, sessionOf, withoutSession } from "../../store/sessions/identity.ts";
+import {
+  identifyCaller,
+  type SessionActor,
+  sessionOf,
+  withoutSession,
+} from "../../store/sessions/identity.ts";
 import { type MessageLink, ReasonedStoreError, reasonLine, StoreError } from "../../store/types.ts";
 import { openWorkTarget } from "../../work/live.ts";
 import {
@@ -134,13 +139,10 @@ function sendRequest(args: readonly string[]) {
   // A work item lives in the sender's root, which the other workspace's commands do not read.
   if (
     workspace !== undefined &&
-    (from !== undefined ||
-      session !== undefined ||
-      to?.includes(":") === true ||
-      linked.some(isWork))
+    (from !== undefined || to?.includes(":") === true || linked.some(isWork))
   ) {
     throw new Usage(
-      "--workspace takes an optional --to ADDRESS, and no --from, --session, APP:WORK_ID or work link",
+      "--workspace takes an optional --to ADDRESS or --session, and no --from, APP:WORK_ID or work link",
     );
   }
   const target: Addressee | undefined =
@@ -230,7 +232,7 @@ function ownRoot(env: NodeJS.ProcessEnv, root: string): OwnRoot | null {
  */
 function origin(io: Parameters<Handler>[0], own: OwnRoot | null): Origin | "operator" {
   const layout = own?.layout ?? undefined;
-  const unknown = { crew: null, root: own?.root ?? null };
+  const unknown = { crew: null, root: own?.root ?? null, session: null };
   try {
     if (sessionOf(io.env, layout) === null) {
       return "operator";
@@ -243,7 +245,11 @@ function origin(io: Parameters<Handler>[0], own: OwnRoot | null): Origin | "oper
       io.env,
       layout,
     );
-    return { crew: actor.crew!, root: layout.root };
+    return {
+      crew: actor.crew!,
+      root: layout.root,
+      session: (actor as SessionActor).session,
+    };
   } catch {
     return unknown;
   }

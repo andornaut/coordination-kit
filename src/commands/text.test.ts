@@ -56,7 +56,7 @@ describe("text output", () => {
     expect(history).toMatch(/^5 events\n/u);
     expect(history).toContain(` game-coordinator sent ${id} to ${TECH_CREW}\n`);
     expect(history).toContain(` archie-tech took ${id}, `);
-    expect(history).toContain(` ${TECH_CREW} closed ${id}\n`);
+    expect(history).toContain(` archie-tech closed ${id}\n`);
   });
 
   it("prints questions on lines that recorded text cannot break", async () => {
@@ -100,6 +100,12 @@ describe("text output", () => {
     expect(await tech("crew", "join")).toContain("\nWaiting: 1 message\nNext: msg inbox\n");
     expect(await stranger("crew", "join", TECH_CREW)).toBe(
       `Joined ${TECH_CREW} as archie-tech-2\n${unchanged}Waiting: 1 message\nNext: msg inbox\n`,
+    );
+    // Sessions of one crew write to each other, and the reply names the session.
+    await stranger("msg", "send", "--session", "archie-tech", "--body", "Ready?");
+    expect(await tech("msg", "inbox", "--peek")).toContain(
+      `\nFrom: archie-tech-2 of ${TECH_CREW} (verified)\n` +
+        "Reply: msg send --session archie-tech-2 --body TEXT\n",
     );
     const crews = await operator("crew", "list");
     expect(crews).toContain(

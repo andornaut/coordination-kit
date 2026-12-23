@@ -5,7 +5,13 @@ import { type Actor, ensure, type WorkRef } from "../types.ts";
 import { sendMessage } from "./messages.ts";
 import { derivedId } from "./notices.ts";
 
-export type WorkAction = "blocked" | "ready";
+export type WorkAction = "blocked" | "ready" | "taken";
+
+const BODIES: Readonly<Record<WorkAction, (work: string) => string>> = {
+  blocked: (work) => `Help clear the blocker on ${work}.`,
+  ready: (work) => `Review ready work ${work}.`,
+  taken: (work) => `You now have work ${work}.`,
+};
 
 /** The last part of a transition's key, which names the transition in its notice. */
 const TOKEN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -13,7 +19,7 @@ const TOKEN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /**
  * Send the notice of the `action` transition the caller just recorded for `ref`, in the same
  * transaction. The notice names the transition by the last part of its event key, which
- * `store prune` keeps, never by a sequence number.
+ * `store prune` keeps, never by a sequence number. With `session` it is for that session alone.
  */
 export function sendWorkAction(
   store: Store,
@@ -21,6 +27,7 @@ export function sendWorkAction(
   ref: WorkRef,
   action: WorkAction,
   recipient: string,
+  session?: string,
 ): string {
   const work = `${ref.repository}:${ref.id}`;
   const source = store.eventAt(store.head().seq);
@@ -29,13 +36,14 @@ export function sendWorkAction(
   ensure(source?.kind === `work.${action}` && TOKEN.test(token), "work-action-source-missing");
   const id = derivedId("work-action", work, action, token);
   const sent = sendMessage(store, actor, {
-    body: action === "ready" ? `Review ready work ${work}.` : `Help clear the blocker on ${work}.`,
+    body: BODIES[action](work),
     id,
     links: [
       { kind: "work", ref: work },
       { kind: "work-action", ref: `${action}:${token}` },
     ],
     to: recipient,
+    ...(session === undefined ? {} : { session }),
   });
   ensure(!sent.duplicate, "event-key-conflict");
   return id;
@@ -57,7 +65,7 @@ export function isCurrentWorkAction(store: Store, message: ProjectionRow): boole
   const action = actionLink.slice(0, at);
   const token = actionLink.slice(at + 1);
   if (
-    (action !== "blocked" && action !== "ready") ||
+    (action !== "blocked" && action !== "ready" && action !== "taken") ||
     !TOKEN.test(token) ||
     message.id !== derivedId("work-action", work, action, token)
   ) {
@@ -72,6 +80,9 @@ export function isCurrentWorkAction(store: Store, message: ProjectionRow): boole
     return true;
   }
   const row = store.index.get("work", [repository, id]);
+  if (action === "taken") {
+    return row?.assignee === message.session;
+  }
   if (row?.state !== action) {
     return false;
   }

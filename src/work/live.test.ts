@@ -20,6 +20,7 @@ import {
   recordQuestionAnswer,
 } from "../store/decisions/questions.ts";
 import { takeAll } from "../store/messages/testInbox.ts";
+import { isCurrentWorkAction } from "../store/messages/workActions.ts";
 import { OPERATOR_ACTOR } from "../store/sessions/identity.ts";
 import { fakeCodex, withStore } from "../store/testStore.ts";
 import { ReasonedStoreError } from "../store/types.ts";
@@ -152,7 +153,7 @@ describe("work verbs on work-file items", () => {
     const operator = live(fixture);
     const sk = itemOf(operator, KIT, "sk-0001");
     expect(await refusal(() => workTake(live(fixture, IDS.tech), sk))).toBe("owner-mismatch");
-    // The operator names the session; only the root names another.
+    // The operator, the root and the owner crew name a session; another crew does not.
     expect(await refusal(() => workTake(operator, sk))).toBe("session-required");
     const plain = liveIo(fixture, fixture.kit);
     expect(await main(plain, ["work", "take", "sk-0001"])).toBe(EXIT_REFUSED);
@@ -160,8 +161,8 @@ describe("work verbs on work-file items", () => {
       "coordination-kit: run work take in an agent session, or name one from a plain shell with " +
         "--session NAME (session-required)\n",
     );
-    const fromKit = (session: string) => workTake(live(fixture, IDS.kit), sk, { session });
-    expect(await refusal(() => fromKit(KIT))).toBe("caller-unauthorized");
+    const fromTech = (session: string) => workTake(live(fixture, IDS.tech), sk, { session });
+    expect(await refusal(() => fromTech(KIT))).toBe("caller-unauthorized");
     const named = (session: string) => workTake(operator, sk, { session });
     expect(await refusal(() => named("nobody"))).toBe("session-unknown");
     expect(await refusal(() => named("sample-tech"))).toBe("owner-mismatch");
@@ -216,8 +217,30 @@ describe("work verbs on work-file items", () => {
       previous: [{ conversation: IDS.kit, harness: "claude", session: KIT }],
     });
     expect(reassigned.record).not.toHaveProperty("assignee");
+    expect(reassigned).not.toHaveProperty("notice");
+    // The holder gives the item to another session of its crew, which gets one message about it.
+    const given = await workTake(other, sk, { session: KIT });
+    expect(given.notice).toMatchObject({ recipient: KIT, session: KIT });
+    const notice = () => {
+      const store = Store.forLayout(TEST_CONTEXT, layout);
+      try {
+        const row = store.index.get("messages", [given.notice!.id])!;
+        return { body: row.body, current: isCurrentWorkAction(store, row), session: row.session };
+      } finally {
+        store.close();
+      }
+    };
+    expect(notice()).toEqual({
+      body: `You now have work ${KIT}:sk-0001.`,
+      current: true,
+      session: KIT,
+    });
+    await workTake(other, sk, { reassign: true });
+    expect(notice().current).toBe(false);
     expect(workDrop(other, sk)).toMatchObject({ duplicate: false, next: null });
     expect((await workShow(kit, sk)).previous.map(({ session }) => session)).toEqual([
+      KIT,
+      `${KIT}-2`,
       KIT,
       `${KIT}-2`,
     ]);

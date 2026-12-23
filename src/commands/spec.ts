@@ -79,6 +79,8 @@ export const SPECS = {
       ["session", "from?", "key?", "body", "link?", "fyi?"],
       ["workspace", "to=ADDRESS?", "key?", "body-file", "link?", "fyi?"],
       ["workspace", "to=ADDRESS?", "key?", "body", "link?", "fyi?"],
+      ["workspace", "session", "key?", "body-file", "link?", "fyi?"],
+      ["workspace", "session", "key?", "body", "link?", "fyi?"],
     ],
     options: MSG_SEND_OPTIONS,
     summary:

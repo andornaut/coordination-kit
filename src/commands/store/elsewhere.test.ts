@@ -31,6 +31,7 @@ describe("msg send --workspace", () => {
     const here = storeFixture();
     const there = storeFixture();
     const [hereRoot, thereRoot] = [realpathSync(here.root), realpathSync(there.root)];
+    const fromSession = sessionName(here.layout, TECH);
     await runningServer(there.layout, sessionName(there.layout, COORDINATOR));
     const tech = cli(here.root, here.base, { CLAUDE_CODE_SESSION_ID: TECH });
     const send = ["msg", "send", "--workspace", there.root, "--key", "k", "--body", "Ready."];
@@ -38,7 +39,7 @@ describe("msg send --workspace", () => {
     expect(sent.code, sent.err).toBe(EXIT_OK);
     expect(sent.json).toMatchObject({
       duplicate: false,
-      message: { from: TECH_CREW, fromRoot: hereRoot, to: "game-coordinator" },
+      message: { from: TECH_CREW, fromRoot: hereRoot, fromSession, to: "game-coordinator" },
       wake: { status: "accepted" },
     });
     const wake = readWakeFile(wakeFilePath(there.layout, sessionName(there.layout, COORDINATOR)));
@@ -49,7 +50,7 @@ describe("msg send --workspace", () => {
     withStore(there.layout, (store) => {
       expect(store.event(`msg.sent:${id}`)).toMatchObject({
         actor: { conversation: null, crew: ELSEWHERE },
-        payload: { from: ELSEWHERE, fromCrew: TECH_CREW, fromRoot: hereRoot },
+        payload: { from: ELSEWHERE, fromCrew: TECH_CREW, fromRoot: hereRoot, fromSession },
       });
     });
 
@@ -58,8 +59,8 @@ describe("msg send --workspace", () => {
     const inbox = await text("msg", "inbox");
     expect(inbox).toContain(
       [
-        `From: ${TECH_CREW} in ${hereRoot}`,
-        `Reply: msg send --workspace ${hereRoot} --to ${TECH_CREW} --body TEXT`,
+        `From: ${fromSession} of ${TECH_CREW} in ${hereRoot}`,
+        `Reply: msg send --workspace ${hereRoot} --session ${fromSession} --body TEXT`,
       ].join("\n"),
     );
     const reply = inbox.match(/^Reply: (.*) --body TEXT$/mu)![1]!.split(" ");
@@ -72,8 +73,8 @@ describe("msg send --workspace", () => {
       [
         "Message",
         `ID: ${id}`,
-        `From: ${TECH_CREW} in ${hereRoot}`,
-        `Reply: msg send --workspace ${hereRoot} --to ${TECH_CREW} --body TEXT`,
+        `From: ${fromSession} of ${TECH_CREW} in ${hereRoot}`,
+        `Reply: msg send --workspace ${hereRoot} --session ${fromSession} --body TEXT`,
         "Sent: TIME",
         "State: taken by game-coordinator",
         "Wake: accepted",
@@ -93,10 +94,15 @@ describe("msg send --workspace", () => {
       (await shell("msg", "send", "--workspace", there.root, "--to", TECH_CREW, "--body", "x"))
         .json,
     ).toMatchObject({ message: { from: OPERATOR, fromRoot: null, to: TECH_CREW } });
+    const session = sessionName(there.layout, TECH);
     const toSession = ["msg", "send", "--workspace", there.root, "--session"];
-    expect((await shell(...toSession, sessionName(there.layout, TECH), "--body", "x")).code).toBe(
-      EXIT_USAGE,
-    );
+    expect((await shell(...toSession, session, "--body", "x")).json).toMatchObject({
+      message: { session, to: TECH_CREW },
+    });
+    expect(await shell(...toSession, "nobody", "--body", "x")).toMatchObject({
+      code: EXIT_REFUSED,
+      err: '{"error":"session-unknown","reason":"nobody"}\n',
+    });
     writeFileSync(join(outside, "file"), "");
     for (const path of [outside, join(outside, "file")]) {
       // eslint-disable-next-line no-await-in-loop

@@ -10,27 +10,38 @@ import type {
 } from "../../store/messages/service.ts";
 import type { MessageView, MessageWakeView } from "../../store/types.ts";
 
-type Sender = Pick<MessageView, "from" | "fromRoot">;
+type Sender = Pick<MessageView, "from" | "fromRoot" | "fromSession">;
 
 /** A session elsewhere whose crew is unknown. */
 const unknown = ({ from }: Sender) => from === ELSEWHERE;
 
+/** The sender as `senderName` names it, with its session where that has another name. */
+function sender({ from, fromRoot, fromSession }: Sender): string {
+  const name = fromSession === null || fromSession === from ? from : `${fromSession} of ${from}`;
+  return senderName({ from: name, fromRoot });
+}
+
 /**
- * The command that answers a message; CREW for an unknown session of another workspace. A reserved
- * sender and a declared one of this root, such as a delivery runner, may have no crew to answer.
+ * The command that answers a message: to the session that sent it, else to its crew, and CREW for
+ * an unknown session of another workspace. A reserved sender and a declared one of this root, such
+ * as a delivery runner, may have no crew to answer.
  */
 function reply({
   from,
   fromRoot,
+  fromSession,
   senderVerification,
-}: Pick<MessageView, "from" | "fromRoot" | "senderVerification">): string[] {
+}: Sender & Pick<MessageView, "senderVerification">): string[] {
+  const to =
+    fromSession !== null
+      ? `--session ${fromSession}`
+      : `--to ${from === ELSEWHERE ? "CREW" : from}`;
   if (fromRoot === null) {
     return senderVerification === "verified" && !RESERVED_CREWS.includes(from)
-      ? [`Reply: msg send --to ${from} --body TEXT`]
+      ? [`Reply: msg send ${to} --body TEXT`]
       : [];
   }
-  const to = from === ELSEWHERE ? "CREW" : from;
-  return [`Reply: msg send --workspace ${shellWord(fromRoot)} --to ${to} --body TEXT`];
+  return [`Reply: msg send --workspace ${shellWord(fromRoot)} ${to} --body TEXT`];
 }
 
 function messageLines(message: MessageView, position: string | null): string[] {
@@ -42,8 +53,8 @@ function messageLines(message: MessageView, position: string | null): string[] {
     }`,
     `ID: ${message.id}`,
     message.fromRoot === null && !unknown(message)
-      ? `From: ${message.from} (${message.senderVerification})`
-      : `From: ${senderName(message)}`,
+      ? `From: ${sender(message)} (${message.senderVerification})`
+      : `From: ${sender(message)}`,
     ...reply(message),
     `Sent: ${message.createdAt}`,
     ...(message.item === null ? [] : [`Item: ${message.item}`]),
@@ -80,9 +91,7 @@ export function inboxText({ crew, messages, others, session }: InboxOutput): str
           : session !== null
             ? `for ${session}`
             : "not taken";
-      lines.push(
-        `${id} from ${senderName(other)}, ${holder}${fyi ? ", for information only" : ""}`,
-      );
+      lines.push(`${id} from ${sender(other)}, ${holder}${fyi ? ", for information only" : ""}`);
     }
   }
   lines.push(...nextLines(messages));
@@ -151,6 +160,22 @@ export function closeText(result: CloseOutput): string {
     .join("");
 }
 
+type HistoryDetail = Awaited<ReturnType<typeof storeHistory>>["events"][number]["detail"];
+
+/** Who sent a message, from its event: the session, else the crew, with the root of one elsewhere. */
+function historySender({
+  bySession,
+  from,
+  fromCrew,
+  fromRoot,
+  fromSession,
+}: HistoryDetail): string {
+  return senderName({
+    from: (bySession ?? fromSession ?? fromCrew ?? from) as string,
+    fromRoot: (fromRoot as string | undefined) ?? null,
+  });
+}
+
 /**
  * One line per event: what happened to which messages, and who did it. The first line says how many
  * older events the limit left out.
@@ -162,11 +187,11 @@ export function historyText({ events, omitted }: Awaited<ReturnType<typeof store
     ...events.map(({ actor, at, detail, kind }) => {
       switch (kind) {
         case "msg.sent":
-          return `- ${at} ${detail.from} sent ${detail.id} to ${detail.session ?? detail.to}`;
+          return `- ${at} ${historySender(detail)} sent ${detail.id} to ${detail.session ?? detail.to}`;
         case "msg.taken":
           return `- ${at} ${detail.session} took ${(detail.messages as string[]).join(", ")}`;
         default:
-          return `- ${at} ${actor.crew} closed ${detail.id}`;
+          return `- ${at} ${detail.bySession ?? actor.crew} closed ${detail.id}`;
       }
     }),
   ]);

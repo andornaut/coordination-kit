@@ -164,7 +164,7 @@ ck msg send --workspace ../other-workspace --body "The schema change is merged."
 ```
 
 Without `--to` it goes to the default crew of that workspace's app at `.`. A message from a
-session prints there as `From: CREW in PATH`, with the reply command; see
+session prints there as `From: SESSION of CREW in PATH`, with the reply command; see
 [messages to another workspace](../reference/messages.md#messages-to-another-workspace).
 
 ## Share work through Git

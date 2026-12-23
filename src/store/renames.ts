@@ -143,7 +143,7 @@ const APP_FIELDS = new Set(["app", "repository"]);
 const WORK_FIELDS = new Set(["dependsOn", "item", "parent", "work"]);
 
 /** Fields whose string value is a session name. */
-const SESSION_FIELDS = new Set(["lead", "session"]);
+const SESSION_FIELDS = new Set(["bySession", "lead", "session"]);
 
 /** Arrays of crew keys, or of objects with a `crew`. */
 const CREW_LISTS = new Set(["crews"]);

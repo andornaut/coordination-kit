@@ -21,8 +21,9 @@ goes to one of:
   lead;
 - an item, `--to APP:WORK_ID`: it goes to the crew that owns the open item and is offered to the
   item's assignee, else the lead;
-- one session, `--session NAME`: it is offered to and wakes only that session. Only the operator or
-  a session of the app at `.` may send it, for a tool that launches the session.
+- one session, `--session NAME`: it is offered to and wakes only that session, of any crew. Any
+  caller may send it, also to another session of its own crew. While that session does not run, the
+  message waits for it; to reach whoever runs, send to the crew.
 
 When the session a crew or item message is offered to does not run, the longest-joined session
 that runs may take it.
@@ -34,9 +35,11 @@ Each message reports `senderVerification`:
 - `declared` for a `--from` sender without that session, such as a delivery runner, and for the
   operator. See [declared senders](../design/messages.md) for how a recipient weighs it.
 
-`fromConversation` is the conversation that sent a `verified` message, null for a `declared` one
-and for the watchdog. `fromRoot` is the root of the other workspace whose crew `from` is, null for a
-message from this root.
+`fromSession` is the name of the session that sent a message, in the root it was sent from, null for
+a `declared` sender without that session, the operator, the watchdog and a message stored before
+release 30.2.0. `fromConversation` is the conversation that sent a `verified` message, null for a
+`declared` one and for the watchdog. `fromRoot` is the root of the other workspace whose crew `from`
+is, null for a message from this root.
 
 A body is valid UTF-8, nonempty, at most 1 MiB and matches no
 [secret shape](store.md#message-lifecycle).
@@ -50,14 +53,14 @@ list or configuration names the workspaces, and nothing checks the sender. A roo
 worktree, the target's or the caller's own, stands for its main checkout when that has a
 `coordination-kit.json`, so no second store appears in a worktree.
 
-- It takes an optional `--to ADDRESS`, where `APP` means the app's default crew. Without
-  `--to`, the message goes to the default crew, or only crew, of the app at `.` there; without one
-  app at `.` it is `recipient-required`, which lists the crews.
-- From a registered session, the sender is that session's crew and its own root: the target
-  stores `from` as the reserved `coordination-kit/workspace` with `fromCrew` and `fromRoot` beside
-  it, so no reader there takes the crew for one of its own. `msg inbox` and `msg show` print
-  `From: CREW in PATH` and the reply command, and JSON gives `from` and `fromRoot`. The message is
-  `declared`.
+- It takes `--session NAME`, a session there, or an optional `--to ADDRESS`, where `APP` means the
+  app's default crew. Without either, the message goes to the default crew, or only crew, of the app
+  at `.` there; without one app at `.` it is `recipient-required`, which lists the crews.
+- From a registered session, the sender is that session's crew and its own root: the target stores
+  `from` as the reserved `coordination-kit/workspace` with `fromCrew`, `fromSession` and `fromRoot`
+  beside it, so no reader there takes the crew for one of its own. `msg inbox` and `msg show` print
+  `From: SESSION of CREW in PATH` and the reply command, and JSON gives `from`, `fromSession` and
+  `fromRoot`. The message is `declared`.
 - Without a session variable the sender is the operator, with no root.
 - A send is never refused for its sender. A session whose crew cannot be found, for any reason
   such as `caller-unbound`, `caller-ambiguous` or an unreadable registry or configuration of its
@@ -66,7 +69,7 @@ worktree, the target's or the caller's own, stands for its main checkout when th
   `Reply: msg send --workspace PATH --to CREW --body TEXT`, CREW being a crew to name there, or
   `From: unknown session` without a reply when it has no root.
 - `--key`, `--body-file` and `--fyi` work as within a root; a key is the sender's own in its root,
-  by the root's resolved path. `--from`, `--session`, an `APP:WORK_ID` recipient and a `work` link
+  by the root's resolved path. `--from`, an `APP:WORK_ID` recipient and a `work` link
   are usage errors.
 - A PATH that is the caller's own root sends as without `--workspace`, from a registered session
   or the operator; an unknown session sends there as to another workspace.
@@ -121,7 +124,6 @@ The refusal codes for exit 3 are:
 | `recipient-unknown`          | `--to` names an unknown app or crew.                                         |
 | `work-not-open`              | `--to APP:WORK_ID` names an item without an open work file.                  |
 | `session-unknown`            | `--session` names no session.                                                |
-| `caller-unauthorized`        | `--session` from a caller other than the operator or the app at `.`.         |
 | `sender-invalid`             | `--from` names a reserved identity, or no configured crew of its app.        |
 | `caller-unbound`             | Without `--from`, the session matches no registered crew.                    |
 | `caller-ambiguous`           | Without `--from`, both session variables are set or the session binds twice. |

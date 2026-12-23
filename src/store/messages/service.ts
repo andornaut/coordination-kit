@@ -9,12 +9,7 @@ import { sessionNamed } from "../../registry/crews.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { registeredRecipient, senderAddress } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
-import {
-  identifyCaller,
-  identifySession,
-  OPERATOR_ACTOR,
-  rootCaller,
-} from "../sessions/identity.ts";
+import { identifyCaller, identifySession, OPERATOR_ACTOR } from "../sessions/identity.ts";
 import {
   type Actor,
   DetailedStoreError,
@@ -110,7 +105,6 @@ interface Addressed {
 function addressed(context: StoreServiceContext, crews: Registry, request: Addressee): Addressed {
   const { layout } = context;
   if ("session" in request) {
-    rootCaller(layout, identifyCaller(crews, context.env, layout));
     const record = sessionNamed(crews, request.session);
     if (record === undefined) {
       throw new ReasonedStoreError("session-unknown", request.session);

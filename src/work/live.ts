@@ -162,7 +162,12 @@ interface WorkOutput {
   readonly workFile: { readonly path: string; readonly status: string | null };
   readonly duplicate: boolean;
   readonly record: RecordView;
-  readonly notice?: { readonly id: string; readonly recipient: string };
+  /** The message the change sent: to a crew, or to one session of it. */
+  readonly notice?: {
+    readonly id: string;
+    readonly recipient: string;
+    readonly session?: string;
+  };
   /** The next command for the caller, or null. */
   readonly next: string | null;
 }
@@ -320,7 +325,10 @@ function requireAnsweredDependencies(store: Store, at: FencedItem): void {
   }
 }
 
-/** The session a take assigns the item to: `--session NAME` from the root, else the caller. */
+/**
+ * The session a take assigns the item to: the caller, or the one `--session` names for the operator,
+ * a session of the app at `.` or one of the owner crew.
+ */
 function taker(
   context: WorkContext,
   at: Target,
@@ -341,7 +349,9 @@ function taker(
     return { actor, session: sessionNamed(at.registry, session)! };
   }
   const actor = identifyCaller(at.registry, context.env, context.layout);
-  rootCaller(context.layout, actor);
+  if (actor.crew !== at.owner) {
+    rootCaller(context.layout, actor);
+  }
   const session = sessionNamed(at.registry, name);
   if (session === undefined) {
     throw new ReasonedStoreError("session-unknown", reasonLine(name));
@@ -373,8 +383,15 @@ export async function workTake(
       throw new StoreError("parent-missing");
     }
   }
+  const self = isOperator(actor) ? null : (actor as SessionActor).session;
   const holder = withStore(context, (store) => readWorkRecord(store, at.ref)?.assignee, true);
-  if (holder != null && holder.session !== session.name && input.reassign !== true) {
+  // The holder may give its own item away.
+  if (
+    holder != null &&
+    holder.session !== session.name &&
+    holder.session !== self &&
+    input.reassign !== true
+  ) {
     const running = await sessionRunning(context, at.registry, holder.session);
     if (mayHold(running)) {
       throw new ReasonedStoreError(
@@ -383,17 +400,25 @@ export async function workTake(
       );
     }
   }
-  const written = withWorkWrite(context, (store) => {
+  const { notice, written } = withWorkWrite(context, (store) => {
     requireAnsweredDependencies(store, at);
-    return takeWork(store, actor, {
+    const taken = takeWork(store, actor, {
       holder: holder?.session ?? null,
       owner: at.owner,
       parent: parent === null ? null : { id: parent.id, repository: parent.app.id },
       ref: at.ref,
       session,
     });
+    // A session given the item by another learns of it from a message in the same transaction.
+    const id =
+      taken.duplicate || session.name === self
+        ? null
+        : sendWorkAction(store, actor, at.ref, "taken", at.owner, session.name);
+    return {
+      notice: id === null ? {} : { notice: { id, recipient: at.owner, session: session.name } },
+      written: taken,
+    };
   });
-  const self = isOperator(actor) ? null : (actor as SessionActor).session;
   const placed = await placement(context, at, written.record, self);
   const checkout = at.app.checkout!;
   // Git refuses to add a worktree for a branch while it lists one whose folder is gone.
@@ -408,7 +433,8 @@ export async function workTake(
       : placed.branch === null
         ? `${add} -b ${at.ref.id} .worktrees/${at.ref.id} ${at.app.branch}`
         : `${stale ? `git -C ${checkout} worktree prune && ` : ""}${add} .worktrees/${at.ref.id} ${at.ref.id}`;
-  return { ...output(at, written, next), ...placed };
+  const result = await wakeWorkNotice(context, { ...output(at, written, next), ...notice });
+  return { ...result, ...placed };
 }
 
 /** `work drop`: the item's assignee gives it up. Only it or the operator may. */

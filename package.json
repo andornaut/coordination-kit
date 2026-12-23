@@ -1,6 +1,6 @@
 {
   "name": "@andornaut/coordination-kit",
-  "version": "30.1.0",
+  "version": "30.2.0",
   "coordinationKitInterface": 3,
   "description": "App and crew coordination, durable messaging and agent task tracking.",
   "license": "MIT",

@@ -91,6 +91,7 @@ function rowView(store: Reader, row: Row, includeBody: boolean): MessageView {
     evidence: parse<string[]>(row.evidence ?? "[]"),
     ...senderOf(row),
     fromConversation: conversation,
+    fromSession: nullable("from_session"),
     fyi: row.fyi === 1,
     id: row.id as string,
     item: nullable("item"),
@@ -152,18 +153,25 @@ interface SendInput {
   readonly origin?: Origin;
 }
 
-/** A session of another workspace: its crew and the absolute path of its root. */
+/** A session of another workspace: its crew, its name and the absolute path of its root. */
 export interface Origin {
   /** The session's crew, null when it could not be identified. */
   readonly crew: string | null;
   /** The absolute path of its root, null without one. */
   readonly root: string | null;
+  /** The session's name, null with its crew. */
+  readonly session: string | null;
 }
 
 interface SendResult {
   readonly message: MessageView;
   /** The sender already stored this ID for the same recipient; nothing was written. */
   readonly duplicate: boolean;
+}
+
+/** The session that records an event, by its name; none for the operator or a declared sender. */
+function bySession(actor: Actor): { readonly bySession?: string } {
+  return "session" in actor ? { bySession: (actor as SessionActor).session } : {};
 }
 
 /**
@@ -217,9 +225,12 @@ export function sendMessage(store: Store, actor: Actor, input: SendInput): SendR
         bodySha256: sha256(input.body),
         createdAt: at,
         from: actor.crew,
-        // Flat fields: a rename here maps `from`, `to` and `crew`, never another root's crew.
+        // Flat fields: a rename here maps `from`, `to`, `crew` and `bySession`, never the crew or
+        // the session of another root.
+        ...bySession(actor),
         ...(origin?.crew == null ? {} : { fromCrew: origin.crew }),
         ...(origin?.root == null ? {} : { fromRoot: origin.root }),
+        ...(origin?.session == null ? {} : { fromSession: origin.session }),
         id: input.id,
         links: links as unknown as Json,
         to: input.to,
@@ -402,7 +413,7 @@ function appendClose(store: Store, actor: Actor, row: Row, payload: JsonObject):
     actor,
     key: `msg.closed:${id}`,
     kind: "msg.closed",
-    payload,
+    payload: { ...payload, ...bySession(actor) },
   });
   const closed = messageRow(store, id)!;
   ensure(closed.state === "closed", "message-close-conflict");

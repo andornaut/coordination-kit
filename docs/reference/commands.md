@@ -784,6 +784,8 @@ coordination-kit msg send --session NAME [--from ADDRESS] [--key KEY] --body-fil
 coordination-kit msg send --session NAME [--from ADDRESS] [--key KEY] --body TEXT [--link KIND:ID]... [--fyi]
 coordination-kit msg send --workspace PATH [--to ADDRESS] [--key KEY] --body-file FILE [--link KIND:ID]... [--fyi]
 coordination-kit msg send --workspace PATH [--to ADDRESS] [--key KEY] --body TEXT [--link KIND:ID]... [--fyi]
+coordination-kit msg send --workspace PATH --session NAME [--key KEY] --body-file FILE [--link KIND:ID]... [--fyi]
+coordination-kit msg send --workspace PATH --session NAME [--key KEY] --body TEXT [--link KIND:ID]... [--fyi]
 ```
 
 Stores a message for a crew, an item or one session, then attempts its wake.
@@ -792,12 +794,12 @@ Stores a message for a crew, an item or one session, then attempts its wake.
 [messages to another workspace](messages.md#messages-to-another-workspace) covers `--workspace`.
 
 - `--to` takes one crew, as [addresses](#addresses) define it, or `APP:WORK_ID` for the crew that
-  owns the open item. `--session` is for the operator or a session of the app at `.`. The message
-  records `session` and `item`.
+  owns the open item. `--session` takes one session of any crew, as `crew list` prints it. The
+  message records `session` and `item`.
 - The sender is the calling session's crew, the operator at a plain shell, or the address `--from`
-  names, which need not be configured or registered: a configured app's address must name one of
-  its crews, `APP` alone being its default crew, and any other well-formed address except a reserved `coordination-kit` one is a
-  declared sender label.
+  names, which need not be configured or registered: a configured app's address must name one of its
+  crews, `APP` alone being its default crew, and any other well-formed address except a reserved
+  `coordination-kit` one is a declared sender label.
 - `--body-file` is read relative to the working directory, or from stdin when it is `-`, and must
   be UTF-8. `--link` values are
   `KIND:ID`, such as `work:ck-0017`; the kind ends at the first `:`. `--fyi` marks a message
@@ -825,7 +827,8 @@ Prints the messages, or one line when there are none:
 
 Message 1 of 1
 ID: 00000000-0000-4000-8000-000000000001
-From: dashboard/reviewer (verified)
+From: dashboard-reviewer of dashboard/reviewer (verified)
+Reply: msg send --session dashboard-reviewer --body TEXT
 Sent: 2026-11-04T03:00:00.000Z
 Item: dashboard:dash-0017
 Links: pr:42, work:dashboard:dash-0017
@@ -842,10 +845,12 @@ Only the listing itself has unindented lines, so a body cannot imitate another m
 CR, VT, FF, NEL, LS and PS become line breaks, and other control characters except the tab print as
 `\xNN`, which looks the same as those four characters written in the body; `--format json` has the
 exact body. `Item` is the item the message was sent to and `Links` its links. A message from a
-registered session of this root is followed by `Reply: msg send --to CREW --body TEXT`. A message
-from a session of another workspace reads `From: CREW in PATH`, followed by
-`Reply: msg send --workspace PATH --to CREW --body TEXT`; from a session whose crew is unknown,
-`From: unknown session in PATH` and the reply with `--to CREW` for a crew to name there.
+registered session of this root reads `From: SESSION of CREW`, or the one name both have, followed
+by `Reply: msg send --session SESSION --body TEXT`. A message from a session of another workspace
+reads `From: SESSION of CREW in PATH`, followed by `Reply: msg send --workspace PATH --session
+SESSION --body TEXT`. A message stored before release 30.2.0 names the crew alone in both lines. One
+from a session whose crew is unknown reads `From: unknown session in PATH` and the reply with `--to
+CREW` for a crew to name there.
 
 A message for information only is closed by the read, also when the output is then lost.
 Until a [store prune](#store-prune), [msg history](#msg-history) still lists it and
@@ -893,12 +898,14 @@ Prints `Closed ID` or, for a repeat, `Already closed ID` per message. `--format 
 coordination-kit msg history [ADDRESS...] [--since ISO_TIMESTAMP] [--limit N]
 ```
 
-Prints message event metadata in order, without bodies, optionally only events touching the crews
-the addresses name. The address of an app the configuration does not declare selects the declared
-`--from` sender it names. `--since` takes a date or a timestamp with a timezone, as
-[work list](#work-list) does. `--limit`, 1 to 999999 and 1000 by default, keeps the newest `N`
-events. The JSON is `{schema, events, omitted}`, where `omitted` counts the older events the limit
-left out; the text's first line names that count.
+Prints message event metadata in order, without bodies: which session sent, took or closed each
+message, or the crew where no session is recorded. In the JSON, `detail.bySession` is the session
+that sent or closed it, and `detail.fromSession` one of another workspace. With addresses, it prints
+only events touching the crews they name. The address of an app the configuration does not declare
+selects the declared `--from` sender it names. `--since` takes a date or a timestamp with a
+timezone, as [work list](#work-list) does. `--limit`, 1 to 999999 and 1000 by default, keeps the
+newest `N` events. The JSON is `{schema, events, omitted}`, where `omitted` counts the older events
+the limit left out; the text's first line names that count.
 
 ## Questions
 
@@ -1126,11 +1133,14 @@ is `parent-conflict`.
 
 An item another session has is `work-taken`, whose `reason` names that session, while that session
 runs, and `work-assignee-unknown` when that cannot be told. An item whose session does not run is
-taken over. `--reassign` takes it in every case. The session that had it moves to `previous`, and
-the next `crew join` or `crew check` of that session lists the item under `lost`.
+taken over, and the session that has an item may give it away with `--session`. `--reassign` takes
+it in every case. The session that had it moves to `previous`, and the next `crew join` or `crew
+check` of that session lists the item under `lost`.
 
-`--session NAME` assigns the item to the named session of the owner crew, for the operator or a
-session of the app at `.` (`caller-unauthorized`); an unknown name is `session-unknown`, and a
+`--session NAME` assigns the item to the named session of the owner crew, for the operator, a
+session of that crew or one of the app at `.` (`caller-unauthorized`). A session given an item by
+another caller gets one message about it, which `notice` names as `{id, recipient, session}`. An
+unknown name is `session-unknown`, and a
 session of another crew is `owner-mismatch`. The operator without `--session` is `session-required`.
 
 Prints the [work show](#work-show) fields. `next` is the `git worktree add` command that creates

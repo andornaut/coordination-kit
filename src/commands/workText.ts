@@ -87,13 +87,16 @@ function syncCauses(app: string, sync: SyncNote | null): string[] {
     : unsyncedCauses(app, sync);
 }
 
+const noticeLine = ({ recipient, session }: NonNullable<Written["notice"]>) =>
+  `Sent ${session ?? recipient} a message about it`;
+
 /** The text of a change: its line, then the notice, the sync and the next command. */
 function changed(result: Written, line: string): Rendered {
   const { app, next, notice, sync } = result;
   return withCauses(
     [
       line,
-      ...(notice === undefined ? [] : [`Sent ${notice.recipient} a message about it`]),
+      ...(notice === undefined ? [] : [noticeLine(notice)]),
       ...syncLines(sync),
       ...nextLine(next),
     ],
@@ -124,10 +127,11 @@ function worktreeLines({ branch, worktree }: Placed): string[] {
 }
 
 export function takeText(result: Awaited<ReturnType<typeof workTake>> & Synced): Rendered {
-  const { app, assignee, duplicate, next, sync } = result;
+  const { app, assignee, duplicate, next, notice, sync } = result;
   return withCauses(
     [
       `${assignee!.session} ${duplicate ? "already has" : "has"} ${name(result)}`,
+      ...(notice === undefined ? [] : [noticeLine(notice)]),
       ...worktreeLines(result),
       ...syncLines(sync),
       ...nextLine(next),
