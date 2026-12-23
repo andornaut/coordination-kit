@@ -39,6 +39,25 @@ than its own question or a wake pause, the watchdog sends one
 Messages are still stored and inboxes stay readable. `ck wake resume` restarts wakes and
 `ck status` reports the pause as `wakes.paused`; see [workspace wake pause](../reference/store.md#workspace-wake-pause).
 
+## Allow Claude Code's own session messages
+
+Claude Code sessions can also message each other directly, without Coordination Kit. By default, a
+session that bypasses permission prompts, such as one started with `--dangerously-skip-permissions`,
+holds a message from a session that does not, auto mode included, until you approve it. An
+interactive session drops the message when the dialog stays unanswered, after five minutes by
+default. `ck msg send` is unaffected: its message stays in the inbox.
+
+To deliver these messages without a prompt, set this in `~/.claude/settings.json`, or change
+**Messages from your other sessions** in `/config`:
+
+```json
+{ "crossSessionInbound": "accept" }
+```
+
+Any local session can then instruct a session that runs without permission checks. A project's
+settings can only make the value stricter (`hold` or `refuse`). See Claude Code's
+[cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging).
+
 ## Rename an app or a crew
 
 [`app rename` and `crew rename`](../reference/commands.md#app-rename-and-crew-rename) rename an app, `ck app rename OLD NEW`, or
