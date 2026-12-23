@@ -28,7 +28,7 @@ export function notifyProblems(crewList: CrewList, notify: string[]): Problem[] 
       problem(
         "notify-address-unknown",
         `no crew or app ${address}`,
-        `${resolve(crewList.root, "workspace-kit.json")}#/delivery/notify`,
+        `${resolve(crewList.root, "workspace-kit.json")}/delivery/notify`,
       ),
     );
 }

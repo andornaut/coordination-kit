@@ -118,7 +118,7 @@ test("check validates configuration and kit installs without inspecting sessions
     {
       code: "notify-address-unknown",
       message: "no crew or app nobody",
-      subject: `${join(root, "workspace-kit.json")}#/delivery/notify`,
+      subject: `${join(root, "workspace-kit.json")}/delivery/notify`,
     },
   ]);
 

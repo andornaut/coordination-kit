@@ -98,6 +98,12 @@ test("the text of a report counts its problems, and names the next commands", ()
     warnings: [
       { code: "w", message: "look here", subject: "ada", path: "docs/a.md", line: 3 },
       { code: "x", message: "/w/a.json: unreadable\n  twice", path: "/w/a.json" },
+      {
+        code: "config-invalid",
+        message: "/loadLimit: must be a number",
+        subject: "ada",
+        path: "/a/delivery-kit.json",
+      },
       { code: "y", message: "ada: no remote", subject: "ada", path: "." },
     ],
     next: ["workspace-kit start"],
@@ -107,7 +113,8 @@ test("the text of a report counts its problems, and names the next commands", ()
     "Kits:\n  coordinationKit 29.0.0\n  deliveryKit missing\n  workspaceKit unreadable\n" +
       "Changed files:\n  /w/package.json\n" +
       "Sessions: none\nNext:\n  workspace-kit start\n" +
-      "warning: ada:docs/a.md:3: look here (w)\nwarning: /w/a.json: unreadable; twice (x)\n" +
-      "warning: ada: no remote (y)\nNo problems, 3 warnings",
+      "warning: ada:docs/a.md:3: look here (w)\nwarning: /w/a.json: unreadable twice (x)\n" +
+      "warning: /a/delivery-kit.json/loadLimit: must be a number (config-invalid)\n" +
+      "warning: ada: no remote (y)\nNo problems, 4 warnings",
   );
 });

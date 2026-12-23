@@ -7,10 +7,10 @@ import { deliveryCheck, deliveryDiagnostics, stopManagedRunner } from "./deliver
 import { reconcileRunner } from "./start.ts";
 import type { DkPort } from "./types.ts";
 
-// Real Delivery Kit 29.0.0 output, with Coordination Kit 29.0.0, for one throwaway root at
+// Real Delivery Kit 30.0.0 output, with Coordination Kit 30.0.0, for one throwaway root at
 // /workspace whose app qual at /workspace/app delivers. dk-check-problem and
 // dk-runner-start-check-problem ran with loadLimit 0, dk-check-no-apps without delivery-kit.json
-// and dk-check-runtime-error at a root without Coordination Kit.
+// and dk-check-kit-missing at a root without Coordination Kit.
 const captured = JSON.parse(
   readFileSync(new URL("testing/delivery-kit.json", import.meta.url), "utf8"),
 ) as Record<string, { status: number; stdout: string; stderr: string }>;
@@ -56,8 +56,8 @@ test("check carries Delivery Kit's problems with each app as subject, and a runt
       path: "/workspace/app/delivery-kit.json",
     },
   ]);
-  assert.deepEqual(deliveryCheck({ ...replay("dk-check-runtime-error"), env }, root), {
-    error: captured["dk-check-runtime-error"]!.stderr.trim(),
+  assert.deepEqual(deliveryCheck({ ...replay("dk-check-kit-missing"), env }, root), {
+    error: `${JSON.parse(captured["dk-check-kit-missing"]!.stderr).reason} (kit-missing)`,
   });
   const report = JSON.parse(captured["dk-check"]!.stdout);
   for (const result of [
@@ -83,7 +83,7 @@ test("status reads the runner with idle, notify and its resident version", () =>
       idle: true,
       notify: ["ws"],
       identityStatus: "current",
-      deliveryKitVersion: "29.0.0",
+      deliveryKitVersion: "30.0.0",
     },
     apps: [
       { app: "qual", deliveryMode: "scheduled", initialEnabled: true, desiredState: "enabled" },
@@ -177,14 +177,14 @@ test("start starts a stopped runner, keeps a running one and reports the refusal
     ...replay("dk-status-stopped", "dk-runner-start", "dk-status-running"),
     env,
   };
-  assert.deepEqual(reconcileRunner(ports, root, ["ws"]), { pid: 372, action: "started" });
+  assert.deepEqual(reconcileRunner(ports, root, ["ws"]), { pid: 220, action: "started" });
   assert.deepEqual(ports.calls, [
     ["status", "--root", root],
     ["runner", "start", "--root", root, "--notify", "ws"],
     ["status", "--root", root],
   ]);
   assert.deepEqual(reconcileRunner({ ...replay("dk-status-running"), env }, root, ["ws"]), {
-    pid: 372,
+    pid: 220,
     action: "kept",
   });
   // A runner that starts between status and runner start makes Delivery Kit refuse.
@@ -226,7 +226,7 @@ test("start starts a stopped runner, keeps a running one and reports the refusal
 
 test("stop accepts the signal and none receipts and reports its problems", () => {
   const signal = replay("dk-runner-stop-signal");
-  assert.deepEqual(stopManagedRunner({ ...signal, env }, root), { pid: 372, action: "stopped" });
+  assert.deepEqual(stopManagedRunner({ ...signal, env }, root), { pid: 220, action: "stopped" });
   assert.deepEqual(signal.calls, [["runner", "stop", "--root", root]]);
   assert.deepEqual(stopManagedRunner({ ...replay("dk-runner-stop-none"), env }, root), {
     action: "already-stopped",

@@ -53,7 +53,8 @@ const problems = (value: unknown) => rows(value) as unknown as Problem[];
 
 /**
  * A problem as one line, `error: SUBJECT: MESSAGE (CODE)`, the form that the kits share. The subject is
- * the most specific thing to fix: the file, as APP:PATH when it is relative to an app.
+ * the most specific thing to fix: the file, as APP:PATH when it is relative to an app, with the JSON
+ * pointer that leads the message of a `config-invalid` problem.
  */
 function problemLine(
   kind: "error" | "warning",
@@ -64,8 +65,10 @@ function problemLine(
     file && (isAbsolute(file) || !subject) ? file : [subject, file].filter(Boolean).join(":");
   // Another kit's message can start with the file or the subject itself.
   const start = [path, subject].find((part) => part && message.startsWith(`${part}: `));
-  const text = (start ? message.slice(start.length + 2) : message).replaceAll(/\s*\n\s*/g, "; ");
-  return `${kind}: ${about ? `${about}: ` : ""}${text} (${code})`;
+  const rest = start ? message.slice(start.length + 2) : message;
+  const pointer = (file && code === "config-invalid" && /^\/\S*(?=: )/.exec(rest)?.[0]) || "";
+  const text = (pointer ? rest.slice(pointer.length + 2) : rest).replaceAll(/\s+/g, " ");
+  return `${kind}: ${about ? `${about}${pointer}: ` : ""}${text} (${code})`;
 }
 
 const problemLines = (report: Row): string[] => [

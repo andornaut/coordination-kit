@@ -490,7 +490,7 @@ test("start rejects invalid settings, crews and notify addresses before it chang
   configure({ schema: 3 });
   await assert.rejects(run(start, ...CLAUDE), /schema must be 6/);
   configure({ schema: 6, delivery: { notify: ["nobody"] } });
-  await assert.rejects(run(start, ...CLAUDE), /#\/delivery\/notify: no crew or app nobody/);
+  await assert.rejects(run(start, ...CLAUDE), /\.json\/delivery\/notify: no crew or app nobody/);
   assert.deepEqual(tmuxCalls, []);
   assert.deepEqual(callsOf(ck, "crew join"), []);
 });
