@@ -426,7 +426,7 @@ The instructions are in
 `.workspace-kit/session-instructions/<conversation>-<hash>.md`. They carry:
 
 - the session's name, crew and harness, and which session leads;
-- its working directory;
+- its working directory and permission mode;
 - the work items that it holds, and those that others took since its last start;
 - the versions of the kits installed at the root, and one line for each kit: its
   purpose and exact command;
@@ -447,7 +447,8 @@ replaces the conversation's earlier one.
 The message starts with the reason it was sent, says that it needs no reply and
 names the latest copy, `<conversation>-sent.md`, for a session that lost the text
 to a context compaction. The first message of a conversation has the whole text.
-A later one has only what changed: each new and earlier line of the facts, and each changed instructions file whole. Workspace Kit keeps the last
+A later one has only what changed: each new and earlier line of the facts, and each changed instructions file whole. When only the kit versions changed, it is
+sent with `--fyi`: it wakes nobody, and the session reads it at its next inbox check. Workspace Kit keeps the last
 message, so an unchanged text sends nothing new, and a retry sends the same
 message under the same key. A Vibe
 session collects its messages itself.
@@ -550,7 +551,7 @@ with `--format json` in each call to Coordination Kit and Delivery Kit.
 | `question list --state pending`                | Sessions that `regroup` must leave alone                                                                                                                                                                                |
 | `wake pause`, `wake resume`                    | By `stop --all` and the next `start`                                                                                                                                                                                    |
 | `status --format json`                         | The wake pause, and each crew's pending questions, unread messages and stale wake servers                                                                                                                               |
-| `msg send --session NAME --key KEY`            | Startup instructions, keyed so a retry returns the stored original                                                                                                                                                      |
+| `msg send --session NAME --key KEY [--fyi]`    | Startup instructions, keyed so a retry returns the stored original                                                                                                                                                      |
 | `wake serve`                                   | The MCP server in each Claude frontend's launch configuration, behind the [filter](#wakes) when it launches in the root                                                                                                 |
 
 Before each change to a session, Workspace Kit reads `crew list` again and

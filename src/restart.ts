@@ -18,20 +18,24 @@ export async function runRestart(ports: Ports, request: Request): Promise<number
     printLifecycle(ports, request, stopped);
     return EXIT_OK;
   }
-  const started = await startSessions(ports, {
-    command: "start",
-    help: false,
-    all: false,
-    now: false,
-    whenIdle: false,
-    count: 1,
-    apps: [],
-    trust: [],
-    root: request.root,
-    format: request.format,
-    names: request.all ? [] : sessions.map(({ name }) => name),
-    addresses: [],
-  });
+  const started = await startSessions(
+    ports,
+    {
+      command: "start",
+      help: false,
+      all: false,
+      now: false,
+      whenIdle: false,
+      count: 1,
+      apps: [],
+      trust: [],
+      root: request.root,
+      format: request.format,
+      names: request.all ? [] : sessions.map(({ name }) => name),
+      addresses: [],
+    },
+    "restart",
+  );
   const report = {
     ...started,
     // A session that did not stop still runs, so the start kept it.

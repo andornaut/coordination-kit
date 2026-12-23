@@ -468,7 +468,7 @@ export async function launchPlanned(
                 state: "not-sent",
                 reason: "The session was not ready in its checkout",
               }
-            : sendInstructions(context, name, work, "start"),
+            : sendInstructions(context, name, work, context.launchReason),
         }
       : {}),
     ...(observed?.state === "live"

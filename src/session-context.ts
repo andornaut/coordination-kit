@@ -5,6 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { PanePorts } from "./claude-pane.ts";
 import { readCrewList, sameSession, workspaceLayout } from "./coordination-cli.ts";
 import { observeSessions } from "./session-observation.ts";
+import type { MessageReason } from "./startup-message.ts";
 import { runTmux } from "./tmux.ts";
 import type { CrewList, Ports, Session, WorkspaceSettings } from "./types.ts";
 
@@ -14,6 +15,8 @@ export interface SessionContext {
   crewList: CrewList;
   /** Workspace Kit's own state directory. */
   stateDir: string;
+  /** Why the sessions that this command launches get their startup message. */
+  launchReason: MessageReason;
   /** The session NAME as tmux and the process table show it now. */
   observe: (name: string) => Session | undefined;
   /** The crew list now, or null when it records the session NAME differently from crewList. */
@@ -25,6 +28,7 @@ export function sessionContext(
   ports: Ports,
   settings: WorkspaceSettings,
   crewList: CrewList,
+  launchReason: MessageReason = "start",
 ): SessionContext {
   return {
     ports: {
@@ -36,6 +40,7 @@ export function sessionContext(
     settings,
     crewList,
     stateDir: workspaceLayout(crewList).stateDir,
+    launchReason,
     observe: (name) => observeSessions(crewList, settings, ports, [name])[0],
     current: (name) => {
       const fresh = readCrewList(ports, crewList.root);

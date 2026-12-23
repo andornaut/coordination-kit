@@ -11,6 +11,7 @@ import type { CrewList, Orientation, Ports, Session, StartupInstructions } from 
 
 const REASONS = {
   start: "Workspace Kit started or resumed this session.",
+  restart: "Workspace Kit restarted this session with workspace-kit restart.",
   move: "Workspace Kit moved this session to its checkout.",
   clear: "This conversation replaced the session's earlier one.",
   request: "Sent on request to a running session. It was not restarted.",
@@ -46,6 +47,12 @@ function changes(before: string, now: string): string {
       .filter((section) => !oldSections.some((old) => old.trimEnd() === section.trimEnd()))
       .map((section) => section.trimEnd()),
   ].join("\n\n");
+}
+
+/** Whether only the kit versions differ between two texts, which no session has to act on. */
+function sameButVersions(before: string, now: string): boolean {
+  const rest = (text: string) => text.replace(/^Kit versions: .*$/m, "");
+  return before !== now && rest(before) === rest(now);
 }
 
 /** Send SESSION its startup instructions, or the message that already carried this text. */
@@ -91,7 +98,13 @@ export function sendStartupMessage(
     }
   }
   const hash = createHash("sha256").update(readFileSync(path)).digest("hex");
-  const orientation = queueOrientation(ports, root, session, { path, hash });
+  const orientation = queueOrientation(
+    ports,
+    root,
+    session,
+    { path, hash },
+    sameButVersions(known, text),
+  );
   if (
     orientation.state !== "unavailable" &&
     (!existsSync(sent) || readFileSync(sent, "utf8") !== text)

@@ -49,6 +49,7 @@ import { instructMoved, launchPlanned, LaunchRefused } from "./session-launch.ts
 import { observeSessions } from "./session-observation.ts";
 import { modeMatches, remoteMatches } from "./session-plan.ts";
 import { isUnsent, unsentProblem, unverifiedGroupProblems, workOf } from "./sessions.ts";
+import type { MessageReason } from "./startup-message.ts";
 import { DirectoryNotTrusted, terminalQuestion, Trust } from "./trust.ts";
 import type {
   CrewCheckReport,
@@ -591,7 +592,12 @@ async function reachCheckout(
     group: established.group,
     ...(established.busy ? { busy: true } : {}),
     state: "live",
-    orientation: await instructMoved(context, name, work ?? { items: [], lost: [] }, "start"),
+    orientation: await instructMoved(
+      context,
+      name,
+      work ?? { items: [], lost: [] },
+      context.launchReason,
+    ),
   };
 }
 
@@ -807,6 +813,7 @@ async function settleClaude(
 export async function startSessions(
   ports: Ports,
   request: Request,
+  launchReason: MessageReason = "start",
 ): Promise<LifecycleReport<SessionResult>> {
   const env = ports.env ?? process.env;
   const root = workspaceRoot(env, request);
@@ -862,7 +869,7 @@ export async function startSessions(
           );
     const crewList = added.size ? readCrewList(ports, root) : before;
     pruneConversations(crewList);
-    const context = sessionContext(ports, settings, crewList);
+    const context = sessionContext(ports, settings, crewList, launchReason);
     const sessions = added.size ? select(crewList) : existing;
     const names = sessions.map(({ name }) => name);
     const check = crewCheck(ports, root, crews);

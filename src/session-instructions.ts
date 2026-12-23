@@ -60,6 +60,7 @@ export function startupInstructions(
       ? "You lead the crew: its messages come to you, unless they name another session or its item."
       : `${crew.sessions[0]} leads the crew, and the crew's messages go there.`,
     `Working directory: ${cwd}`,
+    `Permission mode: ${settings[harness].mode}.`,
     ...(harness === "codex" && crew.codexNativeCwd !== cwd
       ? [`The conversation's own directory is ${crew.codexNativeCwd}, which only groups it.`]
       : []),
@@ -142,12 +143,16 @@ export function orientationId(
   return operatorMessageId(orientationKey(session, instructions));
 }
 
-/** Send a session its orientation as the operator, through the Coordination Kit port. */
+/**
+ * Send a session its orientation as the operator, through the Coordination Kit port. With FYI it is for
+ * information only: it wakes nobody, and the session reads it at its next inbox check.
+ */
 export function queueOrientation(
   ports: Ports,
   root: string,
   session: Pick<Session, "conversation" | "harness" | "name">,
   instructions: StartupInstructions,
+  fyi = false,
 ): Orientation {
   const id = orientationId(session, instructions);
   try {
@@ -161,6 +166,7 @@ export function queueOrientation(
       orientationKey(session, instructions),
       "--body-file",
       instructions.path,
+      ...(fyi ? ["--fyi"] : []),
     ]);
     const message = isObject(sent) && isObject(sent.message) ? sent.message : {};
     const wake = isObject(sent) && isObject(sent.wake) ? sent.wake : {};
@@ -175,9 +181,10 @@ export function queueOrientation(
       id: typeof message.id === "string" ? message.id : id,
       state: (message.state as string | undefined) ?? "unknown",
       senderVerification: (message.senderVerification as string | undefined) ?? "unknown",
-      wake: (wake.status as string | undefined) ?? "unknown",
+      wake: (wake.status as string | undefined) ?? (fyi ? "none" : "unknown"),
       handling: "unverified",
       ...(session.harness === "mistral" &&
+      !fyi &&
       (message.state === "sent" || message.state === "taken") &&
       wake.status !== "accepted"
         ? { nextAction: "Run coordination-kit msg inbox from the verified Mistral session" }
