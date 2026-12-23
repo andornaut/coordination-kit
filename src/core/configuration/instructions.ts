@@ -14,7 +14,7 @@ import type { WorkspaceConfig } from "./config.ts";
 type InstructionsConfig = Pick<WorkspaceConfig, "apps" | "instructionsRoot">;
 
 /** The instructions root, relative to the root, of every app that configures none. */
-export const DEFAULT_INSTRUCTIONS_ROOT = "docs/crews";
+const DEFAULT_INSTRUCTIONS_ROOT = "docs/crews";
 
 /**
  * The absolute instructions root of an app: its own `instructionsRoot`, else the top-level one,

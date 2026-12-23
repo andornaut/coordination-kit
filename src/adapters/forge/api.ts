@@ -46,7 +46,7 @@ export function object(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-export function rows(value: unknown): Record<string, unknown>[] {
+function rows(value: unknown): Record<string, unknown>[] {
   if (!Array.isArray(value)) {
     throw new ForgeError("forge-response-invalid");
   }
@@ -79,7 +79,7 @@ export function pages(
   api: Api,
   endpoint: string,
   query: Readonly<Record<string, string>>,
-  select: (payload: unknown) => unknown = (payload) => payload,
+  select: (payload: unknown) => unknown,
 ): Record<string, unknown>[] {
   const perPage = 100;
   const result: Record<string, unknown>[] = [];

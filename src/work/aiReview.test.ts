@@ -229,7 +229,7 @@ describe("AI work review", () => {
     const directory = join(home, ".claude/skills/work-review");
     const candidate = { ...input, env: { ...input.env, HOME: home } };
     mkdirSync(directory, { recursive: true });
-    expect(() => runAiReview(candidate)).toThrow("ai-review-invalid-policy");
+    expect(() => runAiReview(candidate)).toThrow("ai-review-policy-invalid");
     const skill = join(directory, "SKILL.md");
     writeFileSync(skill, "Shared review standard");
     const review = vi.fn((_model: string, prompt: string) => {
@@ -271,13 +271,39 @@ describe("AI work review", () => {
   it("turns off only for absent primary policy and rejects duplicate names", () => {
     const { input } = setup(undefined, ["same", "same"]);
     expect(() => runAiReview(input)).toThrow(
-      /ai-review-invalid-policy: coordination-kit\.json on refs\/heads\/main: \/review/u,
+      /ai-review-policy-invalid: coordination-kit\.json on refs\/heads\/main: \/review/u,
     );
     git(input.root, "checkout", "main");
     git(input.root, "rm", "coordination-kit.json");
     git(input.root, "commit", "-m", "Disable review");
     expect(runAiReview(input)).toEqual({ status: "off" });
     expect(() => requireAiReview(input)).not.toThrow();
+  });
+});
+
+describe("candidate diff", () => {
+  it("says whether an unusable diff is empty or over the limit", () => {
+    const large = setup();
+    large.advance("x".repeat(250_001));
+    const provider = vi.fn(() => ({ findings: [] }));
+    expect(() => runAiReview(large.input, provider)).toThrow(
+      expect.objectContaining({
+        code: "ai-review-diff-unavailable",
+        reason: expect.stringMatching(
+          /^the candidate's diff has \d+ characters, over the limit of 250000$/u,
+        ),
+      }),
+    );
+    const empty = setup();
+    git(empty.input.root, "rm", "-q", "change.txt");
+    git(empty.input.root, "commit", "-q", "-m", "Revert");
+    expect(() => runAiReview(empty.input, provider)).toThrow(
+      expect.objectContaining({
+        code: "ai-review-diff-unavailable",
+        reason: "the candidate's diff against its base is empty",
+      }),
+    );
+    expect(provider).not.toHaveBeenCalled();
   });
 });
 
@@ -316,22 +342,22 @@ describe("review policy and scope", () => {
       git(input.root, "checkout", "candidate");
     };
     expect(() => runAiReview(input)).toThrow(
-      "ai-review-invalid-policy: reviewer first skill skills/review/SKILL.md is missing on refs/heads/main",
+      "ai-review-policy-invalid: reviewer first skill skills/review/SKILL.md is missing on refs/heads/main",
     );
     onMain(() => {
       mkdirSync(join(input.root, "skills/review"), { recursive: true });
       writeFileSync(join(input.root, "skills/review/SKILL.md"), " \n");
     });
     expect(() => runAiReview(input)).toThrow(
-      "ai-review-invalid-policy: reviewer first skill skills/review/SKILL.md is empty",
+      "ai-review-policy-invalid: reviewer first skill skills/review/SKILL.md is empty",
     );
     onMain(() => writeFileSync(config, "{"));
     expect(() => runAiReview(input)).toThrow(
-      "ai-review-invalid-policy: coordination-kit.json on refs/heads/main is not valid JSON",
+      "ai-review-policy-invalid: coordination-kit.json on refs/heads/main is not valid JSON",
     );
     onMain(() => writeFileSync(config, "[]"));
     expect(() => runAiReview(input)).toThrow(
-      "ai-review-invalid-policy: coordination-kit.json on refs/heads/main is not a JSON object",
+      "ai-review-policy-invalid: coordination-kit.json on refs/heads/main is not a JSON object",
     );
     // A slug names a global skill only, even when the checkout tracks a file of that name.
     const global = setup(undefined, ["first"], "absent-review");
@@ -342,7 +368,7 @@ describe("review policy and scope", () => {
     git(global.input.root, "checkout", "candidate");
     const absent = { ...global.input, env: { ...global.input.env, HOME: global.input.root } };
     expect(() => runAiReview(absent)).toThrow(
-      "ai-review-invalid-policy: global skill absent-review is not installed at " +
+      "ai-review-policy-invalid: global skill absent-review is not installed at " +
         "~/.claude/skills/absent-review/SKILL.md",
     );
   });
@@ -370,7 +396,7 @@ describe("review policy and scope", () => {
       git(input.root, "commit", "-qam", "Change the skill");
       git(input.root, "checkout", "candidate");
       expect(() => runAiReview(input, review)).toThrow(
-        `ai-review-invalid-policy: coordination-kit.json on refs/heads/main: /review/0/reviewers/0/skill: ${problem}`,
+        `ai-review-policy-invalid: coordination-kit.json on refs/heads/main: /review/0/reviewers/0/skill: ${problem}`,
       );
     }
   });
@@ -378,7 +404,7 @@ describe("review policy and scope", () => {
   it("refuses a reviewer's string model", () => {
     const { input } = setup(undefined, ["first"], undefined, "gpt-6.3-astra");
     expect(() => runAiReview(input)).toThrow(
-      "ai-review-invalid-policy: coordination-kit.json on refs/heads/main: " +
+      "ai-review-policy-invalid: coordination-kit.json on refs/heads/main: " +
         "/review/0/reviewers/0/model: must be an object",
     );
   });
@@ -499,11 +525,11 @@ describe("review harness", () => {
     for (const invalid of [{}, { ...model, claude: "" }, { ...model, other: "extra" }]) {
       const { input } = setup(undefined, ["first"], undefined, invalid);
       expect(() => runAiReview({ ...input, env: { CODEX_THREAD_ID: "child" } })).toThrow(
-        "ai-review-invalid-policy",
+        "ai-review-policy-invalid",
       );
     }
     const { input } = setup(undefined, ["first"], undefined, model);
-    expect(() => runAiReview({ ...input, env: {} })).toThrow("caller-unidentified");
+    expect(() => runAiReview({ ...input, env: {} })).toThrow("session-required");
     expect(() =>
       runAiReview({ ...input, env: { CODEX_THREAD_ID: "child", CLAUDE_CODE_SESSION_ID: "other" } }),
     ).toThrow("caller-ambiguous");

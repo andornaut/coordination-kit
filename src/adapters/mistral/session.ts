@@ -92,26 +92,27 @@ function markerDirectoryExists(layout: Layout): boolean {
   );
 }
 
+/** The JSON of the marker file `name`, or null unless it is a small regular file. */
+function markerJson(layout: Layout, name: string): unknown {
+  const fd = openSync(
+    join(markerDirectory(layout), name),
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
+  try {
+    const stat = fstatSync(fd);
+    return !stat.isFile() || stat.size > 8192 ? null : JSON.parse(readFileSync(fd, "utf8"));
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /** Read the marker for this process generation, including an inactive predecessor. */
 function readMarker(layout: Layout, identity: ProcessIdentity): MistralMarker | null {
   try {
     if (!markerDirectoryExists(layout)) {
       return null;
     }
-    const fd = openSync(
-      join(markerDirectory(layout), `${identity.pid}.json`),
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-    );
-    let value: unknown;
-    try {
-      const stat = fstatSync(fd);
-      if (!stat.isFile() || stat.size > 8192) {
-        return null;
-      }
-      value = JSON.parse(readFileSync(fd, "utf8"));
-    } finally {
-      closeSync(fd);
-    }
+    const value = markerJson(layout, `${identity.pid}.json`);
     if (
       !isRecord(value) ||
       value.schema !== 1 ||
@@ -210,6 +211,40 @@ function writeMarker(layout: Layout, marker: MistralMarker): void {
   writeJsonDurable(join(markerDirectory(layout), `${marker.pid}.json`), marker);
 }
 
+const MARKER_LOCK = "mistral-sessions.lock";
+
+/**
+ * Run `body` under the lock of the hooks, with a function that gives each marker of the crew
+ * `from` the crew `to`, each file replaced whole. Without a marker directory there is nothing to
+ * lock or to rename.
+ */
+export function withMistralMarkers<T>(
+  layout: Layout,
+  body: (rename: (from: string, to: string) => void) => T,
+): T {
+  if (!markerDirectoryExists(layout)) {
+    return body(() => undefined);
+  }
+  return withLock(join(layout.varDir, MARKER_LOCK), () =>
+    body((from, to) => {
+      for (const name of readdirSync(markerDirectory(layout))) {
+        if (!/^[1-9]\d*\.json$/u.test(name)) {
+          continue;
+        }
+        let value: unknown;
+        try {
+          value = markerJson(layout, name);
+        } catch {
+          continue;
+        }
+        if (isRecord(value) && value.crew === from) {
+          writeJsonDurable(join(markerDirectory(layout), name), { ...value, crew: to });
+        }
+      }
+    }),
+  );
+}
+
 /** Serialize asynchronous start/end hooks so a stale end cannot overwrite a newer start. */
 function withHook<T>(layout: Layout, run: (identity: ProcessIdentity) => T): T {
   const identity = mistralAncestor();
@@ -228,7 +263,7 @@ function withHook<T>(layout: Layout, run: (identity: ProcessIdentity) => T): T {
   if (!markerDirectoryExists(layout)) {
     throw new MistralHookError("caller-unbound");
   }
-  return withLock(join(layout.varDir, "mistral-sessions.lock"), () => run(identity));
+  return withLock(join(layout.varDir, MARKER_LOCK), () => run(identity));
 }
 
 /** Invalidate the predecessor before validating a new main startup. Keep it for clear recovery. */

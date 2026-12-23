@@ -12,7 +12,7 @@ const STATE_VARIABLE = "COORDINATION_KIT_WAKE_STATE";
 const PROBE_MS = 10_000;
 
 /** What a replaced server hands to the next one. Later releases must keep reading this format. */
-export interface ServerState {
+interface ServerState {
   /** The conversation the server last found its session by, or null. */
   readonly conversation: string | null;
   /** Whether the client completed the MCP handshake, which it does once per connection. */

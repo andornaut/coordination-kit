@@ -4,12 +4,12 @@
 // takes the reading of the first later commit that has some. An app whose remote names no GitHub
 // repository has no CI to wait for.
 import { createForge, type ForgeCi, ForgeError } from "../adapters/forge/index.ts";
-import { StoreError } from "../store/types.ts";
-import { type App, appCheckout, appRemote } from "./apps.ts";
+import { ReasonedStoreError, StoreError } from "../store/types.ts";
+import { type App, appCheckout, appGitFailed, appRemote } from "./apps.ts";
 import type { WorkContext } from "./context.ts";
 import { type RemoteForge, remoteForge } from "./forgeRemote.ts";
 
-/** How long verify waits for CI by default. */
+/** How long `work close` waits for CI by default. */
 export const CI_TIMEOUT_SECONDS = 1800;
 /** The longest wait `--ci-timeout` accepts. */
 export const CI_TIMEOUT_MAX_SECONDS = 86_400;
@@ -17,6 +17,9 @@ export const CI_TIMEOUT_MAX_SECONDS = 86_400;
 export const CI_POLL_SECONDS = 30;
 /** How long a commit without CI runs stays pending. */
 export const CI_NO_RUNS_SETTLE_SECONDS = 120;
+
+/** How many failed forge requests in a row end a wait. */
+const CI_FAILED_READS = 3;
 
 /** How many later commits a commit without CI runs looks for a reading in. */
 const CI_LATER_COMMITS = 20;
@@ -28,7 +31,7 @@ export interface CiClock {
   readonly sleep: (milliseconds: number) => Promise<void>;
 }
 
-export const SYSTEM_CI_CLOCK: CiClock = {
+const SYSTEM_CI_CLOCK: CiClock = {
   now: () => Date.now(),
   sleep: (milliseconds) =>
     new Promise((resolve) => {
@@ -40,8 +43,8 @@ export const SYSTEM_CI_CLOCK: CiClock = {
  * Read the CI runs with `read` until none is pending, then return that reading. A reading without
  * runs is pending until `CI_NO_RUNS_SETTLE_SECONDS` have passed since the wait started. A reading at
  * the end of `timeoutSeconds` that is still pending is returned as is. A timeout of 0 reads once,
- * and a commit without runs then passes. A failed forge request is read again until the wait ends,
- * then thrown.
+ * and a commit without runs then passes. A failed forge request is read again; the wait ends with the
+ * failure after `CI_FAILED_READS` in a row, or when its time ends on one.
  */
 export async function waitForCi(
   clock: CiClock,
@@ -50,11 +53,13 @@ export async function waitForCi(
 ): Promise<ForgeCi> {
   const start = clock.now();
   const deadline = start + timeoutSeconds * 1000;
+  let failures = 0;
   for (;;) {
     let reading: ForgeCi | undefined;
     let failure: unknown;
     try {
       reading = read();
+      failures = 0;
       if (
         reading.runs.length === 0 &&
         timeoutSeconds > 0 &&
@@ -67,6 +72,10 @@ export async function waitForCi(
         throw error;
       }
       failure = error;
+      failures += 1;
+      if (failures >= CI_FAILED_READS) {
+        throw error;
+      }
     }
     if (reading?.state === "passed" || reading?.state === "failed") {
       return reading;
@@ -112,21 +121,22 @@ export function ciReader(
 
 /** The first commits after `sha` on the app's published default branch, oldest first. */
 function laterCommits(context: WorkContext, app: App, sha: string): string[] {
+  let listed: string;
   try {
-    return context
-      .git(appCheckout(app), [
-        "rev-list",
-        "--reverse",
-        "--ancestry-path",
-        `${sha}..refs/remotes/${appRemote(app)}/${app.branch}`,
-      ])
-      .split("\n")
-      .filter((line) => line !== "")
-      .slice(0, CI_LATER_COMMITS);
-  } catch {
-    // Without a readable remote-tracking branch only the commit itself counts.
-    return [];
+    listed = context.git(appCheckout(app), [
+      "rev-list",
+      "--reverse",
+      "--ancestry-path",
+      `${sha}..refs/remotes/${appRemote(app)}/${app.branch}`,
+    ]);
+  } catch (error) {
+    // `work close` has read this branch already, so a failure here is Git's, not a missing branch.
+    throw appGitFailed(error);
   }
+  return listed
+    .split("\n")
+    .filter((line) => line !== "")
+    .slice(0, CI_LATER_COMMITS);
 }
 
 /**
@@ -163,7 +173,13 @@ export async function defaultBranchCi(
     );
   } catch (error) {
     if (error instanceof ForgeError) {
-      throw new StoreError(error.code);
+      throw error.code === "forge-request-failed"
+        ? new ReasonedStoreError(
+            error.code,
+            "the forge could not be read; check that gh is logged in (gh auth status) and can " +
+              "read the repository, then retry",
+          )
+        : new StoreError(error.code);
     }
     throw error;
   }

@@ -64,11 +64,6 @@ describe("app rename and crew rename", () => {
     expect((await coordinator("question", "open", "--title", "Ship it?")).code).toBe(EXIT_OK);
     append({ conversation: COORDINATOR, crew: OLD }, [
       {
-        key: "hold.set:c-1",
-        kind: "hold.set",
-        payload: { id: "c-1", reason: "Paused", crew: OLD, scope: `work:${OLD}:gc-0001` },
-      },
-      {
         key: `work.started:${OLD}:gc-0001`,
         kind: "work.started",
         payload: { id: "gc-0001", owner: OLD, parent: null, repository: OLD },
@@ -113,11 +108,14 @@ describe("app rename and crew rename", () => {
     });
     // The former name addresses nothing and cannot be reused.
     const sent = await operator("msg", "send", "--to", OLD, "--body", "Hello.");
-    expect([sent.code, sent.err]).toEqual([EXIT_REFUSED, '{"error":"recipient-unregistered"}\n']);
+    expect([sent.code, sent.err]).toEqual([
+      EXIT_REFUSED,
+      `{"error":"recipient-unknown","reason":"${OLD}"}\n`,
+    ]);
     const reused = await operator(...rename("art-kit", OLD));
     expect(reused).toMatchObject({
       code: EXIT_REFUSED,
-      err: `{"error":"rename-target-exists","reason":"${OLD}"}\n`,
+      err: `{"error":"name-taken","reason":"${OLD}"}\n`,
     });
   });
 
@@ -130,13 +128,6 @@ describe("app rename and crew rename", () => {
       `owner: ${owner} stays in the body.\n`;
     writeFileSync(join(work, "adw-0001.md"), owned(OLD_TECH));
     writeFileSync(join(work, "adw-0002.md"), owned(`${GAME}/art`));
-    append({ conversation: COORDINATOR, crew: OLD }, [
-      {
-        key: "hold.set:t-1",
-        kind: "hold.set",
-        payload: { id: "t-1", reason: "Wait", crew: OLD, scope: `crew:${OLD_TECH}` },
-      },
-    ]);
     expect((await operator("msg", "send", "--to", OLD_TECH, "--body", "Go.")).code).toBe(EXIT_OK);
     const alone = await operator("msg", "send", "--session", "archie-tech", "--body", "Only you.");
     expect(alone.code, alone.err).toBe(EXIT_OK);
@@ -195,7 +186,10 @@ describe("app rename and crew rename", () => {
     });
     // The former crew address resolves to nothing.
     const sent = await operator("msg", "send", "--to", OLD_TECH, "--body", "Hello.");
-    expect([sent.code, sent.err]).toEqual([EXIT_REFUSED, '{"error":"recipient-unregistered"}\n']);
+    expect([sent.code, sent.err]).toEqual([
+      EXIT_REFUSED,
+      `{"error":"recipient-unknown","reason":"${OLD_TECH}"}\n`,
+    ]);
   });
 
   it("finishes the registry of a rename the configuration already names", async () => {
@@ -225,11 +219,11 @@ describe("app rename and crew rename", () => {
   });
 
   it.each([
-    [["coordination-kit/operator", "coordination-kit/human"], "rename-reserved"],
-    [["nope", "other"], "rename-unknown"],
-    [[`${GAME}/nope`, `${GAME}/other`], "rename-unknown"],
-    [["art-kit", "game-kit"], "rename-target-exists"],
-    [[OLD_TECH, `${GAME}/art`], "rename-target-exists"],
+    [["coordination-kit/operator", "coordination-kit/human"], "name-reserved"],
+    [["nope", "other"], "app-unknown"],
+    [[`${GAME}/nope`, `${GAME}/other`], "crew-unknown"],
+    [["art-kit", "game-kit"], "name-taken"],
+    [[OLD_TECH, `${GAME}/art`], "name-taken"],
   ])("refuses %j with %s", async (argv, code) => {
     const { operator } = setup();
     const result = await operator(...rename(...argv));
@@ -249,7 +243,7 @@ describe("app rename and crew rename", () => {
       },
     ]);
     expect((await operator(...rename("art-kit", "brush-kit"))).err).toBe(
-      '{"error":"rename-target-exists","reason":"brush-kit"}\n',
+      '{"error":"name-taken","reason":"brush-kit"}\n',
     );
     const renamed = await operator(...rename("art-kit", "paint-kit"));
     expect(renamed.code, renamed.err).toBe(EXIT_OK);
@@ -295,7 +289,7 @@ describe("app rename and crew rename", () => {
     const foreign = await tech(...rename("art-kit", "paint-kit"));
     expect(foreign).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"rename-not-authorized","reason":"run as the operator or a session of art-kit"}\n',
+      err: '{"error":"caller-unauthorized","reason":"run as the operator or a session of art-kit"}\n',
     });
   });
 });
@@ -323,7 +317,7 @@ describe("rename sequences and races", () => {
     });
     // The former names stay reserved.
     expect((await operator(...rename("brush-kit", "art-kit"))).err).toBe(
-      '{"error":"rename-target-exists","reason":"art-kit"}\n',
+      '{"error":"name-taken","reason":"art-kit"}\n',
     );
   });
 
@@ -351,7 +345,7 @@ describe("rename sequences and races", () => {
       });
     });
     expect((await operator(...rename("art-kit", "brush-kit"))).err).toBe(
-      '{"error":"rename-unknown"}\n',
+      '{"error":"app-unknown","reason":"art-kit"}\n',
     );
   });
 

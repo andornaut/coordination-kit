@@ -4,7 +4,6 @@ import { join } from "node:path";
 
 import type { Clock } from "../core/clock.ts";
 import { type Layout, STATE_DIR_NAME } from "../core/configuration/layout.ts";
-import { stateDirectory } from "../core/configuration/stateDirectory.ts";
 import { isIgnored, systemGit } from "../core/git.ts";
 import { canonicalJson, eventHash, freezeJson } from "./eventCodec.ts";
 import { type FileJournal, journalVerified, openFileJournal } from "./files/journal.ts";
@@ -14,30 +13,28 @@ import { NameHistory, renameEvent, type Renames, type RenameStep, renameStep } f
 import {
   type Actor,
   ensure,
+  EVENT_KIND,
   type EventInput,
   GENESIS,
   type JournalHead,
   type JsonObject,
+  ReasonedStoreError,
+  reasonLine,
   type StoredEvent,
   StoreError,
 } from "./types.ts";
 export const MEMORY = ":memory:";
 
-/** The state directory holding wake, channel and artifact files beside the journal. */
-export function storeRoot(layout: Layout): string {
-  return stateDirectory(layout);
-}
-
 export function storePath(layout: Layout): string {
   return join(layout.varDir, "coordination");
 }
 
-export interface AppendResult {
+interface AppendResult {
   readonly event: StoredEvent;
   readonly duplicate: boolean;
 }
 
-export interface VerifyResult {
+interface VerifyResult {
   readonly events: number;
   readonly head: JournalHead;
 }
@@ -52,7 +49,7 @@ export const READ_ONLY_CLOCK: Clock = () => {
 };
 
 /** `events` renumbered from seq 1 into a new hash chain. */
-export function rechain(events: readonly StoredEvent[]): StoredEvent[] {
+function rechain(events: readonly StoredEvent[]): StoredEvent[] {
   let prevHash = GENESIS;
   return events.map(({ actor, at, key, kind, payload }, offset) => {
     const draft = { actor, at, key, kind, payload, prevHash, seq: offset + 1 };
@@ -94,9 +91,13 @@ export class Store {
 
   /** Open a bare journal, or create a disposable in-memory store. */
   static open(clock: Clock, path: string): Store {
-    return path === MEMORY
-      ? new Store(clock, path)
-      : Store.openJournal(clock, path, openFileJournal(path));
+    if (path === MEMORY) {
+      return new Store(clock, path);
+    }
+    const journal = openFileJournal(path);
+    const store = new Store(clock, path, journal);
+    store.#replay(journal.events()!);
+    return store;
   }
 
   /** Independently validate and replay detached events, without writing a local journal. */
@@ -119,24 +120,14 @@ export class Store {
   }
 
   /** Open the layout's store read-only, or null when it has none. */
-  static readLayout(context: Pick<StoreContext, "env">, layout: Layout): Store | null {
+  static readLayout(layout: Layout): Store | null {
     const { exists, path } = layoutJournal(layout);
     return exists ? Store.open(READ_ONLY_CLOCK, path) : null;
-  }
-
-  static openJournal(clock: Clock, path: string, journal: FileJournal): Store {
-    const store = new Store(clock, path, journal);
-    store.#replay(journal.events()!);
-    return store;
   }
 
   get index(): ProjectionIndex {
     this.#ensureOpen();
     return this.#index;
-  }
-
-  get fileBacked(): boolean {
-    return this.#files !== undefined;
   }
 
   close(): void {
@@ -301,14 +292,10 @@ export class Store {
   }
 
   /** The event with this key, or the one whose key reads as it under current names. */
-  eventByKey(key: string): StoredEvent | undefined {
+  event(key: string): StoredEvent | undefined {
     this.#ensureOpen();
     const event = this.#keys.get(key);
     return event === undefined ? this.#viewKeys.get(key) : this.#views[event.seq - 1];
-  }
-
-  event(key: string): StoredEvent | undefined {
-    return this.eventByKey(key);
   }
 
   eventAt(seq: number): StoredEvent | undefined {
@@ -317,11 +304,11 @@ export class Store {
   }
 
   append(input: EventInput): AppendResult {
-    if (!/^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/.test(input.kind) || input.key === "") {
-      throw new StoreError("invalid-event");
+    if (!EVENT_KIND.test(input.kind) || input.key === "") {
+      throw new StoreError("event-invalid");
     }
     return this.transaction(() => {
-      const existing = this.eventByKey(input.key);
+      const existing = this.event(input.key);
       if (existing !== undefined) {
         return { duplicate: true, event: existing };
       }
@@ -347,9 +334,23 @@ export class Store {
     });
   }
 
+  /**
+   * Append an event that the caller's state check found new. An existing key is
+   * `event-key-conflict`, never a silent duplicate.
+   */
+  record(input: EventInput): StoredEvent {
+    return this.transaction(() => {
+      const { duplicate, event } = this.append(input);
+      if (duplicate) {
+        throw new ReasonedStoreError("event-key-conflict", reasonLine(input.key));
+      }
+      return event;
+    });
+  }
+
   #insert(event: StoredEvent): void {
     if (this.#keys.has(event.key)) {
-      throw new StoreError("duplicate-event-key", `at seq ${event.seq}`);
+      throw new StoreError("event-key-duplicate", `at seq ${event.seq}`);
     }
     freezeJson(event.payload);
     Object.freeze(event.actor);
@@ -422,25 +423,16 @@ export class Store {
   }
 
   /**
-   * Events in sequence order after the cursor, optionally of the given kinds, as they read under
-   * current names. The journal keeps the recorded bytes.
+   * Events in sequence order, optionally of the given kinds, as they read under current names. The
+   * journal keeps the recorded bytes.
    */
-  events({
-    afterSeq = 0,
-    kinds = [],
-  }: { readonly afterSeq?: number; readonly kinds?: readonly string[] } = {}): StoredEvent[] {
+  events({ kinds = [] }: { readonly kinds?: readonly string[] } = {}): StoredEvent[] {
     this.#ensureOpen();
     if (kinds.length === 0) {
-      return this.#views.slice(Math.max(0, Math.floor(afterSeq)));
+      return [...this.#views];
     }
     return [...new Set(kinds)]
-      .flatMap(
-        (kind) =>
-          this.#kinds
-            .get(kind)
-            ?.filter(({ seq }) => seq > afterSeq)
-            .map(({ seq }) => this.#views[seq - 1]!) ?? [],
-      )
+      .flatMap((kind) => this.#kinds.get(kind)?.map(({ seq }) => this.#views[seq - 1]!) ?? [])
       .sort((a, b) => a.seq - b.seq);
   }
 
@@ -456,17 +448,5 @@ export class Store {
       seq = event.seq;
     }
     return { events: seq, head: { hash: prev, seq } };
-  }
-
-  rebuild(): VerifyResult {
-    return this.transaction(() => {
-      const verified = this.verify();
-      const index = new ProjectionIndex();
-      for (const event of this.#views) {
-        this.#project(index, event);
-      }
-      this.#index = index;
-      return verified;
-    });
   }
 }

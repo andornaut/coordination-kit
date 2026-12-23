@@ -53,7 +53,7 @@ export interface SessionWatch {
   readonly replace?: (initialized?: boolean) => void;
 }
 
-export interface WatchOptions {
+interface WatchOptions {
   /** The conversation the server was started for. */
   readonly launch: string;
   /** The session that has `conversation` now. */

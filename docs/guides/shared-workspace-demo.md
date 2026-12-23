@@ -9,8 +9,8 @@ person working from a Codex or Claude session.
 
 ### Operator: create the checkouts
 
-Use a disposable directory and set `kit_archive_url` to the archive URL for the
-[verified release](getting-started.md#get-the-cli). Git needs an author name and email to make
+Use a disposable directory and set `kit_archive_url` to the archive URL of the release, verified
+as the [README](../../README.md#get-started) shows in step 1. Git needs an author name and email to make
 the example commits. The local bare repository gives the demo a place to publish Dashboard
 changes, and `set-head` records its default branch, which a checkout whose remote was added after
 `git init` lacks
@@ -35,8 +35,8 @@ printf 'Workspace: %s\nDashboard: %s\n' "$workspace" "$app"
 ### Operator: install the kit and configure the crews
 
 The workspace has one app with two crews. `defaultCrew` names the builder as the crew that
-`msg send --to dashboard --default-crew` and `crew join dashboard --default-crew` use; elsewhere
-`dashboard` means both crews. The workspace has no app at `.`, so no crew receives
+`msg send --to dashboard` and `crew join dashboard` use; in `status dashboard` and other
+selectors `dashboard` means both crews. The workspace has no app at `.`, so no crew receives
 [wake failure reports](../reference/configuration.md#wake-failure-reports). Each declared crew
 needs its own [instructions](../reference/configuration.md#instructions) in the default
 instructions root, `docs/crews/`.
@@ -65,7 +65,11 @@ printf '# Planner\n\nRecords approvals and reviews changes.\n' > docs/crews/plan
 printf '# Builder\n\nOwns work items and records their progress.\n' > docs/crews/builder.md
 git add .gitignore package.json package-lock.json coordination-kit.json docs/crews
 git commit -m 'Configure the Dashboard workspace'
+npx --no-install coordination-kit init
 ```
+
+`init` leaves the configuration alone and writes the managed section of the untracked `AGENTS.md`
+in the workspace and in the Dashboard checkout, which gives each session its command prefix.
 
 ### Participants: join two sessions
 

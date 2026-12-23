@@ -24,7 +24,7 @@ export function canonicalJson(value: unknown): string {
   }
   if (typeof value === "number") {
     if (!Number.isFinite(value)) {
-      throw new StoreError("invalid-payload");
+      throw new StoreError("payload-invalid");
     }
     return JSON.stringify(value);
   }
@@ -37,7 +37,7 @@ export function canonicalJson(value: unknown): string {
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(",")}}`;
   }
-  throw new StoreError("invalid-payload");
+  throw new StoreError("payload-invalid");
 }
 
 /**
@@ -75,7 +75,7 @@ export function normalizeLinks(links: readonly MessageLink[]): MessageLink[] {
   for (const link of links) {
     if (!LINK_KIND.test(link.kind) || !REF.test(link.ref)) {
       throw new ReasonedStoreError(
-        "invalid-link",
+        "link-invalid",
         `use KIND:ID with a lowercase KIND; ${REF_FORM}`,
       );
     }

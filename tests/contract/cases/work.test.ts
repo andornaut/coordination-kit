@@ -87,7 +87,8 @@ describe("work", () => {
       { app: "beta", id: "be-0001" },
     ]);
     expect((await run(beta, "--root", repo, "work", "show", "al-0001")).stderr).toBe(
-      '{"error":"work-file-missing"}\n',
+      '{"error":"work-file-missing","reason":"apps/beta/docs/work/al-0001.md is not committed ' +
+        'on branch main of app beta; a work file counts once it is committed there"}\n',
     );
     expect((await run(beta, "--root", repo, "work", "show", "be-0001")).code).toBe(0);
     expect((await run(beta, "--root", repo, "work", "show", "alpha:al-0001")).code).toBe(0);

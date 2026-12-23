@@ -16,6 +16,6 @@ export interface WorkContext extends StoreContext {
   /** The caller's working directory: it selects a bare work ID's app and the checkout to review. */
   readonly cwd: string;
   readonly ports?: WakePorts;
-  /** The clock of the CI wait in verify; the system clock by default. */
+  /** The clock of the CI wait of `work close`; the system clock by default. */
   readonly ciClock?: CiClock;
 }

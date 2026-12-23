@@ -20,7 +20,8 @@ import { registerSessions } from "../../registry/testRegistry.ts";
 import { sendMessage } from "../../store/messages/messages.ts";
 import { storeSend } from "../../store/messages/service.ts";
 import { OPERATOR_ACTOR } from "../../store/sessions/identity.ts";
-import { storeFrontendRebind, storeJoin } from "../../store/sessions/service.ts";
+import { storeFrontendRebind } from "../../store/sessions/rebind.ts";
+import { storeJoin } from "../../store/sessions/service.ts";
 import { withStore } from "../../store/testStore.ts";
 import { storeContext } from "../store/context.ts";
 import { harnessExtension, harnessWakes } from "./pi.ts";
@@ -76,9 +77,10 @@ async function relay(
   const caller = io();
   const input = new PassThrough();
   const lines: string[] = [];
-  const done = harnessWakes(caller, layout.root, [...args, "--poll", "20ms"], {
+  const done = harnessWakes(caller, layout.root, args, {
     frontendPid,
     input,
+    pollMs: 20,
     write: (line) => void lines.push(line),
   });
   await body(lines);
@@ -107,7 +109,7 @@ describe("harness extension", () => {
   it("refuses a missing file and an unknown harness", () => {
     const caller = io(join(scratchDirectory("coordination-kit-package-"), "dist", "cli.js"));
     expect(harnessExtension(caller, "/", ["pi"])).toBe(EXIT_REFUSED);
-    expect(caller.errors.join("")).toBe('{"error":"extension-unavailable"}\n');
+    expect(caller.errors.join("")).toBe("coordination-kit: extension-unavailable\n");
     expect(harnessExtension(io(), "/", ["codex"])).toBe(EXIT_USAGE);
   });
 });
@@ -254,9 +256,21 @@ describe("harness wakes", () => {
     const pass = { input: new PassThrough(), write: () => undefined };
     const roam = ["--harness", "pi-roam", "--conversation", ROAM, "--from", FIRST];
     expect(await harnessWakes(io(), layout.root, roam, pass)).toBe(EXIT_USAGE);
+    // The harness is an option here and a positional argument of `harness extension`.
+    const named = io();
+    const codex = ["--harness", "codex", "--conversation", FIRST];
+    expect(await harnessWakes(named, layout.root, codex, pass)).toBe(EXIT_USAGE);
+    expect(named.errors.join("")).toContain("coordination-kit: --harness must be pi or pi-roam\n");
+    const positional = io();
+    expect(harnessExtension(positional, "/", ["codex"])).toBe(EXIT_USAGE);
+    expect(positional.errors.join("")).toContain(
+      "coordination-kit: HARNESS must be pi or pi-roam\n",
+    );
     const caller = io();
     const upper = ["--harness", "pi", "--conversation", FIRST.toUpperCase().replace("0", "A")];
-    expect(await harnessWakes(caller, layout.root, upper, pass)).toBe(EXIT_REFUSED);
-    expect(caller.errors.join("")).toBe('{"error":"invalid-conversation-id"}\n');
+    expect(await harnessWakes(caller, layout.root, upper, pass)).toBe(EXIT_USAGE);
+    expect(caller.errors.join("")).toContain(
+      "coordination-kit: --conversation must be a conversation ID, a lowercase UUID\n",
+    );
   });
 });

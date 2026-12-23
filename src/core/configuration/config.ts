@@ -1,6 +1,6 @@
-// The one committed configuration, coordination-kit.json schema 3: apps and their crews, review
-// policy, and the project's Git and forge settings. A project
-// with one app at `.` and a workspace of many apps use the same file.
+// The one committed configuration, coordination-kit.json schema 3: apps and their crews, the
+// instructions root and the review policy. A project with one app at `.` and a workspace of many
+// apps use the same file.
 import { type AppCrews, RESERVED_CREWS, slugProblem } from "../address.ts";
 import {
   checkArray,

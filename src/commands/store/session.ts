@@ -1,12 +1,13 @@
-// `crew join`, `crew leave`, `session rebind` and `session end`. A refusal prints one
-// `{"error":CODE}` line on stderr and exits 3, a transient failure exits 1 and a usage error
+// `crew join`, `crew leave`, `session rebind` and `session end`. A refusal prints one stderr line
+// and exits 3, a transient failure exits 1 and a usage error
 // exits 2.
 import { readFileSync } from "node:fs";
 
-import { parseAddress } from "../../core/address.ts";
 import type { Handler, Io } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
 import { systemGit } from "../../core/git.ts";
+import { HARNESSES } from "../../registry/schema.ts";
+import { storeSessionRebind } from "../../store/sessions/rebind.ts";
 import {
   type JoinOutput,
   storeJoin,
@@ -14,20 +15,17 @@ import {
   storeMistralEnd,
   storeMistralJoin,
   storeRecordJoin,
-  storeSessionRebind,
 } from "../../store/sessions/service.ts";
-import { required, text, Usage, verbFamily } from "../args.ts";
+import { conversationId, required, text, Usage, verbFamily, wellFormed } from "../args.ts";
 import { endText, joinText, leaveText, rebindText } from "../crewText.ts";
 import { type InstructionsRefresh, refreshInstructions } from "../project/instructions.ts";
 import { storeContext, storeVerb } from "./context.ts";
 
 export const JOIN_OPTIONS = {
   conversation: { type: "string" },
-  "default-crew": { type: "boolean" },
   harness: { type: "string" },
   "mistral-hook": { type: "boolean" },
 } as const;
-export const LEAVE_OPTIONS = {} as const;
 export const REBIND_OPTIONS = { from: { type: "string" }, to: { type: "string" } } as const;
 
 const joinVerb = verbFamily((io: Io, root: string) => ({
@@ -48,36 +46,34 @@ export const crewJoin: Handler = joinVerb(
     values,
     [address],
   ): Promise<JoinOutput & { instructions?: InstructionsRefresh[] }> => {
-    const defaultCrew = values["default-crew"] === true;
     const mistralHook = values["mistral-hook"] === true;
     const harness = text(values, "harness");
     const conversation = text(values, "conversation");
     if ((harness === undefined) !== (conversation === undefined)) {
       throw new Usage("--harness and --conversation go together");
     }
-    if (mistralHook && (address === undefined || defaultCrew || harness !== undefined)) {
-      throw new Usage("--mistral-hook needs an exact CREW without other options");
-    }
-    if (address === undefined) {
-      if (defaultCrew || harness !== undefined) {
-        throw new Usage(`--${defaultCrew ? "default-crew" : "harness"} needs CREW`);
-      }
-    } else if (defaultCrew && parseAddress(address).crew !== null) {
-      throw new Usage("--default-crew needs APP, not APP/CREW");
+    if (mistralHook && (address === undefined || harness !== undefined)) {
+      throw new Usage("--mistral-hook needs CREW without other options");
     }
     if (harness !== undefined) {
+      if (address === undefined) {
+        throw new Usage("CREW is required with --harness");
+      }
       return storeRecordJoin(context, {
-        address: address!,
-        conversation: conversation!,
-        defaultCrew,
-        harness,
+        address,
+        conversation: conversationId("--conversation", conversation!),
+        harness: wellFormed(
+          "--harness",
+          harness,
+          (name) => (HARNESSES as readonly string[]).includes(name),
+          HARNESSES.join(", "),
+        ),
         version: VERSION,
       });
     }
     // The managed instructions refresh before the join writes.
     const refreshed: { value?: InstructionsRefresh[] } = {};
     const request = {
-      ...(defaultCrew ? { defaultCrew } : {}),
       prepare: (crew: string) => {
         refreshed.value = refreshInstructions(
           systemGit(context.env),
@@ -95,16 +91,16 @@ export const crewJoin: Handler = joinVerb(
     return refreshed.value === undefined ? joined : { ...joined, instructions: refreshed.value };
   },
   joinText,
-  "optional",
+  ["[CREW]"],
 );
 
 /** `crew leave [SESSION]`: remove the calling session or the named one from its crew. */
 export const crewLeave: Handler = storeVerb(
   "crew leave",
-  LEAVE_OPTIONS,
+  {},
   (context, _values, [name]) => storeLeave(context, name === undefined ? {} : { name }),
   leaveText,
-  "optional",
+  ["[SESSION]"],
 );
 
 /** Read native hook JSON. A malformed startup still reaches the marker invalidation path. */
@@ -122,7 +118,7 @@ export const sessionEnd: Handler = storeVerb(
   {},
   (context, _values, [address]) => storeMistralEnd(context, address!, hookInput()),
   endText,
-  1,
+  ["CREW"],
 );
 
 /** `session rebind SESSION`: the exact Codex reset transition, observed by a launcher. */
@@ -131,11 +127,11 @@ export const sessionRebind: Handler = storeVerb(
   REBIND_OPTIONS,
   (context, values, [name]) =>
     storeSessionRebind(context, {
-      from: required(values, "from"),
+      from: conversationId("--from", required(values, "from")),
       name: name!,
-      to: required(values, "to"),
+      to: conversationId("--to", required(values, "to")),
       version: VERSION,
     }),
   rebindText,
-  1,
+  ["SESSION"],
 );

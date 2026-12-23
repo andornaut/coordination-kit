@@ -5,7 +5,6 @@ import {
   isMalformedAddress,
   parseAddress,
   resolveRecipient,
-  resolveSingleCrew,
   resolveTargetList,
   resolveTargets,
   slugProblem,
@@ -58,32 +57,17 @@ describe("addresses", () => {
     ]);
   });
 
-  it("resolves one recipient, APP of a multi-crew app only with defaultCrew", () => {
+  it("resolves one recipient, APP as the default crew of its app", () => {
     expect(resolveRecipient(APPS, "dogs/art")).toBe("dogs/art");
     expect(resolveRecipient(APPS, "delivery-kit")).toBe("delivery-kit");
-    expect(resolveRecipient(APPS, "dogs", { defaultCrew: true })).toBe("dogs/tech");
-    expect(resolveRecipient(APPS, "delivery-kit", { defaultCrew: true })).toBe("delivery-kit");
-    expect(() => resolveRecipient(APPS, "dogs")).toThrow(
-      expect.objectContaining({
-        kind: "ambiguous",
-        message: "address one crew as dogs/CREW or use --default-crew",
-      }),
-    );
-    expect(() => resolveRecipient(APPS, "dogs/art", { defaultCrew: true })).toThrow(
-      expect.objectContaining({ kind: "malformed" }),
-    );
-  });
-
-  it("resolves one crew from APP/CREW or a single-crew APP", () => {
-    expect(resolveSingleCrew(APPS, "dogs/art")).toBe("dogs/art");
-    expect(resolveSingleCrew(APPS, "delivery-kit")).toBe("delivery-kit");
-    expect(() => resolveSingleCrew(APPS, "dogs")).toThrow(
-      "app dogs has several crews; address one as dogs/CREW",
+    expect(resolveRecipient(APPS, "dogs")).toBe("dogs/tech");
+    expect(() => resolveRecipient(APPS, "cats")).toThrow(
+      expect.objectContaining({ kind: "unknown" }),
     );
   });
 
   it("refuses unknown apps and crews", () => {
-    for (const resolve of [resolveTargets, resolveRecipient, resolveSingleCrew]) {
+    for (const resolve of [resolveTargets, resolveRecipient]) {
       expect(() => resolve(APPS, "nope")).toThrow("unknown app: nope");
       expect(() => resolve(APPS, "dogs/gameplay")).toThrow("app dogs has no crew gameplay");
       expect(() => resolve(APPS, "delivery-kit/tech")).toThrow(
@@ -95,7 +79,7 @@ describe("addresses", () => {
   it("marks a malformed address apart from a well-formed one that names no crew", () => {
     const thrown = (value: string) => {
       try {
-        resolveSingleCrew(APPS, value);
+        resolveRecipient(APPS, value);
       } catch (error) {
         return error;
       }
@@ -104,7 +88,7 @@ describe("addresses", () => {
     for (const value of ["a/b/c", "Dogs", "dogs/*"]) {
       expect(isMalformedAddress(thrown(value)), value).toBe(true);
     }
-    for (const value of ["nope", "dogs", "dogs/gameplay", "delivery-kit/tech"]) {
+    for (const value of ["nope", "dogs/gameplay", "delivery-kit/tech"]) {
       expect(thrown(value), value).toMatchObject({ kind: "unknown" });
       expect(isMalformedAddress(thrown(value)), value).toBe(false);
     }

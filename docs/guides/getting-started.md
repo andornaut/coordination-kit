@@ -4,10 +4,10 @@
 
 Coordination Kit is layer 1 of the [stack](../../README.md#stack) and needs no other kit.
 
-- Node 24.21.0 or later.
+- Node 24.24.0 or later, with npm.
 - Git.
 - `flock` (from util-linux).
-- `curl`, `sha256sum` and `tar` to download and verify a release.
+- `curl` and `sha256sum` to download and verify a release.
 - Optionally `gh`, authenticated, for the CI wait of `work close`.
 
 ## Choose a path
@@ -19,63 +19,43 @@ Coordination Kit is layer 1 of the [stack](../../README.md#stack) and needs no o
 
 ## Get the CLI
 
-For a new setup, download the archive and verification files from the same [public release][release]. If you are joining a workspace,
-skip to [Define the CLI helper](#define-the-cli-helper) and use the installed pin.
-
-```sh
-kit_version=${kit_version:?Set kit_version to the selected release without the v prefix}
-kit_release="https://github.com/andornaut/coordination-kit/releases/download/v$kit_version"
-kit_archive="coordination-kit-$kit_version.tgz"
-kit_dir="$HOME/.local/share/coordination-kit/$kit_version"
-mkdir -p "$kit_dir"
-(
-  set -e
-  cd "$kit_dir"
-  for asset in "$kit_archive" SOURCE_COMMIT SHA256SUMS; do
-    curl -fLO "$kit_release/$asset"
-  done
-  sha256sum -c SHA256SUMS
-  tar -xzf "$kit_archive"
-  cmp SOURCE_COMMIT package/SOURCE_COMMIT
-)
-```
-
-Both checksums should report `OK` and the `SOURCE_COMMIT` files should match. Stop if verification fails.
+For a new setup, verify and install the release in the root's primary checkout as the
+[README](../../README.md#get-started) shows in step 1: npm records the pin in `package.json` and
+`package-lock.json`. If you are joining a workspace, use its installed pin.
 
 ### Define the CLI helper
 
-Set `root` to the absolute path of the primary checkout that holds `coordination-kit.json`. For
-standalone use, set `cli` to `"$kit_dir/package/dist/cli.js"`. For a shared workspace, set it to
-the workspace's installed `"$root/node_modules/@andornaut/coordination-kit/dist/cli.js"`.
+Set `root` to the absolute path of the primary checkout that holds `coordination-kit.json`.
 
 ```sh
 ck() {
-  node "${cli:?set the CLI path}" --root "${root:?set the primary checkout path}" "$@"
+  node "${root:?set the primary checkout path}/node_modules/@andornaut/coordination-kit/dist/cli.js" \
+    --root "$root" "$@"
 }
 ck --version
 ```
 
-Confirm the version matches the verified release or the workspace pin. Keep the helper in the
-shell that runs the commands, including in a linked worktree. Every command takes its root from
-`--root`, then `COORDINATION_KIT_ROOT`, then the working directory
-([commands](../reference/commands.md#usage)).
+Confirm the version matches the installed pin. Keep the helper in the shell that runs the
+commands. Every command takes its root from `--root`, then `COORDINATION_KIT_ROOT`, then the
+working directory, and a folder in a linked worktree means the same folder of the primary checkout
+([root](../reference/commands.md#root)).
 
 ## Set up a standalone project
 
 No kit writes `.gitignore`. In the primary checkout of an existing Git repository, ignore every
 kit's state folder, including `.coordination-kit/`, which the store requires ([why](../design/architecture.md#where-records-live)); `init` refuses with
 `state-not-ignored` otherwise. To keep worker worktrees untracked, also ignore `.worktrees/`.
-Then use the helper with the verified archive and run [`init`](../reference/commands.md#init).
+Then run [`init`](../reference/commands.md#init) with the helper.
 
 ```sh
-printf '/.*-kit/\n.worktrees/\n' >> "$root/.gitignore"
+printf '/.*-kit/\n.worktrees/\nnode_modules/\n' >> "$root/.gitignore"
 ck init
 ```
 
 `init` writes a schema 3 `coordination-kit.json` with one app at `.`, named after the checkout
 directory unless you pass `--app ID`. Supply `--short SHORT` for an ID over eight characters
 and `--name NAME` for an ID over 32 characters. For an app with several crews, pass `--crew CREW` once
-per crew. It creates `docs/work/` and adds a managed section to an
+per crew; [`crew add`](standalone.md#add-a-second-agent) adds one later. It creates `docs/work/` and adds a managed section to an
 untracked `AGENTS.md` that gives agent sessions each installed kit's exact command prefix, `crew join`
 and the rules that need judgement; each `crew join`
 refreshes that section, so it follows kit upgrades. With several crews
@@ -96,7 +76,7 @@ Review starts disabled. For a checkout named `ops`:
 ```
 
 Configure [AI review](ai-review.md#configure-a-review) in `coordination-kit.json`, then commit
-it and `.gitignore`. [Back up](operations.md#back-up-and-verify-the-store) the ignored
+it with `package.json`, `package-lock.json` and `.gitignore`. [Back up](operations.md#back-up-verify-and-restore-the-store) the ignored
 `.coordination-kit/` directory separately. Start your
 agent session in the primary checkout, [join its crew](#start-or-resume-a-registered-session) and
 follow the [standalone walkthrough](standalone.md#start-and-build).
@@ -121,6 +101,11 @@ Commands identify the caller from the session environment: `CLAUDE_CODE_SESSION_
 `CODEX_THREAD_ID` for Codex, `PI_SESSION_ID` for Pi and `PI_ROAM_SESSION_ID` for Pi Roam. A plain
 shell without any of them is the operator. There are no identity flags.
 
+A Claude session receives wakes through the [wake server](../reference/messages.md#wake-channel),
+which its MCP configuration starts; the
+[channel configuration example](https://github.com/andornaut/coordination-kit/blob/main/examples/claude-channel.mcp.json)
+shows the entry. A session without one reads its messages with `ck msg inbox`.
+
 A Pi session receives wakes through the extension that
 [`harness extension pi`](../reference/commands.md#harness-extension) names, loaded with
 `pi --extension PATH`. A Pi Roam server receives them through the plugin folder that
@@ -132,10 +117,9 @@ intended. One Roam server serves one root: run a second workspace's sessions on 
 with `pi-roam --pi NAME`; see [Pi wake relay](../reference/messages.md#pi-wake-relay).
 
 In a new agent session started by hand, join the session to its crew once with
-[`crew join`](../reference/commands.md#crew-join) and the crew's address: `APP/CREW`,
-`APP --default-crew` for the app's `defaultCrew`, or `APP` alone for a single-crew app. A bare
-`APP` of an app with several crews is refused with `crew-ambiguous`. A session a launcher started is
-already joined.
+[`crew join`](../reference/commands.md#crew-join) and the crew's address: `APP/CREW`, or `APP`
+alone for the app's default crew, which is the only crew of a single-crew app. A session a launcher
+started is already joined.
 
 ```sh
 ck crew join ops
@@ -195,5 +179,3 @@ remote and inspect the resulting branch there.
 
 Follow the [work-item workflow](standalone.md#start-and-build) and run the project day to day with
 the [operations guide](operations.md).
-
-[release]: https://github.com/andornaut/coordination-kit/releases

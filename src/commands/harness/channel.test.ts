@@ -17,7 +17,7 @@ import {
   writeWakeFile,
 } from "../../adapters/shared/wakeFile.ts";
 import { readWakeServerStatus, writeWakeServerStatus } from "../../adapters/shared/wakeServer.ts";
-import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE, type Io } from "../../core/cli/io.ts";
+import { EXIT_OK, EXIT_REFUSED, type Io } from "../../core/cli/io.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import { TEST_CLOCK } from "../../core/testFixtures.ts";
@@ -30,6 +30,9 @@ import { storeJoin, storeLeave } from "../../store/sessions/service.ts";
 import { withStore } from "../../store/testStore.ts";
 import { storeContext } from "../store/context.ts";
 import { wakeServe } from "./channel.ts";
+
+/** A poll interval no test reaches: each test polls by its input. */
+const HOUR_MS = 3_600_000;
 
 /** The streams of a process launched by the Claude session `conversation`. */
 function io(conversation: string | null = RECIPIENT): Io & { errors: string[] } {
@@ -109,14 +112,11 @@ describe("wake serve options", () => {
     for (const caller of [io(null), codex, io(RECIPIENT.toUpperCase().replace("0", "A"))]) {
       // eslint-disable-next-line no-await-in-loop
       expect(await wakeServe(caller, fixture.layout.root, [], streams)).toBe(EXIT_REFUSED);
-      expect(caller.errors.join("")).toBe('{"error":"session-required"}\n');
+      expect(caller.errors.join("")).toBe(
+        "coordination-kit: wake serve runs only as the wake server a Claude Code session starts, " +
+          "not from a plain shell (session-required)\n",
+      );
     }
-  });
-
-  it("rejects a zero poll interval", async () => {
-    const fixture = claudeFixture();
-    const streams = { input: new PassThrough(), write: () => undefined };
-    expect(await wakeServe(io(), fixture.layout.root, ["--poll", "0"], streams)).toBe(EXIT_USAGE);
   });
 
   it("keeps a queued wake through a paused channel restart and announces it once after clear", async () => {
@@ -126,7 +126,7 @@ describe("wake serve options", () => {
     const lines: string[] = [];
     const start = () => {
       const { input, poll, write } = feed(lines);
-      const done = wakeServe(io(), layout.root, ["--poll", "1h"], { input, write });
+      const done = wakeServe(io(), layout.root, [], { input, pollMs: HOUR_MS, write });
       return { done, input, poll };
     };
     const first = start();
@@ -167,7 +167,7 @@ describe("wake serve options", () => {
     const crew = readRegistry(layout).sessions.find((session) => session.name === name)!.crew;
     const context = storeContext(io(), layout.root);
     const { input, lines, poll, write } = feed();
-    const done = wakeServe(io(), layout.root, ["--poll", "1h"], { input, write });
+    const done = wakeServe(io(), layout.root, [], { input, pollMs: HOUR_MS, write });
     try {
       await vi.waitFor(async () => {
         await poll();
@@ -201,7 +201,7 @@ describe("wake serve options", () => {
       }),
     );
     const { input, lines, poll, write } = feed();
-    const done = wakeServe(io(), layout.root, ["--poll", "1h"], { input, write });
+    const done = wakeServe(io(), layout.root, [], { input, pollMs: HOUR_MS, write });
     try {
       await vi.waitFor(async () => {
         await poll();
@@ -224,7 +224,7 @@ describe("wake serve options", () => {
   it("announces one wake for a message sent once its status is written", async () => {
     const { layout } = claudeFixture();
     const { input, lines, poll, write } = feed();
-    const done = wakeServe(io(), layout.root, ["--poll", "1h"], { input, write });
+    const done = wakeServe(io(), layout.root, [], { input, pollMs: HOUR_MS, write });
     try {
       await vi.waitFor(() =>
         expect(readWakeServerStatus(layout, "game-coordinator")?.pid).toBe(process.pid),
@@ -264,8 +264,8 @@ describe("wake serve options", () => {
       const done = wakeServe(
         { ...caller, env: { ...caller.env, COORDINATION_KIT_WAKE_STATE: JSON.stringify(state) } },
         layout.root,
-        ["--poll", "1h"],
-        { input, write },
+        [],
+        { input, pollMs: HOUR_MS, write },
       );
       await setTimeout(200);
       await poll();
@@ -283,7 +283,7 @@ describe("wake serve options", () => {
   it("emits one wake notification per seq increase and nothing else", async () => {
     const fixture = claudeFixture();
     const { input, lines, poll: drain, write } = feed();
-    const done = wakeServe(io(), fixture.layout.root, ["--poll", "1h"], { input, write });
+    const done = wakeServe(io(), fixture.layout.root, [], { input, pollMs: HOUR_MS, write });
     const poll = async (count: number) => {
       await drain();
       expect(lines).toHaveLength(count);
@@ -344,9 +344,10 @@ describe("wake serve session", () => {
       });
     }
     const { input, lines, poll, write } = feed();
-    const done = wakeServe(io(launchId), fixture.layout.root, ["--poll", "1h"], {
+    const done = wakeServe(io(launchId), fixture.layout.root, [], {
       input,
       now: () => 0,
+      pollMs: HOUR_MS,
       write,
     });
     const stop = async () => {
@@ -421,9 +422,10 @@ describe("wake serve session", () => {
     writeTranscript(join(fixture.base, "claude", "projects", "p"), LATER, [NEXT, RECIPIENT]);
     const { input, lines, poll, write } = feed();
     const env = { CLAUDE_CODE_SESSION_ID: LATER, CLAUDE_CONFIG_DIR: join(fixture.base, "claude") };
-    const done = wakeServe({ ...io(LATER), env }, fixture.layout.root, ["--poll", "1h"], {
+    const done = wakeServe({ ...io(LATER), env }, fixture.layout.root, [], {
       input,
       now: () => 0,
+      pollMs: HOUR_MS,
       write,
     });
     queue(fixture.layout);

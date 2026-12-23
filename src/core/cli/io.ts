@@ -5,7 +5,7 @@ export const EXIT_OK = 0;
 export const EXIT_INVALID = 1;
 /** Bad arguments. */
 export const EXIT_USAGE = 2;
-/** Refused: one stderr line holding a JSON object `{"error":CODE}`. */
+/** Refused: one stderr line, `coordination-kit: REASON (CODE)` or a JSON object `{"error":CODE}`. */
 export const EXIT_REFUSED = 3;
 
 export interface Io {
@@ -40,7 +40,7 @@ export type Handler = (io: Io, root: string, args: string[]) => number | Promise
  * One line of JSON for stdout. An object starts with `schema`: its own value, else 1. Other values
  * print as they are.
  */
-export function jsonLine(value: unknown): string {
+function jsonLine(value: unknown): string {
   const body =
     value !== null && typeof value === "object" && !Array.isArray(value)
       ? { schema: 1, ...value }
@@ -48,7 +48,31 @@ export function jsonLine(value: unknown): string {
   return `${JSON.stringify(body)}\n`;
 }
 
-/** Print a command's result: its text, or one JSON line for `--format json`. */
-export function print<Result>(io: Io, result: Result, render: (result: Result) => string): void {
-  io.out(io.format === "json" ? jsonLine(result) : render(result));
+/** A command's text: `out` for stdout and `err`, the causes of what it did not do, for stderr. */
+export interface Rendered {
+  readonly out: string;
+  readonly err: string;
+}
+
+/**
+ * Print a command's result: its text, or one JSON line for `--format json`, which holds the causes
+ * the text prints on stderr.
+ */
+export function print<Result>(
+  io: Io,
+  result: Result,
+  render: (result: Result) => string | Rendered,
+): void {
+  if (io.format === "json") {
+    io.out(jsonLine(result));
+    return;
+  }
+  const text = render(result);
+  const { err, out } = typeof text === "string" ? { err: "", out: text } : text;
+  if (out !== "") {
+    io.out(out);
+  }
+  if (err !== "") {
+    io.err(err);
+  }
 }

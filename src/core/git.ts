@@ -1,6 +1,7 @@
 // Read-only Git access: repository resolution and the files under a directory on a ref. Every call
 // reads local refs and objects only; nothing fetches, checks out or writes.
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 
 /** Runs one read-only git command in `cwd` and returns stdout; throws on a nonzero exit. */
@@ -28,11 +29,9 @@ function gitEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return { ...result, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" };
 }
 
-/** The git runner over the real binary. `onCall` counts invocations for the performance bound. */
+/** The git runner over the real binary. */
 export function systemGit(
   env: NodeJS.ProcessEnv,
-  onCall?: () => void,
-  timeout?: number,
   options?: { readonly localOnly: boolean },
 ): GitRunner {
   const environment = gitEnvironment(env);
@@ -41,13 +40,16 @@ export function systemGit(
     environment.GIT_NO_LAZY_FETCH = "1";
   }
   return (cwd, args) => {
-    onCall?.();
     const result = spawnSync(
       "git",
       ["-c", "core.quotePath=false", "-c", "log.showSignature=false", ...args],
-      { cwd, encoding: "utf8", env: environment, maxBuffer: 1024 * 1024 * 1024, timeout },
+      { cwd, encoding: "utf8", env: environment, maxBuffer: 1024 * 1024 * 1024 },
     );
     if (result.error !== undefined) {
+      // A spawn reports a missing working directory as ENOENT, as it does a missing program.
+      if (!existsSync(cwd)) {
+        throw new GitError(`git-directory-missing: ${cwd}`);
+      }
       throw new GitError(`git-unavailable: ${result.error.message}`);
     }
     if (result.status !== 0) {
@@ -82,7 +84,7 @@ export function isIgnored(git: GitRunner, root: string, path: string): boolean {
 
 /** Keep object reads local even in a partial clone. */
 export function localGit(env: NodeJS.ProcessEnv): GitRunner {
-  return systemGit(env, undefined, undefined, { localOnly: true });
+  return systemGit(env, { localOnly: true });
 }
 
 /** The main checkout of the repository a worktree belongs to: the parent of its common Git dir. */
@@ -99,6 +101,29 @@ export function repositoryRoot(git: GitRunner, worktree: string): string {
     throw new GitError("git-common-dir-unavailable");
   }
   return common.endsWith("/.git") ? dirname(common) : common;
+}
+
+/** The commit the full ref name `ref` points to in `checkout`; undefined for an absent or unborn ref. */
+export function refTip(git: GitRunner, checkout: string, ref: string): string | undefined {
+  return git(checkout, ["for-each-ref", "--format=%(refname) %(objectname)", ref])
+    .split("\n")
+    .find((line) => line.startsWith(`${ref} `))
+    ?.slice(ref.length + 1);
+}
+
+/** The text of `path` in commit `tip`: undefined when absent, null when it is not a regular file. */
+export function blobAt(
+  git: GitRunner,
+  checkout: string,
+  tip: string,
+  path: string,
+): string | undefined | null {
+  const entry = git(checkout, ["ls-tree", "--full-tree", tip, "--", path]);
+  if (entry === "") {
+    return undefined;
+  }
+  const object = /^100(?:644|755) blob ([0-9a-f]+)\t/u.exec(entry)?.[1];
+  return object === undefined ? null : git(checkout, ["cat-file", "blob", object]);
 }
 
 /**

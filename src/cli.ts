@@ -1,10 +1,11 @@
 // The dispatcher reads the global options anywhere before `--`, then matches the longest command
 // path first.
 
-import { errorMessage, fail, Usage, usage } from "./commands/args.ts";
+import { errorMessage, fail, optionName, Usage, usage } from "./commands/args.ts";
 import { check } from "./commands/check.ts";
+import { crewAdd } from "./commands/crewAdd.ts";
 import { crewCheckCommand } from "./commands/crewCheck.ts";
-import { crewListCommand, wakePause, wakeResume } from "./commands/crewList.ts";
+import { crewListCommand } from "./commands/crewList.ts";
 import { wakeServe } from "./commands/harness/channel.ts";
 import { harnessExtension, harnessWakes } from "./commands/harness/pi.ts";
 import { init } from "./commands/project/init.ts";
@@ -12,9 +13,8 @@ import { appRename, crewRename } from "./commands/rename.ts";
 import { appRetire } from "./commands/retire.ts";
 import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
 import { status } from "./commands/status.ts";
-import { storeRebuildCommand } from "./commands/store/maintenance.ts";
+import { storePruneCommand, storeVerifyCommand } from "./commands/store/maintenance.ts";
 import { inbox, msgClose, msgHistory, msgSend, msgShow } from "./commands/store/messages.ts";
-import { storePruneCommand } from "./commands/store/prune.ts";
 import {
   questionAnswer,
   questionCancel,
@@ -22,6 +22,7 @@ import {
   questionOpen,
 } from "./commands/store/questions.ts";
 import { crewJoin, crewLeave, sessionEnd, sessionRebind } from "./commands/store/session.ts";
+import { wakePause, wakeResume } from "./commands/wake.ts";
 import {
   workBlock,
   workClose,
@@ -38,7 +39,7 @@ import {
 } from "./commands/work.ts";
 import { workSync } from "./commands/workJournal.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io, type OutputFormat } from "./core/cli/io.ts";
-import type { CommandSpec } from "./core/cli/usage.ts";
+import { rootAt } from "./core/cli/root.ts";
 import { cliIdentity, INTERFACE, VERSION } from "./core/cli/version.ts";
 const COMMANDS: readonly Command[] = Object.keys(SPECS) as Command[];
 const PATHS = COMMANDS.map((command) => ({ command, words: command.split(" ") })).sort(
@@ -50,11 +51,12 @@ function describeCommand(command: Command): string[] {
 
 const GLOBAL_HELP = [
   "Global options, anywhere before --:",
-  "  --root DIR          The root; else COORDINATION_KIT_ROOT, else the working directory.",
-  "  --format json|text  Text by default; JSON for programs. No effect on wake serve, harness wakes,",
+  "  --root DIR          The root; else COORDINATION_KIT_ROOT, else the working directory. A folder",
+  "                      in a linked worktree means the same folder of the primary checkout.",
+  "  --format text|json  Text by default; JSON for programs. No effect on wake serve, harness wakes,",
   "                      harness extension and work file, which print one format.",
   "  -h, --help          The help of the command or topic the other words name.",
-  "  --version [--json]  The version, or {schema, version, interface, distSha256}.",
+  "  --version           The version; with --format json, {schema, version, interface, distSha256}.",
 ].join("\n");
 
 function topicHelp(words: readonly string[]): string | undefined {
@@ -97,7 +99,7 @@ const USAGE = [
   "  coordination-kit init               Set up this Git repository as an app",
   "  coordination-kit crew join CREW     Join this agent session to a crew",
   "  coordination-kit work list          List work items and their milestones",
-  "  coordination-kit check              Validate work files and documentation",
+  "  coordination-kit check              Validate work files, crew instructions and remotes",
   "  coordination-kit msg inbox --peek   Read open messages without recording delivery",
   "  coordination-kit status             Show what needs attention",
   "",
@@ -105,8 +107,11 @@ const USAGE = [
   "  Setup               init",
   "  Work                work, check, status",
   "  Coordination        msg, question",
-  "  Sessions            crew, session, app, wake, harness",
+  "  Crews               crew, app, wake",
   "  Maintenance         store",
+  "",
+  "Run by harnesses and launchers, not by hand:",
+  "  session, harness, wake serve",
   "",
   "Use help TOPIC for a topic's verbs or help TOPIC VERB for one command's syntax.",
   "Try coordination-kit help work or coordination-kit help work list.",
@@ -118,6 +123,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "app rename": appRename,
   "app retire": appRetire,
   check,
+  "crew add": crewAdd,
   "crew check": crewCheckCommand,
   "crew join": crewJoin,
   "crew leave": crewLeave,
@@ -139,7 +145,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "session rebind": sessionRebind,
   status,
   "store prune": storePruneCommand,
-  "store rebuild": storeRebuildCommand,
+  "store verify": storeVerifyCommand,
   "wake pause": wakePause,
   "wake resume": wakeResume,
   "wake serve": wakeServe,
@@ -211,14 +217,19 @@ function extractGlobals(args: string[]): Globals {
   const root = extractValue(args, "root");
   const format = extractValue(args, "format");
   if (format !== undefined && format !== "json" && format !== "text") {
-    throw new Usage("--format must be json or text");
+    throw new Usage("--format must be text or json");
   }
   return { format, root, version: extractFlag(args, "version") };
 }
 
-/** The root: `--root`, then a nonempty COORDINATION_KIT_ROOT, then the working directory. */
-function resolveRoot(io: Io, root: string | undefined): string {
-  return root ?? (io.env.COORDINATION_KIT_ROOT || io.cwd);
+/**
+ * The root: `--root`, then a nonempty COORDINATION_KIT_ROOT, then the working directory. A folder
+ * in a linked worktree stands for the same folder of the primary checkout, except to `init`, which
+ * refuses it.
+ */
+function resolveRoot(io: Io, root: string | undefined, command: Command): string {
+  const given = root ?? (io.env.COORDINATION_KIT_ROOT || io.cwd);
+  return command === "init" ? given : rootAt(io.env, given);
 }
 
 function commandOf(args: readonly string[]) {
@@ -259,7 +270,7 @@ function unknownCommand(io: Io, words: readonly string[]): number | undefined {
       : `; ${topic} takes ${COMMANDS.filter((name) => name.startsWith(`${topic} `))
           .map((name) => name.slice(topic.length + 1))
           .join(", ")}`;
-  return usage(io, topic, {}, new Usage(`unknown command ${JSON.stringify(word)}${verbs}`));
+  return usage(io, topic, new Usage(`unknown command ${JSON.stringify(word)}${verbs}`));
 }
 
 /** Help for the command or topic the words before `--` name, when `--help` or `-h` is among them. */
@@ -281,7 +292,7 @@ function helpAnywhere(io: Io, args: readonly string[]): number | undefined {
 }
 
 /**
- * `--version`, with `--json` or `--format json` for `{schema, version, interface, distSha256}`. Like `--help`,
+ * `--version`, with `--format json` for `{schema, version, interface, distSha256}`. Like `--help`,
  * it ignores the command words around it once they name a command or topic; any other option is a
  * usage error.
  */
@@ -290,12 +301,10 @@ function printVersion(io: Io, args: readonly string[], format: OutputFormat | un
   if (commandOf(words) === undefined && knownPrefix(words).length < words.length) {
     return unknownCommand(io, words)!;
   }
-  const options = args.filter((token) => token.startsWith("-"));
-  const json = options.length === 1 && options[0] === "--json";
-  if (options.length > 0 && !json) {
-    return usage(io, null, {}, new Usage("--version takes only --json"));
+  if (args.some((token) => token.startsWith("-"))) {
+    return usage(io, null, new Usage("--version takes only --format"));
   }
-  if (!json && format !== "json") {
+  if (format !== "json") {
     io.out(`${VERSION}\n`);
     return EXIT_OK;
   }
@@ -324,7 +333,7 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
   try {
     globals = extractGlobals(args);
   } catch (error) {
-    return usage(io, null, {}, error);
+    return usage(io, null, error);
   }
   const { format, root } = globals;
   const [word] = args;
@@ -345,9 +354,7 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
       io.out(topic);
       return EXIT_OK;
     }
-    return (
-      unknownCommand(io, args.slice(1)) ?? usage(io, null, {}, new Usage("help takes only words"))
-    );
+    return unknownCommand(io, args.slice(1)) ?? usage(io, null, new Usage("help takes only words"));
   }
   const found = commandOf(args);
   if (found === undefined) {
@@ -362,17 +369,17 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
         ? `${topic} needs a verb`
         : args[0] === undefined
           ? "missing command"
-          : "unknown option";
-    return usage(io, topic === "" ? null : topic, {}, new Usage(problem));
+          : `unknown option ${optionName(args[0])}`;
+    return usage(io, topic === "" ? null : topic, new Usage(problem));
   }
-  const { options } = SPECS[found.command] as CommandSpec;
+  const formatted = { ...io, format: format ?? "text" };
   try {
     return await HANDLERS[found.command](
-      { ...io, format: format ?? "text" },
-      resolveRoot(io, root),
+      formatted,
+      resolveRoot(io, root, found.command),
       found.rest,
     );
   } catch (error) {
-    return fail(io, error, (error) => usage(io, found.command, options, error));
+    return fail(formatted, error, found.command);
   }
 }

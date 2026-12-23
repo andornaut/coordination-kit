@@ -10,9 +10,18 @@ import { holdLock, LockBusy } from "../../core/files/lock.ts";
 import { SHA256_HEX } from "../../core/ids.ts";
 import { isRecord } from "../../core/validate.ts";
 import { canonicalJson, eventHash, freezeJson } from "../eventCodec.ts";
-import { ensure, GENESIS, type JournalHead, type StoredEvent, StoreError } from "../types.ts";
+import {
+  ensure,
+  EVENT_KIND,
+  GENESIS,
+  type JournalHead,
+  ReasonedStoreError,
+  reasonLine,
+  type StoredEvent,
+  StoreError,
+} from "../types.ts";
 
-export interface JournalWriter {
+interface JournalWriter {
   /** The events after `after`, or undefined when the journal no longer holds `after`. */
   events(after?: JournalHead): StoredEvent[] | undefined;
   /** Append one batch that continues the journal. */
@@ -27,7 +36,7 @@ export interface FileJournal {
   withWriter<T>(run: (writer: JournalWriter) => T): T;
 }
 
-export interface FileJournalOptions {
+interface FileJournalOptions {
   /** Fail with journal-busy after waiting this many seconds for the lock. Defaults to 5. */
   readonly lockTimeoutSeconds?: number;
 }
@@ -72,7 +81,7 @@ function isEvent(value: unknown): value is StoredEvent {
     typeof value.key === "string" &&
     value.key !== "" &&
     typeof value.kind === "string" &&
-    /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/.test(value.kind) &&
+    EVENT_KIND.test(value.kind) &&
     typeof value.at === "string" &&
     typeof value.prevHash === "string" &&
     SHA256_HEX.test(value.prevHash) &&
@@ -98,7 +107,7 @@ function verifyEvents(events: readonly unknown[], after: JournalHead): StoredEve
       eventHash(event) !== event.hash ||
       seen.has(event.key)
     ) {
-      throw new StoreError("journal-chain-broken", `at seq ${head.seq + 1}`);
+      throw new ReasonedStoreError("journal-chain-broken", `at seq ${head.seq + 1}`);
     }
     head = event;
     seen.add(event.key);
@@ -106,23 +115,29 @@ function verifyEvents(events: readonly unknown[], after: JournalHead): StoredEve
   return events as StoredEvent[];
 }
 
+/** `journal-corrupt` naming the file in `journal/batches/` that cannot be read as a batch. */
+function corrupt(filename: string): StoreError {
+  return new ReasonedStoreError("journal-corrupt", reasonLine(`batches/${filename}`));
+}
+
 function parseBatch(bytes: Buffer, filename: string): StoredEvent[] {
   let value: unknown;
   try {
     value = JSON.parse(bytes.toString("utf8")) as unknown;
   } catch {
-    throw new StoreError("journal-corrupt");
+    throw corrupt(filename);
   }
-  ensure(
+  if (!(
     isRecord(value) &&
-      value.schema === BATCH_SCHEMA &&
-      Array.isArray(value.events) &&
-      value.events.length > 0 &&
-      isEvent(value.events[0]) &&
-      filename === seqName(value.events[0].seq) &&
-      bytes.equals(Buffer.from(batchBytes(value.events as StoredEvent[]))),
-    "journal-corrupt",
-  );
+    value.schema === BATCH_SCHEMA &&
+    Array.isArray(value.events) &&
+    value.events.length > 0 &&
+    isEvent(value.events[0]) &&
+    filename === seqName(value.events[0].seq) &&
+    bytes.equals(Buffer.from(batchBytes(value.events as StoredEvent[])))
+  )) {
+    throw corrupt(filename);
+  }
   const first = value.events[0] as StoredEvent;
   const events = verifyEvents(value.events, { hash: first.prevHash, seq: first.seq - 1 });
   for (const event of events) {
@@ -164,10 +179,10 @@ class Journal {
       return [];
     }
     const names = readdirSync(directory).filter((name) => !name.startsWith("."));
-    ensure(
-      names.every((name) => BATCH_FILE.test(name)),
-      "journal-corrupt",
-    );
+    const stray = names.find((name) => !BATCH_FILE.test(name));
+    if (stray !== undefined) {
+      throw corrupt(stray);
+    }
     return names.sort();
   }
 
@@ -181,7 +196,7 @@ class Journal {
     files: readonly string[],
     after: JournalHead,
   ): StoredEvent[] | undefined {
-    ensure(Number.isSafeInteger(after.seq) && after.seq >= 0, "journal-invalid-cursor");
+    ensure(Number.isSafeInteger(after.seq) && after.seq >= 0, "journal-cursor-invalid");
     let start = 0;
     while (start + 1 < files.length && Number(files[start + 1]!.slice(0, 16)) <= after.seq) {
       start += 1;
@@ -201,7 +216,9 @@ class Journal {
       if (first.seq <= head.seq) {
         events.push(...batch.filter((event) => event.seq > head.seq));
       } else {
-        ensure(first.seq === head.seq + 1 && first.prevHash === head.hash, "journal-chain-broken");
+        if (first.seq !== head.seq + 1 || first.prevHash !== head.hash) {
+          throw new ReasonedStoreError("journal-chain-broken", `at seq ${head.seq + 1}`);
+        }
         events.push(...batch);
       }
       head = batch.at(-1)!;

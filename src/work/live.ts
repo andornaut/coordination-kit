@@ -2,14 +2,14 @@
 // names the owner crew and status, and the store records live progress and the session each item
 // is assigned to. Each write is the caller's: a session of the item's owner crew, or from a plain
 // shell the operator.
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 
 import type { ForgeCi } from "../adapters/forge/index.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { type GitRunner, repositoryRoot } from "../core/git.ts";
 import { crewLead, sessionNamed } from "../registry/crews.ts";
 import type { Registry } from "../registry/schema.ts";
-import { registeredCrew } from "../store/addresses.ts";
+import { registeredRecipient } from "../store/addresses.ts";
 import { registry, withStore as withStoreService } from "../store/context.ts";
 import { MEMORY, READ_ONLY_CLOCK, Store } from "../store/db.ts";
 import { dependentQuestions } from "../store/decisions/codexQuestions.ts";
@@ -46,13 +46,7 @@ import {
   type WorkRecord,
   type WorkWrite,
 } from "../store/work-records/work.ts";
-import {
-  CONVENTION_FILE,
-  fieldIds,
-  type FrontMatterValue,
-  OPEN_STATUSES,
-  parseFrontMatter,
-} from "../workfiles/files.ts";
+import { OPEN_STATUSES } from "../workfiles/files.ts";
 import { workOwner } from "../workfiles/owner.ts";
 import { aiReviewOverride, requireAiReview } from "./aiReview.ts";
 import {
@@ -64,77 +58,11 @@ import {
   type ItemRef,
   listApps,
   resolveItem,
-  workDirectory,
   workFilePath,
 } from "./apps.ts";
+import { isOpen, mainSuccessors, type MainWorkFile, readMainWorkFile } from "./committed.ts";
 import type { WorkContext } from "./context.ts";
-import { errorText, failureReason } from "./failure.ts";
-
-interface MainWorkFile {
-  readonly path: string;
-  readonly fields: Readonly<Record<string, FrontMatterValue>>;
-  readonly text: string;
-  readonly status: string | null;
-  readonly title: string | null;
-}
-
-/**
- * `<app path>/docs/work/<id>.md` as committed on the checkout's default branch, or null when the
- * checkout cannot be read, the branch has no commit or it has no such path. A path that is not a
- * regular file, a file without valid front matter or naming another ID, and a Git failure reading
- * it are `work-file-invalid`, whose reason names the cause.
- */
-export function readMainWorkFile(git: GitRunner, app: App, id: string): MainWorkFile | null {
-  const path = workFilePath(app, id);
-  if (app.checkout === null) {
-    return null;
-  }
-  const ref = defaultBranchRef(app);
-  const invalid = (reason: string) =>
-    new ReasonedStoreError("work-file-invalid", failureReason(`${path} on ${ref}: ${reason}`));
-  let text: string;
-  try {
-    // An unborn or absent default branch holds no work files.
-    const tip = git(app.checkout, ["for-each-ref", "--format=%(refname) %(objectname)", ref])
-      .split("\n")
-      .find((line) => line.startsWith(`${ref} `))
-      ?.slice(ref.length + 1);
-    if (tip === undefined) {
-      return null;
-    }
-    const entry = git(app.checkout, ["ls-tree", "--full-tree", tip, "--", path]);
-    if (entry === "") {
-      return null;
-    }
-    const object = /^100(?:644|755) blob ([0-9a-f]+)\t/u.exec(entry)?.[1];
-    if (object === undefined) {
-      throw invalid("not a regular file");
-    }
-    text = git(app.checkout, ["cat-file", "blob", object]);
-  } catch (error) {
-    if (error instanceof StoreError) {
-      throw error;
-    }
-    throw invalid(errorText(error));
-  }
-  const parsed = parseFrontMatter(text);
-  if (parsed === null) {
-    throw invalid("no front matter");
-  }
-  if (parsed.problems.length > 0) {
-    throw invalid(parsed.problems.join("; "));
-  }
-  const { fields } = parsed;
-  const value = (key: string) => (typeof fields[key] === "string" ? fields[key] : null);
-  if (value("id") !== id) {
-    throw invalid(`id is ${value("id") ?? "missing"}, not ${id}`);
-  }
-  return { fields, path, status: value("status"), text, title: value("title") };
-}
-
-function isOpen(status: string | null | undefined): boolean {
-  return (OPEN_STATUSES as readonly (string | null | undefined)[]).includes(status);
-}
+import { failureReason } from "./failure.ts";
 
 /** The crew that owns an open work item; a missing or closed item is `work-not-open`. */
 export function openWorkTarget(
@@ -146,7 +74,7 @@ export function openWorkTarget(
   try {
     app = appNamed(listApps(git, layout), ref.repository);
   } catch {
-    throw new StoreError("app-unknown");
+    throw new ReasonedStoreError("app-unknown", reasonLine(ref.repository));
   }
   appCheckout(app);
   const file = readMainWorkFile(git, app, ref.id);
@@ -158,38 +86,6 @@ export function openWorkTarget(
     throw new StoreError("owner-unresolved");
   }
   return { owner, ref: { id: ref.id, repository: app.id } };
-}
-
-/**
- * The work files on the app's local default branch whose `supersedes` (one ID or a list) names `id`, in ID
- * order. One `git grep` for the ID narrows the candidates, which are then parsed. The item's own
- * file always matches, so a failing grep is a checkout error.
- */
-function mainSuccessors(git: GitRunner, app: App, id: string): string[] {
-  const branch = defaultBranchRef(app);
-  const prefix = `${branch}:`;
-  const directory = `${workDirectory(app)}/`;
-  let listing: string;
-  try {
-    listing = git(app.checkout!, ["grep", "-z", "-l", "-F", "-e", id, branch, "--", directory]);
-  } catch (error) {
-    throw appGitFailed(error);
-  }
-  const stems = listing
-    .split("\0")
-    .filter((name) => name.startsWith(prefix))
-    .map((name) => name.slice(prefix.length))
-    .filter((path) => path.startsWith(directory))
-    .map((path) => path.slice(directory.length))
-    .filter((name) => /^[^/]+\.md$/.test(name) && name !== CONVENTION_FILE)
-    .map((name) => name.slice(0, -".md".length))
-    .filter((stem) => stem !== id);
-  return stems
-    .filter((stem) => {
-      const file = readMainWorkFile(git, app, stem);
-      return file !== null && fieldIds(file.fields.supersedes).includes(id);
-    })
-    .sort();
 }
 
 interface Target {
@@ -205,13 +101,27 @@ interface FencedItem {
   readonly ref: WorkRef;
 }
 
+/**
+ * `work-file-missing`: the item has no work file committed on the app's default branch. A file
+ * that is only in a working tree or on another branch does not count.
+ */
+export function workFileMissing(app: App, id: string): ReasonedStoreError {
+  return new ReasonedStoreError(
+    "work-file-missing",
+    failureReason(
+      `${workFilePath(app, id)} is not committed on branch ${app.branch} of app ${app.id}; ` +
+        "a work file counts once it is committed there",
+    ),
+  );
+}
+
 function target(context: WorkContext, item: ItemRef): Target {
   const crews = registry(context);
   appCheckout(item.app);
   const ref = checkRef({ id: item.id, repository: item.app.id });
   const file = readMainWorkFile(context.git, item.app, item.id);
   if (file === null) {
-    throw new StoreError("work-file-missing");
+    throw workFileMissing(item.app, item.id);
   }
   const owner = workOwner(item.app, file.fields);
   if (owner === null) {
@@ -224,7 +134,7 @@ function target(context: WorkContext, item: ItemRef): Target {
 function callerFor(context: WorkContext, at: Target): Actor {
   const caller = identifyCaller(at.registry, context.env, context.layout);
   if (!isOperator(caller) && caller.crew !== at.owner) {
-    throw new StoreError("not-owner");
+    throw new StoreError("owner-mismatch");
   }
   return caller;
 }
@@ -235,7 +145,7 @@ function withWorkWrite<T>(context: WorkContext, write: (store: Store) => T): T {
 
 function withStore<T>(context: WorkContext, body: (store: Store) => T, existingOnly = false): T {
   const store = existingOnly
-    ? (Store.readLayout(context, context.layout) ?? Store.open(READ_ONLY_CLOCK, MEMORY))
+    ? (Store.readLayout(context.layout) ?? Store.open(READ_ONLY_CLOCK, MEMORY))
     : Store.forLayout(context, context.layout);
   try {
     return body(store);
@@ -294,7 +204,20 @@ async function sessionRunning(
   return (await namedStates(context, registry, [name]))(name);
 }
 
-/** The item's branch, named after its ID in the app's checkout, and that branch's worktree. */
+/** The folder of the worktree Git lists for the branch `head` in `checkout`, present or not. */
+function listedWorktree(context: WorkContext, checkout: string, head: string): string | undefined {
+  return context
+    .git(checkout, ["worktree", "list", "--porcelain"])
+    .split("\n\n")
+    .map((entry) => entry.split("\n"))
+    .find((lines) => lines.includes(`branch ${head}`))?.[0]
+    ?.slice("worktree ".length);
+}
+
+/**
+ * The item's branch, named after its ID in the app's checkout, and that branch's worktree. A
+ * worktree Git still lists whose folder is gone counts as none.
+ */
 function checkoutOf(
   context: WorkContext,
   at: { readonly app: App; readonly ref: WorkRef },
@@ -312,16 +235,11 @@ function checkoutOf(
   } catch {
     return { branch: null, worktree: null };
   }
-  const path = context
-    .git(checkout, ["worktree", "list", "--porcelain"])
-    .split("\n\n")
-    .map((entry) => entry.split("\n"))
-    .find((lines) => lines.includes(`branch ${head}`))?.[0]
-    ?.slice("worktree ".length);
+  const path = listedWorktree(context, checkout, head);
   return {
     branch: at.ref.id,
     worktree:
-      path === undefined
+      path === undefined || !existsSync(path)
         ? null
         : { dirty: context.git(path, ["status", "--porcelain"]).trim() !== "", path },
   };
@@ -376,16 +294,12 @@ function workActionNotice(
   return { ...result, notice: { id: message, recipient } };
 }
 
-/** The transition and its notice are durable before the existing transport attempts a wake. */
-export async function wakeWorkNotice(
-  context: WorkContext,
-  result: WorkOutput,
-): Promise<WorkOutput> {
+/** Wake the recipient of the result's notice, once the transition and the notice are durable. */
+async function wakeWorkNotice(context: WorkContext, result: WorkOutput): Promise<WorkOutput> {
   const { notice } = result;
-  if (notice === undefined) {
-    return result;
+  if (notice !== undefined) {
+    await withStoreService(context, (store) => wakeOwner(context, store, notice.recipient));
   }
-  await withStoreService(context, (store) => wakeOwner(context, store, notice.recipient));
   return result;
 }
 
@@ -400,7 +314,7 @@ function pendingWorkQuestions(store: Store, at: FencedItem): string[] {
 }
 
 /** Refuse an item a pending `question open --depends-on` fences (`work-question-pending`). */
-export function requireAnsweredDependencies(store: Store, at: FencedItem): void {
+function requireAnsweredDependencies(store: Store, at: FencedItem): void {
   if (pendingWorkQuestions(store, at).length > 0) {
     throw new StoreError("work-question-pending");
   }
@@ -418,7 +332,10 @@ function taker(
   if (name === undefined) {
     const actor = callerFor(context, at);
     if (isOperator(actor)) {
-      throw new StoreError("session-required");
+      throw new ReasonedStoreError(
+        "session-required",
+        "run work take in an agent session, or name one from a plain shell with --session NAME",
+      );
     }
     const { session } = actor as SessionActor;
     return { actor, session: sessionNamed(at.registry, session)! };
@@ -430,7 +347,7 @@ function taker(
     throw new ReasonedStoreError("session-unknown", reasonLine(name));
   }
   if (session.crew !== at.owner) {
-    throw new StoreError("not-owner");
+    throw new StoreError("owner-mismatch");
   }
   return { actor, session };
 }
@@ -451,7 +368,7 @@ export async function workTake(
   requireStatus(at, OPEN_STATUSES, "work-not-open");
   let parent: { id: string; app: App } | null = null;
   if (input.parent !== undefined) {
-    parent = resolveItem(context.git, context.apps, context.cwd, input.parent, "invalid-parent");
+    parent = resolveItem(context.git, context.apps, context.cwd, input.parent);
     if (readMainWorkFile(context.git, parent.app, parent.id) === null) {
       throw new StoreError("parent-missing");
     }
@@ -479,12 +396,18 @@ export async function workTake(
   const self = isOperator(actor) ? null : (actor as SessionActor).session;
   const placed = await placement(context, at, written.record, self);
   const checkout = at.app.checkout!;
+  // Git refuses to add a worktree for a branch while it lists one whose folder is gone.
+  const stale =
+    placed.branch !== null &&
+    placed.worktree === null &&
+    listedWorktree(context, checkout, `refs/heads/${at.ref.id}`) !== undefined;
+  const add = `git -C ${checkout} worktree add`;
   const next =
     placed.worktree !== null
       ? `work review ${itemName(at)}`
       : placed.branch === null
-        ? `git -C ${checkout} worktree add -b ${at.ref.id} .worktrees/${at.ref.id} ${at.app.branch}`
-        : `git -C ${checkout} worktree add .worktrees/${at.ref.id} ${at.ref.id}`;
+        ? `${add} -b ${at.ref.id} .worktrees/${at.ref.id} ${at.app.branch}`
+        : `${stale ? `git -C ${checkout} worktree prune && ` : ""}${add} .worktrees/${at.ref.id} ${at.ref.id}`;
   return { ...output(at, written, next), ...placed };
 }
 
@@ -505,18 +428,19 @@ export function workDrop(context: WorkContext, item: ItemRef): WorkOutput {
   });
 }
 
-export function workBlock(
+/** `work block`: record the block and wake the crew `owner` names to clear it. */
+export async function workBlock(
   context: WorkContext,
   item: ItemRef,
   input: { readonly reason: string; readonly owner?: string },
-): WorkOutput {
+): Promise<WorkOutput> {
   const at = target(context, item);
   const actor = callerFor(context, at);
   const owner =
     input.owner === undefined
       ? null
-      : registeredCrew(context.layout, input.owner, "owner-unregistered");
-  return withWorkWrite(context, (store) => {
+      : registeredRecipient(context.layout, input.owner, "owner-unknown");
+  const blocked = withWorkWrite(context, (store) => {
     const written = blockWork(store, actor, { owner, reason: input.reason, ref: at.ref });
     return workActionNotice(
       store,
@@ -528,6 +452,7 @@ export function workBlock(
       `work unblock ${itemName(at)}`,
     );
   });
+  return wakeWorkNotice(context, blocked);
 }
 
 export function workUnblock(context: WorkContext, item: ItemRef): WorkOutput {
@@ -593,15 +518,16 @@ export function workReviewSettings(context: WorkContext, item: ItemRef) {
   return reviewInput(context, target(context, item), reviewCheckout(context, item));
 }
 
-export function workReady(
+/** `work ready`: record the item ready and wake the owner of its open parent to review it. */
+export async function workReady(
   context: WorkContext,
   item: ItemRef,
   input: { readonly summary?: string; readonly evidence?: readonly string[] } = {},
-): WorkOutput {
+): Promise<WorkOutput> {
   const at = target(context, item);
   const actor = callerFor(context, at);
   const root = reviewCheckout(context, item);
-  return withWorkWrite(context, (store) => {
+  const ready = withWorkWrite(context, (store) => {
     requireAnsweredDependencies(store, at);
     requireAiReview({
       ...reviewInput(context, at, root),
@@ -640,6 +566,7 @@ export function workReady(
         : null;
     return workActionNotice(store, at, actor, written, "ready", owner, next);
   });
+  return wakeWorkNotice(context, ready);
 }
 
 /**
@@ -785,7 +712,7 @@ interface ShowOutput {
 
 /**
  * `work show`: the item's work file and store record, its assignment, branch and worktree. An item
- * whose work file is missing shows its store record, as `status` lists it; without one it is
+ * whose work file is missing shows its store record, as `work list` lists it; without one it is
  * `work-file-missing`.
  */
 export async function workShow(context: WorkContext, item: ItemRef) {

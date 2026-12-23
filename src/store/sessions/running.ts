@@ -2,7 +2,7 @@
 // control socket lists its thread as loaded (Codex), or its live marker exists (Mistral). A Claude
 // session that never started a wake server runs while its conversation exists.
 // Checked only when a wake target is chosen, by `crew check` and by `app retire`.
-import { existsSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 
 import { claudeProjectsDir, transcriptPath } from "../../adapters/claude/lineage.ts";
@@ -25,15 +25,27 @@ export interface RunningContext {
   readonly ports?: { readonly connect?: () => Promise<RpcClient> };
 }
 
-/** Whether Claude has the conversation's transcript; null when its projects cannot be read. */
+/**
+ * Whether Claude has the conversation's transcript; null when its projects cannot be read. A
+ * projects directory that does not exist holds no transcript.
+ */
 export function claudeExists(env: NodeJS.ProcessEnv, conversation: string): boolean | null {
   const projects = claudeProjectsDir(env);
-  return projects === null ? null : transcriptPath(projects, conversation) !== null;
+  if (projects === null) {
+    return null;
+  }
+  try {
+    accessSync(projects, constants.R_OK | constants.X_OK);
+    return transcriptPath(projects, conversation) !== null;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? false : null;
+  }
 }
 
 /**
  * Whether a session runs: true or false, null when unknown because the Codex control socket does not
- * answer, or "assumed" for a Claude session without a wake server file whose conversation exists.
+ * answer, or "assumed" for a Claude session without a wake server file whose conversation exists
+ * or cannot be looked up.
  */
 export type RunState = boolean | null | "assumed";
 
@@ -78,7 +90,8 @@ function claudeRunning(context: RunningContext, session: SessionRecord): RunStat
   if (existsSync(wakeServerPath(context.layout, session.name))) {
     return wakeServerLive(context.layout, session.name);
   }
-  return claudeExists(context.env, session.conversation) === true ? "assumed" : false;
+  // Transcripts that cannot be read prove nothing, so the session is not taken as stopped.
+  return claudeExists(context.env, session.conversation) === false ? false : "assumed";
 }
 
 /** A control connection within `ms`; `ports.connect` replaces the resolved control socket. */

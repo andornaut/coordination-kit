@@ -84,7 +84,8 @@ describe("wake serve server", () => {
 
     // An install that does not run leaves the server serving.
     install("throw new Error('broken');\n");
-    await channel.collect(500);
+    // Two polls, five seconds apart, see the install before the server tries it.
+    await channel.collect(11_000);
     wake(ws, 2, 1);
     await channel.waitFor(() => channel.channel().length === 2);
     expect(status()).toMatchObject({ distSha256: first });

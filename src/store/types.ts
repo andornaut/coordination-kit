@@ -10,6 +10,8 @@ export const STORE_SCHEMA = 1;
 export const CREW = CREW_KEY_PATTERN;
 /** The `prev_hash` of the first event. */
 export const GENESIS = "0".repeat(64);
+/** A dotted lower-case event kind such as `msg.sent`. */
+export const EVENT_KIND = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/;
 
 export type Json =
   null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
@@ -77,11 +79,8 @@ export interface EventInput {
   readonly at?: string;
 }
 
-/**
- * A set of indexes derived from the events and rebuilt by `Store.rebuild`.
- */
+/** A set of indexes derived from the events. */
 export interface Projection {
-  readonly tables: readonly string[];
   readonly apply: Readonly<Record<string, (index: ProjectionIndex, event: StoredEvent) => void>>;
 }
 

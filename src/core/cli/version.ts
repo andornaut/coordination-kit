@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { sha256Hex } from "../ids.ts";
 
 /** The running CLI's identity: its package version and the sha256 of its dist/cli.js bytes. */
-export interface CliIdentity {
+interface CliIdentity {
   readonly version: string;
   readonly distSha256: string;
 }

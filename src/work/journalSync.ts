@@ -13,7 +13,9 @@ import { workFileFieldFindings } from "../workfiles/check.ts";
 import { parseFrontMatter } from "../workfiles/files.ts";
 import { workOwner } from "../workfiles/owner.ts";
 import { type App, appCheckout, appRemote } from "./apps.ts";
+import { readMainWorkFile } from "./committed.ts";
 import type { WorkContext } from "./context.ts";
+import { errorText } from "./failure.ts";
 import {
   appendEntries,
   entryKey,
@@ -24,7 +26,6 @@ import {
   validate,
   validItems,
 } from "./journal.ts";
-import { readMainWorkFile } from "./live.ts";
 import { cursorPath, journalBranch, reconcile, type Resolution, transport } from "./sync.ts";
 
 /**
@@ -35,7 +36,6 @@ interface Cursor {
   schema: 1;
   repository: string;
   tip: string | null;
-  firstPushPending?: true;
   conflicts?: string[];
 }
 /** One run over an app's journal: the store, the app, its cursor file and the saved cursor. */
@@ -99,11 +99,9 @@ function readLocal(run: Run, exists: (id: string) => boolean): Journal {
 function saveCursor(
   run: Run,
   cursor: { readonly conflicts: readonly string[]; readonly tip: string | null },
-  firstPushPending = run.cursor.firstPushPending === true,
 ) {
   writeJsonDurable(run.path, {
     ...(cursor.conflicts.length > 0 ? { conflicts: cursor.conflicts } : {}),
-    ...(firstPushPending ? { firstPushPending: true } : {}),
     repository: run.app.id,
     schema: 1,
     tip: cursor.tip,
@@ -121,7 +119,7 @@ interface Invalid {
 }
 
 /**
- * Whether a journal item may merge: it must match its work file on main in owner and status. A
+ * Whether a journal item may merge: it must match its work file on the default branch in owner and status. A
  * file that breaks `check`'s field rules is recorded in `invalid`.
  */
 function matchesWorkFile(context: WorkContext, app: App, item: Item, invalid: Invalid[]): boolean {
@@ -240,7 +238,7 @@ function syncJournal(run: Run, resolve: ReadonlyMap<string, Resolution>) {
       appendEntries(
         store,
         item,
-        entries.filter((entry) => store.eventByKey(entryKey(item, entry)) === undefined),
+        entries.filter((entry) => store.event(entryKey(item, entry)) === undefined),
       );
     }
   });
@@ -248,10 +246,10 @@ function syncJournal(run: Run, resolve: ReadonlyMap<string, Resolution>) {
     git.pin(tip);
   }
   // A resolved item stays held until its resolution is published.
-  saveCursor(run, { conflicts: [...diverged, ...resolved].sort(), tip }, tip === null);
+  saveCursor(run, { conflicts: [...diverged, ...resolved].sort(), tip });
   const pushed = git.publish(merged, tip, previousTip);
   git.pin(pushed);
-  saveCursor(run, { conflicts: diverged, tip: pushed }, false);
+  saveCursor(run, { conflicts: diverged, tip: pushed });
   return {
     conflicts: diverged,
     invalid: invalid.sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)),
@@ -268,7 +266,7 @@ function syncJournal(run: Run, resolve: ReadonlyMap<string, Resolution>) {
 export type SyncResult = ReturnType<typeof syncJournal>;
 
 /** Refuse an app that does not set `workSync` in coordination-kit.json. */
-export function requireWorkSync(context: WorkContext, app: App): void {
+function requireWorkSync(context: WorkContext, app: App): void {
   if (context.layout.config.apps[app.id]?.workSync !== true) {
     throw new ReasonedStoreError(
       "work-sync-disabled",
@@ -296,35 +294,43 @@ export async function syncApp(
   return withStore(context, (store) => {
     const { layout } = context;
     const path = cursorPath(layout.varDir, app.id);
-    return withLock(
-      join(layout.varDir, "work-sync.lock"),
-      () => {
-        const held = readCursor(path, app.id).conflicts ?? [];
-        for (const id of resolve.keys()) {
-          if (!held.includes(id)) {
-            throw new ReasonedStoreError(
-              "work-resolve-unneeded",
-              `${id} is not a conflict this clone holds; only a conflict sync reported resolves`,
-            );
+    return syncLocked(join(layout.varDir, "work-sync.lock"), () => {
+      const held = readCursor(path, app.id).conflicts ?? [];
+      for (const id of resolve.keys()) {
+        if (!held.includes(id)) {
+          throw new ReasonedStoreError(
+            "work-resolve-unneeded",
+            `${id} is not a conflict this clone holds; only a conflict sync reported resolves`,
+          );
+        }
+      }
+      for (let attempt = 1; ; attempt++) {
+        try {
+          return syncJournal(
+            { app, context, cursor: readCursor(path, app.id), path, store },
+            resolve,
+          );
+        } catch (error) {
+          const moved = error instanceof StoreError && error.code === "work-push-unconfirmed";
+          if (!moved || attempt >= PUSH_ATTEMPTS) {
+            throw error;
           }
         }
-        for (let attempt = 1; ; attempt++) {
-          try {
-            return syncJournal(
-              { app, context, cursor: readCursor(path, app.id), path, store },
-              resolve,
-            );
-          } catch (error) {
-            const moved = error instanceof StoreError && error.code === "work-push-unconfirmed";
-            if (!moved || attempt >= PUSH_ATTEMPTS) {
-              throw error;
-            }
-          }
-        }
-      },
-      { nonBlocking: true },
-    );
+      }
+    });
   });
+}
+
+/** Run `body` under the sync lock; a lock another sync holds is the transient `work-sync-busy`. */
+function syncLocked<T>(path: string, body: () => T): T {
+  try {
+    return withLock(path, body, { nonBlocking: true });
+  } catch (error) {
+    if (error instanceof LockBusy) {
+      throw new ReasonedStoreError("work-sync-busy", "another work sync holds the lock");
+    }
+    throw error;
+  }
 }
 
 /** Whether a sync result has items that need handling: conflicting or invalid. */
@@ -333,10 +339,10 @@ export function syncProblems(result: SyncResult): boolean {
 }
 
 /**
- * Sync failures a later retry can clear, which leave a transition's sync pending: a fetch or push
- * that could not reach the remote, a push rejected because the remote branch kept moving, the
- * store or the sync lock held by another process, and local work recorded during the sync. Every
- * other failure, including refused credentials, needs handling.
+ * Sync failures a later retry can clear: a fetch or push that could not reach the remote, a push
+ * rejected because the remote branch kept moving, the store or the sync lock held by another
+ * process, and local work recorded during the sync. They leave a transition's sync pending and
+ * exit 1 from `work sync`. Every other failure, including refused credentials, needs handling.
  */
 export const SYNC_TRANSIENT_CODES: ReadonlySet<string> = new Set([
   "journal-busy",
@@ -377,13 +383,6 @@ export async function syncAfter(context: WorkContext, app: App): Promise<SyncNot
       tip,
     };
   } catch (error) {
-    if (error instanceof LockBusy) {
-      return {
-        code: "work-sync-busy",
-        reason: "another work sync holds the lock",
-        status: "pending",
-      };
-    }
     if (error instanceof StoreError) {
       const reason = error instanceof ReasonedStoreError ? error.reason : "";
       return {
@@ -392,8 +391,7 @@ export async function syncAfter(context: WorkContext, app: App): Promise<SyncNot
         status: SYNC_TRANSIENT_CODES.has(error.code) ? "pending" : "refused",
       };
     }
-    const message = error instanceof Error ? error.message : String(error);
-    return { code: "work-sync-failed", reason: message.slice(0, 200), status: "refused" };
+    return { code: "work-sync-failed", reason: errorText(error).slice(0, 200), status: "refused" };
   }
 }
 

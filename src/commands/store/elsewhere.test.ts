@@ -110,7 +110,7 @@ describe("msg send --workspace", () => {
     const unknown = ["msg", "send", "--workspace", there.root, "--to", "nobody/none"];
     expect(await shell(...unknown, "--body", "x")).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"recipient-unregistered"}\n',
+      err: '{"error":"recipient-unknown","reason":"nobody/none"}\n',
     });
     const work = ["msg", "send", "--workspace", there.root, "--link", "work:ck-0001"];
     expect((await shell(...work, "--body", "x")).code).toBe(EXIT_USAGE);

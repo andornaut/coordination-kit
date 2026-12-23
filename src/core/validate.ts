@@ -23,10 +23,10 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** Anything shaped like a UUID in either case: names must never look like one. */
-export const UUID_PATTERN = new RegExp(CANONICAL_UUID.source, "i");
+const UUID_PATTERN = new RegExp(CANONICAL_UUID.source, "i");
 /** A conversation ID in the canonical lowercase form routes and the registry compare. */
 export const CONVERSATION_ID_PATTERN = CANONICAL_UUID;
-export const SECRET_KEY_PATTERN = /secret|token|passw|api[-_]?key|credential|private[-_]?key|auth/i;
+const SECRET_KEY_PATTERN = /secret|token|passw|api[-_]?key|credential|private[-_]?key|auth/i;
 
 export class Issues {
   readonly list: string[] = [];
@@ -43,10 +43,6 @@ export class Issues {
   }
 }
 
-export function isObject(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /** Require an object whose keys are exactly drawn from `required` and `optional`. */
 export function checkObject(
   issues: Issues,
@@ -54,7 +50,7 @@ export function checkObject(
   shape: { readonly required: readonly string[]; readonly optional?: readonly string[] },
   value: unknown,
 ): value is Json {
-  if (!isObject(value)) {
+  if (!isRecord(value)) {
     return issues.add(at, "must be an object");
   }
   const allowed = new Set([...shape.required, ...(shape.optional ?? [])]);
@@ -77,7 +73,7 @@ export function checkObject(
 
 /** Require an object used as a map; its keys are validated by the caller. */
 export function checkMap(issues: Issues, at: string, value: unknown): value is Json {
-  return isObject(value) || issues.add(at, "must be an object");
+  return isRecord(value) || issues.add(at, "must be an object");
 }
 
 export function checkString(

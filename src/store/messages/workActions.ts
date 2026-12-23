@@ -1,12 +1,20 @@
 import { isRecord } from "../../core/validate.ts";
 import type { Store } from "../db.ts";
 import type { ProjectionRow } from "../projectionIndex.ts";
-import type { Actor, WorkRef } from "../types.ts";
+import { type Actor, ensure, type WorkRef } from "../types.ts";
 import { sendMessage } from "./messages.ts";
 import { derivedId } from "./notices.ts";
 
 export type WorkAction = "blocked" | "ready";
 
+/** The last part of a transition's key, which names the transition in its notice. */
+const TOKEN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * Send the notice of the `action` transition the caller just recorded for `ref`, in the same
+ * transaction. The notice names the transition by the last part of its event key, which
+ * `store prune` keeps, never by a sequence number.
+ */
 export function sendWorkAction(
   store: Store,
   actor: Actor,
@@ -14,18 +22,22 @@ export function sendWorkAction(
   action: WorkAction,
   recipient: string,
 ): string {
-  const seq = store.head().seq;
   const work = `${ref.repository}:${ref.id}`;
-  const id = derivedId("work-action", work, action, seq);
-  sendMessage(store, actor, {
+  const source = store.eventAt(store.head().seq);
+  const prefix = `work.${action}:${work}:`;
+  const token = source?.key.startsWith(prefix) === true ? source.key.slice(prefix.length) : "";
+  ensure(source?.kind === `work.${action}` && TOKEN.test(token), "work-action-source-missing");
+  const id = derivedId("work-action", work, action, token);
+  const sent = sendMessage(store, actor, {
     body: action === "ready" ? `Review ready work ${work}.` : `Help clear the blocker on ${work}.`,
     id,
     links: [
       { kind: "work", ref: work },
-      { kind: "work-action", ref: `${action}:${seq}` },
+      { kind: "work-action", ref: `${action}:${token}` },
     ],
     to: recipient,
   });
+  ensure(!sent.duplicate, "event-key-conflict");
   return id;
 }
 
@@ -41,20 +53,17 @@ export function isCurrentWorkAction(store: Store, message: ProjectionRow): boole
   if (typeof work !== "string" || typeof actionLink !== "string") {
     return true;
   }
-  const match = /^(blocked|ready):([1-9]\d*)$/.exec(actionLink);
-  if (match === null) {
-    return true;
-  }
-  const [, action, sequence] = match;
-  const seq = Number(sequence);
+  const at = actionLink.indexOf(":");
+  const action = actionLink.slice(0, at);
+  const token = actionLink.slice(at + 1);
   if (
-    action === undefined ||
-    !Number.isSafeInteger(seq) ||
-    message.id !== derivedId("work-action", work, action, seq)
+    (action !== "blocked" && action !== "ready") ||
+    !TOKEN.test(token) ||
+    message.id !== derivedId("work-action", work, action, token)
   ) {
     return true;
   }
-  const source = store.eventAt(seq);
+  const source = store.event(`work.${action}:${work}:${token}`);
   if (source?.kind !== `work.${action}` || source.actor.crew !== message.from_crew) {
     return true;
   }

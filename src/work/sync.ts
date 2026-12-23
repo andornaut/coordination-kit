@@ -18,7 +18,7 @@ export function journalBranch(app: { readonly id: string; readonly within: strin
     : `refs/heads/coordination-kit-work-${app.id}`;
 }
 /** The trailer of a restarted journal's root commit that names the previous journal's tip. */
-export const PREVIOUS_TIP = "Coordination-Kit-Previous-Tip";
+const PREVIOUS_TIP = "Coordination-Kit-Previous-Tip";
 const same = (left: unknown, right: unknown) => canonicalJson(left) === canonicalJson(right);
 
 /** An item's entries by their store key: one start and one close per item, else by content. */
@@ -70,6 +70,35 @@ export function combine(base: Item | undefined, local: Item, remote: Item): Item
   return remoteAdded && localAdded ? undefined : union(remote, local);
 }
 
+/** Refuse a published journal that dropped an item this clone saw published. */
+function requireHistory(base: Journal, remote: Journal): void {
+  for (const id of base.keys()) {
+    if (!remote.has(id)) {
+      throw new ReasonedStoreError(
+        "work-journal-history-lost",
+        `the published journal dropped ${id}, which this clone saw published`,
+      );
+    }
+  }
+}
+
+/** The IDs of the items that name each item of their own app as their parent. */
+function childrenByParent(items: readonly Item[]): Map<string, Set<string>> {
+  const children = new Map<string, Set<string>>();
+  for (const item of items) {
+    for (const { data } of item.entries) {
+      const parent = data.parent as { repository: string; id: string } | undefined;
+      if (parent?.repository === item.repository) {
+        if (!children.has(parent.id)) {
+          children.set(parent.id, new Set());
+        }
+        children.get(parent.id)!.add(item.id);
+      }
+    }
+  }
+  return children;
+}
+
 /** How `work sync --resolve` settles a conflicting item. */
 export type Resolution = "local" | "published";
 
@@ -109,14 +138,7 @@ export function reconcile(
   const resolved = new Set<string>();
   // A restarted journal starts without the old one's items; any other remote keeps every item.
   if (options.restarted !== true) {
-    for (const id of base.keys()) {
-      if (!remote.has(id)) {
-        throw new ReasonedStoreError(
-          "work-journal-history-lost",
-          `the published journal dropped ${id}, which this clone saw published`,
-        );
-      }
-    }
+    requireHistory(base, remote);
   }
   for (const [id, item] of local) {
     if (exists(id) === false) {
@@ -158,19 +180,7 @@ export function reconcile(
     }
   }
   // A dependent must never become attached to the other side's contested ID.
-  const children = new Map<string, Set<string>>();
-  for (const item of [...local.values(), ...remote.values()]) {
-    for (const { data } of item.entries) {
-      const parent = data.parent as { repository: string; id: string } | undefined;
-      const deps = parent?.repository === item.repository ? [parent.id] : [];
-      for (const dep of deps) {
-        if (!children.has(dep)) {
-          children.set(dep, new Set());
-        }
-        children.get(dep)!.add(item.id);
-      }
-    }
-  }
+  const children = childrenByParent([...local.values(), ...remote.values()]);
   for (const id of diverged) {
     conflicts.add(id);
   }

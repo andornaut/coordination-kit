@@ -31,8 +31,8 @@ const OUTSIDE_NODE = {
 };
 
 // The layers of src/, lowest first, each a list of top-level folders. "" is the modules directly
-// in src/: the CLI entry points and the public build barrels. A module imports only its own layer
-// or a lower one, type-only imports and re-exports included; tests are exempt.
+// in src/: the CLI entry points. A module imports only its own layer or a lower one, type-only
+// imports and re-exports included; tests are exempt.
 const LAYERS = [
   ["core"],
   ["registry"],

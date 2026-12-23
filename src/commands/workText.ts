@@ -1,5 +1,14 @@
 // The text forms of the `work` verbs: what happened to the named item, then the next command.
-import { counted, indented, nextLine, oneLine, textOf } from "../core/cli/text.ts";
+import type { Rendered } from "../core/cli/io.ts";
+import {
+  counted,
+  indented,
+  nextLine,
+  oneLine,
+  problemLine,
+  textOf,
+  withCauses,
+} from "../core/cli/text.ts";
 import type { runAiReview } from "../work/aiReview.ts";
 import type { SyncNote, SyncResult } from "../work/journalSync.ts";
 import type {
@@ -32,54 +41,76 @@ type Written = ReturnType<typeof workDrop> & Synced;
 
 const name = ({ app, id }: Item) => `${app}:${id}`;
 
-/** The items a sync left out, each with what settles it. */
-function unsyncedLines(
+/** The items a sync left out, each with what settles it, as the causes of an incomplete sync. */
+function unsyncedCauses(
   app: string,
   { conflicts, invalid }: Pick<SyncResult, "conflicts" | "invalid">,
 ) {
   return [
-    ...conflicts.map(
-      (id) =>
-        `Conflict in ${app}:${id}: work sync ${app} --resolve ${id}=local, or ${id}=published`,
+    ...conflicts.map((id) =>
+      problemLine(
+        "error",
+        `${app}:${id}`,
+        `the local and the published item differ: work sync ${app} --resolve ${id}=local, or ${id}=published`,
+        "work-journal-conflict",
+      ),
     ),
-    ...invalid.map(({ id, message }) => `Not synced ${app}:${id}: ${oneLine(message)}`),
+    ...invalid.map(({ code, id, message }) =>
+      problemLine("error", `${app}:${id}`, `not synced: ${message}`, code),
+    ),
   ];
 }
 
-/** What the sync after a change left to do; nothing when it synced or the app does not sync. */
-function syncLines(app: string, sync: SyncNote | null): string[] {
-  if (sync === null || sync.status === "synced") {
+/** The note of a change whose sync waits for the next work command; it is recorded and not lost. */
+function syncLines(sync: SyncNote | null): string[] {
+  if (sync === null || !("code" in sync) || sync.status !== "pending") {
     return [];
   }
-  if (!("code" in sync)) {
-    return unsyncedLines(app, sync);
-  }
   const cause = `${sync.code}${sync.reason === undefined ? "" : `: ${oneLine(sync.reason)}`}`;
-  return [
-    sync.status === "pending"
-      ? `Recorded here; the next work command shares it (${cause})`
-      : `Recorded here but not shared (${cause})`,
-  ];
+  return [`Recorded here; the next work command shares it (${cause})`];
+}
+
+/** Why the sync after a change did not share it; nothing when it synced, waits or is off. */
+function syncCauses(app: string, sync: SyncNote | null): string[] {
+  if (sync === null || sync.status === "synced" || sync.status === "pending") {
+    return [];
+  }
+  return "code" in sync
+    ? [
+        problemLine(
+          "error",
+          app,
+          `recorded here but not shared: ${sync.reason ?? sync.code}`,
+          sync.code,
+        ),
+      ]
+    : unsyncedCauses(app, sync);
 }
 
 /** The text of a change: its line, then the notice, the sync and the next command. */
-function changed(result: Written, line: string): string {
+function changed(result: Written, line: string): Rendered {
   const { app, next, notice, sync } = result;
-  return textOf([
-    line,
-    ...(notice === undefined ? [] : [`Sent ${notice.recipient} a message about it`]),
-    ...syncLines(app, sync),
-    ...nextLine(next),
-  ]);
+  return withCauses(
+    [
+      line,
+      ...(notice === undefined ? [] : [`Sent ${notice.recipient} a message about it`]),
+      ...syncLines(sync),
+      ...nextLine(next),
+    ],
+    syncCauses(app, sync),
+  );
 }
 
-export function newText(result: Awaited<ReturnType<typeof workNew>> & Synced): string {
+export function newText(result: Awaited<ReturnType<typeof workNew>> & Synced): Rendered {
   const { app, next, path, status, sync } = result;
-  return textOf([
-    `Wrote ${name(result)}, ${status}, to ${path}`,
-    ...syncLines(app, sync),
-    ...nextLine(`commit the file on the default branch, then ${next}`),
-  ]);
+  return withCauses(
+    [
+      `Wrote ${name(result)}, ${status}, to ${path}`,
+      ...syncLines(sync),
+      ...nextLine(`commit the file on the default branch, then ${next}`),
+    ],
+    syncCauses(app, sync),
+  );
 }
 
 type Placed = Pick<Awaited<ReturnType<typeof workTake>>, "assignee" | "branch" | "worktree">;
@@ -92,22 +123,25 @@ function worktreeLines({ branch, worktree }: Placed): string[] {
       : [];
 }
 
-export function takeText(result: Awaited<ReturnType<typeof workTake>> & Synced): string {
+export function takeText(result: Awaited<ReturnType<typeof workTake>> & Synced): Rendered {
   const { app, assignee, duplicate, next, sync } = result;
-  return textOf([
-    `${assignee!.session} ${duplicate ? "already has" : "has"} ${name(result)}`,
-    ...worktreeLines(result),
-    ...syncLines(app, sync),
-    ...nextLine(next),
-  ]);
+  return withCauses(
+    [
+      `${assignee!.session} ${duplicate ? "already has" : "has"} ${name(result)}`,
+      ...worktreeLines(result),
+      ...syncLines(sync),
+      ...nextLine(next),
+    ],
+    syncCauses(app, sync),
+  );
 }
 
-export function dropText(result: Written): string {
+export function dropText(result: Written): Rendered {
   const item = name(result);
   return changed(result, result.duplicate ? `No session has ${item}` : `Dropped ${item}`);
 }
 
-export function blockText(result: Awaited<ReturnType<typeof workBlock>> & Synced): string {
+export function blockText(result: Awaited<ReturnType<typeof workBlock>> & Synced): Rendered {
   const { duplicate, record } = result;
   return changed(
     result,
@@ -115,12 +149,12 @@ export function blockText(result: Awaited<ReturnType<typeof workBlock>> & Synced
   );
 }
 
-export function unblockText(result: Written): string {
+export function unblockText(result: Written): Rendered {
   const item = name(result);
   return changed(result, result.duplicate ? `${item} is not blocked` : `Unblocked ${item}`);
 }
 
-export function readyText(result: Written): string {
+export function readyText(result: Written): Rendered {
   const item = name(result);
   return changed(
     result,
@@ -130,7 +164,7 @@ export function readyText(result: Written): string {
   );
 }
 
-export function closeText(result: Awaited<ReturnType<typeof workClose>> & Synced): string {
+export function closeText(result: Awaited<ReturnType<typeof workClose>> & Synced): Rendered {
   const item = name(result);
   if (!("ci" in result)) {
     const { duplicate, record } = result;
@@ -145,27 +179,40 @@ export function closeText(result: Awaited<ReturnType<typeof workClose>> & Synced
     ci.sha === commit
       ? `its released commit ${released}`
       : `the later commit ${short(ci.sha)}, as its released commit ${released} has no runs,`;
-  return textOf([
-    `${item} stays open: CI on ${where} ${ci.state === "failed" ? "failed" : "has not finished"}`,
-    ...ci.runs
-      .filter(({ state }) => state !== "passed")
-      .map((run) => `- ${oneLine(run.name)}: ${run.state}`),
-    ...syncLines(app, sync),
-    ...nextLine(`${next}, once CI passes`),
-  ]);
+  // Nothing was closed: the runs that did not pass are the causes.
+  return withCauses(
+    [...syncLines(sync), ...nextLine(`${next}, once CI passes`)],
+    [
+      problemLine(
+        "error",
+        item,
+        `stays open: CI on ${where} ${ci.state === "failed" ? "failed" : "has not finished"}`,
+      ),
+      ...ci.runs
+        .filter(({ state }) => state !== "passed")
+        .map((run) => problemLine("error", item, `CI run ${run.name}: ${run.state}`)),
+      ...syncCauses(app, sync),
+    ],
+  );
 }
 
 type Review = ReturnType<typeof runAiReview>;
 type Report = Extract<Review, { reports: unknown }>["reports"][number];
 
+/** A reviewer's findings as problem lines, each with its evidence, or why the reviewer failed. */
 function reportLines(report: Report): string[] {
   if ("error" in report) {
     const { error, hint, name, reason } = report;
-    const cause = [error, reason, hint].filter((part) => part !== undefined && part !== "");
-    return [`- ${name} failed: ${oneLine(cause.join(": "))}`];
+    const cause = [reason, hint].filter((part) => part !== undefined && part !== "");
+    return [problemLine("error", name, `the reviewer failed: ${cause.join(": ") || error}`, error)];
   }
   return report.findings.flatMap(({ description, evidence, id, location, severity }) => [
-    `- ${severity} ${oneLine(id)} at ${oneLine(location)}, from ${report.name}: ${oneLine(description)}`,
+    problemLine(
+      severity === "blocking" ? "error" : "warning",
+      location,
+      `${description}, from ${report.name}`,
+      oneLine(id),
+    ),
     ...indented(evidence),
   ]);
 }
@@ -245,14 +292,16 @@ export function historyText(result: ReturnType<typeof workHistoryOf>): string {
   ]);
 }
 
-export function syncText(result: SyncResult): string {
+export function syncText(result: SyncResult): Rendered {
   const { items, newJournal, repository, resolved } = result;
-  return textOf([
-    `Synced ${counted(items, "work item").toLowerCase()} of ${repository}`,
-    ...(newJournal === null ? [] : ["The shared journal was restarted from these items"]),
-    ...(resolved.length === 0 ? [] : [`Settled: ${resolved.join(", ")}`]),
-    ...unsyncedLines(repository, result),
-  ]);
+  return withCauses(
+    [
+      `Synced ${counted(items, "work item").toLowerCase()} of ${repository}`,
+      ...(newJournal === null ? [] : ["The shared journal was restarted from these items"]),
+      ...(resolved.length === 0 ? [] : [`Settled: ${resolved.join(", ")}`]),
+    ],
+    unsyncedCauses(repository, result),
+  );
 }
 
 interface ListedItem extends Item {
@@ -263,14 +312,39 @@ interface ListedItem extends Item {
   readonly title: string | null;
 }
 
-/** One line per item, then what could not be read and whether other apps are left out. */
-export function listText(result: {
+/** Each app and the store that could not be read, with its reason. */
+function unread({ apps, store }: Pick<Listing, "apps" | "store">): string[] {
+  const because = (reason?: string | null) => (reason == null ? "" : ` (${oneLine(reason)})`);
+  return [
+    ...apps
+      .filter(({ status }) => status === "unavailable")
+      .map(({ app, reason }) => `${app}${because(reason)}`),
+    ...(store.status === "unavailable" ? [`the store${because(store.reason)}`] : []),
+  ];
+}
+
+interface Listing {
+  readonly apps: readonly {
+    readonly app: string;
+    readonly status: string;
+    readonly reason: string | null;
+  }[];
   readonly complete: boolean;
   readonly items: readonly ListedItem[];
+  /** The TEXT the items match; absent or null for a list by state. */
+  readonly query?: string | null;
+  readonly store: { readonly status: string; readonly reason?: string };
   readonly [otherApps]: boolean;
-}): string {
+}
+
+/**
+ * The count, with the TEXT the items match, one line per item, then what could not be read and
+ * whether other apps are left out.
+ */
+export function listText(result: Listing): string {
+  const matching = result.query == null ? "" : ` matching ${JSON.stringify(result.query)}`;
   return textOf([
-    counted(result.items.length, "work item"),
+    `${counted(result.items.length, "work item")}${matching}`,
     ...result.items.map((item) => {
       const { assignee, blocked, closedAt, milestone, title } = item;
       const facts = [
@@ -283,7 +357,7 @@ export function listText(result: {
       ];
       return `- ${name(item)} ${facts.join(", ")}: ${oneLine(title ?? "untitled")}`;
     }),
-    ...(result.complete ? [] : ["Incomplete: an app or the store could not be read"]),
+    ...(result.complete ? [] : [`Incomplete: could not read ${unread(result).join(", ")}`]),
     ...(result[otherApps] ? ["Only this app's items; --all lists every app's"] : []),
   ]);
 }

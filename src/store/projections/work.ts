@@ -44,7 +44,6 @@ function touch(
     ...index.get("work", key),
     ...changes,
     updated_at: event.at,
-    updated_seq: event.seq,
   };
   const state =
     row.finished_at != null
@@ -159,5 +158,4 @@ export const WORK_PROJECTION: Projection = {
     "work.taken": taken,
     "work.unblocked": (index, event) => touch(index, event, { block: null }),
   },
-  tables: ["work"],
 };

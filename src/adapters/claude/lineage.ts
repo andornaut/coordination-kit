@@ -6,7 +6,7 @@
 import { closeSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
-import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
+import { CONVERSATION_ID_PATTERN, isRecord } from "../../core/validate.ts";
 
 /** The most transcript bytes read for the header. */
 const HEADER_LIMIT = 64 * 1024;
@@ -67,14 +67,13 @@ function headerRecords(path: string): Record<string, unknown>[] | null {
     } catch {
       continue;
     }
-    if (typeof record !== "object" || record === null || Array.isArray(record)) {
+    if (!isRecord(record)) {
       continue;
     }
-    const { type } = record as { type?: unknown };
-    if (type === "user" || type === "assistant") {
+    if (record.type === "user" || record.type === "assistant") {
       return records;
     }
-    records.push(record as Record<string, unknown>);
+    records.push(record);
   }
   return complete ? records : null;
 }

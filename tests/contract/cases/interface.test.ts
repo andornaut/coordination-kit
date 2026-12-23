@@ -1,4 +1,4 @@
-// The output fields that interface 2 covers, as docs/reference/commands.md lists them, on the built
+// The output fields that interface 3 covers, as docs/reference/commands.md lists them, on the built
 // CLI. A field that disappears fails here: raise `coordinationKitInterface` in package.json. COVERAGE.md
 // names the tests of the covered fields this case leaves out.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -36,7 +36,7 @@ function missing(value: unknown, fields: readonly string[]): string[] {
   return fields.filter((field) => !has(value, field.split(".")));
 }
 
-it("prints every field that interface 2 covers", async () => {
+it("prints every field that interface 3 covers", async () => {
   const ws = workspace();
   const [tech, art] = [`${ws.game}/tech`, `${ws.game}/art`];
   ws.writeSessions([
@@ -67,10 +67,10 @@ it("prints every field that interface 2 covers", async () => {
     const manifest = JSON.parse(readFileSync(join(KIT_ROOT, "package.json"), "utf8")) as {
       coordinationKitInterface: number;
     };
-    expect(await covers(["--version", "--json"], ["version"])).toMatchObject({
+    expect(await covers(["--version"], ["version"])).toMatchObject({
       interface: manifest.coordinationKitInterface,
     });
-    expect(manifest.coordinationKitInterface).toBe(2);
+    expect(manifest.coordinationKitInterface).toBe(3);
 
     expect(await covers(["status"], [])).toMatchObject({ store: { status: "absent" } });
     const session = ["name", "harness", "conversation"];
@@ -92,7 +92,7 @@ it("prints every field that interface 2 covers", async () => {
     expect(await covers([...send, "--session", "fixture-tech"], sent)).toMatchObject({
       message: { id: KEYED },
     });
-    await covers([...send, "--from", "delivery-kit", "--to", ws.game, "--default-crew"], sent);
+    await covers([...send, "--from", "delivery-kit", "--to", ws.game], sent);
     const asker = { env: { CLAUDE_CODE_SESSION_ID: TECH } };
     await covers(["question", "open", "--title", "Proceed?"], [], asker);
 
@@ -132,7 +132,7 @@ it("prints every field that interface 2 covers", async () => {
       [...inSession(["id", "crew", "session", "state"], "questions[]")],
     );
     const report = [
-      ...["root", "filters.address", "store.status", "complete", "wakes.paused", "staleServers"],
+      ...["root", "filters.addresses", "store.status", "complete", "wakes.paused", "staleServers"],
       ...["pendingQuestions[].crew", "unread[].to"],
     ];
     expect(await covers(["status"], report)).toMatchObject({ store: { status: "available" } });

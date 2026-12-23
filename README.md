@@ -9,12 +9,12 @@ crews across one Git repository or the apps of a shared workspace.
 
 ## Stack
 
-| Layer | Project                                                               | Builds on                                     | Provides                                                      |
-| ----- | --------------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------- |
-| 4     | [Games Workspace](https://github.com/andornaut/games-workspace)       | Workspace Kit, Delivery Kit, Coordination Kit | The games workspace: crews, shared policies and operations    |
-| 3     | [Workspace Kit](https://github.com/andornaut/workspace-kit)           | Delivery Kit, Coordination Kit                | Agent sessions in tmux, instructions and the runner lifecycle |
-| 2     | [Delivery Kit](https://github.com/andornaut/delivery-kit)             | Coordination Kit                              | Scheduled, gated delivery of each app                         |
-| **1** | **[Coordination Kit](https://github.com/andornaut/coordination-kit)** | **None**                                      | **Crews, registry, messages, wakes and work records**         |
+| Layer | Project                                                               | Builds on                                     | Provides                                                              |
+| ----- | --------------------------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------- |
+| 4     | [Games Workspace](https://github.com/andornaut/games-workspace)       | Workspace Kit, Delivery Kit, Coordination Kit | The games workspace: crews, shared policies and operations            |
+| 3     | [Workspace Kit](https://github.com/andornaut/workspace-kit)           | Delivery Kit, Coordination Kit                | Agent sessions in tmux, startup instructions and the runner lifecycle |
+| 2     | [Delivery Kit](https://github.com/andornaut/delivery-kit)             | Coordination Kit                              | Scheduled, gated delivery of each app                                 |
+| **1** | **[Coordination Kit](https://github.com/andornaut/coordination-kit)** | **None**                                      | **Crews, registry, messages, wakes and work records**                 |
 
 ## Get started
 
@@ -27,8 +27,9 @@ These steps set up one project. To run several projects together, start with
 [Workspace Kit](https://github.com/andornaut/workspace-kit#get-started). To join a workspace that already uses
 Coordination Kit, run `crew join` in it.
 
-You need Node 24.21.0 or later, Git, `flock` and `curl`. Run the commands in the project's primary checkout, which
-needs a Git remote.
+You need Node 24.24.0 or later, Git, `flock` and `curl`. Run the commands in the project's primary checkout, which
+needs a Git remote whose HEAD ref names the default branch. A clone has one; after `git remote add`, run
+`git remote set-head origin --auto`.
 
 1. Verify the latest release and install it. Projects without a `package.json` get one, which pins the kit.
 
@@ -44,12 +45,13 @@ needs a Git remote.
    ) && npm install --save-dev --ignore-scripts "$release/coordination-kit-$version.tgz"
    ```
 
-2. Ignore the state, worktree and package folders, then set the project up. `SHORT` is a name of at most eight
-   characters.
+2. Ignore the state, worktree and package folders, then set the project up. The app takes the checkout
+   directory's name as its ID. An ID over eight characters also needs `--short SHORT`, a name of at most eight
+   lowercase letters, digits, dashes and underscores.
 
    ```sh
    printf '/.*-kit/\n.worktrees/\nnode_modules/\n' >> .gitignore
-   npx --no-install coordination-kit init --short SHORT
+   npx --no-install coordination-kit init
    ```
 
 3. Commit `coordination-kit.json`, `package.json`, `package-lock.json` and `.gitignore`, then check the setup:
@@ -58,8 +60,10 @@ needs a Git remote.
    npx --no-install coordination-kit check
    ```
 
-4. In the agent session that works on the project, run `npx --no-install coordination-kit crew join APP`. `init` prints
-   this command with the app's name.
+4. In the agent session that works on the project, run the `crew join` command that `init` printed. A Claude
+   session receives wakes once its MCP configuration starts the
+   [wake server](docs/reference/messages.md#wake-channel); without it, the session reads its messages with
+   `msg inbox`.
 
 [Getting started](docs/guides/getting-started.md) covers several crews, shared workspaces and the first work item.
 
@@ -98,7 +102,8 @@ The [documentation map](docs/README.md) adds a reading order and the work record
 
 ## Contribute
 
-The [development guide](docs/guides/development.md) covers local checks, the source layout and
+Set up a checkout with `npm ci --ignore-scripts && npm run prepare`. The
+[development guide](docs/guides/development.md) covers the checks, CI, the source layout and
 releases.
 
 ## Licence

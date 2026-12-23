@@ -10,7 +10,7 @@ import { isMain } from "./run.ts";
 /** The directories whose Markdown files must each be packaged or deliberately excluded. */
 const DOC_DIRS = ["docs", "docs/guides", "docs/reference", "docs/design"];
 
-export interface DocsFinding {
+interface DocsFinding {
   readonly path: string;
   readonly line?: number;
   readonly message: string;
@@ -93,10 +93,9 @@ export function docsFindings(root: string): DocsFinding[] {
     }
   }
   // A packaged directory is one that holds a packaged file, such as docs/reference/ for commands.md.
+  const included = manifestFiles(root).filter((entry) => !entry.startsWith("!"));
   const shipped = (target: string) =>
-    manifestFiles(root).some(
-      (entry) => !entry.startsWith("!") && (entry === target || entry.startsWith(`${target}/`)),
-    );
+    included.some((entry) => entry === target || entry.startsWith(`${target}/`));
   for (const doc of packaged) {
     const path = join(root, doc);
     if (!existsSync(path) || !statSync(path).isFile()) continue;

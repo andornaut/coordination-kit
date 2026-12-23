@@ -10,7 +10,7 @@ import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.t
 import { coordinatorConfig, TEST_CONTEXT, writeFixtureJson } from "../../core/testFixtures.ts";
 import { Store } from "../db.ts";
 import { openQuestion } from "../decisions/questions.ts";
-import { COORDINATOR, GAME, storeFixture, TECH } from "../testStore.ts";
+import { COORDINATOR, GAME, replayed, storeFixture, TECH } from "../testStore.ts";
 import { messageRows, messageStatus, sendMessage } from "./messages.ts";
 import { wakeFailureReportId, workspaceCoordinator } from "./recovery.ts";
 import { takeAll } from "./testInbox.ts";
@@ -76,9 +76,8 @@ describe("wake recovery", () => {
       outstandingWake(store, TECH_CREW, { conversation: TECH, session: TECH_SESSION }),
     ).toBeNull();
     expect(await send(TECH_CREW)).toMatchObject({ status: "failed" });
-    store.rebuild();
     expect(
-      outstandingWake(store, TECH_CREW, { conversation: TECH, session: TECH_SESSION }),
+      outstandingWake(replayed(store), TECH_CREW, { conversation: TECH, session: TECH_SESSION }),
     ).toBeNull();
   });
 
@@ -104,7 +103,7 @@ describe("wake recovery", () => {
       outcome: "refused",
     });
     const wakes = [...failed, refused].map(({ wake }) => wake!);
-    const first = wakeFailureReportId(TECH_CREW, 0);
+    const first = wakeFailureReportId(TECH_CREW, null);
     expect(reports().map(({ id }) => id)).toEqual([first]);
     const report = messageRows(store, "game-coordinator").find(({ id }) => id === first)!;
     expect(report.body).toContain(`Wakes for ${TECH_CREW} keep failing: 3 refused or failed`);
@@ -136,17 +135,16 @@ describe("wake recovery", () => {
     expect(reports()).toHaveLength(1);
 
     takeAll(store, TECH_ACTOR);
-    const epoch = store.events({ kinds: ["msg.taken"] }).at(-1)!.seq;
+    const epoch = store.events({ kinds: ["msg.taken"] }).at(-1)!.key;
     await send(TECH_CREW);
     await send(TECH_CREW);
     expect(reports()).toHaveLength(1);
     await send(TECH_CREW);
     expect(reports().map(({ id }) => id)).toEqual([first, wakeFailureReportId(TECH_CREW, epoch)]);
 
-    const projected = store.index.get("wake_failures", [TECH_CREW]);
-    store.index.remove("wake_failures", [TECH_CREW]);
-    store.rebuild();
-    expect(store.index.get("wake_failures", [TECH_CREW])).toEqual(projected);
+    expect(replayed(store).index.get("wake_failures", [TECH_CREW])).toEqual(
+      store.index.get("wake_failures", [TECH_CREW]),
+    );
   });
 
   it("never counts wakes refused by the recipient's own question or a wake pause", async () => {
@@ -162,8 +160,7 @@ describe("wake recovery", () => {
     await refused("recipient-question-pending");
     expect(reports()).toEqual([]);
     expect(store.index.get("wake_failures", [TECH_CREW])).toBeUndefined();
-    store.rebuild();
-    expect(store.index.get("wake_failures", [TECH_CREW])).toBeUndefined();
+    expect(replayed(store).index.get("wake_failures", [TECH_CREW])).toBeUndefined();
     store.close();
   });
 
@@ -207,7 +204,7 @@ describe("wake recovery", () => {
     expect(workspaceCoordinator(unregistered)).toBeNull();
     expect(workspaceCoordinator(restoreRootApp())).toBe("game-coordinator");
     await send(TECH_CREW);
-    expect(reports().map(({ id }) => id)).toEqual([wakeFailureReportId(TECH_CREW, 0)]);
+    expect(reports().map(({ id }) => id)).toEqual([wakeFailureReportId(TECH_CREW, null)]);
     store.close();
   });
 });

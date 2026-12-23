@@ -4,11 +4,19 @@ import { TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { Store } from "../db.ts";
 import { listQuestions, openQuestion } from "../decisions/questions.ts";
 import { closeMessage, sendMessage } from "../messages/messages.ts";
+import { wakeFailureReportId } from "../messages/recovery.ts";
 import { takeAll } from "../messages/testInbox.ts";
+import { isCurrentWorkAction, sendWorkAction } from "../messages/workActions.ts";
 import { recordSession } from "../sessions/sessions.ts";
 import { GAME, storeFixture, TECH } from "../testStore.ts";
 import { takeAs } from "../work-records/testWork.ts";
-import { finishWork, readWorkRecords } from "../work-records/work.ts";
+import {
+  blockWork,
+  finishWork,
+  readWorkRecord,
+  readWorkRecords,
+  unblockWork,
+} from "../work-records/work.ts";
 import { storePrune } from "./prune.ts";
 
 const COORDINATOR = {
@@ -92,5 +100,76 @@ describe("store prune", () => {
     reader.close();
     const again = await storePrune({ ...TEST_CONTEXT, layout });
     expect(again.events).toEqual({ after: kept.length, before: kept.length });
+  });
+
+  // Prune renumbers the events it keeps, so nothing recorded may be named by a sequence number.
+  const send = (store: Store, n: number) =>
+    sendMessage(store, COORDINATOR, { body: `Message ${n}.`, id: id(n), to: TECH_ACTOR.crew });
+
+  it("records a take once the journal grows back to the length it had at a kept take", async () => {
+    const { layout } = storeFixture();
+    const store = Store.forLayout(TEST_CONTEXT, layout);
+    for (const n of [1, 2, 3, 4, 5]) {
+      send(store, n);
+    }
+    takeAll(store, TECH_ACTOR);
+    const epoch = store.index.get("wake_failures", [TECH_ACTOR.crew])!.read_key as string;
+    for (const n of [1, 2, 3, 4]) {
+      closeMessage(store, TECH_ACTOR, id(n));
+    }
+    await storePrune({ ...TEST_CONTEXT, layout });
+    store.refresh();
+    expect(store.head().seq).toBe(2);
+    // The crew's pull epoch, which names its wake failure report, is the same after the prune.
+    const after = store.index.get("wake_failures", [TECH_ACTOR.crew])!.read_key as string;
+    expect(wakeFailureReportId(TECH_ACTOR.crew, after)).toBe(
+      wakeFailureReportId(TECH_ACTOR.crew, epoch),
+    );
+    for (const n of [6, 7, 8]) {
+      send(store, n);
+    }
+    expect(store.head().seq).toBe(5);
+    takeAll(store, TECH_ACTOR);
+    expect(store.index.get("messages", [id(6)])?.state).toBe("taken");
+    expect(store.head().seq).toBe(6);
+    store.close();
+  });
+
+  it("records a work transition and keeps its notice current after a prune", async () => {
+    const { layout } = storeFixture();
+    const store = Store.forLayout(TEST_CONTEXT, layout);
+    const work = ref("adw-0001");
+    takeAs(store, TECH_ACTOR, { owner: TECH_ACTOR.crew, parent: null, ref: work });
+    for (const n of [1, 2, 3]) {
+      send(store, n);
+      closeMessage(store, TECH_ACTOR, id(n));
+    }
+    const block = (reason: string) =>
+      store.transaction(() => {
+        blockWork(store, TECH_ACTOR, { owner: COORDINATOR.crew, reason, ref: work });
+        return sendWorkAction(store, TECH_ACTOR, work, "blocked", COORDINATOR.crew);
+      });
+    const current = (notice: string) =>
+      isCurrentWorkAction(store, store.index.get("messages", [notice])!);
+    const first = block("first");
+    expect(current(first)).toBe(true);
+    unblockWork(store, TECH_ACTOR, { ref: work });
+    expect(current(first)).toBe(false);
+    await storePrune({ ...TEST_CONTEXT, layout });
+    store.refresh();
+    // The notice of the cleared block still reads as no longer current.
+    expect(current(first)).toBe(false);
+    for (const n of [4, 5, 6]) {
+      send(store, n);
+    }
+    // The journal is as long as it was at the first block: the second gets its own notice.
+    const second = block("second");
+    expect(second).not.toBe(first);
+    expect(current(second)).toBe(true);
+    const cleared = unblockWork(store, TECH_ACTOR, { ref: work });
+    expect(cleared.duplicate).toBe(false);
+    expect(readWorkRecord(store, work)?.block).toBeNull();
+    expect(current(second)).toBe(false);
+    store.close();
   });
 });

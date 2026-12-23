@@ -1,7 +1,7 @@
 // Scratch coordinator trees with a registry for the store tests. Synthetic IDs only.
 import type { RpcClient } from "../adapters/codex/rpc.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
-import { makeFixture, TEST_CONTEXT } from "../core/testFixtures.ts";
+import { makeFixture, TEST_CLOCK, TEST_CONTEXT } from "../core/testFixtures.ts";
 import { registerSessions, type SessionInput } from "../registry/testRegistry.ts";
 import { Store } from "./db.ts";
 
@@ -31,6 +31,11 @@ export function storeFixture(change?: (sessions: SessionInput[]) => void): Store
   change?.(sessions);
   registerSessions(layout, sessions);
   return { base, layout, root };
+}
+
+/** A new store that projects the events of `store` again. */
+export function replayed(store: Store): Store {
+  return Store.fromEvents(TEST_CLOCK, store.events());
 }
 
 interface FakeCodex {

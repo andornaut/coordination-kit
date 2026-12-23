@@ -121,7 +121,6 @@ describe("per-message wake status", () => {
     withStore(layout, (store) => {
       // An ambiguous wake never counts toward the failed-wake streak.
       expect(store.index.get("wake_failures", [ART_CREW])).toBeUndefined();
-      store.rebuild();
     });
     expect((await storePeekMessage(sender, FIRST)).wake).toEqual(ambiguous.wake.evidence);
     expect((await storePeekMessage(sender, SECOND)).wake).toEqual(coalesced.wake.evidence);

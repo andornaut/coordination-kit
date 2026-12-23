@@ -2,34 +2,34 @@
 // `work new` writes. Each verb names the item as `APP:ID`, or as `ID` in the app holding the
 // working directory (or the only app).
 import { parseAddress } from "../core/address.ts";
-import type { Handler, Io } from "../core/cli/io.ts";
+import type { Handler, Io, Rendered } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { findNamedWork } from "../core/discovery.ts";
-import { type GitRunner, localGit } from "../core/git.ts";
+import { localGit } from "../core/git.ts";
+import { WORK_ID } from "../core/ids.ts";
 import { readRegistry } from "../registry/store.ts";
 import {
   CLOSED,
   collectInventory,
   incomplete,
   type InventoryItem,
-  statusStoreFailure,
+  inventoryStoreFailure,
   type WorkInventory,
-} from "../status/collect.ts";
-import { storeUnavailableReason } from "../status/sources.ts";
+} from "../status/inventory.ts";
 import { journalRenames } from "../store/context.ts";
 import { namedStates, type RunState, shownRunning } from "../store/sessions/running.ts";
 import { ensure, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
 import { aiReviewSucceeded, runAiReview } from "../work/aiReview.ts";
-import { type App, appAt, type ItemRef, listApps, resolveItem } from "../work/apps.ts";
+import { type App, appAt, isWorkRef, type ItemRef, listApps, resolveItem } from "../work/apps.ts";
 import { CI_TIMEOUT_MAX_SECONDS, CI_TIMEOUT_SECONDS, defaultBranchCi } from "../work/ci.ts";
 import type { WorkContext } from "../work/context.ts";
 import { syncAfter, syncNeedsHandling, type SyncNote } from "../work/journalSync.ts";
 import {
-  wakeWorkNotice,
   workBlock as blockFile,
   workClose as closeFile,
   workDrop as dropFile,
+  workFileMissing,
   workHistoryOf,
   workReady as readyFile,
   workReviewSettings,
@@ -50,6 +50,7 @@ import {
   Usage,
   type Values,
   verbFamily,
+  wellFormed,
 } from "./args.ts";
 import {
   blockText,
@@ -87,7 +88,6 @@ export const WORK_READY_OPTIONS = {
   summary: { type: "string" },
 } as const;
 export const WORK_CLOSE_OPTIONS = { "ci-timeout": { type: "string" } } as const;
-export const WORK_ITEM_OPTIONS = {} as const;
 export const WORK_SYNC_OPTIONS = { resolve: { multiple: true, type: "string" } } as const;
 export const WORK_LIST_OPTIONS = {
   all: { type: "boolean" },
@@ -96,36 +96,11 @@ export const WORK_LIST_OPTIONS = {
   state: { type: "string" },
 } as const;
 
-/** A linked worktree as the root would select a separate store: the root is the primary checkout. */
-function primaryRoot(git: GitRunner, root: string): void {
-  let linked: boolean;
-  try {
-    const [gitDir, common] = git(root, [
-      "rev-parse",
-      "--path-format=absolute",
-      "--git-dir",
-      "--git-common-dir",
-    ])
-      .trim()
-      .split("\n");
-    linked = gitDir !== common;
-  } catch {
-    return;
-  }
-  if (linked) {
-    throw new ReasonedStoreError(
-      "app-primary-root-required",
-      "use --root with the primary checkout",
-    );
-  }
-}
-
 export function workContext(io: Io, root: string): WorkContext {
   const git = localGit(io.env);
-  primaryRoot(git, root);
   const layout = loadLayout(root);
   return {
-    apps: listApps(git, layout, journalRenames(io.env, layout)),
+    apps: listApps(git, layout, journalRenames(layout)),
     clock: systemClock,
     cwd: io.cwd,
     ...(io.entry === undefined ? {} : { entry: io.entry }),
@@ -137,21 +112,30 @@ export function workContext(io: Io, root: string): WorkContext {
 
 const work = verbFamily(workContext);
 
+/** A work reference given as `what`, well formed: a malformed one is a usage error. */
+function workRef(what: string, value: string): string {
+  return wellFormed(what, value, isWorkRef, "[APP:]ID, such as ck-0001");
+}
+
 /** A verb over the work-file item its one positional names. */
 function verb<Result>(
   command: string,
   options: Options,
   action: (context: WorkContext, values: Values, item: ItemRef) => Result | Promise<Result>,
-  render: (result: Result) => string,
+  render: (result: Result) => string | Rendered,
   outcome?: (result: Result) => Outcome,
 ) {
   return work(
     command,
     options,
     async (context, values, [id]): Promise<Result> =>
-      action(context, values, resolveItem(context.git, context.apps, context.cwd, id!)),
-    render as (result: unknown) => string,
-    1,
+      action(
+        context,
+        values,
+        resolveItem(context.git, context.apps, context.cwd, workRef("WORK", id!)),
+      ),
+    render as (result: unknown) => string | Rendered,
+    ["WORK"],
     outcome,
   );
 }
@@ -166,7 +150,7 @@ function transition<Result extends object>(
   command: string,
   options: Options,
   action: (context: WorkContext, values: Values, item: ItemRef) => Result | Promise<Result>,
-  render: (result: Result & Synced) => string,
+  render: (result: Result & Synced) => string | Rendered,
   outcome?: (result: Result) => Outcome,
 ) {
   return verb<Result & Synced>(
@@ -198,7 +182,7 @@ function syncOutcome<Result extends Synced>(
 }
 
 /**
- * The owner address, `APP/CREW` or `APP` of a single-crew app, resolved to a crew key of the
+ * The owner address, `APP/CREW` or `APP` for the app's default crew, resolved to a crew key of the
  * item's app; without one, the app's default crew.
  */
 function ownerOf(app: App, value: string | undefined): string {
@@ -215,8 +199,19 @@ export const workNew = work(
   "work new",
   WORK_NEW_OPTIONS,
   async (context, values, [id]) => {
-    const item = resolveItem(context.git, context.apps, context.cwd, id!);
-    const aiReview = text(values, "ai-review");
+    const newId = wellFormed(
+      "WORK",
+      id!,
+      (value) => isWorkRef(value) && WORK_ID.test(value.slice(value.indexOf(":") + 1)),
+      "[APP:]PREFIX-NNNN: a prefix, a dash and four or more digits, such as ck-0001",
+    );
+    const item = resolveItem(context.git, context.apps, context.cwd, newId);
+    const review = text(values, "ai-review");
+    const aiReview =
+      review === undefined
+        ? undefined
+        : (wellFormed("--ai-review", review, /^(required|off)$/, "required or off") as
+            "required" | "off");
     const approved = text(values, "approved");
     const created = await createWork(context, item, {
       ...(aiReview === undefined ? {} : { aiReview }),
@@ -228,7 +223,7 @@ export const workNew = work(
     return withSync(context, item, created);
   },
   newText,
-  1,
+  ["WORK"],
   (result) => syncOutcome(result),
 );
 
@@ -239,7 +234,7 @@ export const workTake = transition(
     const parent = text(values, "parent");
     const session = text(values, "session");
     return takeFile(context, item, {
-      ...(parent === undefined ? {} : { parent }),
+      ...(parent === undefined ? {} : { parent: workRef("--parent", parent) }),
       reassign: values.reassign === true,
       ...(session === undefined ? {} : { session }),
     });
@@ -249,18 +244,18 @@ export const workTake = transition(
 
 export const workDrop = transition(
   "work drop",
-  WORK_ITEM_OPTIONS,
+  {},
   (context, _values, item) => dropFile(context, item),
   dropText,
 );
 
 const filePath = verb(
   "work file",
-  WORK_ITEM_OPTIONS,
+  {},
   async (context, _values, item) => {
     const { workFile } = await showFile(context, item);
     if (workFile === null) {
-      throw new StoreError("work-file-missing");
+      throw workFileMissing(item.app, item.id);
     }
     return workFile.path;
   },
@@ -276,18 +271,17 @@ export const workBlock = transition(
   WORK_BLOCK_OPTIONS,
   (context, values, item) => {
     const owner = text(values, "owner");
-    const written = blockFile(context, item, {
+    return blockFile(context, item, {
       reason: required(values, "reason"),
       ...(owner === undefined ? {} : { owner }),
     });
-    return wakeWorkNotice(context, written);
   },
   blockText,
 );
 
 export const workUnblock = transition(
   "work unblock",
-  WORK_ITEM_OPTIONS,
+  {},
   (context, _values, item) => unblockFile(context, item),
   unblockText,
 );
@@ -296,7 +290,7 @@ export const workUnblock = transition(
 function evidenceRefs(values: Values): string[] {
   const refs = (values.evidence as string[] | undefined) ?? [];
   if (refs.length === 0) {
-    throw new Usage("--evidence is required", { kind: "missing", name: "evidence" });
+    throw new Usage("--evidence is required");
   }
   return refs;
 }
@@ -305,19 +299,16 @@ export const workReady = transition(
   "work ready",
   WORK_READY_OPTIONS,
   (context, values, item) =>
-    wakeWorkNotice(
-      context,
-      readyFile(context, item, {
-        evidence: evidenceRefs(values),
-        summary: required(values, "summary"),
-      }),
-    ),
+    readyFile(context, item, {
+      evidence: evidenceRefs(values),
+      summary: required(values, "summary"),
+    }),
   readyText,
 );
 
 export const workReview = verb(
   "work review",
-  WORK_ITEM_OPTIONS,
+  {},
   (context, _values, item) => {
     const result = runAiReview(workReviewSettings(context, item));
     return {
@@ -352,7 +343,7 @@ export const workClose = transition(
   "work close",
   WORK_CLOSE_OPTIONS,
   (context, values, item) => {
-    // `--ci-timeout DURATION`: how long to wait for CI in seconds, 0 to read it once.
+    // `--ci-timeout DURATION`: how long to wait for CI, 0 to read it once.
     const seconds =
       duration(values, "ci-timeout", CI_TIMEOUT_SECONDS * 1000, CI_TIMEOUT_MAX_SECONDS * 1000) /
       1000;
@@ -365,14 +356,14 @@ export const workClose = transition(
 
 export const workShow = verb(
   "work show",
-  WORK_ITEM_OPTIONS,
+  {},
   (context, _values, item) => showFile(context, item),
   showText,
 );
 
 export const workHistory = verb(
   "work history",
-  WORK_ITEM_OPTIONS,
+  {},
   (context, _values, item) => workHistoryOf(context, item),
   historyText,
 );
@@ -392,10 +383,10 @@ function listed(
   /** The error that made the store unavailable, if one did. */
   readonly failure: unknown;
 } {
-  const all = collectInventory({ git: context.git, io: context }, context.layout.root);
+  const all = collectInventory(context.git, context.layout.root);
   const of = ({ app }: { readonly app: string }) => only === undefined || app === only.id;
   const inventory = { apps: all.apps.filter(of), store: all.store };
-  const failure: unknown = all[statusStoreFailure];
+  const failure: unknown = all[inventoryStoreFailure];
   return {
     complete: !incomplete(inventory) && failure === undefined,
     failure,
@@ -489,11 +480,8 @@ export const workList = work(
       complete,
       [otherApps]: only !== undefined && context.apps.length > 1,
       schema: 1,
-      store:
-        failure === undefined || inventory.store.status === "unavailable"
-          ? inventory.store
-          : { reason: storeUnavailableReason(failure), status: "unavailable" },
-      ...(failure === undefined ? {} : { [statusStoreFailure]: failure }),
+      store: inventory.store,
+      ...(failure === undefined ? {} : { [inventoryStoreFailure]: failure }),
     };
     const selected = closed
       ? closedSince(items, from, audit)
@@ -529,6 +517,6 @@ export const workList = work(
     };
   },
   listText,
-  "optional",
-  (result) => (result.complete ? undefined : incompleteFailure(result[statusStoreFailure])),
+  ["[TEXT]"],
+  (result) => (result.complete ? undefined : incompleteFailure(result[inventoryStoreFailure])),
 );

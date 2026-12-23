@@ -1,0 +1,103 @@
+// An app's work files as committed on its default branch, read without touching the working tree.
+import { blobAt, type GitRunner, refTip } from "../core/git.ts";
+import { ReasonedStoreError, StoreError } from "../store/types.ts";
+import {
+  CONVENTION_FILE,
+  fieldIds,
+  type FrontMatterValue,
+  OPEN_STATUSES,
+  parseFrontMatter,
+} from "../workfiles/files.ts";
+import { type App, appGitFailed, defaultBranchRef, workDirectory, workFilePath } from "./apps.ts";
+import { errorText, failureReason } from "./failure.ts";
+
+export interface MainWorkFile {
+  readonly path: string;
+  readonly fields: Readonly<Record<string, FrontMatterValue>>;
+  readonly text: string;
+  readonly status: string | null;
+  readonly title: string | null;
+}
+
+/**
+ * `<app path>/docs/work/<id>.md` as committed on the checkout's default branch, or null when the
+ * checkout cannot be read, the branch has no commit or it has no such path. A path that is not a
+ * regular file, a file without valid front matter or naming another ID, and a Git failure reading
+ * it are `work-file-invalid`, whose reason names the cause.
+ */
+export function readMainWorkFile(git: GitRunner, app: App, id: string): MainWorkFile | null {
+  const path = workFilePath(app, id);
+  if (app.checkout === null) {
+    return null;
+  }
+  const ref = defaultBranchRef(app);
+  const invalid = (reason: string) =>
+    new ReasonedStoreError("work-file-invalid", failureReason(`${path} on ${ref}: ${reason}`));
+  let text: string | undefined | null;
+  try {
+    // An unborn or absent default branch holds no work files.
+    const tip = refTip(git, app.checkout, ref);
+    text = tip === undefined ? undefined : blobAt(git, app.checkout, tip, path);
+  } catch (error) {
+    if (error instanceof StoreError) {
+      throw error;
+    }
+    throw invalid(errorText(error));
+  }
+  if (text === undefined) {
+    return null;
+  }
+  if (text === null) {
+    throw invalid("not a regular file");
+  }
+  const parsed = parseFrontMatter(text);
+  if (parsed === null) {
+    throw invalid("no front matter");
+  }
+  if (parsed.problems.length > 0) {
+    throw invalid(parsed.problems.join("; "));
+  }
+  const { fields } = parsed;
+  const value = (key: string) => (typeof fields[key] === "string" ? fields[key] : null);
+  if (value("id") !== id) {
+    throw invalid(`id is ${value("id") ?? "missing"}, not ${id}`);
+  }
+  return { fields, path, status: value("status"), text, title: value("title") };
+}
+
+/** Whether a work file's status is one of an open item. */
+export function isOpen(status: string | null | undefined): boolean {
+  return (OPEN_STATUSES as readonly (string | null | undefined)[]).includes(status);
+}
+
+/**
+ * The work files on the app's local default branch whose `supersedes` (one ID or a list) names `id`, in ID
+ * order. One `git grep` for the ID narrows the candidates, which are then parsed. The item's own
+ * file always matches, so a failing grep is a checkout error.
+ */
+export function mainSuccessors(git: GitRunner, app: App, id: string): string[] {
+  const branch = defaultBranchRef(app);
+  const prefix = `${branch}:`;
+  const directory = `${workDirectory(app)}/`;
+  let listing: string;
+  try {
+    listing = git(app.checkout!, ["grep", "-z", "-l", "-F", "-e", id, branch, "--", directory]);
+  } catch (error) {
+    throw appGitFailed(error);
+  }
+  const stems = listing
+    .split("\0")
+    .filter((name) => name.startsWith(prefix))
+    .map((name) => name.slice(prefix.length))
+    .filter((path) => path.startsWith(directory))
+    .map((path) => path.slice(directory.length))
+    .filter((name) => /^[^/]+\.md$/.test(name) && name !== CONVENTION_FILE)
+    .map((name) => name.slice(0, -".md".length))
+    .filter((stem) => stem !== id);
+  return stems
+    .filter((stem) => {
+      const file = readMainWorkFile(git, app, stem);
+      return file !== null && fieldIds(file.fields.supersedes).includes(id);
+    })
+    .sort();
+}

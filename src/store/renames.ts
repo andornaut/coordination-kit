@@ -3,6 +3,8 @@
 // the sessions whose names it changed. Each read maps the structured fields that name an app, a
 // crew, a session or a work item through the renames recorded after the event. Free text, bodies
 // and evidence stay as recorded.
+import { appKey } from "../registry/store.ts";
+import type { ProjectionIndex } from "./projectionIndex.ts";
 import type { Json, JsonObject, StoredEvent } from "./types.ts";
 
 /** The journal event kind of one rename. */
@@ -218,7 +220,7 @@ export function renamePayload(renames: Renames, kind: string, payload: JsonObjec
 }
 
 /** Event keys that embed a name: `work.*:APP:WORK_ID`. */
-export function renameKey(renames: Renames, event: Pick<StoredEvent, "key" | "kind">): string {
+function renameKey(renames: Renames, event: Pick<StoredEvent, "key" | "kind">): string {
   const { key, kind } = event;
   if (kind.startsWith("work.") && key.startsWith(`${kind}:`)) {
     const rest = key.slice(kind.length + 1);
@@ -242,4 +244,28 @@ export function renameEvent(renames: Renames, event: StoredEvent): StoredEvent {
     key,
     payload,
   };
+}
+
+/** The projection columns that name the crew, or the repository, a row belongs to. */
+const OWNER_COLUMNS = {
+  messages: ["to_crew"],
+  questions: ["crew"],
+  sessions: ["crew"],
+  work: ["owner", "repository"],
+};
+
+/**
+ * Whether `name`, an app with its crews or one crew, owns a projection row: work records,
+ * questions, received messages or sessions. A name only ever used as a declared sender owns none.
+ */
+export function ownsProjectionRows(
+  index: ProjectionIndex,
+  kind: "app" | "crew",
+  name: string,
+): boolean {
+  const named = (value: unknown) =>
+    typeof value === "string" && (kind === "app" ? appKey(name, value) : value === name);
+  return Object.entries(OWNER_COLUMNS).some(([table, keys]) =>
+    index.rows(table).some((row) => keys.some((key) => named(row[key]))),
+  );
 }

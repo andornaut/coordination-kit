@@ -1,6 +1,4 @@
-// `crew list` and `wake pause|resume`: read-only crew and session launch facts, and pausing or
-// resuming workspace wakes. None needs a session.
-// `status` reports whether wakes are paused.
+// `crew list`: read-only crew and session launch facts. It needs no session.
 import { existsSync, realpathSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
@@ -8,15 +6,11 @@ import { mistralSessionView } from "../adapters/mistral/session.ts";
 import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import type { Frontend } from "../adapters/shared/process.ts";
 import { liveFrontend } from "../adapters/shared/wakeServer.ts";
-import { parseAddress, splitCrewKey } from "../core/address.ts";
+import { splitCrewKey } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { crewKeys } from "../core/configuration/config.ts";
 import { appInstructions, crewInstructions } from "../core/configuration/instructions.ts";
 import type { Layout } from "../core/configuration/layout.ts";
-import {
-  setWorkspaceWakePaused,
-  workspaceWakePaused,
-} from "../core/configuration/workspaceWake.ts";
 import { systemGit } from "../core/git.ts";
 import {
   claudeLaunchDirectory,
@@ -26,19 +20,12 @@ import {
 import { crewSessions, sessionBase } from "../registry/crews.ts";
 import type { Harness, Registry, SessionRecord } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
-import { withStore } from "../store/context.ts";
-import { Store } from "../store/db.ts";
-import { wakeOwner } from "../store/decisions/questionService.ts";
 import { ReasonedStoreError } from "../store/types.ts";
 import { listApps } from "../work/apps.ts";
-import { fail, parseOptions, usage } from "./args.ts";
-import { crewListText, pauseText, resumeText } from "./crewText.ts";
+import { crewListText } from "./crewText.ts";
 import { storeVerb } from "./store/context.ts";
 
-export const CREW_LIST_OPTIONS = {} as const;
-export const WAKE_OPTIONS = {} as const;
-
-export interface CrewListSession {
+interface CrewListSession {
   readonly name: string;
   readonly harness: Harness;
   readonly conversation: string;
@@ -96,7 +83,7 @@ export interface CrewList {
   readonly codexControlSocket: string;
   readonly apps: readonly {
     readonly app: string;
-    /** The app checkout's default branch, derived as `status` and `work` derive it. */
+    /** The app checkout's default branch, derived as the `work` verbs derive it. */
     readonly branch: string;
     readonly path: string | null;
     readonly short: string;
@@ -177,71 +164,9 @@ export function crewList(layout: Layout, registry: Registry, env: NodeJS.Process
   };
 }
 
-/**
- * The `CREW...` positionals of `crew check`: a malformed address is a usage error, reported before
- * the workspace is read.
- */
-export function crewAddresses(args: readonly string[]): string[] {
-  const { positionals } = parseOptions(CREW_LIST_OPTIONS, args, args.length);
-  for (const address of positionals) {
-    parseAddress(address);
-  }
-  return positionals;
-}
-
-/** Report a crew command failure by the one exit-code rule; an unknown app or crew refuses. */
-export function crewFailure(command: string, io: Parameters<Handler>[0], error: unknown): number {
-  return fail(io, error, (error) => usage(io, command, {}, error));
-}
-
 export const crewListCommand: Handler = storeVerb(
   "crew list",
-  CREW_LIST_OPTIONS,
+  {},
   ({ env, layout }) => crewList(layout, readRegistry(layout), env),
   crewListText,
-);
-
-export const wakePause: Handler = storeVerb(
-  "wake pause",
-  WAKE_OPTIONS,
-  async ({ layout }) => {
-    await setWorkspaceWakePaused(layout, true);
-    return { paused: workspaceWakePaused(layout) };
-  },
-  pauseText,
-);
-
-/**
- * Resume workspace wakes, then wake each crew's sessions that have messages waiting. The store
- * opens first, so a store that cannot be opened leaves wakes paused.
- */
-export const wakeResume: Handler = storeVerb(
-  "wake resume",
-  WAKE_OPTIONS,
-  async (context) => {
-    const { layout } = context;
-    const resume = async () => {
-      await setWorkspaceWakePaused(layout, false);
-      return workspaceWakePaused(layout);
-    };
-    // Without a store no message waits.
-    const existing = Store.readLayout(context, layout);
-    existing?.close();
-    if (existing === null) {
-      return { paused: await resume(), wakes: [] };
-    }
-    return withStore(context, async (store) => {
-      const paused = await resume();
-      const wakes = [];
-      for (const crew of paused ? [] : crewKeys(layout.config).sort()) {
-        // eslint-disable-next-line no-await-in-loop
-        const wake = await wakeOwner(context, store, crew);
-        if (wake.status !== "none") {
-          wakes.push({ crew, ...wake });
-        }
-      }
-      return { paused, wakes };
-    });
-  },
-  resumeText,
 );

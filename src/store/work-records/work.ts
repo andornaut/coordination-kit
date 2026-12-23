@@ -1,9 +1,11 @@
 // Work records over the store: take, drop, block, ready and finish for each work-file item, keyed
 // by (app, work ID); the key's field is `repository`, as events have always recorded it. The first
 // take records the start. A done finish records the released commit. Approval, owner and scope stay
-// in the work file on the app's `main`; the store holds only live progress and assignment. Every
+// in the work file on the app's default branch; the store holds only live progress and assignment. Every
 // function trusts its `actor`: the CLI identifies the caller and applies the owner and running
 // checks first (src/work/live.ts).
+
+import { randomUUID } from "node:crypto";
 
 import { WORK_ID } from "../../core/ids.ts";
 import type { Store } from "../db.ts";
@@ -20,7 +22,7 @@ import {
   type WorkRef,
 } from "../types.ts";
 
-export type WorkState = "recorded" | "started" | "blocked" | "ready" | "finished";
+type WorkState = "recorded" | "started" | "blocked" | "ready" | "finished";
 /** The statuses a closed work-file item records; a finish without a recorded status is `done`. */
 export const FINISH_STATUSES = ["done", "superseded", "cancelled"] as const;
 export type FinishStatus = (typeof FINISH_STATUSES)[number];
@@ -36,7 +38,7 @@ interface WorkBlock {
 }
 
 /** A session that has or had an item. */
-export interface Assignee {
+interface Assignee {
   readonly session: string;
   readonly harness: string;
   readonly conversation: string;
@@ -72,7 +74,7 @@ type Reader = Pick<Store, "index" | "event">;
 /** One line of free text: non-empty, bounded and not secret-shaped. */
 export function workText(value: string, code: string): string {
   ensure(value.trim() !== "" && value.length <= MAX_TEXT && !/[\r\n]/.test(value), code);
-  ensure(secretShape(value) === null, "secret-shaped-text");
+  ensure(secretShape(value) === null, "text-secret");
   return value;
 }
 
@@ -80,13 +82,13 @@ export function workText(value: string, code: string): string {
 export function checkRef(ref: WorkRef): WorkRef {
   if (typeof ref.repository !== "string" || !REPOSITORY_NAME.test(ref.repository)) {
     throw new ReasonedStoreError(
-      "invalid-repository",
+      "repository-invalid",
       reasonLine(`${String(ref.repository)} is not an app ID`),
     );
   }
   if (typeof ref.id !== "string" || !WORK_ID.test(ref.id)) {
     throw new ReasonedStoreError(
-      "invalid-work-id",
+      "work-id-invalid",
       reasonLine(`${String(ref.id)} in ${ref.repository} is not a work ID, such as ck-0001`),
     );
   }
@@ -247,8 +249,12 @@ function result(store: Store, ref: WorkRef, duplicate: boolean): WorkWrite {
   return { duplicate, record: readWorkRecord(store, ref)! };
 }
 
-function updatedSeq(store: Store, ref: WorkRef): number {
-  return Number(workRow(store.index, ref)?.updated_seq ?? 0);
+/**
+ * The key of a transition that its state check found new. It holds no sequence number:
+ * `store prune` renumbers them and keeps the keys.
+ */
+function transitionKey(kind: string, ref: WorkRef): string {
+  return `${kind}:${ref.repository}:${ref.id}:${randomUUID()}`;
 }
 
 /** The session a take assigns an item to. */
@@ -279,7 +285,7 @@ export function takeWork(
   const parent = input.parent === null ? null : checkRef(input.parent);
   ensure(
     parent === null || parent.repository !== ref.repository || parent.id !== ref.id,
-    "invalid-parent",
+    "parent-invalid",
   );
   const { session } = input;
   return store.transaction(() => {
@@ -300,7 +306,7 @@ export function takeWork(
       throw new ReasonedStoreError("work-taken", reasonLine(holder?.session ?? "nobody"));
     }
     if (existing?.startedAt == null) {
-      store.append({
+      store.record({
         actor,
         key: `work.started:${ref.repository}:${ref.id}`,
         kind: "work.started",
@@ -311,9 +317,9 @@ export function takeWork(
         },
       });
     }
-    store.append({
+    store.record({
       actor,
-      key: `work.taken:${ref.repository}:${ref.id}:${updatedSeq(store, ref)}`,
+      key: transitionKey("work.taken", ref),
       kind: "work.taken",
       payload: {
         ...ref,
@@ -335,9 +341,9 @@ export function dropWork(store: Store, actor: Actor, input: { readonly ref: Work
     if (existing.assignee === null) {
       return { duplicate: true, record: existing };
     }
-    store.append({
+    store.record({
       actor,
-      key: `work.dropped:${ref.repository}:${ref.id}:${updatedSeq(store, ref)}`,
+      key: transitionKey("work.dropped", ref),
       kind: "work.dropped",
       payload: { ...ref, session: existing.assignee.session },
     });
@@ -352,16 +358,16 @@ export function blockWork(
   input: { readonly ref: WorkRef; readonly reason: string; readonly owner: string | null },
 ): WorkWrite {
   const ref = checkRef(input.ref);
-  workText(input.reason, "invalid-reason");
+  workText(input.reason, "reason-invalid");
   return store.transaction(() => {
     const existing = readWorkRecord(store, ref);
     ensure(existing?.finishedAt == null, "work-finished");
     if (existing?.block?.reason === input.reason && existing.block.owner === input.owner) {
       return { duplicate: true, record: existing };
     }
-    store.append({
+    store.record({
       actor,
-      key: `work.blocked:${ref.repository}:${ref.id}:${updatedSeq(store, ref)}`,
+      key: transitionKey("work.blocked", ref),
       kind: "work.blocked",
       payload: { ...ref, blockOwner: input.owner, reason: input.reason },
     });
@@ -382,9 +388,9 @@ export function unblockWork(
     if (existing.block === null) {
       return { duplicate: true, record: existing };
     }
-    store.append({
+    store.record({
       actor,
-      key: `work.unblocked:${ref.repository}:${ref.id}:${updatedSeq(store, ref)}`,
+      key: transitionKey("work.unblocked", ref),
       kind: "work.unblocked",
       payload: { ...ref },
     });
@@ -392,7 +398,7 @@ export function unblockWork(
   });
 }
 
-export interface ReadyInput {
+interface ReadyInput {
   readonly ref: WorkRef;
   /** What the candidate does, one line. */
   readonly summary?: string;
@@ -408,13 +414,13 @@ export interface ReadyInput {
 export function readyWork(store: Store, actor: Actor, input: ReadyInput): WorkWrite {
   const ref = checkRef(input.ref);
   if (input.summary !== undefined) {
-    workText(input.summary, "invalid-summary");
+    workText(input.summary, "summary-invalid");
   }
   for (const reference of input.evidence ?? []) {
     if (reference.length > 512 || /\s/u.test(reference)) {
-      throw new ReasonedStoreError("invalid-ref", REF_FORM);
+      throw new ReasonedStoreError("ref-invalid", REF_FORM);
     }
-    workText(reference, "invalid-ref");
+    workText(reference, "ref-invalid");
   }
   return store.transaction(() => {
     const existing = readWorkRecord(store, ref);
@@ -429,9 +435,9 @@ export function readyWork(store: Store, actor: Actor, input: ReadyInput): WorkWr
         return { duplicate: true, record: existing };
       }
     }
-    store.append({
+    store.record({
       actor,
-      key: `work.ready:${ref.repository}:${ref.id}:${updatedSeq(store, ref)}`,
+      key: transitionKey("work.ready", ref),
       kind: "work.ready",
       payload: {
         ...ref,
@@ -462,18 +468,18 @@ export interface FinishInput {
 export function finishWork(store: Store, actor: Actor, input: FinishInput): WorkWrite {
   const ref = checkRef(input.ref);
   const status = input.status ?? "done";
-  ensure((FINISH_STATUSES as readonly string[]).includes(status), "invalid-finish-status");
+  ensure((FINISH_STATUSES as readonly string[]).includes(status), "finish-status-invalid");
   const successors = [...new Set(input.successors ?? [])].sort();
   if (status === "superseded") {
     ensure(successors.length > 0, "successor-missing");
   } else {
-    ensure(successors.length === 0, "invalid-successor");
+    ensure(successors.length === 0, "successor-invalid");
   }
   ensure(
     successors.every((id) => WORK_ID.test(id) && id !== ref.id),
-    "invalid-successor",
+    "successor-invalid",
   );
-  ensure(input.sha === undefined || (status === "done" && SHA.test(input.sha)), "invalid-sha");
+  ensure(input.sha === undefined || (status === "done" && SHA.test(input.sha)), "sha-invalid");
   return store.transaction(() => {
     const appended = store.append({
       actor,

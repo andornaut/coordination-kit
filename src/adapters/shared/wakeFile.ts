@@ -6,7 +6,6 @@ import { mkdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 import type { Layout } from "../../core/configuration/layout.ts";
-import { stateDirectory } from "../../core/configuration/stateDirectory.ts";
 import { readJsonIfExists, writeJsonDurable } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { isRecord } from "../../core/validate.ts";
@@ -24,7 +23,7 @@ function wakePath(layout: Layout, session: string, suffix: string): string {
   if (!SESSION_NAME_PATTERN.test(session)) {
     throw new Error("wake needs a session name");
   }
-  return join(stateDirectory(layout), "wake", `${session}${suffix}`);
+  return join(layout.varDir, "wake", `${session}${suffix}`);
 }
 
 /** The wake file of `session`: under the state directory. */

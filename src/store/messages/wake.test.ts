@@ -12,27 +12,22 @@ import {
   setWorkspaceWakePaused,
   workspaceWakePaused,
 } from "../../core/configuration/workspaceWake.ts";
-import { holdLock, lockIsFree } from "../../core/files/lock.ts";
+import { holdLock, LockBusy } from "../../core/files/lock.ts";
 import { sha256Hex } from "../../core/ids.ts";
 import { TEST_CLOCK, TEST_CONTEXT, TEST_NOW } from "../../core/testFixtures.ts";
 import { moveSession } from "../../registry/crews.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { collectStatus } from "../../status/collect.ts";
-import { Store, storeRoot } from "../db.ts";
+import { Store } from "../db.ts";
 import * as questions from "../decisions/questions.ts";
 import { cancelQuestion, openQuestion } from "../decisions/questions.ts";
 import { type RunState, sessionStates } from "../sessions/running.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture, TECH, withStore } from "../testStore.ts";
+import { StoreError } from "../types.ts";
 import { sendMessage, takeInbox } from "./messages.ts";
 import { keyedMessageId, storeInbox, storePeekMessage, storeSend } from "./service.ts";
 import { takeAll } from "./testInbox.ts";
-import {
-  ABANDONED_CLAIM_MS,
-  claimedCodexWakeText,
-  outstandingWake,
-  type WakePorts,
-  wakeRecipient,
-} from "./wake.ts";
+import { ABANDONED_CLAIM_MS, outstandingWake, type WakePorts, wakeRecipient } from "./wake.ts";
 import { messageWake, staleServers } from "./wakeEvidence.ts";
 
 const SENDER = { conversation: "00000000-0000-4000-8000-0000000000c1", crew: "game-coordinator" };
@@ -180,8 +175,8 @@ describe("wakes behind an accepted wake", () => {
       },
     ]);
     expect(await send(TECH_CREW)).toMatchObject({ status: "refused" });
-    // status reports the session, with or without the apps' Git.
-    const reported = collectStatus({ io: { env: {} } }, layout.root, null).staleServers;
+    // `status` reports the session.
+    const reported = collectStatus(layout.root).staleServers;
     expect(reported.map(({ session }) => session)).toEqual([TECH_SESSION]);
     // A restarted server records the installed version, and the next send wakes it.
     serve("20.3.4");
@@ -463,7 +458,7 @@ describe("Codex wakes", () => {
       const pausing = setWorkspaceWakePaused(layout, true);
       // The in-flight add holds a shared lease, and the exclusive pause has not taken the lock.
       const lock = join(layout.varDir, "workspace-wakes.lock");
-      expect(lockIsFree(lock)).toBe(false);
+      expect(() => holdLock(lock, { nonBlocking: true })).toThrow(LockBusy);
       holdLock(lock, { nonBlocking: true, shared: true }).release();
       expect(workspaceWakePaused(layout)).toBe(false);
       release.resolve();
@@ -501,7 +496,7 @@ describe("Codex wakes", () => {
       outcome: "accepted",
       wake: accepted.wake,
     });
-    expect(existsSync(join(storeRoot(layout), "wake", "codex"))).toBe(false);
+    expect(existsSync(join(layout.varDir, "wake", "codex"))).toBe(false);
     expect(await send(ART_CREW)).toMatchObject({ status: "coalesced" });
     expect(codex.adds()).toHaveLength(1);
     expect(codex.adds()[0]?.input).toEqual([
@@ -561,20 +556,6 @@ describe("Codex wakes", () => {
     store.close();
     const restored = Store.forLayout(TEST_CONTEXT, layout);
     try {
-      const text = claimedCodexWakeText(restored.event(`wake.claimed:${id}`));
-      expect(text).toBe(expected);
-      const claim = restored.event(`wake.claimed:${id}`)!;
-      expect(() => claimedCodexWakeText({ ...claim, key: "wake.claimed:other" })).toThrow(
-        "wake-claim-unavailable",
-      );
-      const recounted = { ...claim, payload: { ...claim.payload, count: 17 } };
-      expect(claimedCodexWakeText(recounted)).toBe(expected);
-      expect(() =>
-        claimedCodexWakeText({ ...claim, payload: { ...claim.payload, textFormat: "unknown" } }),
-      ).toThrow("wake-claim-unavailable");
-      expect(() =>
-        claimedCodexWakeText({ ...claim, payload: { ...claim.payload, inbox: null } }),
-      ).toThrow("wake-claim-unavailable");
       const codex = fakeCodex(ART);
       const later = uuid(51);
       sendMessage(restored, SENDER, {
@@ -616,7 +597,7 @@ describe("Codex wakes", () => {
     [
       "refused",
       () => {
-        throw new RpcError({ code: -32601, message: SECRET_BODY }, "thread/queue/list");
+        throw new RpcError({ code: -32601, message: SECRET_BODY });
       },
     ],
     [
@@ -680,7 +661,7 @@ describe("Codex wakes", () => {
 
   it("logs a native refusal as failed and leaves nothing outstanding for the next send", async () => {
     const codex = fakeCodex(ART, () => {
-      throw new RpcError({ code: -32600, message: "refused" }, "thread/queue/add");
+      throw new RpcError({ code: -32600, message: "refused" });
     });
     const { send, store } = await setup({ connect: () => Promise.resolve(codex.client) });
     const classified = await send(ART_CREW);
@@ -709,15 +690,19 @@ describe("Codex wakes", () => {
   it("logs an error raised before the queue request as failed with its cause, and retries", async () => {
     const codex = fakeCodex(ART);
     const { send, store, wakes } = await setup({ connect: () => Promise.resolve(codex.client) });
-    const event = store.event.bind(store);
-    const lookup = vi
-      .spyOn(store, "event")
-      .mockImplementation((key) => (key.startsWith("wake.claimed:") ? undefined : event(key)));
-    expect(await send(ART_CREW)).toMatchObject({
-      reason: "wake-claim-unavailable",
-      status: "failed",
+    // The adapter's own guard reads the store first after the claim.
+    const append = store.append.bind(store);
+    const claimed = vi.spyOn(store, "append").mockImplementation((input) => {
+      const result = append(input);
+      if (input.kind === "wake.claimed") {
+        vi.spyOn(store, "refresh").mockImplementationOnce(() => {
+          throw new StoreError("journal-busy");
+        });
+      }
+      return result;
     });
-    lookup.mockRestore();
+    expect(await send(ART_CREW)).toMatchObject({ reason: "journal-busy", status: "failed" });
+    claimed.mockRestore();
     expect(codex.adds()).toHaveLength(0);
     expect(
       outstandingWake(store, ART_CREW, { conversation: ART, session: ART_SESSION }),
@@ -726,7 +711,7 @@ describe("Codex wakes", () => {
     expect(await send(ART_CREW)).toMatchObject({ status: "accepted" });
     expect(codex.adds()).toHaveLength(1);
     expect(wakes().map(({ detail, outcome }) => ({ detail, outcome }))).toEqual([
-      { detail: "wake-claim-unavailable", outcome: "failed" },
+      { detail: "journal-busy", outcome: "failed" },
       { detail: null, outcome: "accepted" },
     ]);
   });
@@ -740,21 +725,6 @@ describe("Codex wakes", () => {
       reason: "recipient-question-pending",
       status: "refused",
     });
-    expect(codex.adds()).toEqual([]);
-  });
-
-  it("refuses a wake to a thread that is not a root thread", async () => {
-    const codex = fakeCodex(ART);
-    const call = codex.client.call.bind(codex.client);
-    codex.client.call = async (method, params) => {
-      const reply = (await call(method, params)) as { thread?: object };
-      return method === "thread/read"
-        ? { thread: { ...reply.thread, parentThreadId: TECH } }
-        : reply;
-    };
-    const { send, store } = await setup({ connect: () => Promise.resolve(codex.client) });
-    expect(await send(ART_CREW)).toMatchObject({ status: "refused" });
-    expect(store.index.rows("wakes")[0]?.detail).toBe("input-unavailable");
     expect(codex.adds()).toEqual([]);
   });
 
@@ -780,7 +750,7 @@ describe("Codex wakes", () => {
     });
   });
 
-  it("guards while the thread waits on a native question or approval", async () => {
+  it("refuses the wake, with the reason, when the thread takes no input now", async () => {
     const codex = fakeCodex(ART);
     const call = codex.client.call.bind(codex.client);
     codex.client.call = (method, params) =>
@@ -799,63 +769,6 @@ describe("Codex wakes", () => {
     expect(await send(ART_CREW)).toMatchObject({ status: "refused" });
     expect(codex.adds()).toEqual([]);
     expect(store.index.rows("wakes")[0]?.detail).toBe("state-unavailable");
-  });
-
-  it.each([
-    ["accepts an idle thread with no turn yet", { type: "idle" }, true, [], "accepted"],
-    [
-      "refuses an active thread with no turn",
-      { activeFlags: [], type: "active" },
-      true,
-      [],
-      "refused",
-    ],
-    ...(["completed", "interrupted", "failed"] as const).map(
-      (turn) =>
-        [
-          `accepts an idle thread whose latest turn is ${turn}`,
-          { type: "idle" },
-          true,
-          [turn],
-          "accepted",
-        ] as const,
-    ),
-    [
-      "refuses an idle thread whose latest turn still reads as in progress",
-      { type: "idle" },
-      true,
-      ["inProgress"],
-      "refused",
-    ],
-    [
-      "accepts an active thread whose latest turn runs",
-      { activeFlags: [], type: "active" },
-      true,
-      ["inProgress"],
-      "accepted",
-    ],
-    [
-      "refuses an active thread whose latest turn ended",
-      { activeFlags: [], type: "active" },
-      true,
-      ["completed"],
-      "refused",
-    ],
-    ["refuses a thread without the direct-input flag", { type: "idle" }, undefined, [], "refused"],
-  ] as const)("%s", async (_name, status, canAcceptDirectInput, turns, outcome) => {
-    const codex = fakeCodex(ART);
-    const call = codex.client.call.bind(codex.client);
-    codex.client.call = (method, params) =>
-      method === "thread/read"
-        ? Promise.resolve({
-            thread: { canAcceptDirectInput, id: ART, parentThreadId: null, source: "cli", status },
-          })
-        : method === "thread/turns/list"
-          ? Promise.resolve({ data: turns.map((turn, n) => ({ id: `turn-${n}`, status: turn })) })
-          : call(method, params);
-    const { send } = await setup({ connect: () => Promise.resolve(codex.client) });
-    expect(await send(ART_CREW)).toMatchObject({ status: outcome });
-    expect(codex.adds()).toHaveLength(outcome === "accepted" ? 1 : 0);
   });
 });
 

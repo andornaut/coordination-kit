@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { collectInventory } from "../status/collect.ts";
+import { collectInventory } from "../status/inventory.ts";
 import { workTake } from "../work/live.ts";
 import { commit, IDS, itemOf, KIT, live, liveFixture, workFile } from "../work/testLive.ts";
 import { checkWork, type FindingCode } from "./check.ts";
@@ -37,6 +37,7 @@ describe("parseFrontMatter", () => {
       parseFrontMatter("---\nid: ck-0001\nrelated: [ck-0002, ck-0003]\nempty: []\n---\n"),
     ).toEqual({
       fields: { empty: [], id: "ck-0001", related: ["ck-0002", "ck-0003"] },
+      malformed: [],
       problems: [],
     });
     expect(parseFrontMatter("# Title\n")).toBeNull();
@@ -50,6 +51,15 @@ describe("parseFrontMatter", () => {
     expect(parseFrontMatter("---\nid: a\n")?.problems).toEqual([
       "front matter is not closed with ---",
     ]);
+    // `work close` finds the released commit by the unquoted status line.
+    for (const quoted of ['"done"', "'done'"]) {
+      expect(parseFrontMatter(`---\nid: a\nstatus: ${quoted}\n---\n`)).toEqual({
+        fields: { id: "a" },
+        malformed: ["status"],
+        problems: ["line 3: status must not be quoted: write status: done"],
+      });
+    }
+    expect(parseFrontMatter('---\ntitle: "Quoted"\nstatus: done\n---\n')?.problems).toEqual([]);
   });
 });
 
@@ -102,6 +112,12 @@ describe("checkWork", () => {
       "id-mismatch",
       "front-matter-missing",
     ]);
+  });
+
+  it("reports a quoted status once, as an invalid line", () => {
+    const root = copy();
+    edit(root, "docs/work/dk-0002.md", (text) => text.replace("status: done", 'status: "done"'));
+    expect(codes(root)).toEqual(["front-matter-invalid"]);
   });
 
   it("reports the retired shipment and design fields as unknown", () => {
@@ -198,30 +214,24 @@ describe("checkWork", () => {
     expect(owners("tech", "dk/art", "other/tech", "dk")).toEqual([
       {
         code: "field-invalid",
-        message: "crew must name one crew of dk: dk/CREW, or dk for a single-crew app",
+        message: "crew must name one crew of dk: dk/CREW, or dk for its default crew",
         path: "docs/work/dk-0002.md",
       },
       {
         code: "field-invalid",
-        message: "crew must name one crew of dk: dk/CREW, or dk for a single-crew app",
+        message: "crew must name one crew of dk: dk/CREW, or dk for its default crew",
         path: "docs/work/dk-0003.md",
       },
       {
         code: "field-invalid",
-        message: "crew must name one crew of dk: dk/CREW, or dk for a single-crew app",
+        message: "crew must name one crew of dk: dk/CREW, or dk for its default crew",
         path: "docs/work/dk-0004.md",
-      },
-      {
-        code: "field-invalid",
-        message: "crew must name one crew of dk: dk/CREW, or dk for a single-crew app",
-        path: "docs/work/dk-0005.md",
       },
     ]);
     expect(owners("Dk/Tech").map((finding) => finding.message)).toEqual([
       "crew must be an address: APP or APP/CREW",
-      "crew must name one crew of dk: dk/CREW, or dk for a single-crew app",
-      "crew must name one crew of dk: dk/CREW, or dk for a single-crew app",
-      "crew must name one crew of dk: dk/CREW, or dk for a single-crew app",
+      "crew must name one crew of dk: dk/CREW, or dk for its default crew",
+      "crew must name one crew of dk: dk/CREW, or dk for its default crew",
     ]);
   });
 
@@ -314,7 +324,7 @@ describe("checkWork", () => {
   it("reports a repository without docs/work", () => {
     const root = copy();
     rmSync(join(root, "docs", "work"), { recursive: true });
-    expect(codes(root)).toEqual(["work-dir-missing"]);
+    expect(codes(root)).toEqual(["work-files-missing"]);
   });
 });
 
@@ -328,7 +338,7 @@ describe("files below docs/work", () => {
       [`docs/work/index/${decoy}.md`]: workFile(decoy, "Index metadata", "approved"),
     });
     const context = live(fixture, IDS.kit);
-    const status = collectInventory({ git: context.git, io: { env: context.env } }, fixture.root);
+    const status = collectInventory(context.git, fixture.root);
     expect(status.items.filter(({ app }) => app === KIT).map(({ id }) => id)).toEqual(["sk-0001"]);
     await expect(workTake(context, itemOf(context, KIT, decoy))).rejects.toThrow(
       "work-file-missing",

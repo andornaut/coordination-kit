@@ -2,6 +2,8 @@
 // by the session that reads it with `msg inbox`, then closed by any session of the crew or the
 // operator. Every function trusts its `actor`; the CLI resolves it from the calling session, an
 // explicit sender, or the operator. Wakes are separate and never change message state.
+import { randomUUID } from "node:crypto";
+
 import { ELSEWHERE } from "../../core/address.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { crewSessions } from "../../registry/crews.ts";
@@ -9,7 +11,7 @@ import type { Registry } from "../../registry/schema.ts";
 import { crewNames } from "../../registry/store.ts";
 import type { Store } from "../db.ts";
 import { requireMessageAnswer } from "../decisions/questions.ts";
-import { canonicalJson, normalizeLinks, REF, REF_FORM, sha256 } from "../eventCodec.ts";
+import { canonicalJson, normalizeLinks, sha256 } from "../eventCodec.ts";
 import type { Cell, ProjectionRow } from "../projectionIndex.ts";
 import { secretShape } from "../secrets.ts";
 import { isOperator, type SessionActor, systemSender } from "../sessions/identity.ts";
@@ -34,7 +36,7 @@ import {
 } from "../types.ts";
 import { OPEN_MESSAGE_STATES } from "./states.ts";
 
-export const MAX_BODY_BYTES = 1024 * 1024;
+const MAX_BODY_BYTES = 1024 * 1024;
 
 type Row = ProjectionRow;
 
@@ -134,7 +136,7 @@ export function waitingRows(
   return messageRows(store, crew, states).filter((row) => row.fyi !== 1);
 }
 
-export interface SendInput {
+interface SendInput {
   readonly id: string;
   /** The crew's address. */
   readonly to: string;
@@ -158,7 +160,7 @@ export interface Origin {
   readonly root: string | null;
 }
 
-export interface SendResult {
+interface SendResult {
   readonly message: MessageView;
   /** The sender already stored this ID for the same recipient; nothing was written. */
   readonly duplicate: boolean;
@@ -168,19 +170,19 @@ export interface SendResult {
  * Commit the message from `actor.crew`. The same ID again from the same sender to the same crew,
  * session and item returns the stored message, whatever the new body, links and `fyi` (the first
  * write wins); any other reuse is `id-conflict`. Bodies matching a secret shape are refused with
- * `secret-shaped-body`.
+ * `body-secret`.
  */
 export function sendMessage(store: Store, actor: Actor, input: SendInput): SendResult {
-  ensure(actor.crew !== null && CREW.test(actor.crew), "invalid-actor");
-  ensure(isCanonicalUuid(input.id), "invalid-id");
-  ensure(CREW.test(input.to), "invalid-crew");
+  ensure(actor.crew !== null && CREW.test(actor.crew), "actor-invalid");
+  ensure(isCanonicalUuid(input.id), "id-invalid");
+  ensure(CREW.test(input.to), "crew-invalid");
   const { origin } = input;
   ensure(
     (origin === undefined) === (actor.crew !== ELSEWHERE) &&
       (origin === undefined ||
         ((origin.crew === null || CREW.test(origin.crew)) &&
           (origin.root === null || origin.root.startsWith("/")))),
-    "invalid-actor",
+    "actor-invalid",
   );
   return store.transaction(() => {
     const existing = messageRow(store, input.id);
@@ -202,7 +204,7 @@ export function sendMessage(store: Store, actor: Actor, input: SendInput): SendR
     }
     ensure(typeof input.body === "string" && input.body !== "", "empty-body");
     ensure(Buffer.byteLength(input.body, "utf8") <= MAX_BODY_BYTES, "body-too-large");
-    ensure(secretShape(input.body) === null, "secret-shaped-body");
+    ensure(secretShape(input.body) === null, "body-secret");
     const links = normalizeLinks(input.links ?? []);
     const at = store.now();
     store.append({
@@ -309,20 +311,19 @@ export function offeredIds(
 /** The sender of each message of `ids` as a wake notice names it, a crew elsewhere by its own name. */
 export function sendersOf(store: Pick<Store, "index">, ids: readonly string[]): string[] {
   return ids.map((id) => {
-    const row = messageRow(store, id)!;
-    const sender = (row.from_sender as string | null | undefined) ?? (row.from_crew as string);
-    return sender === ELSEWHERE ? "an unknown session" : sender;
+    const { from } = senderOf(messageRow(store, id)!);
+    return from === ELSEWHERE ? "an unknown session" : from;
   });
 }
 
 /** The session an `APP:WORK_ID` item is assigned to, or null. */
-export function itemAssignee(store: Pick<Store, "index">, item: string): string | null {
+function itemAssignee(store: Pick<Store, "index">, item: string): string | null {
   const at = item.indexOf(":");
   const row = store.index.get("work", [item.slice(0, at), item.slice(at + 1)]);
   return (row?.assignee as string | null | undefined) ?? null;
 }
 
-export interface InboxResult {
+interface InboxResult {
   readonly crew: string;
   readonly session: string;
   /** The messages the caller has, with their bodies. */
@@ -352,9 +353,10 @@ export function takeInbox(
     // A read with nothing new still records itself when it settles a wake to the session.
     const woken = store.index.get("wake_state", [crew, session]) !== undefined;
     if (!peek && (taking.length > 0 || woken)) {
-      store.append({
+      // The key holds no sequence number: `store prune` renumbers them and keeps the keys.
+      store.record({
         actor,
-        key: `msg.taken:${session}:${store.head().seq}`,
+        key: `msg.taken:${session}:${randomUUID()}`,
         kind: "msg.taken",
         payload: { crew, messages: taking, session },
       });
@@ -374,12 +376,19 @@ export function takeInbox(
   });
 }
 
+/** The stored message `id`; an unknown one is `message-unknown`. */
+function storedRow(store: Pick<Store, "index">, id: string): Row {
+  const row = messageRow(store, id);
+  if (row === undefined) {
+    throw new ReasonedStoreError("message-unknown", id);
+  }
+  return row;
+}
+
 /** A message to the caller's crew; the operator may act on any crew's message. */
 function recipientRow(store: Store, actor: Actor, id: string): Row {
-  ensure(isCanonicalUuid(id), "invalid-id");
-  const row = messageRow(store, id);
-  ensure(row !== undefined, "missing");
-  ensure(isOperator(actor) || row.to_crew === actor.crew, "not-recipient");
+  const row = storedRow(store, id);
+  ensure(isOperator(actor) || row.to_crew === actor.crew, "recipient-mismatch");
   return row;
 }
 
@@ -412,17 +421,9 @@ export interface WriteResult {
   readonly duplicate: boolean;
 }
 
-function evidenceRefs(input: readonly string[]): string[] {
-  const evidence = [...new Set(input)].sort();
-  if (!evidence.every((ref) => REF.test(ref))) {
-    throw new ReasonedStoreError("invalid-evidence", REF_FORM);
-  }
-  return evidence;
-}
-
 /**
  * Close a message, taken or not. Repeating the same close is a no-op; any other change to a closed
- * message is `already-closed`.
+ * message is `message-closed`.
  */
 export function closeMessage(
   store: Store,
@@ -430,11 +431,12 @@ export function closeMessage(
   id: string,
   input: CloseInput = {},
 ): WriteResult {
-  const evidence = evidenceRefs([
-    ...(input.evidence ?? []),
-    ...(input.question === undefined ? [] : [`question:${input.question}`]),
-  ]);
-  ensure(input.work === undefined || REF.test(input.work), "invalid-work");
+  const evidence = [
+    ...new Set([
+      ...(input.evidence ?? []),
+      ...(input.question === undefined ? [] : [`question:${input.question}`]),
+    ]),
+  ].sort();
   return store.transaction(() => {
     const row = recipientRow(store, actor, id);
     if (input.question !== undefined) {
@@ -454,14 +456,14 @@ export function closeMessage(
         ((row.work as string | null) ?? null) === payload.work &&
           ((row.superseded_by as string | null) ?? null) === payload.supersededBy &&
           canonicalJson(parse(row.evidence ?? "[]")) === canonicalJson(evidence),
-        "already-closed",
+        "message-closed",
       );
       return { duplicate: true, message: rowView(store, row, false) };
     }
     if (input.supersededBy !== undefined) {
       ensure(
         input.supersededBy !== id && messageRow(store, input.supersededBy) !== undefined,
-        "invalid-superseded-by",
+        "superseded-by-invalid",
       );
     }
     return appendClose(store, actor, row, payload);
@@ -470,21 +472,15 @@ export function closeMessage(
 
 /** One message's metadata, without its body. */
 export function messageStatus(store: Reader, id: string): MessageView {
-  ensure(isCanonicalUuid(id), "invalid-id");
-  const row = messageRow(store, id);
-  ensure(row !== undefined, "missing");
-  return rowView(store, row, false);
+  return rowView(store, storedRow(store, id), false);
 }
 
 /** Read one exact message with its body, for any caller, without recording delivery. */
 export function messageWithBody(store: Reader, id: string): MessageView {
-  ensure(isCanonicalUuid(id), "invalid-id");
-  const row = messageRow(store, id);
-  ensure(row !== undefined, "missing");
-  return rowView(store, row, true);
+  return rowView(store, storedRow(store, id), true);
 }
 
-export const MESSAGE_KINDS = ["msg.sent", "msg.taken", "msg.closed"];
+const MESSAGE_KINDS = ["msg.sent", "msg.taken", "msg.closed"];
 
 export interface HistoryEntry {
   readonly seq: number;
@@ -505,9 +501,16 @@ function historyDetail(event: Pick<StoredEvent, "kind" | "payload">): JsonObject
   return payload;
 }
 
+/** The newest message events a history selects, and how many older ones the limit left out. */
+export interface History {
+  readonly events: HistoryEntry[];
+  /** The selected events older than `events` that `limit` left out. */
+  readonly omitted: number;
+}
+
 /**
  * Message events in seq order, optionally touching one of `crews` (as sender, recipient, reader
- * or actor) and at or after `since`, at most `limit` of them.
+ * or actor) and at or after `since`: the newest `limit` of them, 1000 by default.
  */
 export function messageHistory(
   store: Store,
@@ -516,28 +519,29 @@ export function messageHistory(
     readonly since?: string;
     readonly limit?: number;
   } = {},
-): HistoryEntry[] {
+): History {
   const crews = options.crews === undefined ? null : new Set<unknown>(options.crews);
   const since = options.since ?? null;
-  return store
-    .events({ kinds: MESSAGE_KINDS })
-    .filter((event) => {
-      if (since !== null && event.at < since) {
-        return false;
-      }
-      if (crews === null || crews.has(event.actor.crew) || crews.has(event.payload.crew)) {
-        return true;
-      }
-      const row =
-        typeof event.payload.id === "string" ? messageRow(store, event.payload.id) : undefined;
-      return crews.has(row?.from_crew) || crews.has(row?.to_crew);
-    })
-    .slice(0, options.limit ?? 1000)
-    .map((event) => ({
+  const selected = store.events({ kinds: MESSAGE_KINDS }).filter((event) => {
+    if (since !== null && event.at < since) {
+      return false;
+    }
+    if (crews === null || crews.has(event.actor.crew) || crews.has(event.payload.crew)) {
+      return true;
+    }
+    const row =
+      typeof event.payload.id === "string" ? messageRow(store, event.payload.id) : undefined;
+    return crews.has(row?.from_crew) || crews.has(row?.to_crew);
+  });
+  const omitted = Math.max(0, selected.length - (options.limit ?? 1000));
+  return {
+    events: selected.slice(omitted).map((event) => ({
       actor: { crew: event.actor.crew, worker: event.actor.worker ?? null },
       at: event.at,
       detail: historyDetail(event),
       kind: event.kind,
       seq: event.seq,
-    }));
+    })),
+    omitted,
+  };
 }

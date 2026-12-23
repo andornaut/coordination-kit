@@ -16,46 +16,11 @@ function extensionSources(directory: string): string[] {
     .map((entry) => join(entry.parentPath, entry.name));
 }
 
-export interface CheckContext {
-  readonly CHECK_REVISION: string;
-  readonly CHECK_SOURCE_SHA256: string;
-  readonly CHECK_SOURCE_DIRTY: boolean;
-}
-
-export function checkContext(env: Readonly<Record<string, string | undefined>>): CheckContext {
-  const { CHECK_REVISION, CHECK_SOURCE_SHA256, CHECK_SOURCE_DIRTY } = env;
-  if (
-    CHECK_REVISION === undefined ||
-    !/^[0-9a-f]{40}$/.test(CHECK_REVISION) ||
-    CHECK_SOURCE_SHA256 === undefined ||
-    !/^[0-9a-f]{64}$/.test(CHECK_SOURCE_SHA256) ||
-    (CHECK_SOURCE_DIRTY !== "true" && CHECK_SOURCE_DIRTY !== "false")
-  ) {
-    throw new Error("container snapshot provenance is missing or invalid");
-  }
-  return { CHECK_REVISION, CHECK_SOURCE_SHA256, CHECK_SOURCE_DIRTY: CHECK_SOURCE_DIRTY === "true" };
-}
-
-export function inspectionContext(env: Readonly<Record<string, string | undefined>>) {
-  const supplied = ["CHECK_REVISION", "CHECK_SOURCE_SHA256", "CHECK_SOURCE_DIRTY"].some(
-    (key) => env[key] !== undefined,
-  );
-  return {
-    kind: "snapshot-package-inspection" as const,
-    immutableCommitClaim: false as const,
-    ...(supplied ? checkContext(env) : {}),
-  };
-}
-
-export function inspectPackage(
-  env: Readonly<Record<string, string | undefined>>,
-  root: string,
-): void {
-  const context = inspectionContext(env);
+function inspectPackage(env: Readonly<Record<string, string | undefined>>, root: string): void {
   const scratch = mkdtempSync(join(tmpdir(), "coordination-kit-package-check-"));
   let result: ReturnType<typeof checkPackage>;
   try {
-    result = checkPackage(env, root, context, scratch);
+    result = checkPackage(env, root, scratch);
   } finally {
     rmSync(scratch, { force: true, recursive: true });
   }
@@ -65,7 +30,6 @@ export function inspectPackage(
 function checkPackage(
   env: Readonly<Record<string, string | undefined>>,
   root: string,
-  context: ReturnType<typeof inspectionContext>,
   scratch: string,
 ) {
   const packed = spawnSync(
@@ -118,7 +82,8 @@ function checkPackage(
     throw new Error("package must contain no API bundles or declarations");
   return {
     version: 1,
-    ...context,
+    kind: "snapshot-package-inspection",
+    immutableCommitClaim: false,
     packageVersion: manifest.version,
     archive: metadata.filename,
     archiveSha256: createHash("sha256").update(readFileSync(archive)).digest("hex"),

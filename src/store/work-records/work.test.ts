@@ -55,22 +55,22 @@ describe("work finish records", () => {
   it.each<{ name: string; input: Omit<FinishInput, "owner" | "ref">; code: string }>([
     { code: "successor-missing", input: { status: "superseded" }, name: "superseded alone" },
     {
-      code: "invalid-successor",
+      code: "successor-invalid",
       input: { status: "cancelled", successors: ["sk-0002"] },
       name: "a cancelled finish citing a successor",
     },
     {
-      code: "invalid-successor",
+      code: "successor-invalid",
       input: { status: "superseded", successors: ["sk-0001"] },
       name: "an item superseding itself",
     },
     {
-      code: "invalid-successor",
+      code: "successor-invalid",
       input: { status: "superseded", successors: ["not an id"] },
       name: "a malformed successor",
     },
     {
-      code: "invalid-finish-status",
+      code: "finish-status-invalid",
       input: { status: "approved" as never },
       name: "an open status",
     },
@@ -113,15 +113,12 @@ describe("work finish records", () => {
       ["finished", "superseded", ["sk-0004", "sk-0005"]],
       ["finished", "cancelled", []],
     ]);
-    for (const id of ["sk-0001", "sk-0002", "sk-0003"]) {
-      store.index.remove("work", [OWNER, id]);
-    }
-    expect(store.rebuild().events).toBe(store.events().length);
-    expect(records()).toEqual(before);
     store.close();
     const reopened = Store.open(TEST_CLOCK, path);
     expect(reopened.verify().events).toBe(reopened.events().length);
-    expect(readWorkRecord(reopened, ref("sk-0002"))).toEqual(before[1]);
+    expect(
+      ["sk-0001", "sk-0002", "sk-0003"].map((id) => readWorkRecord(reopened, ref(id))),
+    ).toEqual(before);
     reopened.close();
   });
 });

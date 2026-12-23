@@ -272,8 +272,8 @@ describe("session rebind", () => {
   });
 
   it.each([CREW, "game-kit"])("refuses a directory outside the scope of %s", async (crew) => {
-    const { base, native, rebind, root } = setup(crew);
-    native({ cwd: crew === CREW ? root : join(base, GAME) });
+    const { base, native, rebind } = setup(crew);
+    native({ cwd: join(base, crew === CREW ? "game-kit" : GAME) });
     expect((await rebind()).err).toContain("rebind-thread-unverified");
   });
 
@@ -319,10 +319,14 @@ describe("session rebind", () => {
     const { layout, native, rebind } = setup();
     const before = readRegistry(layout);
     expect((await rebind(NEXT, NEW)).err).toContain("rebind-source-mismatch");
-    expect((await rebind(ART, "bad")).err).toContain("invalid-conversation-id");
-    expect((await rebind(ART, ART)).err).toContain("invalid-conversation-id");
+    expect((await rebind(ART, "bad")).err).toContain(
+      "--to must be a conversation ID, a lowercase UUID",
+    );
+    expect((await rebind(ART, ART)).err).toContain("conversation-id-invalid");
     expect((await rebind(ART, TECH_CODEX)).err).toContain("caller-bound");
-    expect((await rebind(ART, NEW, { CLAUDE_CODE_SESSION_ID: TECH })).err).toContain("not-owner");
+    expect((await rebind(ART, NEW, { CLAUDE_CODE_SESSION_ID: TECH })).err).toContain(
+      "owner-mismatch",
+    );
     expect(connectControl).not.toHaveBeenCalled();
     native({}, { data: [], nextCursor: null });
     expect((await rebind()).err).toContain("rebind-thread-unverified");

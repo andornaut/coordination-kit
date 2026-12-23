@@ -5,6 +5,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -23,7 +24,6 @@ import {
   type Handler,
 } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
-import { stateDirectory } from "../../core/configuration/stateDirectory.ts";
 import { readJson } from "../../core/files/durable.ts";
 import { systemGit } from "../../core/git.ts";
 import { readRegistry } from "../../registry/store.ts";
@@ -152,7 +152,16 @@ describe("standalone init", () => {
     const project = basename(root);
     expect(await run(init, root)).toMatchObject({
       code: EXIT_USAGE,
-      err: expect.stringContaining(`/apps/${project}/short: is required`),
+      err:
+        "coordination-kit: --short SHORT: is required: app ID exceeds 8 characters; pass a short " +
+        `name of lowercase letters, digits, dashes and underscores for app "${project}"\n` +
+        "Hint: run coordination-kit init --help\n",
+    });
+    expect(await run(init, root, "--short", "Sample")).toMatchObject({
+      code: EXIT_USAGE,
+      err: expect.stringContaining(
+        '--short SHORT: short name "Sample" contains an uppercase letter; pass a short name of',
+      ),
     });
     expect(existsSync(join(root, "coordination-kit.json"))).toBe(false);
     expect(await run(init, root, "--short", "sample")).toMatchObject({
@@ -247,13 +256,15 @@ describe("standalone init", () => {
     const name = "N".repeat(32);
     expect(await run(init, root, "--app", id)).toMatchObject({
       code: EXIT_USAGE,
-      err: expect.stringContaining(`/apps/${id}/name: is required`),
+      err: expect.stringContaining(
+        `--name NAME: is required: app ID exceeds 32 characters; pass a display name for app "${id}"`,
+      ),
     });
     expect(
       await run(init, root, "--app", id, "--short", "ninechars", "--name", name),
     ).toMatchObject({
       code: EXIT_USAGE,
-      err: expect.stringContaining(`/apps/${id}/short: must be at most 8 characters`),
+      err: expect.stringContaining("--short SHORT: must be at most 8 characters; pass a short"),
     });
     expect(existsSync(join(root, "coordination-kit.json"))).toBe(false);
     expect(await run(init, root, "--app", id, "--short", "project", "--name", name)).toMatchObject({
@@ -262,8 +273,22 @@ describe("standalone init", () => {
     });
     expect(loadLayout(root).config.apps[id]).toMatchObject({ name, short: "project", crews: [id] });
     expect(await run(init, root)).toMatchObject({ code: EXIT_OK, json: { duplicate: true } });
-    expect(await run(init, root, "--short", "other")).toMatchObject({ code: EXIT_REFUSED });
-    expect(await run(init, root, "--name", "Other")).toMatchObject({ code: EXIT_REFUSED });
+    expect(await run(init, root, "--short", "other", "--name", "Other")).toEqual({
+      code: EXIT_REFUSED,
+      err: `${JSON.stringify({
+        error: "init-config-conflict",
+        reason:
+          `--name differs from the name of ${id} in coordination-kit.json: omit it; ` +
+          `--short differs from the short name of ${id} in coordination-kit.json: omit it`,
+      })}\n`,
+      json: null,
+    });
+    expect(await run(init, root, "--crew", "maintainer", "--crew", "reviewer")).toMatchObject({
+      code: EXIT_REFUSED,
+      err: expect.stringContaining(
+        `--crew differs from the crews of ${id} in coordination-kit.json: omit it`,
+      ),
+    });
     expect(loadLayout(root).config.apps[id]).toMatchObject({ name, short: "project" });
   });
 
@@ -325,7 +350,21 @@ describe("standalone init", () => {
     writeFileSync(join(root, ".gitignore"), IGNORE);
     expect(await run(init, root)).toMatchObject({
       code: EXIT_USAGE,
-      err: expect.stringContaining("/apps/Invalid Project"),
+      err: expect.stringContaining(
+        "--app ID: the app ID defaults to the checkout directory's name, and app ID " +
+          '"Invalid Project" contains whitespace; pass an ID of lowercase letters, digits, dashes ' +
+          "and underscores",
+      ),
+    });
+    const noFile = expect.not.stringContaining("coordination-kit.json");
+    expect(await run(init, root, "--app", "Sample")).toMatchObject({
+      code: EXIT_USAGE,
+      err: expect.stringContaining('--app ID: app ID "Sample" contains an uppercase letter; use'),
+    });
+    expect(await run(init, root, "--app", "Sample")).toMatchObject({ err: noFile });
+    expect(await run(init, root, "--app", "sample", "--crew", "a", "--crew", "B")).toMatchObject({
+      code: EXIT_USAGE,
+      err: expect.stringContaining('--crew CREW: crew "B" contains an uppercase letter; a crew'),
     });
     expect(existsSync(join(root, "coordination-kit.json"))).toBe(false);
     expect(await run(init, root, "--app", "sample")).toMatchObject({ code: EXIT_OK });
@@ -349,7 +388,7 @@ describe("standalone init", () => {
 
     expect(await run(init, root, "--app", "sample")).toEqual({
       code: EXIT_REFUSED,
-      err: '{"error":"shared-workspace-layout"}\n',
+      err: '{"error":"init-options-unsupported"}\n',
       json: null,
     });
     expect(Object.keys(loadLayout(root).config.apps)).toEqual(["example", "workspace"]);
@@ -401,7 +440,6 @@ describe("standalone init", () => {
       configFile: join(root, "coordination-kit.json"),
       varDir: join(root, ".coordination-kit"),
     });
-    expect(stateDirectory(layout)).toBe(layout.varDir);
     expect(existsSync(layout.registryFile)).toBe(false);
     expect(git(root, ["ls-files", "--", "coordination-kit.json"])).toBe("");
     const before = [layout.configFile, ignore].map((path) => readFileSync(path));
@@ -409,8 +447,23 @@ describe("standalone init", () => {
       code: EXIT_OK,
       json: { duplicate: true, revision: 0 },
     });
-    expect(await run(init, root, "--app", "different")).toMatchObject({ code: EXIT_REFUSED });
+    expect(await run(init, root, "--app", "different")).toMatchObject({
+      code: EXIT_REFUSED,
+      err: expect.stringContaining(
+        "--app differs from app sample-project of coordination-kit.json: omit it, or run app " +
+          "rename sample-project NEW",
+      ),
+    });
     expect([layout.configFile, ignore].map((path) => readFileSync(path))).toEqual(before);
+  });
+
+  it("creates the tracked folders with the default mode and the state folder private", async () => {
+    const root = fixture();
+    expect(await run(init, root, "--app", "sample")).toMatchObject({ code: EXIT_OK });
+    const mode = (path: string) => statSync(join(root, path)).mode & 0o777;
+    expect(mode("docs")).toBe(0o777 & ~process.umask());
+    expect(mode("docs/work")).toBe(0o777 & ~process.umask());
+    expect(mode(".coordination-kit")).toBe(0o700);
   });
 
   it("refuses a state folder Git does not ignore and never writes .gitignore", async () => {
@@ -453,7 +506,6 @@ describe("standalone init", () => {
       ["--provider", "github"],
       ["--repository", "owner/repo"],
       ["--crew", "only"],
-      ["--default-crew", "sample"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
       expect(await run(init, root, "--app", "sample", ...args), args[0]).toMatchObject({
@@ -499,25 +551,22 @@ describe("standalone init", () => {
 });
 
 describe("standalone crew join", () => {
-  it.each([
-    ["CODEX_THREAD_ID", "codex"],
-    ["CLAUDE_CODE_SESSION_ID", "claude"],
-  ])("joins the sole crew from a %s session, then resumes it", async (variable, harness) => {
+  it("joins the sole crew from a session, then resumes it", async () => {
     const root = fixture();
     await run(init, root, "--app", "sample");
-    const join_ = joiner(root, { [variable]: MAINTAINER });
+    const join_ = joiner(root, { CODEX_THREAD_ID: MAINTAINER });
     expect(await join_("sample")).toMatchObject({
       code: EXIT_OK,
       json: {
         crew: "sample",
         joined: true,
         next: null,
-        session: { conversation: MAINTAINER, harness, lead: true, name: "sample" },
+        session: { conversation: MAINTAINER, harness: "codex", lead: true, name: "sample" },
       },
     });
     expect(existsSync(join(root, ".agents"))).toBe(false);
     expect(readRegistry(loadLayout(root)).sessions).toMatchObject([
-      { conversation: MAINTAINER, crew: "sample", harness, name: "sample" },
+      { conversation: MAINTAINER, crew: "sample", harness: "codex", name: "sample" },
     ]);
     expect(await join_()).toMatchObject({ code: EXIT_OK, json: { joined: false } });
   });
@@ -536,7 +585,7 @@ describe("standalone crew join", () => {
     });
     expect(await joiner(root, { CODEX_THREAD_ID: "malformed" })("sample")).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"invalid-conversation-id"}\n',
+      err: '{"error":"conversation-id-invalid"}\n',
     });
     expect(readRegistry(loadLayout(root)).revision).toBe(0);
   });
@@ -545,10 +594,9 @@ describe("standalone crew join", () => {
     const root = fixture();
     await run(init, root, "--app", "sample", "--crew", "maintainer", "--crew", "reviewer");
     const maintainer = joiner(root, { CODEX_THREAD_ID: MAINTAINER });
-    expect(await maintainer("sample")).toMatchObject({ code: EXIT_REFUSED });
     expect(await maintainer()).toMatchObject({ err: CALLER_UNBOUND });
-    // --default-crew joins the app's default crew, the first listed.
-    expect(await maintainer("sample", "--default-crew")).toMatchObject({
+    // APP alone joins the app's default crew, the first listed.
+    expect(await maintainer("sample")).toMatchObject({
       code: EXIT_OK,
       json: { crew: "sample/maintainer", joined: true, session: { name: "sample-maintainer" } },
     });
@@ -575,18 +623,55 @@ describe("standalone crew join", () => {
     });
   });
 
-  it("joins from a linked worktree with the primary checkout as the root", async () => {
+  it("takes a folder of a linked worktree as the same folder of the primary checkout", async () => {
     const root = fixture();
     const identity = ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid"];
     git(root, [...identity, "commit", "--allow-empty", "-qm", "Initial"]);
     expect(await run(init, root, "--app", "sample")).toMatchObject({ code: EXIT_OK });
     const linked = join(root, ".worktrees", "sample-0001");
     git(root, ["worktree", "add", "-q", "--detach", linked, "HEAD"]);
-    expect(await joiner(root, { CODEX_THREAD_ID: MAINTAINER }, linked)("sample")).toMatchObject({
+    const session = { CODEX_THREAD_ID: MAINTAINER };
+    const fromEnv = (env: NodeJS.ProcessEnv, cwd: string, ...argv: string[]) =>
+      run((io) => main({ ...io, cwd, env }, argv), root);
+    const from = (cwd: string, ...argv: string[]) => fromEnv(session, cwd, ...argv);
+    expect(await from(linked, "--format=json", "crew", "join", "sample")).toMatchObject({
       code: EXIT_OK,
       json: { crew: "sample", joined: true },
     });
-    expect(await run(init, linked, "--app", "sample")).toMatchObject({ code: EXIT_REFUSED });
+    expect(await from(root, "--root", linked, "--format=json", "status")).toMatchObject({
+      code: EXIT_OK,
+      json: { root: realpathSync(root) },
+    });
+    expect(existsSync(join(linked, ".coordination-kit"))).toBe(false);
+    // A folder below the top of a linked worktree means the same folder of the primary checkout,
+    // whichever way the root is given.
+    mkdirSync(join(root, "below"));
+    const below = join(linked, "below");
+    mkdirSync(below);
+    for (const [env, cwd, argv] of [
+      [session, below, []],
+      [session, root, ["--root", below]],
+      [{ ...session, COORDINATION_KIT_ROOT: below }, root, []],
+    ] as const) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await fromEnv(env, cwd, ...argv, "status")).err).toContain(
+        `${join(realpathSync(root), "below", "coordination-kit.json")} (config-missing)`,
+      );
+    }
+    // init alone refuses a linked worktree, and a folder below the top of a checkout.
+    for (const argv of [
+      ["init"],
+      ["--root", linked, "init"],
+      ["--root", join(root, "below"), "init"],
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await from(argv.length === 1 ? linked : root, "--format=json", ...argv)).toMatchObject(
+        {
+          code: EXIT_REFUSED,
+          err: '{"error":"checkout-not-primary","reason":"run init at the top of the primary checkout"}\n',
+        },
+      );
+    }
   });
 });
 
@@ -630,6 +715,20 @@ describe("crew join refreshes the managed instructions", () => {
     await untouched("# Local\n", "skipped");
     await untouched(`${BEGIN}\nOld section.\n${BEGIN}\n${END}\n`, "markers-invalid");
     await untouched(`${END}\nOld section.\n${BEGIN}\n`, "markers-invalid");
+    // In text the join prints on stdout, and the section it left alone as a warning on stderr.
+    const text = { err: "", out: "" };
+    const io = {
+      cwd: root,
+      env: { CODEX_THREAD_ID: MAINTAINER },
+      err: (line: string) => (text.err += line),
+      out: (line: string) => (text.out += line),
+    };
+    expect(await main(io, ["--root", root, "crew", "join", "sample"])).toBe(EXIT_OK);
+    expect(text.out).toMatch(/^Already a member of sample as /u);
+    expect(text.err).toBe(
+      `warning: ${path}: left as it is: its managed section needs one valid pair of markers ` +
+        "(instructions-markers-invalid)\n",
+    );
     const tracked = stale(`${BEGIN}\nNew.\n${END}\n`);
     writeFileSync(path, tracked);
     git(root, ["add", "-f", "AGENTS.md"]);
@@ -790,7 +889,7 @@ describe("workspace init", () => {
     // The options of a new standalone root do not apply.
     expect(await initAt("--app", "games")).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"shared-workspace-layout"}\n',
+      err: '{"error":"init-options-unsupported"}\n',
     });
   });
 

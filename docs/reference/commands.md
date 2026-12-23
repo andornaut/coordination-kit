@@ -19,19 +19,23 @@ The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It u
 Every command accepts these options once each, anywhere before `--`. `--root` and `--format` take
 their value as `--NAME VALUE` or `--NAME=VALUE`.
 
-| Option                | Meaning                                                                                    |
-| --------------------- | ------------------------------------------------------------------------------------------ |
-| `--root DIR`          | The root, else a nonempty `COORDINATION_KIT_ROOT`, else the working directory.             |
-| `--format json\|text` | Text by default; JSON for programs. See [output](#output-and-exit-status).                 |
-| `-h`, `--help`        | The help of the command or topic the other words name.                                     |
-| `--version [--json]`  | The version; with `--json` or `--format json`, `{schema, version, interface, distSha256}`. |
+| Option                | Meaning                                                                        |
+| --------------------- | ------------------------------------------------------------------------------ |
+| `--root DIR`          | The root, else a nonempty `COORDINATION_KIT_ROOT`, else the working directory. |
+| `--format text\|json` | Text by default; JSON for programs. See [output](#output-and-exit-status).     |
+| `-h`, `--help`        | The help of the command or topic the other words name.                         |
+| `--version`           | The version; with `--format json`, `{schema, version, interface, distSha256}`. |
 
-`--format` takes only `json` or `text`; any other value is a usage error. `help [WORDS...]` prints the help the words name.
+`--format` takes only `text` or `json`; any other value is a usage error. `help [WORDS...]` prints the help the words name.
 
 ### Root
 
-Every command reads one root: the directory holding `coordination-kit.json`, chosen by `--root`.
-App files come from each app's configured [path](configuration.md#apps-and-crews) under the root.
+Every command reads one root: the directory holding `coordination-kit.json`. It is `--root`, else
+a nonempty `COORDINATION_KIT_ROOT`, else the working directory. Whichever results, a folder in a
+linked worktree means the same folder of that repository's primary checkout, so a command run in an
+item's worktree reads the primary checkout's configuration and store. [init](#init) alone refuses
+there, with `checkout-not-primary`. App files come from each app's configured
+[path](configuration.md#apps-and-crews) under the root.
 
 ### Identity
 
@@ -45,7 +49,7 @@ conversation. A plain shell, with no such variable set, is the operator, recorde
 identity `coordination-kit/operator`. No command takes an identity flag.
 
 - Writes are attributed to the actual caller. A session caller must own what it changes
-  (`not-owner`, `not-recipient`); the operator may act on any record.
+  (`owner-mismatch`, `recipient-mismatch`); the operator may act on any record.
 - `crew join`, `msg inbox`, `question open` and `wake serve`
   need a session and refuse a plain shell with `session-required`.
 - A session that matches no registered session is `caller-unbound`, with the join command as `reason`.
@@ -71,21 +75,19 @@ remain in the inbox. AI review runs only from Claude and Codex: another harness 
 An address is `APP` or `APP/CREW`. `APP` means every crew of the app, including crews added to its
 configuration later; `APP/CREW` means that one crew. A single-crew app has one unnamed crew,
 addressed and stored as `APP`, so `APP/CREW` is refused for it. Where a value must name exactly one
-crew (`msg send --to` and `--from`, `crew join`, a work file's `crew` and
-`work new --crew`), `APP` of an app with several crews is refused: `msg send --to` and `crew join`
-refuse it with `crew-ambiguous`, and `msg send --from` with `sender-invalid`.
-`msg send --to APP --default-crew` and `crew join APP --default-crew` name the app's
-[default crew](configuration.md#apps-and-crews), which for a single-crew app is its only crew;
-`--default-crew` with `APP/CREW` is a usage error. App IDs and crew names are slugs; see
+crew, `APP` of an app with several crews means its
+[default crew](configuration.md#apps-and-crews): in `msg send --to` and `--from`, `crew join`,
+`work block --owner`, a work file's `crew` and `work new --crew`. App IDs and crew names are slugs; see
 [apps and crews](configuration.md#apps-and-crews). A malformed address, including `APP/*`, is a
-usage error (exit 2); a well-formed one that names no configured crew is a refusal (exit 3,
+usage error (exit 2), as is any other malformed value: an ID, a conversation ID, a harness name or
+an option's choice. A well-formed address that names no configured crew is a refusal (exit 3,
 `address-unknown` where the command has no more specific code). The exceptions are `msg send --from`
 and `msg history`, which take the address of an app the configuration does not declare as a
 declared sender label.
 
 A work item is `APP:WORK_ID`, or `WORK_ID` alone for the app holding the working directory, else the
-only app. Every work reference takes this form: the item of a `work` verb, `--work`, `--depends-on`,
-`--parent`, `--dependency` and `--replacement`. A work file's `crew` and `work new --crew` are
+only app. Every work reference takes this form: the item of a `work` verb, `--work`, `--depends-on`
+and `--parent`. A work file's `crew` and `work new --crew` are
 addresses of the item's app.
 
 ### Durations
@@ -102,76 +104,92 @@ indented block for a body, with control characters escaped. The wording may chan
 With `--format json` a command prints one JSON object, whose first key is `schema`. The fields in
 this reference are those of the JSON. The commands whose output a program reads have one format and
 ignore `--format`: [wake serve](#wake-serve), [harness wakes](#harness-wakes),
-[harness extension](#harness-extension) and [work file](#work-file). `--version` prints the version,
-or with `--json` or `--format json` a JSON object.
+[harness extension](#harness-extension) and [work file](#work-file).
 
 Validation results, from [check](#check) and [crew check](#crew-check), report
 `{schema, ok, problems, warnings}` plus their own facts. `problems` and `warnings` are lists of
 `{code, message, path?, line?, subject?}`: `subject` is the app or address concerned, `path` is
 relative to that app's directory, or to the root without a subject, and `line` is 1-based. A
-problem fails the result and a warning does not. Every command follows one exit status rule:
+problem fails the result and a warning does not. In text each is one line,
+`error: SUBJECT: MESSAGE (CODE)` or `warning: SUBJECT: MESSAGE (CODE)`, where `SUBJECT` is the most
+specific thing to fix: a file as `APP:PATH` or `APP:PATH:LINE`, else the session, crew or app. The
+report ends with one count line, such as `2 problems, 1 warning in 12 work files of ops` or
+`No problems in 12 work files of ops`.
+
+Stdout carries the answer to what was asked and stderr says why a command did not do it; nothing
+prints on both. Every command follows one exit status rule:
 
 | Exit | Meaning                                                                                      | Stderr                                                                       |
 | ---- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | 0    | Success.                                                                                     | Nothing.                                                                     |
 | 1    | Problems reported in the command's stdout report.                                            | Nothing.                                                                     |
 | 1    | Unexpected or transient: an I/O, lock, Git or validation failure, or a transient code below. | `coordination-kit: MESSAGE`, or `coordination-kit: CODE[: REASON]`.          |
-| 2    | A usage error: bad arguments, a malformed address, an unknown option.                        | `coordination-kit: MESSAGE` and `Hint: run coordination-kit COMMAND --help`. |
-| 3    | A refusal: the command will not do this as asked.                                            | Exactly one line, a JSON object `{"error":CODE}`.                            |
+| 2    | A usage error: bad arguments, a malformed value, an unknown option.                          | `coordination-kit: MESSAGE` and `Hint: run coordination-kit COMMAND --help`. |
+| 3    | A refusal: the command will not do this as asked.                                            | `coordination-kit: REASON (CODE)`, or `coordination-kit: CODE`.              |
+
+With `--format json` a refusal is one JSON line, `{"error": CODE}`, the last on stderr; it adds
+`reason`, the text's message, when there is one, as in
+`{"error":"session-unknown","reason":"nobody"}`. `question answer` also adds `pending`, `app retire`
+adds `app` and `blockers`, and `msg close` of several messages adds the `id` of the one that failed, unless `reason` is that ID.
+Usage errors and exit 1 failures are text in both formats. A usage error names the option or
+argument, never a value: `unknown option --x`, `WORK is required`.
 
 Commands whose normal result can be negative print their report and exit 1 with nothing on
 stderr: [check](#check) and [crew check](#crew-check) with problems,
 [work review](#work-review) with findings or `needs-decision`,
 [work close](#work-close) with CI runs that have not passed, and
 [work sync](#work-sync) with conflicting or invalid items, and each
-[work transition](#sync-after-a-transition) whose sync needs handling. [status](#status) exits 0 whenever it prints a report and
-marks a partial one with `complete: false`. Retry only a transient exit 1, which prints on stderr. A refusal line may add
-`reason`, a short hint such as `{"error":"session-unknown","reason":"nobody"}`; `question answer`
-also adds `pending`, `app retire` adds `app` and `blockers`, and `msg close` of several messages adds
-the `id` of the one that failed.
+[work transition](#sync-after-a-transition) whose sync needs handling. [status](#status) and
+[work list](#work-list) print their report, then fail when a source could not be read. Retry only a
+transient exit 1, which prints on stderr.
 
 These codes are transient and exit 1 rather than 3:
 
-| Code                                            | Cause                                                                     |
-| ----------------------------------------------- | ------------------------------------------------------------------------- |
-| `journal-busy`                                  | The store is locked by another writer.                                    |
-| `registry-unavailable`, `registry-conflict`     | The registry cannot be read, or changed during the command.               |
-| `app-git-failed`                                | Git could not read an app's checkout; `reason` names the failure.         |
-| `config-conflict`                               | `coordination-kit.json` changed during a rename or `app retire`.          |
-| `forge-cli-unavailable`, `forge-request-failed` | The forge CLI is missing or its request failed.                           |
-| `work-remote-unreachable`                       | `work sync` could not reach the remote.                                   |
-| `work-push-unconfirmed`                         | The journal branch kept moving while `work sync` pushed.                  |
-| `status-incomplete`                             | A source of `work list` was unavailable; the report on stdout is partial. |
-| `ai-review-provider-failure`                    | The reviewer could not be run.                                            |
+| Code                                            | Cause                                                                       |
+| ----------------------------------------------- | --------------------------------------------------------------------------- |
+| `journal-busy`                                  | The store is locked by another writer.                                      |
+| `work-sync-busy`, `work-local-changed`          | Another sync holds the app's sync lock, or work was recorded during one.    |
+| `registry-unavailable`, `registry-conflict`     | The registry cannot be read, or changed during the command.                 |
+| `app-git-failed`                                | Git could not read an app's checkout; `reason` names the failure.           |
+| `config-conflict`                               | `coordination-kit.json` changed during a rename or `app retire`.            |
+| `forge-cli-unavailable`, `forge-request-failed` | The forge CLI is missing or its request failed.                             |
+| `work-remote-unreachable`                       | `work sync` could not reach the remote.                                     |
+| `work-push-unconfirmed`                         | The journal branch kept moving while `work sync` pushed.                    |
+| `status-incomplete`                             | A source of `status` or `work list` was unavailable; the report is partial. |
+| `ai-review-provider-failure`                    | The reviewer could not be run.                                              |
 
 Every other refusal code exits 3. Besides each command's own codes, any command may refuse with
 `config-missing` (the root has no `coordination-kit.json`; `reason` is its expected path),
 `config-invalid` (it does not parse or validate), `registry-invalid`, `registry-crew-unconfigured`, `app-unavailable`
-(an app's directory is missing or outside its checkout), `address-unknown`, `app-unknown`,
-`crew-unregistered` or `app-primary-root-required`. The `reason` of `config-invalid` and
+(an app's directory is missing or outside its checkout), `address-unknown` or `app-unknown`.
+`address-unknown`, `app-unknown`, `crew-unknown`, `recipient-unknown` and `owner-unknown` carry
+the address or app as `reason`, as in `coordination-kit: nope (address-unknown)`. A refusal for a
+caller that may not act is `caller-unauthorized`, whose `reason` says to run as the operator or a
+session of the app. The `reason` of `config-invalid` and
 `registry-invalid` lists each problem, such as `/apps/sample/path: is required`, separated by
 semicolons.
 
 Options parse strictly. An unknown option, a missing or blank value, an extra positional argument
-or a single-value option given twice is a usage error. Only options shown with `...` repeat.
+or a single-value option given twice is a usage error. Only options shown as `[--option VALUE]...` repeat.
 
-`--version` prints the version. In `{"schema":1,"version":V,"interface":N,"distSha256":H}`, `N` is the
+In the JSON of `--version`, `{"schema":1,"version":V,"interface":N,"distSha256":H}`, `N` is the
 [interface](#interface) and `H` the sha256 of the running `dist/cli.js`, or 0 and 64 zeros from
 source.
 
 ### Interface
 
-`interface` of `--version --json`, the same number as `coordinationKitInterface` of the package's
+`interface` of `--version --format json`, the same number as `coordinationKitInterface` of the package's
 `package.json`, counts the incompatible changes to the interface below. A caller accepts a Coordination Kit by it,
-not by its version. It is `2` and covers the following, where a
+not by its version. It is `3` and covers the following, where a
 command without another note exits 0 and prints JSON, with its `schema`, for `--format json`:
 
 - The start of the CLI: `dist/cli.js` run with `node`, the package's `bin` entry, `--root`,
   `COORDINATION_KIT_ROOT` and the [operator](#identity) as the caller without a harness variable.
-- The [exit statuses](#output-and-exit-status), and a refusal's `{"error": CODE}` as the last line
-  of stderr, with a `CODE` of lower-case letters, digits and hyphens, at most 64.
+- The [exit statuses](#output-and-exit-status), and with `--format json` a refusal's
+  `{"error": CODE}` as the last line of stderr, with a `CODE` of lower-case letters, digits and
+  hyphens, at most 64.
 - `coordination-kit.json` [schema 3](configuration.md).
-- `--version --json`: `version`, `interface`.
+- `--version --format json`: `version`, `interface`.
 - [crew list](#crew-list): `revision`, `root`, `stateDir`, `codexControlSocket`; of `apps`, `app`,
   `name`, `path`, `instructions`; of `crews`, `address`, `app`, `base`, `cwd`, `codexNativeCwd`,
   `claudeLaunchCwd`, `instructions` and `sessions`, with `name`, `harness`, `conversation`, `lead`,
@@ -185,14 +203,14 @@ command without another note exits 0 and prints JSON, with its `schema`, for `--
 - [check](#check), exit 0 or 1: `ok`, `problems`, `warnings`.
 - Each problem and warning of `check` and `crew check`: `code`, `message` and the optional `path`,
   `line` and `subject`.
-- [status](#status): `root`, `filters`, `store` with `status` (`available`, `absent` or
+- [status](#status): `root`, `filters` with `addresses`, `store` with `status` (`available`, `absent` or
   `unavailable`) and, when `unavailable`, `reason`, `complete`, `wakes`; `crew` of
   `pendingQuestions`; `to` of `unread`; `session` of
   `staleServers`.
 - [question list](#question-list) with `--state pending`: `id`, `crew`, `session`, `state` of
   `questions`.
 - [wake pause](#wake-pause) and [wake resume](#wake-resume): `paused`.
-- [msg send](#msg-send) with `--from`, `--to`, `--default-crew`, `--session`, `--key` and
+- [msg send](#msg-send) with `--from`, `--to`, `--session`, `--key` and
   `--body-file`: `duplicate`, `id`, `state` and `senderVerification` of `message`, `status` of
   `wake`, and the [message ID a key gives](messages.md#message-keys).
 - [harness extension](#harness-extension): one absolute path as text.
@@ -206,7 +224,7 @@ New fields, commands, options and refusal codes do not change the number.
 ### init
 
 ```text
-coordination-kit init [--app ID] [--name NAME] [--short SHORT] [--crew CREW ...]
+coordination-kit init [--app ID] [--name NAME] [--short SHORT] [--crew CREW]...
 ```
 
 Sets up the primary checkout as a standalone root with one app: writes `coordination-kit.json` with one app at
@@ -223,20 +241,11 @@ With several crews it also writes placeholder [crew instructions](configuration.
 `docs/crews/<crew>.md`, in the default instructions root, for each crew that has none; a
 single-crew app gets none. `scaffold.crewInstructions` lists each file as
 `{crew, path, action}`, where `action` is `create` or `preserve`; an existing file is never
-changed. The managed section is Markdown, with a blank line inside each marker. It names
-Coordination Kit with its purpose, from its package `description`, and its exact command prefix,
+changed. The managed section is Markdown, with a blank line inside each marker. It gives
+Coordination Kit's purpose, from its package `description`, its exact command prefix,
 `node <entry> --root <root>` with the running CLI entry and the absolute root, because a shell
-function such as `ck` does not persist between an agent's commands. It names `crew join`, says that
-a restart or a compacted context needs no new join, gives the order of the `work` commands and what
-`msg inbox`, `--peek` and `msg close` do, and states the rules that need judgement: act within the
-scope the user approved and do not ask again for what they approved, also when another agent passes
-the approval on; ask the user only when the scope is unclear, or before an unapproved action that
-destroys data, exposes sensitive data, changes a running service or publishes something; changes
-without a work item, the user's own included, are normal, so build on commits and leave uncommitted
-changes you did not make alone; use a work item only when work gets its own branch, goes to another
-agent or must survive a restart; work on an item in its own worktree; message only when someone must
-act, or with `--fyi`; leave the questions of other crews to them; and message another workspace
-with `msg send --workspace`. Each [crew join](#crew-join) refreshes an existing section,
+function such as `ck` does not persist between an agent's commands, `crew join`, the order of the
+`work` commands and the rules that need judgement. Each [crew join](#crew-join) refreshes an existing section,
 so it follows a kit upgrade without rerunning `init`.
 
 In a root whose `coordination-kit.json` already has several apps, `init` leaves the configuration
@@ -250,9 +259,10 @@ one line per file and per app it skipped. The JSON is
 `instructions` lists each file as `{apps, action, content, path, localExclude}`, and `unavailable`
 each app whose checkout cannot be read as `{app, reason}`, with `app-path-missing` or
 `app-checkout-unavailable`; nothing is written there. The options `--app`, `--name`, `--short` and
-`--crew` set up a new standalone root and are refused there with `shared-workspace-layout`.
+`--crew` set up a new standalone root and are refused there with `init-options-unsupported`.
 
-`init` never creates or edits `.gitignore`. Git must already ignore the
+Run `init` at the top of the primary checkout: in a linked worktree or a subdirectory it refuses
+with `checkout-not-primary`. `init` never creates or edits `.gitignore`. Git must already ignore the
 [state folder](configuration.md#kit-state) `.coordination-kit/`, which the store requires;
 otherwise `init` refuses with `state-not-ignored` before writing anything. The `/.*-kit/` pattern
 ignores every kit's state folder at the root. Ignoring `.worktrees/` too keeps the worker
@@ -262,15 +272,15 @@ no-op. See [standalone projects](../guides/standalone.md).
 ### check
 
 ```text
-coordination-kit check [APP]
+coordination-kit check [APP...]
 ```
 
-Read-only validation of every configured app, or one. For each app it checks work-file front
+Read-only validation of every configured app, or of the apps named. For each app it checks work-file front
 matter in the working tree. Run from a linked worktree of an app's checkout, it reads that
 worktree's work files for each app in the checkout; every other app, and every app from anywhere else, is read from its
 primary checkout. Configuration, crew instructions and remotes are always the root's and the
 primary checkout's. Prints
-the number of problems and work files, then one line per problem. The JSON is
+one [problem line](#output-and-exit-status) per problem, then the count line. The JSON is
 
 ```text
 {schema, ok,
@@ -301,31 +311,32 @@ Each message says how to fix it. See
 ### status
 
 ```text
-coordination-kit status [ADDRESS]
+coordination-kit status [ADDRESS...]
 ```
 
-Read-only report of what needs attention in every configured app, or in one app (`APP`) or crew
-(`APP/CREW`): pending questions, unread messages with their wake evidence (without those
-[for information only](messages.md#messages-for-information-only)), stale
-wake servers and whether workspace wakes are paused. It reads the store and the configuration once, runs no Git command and uses no
-network. An absent store reports `absent`. [work list](#work-list) lists the work items and
+Read-only report of what needs attention in every configured app, or in the apps (`APP`) and crews
+(`APP/CREW`) named: pending questions with their options, unread messages with their wake evidence
+(without those [for information only](messages.md#messages-for-information-only)), stale wake
+servers and whether workspace wakes are paused. It reads the store and the configuration once, runs
+no Git command and uses no network. [work list](#work-list) lists the work items and
 [work show](#work-show) prints one.
 
-The text has a section for pending questions, one for unread messages and, when there are any, one
-for stale wake servers, and says when wakes are paused or a source could not be read.
+The text is plain lines: what the report covers, a count and one line per pending question and
+unread message, the stale wake servers when there are any, and a line when wakes are paused or the
+store could not be read.
 
-The JSON is schema 4; field order is not significant.
+The JSON is schema 5; field order is not significant.
 
 ```text
-schema            4
+schema            5
 root, store       {status: available | absent | unavailable, reason?}; reason is the store's
                   refusal code, or store-unreadable for any other failure
-filters           {address}
+filters           {addresses}
 pendingQuestions  [{id, crew, session, title, work, options, state, openedAt, ...}]
 unread            [{id, from, fromRoot, to, session, wake}]
 staleServers      [{session, crew, wake, at}]: sessions whose latest wake was refused with
                   wake-server-stale; reconnect the server (/mcp) or restart the session
-complete          false when a source, such as the store, could not be read: the report is partial
+complete          false when the store could not be read: the report is partial
 wakes             {paused}: whether workspace wakes are paused (wake pause)
 ```
 
@@ -333,9 +344,10 @@ wakes             {paused}: whether workspace wakes are paused (wake pause)
   it passed to when the asker left; in a message it is the session sent to with `--session`. It is
   null when there is none.
 
-The command exits 0 whenever it prints a report, partial or not; `store.reason` names why the store
-could not be read. Without a report it refuses: an unknown app or crew is `address-unknown`, and a
-root without configuration is `config-missing`. A malformed address is a usage error (exit 2).
+A root without a store yet reports `absent` and exits 0. When the store could not be read, the
+command prints the partial report, then fails: with the store's own refusal (exit 3) when a retry
+cannot clear it, else with the transient `status-incomplete` (exit 1). Without a report it refuses:
+an unknown app or crew is `address-unknown`, and a root without configuration is `config-missing`.
 
 ## Crews and wakes
 
@@ -350,7 +362,8 @@ start resumes the conversation.
 A session runs when its wake server's process lives (Claude), its wake relay's process lives (Pi
 and Pi Roam), the Codex control socket lists its thread as loaded (Codex) or its live marker exists
 (Mistral). A Claude session without a wake server
-file, as in a standalone project without one, is assumed to run while its conversation exists: it
+file, as in a standalone project without one, is assumed to run while its conversation exists or
+its transcripts cannot be read: it
 keeps its items and taken messages, but messages are offered to, and wakes go to, a session known to
 run first, and a wake to it is refused with `manual-inbox-required`. It does not keep a rename or
 `app retire` from proceeding. It is unknown whether a Codex session runs while the control socket
@@ -361,8 +374,8 @@ that show it.
 ### crew join
 
 ```text
-coordination-kit crew join [CREW] [--default-crew]
-coordination-kit crew join CREW [--default-crew] --harness HARNESS --conversation ID
+coordination-kit crew join [CREW]
+coordination-kit crew join CREW --harness claude|codex|mistral|pi|pi-roam --conversation ID
 coordination-kit crew join CREW --mistral-hook
 ```
 
@@ -383,8 +396,8 @@ updated a managed `AGENTS.md` section, what waits for the session and the next c
 - `items` are the open items the session has. `lost` are those another session, named in
   `session`, took from it since its last start and still has; the join records a new start, so the
   next join lists none.
-- `CREW` is `APP/CREW`, `APP` of a single-crew app, or `APP --default-crew` for the app's default
-  crew. `APP` of an app with several crews is `crew-ambiguous`.
+- `CREW` is `APP/CREW`, or `APP` for the app's default crew, which is the only crew of a
+  single-crew app.
 - A session that is already a member resumes. An address of another crew is `session-in-crew`, with
   its crew as `reason`. A session that is no member and gives no address is `caller-unbound`.
 - A Claude session whose transcript proves its `/clear` from a member's conversation keeps that
@@ -392,8 +405,7 @@ updated a managed `AGENTS.md` section, what waits for the session and the next c
   the JSON adds `cleared: {from}`.
 - With `--harness` and `--conversation`, a launcher joins a session before it starts, and the join
   counts as its start, also for a member. Only the operator or a session of the app at `.` may;
-  another caller is `crew-not-authorized`. `HARNESS` is `claude`, `codex`, `mistral`, `pi` or
-  `pi-roam`; another is `harness-unknown`. The output has no `instructions`.
+  another caller is `caller-unauthorized`. Another harness name is a usage error. The output has no `instructions`.
 - The registry stores no directory for a session: it works in its app's directory in the primary
   checkout ([crew directories](configuration.md#crew-directories)), whatever directory it joins
   from.
@@ -407,7 +419,8 @@ updated a managed `AGENTS.md` section, what waits for the session and the next c
 - Sessions may join at the same moment. `registry-conflict` means that the same conversation did, or
   that the registry changed while a session was moved; run the command again.
 
-Vibe's main `session_start` hook runs `crew join CREW --mistral-hook` with its JSON on stdin. The
+Vibe's main `session_start` hook runs `crew join CREW --mistral-hook` with its JSON on stdin; `APP`
+as `CREW` is the app's default crew. The
 hook must identify a root session, the exact configured checkout and a live `vibe-rs` ancestor.
 A verified `/clear` from the same process moves the session to the new conversation, with
 `cleared`. Only a successful join writes a new marker. A second live active marker for the same
@@ -425,7 +438,7 @@ the messages it had taken return to `sent` and wake a running session of the cre
 session, and its pending questions pass to the lead. The JSON is
 `{schema: 1, session, crew, lead}`, where `lead` is the crew's lead afterwards or null. A session
 may name itself; naming another needs the operator or a session of the app at `.`
-(`crew-not-authorized`), and another session known to run, not only assumed to, is
+(`caller-unauthorized`), and another session known to run, not only assumed to, is
 `session-running`. The operator must name a session (`session-required`); an unknown name is
 `session-unknown`. A leave that stopped part way finishes when repeated.
 
@@ -435,7 +448,8 @@ may name itself; naming another needs the operator or a session of the app at `.
 coordination-kit session end CREW
 ```
 
-Vibe's main `session_end` hook passes its JSON on stdin. Coordination Kit marks the matching
+Vibe's main `session_end` hook passes its JSON on stdin; `APP` as `CREW` is the app's default crew.
+Coordination Kit marks the matching
 process, crew and conversation marker inactive, keeping it for a later clear. A delayed end for
 another conversation has no effect. The JSON is `{schema: 1, crew, conversation, retired}`, with
 `retired` true only when an active marker changed.
@@ -448,9 +462,9 @@ coordination-kit session rebind SESSION --from OLD_UUID --to NEW_UUID
 
 Moves a Codex session to the thread a reset (`/clear` or `/new`) started, after a launcher has
 proved the reset in the session's managed pane. Run as the operator or the session itself. The two
-IDs must be canonical, distinct UUIDs. The source must be the session's current conversation, and
-the target an unnamed, loaded root thread no other session has. Coordination Kit reads both threads
-in the crew's checkout or its `codexNativeCwd`, then verifies the target with
+IDs must be canonical UUIDs (a usage error otherwise) and differ (`conversation-id-invalid`). The source must be the session's current conversation, and
+the target an unnamed, loaded root thread no other session has. Coordination Kit reads both threads,
+each in the crew's checkout or the root, then verifies the target with
 `thread/loaded/list` before changing the registry under its revision lock. A target with a native
 project must match the source project.
 
@@ -529,9 +543,10 @@ session. The JSON is
   Pi Roam session's `exists` is null: the kit does not read their session stores.
   `socket` is whether the Codex control socket answered, null for other harnesses. `items` are the
   items the session has, and `lost` those another session took from it since its last start.
-- The one problem is `codex-socket-unavailable`. A missing or unknown conversation is the warning
-  `conversation-missing` or `conversation-unknown` (the harness could not be read), so a session
-  recorded before its first launch leaves `ok` true. A session that is not running is neither a
+- The one problem is `codex-socket-unavailable`. A missing conversation is the warning
+  `conversation-missing`, so a session recorded before its first launch leaves `ok` true. A Claude
+  or Codex conversation whose harness could not be read has `exists` null and the warning
+  `conversation-unknown`. A session that is not running is neither a
   problem nor a warning. A crew without sessions is the warning `crew-empty`.
 - Claude sessions are checked against the transcripts under `$CLAUDE_CONFIG_DIR/projects`, else
   `$HOME/.claude/projects`; Codex sessions share one control connection, opened only when a
@@ -548,10 +563,35 @@ not a nonempty absolute path, or a relative `HOME` without it, never falls back 
 `crew list` refuses with `codex-control-socket-invalid` when it would report the socket, and
 `crew check` reports `codex-socket-unavailable`.
 
+### crew add
+
+```text
+coordination-kit crew add APP/NEW
+```
+
+Adds a crew to a configured app, also one in use: its sessions keep running and keep their names,
+and the markers of its Vibe sessions follow the rename.
+
+- An app with several crews gets `NEW` appended to its `crews`.
+- The only crew of a single-crew app becomes `APP/main`: `crews` becomes `["main", NEW]` with
+  `defaultCrew` `main`, and the registry, the store's history and the work files follow as in a
+  [crew rename](#app-rename-and-crew-rename). A work file of the app without a `crew` gets
+  `crew: APP/main`. `APP/main` as `NEW` is `crew-exists`.
+- A crew the app already has is `crew-exists`, and an app the configuration does not name
+  `app-unknown`. The operator or a session of the app may add; another session is refused with
+  `caller-unauthorized`, whose `reason` starts `crew add is not authorized`. `APP` without a crew name is a usage
+  error.
+
+Then run [init](#init) for the new crew's placeholder instructions and the managed `AGENTS.md`
+sections, and commit `coordination-kit.json` and the rewritten work files. A command that stopped
+part way finishes when repeated, with `resumed: true`, while a session or a store record is still
+under `APP`; without one the repeat is `crew-exists` and writes nothing. The JSON is
+`{schema, crew, renamed: {from, to} | null, config, registry: {revision} | null, workFiles, resumed}`.
+
 ### app rename and crew rename
 
 ```text
-coordination-kit app rename OLD NEW
+coordination-kit app rename APP NEW
 coordination-kit crew rename APP/OLD APP/NEW
 ```
 
@@ -565,20 +605,20 @@ Renames an app, or one crew of an app, everywhere in one step:
 - The store: a `name.renamed` event in the journal with the renamed sessions. Events keep the names
   they recorded and read under the new ones: messages, questions, sessions, work records, their
   owners and assignees, and `OLD:WORK_ID` references in links.
-- Each work file in an app's working tree whose `owner` names the former identity.
+- Each work file in an app's working tree whose `crew` names the former identity.
 
 Other kits' state folders keep their paths. Commit `coordination-kit.json` and the rewritten work
-files afterwards. Until then, a committed work file's `owner` that names the former identity
+files afterwards. Until then, a committed work file's `crew` that names the former identity
 resolves to the new one through the store's renames. The former name addresses nothing and is
 never configured again.
 
 - The operator or a session of the renamed app may rename; another session is refused with
-  `rename-not-authorized`.
+  `caller-unauthorized`.
 - `app rename` with `APP/CREW`, `crew rename` without, two crews of different apps and `OLD` equal
   to `NEW` are usage errors.
-- Refusals (exit 3), before anything is written: `rename-reserved`, either name is
-  `coordination-kit/operator` or `coordination-kit/watchdog`; `rename-unknown`, `OLD` is not
-  configured, or was renamed to another name; `rename-target-exists` with `NEW` as `reason`, `NEW`
+- Refusals (exit 3), before anything is written: `name-reserved`, either name is
+  `coordination-kit/operator` or `coordination-kit/watchdog`; `app-unknown` or `crew-unknown`, `OLD` is not
+  configured, or was renamed to another name; `name-taken` with `NEW` as `reason`, `NEW`
   is configured, is a former name or owned work records, questions, received messages or sessions
   in the store, as a [retired](#app-retire) app did; `session-name-taken` with the
   name as `reason`, a session of another crew has a new session name; `session-running` with the
@@ -607,16 +647,16 @@ Removes an app from this root, for an app that has moved to another root or ende
 It writes them in that order, so a run that stops in between leaves a valid root, and running it
 again finishes the retirement. The app's history stays in the journal and reads as before;
 [work list](#work-list) lists only its started, unfinished records while it is not configured,
-and a send to it is refused with `recipient-unregistered`, as for any address the configuration
+and a send to it is refused with `recipient-unknown`, as for any address the configuration
 does not name. Work files,
 instructions files and the app's checkout are unchanged. The app may be configured again, in this
 root or another: its history then reads again. An app removed from the configuration by hand while
 the registry keeps its sessions has those sessions removed.
 
 - Only the operator or a session of the app at `.` may retire; another session is refused with
-  `crew-not-authorized`. `APP/CREW` is a usage error.
-- Refusals (exit 3): `retire-unknown`, `APP` is not configured and the registry has no session of
-  it; `retire-root-app`, `APP` is the app at `.`.
+  `caller-unauthorized`. `APP/CREW` is a usage error.
+- Refusals (exit 3): `app-unknown`, `APP` is not configured and the registry has no session of
+  it; `root-app-protected`, `APP` is the app at `.`.
 - `retire-blocked` (exit 3) names everything that keeps the app from retiring. `reason` lists
   each blocker as `KIND ID`, and the line adds `app` and `blockers`, each `{id, kind, settle}`
   where `settle` says how to clear it:
@@ -684,15 +724,15 @@ present when the wake was not accepted and N messages to the crew wait unread.
 ### wake serve
 
 ```text
-coordination-kit wake serve [--poll DURATION]
+coordination-kit wake serve
 ```
 
 The stdio MCP server a Claude session starts from its MCP configuration. It serves the session
 whose conversation, or a conversation it was cleared from, is the launching
 `CLAUDE_CODE_SESSION_ID`, and emits one notification per wake of that session. It records its
 status in `.coordination-kit/wake/NAME.server.json`, which makes the session count as running. A
-process without a Claude session is refused with `session-required`. `--poll`, a positive
-[duration](#durations), defaults to `5s`. See [wake server](messages.md#wake-channel). After an
+process without a Claude session is refused with `session-required`. It reads its wake file every
+5 seconds. See [wake server](messages.md#wake-channel). After an
 install the server [replaces itself](messages.md#replacement-after-an-install) with the new CLI.
 Wakes for a server that has not are refused with `wake-server-stale`; see
 [stale wake server](messages.md#stale-wake-server).
@@ -702,7 +742,7 @@ Wakes for a server that has not are refused with `wake-server-stale`; see
 ### harness wakes
 
 ```text
-coordination-kit harness wakes --harness pi|pi-roam --conversation ID [--from ID ...] [--poll DURATION]
+coordination-kit harness wakes --harness pi|pi-roam --conversation ID [--from ID]...
 ```
 
 The wake relay of one Pi or Pi Roam session, started by the Pi extension or the Pi Roam plugin
@@ -713,8 +753,7 @@ coalescing, start and pause rules as [wake serve](#wake-serve). It records the s
 [status file](messages.md#channel-status-file), which makes the session count as running, and
 [replaces itself](messages.md#replacement-after-an-install) after an install. It ends with exit 0
 when its stdin closes, so it ends with the process that started it, and with exit 1 when its
-output fails. `--poll`, a positive [duration](#durations), defaults to `2s`. A noncanonical ID is
-`invalid-conversation-id`. See [Pi wake relay](messages.md#pi-wake-relay).
+output fails. It reads its wake file every 2 seconds. A noncanonical ID is a usage error. See [Pi wake relay](messages.md#pi-wake-relay).
 
 For `pi`, the relay records its parent, the Pi process, as the session's `frontend`, and refuses
 `frontend-unavailable` when it cannot read that process. `--from`, for `pi` only and repeatable,
@@ -727,10 +766,10 @@ registered is `rebind-source-mismatch`. Either is reported on stderr and the rel
 ### harness extension
 
 ```text
-coordination-kit harness extension pi|pi-roam
+coordination-kit harness extension HARNESS
 ```
 
-Prints the absolute path of the file Pi loads as an extension (`pi`) or of the folder Pi Roam
+`HARNESS` is `pi` or `pi-roam`. Prints the absolute path of the file Pi loads as an extension (`pi`) or of the folder Pi Roam
 installs as a plugin (`pi-roam`), inside the installed package. A package without it is
 `extension-unavailable`.
 
@@ -739,32 +778,32 @@ installs as a plugin (`pi-roam`), inside the installed package. A package withou
 ### msg send
 
 ```text
-coordination-kit msg send --to ADDRESS|APP:WORK_ID [--default-crew] [--from ADDRESS] [--key KEY] --body-file FILE [--link KIND:ID ...] [--fyi]
-coordination-kit msg send --to ADDRESS|APP:WORK_ID [--default-crew] [--from ADDRESS] [--key KEY] --body TEXT [--link KIND:ID ...] [--fyi]
-coordination-kit msg send --session NAME [--from ADDRESS] [--key KEY] --body-file FILE [--link KIND:ID ...] [--fyi]
-coordination-kit msg send --session NAME [--from ADDRESS] [--key KEY] --body TEXT [--link KIND:ID ...] [--fyi]
-coordination-kit msg send --workspace PATH [--to ADDRESS] [--default-crew] [--key KEY] --body-file FILE [--link KIND:ID ...] [--fyi]
-coordination-kit msg send --workspace PATH [--to ADDRESS] [--default-crew] [--key KEY] --body TEXT [--link KIND:ID ...] [--fyi]
+coordination-kit msg send --to ADDRESS|APP:WORK_ID [--from ADDRESS] [--key KEY] --body-file FILE [--link KIND:ID]... [--fyi]
+coordination-kit msg send --to ADDRESS|APP:WORK_ID [--from ADDRESS] [--key KEY] --body TEXT [--link KIND:ID]... [--fyi]
+coordination-kit msg send --session NAME [--from ADDRESS] [--key KEY] --body-file FILE [--link KIND:ID]... [--fyi]
+coordination-kit msg send --session NAME [--from ADDRESS] [--key KEY] --body TEXT [--link KIND:ID]... [--fyi]
+coordination-kit msg send --workspace PATH [--to ADDRESS] [--key KEY] --body-file FILE [--link KIND:ID]... [--fyi]
+coordination-kit msg send --workspace PATH [--to ADDRESS] [--key KEY] --body TEXT [--link KIND:ID]... [--fyi]
 ```
 
-Stores a message for a crew, an item or one session, then attempts its
-wake; see [send a message](messages.md#send-a-message) for who is offered it. A crew is
-`APP/CREW`, `APP` of a single-crew app, or with `--default-crew` the default crew of `APP`; `--to
-APP` of an app with several crews is `crew-ambiguous`. `--to APP:WORK_ID` addresses the crew that
-owns the open item. `--session` is for the operator or a session of the app at `.`. The message
-records `session` and `item`. The sender is the calling session's crew, the operator at
-a plain shell, or the address
-`--from` names, which need not be configured
-or registered: a configured app's address must name one of its crews, and any other well-formed
-address except a reserved `coordination-kit` one is a declared sender label. `--key` makes a
-retry the same message. `--body-file` is read relative to the working directory and must be UTF-8.
-`--link` values are `KIND:ID`, such as `work:ck-0017`; the kind ends at the first `:`.
-`--fyi` marks a message [for information only](messages.md#messages-for-information-only). Prints
-the message ID and whether the message woke its recipient or waits for the next inbox check. The
-JSON is `{schema, message, duplicate, wake}`. It exits 0 for a stored message or a duplicate. See
-[send a message](messages.md#send-a-message) for keys, attribution and the refusal codes.
-`--workspace PATH` sends to the root at PATH on this machine instead; see
-[messages to another workspace](messages.md#messages-to-another-workspace).
+Stores a message for a crew, an item or one session, then attempts its wake.
+[Send a message](messages.md#send-a-message) gives who is offered it, sender verification,
+[keys](messages.md#message-keys), the exit statuses and the refusal codes;
+[messages to another workspace](messages.md#messages-to-another-workspace) covers `--workspace`.
+
+- `--to` takes one crew, as [addresses](#addresses) define it, or `APP:WORK_ID` for the crew that
+  owns the open item. `--session` is for the operator or a session of the app at `.`. The message
+  records `session` and `item`.
+- The sender is the calling session's crew, the operator at a plain shell, or the address `--from`
+  names, which need not be configured or registered: a configured app's address must name one of
+  its crews, `APP` alone being its default crew, and any other well-formed address except a reserved `coordination-kit` one is a
+  declared sender label.
+- `--body-file` is read relative to the working directory and must be UTF-8. `--link` values are
+  `KIND:ID`, such as `work:ck-0017`; the kind ends at the first `:`. `--fyi` marks a message
+  [for information only](messages.md#messages-for-information-only).
+
+Prints the message ID and whether the message woke its recipient or waits for the next inbox
+check. The JSON is `{schema, message, duplicate, wake}`.
 
 ### msg inbox
 
@@ -823,7 +862,7 @@ only one, `N messages; msg close ID` when there are `N`, null when there is none
 coordination-kit msg show ID
 ```
 
-Prints one message with its body, its first wake and its latest wake diagnostics (`outcome`,
+An unknown ID is `message-unknown`. Prints one message with its body, its first wake and its latest wake diagnostics (`outcome`,
 `reason`, `blocker`, `nextAction`) for any caller, a plain shell included, and records nothing.
 The text shows the message as `msg inbox` does, with a `State` line that says who has it or how
 its recipient gets it, and a `Wake` line with the latest outcome and reason once a wake was tried. The
@@ -832,14 +871,15 @@ first wake, blocker and next action are in the JSON.
 ### msg close
 
 ```text
-coordination-kit msg close ID... [--work [APP:]WORK_ID] [--superseded-by ID] [--question SAFE_ID] [--evidence REF ...]
+coordination-kit msg close ID... [--work [APP:]WORK_ID] [--superseded-by ID] [--question ID] [--evidence REF]...
 ```
 
 Closes messages, taken or not, in one transaction that writes nothing if any of them fails; the
-refusal of several messages names the one that failed as `id`. An ID given twice counts once. The
+refusal of several messages names the one that failed as `id`, except an unknown message, whose
+`reason` is its ID. An ID given twice counts once. The
 options apply to every message. Records `--superseded-by` and `--work` as `APP:WORK_ID`, the
 item the messages continue in, which need not exist or be open. Any
-session of the message's crew, or the operator, closes it (`not-recipient`). `--question` cites the
+session of the message's crew, or the operator, closes it (`recipient-mismatch`). `--question` cites the
 crew's answered question linked to the message as `question:ID` evidence; a question links one
 message, so it closes one. Repeating the same close is a no-op.
 
@@ -849,25 +889,27 @@ Prints `Closed ID` or, for a repeat, `Already closed ID` per message. `--format 
 ### msg history
 
 ```text
-coordination-kit msg history [ADDRESS] [--since ISO_TIMESTAMP] [--limit N]
+coordination-kit msg history [ADDRESS...] [--since ISO_TIMESTAMP] [--limit N]
 ```
 
-The JSON is `{schema, events}`: message event metadata in order, without bodies, optionally only events
-touching the addressed crews. The address of an app the configuration does not declare selects the
-declared `--from` sender it names. `--since` takes a date or a timestamp with a timezone, as
-[work list](#work-list) does. `--limit`, 1 to 999999, keeps the first `N` events and defaults to 1000.
+Prints message event metadata in order, without bodies, optionally only events touching the crews
+the addresses name. The address of an app the configuration does not declare selects the declared
+`--from` sender it names. `--since` takes a date or a timestamp with a timezone, as
+[work list](#work-list) does. `--limit`, 1 to 999999 and 1000 by default, keeps the newest `N`
+events. The JSON is `{schema, events, omitted}`, where `omitted` counts the older events the limit
+left out; the text's first line names that count.
 
 ## Questions
 
 ### question open
 
 ```text
-coordination-kit question open [SAFE_ID] --title TEXT [--work [APP:]WORK_ID] [--option LABEL ...] [--message UUID] [--depends-on [APP:]WORK_ID ...]
-coordination-kit question open [SAFE_ID] --title TEXT [--work [APP:]WORK_ID] --option-json JSON ... [--message UUID] [--depends-on [APP:]WORK_ID ...]
+coordination-kit question open [ID] --title TEXT [--work [APP:]WORK_ID] [--option LABEL]... [--message UUID] [--depends-on [APP:]WORK_ID]...
+coordination-kit question open [ID] --title TEXT [--work [APP:]WORK_ID] --option-json JSON [--option-json JSON]... [--message UUID] [--depends-on [APP:]WORK_ID]...
 ```
 
 Records the session crew's prompt before the prompt is shown. Choices are optional; when given
-there are 1 to 8 (`invalid-options` otherwise), and `--option` and `--option-json` do not combine.
+there are 1 to 8 (`options-invalid` otherwise), and `--option` and `--option-json` do not combine.
 Each `--option-json` is one choice, a label or `{"label": TEXT, "description": TEXT}` with an
 optional description.
 `--message` links a message the crew has taken for a later `msg close --question`. The question
@@ -879,10 +921,10 @@ must belong to the session crew's app (`work-app-mismatch`). Needs a session.
 ### question answer
 
 ```text
-coordination-kit question answer SAFE_ID [--work [APP:]WORK_ID] --text TEXT [--by user|CREW]
+coordination-kit question answer ID [--work [APP:]WORK_ID] --text TEXT [--by user|CREW]
 ```
 
-Records the answer and closes the question. The work item defaults to the question's and must
+Records the answer and closes the question; an unknown ID is `question-unknown`. The work item defaults to the question's and must
 belong to the question crew's app (`work-app-mismatch`). On success it attempts one wake of the
 question's crew, aimed at the session that asked, else the lead. When an answer fails and the
 question stays pending, a refusal line adds `pending: {question, wakeGuard}`, and any other
@@ -894,12 +936,12 @@ unchanged. When the work file in the main checkout of the question crew's app ha
 answers the question, that line is printed. Otherwise its number is one above the file's highest,
 or `D<n>` when the answer has no work item, that file cannot be read or several of its lines answer
 the question. Repeating the same answer prints it with `duplicate: true`; a different answer is
-`already-closed`.
+`question-closed`.
 
 ### question cancel
 
 ```text
-coordination-kit question cancel SAFE_ID --reason TEXT
+coordination-kit question cancel ID --reason TEXT
 ```
 
 Cancels a pending question and attempts one wake of its crew.
@@ -907,11 +949,11 @@ Cancels a pending question and attempts one wake of its crew.
 ### question list
 
 ```text
-coordination-kit question list [ADDRESS] [--state pending|answered|cancelled]
+coordination-kit question list [ADDRESS...] [--state pending|answered|cancelled]
 ```
 
-Lists questions in opening order, optionally only those of the addressed crews, each answered one
-with its answer. The JSON is `{schema: 1, questions: [{id, crew, session, state, ...}]}`, with `crew`
+Lists questions in opening order, optionally only those of the apps and crews named, each answered
+one with its answer. The JSON is `{schema: 1, questions: [{id, crew, session, state, ...}]}`, with `crew`
 and `session` as in [status](#status).
 
 ## Work
@@ -920,7 +962,7 @@ A work item is described by its work file on the app's default branch (see
 [work files](work-files.md)), which [work new](#work-new) writes. An absent work file is
 `work-file-missing`; one that is not a regular file, lacks valid front matter or names another ID,
 or that Git cannot read, is `work-file-invalid`, whose `reason` names the cause. Writes accept a
-session of the item's owner crew or the operator (`not-owner`). Each write names the
+session of the item's owner crew or the operator (`owner-mismatch`). Each write names the
 item, what happened to it and the next command, and says when it changed nothing. Its JSON has
 `duplicate`, the item's store `record` and `next`, the next command for the caller or null.
 
@@ -962,8 +1004,8 @@ access), `work-git-failed`, `work-journal-diverged`, `work-journal-history-lost`
 
 ```text
 coordination-kit work list [TEXT] [--all]
-coordination-kit work list [--state open] [--all]
-coordination-kit work list --state closed [--all] [--since ISO_TIMESTAMP] [--audit]
+coordination-kit work list [--state open|closed] [--all]
+coordination-kit work list --state closed [--since ISO_TIMESTAMP] [--audit] [--all]
 ```
 
 Lists the open work of the app holding the working directory, or of every configured app with `--all`
@@ -1035,8 +1077,8 @@ item is `work-file-missing`.
 takenAt, droppedAt}`. Harness and conversation identify a session, since a name can be reused.
 - `branch`: the item's branch, named after its ID, in the app's checkout, or null when it does not
   exist.
-- `worktree`: `{path, dirty}` for the worktree on that branch, or null; `dirty` is whether it has
-  uncommitted changes.
+- `worktree`: `{path, dirty}` for the worktree on that branch, or null, also when Git lists a
+  worktree whose folder is gone; `dirty` is whether it has uncommitted changes.
 
 ### work history
 
@@ -1059,7 +1101,7 @@ commit the file and land the commit, and the item exists once the file is on the
 The file is
 `status: proposed`, or with `--approved REF` `status: approved` and `approved: REF`, such as
 `--approved "user, 2026-12-18"`. `--crew` takes one crew of the item's app, `APP/CREW`, or `APP`
-for a single-crew app; another value is `app-owner-unconfigured`. Without `--crew` the item's crew
+for its default crew; another value is `app-owner-unconfigured`. Without `--crew` the item's crew
 is the app's default crew: its configured `defaultCrew`, or the only crew of a single-crew app.
 `--ai-review` overrides the configured
 [AI review](configuration.md#review) for this item. An ID with a work file on the default branch
@@ -1078,7 +1120,7 @@ calling session. The first take starts the item and approves a proposed one. Tak
 session already has writes nothing. A pending question that names it in `--depends-on` refuses it
 (`work-question-pending`). `--parent` links
 the parent, an item of a configured app whose work file is on its default branch
-(`parent-missing`); the item itself or a malformed reference is `invalid-parent`, and another parent
+(`parent-missing`); the item itself or a malformed reference is `parent-invalid`, and another parent
 is `parent-conflict`.
 
 An item another session has is `work-taken`, whose `reason` names that session, while that session
@@ -1087,12 +1129,13 @@ taken over. `--reassign` takes it in every case. The session that had it moves t
 the next `crew join` or `crew check` of that session lists the item under `lost`.
 
 `--session NAME` assigns the item to the named session of the owner crew, for the operator or a
-session of the app at `.` (`crew-not-authorized`); an unknown name is `session-unknown`, and a
-session of another crew is `not-owner`. The operator without `--session` is `session-required`.
+session of the app at `.` (`caller-unauthorized`); an unknown name is `session-unknown`, and a
+session of another crew is `owner-mismatch`. The operator without `--session` is `session-required`.
 
 Prints the [work show](#work-show) fields. `next` is the `git worktree add` command that creates
 `.worktrees/WORK_ID` on branch `WORK_ID` in the app's checkout when no worktree has that branch,
-else `work review APP:WORK_ID`.
+preceded by `git worktree prune` when Git lists one whose folder is gone, else
+`work review APP:WORK_ID`.
 
 ### work drop
 
@@ -1120,7 +1163,7 @@ coordination-kit work block WORK --reason TEXT [--owner ADDRESS]
 ```
 
 Records the item blocked with a reason and, optionally, the address of the crew that can clear it
-(`owner-unregistered` otherwise), which gets a notice. The item keeps its session. `next` is
+(`owner-unknown` otherwise), which gets a notice; `APP` alone is the app's default crew. The item keeps its session. `next` is
 `work unblock APP:WORK_ID`.
 
 ### work unblock
@@ -1147,9 +1190,10 @@ prints the result and exits 1 with nothing on stderr; a provider failure is the 
 `ai-review-provider-failure`, whose `reason` is `REVIEWER: ERROR: CAUSE` for the first failed
 report. Each failed report carries that cause as `reason`, such as the end of the reviewer's
 stderr with any credentials in a URL removed. A policy that cannot be used is
-`ai-review-invalid-policy`, whose `reason` names the cause, such as invalid JSON, a configuration
+`ai-review-policy-invalid`, whose `reason` names the cause, such as invalid JSON, a configuration
 problem, or a reviewer skill that is missing, empty, too large or not a regular file. A missing or
-empty scope is `ai-review-scope-unavailable` with its cause. The result's `reviewers` lists each reviewer that ran, with its
+empty scope is `ai-review-scope-unavailable` with its cause. A diff that is empty or over
+250,000 characters is `ai-review-diff-unavailable` with its cause. The result's `reviewers` lists each reviewer that ran, with its
 `harness` and `model`. A reviewer runs only on the harnesses its `model` object names. When no reviewer
 runs, it refuses with `ai-review-no-reviewer` (exit 3). See
 [reviewers per harness](../guides/ai-review.md#choose-reviewers-per-harness). `next` is
@@ -1159,7 +1203,7 @@ off, else null.
 ### work ready
 
 ```text
-coordination-kit work ready WORK --summary TEXT --evidence REF ...
+coordination-kit work ready WORK --summary TEXT --evidence REF [--evidence REF]...
 ```
 
 Records a started item ready for integration after its required AI review, which refuses with
@@ -1167,7 +1211,7 @@ Records a started item ready for integration after its required AI review, which
 [work review](#work-review), it runs in a worktree of the app's checkout
 (`work-checkout-mismatch`). `--summary` says what the
 candidate does in one line, and each `--evidence` names a check that passed by reference, such as
-`ci:run-42` or a URL, without whitespace (`invalid-ref`). The item records both on its
+`ci:run-42` or a URL, without whitespace (`ref-invalid`). The item records both on its
 `work.ready` event, which [work history](#work-history) prints. On an item that is already ready, another
 summary or other evidence is recorded as a new event, and the same ones again change nothing. An
 item taken with `--parent`
@@ -1194,10 +1238,13 @@ running, reading the forge every 30 seconds for up to `--ci-timeout`, a
 and commit statuses count; the latest run of each name decides. A check run passes with `success`
 or `skipped`, and a status with `success`. When a push of several commits ran CI only on its last one,
 the released commit has no runs: then the first of the next 20 commits on the remote's default branch
-that has runs decides, and `ci` names it. Without one, a commit without runs stays pending until 120 seconds
+that has runs decides, and `ci` names it; a Git failure listing those commits is the transient
+`app-git-failed`. Without one, a commit without runs stays pending until 120 seconds
 of the wait have passed, so the forge can register its runs, and then passes; with
 `--ci-timeout 0` it passes at once, and with a timeout under `2m` it stays pending. A remote that
-names no forge has nothing to wait for. While a
+names no forge has nothing to wait for. Three failed forge reads in a row end the wait with the
+transient `forge-request-failed`, whose `reason` says to check that `gh` is logged in and can read
+the repository. While a
 run has failed or still runs at the end of the wait, the item stays open: the JSON's `commit` is the
 released commit and `ci` gives the commit whose runs decided, its `state` (`failed` or `pending`) and each run's `name` and `state`, `next` repeats
 the command, and the command exits 1. A `superseded` item needs a successor on that branch that
@@ -1206,7 +1253,7 @@ names it (`successor-missing`). A `cancelled` item closes at once.
 ### work sync
 
 ```text
-coordination-kit work sync [APP] [--resolve ID=local|published ...]
+coordination-kit work sync [APP] [--resolve ID=local|published]...
 ```
 
 Exchanges an app's work journal through its checkout's only
@@ -1229,7 +1276,7 @@ resolved}`:
 - `resolved` lists the items `--resolve` settled.
 - `invalid` lists `{id, code, message}` for each other item left unsynced, which `--resolve` does
   not settle: a work file that breaks `check`'s field rules (the rule's code, such as
-  `field-invalid` for an `owner` that names no crew of the app) or that cannot be read
+  `field-invalid` for a `crew` that names no crew of the app) or that cannot be read
   (`work-file-invalid`), a work file whose owner or status differs from the journal
   (`work-file-mismatch`), and an item that depends on one of these or on a conflict
   (`work-parent-conflict`). Such an item imports nothing and is not published.
@@ -1280,15 +1327,14 @@ and Git's first `fatal:` or `error:` line, without credentials in a URL. The
 
 ## Store
 
-### store rebuild
+### store verify
 
 ```text
-coordination-kit store rebuild
+coordination-kit store verify
 ```
 
-Verifies the event hash chain and recreates every projection from the events. The JSON is
-`{schema, events, head, verified}`, where `events` is the event count and `head` the last
-`{seq, hash}`.
+Verifies the event hash chain and writes nothing. Prints the event count and the head sequence. The
+JSON is `{schema, events, head, verified}`, where `head` is the last `{seq, hash}`.
 
 ### store prune
 

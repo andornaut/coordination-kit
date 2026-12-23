@@ -1,4 +1,4 @@
-// Read the coordinator's status projections in one consistent, read-only snapshot.
+// The store views `status` and the work inventory read, in one consistent, read-only snapshot.
 import type { Layout } from "../core/configuration/layout.ts";
 import { Store } from "../store/db.ts";
 import { listQuestions, type QuestionView } from "../store/decisions/questions.ts";
@@ -39,7 +39,7 @@ function empty(state: StoreSourceState, failure?: unknown): StoreWorkSnapshot {
   };
 }
 
-export function snapshotStoreWork(store: Store): StoreWorkSnapshot {
+function snapshotStoreWork(store: Store): StoreWorkSnapshot {
   return {
     questions: listQuestions(store),
     records: readWorkRecords(store),
@@ -50,10 +50,10 @@ export function snapshotStoreWork(store: Store): StoreWorkSnapshot {
 }
 
 /** Read projections without creating or migrating state. A selected snapshot is caller-owned. */
-export function readStoreWork(env: NodeJS.ProcessEnv, layout: Layout): StoreWorkSnapshot {
+export function readStoreWork(layout: Layout): StoreWorkSnapshot {
   let store: Store | null = null;
   try {
-    store = Store.readLayout({ env }, layout);
+    store = Store.readLayout(layout);
     return store === null ? empty({ status: "absent" }) : snapshotStoreWork(store);
   } catch (error) {
     return empty({ reason: storeUnavailableReason(error), status: "unavailable" }, error);

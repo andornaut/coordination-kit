@@ -105,20 +105,10 @@ describe("msg send", () => {
     expect(await tech("msg", "send", "--from", ART_CREW, "--key", "c", ...body)).toMatchObject({
       json: { message: { from: ART_CREW, senderVerification: "declared" } },
     });
-    // An app with several crews needs APP/CREW, or --default-crew for its default crew.
+    // APP alone is the default crew of an app with several crews.
     expect(await shell("msg", "send", "--to", "archies-dog-walks", "--body", "x")).toMatchObject({
-      code: EXIT_REFUSED,
-      err:
-        '{"error":"crew-ambiguous","reason":"address one crew as archies-dog-walks/CREW or use ' +
-        '--default-crew"}\n',
-    });
-    const toDefault = ["msg", "send", "--default-crew", "--to", "archies-dog-walks"];
-    expect(await shell(...toDefault, "--body", "x")).toMatchObject({
       json: { message: { to: TECH_CREW } },
     });
-    expect(
-      (await shell("msg", "send", "--default-crew", "--to", TECH_CREW, "--body", "x")).code,
-    ).toBe(EXIT_USAGE);
     // Any other well-formed address is a declared sender, configured or registered or not.
     for (const from of ["art-kit", "nobody", "nobody/runner"]) {
       // eslint-disable-next-line no-await-in-loop
@@ -143,7 +133,6 @@ describe("msg send", () => {
         { conversation: null, crew: "nobody" },
         { conversation: null, crew: "nobody/runner" },
       ]);
-      expect(store.rebuild()).toEqual(store.verify());
     });
   });
 
@@ -158,28 +147,33 @@ describe("msg send", () => {
     writeFileSync(join(base, "key.txt"), ["-----BEGIN RSA", "PRIVATE KEY-----"].join(" "));
     writeFileSync(join(base, "binary.bin"), Buffer.from([0xff, 0xfe]));
     const toTech = ["msg", "send", "--to", TECH_CREW];
-    expect(await shell(...toTech, "--body-file", "key.txt")).toMatchObject(
-      refused("secret-shaped-body"),
-    );
+    expect(await shell(...toTech, "--body-file", "key.txt")).toMatchObject(refused("body-secret"));
     expect(await shell(...toTech, "--body-file", "binary.bin")).toMatchObject(
-      refused("invalid-body-encoding"),
+      refused("body-encoding-invalid"),
     );
-    expect(await shell("msg", "send", "--to", "kits/unknown", "--body", "x")).toMatchObject(
-      refused("recipient-unregistered"),
-    );
+    expect(await shell("msg", "send", "--to", "kits/unknown", "--body", "x")).toMatchObject({
+      ...refused("recipient-unknown"),
+      err: '{"error":"recipient-unknown","reason":"kits/unknown"}\n',
+    });
     for (const from of [
       OPERATOR,
       "coordination-kit/watchdog",
       "coordination-kit",
-      "archies-dog-walks",
       "archies-dog-walks/unknown",
       "art-kit/crew",
     ]) {
       // eslint-disable-next-line no-await-in-loop
-      expect(await shell(...toTech, "--from", from, "--body", "x")).toMatchObject(
-        refused("sender-invalid"),
-      );
+      expect(await shell(...toTech, "--from", from, "--body", "x")).toMatchObject({
+        code: EXIT_REFUSED,
+        err: expect.stringContaining('{"error":"sender-invalid"'),
+        out: "",
+      });
     }
+    // A bare APP as the sender is the app's default crew.
+    expect(await shell(...toTech, "--from", "archies-dog-walks", "--body", "x")).toMatchObject({
+      code: EXIT_OK,
+      json: { message: { from: TECH_CREW } },
+    });
     const stranger = cli(root, base, {
       CLAUDE_CODE_SESSION_ID: "00000000-0000-4000-8000-0000000000ff",
     });
@@ -196,13 +190,8 @@ describe("msg send", () => {
       ["--to", TECH_CREW, "--from", "a/b/c", "--body", "x"],
       ["--to", TECH_CREW, "--key", "bad key", "--body", "x"],
       ["--to", TECH_CREW, "--key", "k".repeat(257), "--body", "x"],
-      ["--to", TECH_CREW, "--body", "x", "--crew", ART_CREW],
-      ["--to", TECH_CREW, "--body", "x", "--conversation-id", ART],
-      ["--to", TECH_CREW, "--body", "x", "--worker", "fixture"],
-      ["--to", TECH_CREW, "--body", "x", "--intent", "unblock"],
       ["--to", TECH_CREW, "--body", "x", "--id", ID],
       [ID, "--to", TECH_CREW, "--body", "x"],
-      ["--broadcast", TECH_CREW, "--body", "x"],
       ["--to", TECH_CREW, "--session", "archie-tech", "--body", "x"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
@@ -212,6 +201,11 @@ describe("msg send", () => {
         /^coordination-kit: [^\n]+\nHint: run coordination-kit msg send --help\n$/,
       );
     }
+    // A body file that cannot be read is named by its option, never by its path.
+    expect((await shell("msg", "send", "--to", TECH_CREW, "--body-file", "absent.txt")).err).toBe(
+      "coordination-kit: --body-file cannot be read (ENOENT)\n" +
+        "Hint: run coordination-kit msg send --help\n",
+    );
   });
 });
 
@@ -283,7 +277,7 @@ describe("store message commands", () => {
     const run = cli(root, base, {});
     expect(await run("msg", "show", ID)).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"missing"}\n',
+      err: `{"error":"message-unknown","reason":"${ID}"}\n`,
     });
     expect(await run("msg", "history")).toMatchObject({
       code: EXIT_OK,
@@ -292,7 +286,7 @@ describe("store message commands", () => {
     expect(existsSync(storePath(loadLayout(root)))).toBe(false);
   });
 
-  it("runs send, inbox, close, peek, history and rebuild with JSON output", async () => {
+  it("runs send, inbox, close, peek, history and verify with JSON output", async () => {
     const { base, layout, root } = storeFixture();
     await runningServer(layout, "archie-tech");
     writeFileSync(join(base, "body.txt"), "Exact body.\n\n");
@@ -397,8 +391,21 @@ describe("store message commands", () => {
       "msg.taken",
       "msg.closed",
     ]);
-    expect((await tech("msg", "history", ART_CREW)).json).toEqual({ events: [], schema: 1 });
-    // --since takes the status rule: a bare date is midnight UTC; a time needs a timezone.
+    expect((await tech("msg", "history", ART_CREW)).json).toEqual({
+      events: [],
+      omitted: 0,
+      schema: 1,
+    });
+    // Several addresses select the events of each.
+    expect((await tech("msg", "history", ART_CREW, TECH_CREW)).json).toEqual(history.json);
+    // The limit keeps the newest events and counts the older ones it left out.
+    const newest = (await tech("msg", "history", TECH_CREW, "--limit", "2")).json;
+    expect((newest?.events as { kind: string }[]).map((event) => event.kind)).toEqual([
+      "msg.taken",
+      "msg.closed",
+    ]);
+    expect(newest?.omitted).toBe(2);
+    // --since takes the one rule: a bare date is midnight UTC; a time needs a timezone.
     const since = async (value: string) =>
       ((await tech("msg", "history", TECH_CREW, "--since", value)).json?.events as unknown[])
         .length;
@@ -408,12 +415,16 @@ describe("store message commands", () => {
     expect((await tech("msg", "history", "--since", "2000-01-01T00:00")).code).toBe(EXIT_USAGE);
     // An unconfigured app's address selects the declared sender it names; an unknown crew of a
     // configured app is refused.
-    expect((await tech("msg", "history", "nobody")).json).toEqual({ events: [], schema: 1 });
+    expect((await tech("msg", "history", "nobody")).json).toEqual({
+      events: [],
+      omitted: 0,
+      schema: 1,
+    });
     expect((await tech("msg", "history", "archies-dog-walks/unknown")).err).toBe(
-      '{"error":"address-unknown"}\n',
+      '{"error":"address-unknown","reason":"archies-dog-walks/unknown"}\n',
     );
-    const rebuilt = await tech("store", "rebuild");
-    expect(rebuilt.json).toMatchObject({ events: expect.any(Number), schema: 1, verified: true });
+    const verified = await tech("store", "verify");
+    expect(verified.json).toMatchObject({ events: expect.any(Number), schema: 1, verified: true });
   });
 
   it("prints msg inbox and msg close as text by default, with bodies that cannot imitate the frame", async () => {
@@ -463,7 +474,9 @@ describe("store message commands", () => {
     expect(taken.split("\n")).toEqual(listing("Next, once handled: msg close ID [ID...]"));
 
     const missing = "00000000-0000-4000-8000-0000000000f3";
-    await expect(tech("msg", "close", first, missing)).rejects.toThrow(`"id":"${missing}"`);
+    await expect(tech("msg", "close", first, missing)).rejects.toThrow(
+      `${missing} (message-unknown)`,
+    );
     // An ID given twice counts once.
     expect(await tech("msg", "close", first, first)).toBe(`Closed ${first}\n`);
     expect(await tech("msg", "inbox")).toContain(`\nNext, once handled: msg close ${second}\n`);
@@ -527,7 +540,6 @@ describe("store message commands", () => {
       expect(taken?.payload.messages).toHaveLength(3);
       expect(closed.map(({ payload }) => payload.id)).toContain(ID);
       expect(closed).toHaveLength(2);
-      expect(store.rebuild()).toEqual(store.verify());
     });
   });
 
@@ -561,7 +573,7 @@ describe("store message commands", () => {
     const unknown = await operator(...close, missing);
     expect([unknown.code, unknown.err]).toEqual([
       EXIT_REFUSED,
-      `{"error":"missing","id":"${missing}"}\n`,
+      `{"error":"message-unknown","reason":"${missing}"}\n`,
     ]);
     for (const id of [first, other]) {
       // eslint-disable-next-line no-await-in-loop
@@ -587,7 +599,7 @@ describe("store message commands", () => {
     });
   });
 
-  it("links one taken message to its recipient's exact question and user answer across rebuilds", async () => {
+  it("links one taken message to its recipient's exact question and user answer across reopens", async () => {
     const { base, layout, root } = storeFixture();
     Store.forLayout(TEST_CONTEXT, layout).close();
     const recipientCrew = "archies-dog-walks/gameplay";
@@ -619,7 +631,7 @@ describe("store message commands", () => {
     });
     expect(await art(...prompt)).toMatchObject({
       code: EXIT_REFUSED,
-      err: expect.stringContaining("not-recipient"),
+      err: expect.stringContaining("recipient-mismatch"),
     });
     expect(await recipient("msg", "inbox")).toMatchObject({
       code: EXIT_OK,
@@ -655,7 +667,6 @@ describe("store message commands", () => {
       err: expect.stringContaining("message-question-mismatch"),
     });
     withStore(layout, (replay) => {
-      expect(replay.rebuild()).toEqual(replay.verify());
       expect(replay.event("question.opened:q-review")?.payload.message).toEqual(message);
     });
     expect((await recipient("question", "list", "--state", "answered")).json).toMatchObject({
@@ -712,7 +723,7 @@ describe("store message commands", () => {
     const id = keyedMessageId(ART_CREW, "a");
     expect(await coordinator("msg", "close", id)).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"not-recipient"}\n',
+      err: '{"error":"recipient-mismatch"}\n',
     });
     expect((await tech("msg", "inbox")).json).toMatchObject({
       crew: TECH_CREW,
@@ -731,7 +742,6 @@ describe("store message commands", () => {
       expect(store.events({ kinds: ["msg.closed"] }).map(({ actor }) => actor)).toEqual([
         { conversation: null, crew: OPERATOR },
       ]);
-      expect(store.rebuild()).toEqual(store.verify());
     });
   });
 
@@ -757,12 +767,15 @@ describe("store message commands", () => {
     const unknown = `${id.slice(0, -1)}${id.endsWith("0") ? "1" : "0"}`;
     expect(await art("msg", "show", unknown)).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"missing"}\n',
+      err: `{"error":"message-unknown","reason":"${unknown}"}\n`,
       json: null,
     });
+    // A malformed ID is a usage error, which never repeats the value.
     expect(await art("msg", "show", id.slice(0, -1))).toMatchObject({
-      code: EXIT_REFUSED,
-      err: '{"error":"invalid-id"}\n',
+      code: EXIT_USAGE,
+      err:
+        "coordination-kit: ID must be a message ID, a lowercase UUID\n" +
+        "Hint: run coordination-kit msg show --help\n",
       json: null,
     });
     expect((await reader("msg", "history")).json?.events).toEqual([
@@ -783,11 +796,8 @@ describe("store message commands", () => {
       ["msg", "send", "--to", TECH_CREW, "--to", TECH_CREW, "--body", "x"],
       ["msg", "send", "--to", TECH_CREW, "--body", "x", "--link", "work"],
       ["msg", "close"],
-      ["msg", "close", ID, "--also", ID],
       ["msg", "history", "Bad Crew"],
       ["msg", "show"],
-      ["msg", "close", ID, "--acceptance", ID],
-      ["msg", "close", ID, "--continue", "work:x", "--evidence", "e"],
       ["msg", "send", "--to", TECH_CREW, "--body", "x", "--link", "work=ck-0001"],
       ["msg", "history", "--since", "yesterday"],
       ["msg", "history", "--limit", "0"],
@@ -796,31 +806,5 @@ describe("store message commands", () => {
       // eslint-disable-next-line no-await-in-loop
       expect((await run(...argv)).code, argv.join(" ")).toBe(EXIT_USAGE);
     }
-  });
-
-  it("lists the store verbs in help with their positional IDs", async () => {
-    const { base, root } = storeFixture();
-    const command = cli(root, base, {});
-    const help = await command("msg", "--help");
-    expect(help.out).toContain(
-      "msg close ID... [--work [APP:]WORK_ID] [--superseded-by ID] [--question SAFE_ID]",
-    );
-    for (const retired of ["msg done", "msg status", "msg retain", "msg decide", "--crew"]) {
-      expect(help.out).not.toContain(retired);
-    }
-    expect(help.out).toContain("msg show ID");
-    expect(help.out).not.toContain("--continue");
-    expect(help.out).not.toContain("msg peek");
-    expect(help.out).not.toContain("msg transfer");
-    expect((await command("msg", "send", "--help")).out).toContain(
-      "msg send --to ADDRESS|APP:WORK_ID [--default-crew] [--from ADDRESS] [--key KEY] " +
-        "--body-file FILE [--link KIND:ID ...] [--fyi]",
-    );
-    expect(help.out).toContain("msg inbox [--peek]");
-    expect(help.out).toContain("msg history [ADDRESS]");
-    const store = await command("store", "--help");
-    expect(store.out).toContain("store rebuild");
-    expect(store.out).toContain("store prune");
-    expect(store.out).not.toContain("store import");
   });
 });

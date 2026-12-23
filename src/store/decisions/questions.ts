@@ -2,7 +2,6 @@
 // it and records the exact answer. Every writer trusts its `actor`: the CLI resolves it from the
 // session first, and these functions refuse any other owner's record unless the caller is the
 // operator.
-import { isCanonicalUuid, WORK_ID } from "../../core/ids.ts";
 import { privateText } from "../../core/privateText.ts";
 import { type Harness, HARNESSES } from "../../registry/schema.ts";
 import type { Store } from "../db.ts";
@@ -17,11 +16,11 @@ import {
   CREW,
   ensure,
   type Json,
+  ReasonedStoreError,
   type WakeGuard,
   type WorkRef,
 } from "../types.ts";
 import {
-  type CodexQuestion,
   normalizeCodexQuestion,
   normalizeQuestionDependencies,
   readCodexQuestion,
@@ -33,7 +32,6 @@ import {
  * and `-`, so a decision line's `answers` names any question.
  */
 export const RECORD_ID = /^[a-z0-9][a-z0-9-]{0,127}$/;
-const BY = CREW;
 const MAX_OPTIONS = 8;
 
 export type QuestionState = "pending" | "answered" | "cancelled";
@@ -59,11 +57,11 @@ export interface QuestionView {
   /** The cancellation reason. */
   readonly reason: string | null;
   readonly answer?: RecordedAnswer;
-  readonly codex?: CodexQuestion;
+  readonly codex?: CodexQuestionInput;
   readonly dependsOn?: readonly WorkRef[];
 }
 
-export interface RecordedAnswer {
+interface RecordedAnswer {
   readonly at: string;
   readonly by: string;
   readonly text: string;
@@ -75,19 +73,18 @@ type Row = ProjectionRow;
 type Reader = Pick<Store, "index">;
 
 function ownerOf(actor: Actor): string {
-  ensure(actor.crew !== null && CREW.test(actor.crew), "invalid-actor");
+  ensure(actor.crew !== null && CREW.test(actor.crew), "actor-invalid");
   return actor.crew;
 }
 
-/** A crew key as it appears in a generated `q-` or `h-` record ID. */
-function idPart(crew: string): string {
-  return crew.replaceAll(/[/_]/g, "-");
-}
-
-/** The next free `<prefix><n>` in `table`, skipping `reservedId`. */
-function nextRecordId(store: Reader, table: string, prefix: string, reservedId?: string): string {
+/**
+ * The next free crew-scoped ID, `q-<crew>-<n>`, with `/` and `_` in the crew key written as `-`,
+ * skipping `reservedId`.
+ */
+function nextQuestionId(store: Reader, crew: string, reservedId?: string): string {
+  const prefix = `q-${crew.replaceAll(/[/_]/g, "-")}-`;
   let max = 0;
-  for (const row of store.index.rows(table)) {
+  for (const row of store.index.rows("questions")) {
     const id = row.id as string;
     const rest = id.startsWith(prefix) ? id.slice(prefix.length) : "";
     if (/^[1-9][0-9]*$/.test(rest)) {
@@ -107,7 +104,7 @@ function storeText(value: string, max: number, code: string): string {
       !/[\r\n]/.test(value),
     code,
   );
-  ensure(secretShape(value) === null, "secret-shaped-body");
+  ensure(secretShape(value) === null, "body-secret");
   return value;
 }
 
@@ -117,7 +114,7 @@ function storeText(value: string, max: number, code: string): string {
  * stored.
  */
 export function publicText(hostname: string, value: string): string {
-  storeText(value, 1000, "invalid-text");
+  storeText(value, 1000, "text-invalid");
   ensure(privateText(hostname, value).length === 0, "text-not-public");
   return value;
 }
@@ -158,7 +155,7 @@ export function requireMessageAnswer(
   questionId: string,
   message: NonNullable<QuestionView["message"]>,
 ): void {
-  const question = store.index.get("questions", [questionId]);
+  const question = questionRow(store, questionId);
   const link = question && messageLink(question);
   ensure(
     question?.crew === recipient &&
@@ -210,20 +207,20 @@ function questionView(store: Reader, row: Row): QuestionView {
 
 /** Options as a structured prompt shows them: 1 to 8, each a label and an optional description. */
 export function normalizeOptions(raw: unknown): QuestionOption[] {
-  ensure(Array.isArray(raw) && raw.length >= 1 && raw.length <= MAX_OPTIONS, "invalid-options");
+  ensure(Array.isArray(raw) && raw.length >= 1 && raw.length <= MAX_OPTIONS, "options-invalid");
   return raw.map((item: unknown) => {
     if (typeof item === "string") {
-      return { label: storeText(item, 200, "invalid-options") };
+      return { label: storeText(item, 200, "options-invalid") };
     }
-    ensure(typeof item === "object" && item !== null && !Array.isArray(item), "invalid-options");
+    ensure(typeof item === "object" && item !== null && !Array.isArray(item), "options-invalid");
     const { description, label, ...rest } = item as Record<string, unknown>;
-    ensure(Object.keys(rest).length === 0 && typeof label === "string", "invalid-options");
-    ensure(description === undefined || typeof description === "string", "invalid-options");
+    ensure(Object.keys(rest).length === 0 && typeof label === "string", "options-invalid");
+    ensure(description === undefined || typeof description === "string", "options-invalid");
     return {
-      label: storeText(label, 200, "invalid-options"),
+      label: storeText(label, 200, "options-invalid"),
       ...(description === undefined
         ? {}
-        : { description: storeText(description, 1000, "invalid-options") }),
+        : { description: storeText(description, 1000, "options-invalid") }),
     };
   });
 }
@@ -235,12 +232,7 @@ function optionsKey(options: readonly QuestionOption[] | null): string {
   );
 }
 
-/** The next crew-scoped ID, `q-<crew>-<n>`, with `/` and `_` in the crew key written as `-`. */
-function nextQuestionId(store: Store, crew: string, reservedId?: string): string {
-  return nextRecordId(store, "questions", `q-${idPart(crew)}-`, reservedId);
-}
-
-export interface OpenInput {
+interface OpenInput {
   readonly message?: string;
   readonly codex?: CodexQuestionInput;
   readonly dependsOn?: readonly WorkRef[];
@@ -252,7 +244,7 @@ export interface OpenInput {
   readonly options?: readonly QuestionOption[];
 }
 
-export interface QuestionResult {
+interface QuestionResult {
   readonly question: QuestionView;
   /** The same open, answer or cancel was already recorded; nothing was written. */
   readonly duplicate: boolean;
@@ -270,23 +262,21 @@ export function openQuestion(
   reservedId?: string,
 ): QuestionResult {
   const crew = ownerOf(actor);
-  ensure(input.id === undefined || RECORD_ID.test(input.id), "invalid-id");
   ensure(input.id === undefined || input.id !== reservedId, "question-id-reserved");
-  ensure(input.work === undefined || WORK_ID.test(input.work), "invalid-work");
   const codex = input.codex === undefined ? undefined : normalizeCodexQuestion(actor, input.codex);
   const dependsOn =
     input.dependsOn === undefined ? undefined : normalizeQuestionDependencies(input.dependsOn);
   const nativePrompt = input.harness !== undefined || codex !== undefined;
-  const title = nativePrompt ? input.title : storeText(input.title, 500, "invalid-title");
+  const title = nativePrompt ? input.title : storeText(input.title, 500, "title-invalid");
   if (nativePrompt) {
     ensure(
       title.trim() !== "" &&
         title.isWellFormed() &&
         Buffer.byteLength(title, "utf8") <= 4096 &&
         !/[\r\0]/.test(title),
-      "invalid-title",
+      "title-invalid",
     );
-    ensure(secretShape(title) === null, "secret-shaped-body");
+    ensure(secretShape(title) === null, "body-secret");
   }
   const options = input.options === undefined ? null : normalizeOptions(input.options);
   return store.transaction(() => {
@@ -330,11 +320,12 @@ export function openQuestion(
 
 /** The ID and body digest of an open message the crew has taken, for a question that cites it. */
 function takenMessage(store: Store, crew: string, id: string) {
-  ensure(isCanonicalUuid(id), "invalid-id");
   const row = store.index.get("messages", [id]);
-  ensure(row !== undefined, "missing");
-  ensure(row.to_crew === crew, "not-recipient");
-  ensure(isOpenMessageState(row.state), "already-closed");
+  if (row === undefined) {
+    throw new ReasonedStoreError("message-unknown", id);
+  }
+  ensure(row.to_crew === crew, "recipient-mismatch");
+  ensure(isOpenMessageState(row.state), "message-closed");
   ensure(row.taken_seq != null, "message-not-taken");
   ensure(
     typeof row.body === "string" && row.body_sha256 === sha256(row.body),
@@ -345,17 +336,18 @@ function takenMessage(store: Store, crew: string, id: string) {
 
 /** The crew that owns a question, or null when there is none. */
 export function questionOwner(store: Reader, id: string): string | null {
-  const row = store.index.get("questions", [id]);
+  const row = questionRow(store, id);
   return typeof row?.crew === "string" ? row.crew : null;
 }
 
-/** The caller's own question, or any question for the operator; else `missing` or `not-owner`. */
+/** The caller's own question, or any question for the operator; else `question-unknown` or `owner-mismatch`. */
 function ownQuestion(store: Store, actor: Actor, id: string): Row {
   const crew = ownerOf(actor);
-  ensure(RECORD_ID.test(id), "invalid-id");
   const row = questionRow(store, id);
-  ensure(row !== undefined, "missing");
-  ensure(row.crew === crew || isOperator(actor), "not-owner");
+  if (row === undefined) {
+    throw new ReasonedStoreError("question-unknown", id);
+  }
+  ensure(row.crew === crew || isOperator(actor), "owner-mismatch");
   return row;
 }
 
@@ -377,14 +369,14 @@ function validatePromptRespondent(store: Store, row: Row, by: string): void {
   ensure(
     !(HARNESSES as readonly unknown[]).includes(harness) &&
       readCodexQuestion(store, row.id as string) === undefined,
-    "invalid-by",
+    "by-invalid",
   );
 }
 
 /**
  * Record the exact answer, which closes the question. The owning crew answers from any of its
  * sessions; native evidence never gates it. Repeating the recorded answer is a no-op
- * (`duplicate: true`); any other answer to a closed question is `already-closed`.
+ * (`duplicate: true`); any other answer to a closed question is `question-closed`.
  */
 export function recordQuestionAnswer(
   hostname: string,
@@ -393,10 +385,9 @@ export function recordQuestionAnswer(
   id: string,
   input: AnswerRequest,
 ): QuestionResult {
-  ensure(input.work === undefined || WORK_ID.test(input.work), "invalid-work");
   const text = publicText(hostname, input.text);
   const by = input.by ?? "user";
-  ensure(BY.test(by), "invalid-by");
+  ensure(CREW.test(by), "by-invalid");
   return store.transaction(() => {
     const row = ownQuestion(store, actor, id);
     const work = input.work ?? (row.work as string | null) ?? null;
@@ -407,7 +398,7 @@ export function recordQuestionAnswer(
         recorded?.text === text &&
           recorded.by === by &&
           (input.work === undefined || recorded.work === work),
-        "already-closed",
+        "question-closed",
       );
       return { duplicate: true, question: questionView(store, row) };
     }
@@ -432,11 +423,11 @@ export function cancelQuestion(
   id: string,
   reason: string,
 ): QuestionResult {
-  const why = storeText(reason, 1000, "invalid-reason");
+  const why = storeText(reason, 1000, "reason-invalid");
   return store.transaction(() => {
     const row = ownQuestion(store, actor, id);
     if (row.state !== "pending") {
-      ensure(row.state === "cancelled" && row.reason === why, "already-closed");
+      ensure(row.state === "cancelled" && row.reason === why, "question-closed");
       return { duplicate: true, question: questionView(store, row) };
     }
     store.append({

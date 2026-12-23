@@ -82,7 +82,7 @@ it from `~/.claude/skills/NAME/SKILL.md`, and a slug never names a file in the c
 same slug throughout related projects that share a review standard. Coordination Kit ships no
 reviewer skill: install it at that path on each review machine. The skill folder may be a link,
 such as `~/.claude/skills/NAME` to `~/.agents/skills/NAME`, but `SKILL.md` must be a regular file.
-Until it exists, review refuses with `ai-review-invalid-policy` and the reason
+Until it exists, review refuses with `ai-review-policy-invalid` and the reason
 `global skill NAME is not installed at ~/.claude/skills/NAME/SKILL.md`; a link to something other
 than a folder is `global skill NAME is not a folder`, and a linked `SKILL.md` is
 `global skill NAME SKILL.md is not a regular file`. Review passes only the skill's `SKILL.md` to the

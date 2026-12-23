@@ -81,14 +81,7 @@ function setup() {
 
 describe("crew join", () => {
   it("resumes a member, records its start and prints counts, items and the next command", async () => {
-    const { append, coordinator, kit, read, root } = setup();
-    append({ conversation: KIT_CLAUDE, crew: KIT }, [
-      {
-        key: "hold.set:k-1",
-        kind: "hold.set",
-        payload: { id: "k-1", reason: "Paused", crew: KIT, scope: "crew" },
-      },
-    ]);
+    const { coordinator, kit, read, root } = setup();
     await kit("question", "open", "--title", "Ship it?");
     await coordinator("msg", "send", "--to", KIT, "--body", "Hello.");
     // The root's managed section of a workspace refreshes on each join.
@@ -273,23 +266,19 @@ describe("crew join", () => {
     const before = readRegistry(layout);
     expect((await operator("crew", "join", KIT)).err).toBe('{"error":"session-required"}\n');
     expect((await stranger("crew", "join")).err).toBe(CALLER_UNBOUND);
-    expect((await stranger("crew", "join", GAME)).err).toContain('"error":"crew-ambiguous"');
-    expect((await stranger("crew", "join", TECH_CREW, "--default-crew")).code).toBe(EXIT_USAGE);
-    expect((await stranger("crew", "join", "--default-crew")).code).toBe(EXIT_USAGE);
     expect((await stranger("crew", "join", "unknown-app")).err).toBe(
-      '{"error":"crew-unconfigured"}\n',
+      '{"error":"crew-unknown","reason":"unknown-app"}\n',
     );
     expect((await stranger("crew", "join", `${KIT}/tech`)).err).toBe(
-      '{"error":"crew-unconfigured"}\n',
+      `{"error":"crew-unknown","reason":"${KIT}/tech"}\n`,
     );
     expect((await kit("crew", "join", TECH_CREW)).err).toBe(
       `{"error":"session-in-crew","reason":"${KIT}"}\n`,
     );
     expect((await stranger("crew", "join", "Bad App")).code).toBe(EXIT_USAGE);
     expect((await stranger("crew", "join", KIT, TECH_CREW)).code).toBe(EXIT_USAGE);
-    expect((await stranger("crew", "join", KIT, "--mistral-hook", "--default-crew")).code).toBe(
-      EXIT_USAGE,
-    );
+    const hooked = ["crew", "join", KIT, "--mistral-hook", "--harness", "codex"];
+    expect((await stranger(...hooked, "--conversation", TECH_CODEX)).code).toBe(EXIT_USAGE);
     const both = cliAt(root, base, {
       CLAUDE_CODE_SESSION_ID: KIT_CLAUDE,
       CODEX_THREAD_ID: TECH_CODEX,
@@ -339,13 +328,24 @@ describe("crew join for another session", () => {
     const { layout, operator, tech } = setup();
     const before = readRegistry(layout);
     expect((await tech(...record())).err).toBe(
-      '{"error":"crew-not-authorized","reason":"run as the operator or a session of game-coordinator"}\n',
+      '{"error":"caller-unauthorized","reason":"run as the operator or a session of game-coordinator"}\n',
     );
     const bad = ["crew", "join", CHIBI, "--harness", "gemini", "--conversation", FRESH_CODEX];
-    expect(JSON.parse((await operator(...bad)).err)).toMatchObject({ error: "harness-unknown" });
+    // A malformed harness or conversation ID is a usage error naming the option and its form.
+    expect(await operator(...bad)).toMatchObject({
+      code: EXIT_USAGE,
+      err: expect.stringContaining(
+        "coordination-kit: --harness must be claude, codex, mistral, pi, pi-roam\n",
+      ),
+    });
     expect(
-      (await operator("crew", "join", CHIBI, "--harness", "codex", "--conversation", "bad")).err,
-    ).toBe('{"error":"invalid-conversation-id"}\n');
+      await operator("crew", "join", CHIBI, "--harness", "codex", "--conversation", "bad"),
+    ).toMatchObject({
+      code: EXIT_USAGE,
+      err: expect.stringContaining(
+        "coordination-kit: --conversation must be a conversation ID, a lowercase UUID\n",
+      ),
+    });
     expect((await operator("crew", "join", CHIBI, "--harness", "codex")).code).toBe(EXIT_USAGE);
     expect(
       (await operator("crew", "join", CHIBI, "--harness", "codex", "--conversation", ART)).err,
@@ -449,7 +449,7 @@ describe("crew leave", () => {
     const { coordinator, layout, operator, tech } = setup();
     expect((await operator("crew", "leave")).err).toBe('{"error":"session-required"}\n');
     expect((await tech("crew", "leave", KIT)).err).toBe(
-      '{"error":"crew-not-authorized","reason":"run as the operator or a session of game-coordinator"}\n',
+      '{"error":"caller-unauthorized","reason":"run as the operator or a session of game-coordinator"}\n',
     );
     expect((await operator("crew", "leave", "nobody")).err).toBe(
       '{"error":"session-unknown","reason":"nobody"}\n',

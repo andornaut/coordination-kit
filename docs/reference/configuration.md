@@ -75,7 +75,7 @@ Its key in `apps` is the app ID.
   [crew list](commands.md#crew-list); it is not an address.
 - `crews`: two or more crew names. Omit it for a single-crew app.
 - `defaultCrew`: one of `crews`, required with `crews`, so adding a crew means choosing one. It is
-  the crew `msg send --to APP --default-crew` and `crew join APP --default-crew` use, and the crew
+  the crew `msg send --to APP` and `crew join APP` use, and the crew
   [work new](commands.md#work-new) names without `--crew`. A single-crew app takes no `defaultCrew`: its one crew is the default.
 - `instructionsRoot`: the directory holding this app's [instructions](#instructions), relative to
   the root. It overrides the top-level `instructionsRoot` for this app.

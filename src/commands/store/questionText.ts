@@ -44,7 +44,8 @@ export function cancelText(result: Closed): string {
   ]);
 }
 
-function questionLines(question: QuestionView): string[] {
+/** One listed question: its line, then its options, dependencies, answer and reason. */
+export function questionLines(question: QuestionView): string[] {
   const { answer, crew, dependsOn = [], id, options, reason, state, title, work } = question;
   return [
     `- ${id} of ${crew}, ${state}${work === null ? "" : `, for ${work}`}: ${oneLine(title)}`,

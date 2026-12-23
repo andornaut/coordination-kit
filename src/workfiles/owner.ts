@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import { AddressError, type AppCrews, resolveSingleCrew } from "../core/address.ts";
+import { AddressError, type AppCrews, resolveRecipient } from "../core/address.ts";
 import { type FrontMatterValue, readWorkFiles } from "./files.ts";
 
 /** An app as owner resolution reads it. */
@@ -11,14 +11,14 @@ export interface OwnerApp extends AppCrews {
 }
 
 /**
- * The crew key an owner address names within its app: `APP/CREW`, or `APP` of a single-crew app,
- * resolved with `resolveSingleCrew`. A former app ID or crew key reads as its current name. Null
- * when the address is malformed or names no crew of this app.
+ * The crew key an owner address names within its app: `APP/CREW`, or `APP` for the app's default
+ * crew, resolved with `resolveRecipient`. A former app ID or crew key reads as its current name.
+ * Null when the address is malformed or names no crew of this app.
  */
 export function ownerAddress(app: OwnerApp, value: string): string | null {
   const resolved = (name: string) => {
     try {
-      return resolveSingleCrew({ [app.id]: app }, name);
+      return resolveRecipient({ [app.id]: app }, name);
     } catch (error) {
       if (error instanceof AddressError) {
         return null;
@@ -36,7 +36,7 @@ export function ownerAddress(app: OwnerApp, value: string): string | null {
 
 /**
  * Resolve the work-file owner to a crew of its app: an explicit `crew` address (null unless it
- * names one crew), else the app's only crew; else null.
+ * names one crew), else the app's default crew, as `crew: APP` reads.
  */
 export function workOwner(
   app: OwnerApp,
@@ -47,11 +47,11 @@ export function workOwner(
     const crew = fields.crew;
     return typeof crew === "string" ? ownerAddress(app, crew) : null;
   }
-  return app.crews.length === 1 ? app.crews[0]! : null;
+  return app.defaultCrew;
 }
 
-/** A work file whose `owner` a rename changes, with its new text. */
-export interface OwnerEdit {
+/** A work file whose `crew` a rename changes, with its new text. */
+interface OwnerEdit {
   /** Absolute path of the work file. */
   readonly path: string;
   readonly from: string;

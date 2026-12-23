@@ -4,11 +4,11 @@ import {
   checkInteger,
   checkObject,
   checkString,
-  isObject,
+  isRecord,
   type Issues,
 } from "../validate.ts";
 
-export interface AiReviewStage {
+interface AiReviewStage {
   readonly type: "ai";
   /** Review every item unless it opts out; false reviews only items that opt in. Default false. */
   readonly runByDefault: boolean;
@@ -32,7 +32,7 @@ const SKILL_SLUG = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/u;
 const PATH_SEGMENT = /^[a-zA-Z0-9_.-]{1,128}$/u;
 
 /** Where a reviewer's criteria come from. */
-export type ReviewerSkill = { readonly global: string } | { readonly path: string };
+type ReviewerSkill = { readonly global: string } | { readonly path: string };
 
 /**
  * A reviewer's `skill`: a slug (no `/` or `.`) names the global skill
@@ -132,7 +132,7 @@ export function checkReviewStages(issues: Issues, value: unknown): void {
   let ai = false;
   for (const [index, stage] of value.entries()) {
     const at = `/review/${index}`;
-    if (isObject(stage) && stage.type === "ai") {
+    if (isRecord(stage) && stage.type === "ai") {
       checkAiStage(issues, at, stage);
       if (ai) {
         issues.add(at, "AI review can appear once");

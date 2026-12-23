@@ -1,14 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { runningServer } from "../adapters/claude/testFixture.ts";
-import { wakeFilePath } from "../adapters/shared/wakeFile.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
-import { workspaceWakePaused } from "../core/configuration/workspaceWake.ts";
 import {
   CLAUDE_COORDINATOR,
   CLAUDE_TECH,
@@ -19,11 +16,8 @@ import {
   writeFixtureJson,
 } from "../core/testFixtures.ts";
 import { fixtureSessions, registerSessions } from "../registry/testRegistry.ts";
-import { storePath } from "../store/db.ts";
-import { sendMessage } from "../store/messages/messages.ts";
-import { COORDINATOR, storeFixture, withStore } from "../store/testStore.ts";
 import { crewCheckCommand } from "./crewCheck.ts";
-import { crewListCommand, wakePause, wakeResume } from "./crewList.ts";
+import { crewListCommand } from "./crewList.ts";
 import { status } from "./status.ts";
 import { crewJoin } from "./store/session.ts";
 
@@ -294,75 +288,5 @@ describe("crew list default branch", () => {
     expect(await branch(root)).toBe("develop");
     git(root, "remote", "add", "origin", join(root, "unused-remote"));
     expect(await branch(root)).toBe("main");
-  });
-});
-
-describe("wake", () => {
-  it("pauses and resumes workspace wakes, which status reports", async () => {
-    const { root } = fixture();
-    const paused = async () => (await run(status, root)).json.wakes;
-    expect(await paused()).toEqual({ paused: false });
-    expect(await run(wakePause, root)).toEqual({
-      code: 0,
-      err: "",
-      json: { paused: true, schema: 1 },
-    });
-    expect(await run(wakePause, root)).toEqual({
-      code: 0,
-      err: "",
-      json: { paused: true, schema: 1 },
-    });
-    expect(await paused()).toEqual({ paused: true });
-    expect(await run(wakeResume, root)).toEqual({
-      code: 0,
-      err: "",
-      json: { paused: false, schema: 1, wakes: [] },
-    });
-    expect(await paused()).toEqual({ paused: false });
-    expect((await run(wakePause, root, "--extra")).code).toBe(2);
-  });
-
-  it("keeps wakes paused when the store cannot be opened", async () => {
-    const { layout, root } = storeFixture();
-    expect((await run(wakePause, root)).json).toMatchObject({ paused: true });
-    withStore(layout, (store) =>
-      sendMessage(
-        store,
-        { conversation: COORDINATOR, crew: "game-coordinator" },
-        { body: "Held.", id: "00000000-0000-4000-8000-000000000002", to: "archies-dog-walks/tech" },
-      ),
-    );
-    writeFileSync(join(storePath(layout), "journal", "batches", "stray"), "");
-    expect(await run(wakeResume, root)).toMatchObject({ code: 3 });
-    expect(workspaceWakePaused(layout)).toBe(true);
-  });
-
-  it("wakes the sessions that have messages waiting when wakes resume", async () => {
-    const { layout, root } = storeFixture();
-    await runningServer(layout, "archie-tech");
-    expect((await run(wakePause, root)).json).toMatchObject({ paused: true });
-    // A message sent while wakes pause waits with no wake.
-    withStore(layout, (store) =>
-      sendMessage(
-        store,
-        { conversation: COORDINATOR, crew: "game-coordinator" },
-        {
-          body: "Resume.",
-          id: "00000000-0000-4000-8000-000000000001",
-          to: "archies-dog-walks/tech",
-        },
-      ),
-    );
-    expect(existsSync(wakeFilePath(layout, "archie-tech"))).toBe(false);
-    expect(await run(wakeResume, root)).toEqual({
-      code: 0,
-      err: "",
-      json: {
-        paused: false,
-        schema: 1,
-        wakes: [{ crew: "archies-dog-walks/tech", status: "accepted" }],
-      },
-    });
-    expect(existsSync(wakeFilePath(layout, "archie-tech"))).toBe(true);
   });
 });

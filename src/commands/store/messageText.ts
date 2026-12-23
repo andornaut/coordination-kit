@@ -151,10 +151,14 @@ export function closeText(result: CloseOutput): string {
     .join("");
 }
 
-/** One line per event: what happened to which messages, and who did it. */
-export function historyText({ events }: Awaited<ReturnType<typeof storeHistory>>): string {
+/**
+ * One line per event: what happened to which messages, and who did it. The first line says how many
+ * older events the limit left out.
+ */
+export function historyText({ events, omitted }: Awaited<ReturnType<typeof storeHistory>>): string {
+  const older = omitted === 0 ? "" : `, ${omitted} older not shown: raise --limit`;
   return textOf([
-    counted(events.length, "event"),
+    `${counted(events.length, "event")}${older}`,
     ...events.map(({ actor, at, detail, kind }) => {
       switch (kind) {
         case "msg.sent":

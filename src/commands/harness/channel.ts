@@ -14,12 +14,12 @@ import { withWorkspaceWake } from "../../core/configuration/workspaceWake.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { clearedClaudeSession } from "../../store/context.ts";
 import { sessionOf } from "../../store/sessions/identity.ts";
-import { StoreError } from "../../store/types.ts";
-import { duration, fail, parseOptions, Usage, usage } from "../args.ts";
+import { ReasonedStoreError } from "../../store/types.ts";
+import { fail, parseOptions } from "../args.ts";
 import { SPECS } from "../spec.ts";
 import { watchSession, writeStdoutLine } from "./watch.ts";
 
-const DEFAULT_POLL_SECONDS = 5;
+const POLL_MS = 5000;
 
 interface ChannelOptions {
   /** The MCP client's messages; defaults to stdin. */
@@ -28,6 +28,8 @@ interface ChannelOptions {
   readonly write?: LineWriter;
   /** Milliseconds since the epoch, for `startedAt`; defaults to `Date.now`. */
   readonly now?: () => number;
+  /** Milliseconds between polls of the wake file; defaults to five seconds. */
+  readonly pollMs?: number;
 }
 
 /**
@@ -43,21 +45,18 @@ export async function wakeServe(
   const input = options.input ?? process.stdin;
   const write = options.write ?? writeStdoutLine;
   let launch: string;
-  let pollSeconds: number;
   try {
-    const { values } = parseOptions(SPECS["wake serve"].options, args);
-    pollSeconds = duration(values, "poll", DEFAULT_POLL_SECONDS * 1000) / 1000;
-    if (pollSeconds <= 0) {
-      throw new Usage("--poll must be a positive duration such as 5s");
-    }
+    parseOptions(SPECS["wake serve"].options, args);
     const session = sessionOf(io.env);
     if (session?.harness !== "claude" || !isCanonicalUuid(session.conversation)) {
-      throw new StoreError("session-required");
+      throw new ReasonedStoreError(
+        "session-required",
+        "wake serve runs only as the wake server a Claude Code session starts, not from a plain shell",
+      );
     }
     launch = session.conversation;
   } catch (error) {
-    const spec = SPECS["wake serve"];
-    return fail(io, error, (error) => usage(io, "wake serve", spec.options, error));
+    return fail(io, error, "wake serve");
   }
   const { initialized, replace, wake } = watchSession(io, root, {
     // A conversation in a session's /clear chain is that session's, as the launch ID stays after
@@ -71,7 +70,7 @@ export async function wakeServe(
     {
       inbox: command(io.entry, root, "msg inbox"),
       initialized,
-      pollMs: pollSeconds * 1000,
+      pollMs: options.pollMs ?? POLL_MS,
       publishWake: (publish) =>
         withWorkspaceWake(loadLayout(root), () => {
           publish();

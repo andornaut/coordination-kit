@@ -1,12 +1,11 @@
 // Addresses as the store verbs take them: `APP` (every crew of the app) or `APP/CREW` (one crew)
-// where a command selects crews, the one crew a value names, and the one recipient of
-// `msg send --to`, resolved against the configured apps and the registry.
+// where a command selects crews, and the one crew a value names, `APP` being its app's default
+// crew, resolved against the configured apps and the registry.
 import {
   AddressError,
   OPERATOR,
   parseAddress,
   resolveRecipient,
-  resolveSingleCrew,
   resolveTargetList,
   splitCrewKey,
 } from "../core/address.ts";
@@ -14,18 +13,15 @@ import { type Layout, rootApp } from "../core/configuration/layout.ts";
 import { DetailedStoreError, ReasonedStoreError, StoreError } from "./types.ts";
 
 /**
- * Refuse an unknown app or crew with `code` and an ambiguous `APP` with `crew-ambiguous`; rethrow
- * a malformed address as a usage error.
+ * Refuse an unknown app or crew with `code` and the address as its reason; rethrow a malformed
+ * address as a usage error.
  */
 export function refusing<T>(code: string, resolve: () => T): T {
   try {
     return resolve();
   } catch (error) {
     if (error instanceof AddressError && error.kind === "unknown") {
-      throw new StoreError(code);
-    }
-    if (error instanceof AddressError && error.kind === "ambiguous") {
-      throw new ReasonedStoreError("crew-ambiguous", error.message);
+      throw new ReasonedStoreError(code, error.address);
     }
     throw error;
   }
@@ -60,14 +56,14 @@ export function historyCrews(
 
 /**
  * The sender `msg send --from` names. An address of a configured app must name one of its
- * configured crews, registered or not: `APP/CREW`, or `APP` of a single-crew app. Any other
+ * configured crews, registered or not: `APP/CREW`, or `APP` for its default crew. Any other
  * well-formed address is a declared label, stored as given. The reserved coordination-kit
  * identities are never a sender. Refusals are `code`.
  */
 export function senderAddress(layout: Pick<Layout, "config">, value: string, code: string): string {
   const { app } = parseAddress(value);
   if (Object.hasOwn(layout.config.apps, app)) {
-    return refusing(code, () => resolveSingleCrew(layout.config.apps, value));
+    return refusing(code, () => resolveRecipient(layout.config.apps, value));
   }
   if (app === RESERVED_APP) {
     throw new StoreError(code);
@@ -75,26 +71,13 @@ export function senderAddress(layout: Pick<Layout, "config">, value: string, cod
   return value;
 }
 
-/**
- * The one configured crew `value` names: `APP/CREW`, or `APP` of a single-crew app. Anything
- * else, including `APP` of an app with several crews, is refused with `code`.
- */
-export function registeredCrew(
-  layout: Pick<Layout, "config">,
-  value: string,
-  code: string,
-): string {
-  return refusing(code, () => resolveSingleCrew(layout.config.apps, value));
-}
-
 /** The one configured recipient crew `value` names; see `resolveRecipient`. */
 export function registeredRecipient(
   layout: Pick<Layout, "config">,
   value: string,
   code: string,
-  options: { readonly defaultCrew?: boolean } = {},
 ): string {
-  return refusing(code, () => resolveRecipient(layout.config.apps, value, options));
+  return refusing(code, () => resolveRecipient(layout.config.apps, value));
 }
 
 /**

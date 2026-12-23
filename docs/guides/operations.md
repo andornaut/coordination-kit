@@ -71,11 +71,36 @@ An app belongs to [one root](../reference/configuration.md#one-root-per-app). To
    `work list` reads them.
 4. Update the scripts, instructions and other kits' configuration that name the former root.
 
-## Back up and verify the store
+## Upgrade
+
+1. Install the new release as in the [README](../../README.md#get-started), step 1, and commit
+   `package.json` and `package-lock.json`. `ck --version` prints the new version.
+2. Run `ck store verify` to verify the journal under the new version.
+3. Run `ck crew join` in each session: it refreshes the managed `AGENTS.md` section. A running
+   wake server [replaces itself](../reference/messages.md#replacement-after-an-install).
+
+## Back up, verify and restore the store
 
 The state directory `.coordination-kit/` is ignored by Git, so back it up separately from the
-repository. `ck store rebuild` verifies the event hash chain and replays every projection from the
-events.
+repository. `ck store verify` verifies the event hash chain and writes nothing.
+
+A journal that cannot be read refuses with `journal-corrupt` or `journal-chain-broken`, and
+`ck status` reports the store as unavailable with that code. To restore, replace
+`.coordination-kit/` with the backup copy, then run `ck store verify`.
+
+## Remove the kit
+
+A standalone project holds the kit in these places; work files and crew instructions are the
+project's own and stay.
+
+| Remove                                              | With                                                         |
+| --------------------------------------------------- | ------------------------------------------------------------ |
+| The package and its pin                             | `npm uninstall @andornaut/coordination-kit`, then commit     |
+| `coordination-kit.json`                             | `git rm`, then commit                                        |
+| The state directory `.coordination-kit/`            | Delete it                                                    |
+| The managed section of the untracked `AGENTS.md`    | Delete the lines from its `BEGIN` marker to its `END` marker |
+| The `/AGENTS.md` line `init` added                  | Delete it from `.git/info/exclude`                           |
+| The wake server entry of a Claude MCP configuration | Delete the `coordination-kit` entry                          |
 
 ## Prune the store
 

@@ -1,5 +1,5 @@
 // Read and revision-check writes to the registry and lock selected by the workspace layout.
-import { lstatSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
+import { mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
@@ -18,7 +18,7 @@ import { INVALID_JSON, ValidationError } from "../core/validate.ts";
 import { crewSessions } from "./crews.ts";
 import { type Registry, type RegistryDraft, validateRegistry } from "./schema.ts";
 
-export interface UpdateOptions {
+interface UpdateOptions {
   /** Seconds to wait for the workspace registry lock before failing with LockBusy. Default 30. */
   readonly timeoutSeconds?: number;
   /** Test hook passed to the durable write. */
@@ -64,7 +64,7 @@ export class RevisionConflict extends Error {
 const DEFAULT_TIMEOUT_SECONDS = 30;
 
 /** The registry of a root without a registry file: no sessions, at revision 0. */
-export const EMPTY_REGISTRY: Registry = {
+const EMPTY_REGISTRY: Registry = {
   revision: 0,
   schema: 2,
   sessions: [],
@@ -133,15 +133,7 @@ function removeStaleTemps(path: string): void {
 }
 
 function lockAndWrite<T>(layout: Layout, options: UpdateOptions, write: () => T): T {
-  if (!lstatSync(layout.varDir, { throwIfNoEntry: false })) {
-    try {
-      mkdirSync(layout.varDir, { mode: 0o700 });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-        throw error;
-      }
-    }
-  }
+  mkdirSync(layout.varDir, { mode: 0o700, recursive: true });
   function lockedWrite() {
     removeStaleTemps(layout.registryFile);
     return write();
@@ -198,7 +190,7 @@ export function updateRegistry(
 }
 
 /** Current names for the crews a registry records. */
-export interface RegistryRenames {
+interface RegistryRenames {
   readonly crew: (name: string) => string;
   readonly session: (name: string) => string;
 }

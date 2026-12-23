@@ -94,7 +94,7 @@ describe("Mistral harness core", () => {
       openQuestion(store, ACTOR, { id: "q-mistral", title: "Proceed?", harness: "mistral" });
       expect(() =>
         recordQuestionAnswer(TEST_HOST, store, ACTOR, "q-mistral", { by: CREW, text: "Yes" }),
-      ).toThrow("invalid-by");
+      ).toThrow("by-invalid");
       expect(
         recordQuestionAnswer(TEST_HOST, store, ACTOR, "q-mistral", { by: "user", text: "Yes" })
           .question,

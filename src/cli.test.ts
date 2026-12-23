@@ -7,7 +7,6 @@ import { main } from "./cli.ts";
 import { parseOptions, Usage } from "./commands/args.ts";
 import { SPECS } from "./commands/spec.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "./core/cli/io.ts";
-import { formOptions } from "./core/cli/usage.ts";
 import { VERSION } from "./core/cli/version.ts";
 import { loadLayout } from "./core/configuration/layout.ts";
 import { coordinatorConfig, makeFixture } from "./core/testFixtures.ts";
@@ -37,8 +36,12 @@ describe("dispatcher", () => {
     expect(help.out).toContain("coordination-kit help work list");
     const topics = help.out.split("Topics:\n")[1]!.split("\n\n")[0]!;
     const listed = topics.split("\n").flatMap((line) => line.trim().split(/ {2,}/)[1]!.split(", "));
+    // The commands a harness or launcher runs are listed apart from the topics.
+    expect(help.out).toContain(
+      "Run by harnesses and launchers, not by hand:\n  session, harness, wake serve\n",
+    );
     const expected = Object.keys(SPECS).map((name) => name.split(" ")[0]);
-    expect(listed.sort()).toEqual([...new Set(expected)].sort());
+    expect([...listed, "session", "harness"].sort()).toEqual([...new Set(expected)].sort());
   });
 
   it("preserves global help and version output with a trailing root", async () => {
@@ -47,7 +50,7 @@ describe("dispatcher", () => {
     expect(help.code).toBe(EXIT_OK);
     expect(await run(root, "--help")).toEqual(help);
     expect(await run(root, "--version")).toEqual({ code: EXIT_OK, out: `${VERSION}\n`, err: "" });
-    const json = await run(root, "--version", "--json");
+    const json = await run(root, "--version", "--format", "json");
     expect(json.code).toBe(EXIT_OK);
     expect(json.err).toBe("");
     expect(JSON.parse(json.out)).toEqual({
@@ -59,7 +62,6 @@ describe("dispatcher", () => {
     // Global options go anywhere before --, in either form.
     expect(await run(root, "work", "list", "--version")).toEqual(await run(root, "--version"));
     expect(await run(root, "--format=json", "--version")).toEqual(json);
-    expect(await run(root, "--version", "--format", "json")).toEqual(json);
   });
 
   it("prints one noun help for --help, -h, help NOUN and a bare noun", async () => {
@@ -79,33 +81,34 @@ describe("dispatcher", () => {
       err: "coordination-kit: missing command\nHint: run coordination-kit --help\n",
       out: "",
     });
-    for (const removed of ["work commit", "work graph", "work why"]) {
-      expect(work.out).not.toContain(removed);
-    }
     expect(await dispatch("-h")).toEqual(await dispatch("--help"));
   });
 
-  it.each(Object.keys(SPECS))(
-    "prints %s help with the global options and refuses an unknown option",
-    async (command) => {
+  it.each(Object.entries(SPECS))(
+    "prints %s help with every option it parses and the global options, and refuses an unknown option",
+    async (command, { options }) => {
       const words = command.split(" ");
       const help = await dispatch(...words, "--help");
       expect(help).toMatchObject({ code: EXIT_OK, err: "" });
-      expect(help.out).toContain(`usage: coordination-kit ${command}`);
+      const [usage] = help.out.split("\n\n");
+      expect(usage).toContain(`usage: coordination-kit ${command}`);
+      // `id` is the positional ID, which the synopsis prints without a flag.
+      for (const name of Object.keys(options).filter((name) => name !== "id")) {
+        expect(usage).toMatch(new RegExp(`--${name}(?![a-z-])`, "u"));
+      }
       expect(help.out).toContain("--root DIR          The root;");
       expect(await dispatch("help", ...words)).toEqual(help);
       expect(await dispatch(...words, "-h")).toEqual(help);
-      expect(await dispatch(...words, "--no-such-option")).toEqual({
+      // An unknown option is named by the text before `=`, never with its value.
+      expect(await dispatch(...words, "--no-such-option=/DO_NOT_PRINT")).toEqual({
         code: EXIT_USAGE,
-        err: `coordination-kit: unknown option\nHint: run coordination-kit ${command} --help\n`,
+        err:
+          "coordination-kit: unknown option --no-such-option\n" +
+          `Hint: run coordination-kit ${command} --help\n`,
         out: "",
       });
     },
   );
-
-  it.each(Object.entries(SPECS))("shows every option %s parses in its help", (_name, spec) => {
-    expect([...formOptions(spec)].sort()).toEqual(Object.keys(spec.options).sort());
-  });
 
   it("shows --since and --audit only with --state closed and --resolve for work sync", async () => {
     const help = async (...words: string[]) => (await dispatch("help", ...words)).out;
@@ -113,27 +116,39 @@ describe("dispatcher", () => {
       "work list --state closed [--since ISO_TIMESTAMP] [--audit]",
     );
     expect(await help("work", "sync")).toContain(
-      "work sync [APP] [--resolve ID=local|published ...]",
+      "work sync [APP] [--resolve ID=local|published]...",
     );
   });
 
   it("shows positional IDs in exact help and topics", async () => {
     const topic = await dispatch("help", "question");
-    expect(topic.out).toContain("question open [SAFE_ID] --title TEXT");
+    expect(topic.out).toContain("question open [ID] --title TEXT");
     const exact = await dispatch("question", "open", "--help");
     expect(exact.out).toContain(
-      "question open [SAFE_ID] --title TEXT [--work [APP:]WORK_ID] [--option LABEL ...]",
+      "question open [ID] --title TEXT [--work [APP:]WORK_ID] [--option LABEL]...",
     );
     expect((await dispatch("msg", "close", "--help")).out).toContain(
       "msg close ID... [--work [APP:]WORK_ID]",
     );
     expect((await dispatch("help", "crew")).out).toContain("crew check [CREW...]");
+    // `--crew` of `work new` is an address of the item's app; of `init`, a crew name.
+    expect((await dispatch("work", "new", "--help")).out).toContain("[--crew ADDRESS]");
+    const init = (await dispatch("init", "--help")).out;
+    expect(init).toContain("[--crew CREW]...");
+    expect(init).toContain("give --app when that is not lowercase letters, digits, '-' and '_'");
+    expect(init).toContain("--short, the same form in at most eight characters");
     expect((await dispatch("help", "work")).out).toContain("work close WORK [--ci-timeout ");
+    const msg = (await dispatch("help", "msg")).out;
+    expect(msg).toContain("msg history [ADDRESS...]");
+    expect(msg).toContain(
+      "msg send --to ADDRESS|APP:WORK_ID [--from ADDRESS] [--key KEY] " +
+        "--body-file FILE [--link KIND:ID]... [--fyi]",
+    );
   });
 
   it("requires positional syntax for every supplied ID", () => {
     const commands = Object.entries(SPECS).filter(([, spec]) => "id" in spec.options);
-    expect(commands).toHaveLength(5);
+    expect(commands).toHaveLength(3);
     for (const [, { options }] of commands) {
       const parse = (...args: string[]) => parseOptions(options, args);
       expect(parse("item")).toEqual({ positionals: [], values: { id: "item" } });
@@ -198,9 +213,9 @@ describe("dispatcher", () => {
       err: expect.stringContaining("--root needs a value"),
       out: "",
     });
-    expect(await dispatch("check", "--", "--root", root)).toMatchObject({
+    expect(await dispatch("crew", "leave", "--", "--root", root)).toMatchObject({
       code: EXIT_USAGE,
-      err: expect.stringContaining("\nHint: run coordination-kit check --help\n"),
+      err: expect.stringContaining("\nHint: run coordination-kit crew leave --help\n"),
       out: "",
     });
   });
@@ -211,8 +226,8 @@ describe("dispatcher", () => {
     { argv: ["work", "--", "-h"] },
     { argv: ["help", "unknown"] },
     { argv: ["--version", "--version"] },
-    { argv: ["--version", "--json", "--json"] },
-    { argv: ["--version", "--json", "extra"] },
+    { argv: ["--version", "--json"] },
+    { argv: ["--version", "extra"] },
   ])("rejects invalid global arguments $argv", async ({ argv }) => {
     const result = await run("/nonexistent", ...argv);
     expect(result).toMatchObject({ code: EXIT_USAGE, out: "" });
@@ -228,9 +243,17 @@ describe("crew check", () => {
     expect((await run(root, "crew", "check", "--harness", "claude")).code).toBe(EXIT_USAGE);
     expect((await run(root, "crew", "check", "Bad App")).code).toBe(EXIT_USAGE);
     const unknown = await run(root, "crew", "check", "nobody");
-    expect(unknown).toEqual({ code: EXIT_REFUSED, err: '{"error":"address-unknown"}\n', out: "" });
+    expect(unknown).toEqual({
+      code: EXIT_REFUSED,
+      err: "coordination-kit: nobody (address-unknown)\n",
+      out: "",
+    });
     const crew = await run(root, "crew", "check", "archies-dog-walks/nobody");
-    expect(crew).toEqual({ code: EXIT_REFUSED, err: '{"error":"address-unknown"}\n', out: "" });
+    expect(crew).toEqual({
+      code: EXIT_REFUSED,
+      err: "coordination-kit: archies-dog-walks/nobody (address-unknown)\n",
+      out: "",
+    });
     const malformed = await run(root, "crew", "check", "a/b/c");
     expect(malformed).toMatchObject({ code: EXIT_USAGE, out: "" });
     expect(malformed.err).toContain("must be APP or APP/CREW");
@@ -244,13 +267,13 @@ describe("configuration and registry refusals", () => {
     writeFileSync(configFile, "{");
     expect(await run(root, "crew", "list")).toEqual({
       code: EXIT_REFUSED,
-      err: '{"error":"config-invalid","reason":"/: invalid JSON"}\n',
+      err: "coordination-kit: /: invalid JSON (config-invalid)\n",
       out: "",
     });
     writeFileSync(configFile, JSON.stringify({ ...coordinatorConfig(), extra: 1, other: 2 }));
     expect(await run(root, "msg", "inbox")).toEqual({
       code: EXIT_REFUSED,
-      err: '{"error":"config-invalid","reason":"/extra: unknown key; /other: unknown key"}\n',
+      err: "coordination-kit: /extra: unknown key; /other: unknown key (config-invalid)\n",
       out: "",
     });
   });
@@ -263,16 +286,13 @@ describe("configuration and registry refusals", () => {
     writeFileSync(registryFile, "{");
     expect(await send()).toEqual({
       code: EXIT_REFUSED,
-      err: '{"error":"registry-invalid","reason":"/: invalid JSON"}\n',
+      err: "coordination-kit: /: invalid JSON (registry-invalid)\n",
       out: "",
     });
     writeFileSync(registryFile, "{}");
     const invalid = await run(root, "crew", "list");
     expect(invalid).toMatchObject({ code: EXIT_REFUSED, out: "" });
-    expect(JSON.parse(invalid.err)).toMatchObject({
-      error: "registry-invalid",
-      reason: expect.stringContaining("/schema: "),
-    });
+    expect(invalid.err).toMatch(/^coordination-kit: \/schema: [^\n]+ \(registry-invalid\)\n$/u);
   });
 });
 

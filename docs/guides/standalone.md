@@ -10,10 +10,10 @@ CI and rollout procedures remain in charge.
 
 Follow the [standalone quickstart](getting-started.md#set-up-a-standalone-project) to install
 the CLI and run `ck init`. Use the [CLI helper](getting-started.md#define-the-cli-helper) with
-the primary checkout as its root, including from an item's worktree. The linked worktrees share
-the primary checkout's runtime state.
+the primary checkout as its root. A command run in an item's worktree reads the primary
+checkout's configuration and runtime state.
 
-Commit `coordination-kit.json` and `.gitignore`. With several crews, also commit the crew
+Commit `coordination-kit.json`, `package.json`, `package-lock.json` and `.gitignore`. With several crews, also commit the crew
 instructions `init` wrote in `docs/crews/` and replace each placeholder with the crew's
 responsibilities ([instructions](../reference/configuration.md#instructions)); `check` reports a
 declared crew without them. A single-crew project needs none. The landing example pushes to the
@@ -31,7 +31,7 @@ branch, goes to another agent or must survive a restart.
 Join each agent session with `ck crew join APP` ([sessions](getting-started.md#start-or-resume-a-registered-session)).
 A command run from a plain shell acts as the operator, `coordination-kit/operator`, and is
 recorded as such. The item verbs (`take`, `drop`, `block`,
-`unblock`, `ready`, `close`) refuse a session of another crew with `not-owner`.
+`unblock`, `ready`, `close`) refuse a session of another crew with `owner-mismatch`.
 
 ## Find an existing item
 
@@ -128,30 +128,32 @@ Ansible rollout through the project's separately authorized process.
 
 ## Add a second agent
 
-Choose the crews when you initialize the project: each crew becomes `APP/CREW`, and adding crews
-later changes the crew keys the registry holds. For two agents in a checkout named `ops`, run:
+Each agent beyond the first works in its own crew. For a project that is not set up yet, name the
+crews at `init`: `ck init --crew main --crew implementation` records the first as the app's
+`defaultCrew`. For a project in use, add a crew to a checkout named `ops` with
+[`crew add`](../reference/commands.md#crew-add):
 
 ```sh
-ck init --crew maintainer --crew implementation
+ck crew add ops/implementation
+ck init
+git add coordination-kit.json docs/crews docs/work
+git commit -m "Add the implementation crew"
 ```
 
-`init` writes `docs/crews/maintainer.md` and `docs/crews/implementation.md` and records the
-first crew, `maintainer`, as the app's `defaultCrew`, which
-`msg send --to ops --default-crew` and `crew join ops --default-crew` use; elsewhere `ops` means both
-crews. Both agents use the same primary root and
-installed CLI. Each runs `crew join` once in its own session:
-
-```sh
-ck crew join ops/maintainer
-```
+The only crew, `ops`, becomes `ops/main`, the app's default crew, and its sessions keep running
+under their names; messages, questions and work items of `ops` read as `ops/main`. `init` then
+writes the placeholder `docs/crews/main.md` and `docs/crews/implementation.md` and refreshes the
+managed `AGENTS.md` section; replace each placeholder with the crew's responsibilities. `ops`
+alone still addresses the default crew in `msg send --to ops` and `crew join ops`, and means both
+crews in `status ops`. The new agent joins once in its own session:
 
 ```sh
 ck crew join ops/implementation
 ```
 
-Without `--crew`, `work new` names the default crew, `ops/maintainer`; pass
+Without `--crew`, `work new` names the default crew, `ops/main`; pass
 `--crew ops/implementation` for the other crew. After reviewing the candidate evidence, the
-maintainer can send a follow-up to implementation.
+main crew can send a follow-up to implementation.
 
 ```sh
 ck msg send --to ops/implementation \
@@ -194,14 +196,10 @@ ck work sync
 The first sync validates existing local items and creates an ignored cursor. In a shared
 workspace, pass the app: `ck work sync dashboard`.
 
-With `workSync` set, every work command that records a change (`work new`, `take`, `drop`, `block`,
-`unblock`, `ready` and `close`) runs the sync after recording it and says when the sync left something
-to do (`sync` in the JSON). Work stays offline first: a failed sync never undoes the recorded change.
-A remote the sync cannot reach, a journal branch that keeps moving while it pushes, or another
-sync running at the same time leaves `sync.status` `pending` and the command exits as usual; the
-next transition or `ck work sync` retries. Conflicts, invalid work files and every other failure, including refused credentials,
-need handling: `sync.status` is `problems` or `refused` and the command exits 1. See
-[sync after a transition](../reference/commands.md#sync-after-a-transition).
+With `workSync` set, every work command that records a change runs the sync after recording it.
+Work stays offline first: a failed sync never undoes the recorded change, and a transient failure
+is retried by the next transition or `ck work sync`. [Sync after a transition](../reference/commands.md#sync-after-a-transition)
+lists the outcomes and exit statuses.
 
 Work files travel on the default branch like any source file. The journal carries what the store
 records about each work-file item: its start and parent, blocks, ready and finish, with the
@@ -233,11 +231,10 @@ does not publish it and lists the item in `conflicts`; each item that depends on
 ck work sync --resolve ops-0001=published
 ```
 
-`published` imports the published entries this clone lacks, such as the cancel, as new local
-entries; a start or close this clone already recorded stays. `local` publishes this clone's form
-in place of the published one, and the other clone then reports the item as a conflict to
-resolve. Neither removes a local entry. Only an item sync reported as a conflict can be resolved
-(`work-resolve-unneeded` otherwise), and it stays a conflict until the resolution is published.
+`published` imports the published entries this clone lacks, such as the cancel; `local` publishes
+this clone's form in place of the published one, and the other clone then reports the item as a
+conflict to resolve. Neither removes a local entry. [`work sync`](../reference/commands.md#work-sync)
+gives the full rules.
 
 An item whose work file on main differs from the journal in crew or status is listed in
 `invalid` as `work-file-mismatch` until the default branches agree: pull the default branch and

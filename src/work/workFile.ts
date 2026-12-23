@@ -5,7 +5,7 @@ import { ensure } from "../store/types.ts";
 import type { App } from "./apps.ts";
 
 /** What a new work file says. */
-export interface WorkFileContent {
+interface WorkFileContent {
   readonly id: string;
   readonly title: string;
   readonly scope: string;

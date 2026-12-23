@@ -31,7 +31,7 @@ export interface App {
   /** The app directory relative to its checkout: `""` at the checkout root, `/` separated. */
   readonly within: string;
   readonly crews: readonly string[];
-  /** The crew key `--default-crew` resolves `APP` to. */
+  /** The crew key a bare `APP` resolves to where one crew is needed. */
   readonly defaultCrew: string;
   /** The renames the store's journal records, read only when a name does not resolve. */
   readonly renames?: () => Renames | undefined;
@@ -48,10 +48,10 @@ export interface App {
  * Where an app's default branch came from: the HEAD ref of the checkout's only remote, or `main`
  * when the checkout has no remote or several, the remote has no HEAD ref, or nothing can be read.
  */
-export type BranchSource = "remote" | "fallback";
+type BranchSource = "remote" | "fallback";
 
 /** A checkout's remotes and default branch. */
-export interface CheckoutBranch {
+interface CheckoutBranch {
   readonly remotes: readonly string[];
   readonly remote: string | null;
   readonly branch: string;
@@ -69,7 +69,7 @@ function checkoutRemotes(git: GitRunner, checkout: string): string[] {
  * `refs/remotes/<remote>/HEAD` points to, where `<remote>` is the checkout's only remote, else
  * `main`. A ref that cannot be read counts as unset.
  */
-export function defaultBranch(git: GitRunner, checkout: string | null): CheckoutBranch {
+function defaultBranch(git: GitRunner, checkout: string | null): CheckoutBranch {
   const remotes = checkout === null ? [] : checkoutRemotes(git, checkout);
   const remote = remotes.length === 1 ? remotes[0]! : null;
   if (checkout !== null && remote !== null) {
@@ -142,8 +142,8 @@ export function workFilePath(app: Pick<App, "within">, id: string): string {
 }
 
 /**
- * The local ref of the app's default branch. Work-file reads, AI review, ready and verify all read
- * an app's work files, review policy and merges from this ref.
+ * The local ref of the app's default branch. Work-file reads, AI review, `work ready` and
+ * `work close` all read an app's work files, review policy and merges from this ref.
  */
 export function defaultBranchRef(app: Pick<App, "branch">): string {
   return `refs/heads/${app.branch}`;
@@ -203,7 +203,7 @@ export function listApps(
           checkout = real(repositoryRoot(git, path));
           top = real(git(path, ["rev-parse", "--show-toplevel"]).trim());
         } catch (error) {
-          reason = error instanceof Error ? error.message : String(error);
+          reason = errorText(error);
           gitFailed = !outsideRepository(error);
         }
       }
@@ -235,7 +235,7 @@ export function appNamed<T extends Pick<App, "id" | "renames">>(
     apps.find((app) => app.id === name) ??
     apps.find((app) => app.renames?.()?.app(name) === app.id);
   if (found === undefined) {
-    throw new StoreError("app-unknown");
+    throw new ReasonedStoreError("app-unknown", reasonLine(name));
   }
   return found;
 }
@@ -275,6 +275,12 @@ export function appAt(git: GitRunner, apps: readonly App[], cwd: string): App | 
   return matches.sort((left, right) => right.within.length - left.within.length)[0];
 }
 
+/** Whether `value` has the form of a work reference: `ID` or `APP:ID`. */
+export function isWorkRef(value: string): boolean {
+  const at = value.indexOf(":");
+  return at !== 0 && ITEM_ID.test(value.slice(at + 1));
+}
+
 export interface ItemRef {
   readonly app: App;
   readonly id: string;
@@ -283,23 +289,17 @@ export interface ItemRef {
 /**
  * The one work reference: `APP:WORK_ID`, or a bare ID in the app holding the working directory,
  * else in the only configured app. A bare ID outside every app, with several apps, is
- * `work-app-required`; an unknown app is `app-unknown`; a malformed ID is `code`.
+ * `work-app-required`; an unknown app is `app-unknown`. `value` is well formed: the commands refuse
+ * a malformed one as a usage error.
  */
 export function resolveItem(
   git: GitRunner,
   apps: readonly App[],
   cwd: string,
   value: string,
-  code = "invalid-work-id",
 ): ItemRef {
   const at = value.indexOf(":");
   const id = at < 0 ? value : value.slice(at + 1);
-  if (!ITEM_ID.test(id) || at === 0) {
-    throw new ReasonedStoreError(
-      code,
-      reasonLine(`${value} is not a work reference: [APP:]PREFIX-NNNN, such as ck-0001`),
-    );
-  }
   if (at > 0) {
     return { app: appNamed(apps, value.slice(0, at)), id };
   }

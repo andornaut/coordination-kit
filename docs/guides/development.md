@@ -1,22 +1,36 @@
-# Development and releases
+# Development
 
-## Developing
+## Set up
+
+Clone the repository with Node 24.24.0 or later, Git and Docker, then install the dependencies and
+the Git hooks:
+
+```sh
+npm ci --ignore-scripts && npm run prepare
+```
+
+Ordinary Git commits then run serial lint-staged, with direct Prettier and ESLint fixes that
+preserve Git's staged/unstaged workflow.
+
+## Checks
 
 | Target               | Does                                                                                      |
 | -------------------- | ----------------------------------------------------------------------------------------- |
 | `make`, `make check` | Complete verification: types, lint, build, unit and contract tests and package inspection |
 | `make lint`          | Types, Prettier, ESLint, Markdown lint, packaged docs and ShellCheck                      |
+| `make shellcheck`    | ShellCheck on the container scripts `tests/container/admit` and `tests/container/pack`    |
 | `make test`          | Build, then unit and contract tests                                                       |
 | `make build`         | Build, then package inspection                                                            |
+| `make pack`          | The release archive of one commit; see [release](#release)                                |
 
 Each target first runs `tests/container/admit`, which exits 75 unless the one-minute load is below
 twice the CPU count. All targets use the Node image pinned by `.nvmrc`. A supported Node version on
 the host creates a temporary working-tree snapshot from tracked files and untracked files Git does
-not ignore. It includes staged and unstaged edits and omits deleted files. The container mounts that
+not ignore, and refuses outside a Git checkout. It includes staged and unstaged edits and omits deleted files. The container mounts that
 snapshot read-only and runs as the host user with four CPUs, a fixed 4 GiB memory ceiling, a
 read-only root filesystem and no capabilities. It copies the snapshot into tmpfs, installs the
 dependencies with `npm ci`, then runs the npm scripts below. The lint and check targets also
-run ShellCheck on the admission script from the same read-only snapshot.
+run ShellCheck on the container scripts from the same read-only snapshot.
 `npm run verify` runs `make check`.
 
 WORKAROUND: a root override keeps `markdownlint-cli2` on a patched `katex` for
@@ -36,50 +50,27 @@ are listed once, in `package.json`:
 | `npm run package:check` | Inspect the extracted CLI and the metadata-only `exports`.          |
 
 The `contract` Vitest project runs the black-box cases in `tests/contract/` against the built
-`dist/cli.js`; it refuses to start without one. Ordinary Git commits run
-serial local lint-staged, with direct Prettier and ESLint fixes that preserve Git's
-staged/unstaged workflow.
-
-CI runs `make lint`, `make build` and `make test` in separate jobs for pull requests and pushes to
-`main`, each in the same admitted check container as a local run; the runner's pinned Node only
-creates the source snapshot. A separate `package` job builds the release archive on the runner. CI
-skips `build`, `test` and `package` only when it can confirm a nonempty diff confined to `docs/`
-against an ancestor base. Forced pushes and new branches run every job.
+`dist/cli.js`; it refuses to start without one.
 
 The packaged-docs check (`npm run lint:docs`) verifies the `package.json` `files` list. Each Markdown
 file at the docs root and in `docs/guides/`, `docs/reference/` and `docs/design/` must be listed
 or excluded with a `!` entry. Packaged docs use relative links for files in the package and repository
 URLs for files it omits, such as work history under `docs/work/`.
 
-Package inspection always reports `immutableCommitClaim: false`. Snapshot metadata retains
-`CHECK_REVISION`, `CHECK_SOURCE_SHA256` and `CHECK_SOURCE_DIRTY` when supplied; native inspection
-without that metadata invents no commit or source hash. Inspection prints one JSON receipt
+Package inspection always reports `immutableCommitClaim: false` and names no commit or source
+hash. Inspection prints one JSON receipt
 with the package and CLI versions and the archive digest, and removes the temporary archive and
 fixtures on exit. Cite the exact CI run and its digest for inspection evidence. Use the published
 archive and its checksums when a consumer needs the verified release bytes.
 
-The separately invoked
-`npm run pack -- EXACT_COMMIT_SHA /new/absolute/directory` is the explicit host
-release-controller exception: it archives the requested commit and starts its own offline release
-container with four CPUs, a 4 GiB memory ceiling, the pinned Node image and the read-only
-`coordination-kit-npm-check` cache volume
-(`COORDINATION_KIT_NPM_VOLUME` names another); a missing volume or dependency fails without
-fallback. The controller retains the source epoch and copies the exact revision's `SOURCE_COMMIT`
-and `SHA256SUMS` out with the archive. CI fills the cache volume from the lockfile, then invokes
-this controller after the checks.
+## CI
 
-A local release fills the volume the same way before `npm run pack`, after any lockfile change.
-The container user reads the group-readable manifests through the host group:
-
-```sh
-docker run --rm --cpus 4 --memory 4g --user 19001:19001 \
-  --group-add "$(stat -c %g package.json)" --env HOME=/tmp \
-  --mount type=volume,src=coordination-kit-npm-check,dst=/var/tmp \
-  --mount type=bind,src="$PWD/package.json",dst=/source/package.json,readonly \
-  --mount type=bind,src="$PWD/package-lock.json",dst=/source/package-lock.json,readonly \
-  "node:$(sed 's/^v//' .nvmrc)" sh -ec \
-  'cp /source/package.json /source/package-lock.json /tmp && cd /tmp && npm ci --ignore-scripts --no-audit --no-fund --cache /var/tmp/npm'
-```
+CI runs `make lint`, `make build` and `make test` in separate jobs for pull requests and pushes to
+`main`, each in the same admitted check container as a local run; the runner's pinned Node only
+creates the source snapshot. A separate `package` job builds the release archive with `make pack`,
+in a container and without Node on the runner. CI
+skips `build`, `test` and `package` only when it can confirm a nonempty diff confined to `docs/`
+against an ancestor base. Forced pushes and new branches run every job.
 
 ## Source layout
 
@@ -108,7 +99,7 @@ host name; the layers below take them as explicit leading parameters or context 
 Within `store/`, `types.ts`, `eventCodec.ts` and the projections in `projections/` sit below
 `db.ts`, so every record module can take a `Store`. The store opens through `context.ts`. Its
 record families live under `messages/`, `decisions/`, `sessions/` and `work-records/`.
-`files/journal.ts` owns the journal on disk, and `maintenance/` holds store rebuild and prune.
+`files/journal.ts` owns the journal on disk, and `maintenance/` holds store verify and prune.
 
 `core/address.ts` owns slugs and addresses, `core/configuration/` owns the layout and the
 `coordination-kit.json` schema, `core/files/` owns durable
@@ -117,20 +108,26 @@ wake channel, `project/` holds `init`, and `store/` groups the message, question
 store handlers.
 `args.ts` and `spec.ts` provide the shared parser and command forms.
 
-## Compatibility and releases
+## Release
 
-`VERSION` and `package.json` carry the version, and `pack` refuses a mismatch. The CLI and its
+`VERSION` and `package.json` carry the version, and `make pack` refuses a mismatch. The CLI and its
 JSON output, `coordination-kit.json`, the registry schema and on-disk formats follow semver. The
 package exports only `./package.json`; other kits run `dist/cli.js`. An incompatible change needs a major version.
 One to what the [interface](../reference/commands.md#interface) covers also raises
 `coordinationKitInterface` in `package.json`.
 
-A release is three files from `pack`:
+`make pack COMMIT=REV OUT=DIR` is the one way to build a release. `REV` is any revision Git
+resolves to a commit, and `DIR` an absolute directory that does not exist yet; a failed build
+leaves it empty. The target runs `tests/container/pack`, which fills the npm cache volume
+`coordination-kit-npm-check` from that commit's lockfile, archives the commit and
+builds it in an offline container with four CPUs, a 4 GiB memory ceiling and the pinned Node image;
+a missing dependency fails without fallback. CI's `package` job runs the same target. A release is
+three files:
 
 - `coordination-kit-VERSION.tgz`, the npm package (`dist/`, `README.md`, the docs `package.json` `files` lists, `LICENSE`, `SOURCE_COMMIT`; not `docs/work/` or `docs/design/simplification.md`);
 - `SOURCE_COMMIT`, the exact commit it was built from, also inside the archive;
 - `SHA256SUMS`, covering the archive and `SOURCE_COMMIT`.
 
 The release owner pushes the release commit to `main`, verifies every required CI workflow
-succeeded for that exact commit, then tags `vVERSION` there and attaches the `pack` output. A
+succeeded for that exact commit, then tags `vVERSION` there and attaches the three files. A
 published tag is never moved.

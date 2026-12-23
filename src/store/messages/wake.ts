@@ -23,7 +23,6 @@ import { command } from "../../core/cli/command.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { withWorkspaceWake, workspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import { JsonFileError } from "../../core/files/durable.ts";
-import { isCanonicalUuid } from "../../core/ids.ts";
 import { isRecord } from "../../core/validate.ts";
 import { crewLead, crewSessions, sessionNamed } from "../../registry/crews.ts";
 import type { Harness, Registry } from "../../registry/schema.ts";
@@ -32,11 +31,14 @@ import type { Store } from "../db.ts";
 import { questionGuard } from "../decisions/questions.ts";
 import type { ProjectionRow } from "../projectionIndex.ts";
 import { blockerPayload, safeWakeBlocker, safeWakeReason } from "../projections/messageWake.ts";
-import { connectCodex, type RunState, sessionStates } from "../sessions/running.ts";
+import {
+  connectCodex,
+  type RunningContext,
+  type RunState,
+  sessionStates,
+} from "../sessions/running.ts";
 import {
   type Actor,
-  CREW,
-  type StoredEvent,
   StoreError,
   type WakeBlocker,
   type WakeGuard,
@@ -54,12 +56,9 @@ import { reportWakeFailures } from "./recovery.ts";
 import { OPEN_MESSAGE_STATES } from "./states.ts";
 import { isCurrentWorkAction } from "./workActions.ts";
 
-export interface WakePorts {
-  /** The Codex control connection; defaults to the resolved control socket. */
-  readonly connect?: () => Promise<RpcClient>;
-}
+export type WakePorts = NonNullable<RunningContext["ports"]>;
 
-export interface WakeContext {
+interface WakeContext {
   /** The running CLI entry the Codex notice names; absent for in-process callers. */
   readonly entry?: string;
   readonly layout: Layout;
@@ -75,7 +74,7 @@ export function wakeContext(context: Omit<WakeContext, "store">, store: Store): 
 
 export type WakeStatus = WakeOutcome | "coalesced" | "none";
 
-export interface WakeResult {
+interface WakeResult {
   readonly status: WakeStatus;
   readonly wake?: string;
   readonly reason?: string;
@@ -97,6 +96,8 @@ type Choice = Target | { readonly reason: string; readonly harness: Harness | nu
 interface WakeClaim {
   readonly count: number;
   readonly target: Target;
+  /** The notice a Codex queue add sends, as the claim records its parts. */
+  readonly text?: string;
 }
 
 interface Delivery {
@@ -114,7 +115,7 @@ type WakeAdapter = (
   context: WakeContext,
   crew: string,
   target: Target,
-  wake: { readonly id: string; readonly count: number },
+  wake: { readonly id: string; readonly count: number; readonly text?: string },
   attempt: { sending: boolean },
 ) => Promise<Delivery>;
 
@@ -125,7 +126,7 @@ type WakeAdapter = (
 export const ABANDONED_CLAIM_MS = 10 * 60_000;
 
 /** The reason a crew's messages wait: no session of it runs. */
-export const SESSION_NOT_RUNNING = "session-not-running";
+const SESSION_NOT_RUNNING = "session-not-running";
 
 /** A wake to make: to `chosen`, for the messages `messages` lists when the wake is claimed. */
 interface Planned {
@@ -226,19 +227,15 @@ const WORKSPACE_WAKE_PAUSED = "workspace-wake-paused";
 const MANUAL_INBOX_REQUIRED = "manual-inbox-required";
 
 /**
- * The workspace pause, then, for a wake to `session`, its pending questions.
+ * The local guard of a wake to `target`: the workspace pause, then the session's pending questions;
+ * a session that reads its inbox by hand is refused.
  */
-function localGuard(context: WakeContext, crew: string, session: string | null): WakeGuard {
+function checkStoreGuard(context: WakeContext, crew: string, target: Target): WakeGuard {
   if (workspaceWakePaused(context.layout)) {
     return { reason: WORKSPACE_WAKE_PAUSED, status: "blocked" };
   }
   context.store.refresh();
-  return questionGuard(context.store, crew, session);
-}
-
-/** The local guard of a wake to `target`; a session that reads its inbox by hand is refused. */
-function checkStoreGuard(context: WakeContext, crew: string, target: Target): WakeGuard {
-  const guard = localGuard(context, crew, target.session);
+  const guard = questionGuard(context.store, crew, target.session);
   return guard.status === "clear" && (target.harness === "mistral" || target.manual === true)
     ? { reason: MANUAL_INBOX_REQUIRED, status: "blocked" }
     : guard;
@@ -283,16 +280,21 @@ export function outstandingWake(
 }
 
 /** The guard reason of a Claude wake whose wake server runs code no longer installed. */
-export const WAKE_SERVER_STALE = "wake-server-stale";
+const WAKE_SERVER_STALE = "wake-server-stale";
+
+/** The delivery a blocking guard refuses. */
+function refused(crew: string, guard: WakeGuard): Delivery {
+  return {
+    blocker: safeWakeBlocker(guard.blocker, crew),
+    detail: safeWakeReason(guard.reason, "store-guard"),
+    outcome: "refused",
+  };
+}
 
 const fileWake: WakeAdapter = (context, crew, target, wake) => {
   const guard = checkStoreGuard(context, crew, target);
   if (guard.status !== "clear") {
-    return Promise.resolve({
-      blocker: safeWakeBlocker(guard.blocker, crew),
-      detail: safeWakeReason(guard.reason, "store-guard"),
-      outcome: "refused",
-    });
+    return Promise.resolve(refused(crew, guard));
   }
   if (wakeServerStale(context.layout, target.session, Date.parse(context.store.now()))) {
     // Its server would run code the installed package no longer has, so the wake waits for a
@@ -302,33 +304,6 @@ const fileWake: WakeAdapter = (context, crew, target, wake) => {
   writeWakeFile(context.layout, { count: wake.count, session: target.session });
   return Promise.resolve({ blocker: null, detail: null, outcome: "accepted" });
 };
-
-/** A claim pins the text its queue add sends. */
-export function claimedCodexWakeText(event: StoredEvent | undefined): string {
-  if (
-    event?.kind !== "wake.claimed" ||
-    event.actor.crew !== null ||
-    event.actor.conversation !== null ||
-    event.actor.worker !== undefined
-  ) {
-    throw new StoreError("wake-claim-unavailable");
-  }
-  const { crew, harness, inbox, senders, textFormat, wake } = event.payload;
-  if (
-    harness !== "codex" ||
-    !isCanonicalUuid(wake) ||
-    event.key !== `wake.claimed:${wake}` ||
-    typeof crew !== "string" ||
-    !CREW.test(crew) ||
-    textFormat !== WAKE_TEXT_FORMAT ||
-    typeof inbox !== "string" ||
-    !Array.isArray(senders) ||
-    !senders.every((sender) => typeof sender === "string")
-  ) {
-    throw new StoreError("wake-claim-unavailable");
-  }
-  return wakeText(inbox, senders);
-}
 
 function queuedWake(entry: QueueEntry): boolean {
   return entry.input.some(
@@ -363,11 +338,10 @@ async function noticeQueueGuard(client: RpcClient, recipient: string): Promise<W
  */
 const codexWake: WakeAdapter = async (context, crew, target, wake, attempt) => {
   const recipient = target.conversation;
-  const claim = context.store.event(`wake.claimed:${wake.id}`);
-  if (claim?.payload.conversation !== recipient || claim.payload.crew !== crew) {
+  const { text } = wake;
+  if (text === undefined) {
     throw new StoreError("wake-claim-unavailable");
   }
-  const text = claimedCodexWakeText(claim);
   const local = (): WakeGuard =>
     sameTarget(context, target)
       ? checkStoreGuard(context, crew, target)
@@ -376,20 +350,15 @@ const codexWake: WakeAdapter = async (context, crew, target, wake, attempt) => {
           reason: "recipient-conversation-changed",
           status: "blocked",
         };
-  const refused = (guard: WakeGuard): Delivery => ({
-    blocker: safeWakeBlocker(guard.blocker, crew),
-    detail: safeWakeReason(guard.reason, "store-guard"),
-    outcome: "refused",
-  });
   let guard = local();
   if (guard.status !== "clear") {
-    return refused(guard);
+    return refused(crew, guard);
   }
   let client: RpcClient;
   try {
     client = await connectCodex(context, 15_000);
   } catch (error) {
-    const detail = error instanceof RpcError ? error.diagnostic.category : "transport-unavailable";
+    const detail = error instanceof RpcError ? error.category : "transport-unavailable";
     return { blocker: null, detail, outcome: "failed" };
   }
   try {
@@ -398,16 +367,16 @@ const codexWake: WakeAdapter = async (context, crew, target, wake, attempt) => {
       guard =
         input === null
           ? await noticeQueueGuard(client, recipient)
-          : { reason: input.category, status: "blocked" };
+          : { reason: input, status: "blocked" };
     } catch (error) {
-      const reason = error instanceof RpcError ? error.diagnostic.category : "unknown";
+      const reason = error instanceof RpcError ? error.category : "unknown";
       guard = { reason, status: "blocked" };
     }
     if (guard.status === "clear") {
       guard = local();
     }
     if (guard.status !== "clear") {
-      return refused(guard);
+      return refused(crew, guard);
     }
     attempt.sending = true;
     const sent = await queueAdd(client, { recipient, requestId: wake.id, text });
@@ -483,150 +452,184 @@ export async function wakeRecipient(
   );
 }
 
-/** Attempt the `planned` wake for `crew`. */
-async function wakeOnce(
+/** The wake of `messages` to `target`, already recorded as coalesced or refused, or the claim to deliver. */
+type Claimed = (WakeResult & { readonly reported?: string | null }) | WakeClaim;
+
+/**
+ * The outstanding wake to `target` that `messages` wait behind, or null when a new wake goes out:
+ * none stands, its claim was abandoned, which ends it as failed, or it may never have reached the
+ * conversation.
+ */
+function coveringWake(
+  context: WakeContext,
+  crew: string,
+  target: Choice,
+  messages: readonly string[],
+): { readonly id: string; readonly coalesced: string[] } | null {
+  const { store } = context;
+  const outstanding = "session" in target ? outstandingWake(store, crew, target) : null;
+  if (outstanding === null) {
+    return null;
+  }
+  if (abandonedClaim(store, outstanding.id)) {
+    // The claiming process stopped before completing: end its claim as failed and wake again.
+    store.append({
+      actor: SYSTEM,
+      key: `wake.completed:${outstanding.id}`,
+      kind: "wake.completed",
+      payload: {
+        blocker: null,
+        crew,
+        detail: "wake-claim-abandoned",
+        outcome: "failed",
+        wake: outstanding.id,
+      },
+    });
+    return null;
+  }
+  // The messages for this session sent since its outstanding wake and outside it.
+  const later = messages.filter(
+    (id) =>
+      Number(store.index.get("messages", [id])!.sent_seq) > outstanding.seq &&
+      store.index.get("message_wakes", [id, outstanding.id]) === undefined,
+  );
+  // An accepted wake may never have reached the conversation: a sender it does not cover, or a
+  // wake server left running older code, wakes the recipient again rather than waiting behind it.
+  const unreached =
+    newSender(store, outstanding, later) ||
+    ("session" in target &&
+      target.harness !== "codex" &&
+      wakeServerStale(context.layout, target.session, Date.parse(store.now())));
+  return unreached ? null : { coalesced: later, id: outstanding.id };
+}
+
+/**
+ * Record what becomes of the wake `wake` of the planned messages, in one transaction: coalesced
+ * behind the outstanding wake, refused by a guard, or claimed for delivery.
+ */
+function claimWake(
   context: WakeContext,
   crew: string,
   { chosen, messages: listed }: Planned,
-): Promise<WakeResult> {
+  wake: string,
+): Claimed {
   const { store } = context;
-  const wake = randomUUID();
-  const claim = store.transaction<(WakeResult & { reported?: string | null }) | WakeClaim>(() => {
-    const messages = listed();
-    const count = messages.length;
-    if (count === 0) {
-      return { status: "none" };
-    }
-    const target = currentTarget(context, chosen);
-    let outstanding = "session" in target ? outstandingWake(store, crew, target) : null;
-    // The messages for this session sent since its outstanding wake and outside it.
-    const later = (wake: { readonly id: string; readonly seq: number }) =>
-      messages.filter(
-        (id) =>
-          Number(store.index.get("messages", [id])!.sent_seq) > wake.seq &&
-          store.index.get("message_wakes", [id, wake.id]) === undefined,
-      );
-    if (outstanding !== null && abandonedClaim(store, outstanding.id)) {
-      // The claiming process stopped before completing: end its claim as failed and wake again.
+  const messages = listed();
+  const count = messages.length;
+  if (count === 0) {
+    return { status: "none" };
+  }
+  const target = currentTarget(context, chosen);
+  const outstanding = coveringWake(context, crew, target, messages);
+  if (outstanding !== null) {
+    const last = outstanding.coalesced.at(-1);
+    if (last !== undefined) {
       store.append({
         actor: SYSTEM,
-        key: `wake.completed:${outstanding.id}`,
-        kind: "wake.completed",
-        payload: {
-          blocker: null,
-          crew,
-          detail: "wake-claim-abandoned",
-          outcome: "failed",
-          wake: outstanding.id,
-        },
+        key: `wake.coalesced:${outstanding.id}:${last}`,
+        kind: "wake.coalesced",
+        payload: { crew, messages: outstanding.coalesced, wake: outstanding.id },
       });
-      outstanding = null;
     }
-    if (
-      outstanding !== null &&
-      (newSender(store, outstanding, later(outstanding)) ||
-        ("session" in target &&
-          target.harness !== "codex" &&
-          wakeServerStale(context.layout, target.session, Date.parse(store.now()))))
-    ) {
-      // An accepted wake may never have reached the conversation: a sender it does not cover, or
-      // a wake server left running older code, wakes the recipient again rather than waiting
-      // behind it.
-      outstanding = null;
-    }
-    if (outstanding !== null) {
-      const coalesced = later(outstanding);
-      const last = coalesced.at(-1);
-      if (last !== undefined) {
-        store.append({
-          actor: SYSTEM,
-          key: `wake.coalesced:${outstanding.id}:${last}`,
-          kind: "wake.coalesced",
-          payload: { crew, messages: coalesced, wake: outstanding.id },
-        });
-      }
-      return { status: "coalesced", wake: outstanding.id };
-    }
-    const guard: WakeGuard =
-      "reason" in target
-        ? {
-            blocker: { id: crew, kind: "registry", owner: crew },
-            reason: target.reason,
-            status: "blocked",
-          }
-        : checkStoreGuard(context, crew, target);
-    if (guard.status !== "clear" || "reason" in target) {
-      const reason = safeWakeReason(guard.reason, "store-guard");
-      store.append({
-        actor: SYSTEM,
-        key: `wake.refused:${wake}`,
-        kind: "wake.refused",
-        payload: {
-          blocker: blockerPayload(safeWakeBlocker(guard.blocker, crew)),
-          count,
-          crew,
-          harness: target.harness,
-          messages,
-          reason,
-          wake,
-        },
-      });
-      return {
-        reason,
-        reported: reportWakeFailures(store, context.layout, crew),
-        status: "refused",
-        wake,
-      };
-    }
+    return { status: "coalesced", wake: outstanding.id };
+  }
+  const guard: WakeGuard =
+    "reason" in target
+      ? {
+          blocker: { id: crew, kind: "registry", owner: crew },
+          reason: target.reason,
+          status: "blocked",
+        }
+      : checkStoreGuard(context, crew, target);
+  if (guard.status !== "clear" || "reason" in target) {
+    const reason = safeWakeReason(guard.reason, "store-guard");
     store.append({
       actor: SYSTEM,
-      key: `wake.claimed:${wake}`,
-      kind: "wake.claimed",
+      key: `wake.refused:${wake}`,
+      kind: "wake.refused",
       payload: {
-        conversation: target.conversation,
+        blocker: blockerPayload(safeWakeBlocker(guard.blocker, crew)),
         count,
         crew,
         harness: target.harness,
         messages,
-        session: target.session,
-        ...(target.harness === "codex"
-          ? {
-              inbox: command(context.entry, context.layout.root, "msg inbox"),
-              senders: sendersOf(store, messages),
-              textFormat: WAKE_TEXT_FORMAT,
-            }
-          : {}),
+        reason,
         wake,
       },
     });
-    return { count, target };
-  });
-  if ("status" in claim) {
-    const { reported, ...result } = claim;
-    await wakeCoordinator(context, reported);
-    return result;
+    return {
+      reason,
+      reported: reportWakeFailures(store, context.layout, crew),
+      status: "refused",
+      wake,
+    };
   }
-  const { target } = claim;
+  const notice =
+    target.harness === "codex"
+      ? {
+          inbox: command(context.entry, context.layout.root, "msg inbox"),
+          senders: sendersOf(store, messages),
+        }
+      : undefined;
+  store.append({
+    actor: SYSTEM,
+    key: `wake.claimed:${wake}`,
+    kind: "wake.claimed",
+    payload: {
+      conversation: target.conversation,
+      count,
+      crew,
+      harness: target.harness,
+      messages,
+      session: target.session,
+      ...(notice === undefined ? {} : { ...notice, textFormat: WAKE_TEXT_FORMAT }),
+      wake,
+    },
+  });
+  return notice === undefined
+    ? { count, target }
+    : { count, target, text: wakeText(notice.inbox, notice.senders) };
+}
+
+/** Deliver the claimed wake through its harness adapter; an adapter error is a failed delivery. */
+async function deliver(
+  context: WakeContext,
+  crew: string,
+  { count, target, text }: WakeClaim,
+  wake: string,
+): Promise<Delivery> {
   const attempt = { sending: false };
-  let delivery: Delivery;
   try {
     const attempted = await withWorkspaceWake(context.layout, () =>
       ADAPTERS[target.harness as keyof typeof ADAPTERS](
         context,
         crew,
         target,
-        { count: claim.count, id: wake },
+        { count, id: wake, ...(text === undefined ? {} : { text }) },
         attempt,
       ),
     );
-    delivery = attempted ?? { blocker: null, detail: WORKSPACE_WAKE_PAUSED, outcome: "refused" };
+    return attempted ?? { blocker: null, detail: WORKSPACE_WAKE_PAUSED, outcome: "refused" };
   } catch (error) {
-    delivery = {
+    return {
       blocker: null,
       detail: wakeErrorReason(error),
       outcome: target.harness === "codex" && attempt.sending ? "ambiguous" : "failed",
     };
   }
+}
+
+/** Attempt the `planned` wake for `crew`. */
+async function wakeOnce(context: WakeContext, crew: string, planned: Planned): Promise<WakeResult> {
+  const { store } = context;
+  const wake = randomUUID();
+  const claim = store.transaction(() => claimWake(context, crew, planned, wake));
+  if ("status" in claim) {
+    const { reported, ...result } = claim;
+    await wakeCoordinator(context, reported);
+    return result;
+  }
+  const delivery = await deliver(context, crew, claim, wake);
   const reported = store.transaction(() => {
     store.append({
       actor: SYSTEM,
@@ -655,11 +658,10 @@ async function wakeOnce(
 }
 
 /**
- * Whether a message stored after the outstanding wake comes from a sender none of the
- * messages that wake covers, by claim or by coalescing, came from. A wake recorded without its
- * messages covers every sender.
+ * Whether one of `later`, the messages stored after the outstanding wake, comes from a sender none
+ * of the messages that wake covers, by claim or by coalescing, came from. A wake recorded without
+ * its messages covers every sender.
  */
-/** Whether one of `later` comes from a sender none of the outstanding wake's messages has. */
 function newSender(
   store: Store,
   outstanding: { readonly id: string },

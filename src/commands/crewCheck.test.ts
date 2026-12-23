@@ -124,7 +124,7 @@ describe("crew check", () => {
       warnings: [`${GAME}/art`, `${GAME}/gameplay`].map((crew) => ({
         code: "crew-empty",
         kind: "crew",
-        message: `${crew}: the crew has no sessions`,
+        message: "the crew has no sessions",
         subject: crew,
       })),
     });

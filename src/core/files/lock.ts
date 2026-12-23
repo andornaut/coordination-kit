@@ -8,7 +8,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, constants, openSync } from "node:fs";
 
-export interface LockOptions {
+interface LockOptions {
   /** Shared generation leases coexist; exclusive state transitions retain the default. */
   readonly shared?: boolean;
   /** Fail with LockBusy instead of waiting when another holder has the lock. */
@@ -141,19 +141,6 @@ export function holdLockAsync(path: string, options: LockOptions = {}): Promise<
     child.once("error", (error) => finish(null, error.message));
     child.once("close", (status) => finish(status, Buffer.concat(stderr).toString("utf8").trim()));
   });
-}
-
-/** True when no other process holds the lock. Takes and releases it, so it never waits. */
-export function lockIsFree(path: string): boolean {
-  try {
-    holdLock(path, { nonBlocking: true }).release();
-    return true;
-  } catch (error) {
-    if (error instanceof LockBusy) {
-      return false;
-    }
-    throw error;
-  }
 }
 
 /** Run `fn` while holding the lock. A returned promise keeps the lock until it settles. */

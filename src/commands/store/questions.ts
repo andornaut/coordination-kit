@@ -1,8 +1,7 @@
 // The question verbs: `question open|answer|cancel|list`.
-// Writes record the caller: the session, or the operator at a plain shell; `question
-// open` needs a session. A refused `question answer` on a
-// pending question adds `pending` to its refusal line: the question and the crew whose wakes it
-// still withholds.
+// Writes record the caller: the session, or the operator at a plain shell; `question open` needs a
+// session. A refused `question answer` on a pending question adds `pending` to its refusal line:
+// the question and the crew whose wakes it still withholds.
 
 import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
@@ -30,7 +29,7 @@ import { appCheckout, appNamed, listApps, workFilePath } from "../../work/apps.t
 import { parseDecisions } from "../../workfiles/decisions.ts";
 import { required, text, Usage, type Values } from "../args.ts";
 import { storeContext, storeVerb, workItem } from "./context.ts";
-import { wellFormedAddress } from "./messages.ts";
+import { messageId, questionId, wellFormedAddress } from "./messages.ts";
 import { answerText, cancelText, listText, openText } from "./questionText.ts";
 
 export const QUESTION_OPEN_OPTIONS = {
@@ -55,11 +54,7 @@ export const QUESTION_CANCEL_OPTIONS = {
   reason: { type: "string" },
 } as const;
 
-/** `id` is the optional ADDRESS positional. */
-export const QUESTION_LIST_OPTIONS = {
-  id: { type: "string" },
-  state: { type: "string" },
-} as const;
+export const QUESTION_LIST_OPTIONS = { state: { type: "string" } } as const;
 
 function state<T extends string>(values: Values, states: readonly T[]): T[] | undefined {
   const value = text(values, "state");
@@ -74,12 +69,6 @@ function state<T extends string>(values: Values, states: readonly T[]): T[] | un
 
 function optional<K extends string>(key: K, value: string | undefined): Partial<Record<K, string>> {
   return value === undefined ? {} : ({ [key]: value } as Record<K, string>);
-}
-
-/** The optional ADDRESS positional of a list verb, well formed. */
-function addresses(values: Values): string[] {
-  const value = text(values, "id");
-  return value === undefined ? [] : [wellFormedAddress(value)];
 }
 
 /**
@@ -135,19 +124,21 @@ export const questionOpen: Handler = storeVerb(
     }
     const options = entries === undefined ? undefined : normalizeOptions(entries);
     const work = text(values, "work");
+    const message = text(values, "message");
+    const id = text(values, "id");
     return storeQuestionOpen(context, {
       ...(Array.isArray(dependencies)
         ? {
             dependsOn: dependencies.map((value) => {
-              const { app, id } = workItem(context, value);
+              const { app, id } = workItem(context, "--depends-on", value);
               return { id, repository: app };
             }),
           }
         : {}),
-      ...optional("message", text(values, "message")),
+      ...(message === undefined ? {} : { message: messageId("--message", message) }),
       title: required(values, "title"),
-      ...optional("id", text(values, "id")),
-      ...(work === undefined ? {} : { work: workItem(context, work) }),
+      ...(id === undefined ? {} : { id: questionId("ID", id) }),
+      ...(work === undefined ? {} : { work: workItem(context, "--work", work) }),
       ...(options === undefined ? {} : { options }),
     });
   },
@@ -172,9 +163,9 @@ function questionIdArgument(args: readonly string[]): string | null {
 
 /**
  * After any failure, name the question that is still pending and the crew whose send-time wakes
- * its guard withholds, so a failed answer is not mistaken for a closed question: a refusal line
- * gains `pending: {question, wakeGuard}`, and a failure after the arguments parsed a hint line. A
- * usage error keeps its one hint naming the command's help.
+ * its guard withholds, so a failed answer is not mistaken for a closed question: a JSON refusal
+ * line gains `pending: {question, wakeGuard}`, and any other failure after the arguments parsed a
+ * hint line. A usage error keeps its one hint naming the command's help.
  */
 function pendingQuestionHint(handler: Handler): Handler {
   return async (io, root, args) => {
@@ -185,7 +176,7 @@ function pendingQuestionHint(handler: Handler): Handler {
       const owner = await Promise.resolve()
         .then(() => storePendingQuestionOwner(storeContext(io, root), id))
         .catch(() => null);
-      if (owner !== null && code === EXIT_REFUSED) {
+      if (owner !== null && code === EXIT_REFUSED && io.format === "json") {
         const refusal = JSON.parse(err) as Record<string, unknown>;
         err = `${JSON.stringify({ ...refusal, pending: { question: id, wakeGuard: owner } })}\n`;
       } else if (owner !== null && code !== EXIT_USAGE) {
@@ -207,10 +198,10 @@ export const questionAnswer: Handler = pendingQuestionHint(
     QUESTION_ANSWER_OPTIONS,
     (context, values) => {
       const work = text(values, "work");
-      return storeQuestionAnswer(answerContext(context), required(values, "id"), {
+      return storeQuestionAnswer(answerContext(context), questionId("ID", required(values, "id")), {
         text: required(values, "text"),
         ...optional("by", text(values, "by")),
-        ...(work === undefined ? {} : { work: workItem(context, work) }),
+        ...(work === undefined ? {} : { work: workItem(context, "--work", work) }),
       });
     },
     answerText,
@@ -221,19 +212,24 @@ export const questionCancel: Handler = storeVerb(
   "question cancel",
   QUESTION_CANCEL_OPTIONS,
   (context, values) =>
-    storeQuestionCancel(context, required(values, "id"), required(values, "reason")),
+    storeQuestionCancel(
+      context,
+      questionId("ID", required(values, "id")),
+      required(values, "reason"),
+    ),
   cancelText,
 );
 
 export const questionList: Handler = storeVerb(
   "question list",
   QUESTION_LIST_OPTIONS,
-  (context, values) => {
+  (context, values, addresses) => {
     const states = state<QuestionState>(values, QUESTION_STATES);
     return storeQuestionList(context, {
-      addresses: addresses(values),
+      addresses: addresses.map(wellFormedAddress),
       ...(states === undefined ? {} : { states }),
     });
   },
   listText,
+  ["[ADDRESS...]"],
 );

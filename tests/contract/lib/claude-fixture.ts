@@ -49,12 +49,12 @@ export class Channel {
 
   /** A wake server launched by the coordinator's session. */
   static open(ws: Workspace, cli?: string): Channel {
-    return new Channel(channel(ws, RECIPIENT, ["--poll", "50ms"], cli));
+    return new Channel(channel(ws, RECIPIENT, [], cli));
   }
 
   /** An initialized wake server of the session `name`, once it records that it runs. */
   static async serve(ws: Workspace, conversation: string, name: string): Promise<Channel> {
-    const server = new Channel(channel(ws, conversation, ["--poll", "50ms"]));
+    const server = new Channel(channel(ws, conversation, []));
     server.initialize();
     server.initialized();
     const status = join(ws.coordinator, ".coordination-kit", "wake", `${name}.server.json`);

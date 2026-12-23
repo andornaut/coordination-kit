@@ -1,7 +1,6 @@
 // `check [APP]`: read-only validation of every configured app, or of one. For each app it checks
 // work-file front matter in the working tree. From a linked worktree of an app's checkout, it
-// reads that worktree. An
-// app other than the root with its own coordination-kit.json is a
+// reads that worktree. An app other than the root with its own coordination-kit.json is a
 // finding: an app belongs to exactly one root. So is a crew the app declares in `crews` without
 // its instructions file, or whose file is also an app's instructions. So is a checkout without
 // exactly one Git remote, and one whose remote has no HEAD ref.
@@ -10,21 +9,19 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { hostname } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 
-import { EXIT_INVALID, EXIT_OK, type Handler, print, type Problem } from "../core/cli/io.ts";
-import { counted, oneLine, textOf } from "../core/cli/text.ts";
+import type { Handler, Problem } from "../core/cli/io.ts";
+import { counted, fileSubject, problemCount, problemLine, textOf } from "../core/cli/text.ts";
 import {
   appInstructionsPath,
   crewInstructionsPath,
   declaredCrew,
 } from "../core/configuration/instructions.ts";
-import { CONFIG_FILE_NAME, type Layout, loadLayout } from "../core/configuration/layout.ts";
+import { CONFIG_FILE_NAME, type Layout } from "../core/configuration/layout.ts";
 import { type GitRunner, systemGit } from "../core/git.ts";
 import { journalRenames } from "../store/context.ts";
 import { type App, appNamed, listApps } from "../work/apps.ts";
 import { checkWork } from "../workfiles/check.ts";
-import { fail, optionalPositional, usage } from "./args.ts";
-
-export const CHECK_OPTIONS = {} as const;
+import { storeVerb } from "./store/context.ts";
 
 interface Finding {
   readonly path: string;
@@ -210,7 +207,7 @@ function checkApp(
   };
 }
 
-/** The count of what was checked, then one line per problem. */
+/** One line per problem, then the count of them and of what was checked. */
 function checkText(result: {
   readonly apps: readonly AppCheck[];
   readonly problems: readonly Problem[];
@@ -218,47 +215,46 @@ function checkText(result: {
   const { apps, problems } = result;
   const items = apps.reduce((sum, { workItems }) => sum + workItems, 0);
   return textOf([
-    `${counted(problems.length, "problem")} in ${items} work file${items === 1 ? "" : "s"} of ${apps
-      .map(({ app }) => app)
-      .join(", ")}`,
-    ...problems.map(({ code, line, message, path, subject }) => {
-      const place = `${oneLine(path!)}${line === undefined ? "" : `:${line}`}`;
-      return `- ${subject} ${place}: ${oneLine(message)} (${code})`;
-    }),
+    ...problems.map(({ code, line, message, path, subject }) =>
+      // A problem of the app's directory itself names the app alone.
+      problemLine(
+        "error",
+        path === "." ? subject! : fileSubject(subject!, path!, line),
+        message,
+        code,
+      ),
+    ),
+    problemCount(
+      problems.length,
+      0,
+      `${counted(items, "work file").toLowerCase()} of ${apps.map(({ app }) => app).join(", ")}`,
+    ),
   ]);
 }
 
-export const check: Handler = (io, root, args) => {
-  const printUsage = (error: unknown) => usage(io, "check", CHECK_OPTIONS, error);
-  let name: string | null;
-  try {
-    name = optionalPositional(CHECK_OPTIONS, args).positional;
-  } catch (error) {
-    return printUsage(error);
-  }
-  const git = systemGit(io.env);
-  let apps: App[];
-  let layout: Layout;
-  try {
-    layout = loadLayout(root);
-    const all = listApps(git, layout, journalRenames(io.env, layout));
-    apps = name === null ? all : [appNamed(all, name)];
-  } catch (error) {
-    return fail(io, error, printUsage);
-  }
-  const caller = callerWorktree(git, io.cwd);
-  const checked = apps.map((app) => ({ app: app.id, ...checkApp(git, layout, app, caller) }));
-  // Each problem names its app as `subject`, with `path` relative to the app's directory.
-  const problems: Problem[] = checked.flatMap(({ app, findings }) =>
-    findings.map(({ code, line, message, path }) => ({
-      code,
-      ...(line === undefined ? {} : { line }),
-      message,
-      path,
-      subject: app,
-    })),
-  );
-  const ok = problems.length === 0;
-  print(io, { apps: checked.map(({ report }) => report), ok, problems, warnings: [] }, checkText);
-  return ok ? EXIT_OK : EXIT_INVALID;
-};
+export const check: Handler = storeVerb(
+  "check",
+  {},
+  ({ cwd, env, layout }, _values, names) => {
+    const git = systemGit(env);
+    const all = listApps(git, layout, journalRenames(layout));
+    const apps = names.length === 0 ? all : [...new Set(names)].map((name) => appNamed(all, name));
+    const caller = callerWorktree(git, cwd);
+    const checked = apps.map((app) => ({ app: app.id, ...checkApp(git, layout, app, caller) }));
+    // Each problem names its app as `subject`, with `path` relative to the app's directory.
+    const problems: Problem[] = checked.flatMap(({ app, findings }) =>
+      findings.map(({ code, line, message, path }) => ({
+        code,
+        ...(line === undefined ? {} : { line }),
+        message,
+        path,
+        subject: app,
+      })),
+    );
+    const ok = problems.length === 0;
+    return { apps: checked.map(({ report }) => report), ok, problems, warnings: [] };
+  },
+  checkText,
+  ["[APP...]"],
+  ({ ok }) => (ok ? undefined : "problems"),
+);

@@ -17,8 +17,8 @@ coordination-kit msg close 00000000-0000-4000-8000-000000000001 --work dashboard
 [`msg send`](commands.md#msg-send) gives the addressee, sender, body and link options. A message
 goes to one of:
 
-- a crew, `--to APP/CREW` or `--to APP` (with `--default-crew` for the app's default crew): it is
-  offered to the crew's lead;
+- a crew, `--to APP/CREW`, or `--to APP` for the app's default crew: it is offered to the crew's
+  lead;
 - an item, `--to APP:WORK_ID`: it goes to the crew that owns the open item and is offered to the
   item's assignee, else the lead;
 - one session, `--session NAME`: it is offered to and wakes only that session. Only the operator or
@@ -50,7 +50,7 @@ list or configuration names the workspaces, and nothing checks the sender. A roo
 worktree, the target's or the caller's own, stands for its main checkout when that has a
 `coordination-kit.json`, so no second store appears in a worktree.
 
-- It takes an optional `--to ADDRESS`, with `--default-crew` for an app's default crew. Without
+- It takes an optional `--to ADDRESS`, where `APP` means the app's default crew. Without
   `--to`, the message goes to the default crew, or only crew, of the app at `.` there; without one
   app at `.` it is `recipient-required`, which lists the crews.
 - From a registered session, the sender is that session's crew and its own root: the target
@@ -72,8 +72,7 @@ worktree, the target's or the caller's own, stands for its main checkout when th
   or the operator; an unknown session sends there as to another workspace.
 - Where Git is missing or fails, a folder whose `.git` is a file is its own root.
 - A configuration, registry or journal this version cannot read is `workspace-unreadable`, naming
-  the path and the problem; nothing is stored. A Coordination Kit from 27.0.0 on reads a stored
-  message as one from `coordination-kit/workspace`.
+  the path and the problem; nothing is stored.
 
 A Codex wake there names that root's installed `node_modules/@andornaut/coordination-kit` when it
 has one, else the sender's own CLI.
@@ -84,10 +83,7 @@ has one, else the sender's own CLI.
 addressee and takes the other options of a send. It wakes nobody and does not count as waiting: not
 for a wake, a start announcement, a wake failure report, `crew join` or the `unread` of `status`.
 The next `msg inbox` shows it, marked, and closes it in the same transaction; `--peek` does not
-close it. Until then it is an open message, which `app retire` reports. A Coordination Kit before
-`--fyi` that shares the store treats it as an ordinary message, to be closed with `msg close`. A
-wake server or relay that such a version started still announces, at its start, an inbox that holds
-only messages for information only.
+close it. Until then it is an open message, which `app retire` reports.
 
 ### Message keys
 
@@ -113,8 +109,8 @@ Without `--key` each send stores a new message with a random ID.
 
 `msg send` exits 0 for a stored message or a duplicate, and otherwise follows the
 [exit status rule](commands.md#output-and-exit-status): 2 for usage, including a malformed address
-or key, not exactly one of `--to` and `--session` without `--workspace`, `--default-crew` without
-`--to APP` and an unreadable `--body-file`; 3 for a refusal;
+or key, not exactly one of `--to` and `--session` without `--workspace` and an unreadable
+`--body-file`; 3 for a refusal;
 and 1 for a transient failure, such as `journal-busy` or `registry-unavailable`, which a retry may
 clear.
 
@@ -122,20 +118,19 @@ The refusal codes for exit 3 are:
 
 | Code                         | Cause                                                                        |
 | ---------------------------- | ---------------------------------------------------------------------------- |
-| `recipient-unregistered`     | `--to` names an unknown app or crew.                                         |
-| `crew-ambiguous`             | `--to APP` without `--default-crew` names an app with several crews.         |
+| `recipient-unknown`          | `--to` names an unknown app or crew.                                         |
 | `work-not-open`              | `--to APP:WORK_ID` names an item without an open work file.                  |
 | `session-unknown`            | `--session` names no session.                                                |
-| `crew-not-authorized`        | `--session` from a caller other than the operator or the app at `.`.         |
-| `sender-invalid`             | `--from` names a reserved identity, or no single configured crew of its app. |
+| `caller-unauthorized`        | `--session` from a caller other than the operator or the app at `.`.         |
+| `sender-invalid`             | `--from` names a reserved identity, or no configured crew of its app.        |
 | `caller-unbound`             | Without `--from`, the session matches no registered crew.                    |
 | `caller-ambiguous`           | Without `--from`, both session variables are set or the session binds twice. |
 | `id-conflict`                | The key's message ID is stored for another recipient or sender.              |
 | `empty-body`                 | The body file is empty.                                                      |
-| `invalid-body-encoding`      | The body file is not valid UTF-8.                                            |
+| `body-encoding-invalid`      | The body file is not valid UTF-8.                                            |
 | `body-too-large`             | The body is larger than 1 MiB.                                               |
-| `secret-shaped-body`         | The body matches a secret shape.                                             |
-| `invalid-link`               | A link kind or reference is malformed.                                       |
+| `body-secret`                | The body matches a secret shape.                                             |
+| `link-invalid`               | A link kind or reference is malformed.                                       |
 | `registry-crew-unconfigured` | The registry has a crew key the configuration no longer declares.            |
 | `workspace-missing`          | `--workspace` names no folder with a `coordination-kit.json`.                |
 | `workspace-unreadable`       | This version cannot read the configuration, registry or journal there.       |
@@ -158,7 +153,7 @@ coordination-kit --root /path/to/workspace msg send --from release-runner \
   listing without taking anything.
 - [`msg show ID`](commands.md#msg-show) prints one message with its body and wake diagnostics for
   any caller.
-- [`msg history [ADDRESS]`](commands.md#msg-history) prints message events in order, metadata
+- [`msg history [ADDRESS...]`](commands.md#msg-history) prints message events in order, metadata
   only, optionally those that touch the addressed crews or a declared sender.
 
 Message reads have no access control: any caller that can run the CLI against the store can read
@@ -291,7 +286,7 @@ finds its session again at every poll, so a session recorded after the server st
 conversation and a renamed crew apply at once.
 
 After `notifications/initialized` the server polls its session's wake file after every client message
-and every 5 seconds (`--poll DURATION`). Each seq increase emits one notification with the
+and every 5 seconds. Each seq increase emits one notification with the
 [notice](#wake-notices) and `meta` `{"kind":"wake","seq":"N"}`, once a check at that poll finds
 that messages offered to the session still wait; a session that already read them gets no wake.
 Increases between two polls
@@ -343,14 +338,12 @@ replacing server keeps the process ID and is unaffected.
 
 Claude keeps a wake server's process for the life of the session. On each timed poll the server
 compares its own digest with the `dist/cli.js` at its `argv[1]`. When the file differs, is unchanged
-since the previous poll and reports its own digest through `--version --json`, the server runs it in
+since the previous poll and reports its own digest through `--version --format json`, the server runs it in
 place with Node's `process.execve`. The process ID, arguments, stdin and stdout stay, so the session
 keeps its connection and needs no reconnect. The new process takes over the finished handshake, the
 last proven conversation, its session's name and join time and the last announced seq, then
 rewrites the status file. A partial or
 broken install leaves the old server serving. A server run from source never replaces itself.
-
-Servers before 24.7.0 do not do this and need a last reconnect or restart after the upgrade.
 
 ### Stale wake server
 

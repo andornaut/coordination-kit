@@ -1,7 +1,7 @@
 // Messages, each session's outstanding wake and the wake attempts.
 import { payloadJson as json, payloadText as text } from "../eventCodec.ts";
 import { isOpenMessageState } from "../messages/states.ts";
-import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
+import { type ProjectionIndex, updateRow } from "../projectionIndex.ts";
 import { RENAME_KIND } from "../renames.ts";
 import { ensure, type Projection, type StoredEvent } from "../types.ts";
 
@@ -32,24 +32,7 @@ function sent(index: ProjectionIndex, event: StoredEvent): void {
     taken_by: null,
     taken_seq: null,
     to_crew: to,
-    updated_at: event.at,
-    updated_seq: event.seq,
     work: null,
-  });
-}
-
-function updateMessage(
-  index: ProjectionIndex,
-  event: StoredEvent,
-  id: string,
-  current: ProjectionRow,
-  changes: ProjectionRow,
-): void {
-  index.put("messages", [id], {
-    ...current,
-    ...changes,
-    updated_at: event.at,
-    updated_seq: event.seq,
   });
 }
 
@@ -64,7 +47,7 @@ function taken(index: ProjectionIndex, event: StoredEvent): void {
   for (const id of (event.payload.messages as readonly string[] | undefined) ?? []) {
     const row = index.get("messages", [id]);
     if (row?.to_crew === crew && isOpenMessageState(row.state)) {
-      updateMessage(index, event, id, row, {
+      updateRow(index, "messages", [id], {
         state: "taken",
         taken_at: event.at,
         taken_by: session,
@@ -73,7 +56,8 @@ function taken(index: ProjectionIndex, event: StoredEvent): void {
     }
   }
   settleWake(index, crew, session);
-  index.put("wake_failures", [crew], { count: 0, crew, read_seq: event.seq, wakes: "[]" });
+  // The read's key names the epoch: `store prune` keeps keys and renumbers sequence numbers.
+  index.put("wake_failures", [crew], { count: 0, crew, read_key: event.key, wakes: "[]" });
 }
 
 /**
@@ -104,9 +88,9 @@ function left(index: ProjectionIndex, event: StoredEvent): void {
     }
     const id = row.id as string;
     if (row.session === session) {
-      updateMessage(index, event, id, row, { closed_at: event.at, state: "closed" });
+      updateRow(index, "messages", [id], { closed_at: event.at, state: "closed" });
     } else if (row.taken_by === session) {
-      updateMessage(index, event, id, row, { state: "sent", taken_at: null, taken_by: null });
+      updateRow(index, "messages", [id], { state: "sent", taken_at: null, taken_by: null });
     }
   }
   settleWake(index, crew, session);
@@ -140,7 +124,7 @@ function wakeFailed(
   index.put("wake_failures", [crew], {
     count: Number(row?.count ?? 0) + 1,
     crew,
-    read_seq: row?.read_seq ?? 0,
+    read_key: row?.read_key ?? null,
     wakes: JSON.stringify([...wakes, wake].slice(-RECENT_FAILURES)),
   });
 }
@@ -152,7 +136,7 @@ function closed(index: ProjectionIndex, event: StoredEvent): void {
   if (row === undefined) {
     return;
   }
-  updateMessage(index, event, id, row, {
+  updateRow(index, "messages", [id], {
     closed_at: event.at,
     evidence: json(p, "evidence"),
     state: "closed",
@@ -223,5 +207,4 @@ export const MESSAGES_PROJECTION: Projection = {
     "wake.completed": wakeCompleted,
     "wake.refused": wakeAttempt,
   },
-  tables: ["messages", "wake_failures", "wake_state", "wakes"],
 };

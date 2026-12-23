@@ -4,7 +4,7 @@ import { lstatSync, mkdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 
 import { fsyncDirectory, writeJsonDurable } from "../files/durable.ts";
-import { holdLockAsync, withLock } from "../files/lock.ts";
+import { holdLockAsync, LockBusy, withLock } from "../files/lock.ts";
 import type { Layout } from "./layout.ts";
 
 type Workspace = Pick<Layout, "varDir">;
@@ -57,7 +57,8 @@ export function withWorkspaceWake<T>(layout: Workspace, send: () => T): T | unde
       { nonBlocking: true, shared: true },
     );
   } catch (error) {
-    if (acquired) {
+    // Only a pause or resume in progress skips the wake; any other lock failure is an error.
+    if (acquired || !(error instanceof LockBusy)) {
       throw error;
     }
     return undefined;

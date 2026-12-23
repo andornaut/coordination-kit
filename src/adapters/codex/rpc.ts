@@ -8,46 +8,29 @@ import { createConnection, type Socket } from "node:net";
 import { performance } from "node:perf_hooks";
 
 import { isRecord } from "../../core/validate.ts";
-import { type DeliveryDiagnostic, safeDeliveryDiagnostic, safeRpcCode } from "../types.ts";
 import { acceptKey, decodeFrames, encodeFrame, MessageAssembler, OPCODE } from "./websocket.ts";
 
 /** Each socket wait is bounded as well as the whole exchange. */
 const STEP_MS = 5000;
 
+/** A native refusal. `category` is one of a fixed set, never native text. */
 export class RpcError extends Error {
-  readonly code: ReturnType<typeof safeRpcCode>;
-  readonly diagnostic: DeliveryDiagnostic;
-  readonly staleTurn: boolean;
+  readonly category: "direct-input-not-allowed" | "rpc-refusal" | "stale-turn";
 
-  constructor(error: unknown, method?: string) {
+  constructor(error: unknown) {
     super("native request rejected");
     this.name = "RpcError";
-    const record = isRecord(error) ? error : {};
-    this.code = safeRpcCode(record.code);
-    const message = typeof record.message === "string" ? record.message : "";
-    this.staleTurn = /expectedTurnId.*(?:does not match|mismatch)/i.test(message);
-    const category = this.staleTurn
+    const message = isRecord(error) && typeof error.message === "string" ? error.message : "";
+    this.category = /expectedTurnId.*(?:does not match|mismatch)/i.test(message)
       ? "stale-turn"
       : /direct(?: app[- ]?server)? input (?:is )?not allowed/i.test(message)
         ? "direct-input-not-allowed"
         : "rpc-refusal";
-    this.diagnostic = safeDeliveryDiagnostic({
-      category,
-      classification: "native-rejected",
-      method,
-      rpcCode: this.code,
-      stage:
-        method === "initialize"
-          ? "connection"
-          : method?.startsWith("thread/") && method !== "thread/queue/add"
-            ? "question-guard"
-            : "native-send",
-    })!;
   }
 }
 
 /** The control connection closed, refused the upgrade or sent a frame or message that is not JSON-RPC. */
-export class NativeConnectionError extends Error {
+class NativeConnectionError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "NativeConnectionError";
@@ -62,10 +45,8 @@ export class NativeTimeout extends Error {
 }
 
 export interface RpcClient {
-  /** Exact release parsed from the app-server initialize user agent, when available. */
-  readonly serverVersion?: string;
-  /** Send one request within the client deadline or an earlier request deadline. */
-  call(method: string, params: unknown, deadline?: number): Promise<unknown>;
+  /** Send one request within the client deadline. */
+  call(method: string, params: unknown): Promise<unknown>;
   close(): void;
 }
 
@@ -84,7 +65,6 @@ function parseMessage(text: string): unknown {
 }
 
 class Connection implements RpcClient {
-  serverVersion?: string;
   private readonly socket: Socket;
   private readonly deadline: number;
   private readonly assembler: MessageAssembler;
@@ -189,8 +169,8 @@ class Connection implements RpcClient {
     this.socket.write(encodeFrame(true, opcode, payload));
   }
 
-  private remaining(what: string, deadline = this.deadline): number {
-    const remaining = Math.min(this.deadline, deadline) - performance.now();
+  private remaining(what: string): number {
+    const remaining = this.deadline - performance.now();
     if (remaining <= 0) {
       throw new NativeTimeout(what);
     }
@@ -205,8 +185,8 @@ class Connection implements RpcClient {
     this.sendFrame(OPCODE.text, Buffer.from(JSON.stringify(message), "utf8"));
   }
 
-  private async next(deadline?: number): Promise<string> {
-    const waitMs = this.remaining("response", deadline);
+  private async next(): Promise<string> {
+    const waitMs = this.remaining("response");
     const queued = this.messages.shift();
     if (queued !== undefined) {
       return queued;
@@ -224,18 +204,18 @@ class Connection implements RpcClient {
     if (!woken) {
       throw new NativeTimeout("response");
     }
-    return this.next(deadline);
+    return this.next();
   }
 
-  async call(method: string, params: unknown, deadline?: number): Promise<unknown> {
-    this.remaining("request", deadline);
+  async call(method: string, params: unknown): Promise<unknown> {
+    this.remaining("request");
     this.sequence += 1;
     const id = this.sequence;
     this.send({ id, method, params });
     for (;;) {
       // Responses arrive one at a time on one connection.
       // eslint-disable-next-line no-await-in-loop
-      const message = parseMessage(await this.next(deadline));
+      const message = parseMessage(await this.next());
       if (typeof message !== "object" || message === null) {
         continue;
       }
@@ -244,7 +224,7 @@ class Connection implements RpcClient {
         continue;
       }
       if ("error" in record) {
-        throw new RpcError(record.error, method);
+        throw new RpcError(record.error);
       }
       return record.result;
     }
@@ -268,16 +248,10 @@ export async function connectControl(deadline: number, socketPath: string): Prom
         timer = setTimeout(() => reject(new NativeTimeout("connect")), timeout);
       }),
     ]).finally(() => clearTimeout(timer));
-    const initialized = await connection.call("initialize", {
+    await connection.call("initialize", {
       capabilities: { experimentalApi: true },
       clientInfo: { name: "hourly-unblock", version: "1" },
     });
-    if (isRecord(initialized) && typeof initialized.userAgent === "string") {
-      const version = /^[^/()\r\n]{1,80}\/(\d+\.\d+\.\d+) \(/.exec(initialized.userAgent)?.[1];
-      if (version !== undefined) {
-        connection.serverVersion = version;
-      }
-    }
     connection.send({ method: "initialized" });
   } catch (error) {
     connection.close();

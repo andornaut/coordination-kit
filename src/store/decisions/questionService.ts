@@ -22,7 +22,7 @@ import {
 } from "./questions.ts";
 
 /** A decision line of a work file: its number, the question it answers and the line itself. */
-export interface FileDecision {
+interface FileDecision {
   readonly n: number;
   readonly answers: string | null;
   readonly line: string;

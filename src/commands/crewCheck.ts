@@ -4,7 +4,7 @@
 import type { RpcClient } from "../adapters/codex/rpc.ts";
 import { mistralSessionView } from "../adapters/mistral/session.ts";
 import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
-import { resolveTargetList } from "../core/address.ts";
+import { parseAddress, resolveTargetList } from "../core/address.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, print } from "../core/cli/io.ts";
 import { crewKeys } from "../core/configuration/config.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
@@ -20,13 +20,10 @@ import {
   shownRunning,
 } from "../store/sessions/running.ts";
 import { sessionWork } from "../store/work-records/work.ts";
-import { usage } from "./args.ts";
-import { crewAddresses, crewFailure } from "./crewList.ts";
+import { fail, parseOptions, usage } from "./args.ts";
 import { crewCheckText } from "./crewText.ts";
 
-export const CREW_CHECK_OPTIONS = {} as const;
-
-export interface CrewProblem {
+interface CrewProblem {
   readonly code: string;
   /** What `subject` names: a crew, a session or the Codex control socket. */
   readonly kind: "crew" | "session" | "socket";
@@ -34,7 +31,7 @@ export interface CrewProblem {
   readonly message: string;
 }
 
-export interface CrewCheckSession {
+interface CrewCheckSession {
   readonly name: string;
   readonly crew: string;
   readonly harness: Harness;
@@ -69,6 +66,31 @@ async function codexExists(client: RpcClient, conversation: string): Promise<boo
   } catch {
     return null;
   }
+}
+
+/** Whether the session's harness has its conversation; null when that cannot be read. */
+async function conversationExists(
+  env: NodeJS.ProcessEnv,
+  layout: Layout,
+  client: RpcClient | null,
+  session: SessionRecord,
+): Promise<boolean | null> {
+  const { conversation, harness } = session;
+  if (harness === "claude") {
+    return claudeExists(env, conversation);
+  }
+  if (harness === "codex") {
+    return client === null ? null : codexExists(client, conversation);
+  }
+  if (harness !== "mistral") {
+    // Pi keeps a session's file only after its first turn, in a place Coordination Kit does not read.
+    return null;
+  }
+  if (session.hookedAt === undefined) {
+    // A Vibe conversation exists once its start hook has run.
+    return false;
+  }
+  return mistralSessionView(layout, session.crew, conversation) === null ? null : true;
 }
 
 /** The Codex control socket's path, or a description of the setting when it is invalid. */
@@ -106,7 +128,7 @@ export async function crewCheck(
       warnings.push({
         code: "crew-empty",
         kind: "crew",
-        message: `${crew}: the crew has no sessions`,
+        message: "the crew has no sessions",
         subject: crew,
       });
     }
@@ -117,42 +139,29 @@ export async function crewCheck(
     ? await codexClient(context)
     : undefined;
   const entries: CrewCheckSession[] = [];
-  const store = Store.readLayout(context, layout);
+  const store = Store.readLayout(layout);
   try {
     if (client === null) {
       const path = socketPath(env);
       problems.push({
         code: "codex-socket-unavailable",
         kind: "socket",
-        message: `${path}: the Codex control socket does not answer`,
+        message: "the Codex control socket does not answer",
         subject: path,
       });
     }
     const running = await sessionStates(context, sessions, client ?? null);
     for (const session of sessions) {
       const { conversation, harness, name } = session;
-      let exists: boolean | null;
-      if (harness === "claude") {
-        exists = claudeExists(env, conversation);
-      } else if (harness === "codex") {
-        // One serial call per session over the shared connection.
-        // eslint-disable-next-line no-await-in-loop
-        exists = client == null ? null : await codexExists(client, conversation);
-      } else if (harness !== "mistral") {
-        // Pi keeps a session's file only after its first turn, in a place Coordination Kit does not read.
-        exists = null;
-      } else if (session.hookedAt === undefined) {
-        // A Vibe conversation exists once its start hook has run.
-        exists = false;
-      } else {
-        exists = mistralSessionView(layout, session.crew, conversation) === null ? null : true;
-      }
+      // One serial call per session over the shared connection.
+      // eslint-disable-next-line no-await-in-loop
+      const exists = await conversationExists(env, layout, client ?? null, session);
       // A session recorded before its first launch has no conversation yet: a warning.
       if (exists === false) {
         warnings.push({
           code: "conversation-missing",
           kind: "session",
-          message: `${name}: its harness has no such conversation`,
+          message: "its harness has no such conversation",
           subject: name,
         });
       } else if (
@@ -163,7 +172,7 @@ export async function crewCheck(
         warnings.push({
           code: "conversation-unknown",
           kind: "session",
-          message: `${name}: whether its harness has the conversation cannot be read`,
+          message: "whether its harness has the conversation cannot be read",
           subject: name,
         });
       }
@@ -193,6 +202,18 @@ export async function crewCheck(
 }
 
 /**
+ * The `CREW...` positionals of `crew check`: a malformed address is a usage error, reported before
+ * the workspace is read.
+ */
+function crewAddresses(args: readonly string[]): string[] {
+  const { positionals } = parseOptions({}, args, ["[CREW...]"]);
+  for (const address of positionals) {
+    parseAddress(address);
+  }
+  return positionals;
+}
+
+/**
  * Exit 0 when nothing is a problem, else 1 after the report. An unknown app or crew refuses with
  * `address-unknown`; a malformed address is usage.
  */
@@ -201,14 +222,14 @@ export const crewCheckCommand: Handler = async (io, root, args) => {
   try {
     positionals = crewAddresses(args);
   } catch (error) {
-    return usage(io, "crew check", {}, error);
+    return usage(io, "crew check", error);
   }
   let result: CrewCheck;
   try {
     const layout = loadLayout(root);
     result = await crewCheck(io.env, layout, readRegistry(layout), positionals);
   } catch (error) {
-    return crewFailure("crew check", io, error);
+    return fail(io, error, "crew check");
   }
   print(io, result, crewCheckText);
   return result.ok ? EXIT_OK : EXIT_INVALID;

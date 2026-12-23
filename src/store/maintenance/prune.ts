@@ -15,7 +15,7 @@ const WORK: ReadonlySet<string> = new Set(WORK_KINDS);
  * closes it whatever its work file says. Closed messages, settled wakes and earlier sessions go.
  * Every other kind stays: questions number their IDs from the records they keep.
  */
-export function liveEvent(store: Store): (event: StoredEvent) => boolean {
+function liveEvent(store: Store): (event: StoredEvent) => boolean {
   const { index } = store;
   const open = (id: unknown) =>
     typeof id === "string" && isOpenMessageState(index.get("messages", [id])?.state);
@@ -46,7 +46,7 @@ export function liveEvent(store: Store): (event: StoredEvent) => boolean {
   };
 }
 
-export interface PruneResult {
+interface PruneResult {
   readonly schema: 1;
   /** Events in the journal before and after the prune. */
   readonly events: { readonly before: number; readonly after: number };

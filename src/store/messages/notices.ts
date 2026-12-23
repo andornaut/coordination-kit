@@ -14,7 +14,7 @@ export function derivedId(...parts: readonly (string | number)[]): string {
   return uuid5(NAMESPACE_URL, `coordination-store:${parts.join(":")}`);
 }
 
-export interface Notice {
+interface Notice {
   readonly id: string;
   readonly to: string;
   readonly body: string;

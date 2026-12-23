@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { queueAdd } from "./queue.ts";
+import { inputUnavailable, queueAdd } from "./queue.ts";
 import { NativeTimeout, type RpcClient, RpcError } from "./rpc.ts";
 
 const message = {
@@ -53,7 +53,7 @@ describe("queueAdd", () => {
 
   it("reports a native refusal as failed and an unclear outcome as ambiguous", async () => {
     const refused = client(() => {
-      throw new RpcError({ code: -32601, message: "unknown method" }, "thread/queue/add");
+      throw new RpcError({ code: -32601, message: "unknown method" });
     });
     expect(await queueAdd(refused.rpc, message)).toEqual({
       detail: "rpc-refusal",
@@ -70,5 +70,64 @@ describe("queueAdd", () => {
       });
       expect(unclear.calls).toHaveLength(1);
     }
+  });
+});
+
+describe("inputUnavailable", () => {
+  const { recipient } = message;
+  const idle = { type: "idle" };
+  const active = { activeFlags: [], type: "active" };
+  const root = { canAcceptDirectInput: true, id: recipient, parentThreadId: null, source: "cli" };
+
+  /** The refusal for a thread read as `thread` whose turns, newest first, have `turns` statuses. */
+  function refusal(thread: object, turns: readonly string[] = []) {
+    const rpc: RpcClient = {
+      call: (method) =>
+        Promise.resolve(
+          method === "thread/read"
+            ? { thread }
+            : { data: turns.map((status, n) => ({ id: `turn-${n}`, status })) },
+        ),
+      close() {},
+    };
+    return inputUnavailable(rpc, recipient);
+  }
+
+  it.each([
+    ["accepts an idle thread with no turn yet", idle, [], null],
+    ["accepts an idle thread whose latest turn is completed", idle, ["completed"], null],
+    ["accepts an idle thread whose latest turn is interrupted", idle, ["interrupted"], null],
+    ["accepts an idle thread whose latest turn is failed", idle, ["failed"], null],
+    ["accepts an active thread whose latest turn runs", active, ["inProgress"], null],
+    ["refuses an active thread with no turn", active, [], "state-unavailable"],
+    [
+      "refuses an active thread whose latest turn ended",
+      active,
+      ["completed"],
+      "state-unavailable",
+    ],
+    [
+      "refuses an idle thread whose latest turn still reads as in progress",
+      idle,
+      ["inProgress"],
+      "state-unavailable",
+    ],
+    [
+      "refuses a thread that waits on a native question or approval",
+      { activeFlags: ["waitingOnUserInput"], type: "active" },
+      ["inProgress"],
+      "state-unavailable",
+    ],
+  ] as const)("%s", async (_name, status, turns, expected) => {
+    expect(await refusal({ ...root, status }, turns)).toBe(expected);
+  });
+
+  it.each([
+    ["without the direct-input flag", { canAcceptDirectInput: undefined }],
+    ["that is not a root thread", { parentThreadId: "00000000-0000-4000-8000-000000000002" }],
+    ["of an unknown source", { source: "subagent" }],
+    ["with another ID", { id: "00000000-0000-4000-8000-000000000002" }],
+  ])("refuses input to an idle thread %s", async (_name, change) => {
+    expect(await refusal({ ...root, status: idle, ...change })).toBe("input-unavailable");
   });
 });

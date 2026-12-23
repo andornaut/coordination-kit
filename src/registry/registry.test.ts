@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
-import { holdLock, LockBusy, LockError, lockIsFree } from "../core/files/lock.ts";
+import { holdLock, LockBusy, LockError } from "../core/files/lock.ts";
 import {
   CLAUDE_COORDINATOR,
   CLAUDE_TECH,
@@ -230,7 +230,7 @@ registry.updateRegistry(clock, layout, 1, (draft) => { draft.sessions.pop(); }, 
     expect(await runChild(body, [layout.root])).toEqual({ code: null, signal: "SIGKILL" });
     expect(readFileSync(layout.registryFile)).toEqual(before);
     expect(readdirSync(layout.varDir).filter((name) => name.endsWith(".tmp"))).toHaveLength(1);
-    expect(lockIsFree(layout.registryLock)).toBe(true);
+    holdLock(layout.registryLock, { nonBlocking: true }).release();
     expect(updateRegistry(TEST_CLOCK, layout, 1, () => undefined).revision).toBe(2);
     expect(readdirSync(layout.varDir).filter((name) => name.endsWith(".tmp"))).toEqual([]);
   });
@@ -246,11 +246,11 @@ registry.updateRegistry(clock, layout, 1, (draft) => { draft.sessions.pop(); }, 
         updateRegistry(TEST_CLOCK, layout, 0, () => undefined, options);
       expect(() => update({ timeoutSeconds: 0.1 })).toThrow(LockBusy);
       expect(update({ held, timeoutSeconds: 1 })).toMatchObject({ revision: 1 });
-      expect(lockIsFree(layout.registryLock)).toBe(false);
+      // The write left the caller's lock held.
+      expect(() => holdLock(layout.registryLock, { nonBlocking: true })).toThrow(LockBusy);
     } finally {
       held.release();
     }
-    expect(lockIsFree(layout.registryLock)).toBe(true);
   });
 
   it("rejects a held lock that is not .coordination-kit/registry.lock", () => {

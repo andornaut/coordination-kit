@@ -1,10 +1,10 @@
 // Apps, crews and the one address shape that names them: `APP` (every crew of the app) or
-// `APP/CREW` (one crew). A single-recipient command (`msg send --to`, `crew join`) takes `APP` only
-// for a single-crew app, or with `--default-crew` for the app's default crew. A single-crew app's one
-// crew is addressed, and stored, as `APP`. App IDs and crew names are slugs.
+// `APP/CREW` (one crew). A single-recipient command (`msg send --to`, `crew join`) takes `APP` as
+// the app's default crew. A single-crew app's one crew is addressed, and stored, as `APP`. App IDs
+// and crew names are slugs.
 
 /** An app ID or crew name: lowercase letters, digits, dashes and underscores, at most 64. */
-export const SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 /** The unanchored source of a slug, for patterns that embed one. */
 export const SLUG = SLUG_PATTERN.source.slice(1, -1);
@@ -43,16 +43,18 @@ export const RESERVED_CREWS: readonly string[] = [ELSEWHERE, OPERATOR, WATCHDOG]
 
 /**
  * A bad address: `malformed` when the value is not `APP` or `APP/CREW` (a usage error), `unknown`
- * when it is well formed but names no configured crew, `ambiguous` when one recipient is needed
- * and `APP` names several crews (both refusals).
+ * when it is well formed but names no configured crew (a refusal).
  */
 export class AddressError extends Error {
-  readonly kind: "ambiguous" | "malformed" | "unknown";
+  readonly kind: "malformed" | "unknown";
+  /** The address that names no configured crew; "" for a malformed one. */
+  readonly address: string;
 
-  constructor(message: string, kind: "ambiguous" | "malformed" | "unknown" = "malformed") {
+  constructor(message: string, kind: "malformed" | "unknown" = "malformed", address = "") {
     super(message);
     this.name = "AddressError";
     this.kind = kind;
+    this.address = address;
   }
 }
 
@@ -123,12 +125,12 @@ export interface AppCrews {
 }
 
 /** True for an app with only its unnamed crew, whose crew key is the app ID. */
-export function singleCrew(app: string, entry: AppCrews): boolean {
+function singleCrew(app: string, entry: AppCrews): boolean {
   return entry.crews.length === 1 && entry.crews[0] === app;
 }
 
 /** The app and crew name of a stored crew key. */
-export function splitCrewKey(key: string): { readonly app: string; readonly crew: string | null } {
+export function splitCrewKey(key: string): Address {
   const at = key.indexOf("/");
   return at < 0 ? { app: key, crew: null } : { app: key.slice(0, at), crew: key.slice(at + 1) };
 }
@@ -143,18 +145,22 @@ export function resolveTargets(
 ): string[] {
   const { app, crew } = parseAddress(address);
   if (!Object.hasOwn(apps, app)) {
-    throw new AddressError(`unknown app: ${app}`, "unknown");
+    throw new AddressError(`unknown app: ${app}`, "unknown", address);
   }
   const entry = apps[app]!;
   if (crew === null) {
     return [...entry.crews];
   }
   if (singleCrew(app, entry)) {
-    throw new AddressError(`app ${app} has a single crew; address it as ${app}`, "unknown");
+    throw new AddressError(
+      `app ${app} has a single crew; address it as ${app}`,
+      "unknown",
+      address,
+    );
   }
   const key = `${app}/${crew}`;
   if (!entry.crews.includes(key)) {
-    throw new AddressError(`app ${app} has no crew ${crew}`, "unknown");
+    throw new AddressError(`app ${app} has no crew ${crew}`, "unknown", address);
   }
   return [key];
 }
@@ -168,45 +174,14 @@ export function resolveTargetList(
 }
 
 /**
- * The one recipient of `msg send --to` and `crew join`: `APP/CREW`, `APP` of a single-crew app, or
- * with `defaultCrew` the default crew of `APP`. Throws like `resolveTargets`; `APP` of an app with
- * several crews without `defaultCrew` is `ambiguous`, and `defaultCrew` with `APP/CREW` is
- * `malformed`.
+ * The one crew a value names, such as a recipient, a sender or an owner: `APP/CREW`, or for `APP`
+ * the app's default crew, which is the only crew of a single-crew app. Throws like `resolveTargets`.
  */
 export function resolveRecipient(
   apps: Readonly<Record<string, AppCrews>>,
   address: string,
-  options: { readonly defaultCrew?: boolean } = {},
 ): string {
-  const crews = resolveTargets(apps, address);
-  const { app, crew } = parseAddress(address);
-  if (options.defaultCrew === true) {
-    if (crew !== null) {
-      throw new AddressError(`--default-crew needs APP, not ${address}`);
-    }
-    return apps[app]!.defaultCrew;
-  }
-  if (crews.length !== 1) {
-    throw new AddressError(`address one crew as ${app}/CREW or use --default-crew`, "ambiguous");
-  }
-  return crews[0]!;
-}
-
-/**
- * The one crew key an address targets, where a value must name exactly one crew (an owner or a
- * sender): `APP/CREW`, or `APP` of a single-crew app. Throws like
- * `resolveTargets`, and an unknown AddressError for `APP` of an app with several crews.
- */
-export function resolveSingleCrew(
-  apps: Readonly<Record<string, AppCrews>>,
-  address: string,
-): string {
-  const crews = resolveTargets(apps, address);
-  if (crews.length !== 1) {
-    throw new AddressError(
-      `app ${address} has several crews; address one as ${address}/CREW`,
-      "unknown",
-    );
-  }
-  return crews[0]!;
+  const [crew] = resolveTargets(apps, address);
+  const { app, crew: named } = parseAddress(address);
+  return named === null ? apps[app]!.defaultCrew : crew!;
 }

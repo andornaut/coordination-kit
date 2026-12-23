@@ -43,6 +43,7 @@ async function lifecycle(
   crew: string,
   session: string,
   recipient: Record<string, string>,
+  woken: () => Promise<void> = async () => undefined,
 ) {
   const sender = { CLAUDE_CODE_SESSION_ID: COORDINATOR };
   const key = `review-${crew.replace("/", "-")}`;
@@ -59,6 +60,7 @@ async function lifecycle(
     "work:ck-0017",
   ];
   const sent = await run(ws, sender, send);
+  await woken();
   const { id } = sent.message as { id: string };
   const work = `${ws.game}:ck-0017`;
   const close = ["msg", "close", id, "--work", work, "--evidence", "commit:abc123"];
@@ -108,9 +110,18 @@ describe("store messages", () => {
     ws.env.CODEX_CONTROL_SOCKET = socket.path;
     const server = await Channel.serve(ws, TECH, "fixture-tech");
     try {
-      const claude = await lifecycle(ws, `${ws.game}/tech`, "fixture-tech", {
-        CLAUDE_CODE_SESSION_ID: TECH,
-      });
+      // The wake server polls after each message it receives: a ping stands for its timed poll.
+      const announced = async () => {
+        server.send({ id: 2, jsonrpc: "2.0", method: "ping" });
+        await server.waitFor(() => server.channel().length === 1);
+      };
+      const claude = await lifecycle(
+        ws,
+        `${ws.game}/tech`,
+        "fixture-tech",
+        { CLAUDE_CODE_SESSION_ID: TECH },
+        announced,
+      );
       const codex = await lifecycle(ws, `${ws.game}/art`, "fixture-art", {
         CODEX_THREAD_ID: ART,
       });
@@ -185,7 +196,6 @@ describe("store messages", () => {
       "delivery-kit",
       "--to",
       ws.game,
-      "--default-crew",
       "--key",
       "run-1",
       "--body-file",

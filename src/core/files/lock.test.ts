@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { holdLock, holdLockAsync, LockBusy, lockIsFree, LockMissing, withLock } from "./lock.ts";
+import { holdLock, holdLockAsync, LockBusy, LockMissing, withLock } from "./lock.ts";
 
 // A Bash holder stands in for every external flock(1) user.
 const HOLDERS = {
@@ -53,7 +53,6 @@ describe.each(["bash"] as const)("interoperation with a %s flock holder", (kind)
     const path = lockPath();
     const holder = await startHolder(kind, path);
     expect(() => holdLock(path, { nonBlocking: true })).toThrow(LockBusy);
-    expect(lockIsFree(path)).toBe(false);
     holder.kill("SIGKILL");
     await exited(holder);
     holdLock(path, { nonBlocking: true }).release();
@@ -140,9 +139,9 @@ describe("lock helpers", () => {
     const pending = holdLockAsync(path);
     setTimeout(() => holder.kill("SIGKILL"), 200);
     const lock = await pending;
-    expect(lockIsFree(path)).toBe(false);
+    expect(PROBES.bash(path)).toBe(3);
     lock.release();
-    expect(lockIsFree(path)).toBe(true);
+    expect(PROBES.bash(path)).toBe(0);
   });
 
   it("holds a withLock section through a returned promise and releases after errors", async () => {

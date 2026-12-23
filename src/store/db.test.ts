@@ -26,10 +26,6 @@ function uuid(n: number): string {
   return `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
 }
 
-function messages(store: Store): unknown[] {
-  return [...store.index.rows("messages")].sort((a, b) => String(a.id).localeCompare(String(b.id)));
-}
-
 function populate(store: Store): void {
   for (let n = 1; n <= 4; n++) {
     sendMessage(store, SENDER, {
@@ -48,7 +44,7 @@ describe("canonicalJson", () => {
     expect(canonicalJson({ b: [{ z: 1, a: null }], a: "x", c: undefined })).toBe(
       '{"a":"x","b":[{"a":null,"z":1}]}',
     );
-    expect(() => canonicalJson({ n: Number.NaN })).toThrow("invalid-payload");
+    expect(() => canonicalJson({ n: Number.NaN })).toThrow("payload-invalid");
   });
 });
 
@@ -71,7 +67,7 @@ describe("Store", () => {
     } finally {
       writer.close();
     }
-    const reader = Store.readLayout(TEST_CONTEXT, layout)!;
+    const reader = Store.readLayout(layout)!;
     try {
       expect(() =>
         reader.append({ actor: SENDER, key: "read-only:1", kind: "test.read-only", payload: {} }),
@@ -103,20 +99,12 @@ describe("Store", () => {
     store.close();
   });
 
-  it("rebuilds altered message and wake rows from the events", () => {
+  it("refuses an existing key for an event recorded as new, and writes nothing", () => {
     const store = Store.open(TEST_CLOCK, scratch());
-    populate(store);
-    const before = messages(store);
-    const wakes = store.index.rows("wake_state");
-    const row = store.index.get("messages", [uuid(1)])!;
-    store.index.put("messages", [uuid(1)], { ...row, body: "lost" });
-    for (const wake of wakes) {
-      store.index.remove("wake_state", [wake.crew!, wake.session!]);
-    }
-    const result = store.rebuild();
-    expect(result.events).toBe(store.events().length);
-    expect(messages(store)).toEqual(before);
-    expect(store.index.rows("wake_state")).toEqual(wakes);
+    const input = { actor: { conversation: null, crew: null }, key: "k", kind: "test.noted" };
+    expect(store.record({ ...input, payload: { n: 1 } }).seq).toBe(1);
+    expect(() => store.record({ ...input, payload: { n: 2 } })).toThrow("event-key-conflict: k");
+    expect(store.head().seq).toBe(1);
     store.close();
   });
 
@@ -129,7 +117,7 @@ describe("Store", () => {
     expect(again).toEqual({ duplicate: true, event: first.event });
     expect(store.events()).toHaveLength(1);
     expect(() => store.append({ actor, key: "k-2", kind: "Bad", payload: {} })).toThrow(
-      "invalid-event",
+      "event-invalid",
     );
     store.close();
   });
@@ -158,7 +146,7 @@ describe("Store", () => {
     const repeated = { ...event, prevHash: event.hash, seq: 2 };
     expect(() =>
       Store.fromEvents(TEST_CLOCK, [event, { ...repeated, hash: eventHash(repeated) }]),
-    ).toThrow("duplicate-event-key");
+    ).toThrow("event-key-duplicate");
     store.close();
   });
 });

@@ -178,14 +178,14 @@ export function withSection(existing: string | undefined, section: string): stri
 }
 
 /** A folder whose AGENTS.md holds a workspace's section, and the apps checked out there. */
-export interface InstructionsFolder {
+interface InstructionsFolder {
   readonly folder: string;
   readonly apps: readonly string[];
   readonly scope: SectionScope;
 }
 
 /** A configured app whose checkout cannot be read, with `app-path-missing` or `app-checkout-unavailable`. */
-export interface UnavailableApp {
+interface UnavailableApp {
   readonly app: string;
   readonly reason: "app-path-missing" | "app-checkout-unavailable";
 }

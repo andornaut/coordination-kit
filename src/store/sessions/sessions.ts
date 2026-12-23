@@ -1,5 +1,7 @@
-// `session.started` records a session's startup or resume.
-import type { Harness } from "../../registry/schema.ts";
+// `session.started` records a session's startup or resume, beside the registry write of a session.
+import type { Harness, Registry, RegistryDraft } from "../../registry/schema.ts";
+import { updateRegistry } from "../../registry/store.ts";
+import { registryConflict, type StoreServiceContext } from "../context.ts";
 import type { Store } from "../db.ts";
 import type { Actor, StoredEvent } from "../types.ts";
 
@@ -28,4 +30,17 @@ export function recordSession(
       version: input.version,
     },
   }).event;
+}
+
+/** Write the registry, refusing `registry-conflict` when it changed since `crews` was read. */
+export function writeRegistry(
+  context: StoreServiceContext,
+  crews: Registry,
+  mutate: (draft: RegistryDraft) => void,
+): Registry {
+  try {
+    return updateRegistry(context.clock, context.layout, crews.revision, mutate);
+  } catch (error) {
+    throw registryConflict(error);
+  }
 }

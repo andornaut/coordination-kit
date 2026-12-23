@@ -5,13 +5,6 @@ import { checkRef } from "../work-records/work.ts";
 
 type Reader = Pick<Store, "index">;
 
-export interface CodexQuestion extends CodexQuestionInput {
-  readonly resolution: {
-    readonly outcome: "answered" | "cancelled";
-    readonly reply: { readonly turn: string; readonly item: string } | null;
-  } | null;
-}
-
 export function normalizeCodexQuestion(
   actor: Actor,
   input: CodexQuestionInput,
@@ -26,20 +19,14 @@ export function normalizeQuestionDependencies(refs: readonly WorkRef[]): WorkRef
   const dependsOn = refs.map(checkRef);
   const unique = new Set(dependsOn.map(({ id, repository }) => `${repository}:${id}`));
   if (dependsOn.length > 32 || unique.size !== dependsOn.length) {
-    throw new StoreError("invalid-question-dependencies");
+    throw new StoreError("question-dependencies-invalid");
   }
   return dependsOn;
 }
 
-export function readCodexQuestion(store: Reader, id: string): CodexQuestion | undefined {
+export function readCodexQuestion(store: Reader, id: string): CodexQuestionInput | undefined {
   const row = store.index.get("question_codex", [id]);
-  if (row === undefined) {
-    return undefined;
-  }
-  return {
-    resolution: JSON.parse(row.resolution as string) as CodexQuestion["resolution"],
-    thread: row.thread as string,
-  };
+  return row === undefined ? undefined : { thread: row.thread as string };
 }
 
 export function readQuestionDependencies(

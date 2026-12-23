@@ -6,8 +6,6 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { checkContext, inspectionContext } from "./package-check.ts";
-
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 describe("native argv", () => {
@@ -31,37 +29,5 @@ describe("native argv", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(JSON.parse(readFileSync(output, "utf8"))).toEqual(args);
     expect(existsSync(marker)).toBe(false);
-  });
-});
-
-describe("package inspection provenance", () => {
-  const valid = {
-    CHECK_REVISION: "a".repeat(40),
-    CHECK_SOURCE_SHA256: "b".repeat(64),
-    CHECK_SOURCE_DIRTY: "true",
-  };
-
-  it("preserves dirty snapshot identity without making an immutable commit claim", () => {
-    expect(checkContext(valid)).toEqual({ ...valid, CHECK_SOURCE_DIRTY: true });
-    expect(inspectionContext(valid)).toMatchObject({
-      kind: "snapshot-package-inspection",
-      immutableCommitClaim: false,
-      CHECK_SOURCE_DIRTY: true,
-    });
-    expect(inspectionContext({ ...valid, CHECK_SOURCE_DIRTY: "false" }).immutableCommitClaim).toBe(
-      false,
-    );
-  });
-
-  it("rejects missing or malformed snapshot fields rather than silently losing identity", () => {
-    for (const changes of [
-      { CHECK_REVISION: "main" },
-      { CHECK_SOURCE_SHA256: "missing" },
-      { CHECK_SOURCE_DIRTY: "unknown" },
-    ]) {
-      expect(() => checkContext({ ...valid, ...changes })).toThrow(/provenance/);
-    }
-    expect(() => checkContext({})).toThrow(/provenance/);
-    expect(() => inspectionContext({ CHECK_SOURCE_DIRTY: "true" })).toThrow(/provenance/);
   });
 });

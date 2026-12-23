@@ -152,7 +152,7 @@ describe("app retire", () => {
       ["work", "list", "--all"],
       ["msg", "inbox"],
       ["question", "list"],
-      ["store", "rebuild"],
+      ["store", "verify"],
       ["store", "prune"],
     ]) {
       // Each command reads what the one before wrote.
@@ -162,16 +162,16 @@ describe("app retire", () => {
     }
     expect(await operator("msg", "send", "--to", SAMPLE, "--body", "Hello.")).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"recipient-unregistered"}\n',
+      err: `{"error":"recipient-unknown","reason":"${SAMPLE}"}\n`,
     });
     // The retired app's history stays its own.
     expect(await operator("app", "rename", KIT, SAMPLE)).toMatchObject({
       code: EXIT_REFUSED,
-      err: `{"error":"rename-target-exists","reason":"${SAMPLE}"}\n`,
+      err: `{"error":"name-taken","reason":"${SAMPLE}"}\n`,
     });
     expect(await operator("app", "retire", SAMPLE)).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"retire-unknown"}\n',
+      err: `{"error":"app-unknown","reason":"${SAMPLE}"}\n`,
     });
 
     // The app registers in a second root, then is configured again in the first.
@@ -195,24 +195,6 @@ describe("app retire", () => {
     expect((await coordinator("app", "retire", SAMPLE)).code).toBe(EXIT_OK);
   });
 
-  it("replays the app.retired events of earlier releases", async () => {
-    const { root } = liveFixture();
-    const operator = cli(root);
-    append(root, [
-      ...work("old-kit", "ok-0001", "old-kit", true),
-      {
-        key: "app.retired:old-kit:00000000-0000-4000-8000-0000000000f1",
-        kind: "app.retired",
-        payload: { app: "old-kit", crews: ["old-kit"] },
-      },
-    ]);
-    const rebuilt = await operator("store", "rebuild");
-    expect(rebuilt.code, rebuilt.err).toBe(EXIT_OK);
-    const closed = await operator("work", "list", "--all", "--state", "closed");
-    expect(closed.code, closed.err).toBe(EXIT_OK);
-    expect(closed.json!.items).toEqual([]);
-  });
-
   it("retires an app under the name an earlier rename gave it", async () => {
     const { root } = liveFixture();
     const operator = cli(root);
@@ -227,9 +209,11 @@ describe("app retire", () => {
     expect(closed.code, closed.err).toBe(EXIT_OK);
     expect(closed.json!.items).toEqual([]);
     expect((await operator("app", "rename", KIT, "brush-kit")).err).toBe(
-      '{"error":"rename-unknown"}\n',
+      `{"error":"app-unknown","reason":"${KIT}"}\n`,
     );
-    expect((await operator("app", "retire", KIT)).err).toBe('{"error":"retire-unknown"}\n');
+    expect((await operator("app", "retire", KIT)).err).toBe(
+      `{"error":"app-unknown","reason":"${KIT}"}\n`,
+    );
   });
 
   it("refuses the app at the root, other sessions and APP/CREW", async () => {
@@ -237,16 +221,16 @@ describe("app retire", () => {
     const operator = cli(root);
     expect(await operator("app", "retire", "game-coordinator")).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"retire-root-app"}\n',
+      err: '{"error":"root-app-protected"}\n',
     });
     expect(await operator("app", "retire", "nope")).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"retire-unknown"}\n',
+      err: '{"error":"app-unknown","reason":"nope"}\n',
     });
     expect((await operator("app", "retire", `${GAME}/tech`)).code).toBe(EXIT_USAGE);
     expect(await cli(root, TECH)("app", "retire", "art-kit")).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"crew-not-authorized","reason":"run as the operator or a session of game-coordinator"}\n',
+      err: '{"error":"caller-unauthorized","reason":"run as the operator or a session of game-coordinator"}\n',
     });
   });
 });
@@ -457,7 +441,9 @@ describe("app retire interruptions", () => {
       "game-coordinator",
     ]);
     expect(existsSync(wakeFilePath(layout, "archie-tech"))).toBe(false);
-    expect((await operator("app", "retire", GAME)).err).toBe('{"error":"retire-unknown"}\n');
+    expect((await operator("app", "retire", GAME)).err).toBe(
+      `{"error":"app-unknown","reason":"${GAME}"}\n`,
+    );
   });
 
   it("refuses an invalid registry and leaves the configuration", async () => {

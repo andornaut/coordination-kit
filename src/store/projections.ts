@@ -1,7 +1,7 @@
-// Projections are derived from events and rebuilt by `Store.rebuild`.
-// Each projection lists its tables and one applier per event kind.
+// Projections are derived from events each time a store opens its journal.
+// Each projection has one applier per event kind.
 // Kinds without an applier are stored and chained but project nothing, so a later projection can
-// add appliers for existing kinds and pick them up on the next rebuild.
+// add appliers for existing kinds and pick them up on the next open.
 import { QUESTION_CODEX_PROJECTION } from "./projections/codexQuestions.ts";
 import { MESSAGES_PROJECTION } from "./projections/messages.ts";
 import { MESSAGE_WAKE_PROJECTION } from "./projections/messageWake.ts";
@@ -10,7 +10,7 @@ import { SESSIONS_PROJECTION } from "./projections/sessions.ts";
 import { WORK_PROJECTION } from "./projections/work.ts";
 import type { Projection } from "./types.ts";
 
-/** Every projection, in apply order. A later phase appends its own here. */
+/** Every projection, in apply order. */
 export const PROJECTIONS: readonly Projection[] = [
   MESSAGES_PROJECTION,
   MESSAGE_WAKE_PROJECTION,

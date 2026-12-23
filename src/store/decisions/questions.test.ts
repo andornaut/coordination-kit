@@ -48,6 +48,16 @@ describe("questions", () => {
     );
   });
 
+  it("refuses an unknown question, and an unknown message to cite, with its ID", () => {
+    const store = memory();
+    expect(() => cancelQuestion(store, TECH_ACTOR, "q-none", "No.")).toThrow(
+      "question-unknown: q-none",
+    );
+    expect(() => openQuestion(store, TECH_ACTOR, { message: TECH, title: "Cite?" })).toThrow(
+      `message-unknown: ${TECH}`,
+    );
+  });
+
   it("treats a repeated open as a no-op and any other reuse as a conflict", () => {
     const store = memory();
     const options = [{ description: "Recommended", label: "Yes" }, { label: "No" }];
@@ -92,7 +102,6 @@ describe("questions", () => {
       n: 2,
       text: "No.",
     });
-    store.rebuild();
     expect(
       listQuestions(store).map(({ answer: given, id, state }) => ({ given, id, state })),
     ).toEqual([
@@ -123,7 +132,7 @@ describe("questions", () => {
       "Session 00000000-0000-4000-8000-000000000001",
       "two\nlines",
     ]) {
-      expect(codeOf(() => publicText(TEST_HOST, text))).toMatch(/^(text-not-public|invalid-text)$/);
+      expect(codeOf(() => publicText(TEST_HOST, text))).toMatch(/^(text-not-public|text-invalid)$/);
     }
   });
 });

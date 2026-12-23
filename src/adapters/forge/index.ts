@@ -1,5 +1,5 @@
 import { cliApi, isSha, runForge } from "./api.ts";
-import { github } from "./github.ts";
+import { githubRuns } from "./github.ts";
 import {
   type CheckObservation,
   type ForgeAdapter,
@@ -10,15 +10,7 @@ import {
   type ForgeTarget,
 } from "./types.ts";
 
-export type {
-  ForgeAdapter,
-  ForgeCi,
-  ForgeCiState,
-  ForgeFailure,
-  ForgeRun,
-  ForgeRunner,
-  ForgeTarget,
-} from "./types.ts";
+export type { ForgeCi, ForgeRunner } from "./types.ts";
 export { ForgeError } from "./types.ts";
 
 const HOST = "github.com";
@@ -57,13 +49,13 @@ export function createForge(target: ForgeTarget, run: ForgeRunner = runForge): F
   if (!validTarget(target)) {
     throw new ForgeError("forge-target-invalid");
   }
-  const service = github(cliApi("gh", HOST, run), target.repository);
+  const api = cliApi("gh", HOST, run);
   return {
     readCi(commit) {
       if (!isSha(commit)) {
         throw new ForgeError("forge-input-invalid");
       }
-      return ciOf(commit, service.runs(commit));
+      return ciOf(commit, githubRuns(api, target.repository, commit));
     },
   };
 }

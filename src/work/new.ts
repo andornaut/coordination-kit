@@ -6,22 +6,20 @@ import { join } from "node:path";
 
 import { writeDurable } from "../core/files/durable.ts";
 import { repositoryRoot } from "../core/git.ts";
-import { WORK_ID } from "../core/ids.ts";
 import { withStore } from "../store/context.ts";
-import { ReasonedStoreError, reasonLine } from "../store/types.ts";
+import { ReasonedStoreError } from "../store/types.ts";
 import { readWorkRecord, workText } from "../store/work-records/work.ts";
-import { aiReviewOverride } from "./aiReview.ts";
 import { appCheckout, type ItemRef } from "./apps.ts";
+import { readMainWorkFile } from "./committed.ts";
 import type { WorkContext } from "./context.ts";
-import { readMainWorkFile } from "./live.ts";
 import { ensureDirectory, workFile } from "./workFile.ts";
 
-export interface NewWork {
+interface NewWork {
   readonly title: string;
   readonly scope: string;
   /** The owning crew key. */
   readonly owner: string;
-  readonly aiReview?: string;
+  readonly aiReview?: "required" | "off";
   /** The approval reference, such as `user, 2026-12-18`; without it the file is `proposed`. */
   readonly approved?: string;
 }
@@ -48,18 +46,11 @@ function worktreeFor(context: WorkContext, checkout: string): string {
  * as work is `work-exists`.
  */
 export async function workNew(context: WorkContext, item: ItemRef, input: NewWork) {
-  if (!WORK_ID.test(item.id)) {
-    throw new ReasonedStoreError(
-      "invalid-work-id",
-      reasonLine(`${item.id} is not a work ID: a prefix, a dash and four or more digits`),
-    );
-  }
-  workText(input.title, "invalid-title");
-  workText(input.scope, "invalid-scope");
+  workText(input.title, "title-invalid");
+  workText(input.scope, "scope-invalid");
   if (input.approved !== undefined) {
-    workText(input.approved, "invalid-approval");
+    workText(input.approved, "approval-invalid");
   }
-  const aiReview = aiReviewOverride(input.aiReview);
   if (readMainWorkFile(context.git, item.app, item.id) !== null) {
     throw new ReasonedStoreError(
       "work-file-exists",
@@ -76,7 +67,7 @@ export async function workNew(context: WorkContext, item: ItemRef, input: NewWor
     { existingOnly: true },
   );
   const content = workFile(item.app, {
-    ...(aiReview === undefined ? {} : { aiReview }),
+    ...(input.aiReview === undefined ? {} : { aiReview: input.aiReview }),
     ...(input.approved === undefined ? {} : { approved: input.approved }),
     id: item.id,
     owner: input.owner,

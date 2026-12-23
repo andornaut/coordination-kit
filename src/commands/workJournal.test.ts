@@ -16,11 +16,13 @@ import { describe, expect, it } from "vitest";
 import { main } from "../cli.ts";
 import { OPERATOR } from "../core/address.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
+import { holdLock } from "../core/files/lock.ts";
 import { registerSessions } from "../registry/testRegistry.ts";
 import { MEMORY, Store } from "../store/db.ts";
 import { canonicalJson } from "../store/eventCodec.ts";
 import { RENAME_KIND, renameEventKey } from "../store/renames.ts";
 import { withStore } from "../store/testStore.ts";
+import { StoreError } from "../store/types.ts";
 import { takeAs } from "../store/work-records/testWork.ts";
 import { blockWork, readyWork, unblockWork } from "../store/work-records/work.ts";
 import { runCli } from "../testCli.ts";
@@ -37,7 +39,7 @@ import {
   liveIo,
   workFile,
 } from "../work/testLive.ts";
-
+import { classify } from "./args.ts";
 const OPERATOR_ACTOR = { conversation: null, crew: OPERATOR };
 
 /** Two clones of a single-app project sharing one bare origin; `workSync` enables work sync. */
@@ -138,6 +140,33 @@ it("refuses an app that does not enable work sync before any Git work", async ()
     cleanup();
   }
 });
+it("exits 1 while another sync holds the lock and reads a cursor with a retired key", async () => {
+  const { a, cleanup } = await fixture(true);
+  try {
+    a.start("sample-0001");
+    const { varDir } = loadLayout(a.cwd);
+    const lock = holdLock(join(varDir, "work-sync.lock"), { nonBlocking: true });
+    const busy = await a.invoke("work", "sync");
+    lock.release();
+    expect(busy).toMatchObject({
+      code: 1,
+      err: "coordination-kit: work-sync-busy: another work sync holds the lock\n",
+      out: "",
+    });
+    // Work recorded during a sync is as transient.
+    expect(classify(new StoreError("work-local-changed"))).toMatchObject({ exit: 1 });
+    const { tip } = await a.ok("work", "sync");
+    // A cursor written before `firstPushPending` was retired still reads, and loses the key.
+    const cursor = cursorPath(varDir, "sample");
+    const saved = JSON.parse(readFileSync(cursor, "utf8"));
+    writeFileSync(cursor, JSON.stringify({ ...saved, firstPushPending: true }));
+    expect(await a.ok("work", "sync")).toMatchObject({ items: 1, tip });
+    expect(JSON.parse(readFileSync(cursor, "utf8"))).toEqual(saved);
+  } finally {
+    cleanup();
+  }
+});
+
 it("keeps offline work, syncs two clones and holds a conflict until it is resolved", async () => {
   const { a, b, cleanup } = await fixture(true);
   const state = async (clone: typeof a, id: string) =>
@@ -343,10 +372,9 @@ it("exports one lifecycle for work recorded under a former and the current app I
         payload: { ...ref, owner: KIT, pairedRepository: paired.repository },
       });
     }
-    const renamed = Store.fromEvents(() => new Date(), store.events());
     const step = { from: "old-kit", kind: "app", to: KIT } as const;
-    renamed.append({ actor, key: renameEventKey(step), kind: RENAME_KIND, payload: { ...step } });
-    const items = localItems(renamed, KIT);
+    store.append({ actor, key: renameEventKey(step), kind: RENAME_KIND, payload: { ...step } });
+    const items = localItems(store, KIT);
     validate(items, KIT, "the local store");
     expect(items.get(current.id)?.entries.map(({ kind }) => kind)).toEqual([
       "work.started",

@@ -75,9 +75,13 @@ describe("actual release package", () => {
     ) as { coordinationKitInterface: number };
     expect(
       JSON.parse(
-        execFileSync(process.execPath, [join(pkg, "dist/cli.js"), "--version", "--json"], {
-          encoding: "utf8",
-        }),
+        execFileSync(
+          process.execPath,
+          [join(pkg, "dist/cli.js"), "--version", "--format", "json"],
+          {
+            encoding: "utf8",
+          },
+        ),
       ),
     ).toMatchObject({ interface: coordinationKitInterface });
   });

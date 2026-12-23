@@ -52,7 +52,3 @@ export interface CheckObservation {
   readonly name: string;
   readonly state: ForgeCiState;
 }
-
-export interface ForgeService {
-  runs(sha: string): readonly CheckObservation[];
-}

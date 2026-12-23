@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -108,7 +109,21 @@ it("refuses a commit that does not continue the journal and a tampered batch", (
   writeFileSync(file, `${canonicalJson({ ...batch, events: [{ ...second!, key: "edited" }] })}\n`);
   expect(() => journal.events()).toThrow("journal-chain-broken: at seq 2");
   writeFileSync(file, "{}\n");
-  expect(() => journal.events()).toThrow("journal-corrupt");
+  expect(() => journal.events()).toThrow("journal-corrupt: batches/0000000000000002.json");
+});
+
+it("names the stray file and the position of a missing batch", () => {
+  const root = scratch();
+  const journal = openFileJournal(root);
+  for (const each of chain("first", "second", "third")) {
+    journal.withWriter((writer) => writer.commit([each]));
+  }
+  const batches = join(root, "journal", "batches");
+  writeFileSync(join(batches, "notes.txt"), "stray\n");
+  expect(() => journal.events()).toThrow("journal-corrupt: batches/notes.txt");
+  rmSync(join(batches, "notes.txt"));
+  rmSync(join(batches, "0000000000000002.json"));
+  expect(() => journal.events()).toThrow("journal-chain-broken: at seq 2");
 });
 
 it("replaces the journal in one swap and reports a reader's head as gone", () => {

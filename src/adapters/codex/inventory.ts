@@ -13,22 +13,23 @@ export interface QueueEntry {
 
 export class QueueInventoryError extends Error {
   readonly reason: "incomplete" | "pagination-unverified";
-  readonly partial: boolean;
 
-  constructor(reason: QueueInventoryError["reason"], message: string, partial = false) {
+  constructor(reason: QueueInventoryError["reason"], message: string) {
     super(message);
     this.name = "QueueInventoryError";
     this.reason = reason;
-    this.partial = partial;
   }
 }
 
 function queuePage(page: unknown, entries: Map<string, QueueEntry>): unknown {
-  if (!isRecord(page) || !Array.isArray(page.data) || page.data.length > 100) {
+  if (
+    !isRecord(page) ||
+    !Array.isArray(page.data) ||
+    page.data.length > 100 ||
+    page.truncated ||
+    page.hasMore
+  ) {
     throw new QueueInventoryError("incomplete", "queue inventory incomplete");
-  }
-  if (page.truncated || page.hasMore) {
-    throw new QueueInventoryError("incomplete", "queue inventory incomplete", true);
   }
   for (const entry of page.data as unknown[]) {
     if (

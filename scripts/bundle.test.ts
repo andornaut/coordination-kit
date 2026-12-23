@@ -32,7 +32,7 @@ describe("dist/cli.js", () => {
     const run = spawnSync(cli, ["check", "--bogus"], { encoding: "utf8" });
     expect([run.status, run.stderr]).toEqual([
       2,
-      "coordination-kit: unknown option\nHint: run coordination-kit check --help\n",
+      "coordination-kit: unknown option --bogus\nHint: run coordination-kit check --help\n",
     ]);
   });
 

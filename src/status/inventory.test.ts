@@ -21,13 +21,13 @@ import {
   liveIo,
   workFile,
 } from "../work/testLive.ts";
-import { collectInventory, type InventoryItem } from "./collect.ts";
+import { collectInventory, type InventoryItem } from "./inventory.ts";
 
 /** No forge on the remote: no CI to wait for. */
 const NO_CI = () => Promise.resolve(undefined);
 
 function inventory(root: string, git: GitRunner = systemGit({ PATH: process.env.PATH })) {
-  return collectInventory({ git, io: { env: { PATH: process.env.PATH } } }, root);
+  return collectInventory(git, root);
 }
 
 function byId(root: string): Record<string, InventoryItem> {
@@ -87,8 +87,8 @@ describe("work inventory", () => {
     await Promise.all(
       ["sk-0003", "sk-0004", "sk-0005", "sk-0012", "sk-0014"].map((id) => workTake(kit, item(id))),
     );
-    workReady(kit, item("sk-0004"));
-    workBlock(kit, item("sk-0005"), { reason: "Waiting" });
+    await workReady(kit, item("sk-0004"));
+    await workBlock(kit, item("sk-0005"), { reason: "Waiting" });
     const released = await workClose(kit, item("sk-0011"), NO_CI);
     // Uncommitted and index-only work files do not count: the inventory reads the default branch.
     commit(fixture.kit, "Remove sk-0012 and add an index page", {

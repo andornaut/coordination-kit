@@ -1,7 +1,8 @@
 // The text forms of `init`: one line per file with what was done to it.
 import { join } from "node:path";
 
-import { textOf } from "../../core/cli/text.ts";
+import type { Rendered } from "../../core/cli/io.ts";
+import { problemLine, textOf, withCauses } from "../../core/cli/text.ts";
 
 interface File {
   readonly action: string;
@@ -70,10 +71,14 @@ export function initWorkspaceText({
   readonly configFile: string;
   readonly instructions: readonly (File & { readonly localExclude: string | null })[];
   readonly unavailable: readonly { readonly app: string; readonly reason: string }[];
-}): string {
-  return textOf([
-    fileLine({ action: "preserve", path: configFile }),
-    ...instructions.flatMap((file) => instructionsLines(file, file.localExclude)),
-    ...unavailable.map(({ app, reason }) => `Skipped app ${app}: ${reason}`),
-  ]);
+}): Rendered {
+  return withCauses(
+    [
+      fileLine({ action: "preserve", path: configFile }),
+      ...instructions.flatMap((file) => instructionsLines(file, file.localExclude)),
+    ],
+    unavailable.map(({ app, reason }) =>
+      problemLine("warning", app, "skipped: its checkout cannot be read", reason),
+    ),
+  );
 }

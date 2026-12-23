@@ -10,8 +10,8 @@ import { messageRow, waitingRows } from "./messages.ts";
 import { derivedId, storeNotice } from "./notices.ts";
 
 /** Counted failed or refused wakes since the crew's last inbox read that trigger one report. */
-export const WAKE_FAILURE_THRESHOLD = 3;
-export const WAKE_FAILURE_REPORT = "wake-failure-report";
+const WAKE_FAILURE_THRESHOLD = 3;
+const WAKE_FAILURE_REPORT = "wake-failure-report";
 const LISTED = 20;
 
 /**
@@ -33,9 +33,12 @@ function listed(ids: readonly string[]): string {
   return ids.length > LISTED ? `${shown} and ${ids.length - LISTED} more` : shown;
 }
 
-/** The report ID for one crew and pull epoch, the sequence of its last inbox read. */
-export function wakeFailureReportId(crew: string, readSeq: number): string {
-  return derivedId(WAKE_FAILURE_REPORT, crew, readSeq);
+/**
+ * The report ID for one crew and pull epoch: the event key of its last inbox read, null before the
+ * first. A key, unlike a sequence number, is the same after `store prune`.
+ */
+export function wakeFailureReportId(crew: string, readKey: string | null): string {
+  return derivedId(WAKE_FAILURE_REPORT, crew, readKey ?? "unread");
 }
 
 /**
@@ -48,7 +51,7 @@ export function reportWakeFailures(store: Store, layout: Layout, crew: string): 
   if (row === undefined || Number(row.count) < WAKE_FAILURE_THRESHOLD) {
     return null;
   }
-  const id = wakeFailureReportId(crew, Number(row.read_seq));
+  const id = wakeFailureReportId(crew, (row.read_key as string | null | undefined) ?? null);
   if (messageRow(store, id) !== undefined) {
     return null;
   }

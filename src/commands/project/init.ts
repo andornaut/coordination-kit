@@ -20,7 +20,7 @@ import { type GitRunner, isIgnored, systemGit } from "../../core/git.ts";
 import { ValidationError } from "../../core/validate.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
-import { fail, parseOptions, text, Usage, usage, type Values } from "../args.ts";
+import { fail, parseOptions, text, Usage, type Values } from "../args.ts";
 import { initText, initWorkspaceText } from "./initText.ts";
 import {
   INSTRUCTIONS,
@@ -39,7 +39,7 @@ export const INIT_OPTIONS = {
   short: { type: "string" },
 } as const;
 
-/** The primary checkout anchors the runtime state, including for registered linked worktrees. */
+/** The root `init` sets up: the top of a primary checkout, never a linked worktree or a folder below. */
 function projectRoot(git: GitRunner, root: string): string {
   const canonical = realpathSync(root);
   const [top, gitDir, common] = git(canonical, [
@@ -53,12 +53,16 @@ function projectRoot(git: GitRunner, root: string): string {
     .split("\n");
   if (realpathSync(top!) !== canonical || realpathSync(gitDir!) !== realpathSync(common!)) {
     throw new ReasonedStoreError(
-      "app-primary-root-required",
-      "use --root with the primary checkout",
+      "checkout-not-primary",
+      "run init at the top of the primary checkout",
     );
   }
   return canonical;
 }
+
+const STATE_DIR_MODE = 0o700;
+/** The configuration read before the lock no longer matches the one read under it. */
+const CONFIG_CHANGED = `${CONFIG_FILE_NAME} changed during init: run init again`;
 
 /** Mutating commands do not follow an existing symlink when inspecting their own file paths. */
 function regularFile(path: string): boolean {
@@ -75,9 +79,10 @@ function regularFile(path: string): boolean {
   }
 }
 
-function ensureProjectDirectory(path: string): void {
+/** Create `path` unless it exists: a tracked folder with the default mode, the state folder private. */
+function ensureDirectory(path: string, mode?: number): void {
   try {
-    mkdirSync(path, { mode: 0o700 });
+    mkdirSync(path, mode === undefined ? {} : { mode });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
       throw error;
@@ -100,6 +105,38 @@ function assertStateIgnored(git: GitRunner, root: string): void {
   if (!isIgnored(git, root, `${STATE_DIR_NAME}/`)) {
     throw new ReasonedStoreError("state-not-ignored", `add /${STATE_DIR_NAME}/ to .gitignore`);
   }
+}
+
+const SLUG_FORM = "lowercase letters, digits, dashes and underscores";
+
+/**
+ * A configuration issue of the app `init` proposes, worded as a problem with the option that
+ * supplies the value: the configuration file it would go into does not exist yet.
+ */
+function optionProblem(issue: string, app: string, values: Values): string {
+  const at = `/apps/${app}`;
+  const separator = issue.startsWith(at) ? issue.indexOf(": ", at.length) : -1;
+  if (separator === -1) {
+    return issue;
+  }
+  const field = issue.slice(at.length, separator);
+  const message = issue.slice(separator + 2);
+  const quoted = JSON.stringify(app);
+  if (field === "") {
+    return values.app === undefined
+      ? `--app ID: the app ID defaults to the checkout directory's name, and ${message}; pass an ID of ${SLUG_FORM}`
+      : `--app ID: ${message}; use ${SLUG_FORM}`;
+  }
+  if (field === "/short") {
+    return `--short SHORT: ${message}; pass a short name of ${SLUG_FORM} for app ${quoted}`;
+  }
+  if (field === "/name") {
+    return `--name NAME: ${message}; pass a display name for app ${quoted}`;
+  }
+  if (/^\/(crews|defaultCrew)(\/|$)/.test(field)) {
+    return `--crew CREW: ${message}; a crew name is ${SLUG_FORM}`;
+  }
+  return issue;
 }
 
 function proposedConfig(values: Values, defaultApp: string, existing?: ProjectSettings) {
@@ -125,27 +162,38 @@ function proposedConfig(values: Values, defaultApp: string, existing?: ProjectSe
     return { config, source, values };
   } catch (error) {
     if (error instanceof ValidationError) {
-      throw new Usage(error.message);
+      throw new Usage(
+        error.issues.map((issue) => optionProblem(issue, project, values)).join("; "),
+      );
     }
     throw error;
   }
 }
 
-function sameInit(
+/** The options whose value differs from the existing configuration, each with what changes it. */
+function initConflicts(
   existing: ProjectSettings,
   requested: ReturnType<typeof proposedConfig>,
-): boolean {
+): string[] {
   const { config, values } = requested;
-  return (
-    (values.app === undefined || existing.project.id === config.project.id) &&
-    (values.crew === undefined ||
-      (existing.project.crews.length === config.project.crews.length &&
-        existing.project.crews.every((crew, index) => config.project.crews[index] === crew))) &&
-    (values.name === undefined ||
-      existing.apps[existing.project.id]!.name === config.apps[config.project.id]!.name) &&
-    (values.short === undefined ||
-      existing.apps[existing.project.id]!.short === config.apps[config.project.id]!.short)
-  );
+  const id = existing.project.id;
+  const same = {
+    app: id === config.project.id,
+    crew:
+      existing.project.crews.length === config.project.crews.length &&
+      existing.project.crews.every((crew, index) => config.project.crews[index] === crew),
+    name: existing.apps[id]!.name === config.apps[config.project.id]!.name,
+    short: existing.apps[id]!.short === config.apps[config.project.id]!.short,
+  };
+  const change = {
+    app: `--app differs from app ${id} of ${CONFIG_FILE_NAME}: omit it, or run app rename ${id} NEW`,
+    crew: `--crew differs from the crews of ${id} in ${CONFIG_FILE_NAME}: omit it`,
+    name: `--name differs from the name of ${id} in ${CONFIG_FILE_NAME}: omit it`,
+    short: `--short differs from the short name of ${id} in ${CONFIG_FILE_NAME}: omit it`,
+  };
+  return (["app", "crew", "name", "short"] as const)
+    .filter((option) => values[option] !== undefined && !same[option])
+    .map((option) => change[option]);
 }
 
 /** The existing configuration of a standalone root, or `workspace` for one of several apps. */
@@ -160,8 +208,9 @@ function checkInit(
   config: ProjectSettings | undefined,
   requested: ReturnType<typeof proposedConfig>,
 ): ProjectSettings | undefined {
-  if (config !== undefined && !sameInit(config, requested)) {
-    throw new StoreError("init-config-conflict");
+  const conflicts = config === undefined ? [] : initConflicts(config, requested);
+  if (conflicts.length > 0) {
+    throw new ReasonedStoreError("init-config-conflict", conflicts.join("; "));
   }
   return config;
 }
@@ -267,12 +316,12 @@ function applyScaffold(
   config: ProjectSettings,
 ) {
   const { plan, report } = scaffoldPlan(git, entry, repo, config);
-  ensureProjectDirectory(dirname(report.workDirectory));
-  ensureProjectDirectory(report.workDirectory);
+  ensureDirectory(dirname(report.workDirectory));
+  ensureDirectory(report.workDirectory);
   for (const { action, crew, path } of report.crewInstructions) {
     if (action === "create") {
       mkdirSync(dirname(path), { mode: 0o755, recursive: true });
-      ensureProjectDirectory(dirname(path));
+      ensureDirectory(dirname(path));
       writeDurable(path, placeholderInstructions(crew), { exclusive: true, mode: 0o644 });
     }
   }
@@ -287,7 +336,7 @@ function applyInstructions(git: GitRunner, plan: ReturnType<typeof instructionsP
     return;
   }
   if (localExclude !== null) {
-    ensureProjectDirectory(dirname(localExclude));
+    ensureDirectory(dirname(localExclude));
     const previous = regularFile(localExclude) ? readFileSync(localExclude, "utf8") : "";
     const line = previous.includes("\r\n") ? "\r\n" : "\n";
     const prefix = previous === "" || previous.endsWith("\n") ? "" : line;
@@ -318,6 +367,15 @@ function applyInstructions(git: GitRunner, plan: ReturnType<typeof instructionsP
   }
 }
 
+/** Run `action` under the init lock of the private state directory, created when missing. */
+function withInitLock<T>(repo: string, action: (varDir: string) => T): T {
+  const varDir = join(repo, STATE_DIR_NAME);
+  ensureDirectory(varDir, STATE_DIR_MODE);
+  const lock = join(varDir, "init.lock");
+  regularFile(lock);
+  return withLock(lock, () => action(varDir), { timeoutSeconds: 30 });
+}
+
 /**
  * The plans of a workspace's sections, one per folder, and the apps whose checkout cannot be read.
  */
@@ -339,43 +397,35 @@ function workspacePlans(git: GitRunner, entry: string | undefined, layout: Layou
 function initWorkspace(io: Parameters<Handler>[0], git: GitRunner, repo: string): number {
   assertStateIgnored(git, repo);
   workspacePlans(git, io.entry, loadLayout(repo));
-  const varDir = join(repo, STATE_DIR_NAME);
-  ensureProjectDirectory(varDir);
-  const lock = join(varDir, "init.lock");
-  regularFile(lock);
-  return withLock(
-    lock,
-    () => {
-      const layout = loadLayout(repo);
-      if (projectSettings(layout) !== undefined) {
-        throw new StoreError("init-config-conflict");
-      }
-      const registry = readRegistry(layout);
-      const { plans, unavailable } = workspacePlans(git, io.entry, layout);
-      for (const { plan } of plans) {
-        applyInstructions(git, plan);
-      }
-      print(
-        io,
-        {
-          apps: Object.keys(layout.config.apps),
-          configFile: layout.configFile,
-          duplicate: true,
-          instructions: plans.map(({ apps, plan }) => ({
-            ...plan.instructions,
-            apps,
-            localExclude: plan.localExclude,
-          })),
-          registryFile: layout.registryFile,
-          revision: registry.revision,
-          unavailable,
-        },
-        initWorkspaceText,
-      );
-      return EXIT_OK;
-    },
-    { timeoutSeconds: 30 },
-  );
+  return withInitLock(repo, () => {
+    const layout = loadLayout(repo);
+    if (projectSettings(layout) !== undefined) {
+      throw new ReasonedStoreError("init-config-conflict", CONFIG_CHANGED);
+    }
+    const registry = readRegistry(layout);
+    const { plans, unavailable } = workspacePlans(git, io.entry, layout);
+    for (const { plan } of plans) {
+      applyInstructions(git, plan);
+    }
+    print(
+      io,
+      {
+        apps: Object.keys(layout.config.apps),
+        configFile: layout.configFile,
+        duplicate: true,
+        instructions: plans.map(({ apps, plan }) => ({
+          ...plan.instructions,
+          apps,
+          localExclude: plan.localExclude,
+        })),
+        registryFile: layout.registryFile,
+        revision: registry.revision,
+        unavailable,
+      },
+      initWorkspaceText,
+    );
+    return EXIT_OK;
+  });
 }
 
 export const init: Handler = (io, root, args) => {
@@ -391,57 +441,49 @@ export const init: Handler = (io, root, args) => {
     if (configured === "workspace") {
       // The options set up a new standalone root.
       if (Object.keys(values).length > 0) {
-        throw new StoreError("shared-workspace-layout");
+        throw new StoreError("init-options-unsupported");
       }
       return initWorkspace(io, git, repo);
     }
     assertStateIgnored(git, repo);
-    const varDir = join(repo, STATE_DIR_NAME);
     const requested = proposedConfig(values, basename(repo), configured);
     checkInit(configured, requested);
     scaffoldPlan(git, io.entry, repo, configured ?? requested.config);
-    ensureProjectDirectory(varDir);
-    const lock = join(varDir, "init.lock");
-    regularFile(lock);
-    return withLock(
-      lock,
-      () => {
-        const found = existingConfig(configFile);
-        if (found === "workspace") {
-          throw new StoreError("init-config-conflict");
-        }
-        const existing = checkInit(found, requested);
-        const registryExists = regularFile(join(varDir, "registry.json"));
-        regularFile(join(varDir, "registry.lock"));
-        if (registryExists && existing === undefined) {
-          throw new StoreError("registry-without-config");
-        }
-        const project = existing ?? requested.config;
-        if (existing === undefined) {
-          writeJsonDurable(configFile, requested.source, { exclusive: true, mode: 0o644 });
-        }
-        const layout = loadLayout(repo);
-        const registry = readRegistry(layout);
-        const scaffold = applyScaffold(git, io.entry, repo, project);
-        print(
-          io,
-          {
-            app: project.project.id,
-            configFile,
-            crews: project.project.crews,
-            defaultCrew: project.apps[project.project.id]!.defaultCrew,
-            duplicate: existing !== undefined,
-            registryFile: layout.registryFile,
-            revision: registry.revision,
-            scaffold,
-          },
-          initText,
-        );
-        return EXIT_OK;
-      },
-      { timeoutSeconds: 30 },
-    );
+    return withInitLock(repo, (varDir) => {
+      const found = existingConfig(configFile);
+      if (found === "workspace") {
+        throw new ReasonedStoreError("init-config-conflict", CONFIG_CHANGED);
+      }
+      const existing = checkInit(found, requested);
+      const registryExists = regularFile(join(varDir, "registry.json"));
+      regularFile(join(varDir, "registry.lock"));
+      if (registryExists && existing === undefined) {
+        throw new StoreError("registry-without-config");
+      }
+      const project = existing ?? requested.config;
+      if (existing === undefined) {
+        writeJsonDurable(configFile, requested.source, { exclusive: true, mode: 0o644 });
+      }
+      const layout = loadLayout(repo);
+      const registry = readRegistry(layout);
+      const scaffold = applyScaffold(git, io.entry, repo, project);
+      print(
+        io,
+        {
+          app: project.project.id,
+          configFile,
+          crews: project.project.crews,
+          defaultCrew: project.apps[project.project.id]!.defaultCrew,
+          duplicate: existing !== undefined,
+          registryFile: layout.registryFile,
+          revision: registry.revision,
+          scaffold,
+        },
+        initText,
+      );
+      return EXIT_OK;
+    });
   } catch (error) {
-    return fail(io, error, (error) => usage(io, "init", INIT_OPTIONS, error));
+    return fail(io, error, "init");
   }
 };

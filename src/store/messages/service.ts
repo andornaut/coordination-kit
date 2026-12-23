@@ -4,7 +4,7 @@
 import { randomUUID } from "node:crypto";
 
 import { ELSEWHERE } from "../../core/address.ts";
-import { isCanonicalUuid, NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
+import { NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
 import { sessionNamed } from "../../registry/crews.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { registeredRecipient, senderAddress } from "../addresses.ts";
@@ -49,7 +49,7 @@ export const MESSAGE_KEY = /^[A-Za-z0-9._:-]{1,256}$/;
 /** The message ID a sender's key derives. */
 export function keyedMessageId(sender: string, key: string): string {
   if (!MESSAGE_KEY.test(key)) {
-    throw new StoreError("invalid-key");
+    throw new StoreError("key-invalid");
   }
   return uuid5(NAMESPACE_URL, `coordination-kit:msg:${sender}:${key}`);
 }
@@ -79,7 +79,7 @@ function senderActor(context: StoreServiceContext, crews: Registry, from?: strin
 
 /** Exactly one addressee: a crew, an item of a crew or one session. */
 export type Addressee =
-  | { readonly to: string; readonly defaultCrew?: boolean }
+  | { readonly to: string }
   | { readonly crew: string; readonly item: string }
   | { readonly session: string };
 
@@ -120,11 +120,7 @@ function addressed(context: StoreServiceContext, crews: Registry, request: Addre
   if ("item" in request) {
     return { item: request.item, to: request.crew };
   }
-  return {
-    to: registeredRecipient(layout, request.to, "recipient-unregistered", {
-      defaultCrew: request.defaultCrew === true,
-    }),
-  };
+  return { to: registeredRecipient(layout, request.to, "recipient-unknown") };
 }
 
 /**
@@ -143,9 +139,6 @@ export async function storeSend(
   if (request.from !== undefined) {
     ensure(elsewhere === undefined, "sender-invalid");
     senderAddress(context.layout, request.from, "sender-invalid");
-  }
-  if (request.key !== undefined && !MESSAGE_KEY.test(request.key)) {
-    throw new StoreError("invalid-key");
   }
   return withStore(context, async (store) => {
     const origin = typeof elsewhere === "object" ? elsewhere : undefined;
@@ -257,9 +250,6 @@ export async function storePeekMessage(
   readonly firstWake: Omit<MessageWakeView, "nextAction"> | null;
   readonly wake: MessageWakeView;
 }> {
-  if (!isCanonicalUuid(id)) {
-    throw new StoreError("invalid-id");
-  }
   return withStore(
     context,
     (store) => {
@@ -297,10 +287,11 @@ export async function storeClose(
         try {
           return closeMessage(store, actor, id, input);
         } catch (error) {
-          if (unique.length === 1 || !(error instanceof StoreError)) {
+          const reason = error instanceof ReasonedStoreError ? error.reason : "";
+          // A reason that is the ID already names the message.
+          if (unique.length === 1 || !(error instanceof StoreError) || reason === id) {
             throw error;
           }
-          const reason = error instanceof ReasonedStoreError ? error.reason : "";
           throw new DetailedStoreError(error.code, reason, { id });
         }
       });
@@ -309,7 +300,10 @@ export async function storeClose(
   );
 }
 
-/** Message events in seq order, metadata only, optionally touching one of `crews`. */
+/**
+ * The newest message events within the limit, in seq order, metadata only, optionally touching one
+ * of `crews`. `omitted` counts the older ones the limit left out.
+ */
 export async function storeHistory(
   context: StoreServiceContext,
   selection: {
@@ -317,10 +311,14 @@ export async function storeHistory(
     readonly since?: string;
     readonly limit?: number;
   },
-): Promise<{ readonly schema: 1; readonly events: readonly HistoryEntry[] }> {
+): Promise<{
+  readonly schema: 1;
+  readonly events: readonly HistoryEntry[];
+  readonly omitted: number;
+}> {
   return withStore(
     context,
-    (store) => ({ events: messageHistory(store, selection), schema: 1 as const }),
+    (store) => ({ ...messageHistory(store, selection), schema: 1 as const }),
     { existingOnly: true },
   );
 }

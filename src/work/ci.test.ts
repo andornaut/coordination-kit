@@ -1,13 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { type ForgeCi, ForgeError } from "../adapters/forge/index.ts";
+import { GitError, type GitRunner } from "../core/git.ts";
+import type { App } from "./apps.ts";
 import {
   CI_NO_RUNS_SETTLE_SECONDS,
   CI_POLL_SECONDS,
   type CiClock,
   ciReader,
+  defaultBranchCi,
   waitForCi,
 } from "./ci.ts";
+import type { WorkContext } from "./context.ts";
 
 const sha = "a".repeat(40);
 
@@ -29,6 +33,27 @@ function fakeClock(): CiClock & { slept: number[] } {
     slept,
   };
 }
+
+describe("the later commits of a released commit", () => {
+  it("refuses with app-git-failed when Git cannot list them", async () => {
+    const git: GitRunner = (_cwd, args) => {
+      if (args[0] === "config") {
+        return "https://github.com/example/sample.git\n";
+      }
+      throw new GitError("git-failed: fatal: bad revision", 128);
+    };
+    const app = {
+      branch: "main",
+      checkout: "/nowhere",
+      reason: null,
+      remote: "origin",
+      remotes: ["origin"],
+    } as unknown as App;
+    await expect(
+      defaultBranchCi({ git } as unknown as WorkContext, app, sha, 0),
+    ).rejects.toMatchObject({ code: "app-git-failed", reason: "git-failed: fatal: bad revision" });
+  });
+});
 
 describe("waiting for CI", () => {
   it("reads the first later commit with runs when the commit itself has none", () => {
@@ -102,13 +127,22 @@ describe("waiting for CI", () => {
     expect(await waitForCi(fakeClock(), 0, () => none)).toEqual(none);
   });
 
-  it("retries a failed request until the wait ends and throws other forge errors", async () => {
+  it("gives up after three failed requests in a row and throws other forge errors", async () => {
     const failed = () => {
       throw new ForgeError("forge-request-failed");
     };
-    const read = vi.fn<() => ForgeCi>().mockImplementationOnce(failed);
+    // A good read resets the count: two failures, a pending read, two failures, then a pass.
+    const read = vi.fn<() => ForgeCi>();
+    for (const step of [failed, failed, () => reading("pending"), failed, failed]) {
+      read.mockImplementationOnce(step);
+    }
     read.mockReturnValueOnce(reading("passed"));
-    expect(await waitForCi(fakeClock(), 600, read)).toEqual(reading("passed"));
+    expect(await waitForCi(fakeClock(), 6000, read)).toEqual(reading("passed"));
+    const always = vi.fn<() => ForgeCi>(failed);
+    const clock = fakeClock();
+    await expect(waitForCi(clock, 6000, always)).rejects.toThrow("forge-request-failed");
+    expect(always).toHaveBeenCalledTimes(3);
+    expect(clock.slept).toHaveLength(2);
     await expect(waitForCi(fakeClock(), CI_POLL_SECONDS, failed)).rejects.toThrow(
       "forge-request-failed",
     );

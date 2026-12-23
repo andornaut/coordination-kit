@@ -24,7 +24,7 @@ export async function withStore<T>(
 ): Promise<T> {
   const store =
     options.existingOnly === true
-      ? (Store.readLayout(context, context.layout) ?? Store.open(READ_ONLY_CLOCK, MEMORY))
+      ? (Store.readLayout(context.layout) ?? Store.open(READ_ONLY_CLOCK, MEMORY))
       : Store.forLayout(context, context.layout);
   try {
     return await body(store);
@@ -119,7 +119,7 @@ export function clearedClaudeSession(
  * The renames the store's journal records, read once on first use. A store that cannot be read
  * records none.
  */
-export function journalRenames(env: NodeJS.ProcessEnv, layout: Layout): () => Renames | undefined {
+export function journalRenames(layout: Layout): () => Renames | undefined {
   let read = false;
   let renames: Renames | undefined;
   return () => {
@@ -127,7 +127,7 @@ export function journalRenames(env: NodeJS.ProcessEnv, layout: Layout): () => Re
       read = true;
       let store: Store | null = null;
       try {
-        store = Store.readLayout({ env }, layout);
+        store = Store.readLayout(layout);
         renames = store?.renames();
       } catch {
         renames = undefined;

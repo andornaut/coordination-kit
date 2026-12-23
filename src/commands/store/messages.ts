@@ -3,11 +3,12 @@
 // duplicate send exits 0 like a stored one. `msg send --workspace PATH` writes into the store of
 // another root on this machine and attempts the wake there, under that root's registry and pause.
 import { isUtf8 } from "node:buffer";
-import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { AddressError, parseAddress } from "../../core/address.ts";
+import { parseAddress } from "../../core/address.ts";
 import { EXIT_OK, type Handler, print } from "../../core/cli/io.ts";
+import { rootAt } from "../../core/cli/root.ts";
 import { CONFIG_FILE_NAME } from "../../core/configuration/config.ts";
 import {
   ConfigInvalid,
@@ -15,10 +16,13 @@ import {
   type Layout,
   loadLayout,
 } from "../../core/configuration/layout.ts";
-import { repositoryRoot, systemGit } from "../../core/git.ts";
+import { systemGit } from "../../core/git.ts";
+import { isCanonicalUuid } from "../../core/ids.ts";
 import { RegistryCrewUnconfigured, RegistryInvalid } from "../../registry/store.ts";
 import { historyCrews, rootRecipient } from "../../store/addresses.ts";
 import { registry, type StoreServiceContext } from "../../store/context.ts";
+import { RECORD_ID } from "../../store/decisions/questions.ts";
+import { REF, REF_FORM } from "../../store/eventCodec.ts";
 import type { Origin } from "../../store/messages/messages.ts";
 import {
   type Addressee,
@@ -33,7 +37,6 @@ import { identifyCaller, sessionOf, withoutSession } from "../../store/sessions/
 import { type MessageLink, ReasonedStoreError, reasonLine, StoreError } from "../../store/types.ts";
 import { openWorkTarget } from "../../work/live.ts";
 import {
-  errorMessage,
   fail,
   isoInstant,
   parseOptions,
@@ -43,6 +46,7 @@ import {
   Usage,
   usage,
   type Values,
+  wellFormed,
 } from "../args.ts";
 import { storeContext, storeVerb, workReference } from "./context.ts";
 import { closeText, historyText, inboxText, sendText, showText } from "./messageText.ts";
@@ -50,7 +54,6 @@ import { closeText, historyText, inboxText, sendText, showText } from "./message
 export const MSG_SEND_OPTIONS = {
   body: { type: "string" },
   "body-file": { type: "string" },
-  "default-crew": { type: "boolean" },
   from: { type: "string" },
   fyi: { type: "boolean" },
   key: { type: "string" },
@@ -67,28 +70,32 @@ export const MSG_CLOSE_OPTIONS = {
   work: { type: "string" },
 } as const;
 
-/** `id` is the optional ADDRESS positional. */
 export const MSG_HISTORY_OPTIONS = {
-  id: { type: "string" },
   limit: { type: "string" },
   since: { type: "string" },
 } as const;
 
 export const INBOX_OPTIONS = { peek: { type: "boolean" } } as const;
 
-export const MSG_SHOW_OPTIONS = {} as const;
-
-/** A well-formed address, or a usage error. */
+/** `value` when it is a well-formed address; a malformed one is a usage error. */
 export function wellFormedAddress(value: string): string {
-  try {
-    parseAddress(value);
-  } catch (error) {
-    if (error instanceof AddressError) {
-      throw new Usage(error.message, "option-value");
-    }
-    throw error;
-  }
+  parseAddress(value);
   return value;
+}
+
+/** A message ID given as `what`: a lowercase UUID. */
+export function messageId(what: string, value: string): string {
+  return wellFormed(what, value, isCanonicalUuid, "a message ID, a lowercase UUID");
+}
+
+/** A question ID given as `what`. */
+export function questionId(what: string, value: string): string {
+  return wellFormed(
+    what,
+    value,
+    RECORD_ID,
+    "a question ID of lowercase letters, digits and '-', at most 128 characters",
+  );
 }
 
 function links(values: Values): MessageLink[] {
@@ -107,7 +114,7 @@ function sendRequest(args: readonly string[]) {
   const file = text(values, "body-file");
   const body = text(values, "body");
   if ((file === undefined) === (body === undefined)) {
-    throw new Usage("give exactly one of --body or --body-file", { kind: "missing", name: "body" });
+    throw new Usage("give exactly one of --body or --body-file");
   }
   const key = text(values, "key");
   if (key !== undefined && !MESSAGE_KEY.test(key)) {
@@ -121,14 +128,7 @@ function sendRequest(args: readonly string[]) {
     throw new Usage("give only one of --to or --session");
   }
   if (to === undefined && session === undefined && workspace === undefined) {
-    throw new Usage("give exactly one of --to or --session", {
-      kind: "missing",
-      name: "to",
-    });
-  }
-  const defaultCrew = values["default-crew"] === true;
-  if (defaultCrew && (to === undefined || to.includes(":") || parseAddress(to).crew !== null)) {
-    throw new Usage("--default-crew needs --to APP", "option-value");
+    throw new Usage("give exactly one of --to or --session");
   }
   const linked = links(values);
   // A work item lives in the sender's root, which the other workspace's commands do not read.
@@ -140,9 +140,7 @@ function sendRequest(args: readonly string[]) {
       linked.some(isWork))
   ) {
     throw new Usage(
-      "--workspace takes an optional --to ADDRESS and --default-crew, and no --from, --session, " +
-        "APP:WORK_ID or work link",
-      "option-value",
+      "--workspace takes an optional --to ADDRESS, and no --from, --session, APP:WORK_ID or work link",
     );
   }
   const target: Addressee | undefined =
@@ -150,10 +148,7 @@ function sendRequest(args: readonly string[]) {
       ? { session }
       : to === undefined
         ? undefined
-        : {
-            to: to.includes(":") ? to : wellFormedAddress(to),
-            ...(defaultCrew ? { defaultCrew } : {}),
-          };
+        : { to: to.includes(":") ? to : wellFormedAddress(to) };
   return {
     body,
     file,
@@ -192,24 +187,6 @@ function fromWorkspace(path: string, error: unknown): unknown {
 const isFolder = (path: string) =>
   statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
 
-/**
- * The real path of the root at the folder `path`. A linked worktree reads as its main checkout when
- * that has a configuration, so a send never makes a second store in a worktree.
- */
-function checkoutRoot(env: NodeJS.ProcessEnv, path: string): string {
-  const real = realpathSync(path);
-  if (lstatSync(join(real, ".git"), { throwIfNoEntry: false })?.isFile() !== true) {
-    return real;
-  }
-  try {
-    const main = realpathSync(repositoryRoot(systemGit(env), real));
-    return existsSync(join(main, CONFIG_FILE_NAME)) ? main : real;
-  } catch {
-    // Without a working Git the folder is its own root.
-    return real;
-  }
-}
-
 /** The layout of the root at `path`: `workspace-missing` without one there. */
 function workspaceLayout(env: NodeJS.ProcessEnv, path: string): Layout {
   const missing = () =>
@@ -221,7 +198,7 @@ function workspaceLayout(env: NodeJS.ProcessEnv, path: string): Layout {
     throw missing();
   }
   try {
-    return loadLayout(checkoutRoot(env, path));
+    return loadLayout(rootAt(env, realpathSync(path)));
   } catch (error) {
     throw error instanceof ConfigMissing ? missing() : fromWorkspace(path, error);
   }
@@ -238,9 +215,8 @@ function ownRoot(env: NodeJS.ProcessEnv, root: string): OwnRoot | null {
   if (!isFolder(root)) {
     return null;
   }
-  let path = realpathSync(root);
+  const path = realpathSync(root);
   try {
-    path = checkoutRoot(env, root);
     return { layout: loadLayout(path), root: path };
   } catch (error) {
     return error instanceof ConfigMissing ? null : { layout: null, root: path };
@@ -300,7 +276,7 @@ function addressee(context: ReturnType<typeof storeContext>, send: Addressee): A
   if (!("to" in send) || !send.to.includes(":")) {
     return send;
   }
-  const item = workReference(context, send.to);
+  const item = workReference(context, "--to", send.to);
   const [repository, id] = item.split(":") as [string, string];
   const { owner } = openWorkTarget(systemGit(context.env), context.layout, { id, repository });
   return { crew: owner, item };
@@ -316,17 +292,19 @@ export const msgSend: Handler = async (io, root, args) => {
       try {
         bytes = readFileSync(resolve(io.cwd, request.file));
       } catch (error) {
-        throw new Usage(`--body-file ${errorMessage(error)}`, "option-value");
+        // The system's message names the path, which a usage error never repeats.
+        const code = error instanceof Error && "code" in error ? ` (${String(error.code)})` : "";
+        throw new Usage(`--body-file cannot be read${code}`);
       }
     }
   } catch (error) {
-    return usage(io, "msg send", MSG_SEND_OPTIONS, error);
+    return usage(io, "msg send", error);
   }
   try {
     let text = request.body;
     if (bytes !== undefined) {
       if (!isUtf8(bytes)) {
-        throw new StoreError("invalid-body-encoding");
+        throw new StoreError("body-encoding-invalid");
       }
       text = bytes.toString("utf8");
     }
@@ -369,7 +347,7 @@ export const msgSend: Handler = async (io, root, args) => {
     print(io, result, sendText);
     return EXIT_OK;
   } catch (error) {
-    return fail(io, error, (error) => usage(io, "msg send", MSG_SEND_OPTIONS, error));
+    return fail(io, error, "msg send");
   }
 };
 
@@ -380,22 +358,26 @@ export const msgClose: Handler = storeVerb(
     const work = text(values, "work");
     const supersededBy = text(values, "superseded-by");
     const question = text(values, "question");
+    ids.forEach((id) => messageId("ID", id));
     return storeClose(context, ids, {
-      evidence: (values.evidence as string[] | undefined) ?? [],
-      ...(question === undefined ? {} : { question }),
-      ...(supersededBy === undefined ? {} : { supersededBy }),
-      ...(work === undefined ? {} : { work: workReference(context, work) }),
+      evidence: ((values.evidence as string[] | undefined) ?? []).map((ref) =>
+        wellFormed("--evidence", ref, REF, REF_FORM),
+      ),
+      ...(question === undefined ? {} : { question: questionId("--question", question) }),
+      ...(supersededBy === undefined
+        ? {}
+        : { supersededBy: messageId("--superseded-by", supersededBy) }),
+      ...(work === undefined ? {} : { work: workReference(context, "--work", work) }),
     });
   },
   closeText,
-  "several",
+  ["ID..."],
 );
 
 export const msgHistory: Handler = storeVerb(
   "msg history",
   MSG_HISTORY_OPTIONS,
-  (context, values) => {
-    const selected = text(values, "id");
+  (context, values, addresses) => {
     const since = text(values, "since");
     const limit = text(values, "limit");
     if (limit !== undefined && !/^[1-9][0-9]{0,5}$/.test(limit)) {
@@ -403,15 +385,22 @@ export const msgHistory: Handler = storeVerb(
     }
     return storeHistory(context, {
       ...(limit === undefined ? {} : { limit: Number(limit) }),
-      ...(selected === undefined
+      ...(addresses.length === 0
         ? {}
         : {
-            crews: historyCrews(context.layout, wellFormedAddress(selected), "address-unknown"),
+            crews: [
+              ...new Set(
+                addresses.flatMap((address) =>
+                  historyCrews(context.layout, wellFormedAddress(address), "address-unknown"),
+                ),
+              ),
+            ],
           }),
       ...(since === undefined ? {} : { since: isoInstant(since) }),
     });
   },
   historyText,
+  ["[ADDRESS...]"],
 );
 
 /** `msg inbox [--peek]`: `--peek` lists the same messages and records nothing. */
@@ -425,8 +414,8 @@ export const inbox: Handler = storeVerb(
 /** `msg show ID`: one message with its body and wake diagnostics, recording nothing. */
 export const msgShow: Handler = storeVerb(
   "msg show",
-  MSG_SHOW_OPTIONS,
-  (context, _values, [id]) => storePeekMessage(context, id!),
+  {},
+  (context, _values, [id]) => storePeekMessage(context, messageId("ID", id!)),
   showText,
-  1,
+  ["ID"],
 );

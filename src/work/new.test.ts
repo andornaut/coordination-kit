@@ -8,7 +8,7 @@ import { expect, it } from "vitest";
 import { main } from "../cli.ts";
 import { checkWork } from "../workfiles/check.ts";
 
-it("writes a new item's work file for its owner and refuses a linked root", async () => {
+it("writes a new item's work file for its owner and lists it from a linked worktree", async () => {
   const scratch = mkdtempSync(join(tmpdir(), "ck-proposed-"));
   try {
     const repo = join(scratch, "sample");
@@ -42,9 +42,6 @@ it("writes a new item's work file for its owner and refuses a linked root", asyn
     expect(
       await run(repo, "init", "--app", "sample", "--crew", "reviewer", "--crew", "maintainer"),
     ).toMatchObject({ code: 0 });
-    expect(
-      await run(repo, "work", "new", "sample-0001", "--crew", "sample", ...scope),
-    ).toMatchObject({ code: 3, err: '{"error":"app-owner-unconfigured"}\n' });
     // The owner is an address of the item's app, never a bare crew name.
     expect(
       await run(repo, "work", "new", "sample-0001", "--crew", "reviewer", ...scope),
@@ -52,12 +49,23 @@ it("writes a new item's work file for its owner and refuses a linked root", asyn
     expect(
       await run(repo, "work", "new", "sample-0001", "--crew", "sample/Reviewer", ...scope),
     ).toMatchObject({ code: 2, err: expect.stringContaining("contains an uppercase letter") });
-    expect(await run(repo, "work", "new", "other", ...scope)).toMatchObject({
-      code: 3,
-      err:
-        '{"error":"invalid-work-id","reason":"other is not a work ID: a prefix, a dash and four ' +
-        'or more digits"}\n',
-    });
+    // A malformed work ID, parent or --ai-review is a usage error that names the accepted form.
+    const usage = async (form: string, ...argv: string[]) => {
+      const result = await run(repo, "work", ...argv);
+      expect(result, argv.join(" ")).toMatchObject({ code: 2, json: null });
+      expect(result.err, argv.join(" ")).toContain(`coordination-kit: ${form}\n`);
+    };
+    const newForm = "a prefix, a dash and four or more digits, such as ck-0001";
+    await usage(`WORK must be [APP:]PREFIX-NNNN: ${newForm}`, "new", "other", ...scope);
+    await usage(
+      "--ai-review must be required or off",
+      ...["new", "sample-0001", "--ai-review", "always", ...scope],
+    );
+    await usage("WORK must be [APP:]ID, such as ck-0001", "show", "Not A Ref");
+    await usage(
+      "--parent must be [APP:]ID, such as ck-0001",
+      ...["take", "sample-0001", "--parent", ":x"],
+    );
     const path = join(repo, "docs", "work", "sample-0001.md");
     expect(await run(repo, "work", "new", "sample-0001", ...scope)).toEqual({
       code: 0,
@@ -102,20 +110,17 @@ it("writes a new item's work file for its owner and refuses a linked root", asyn
     // The item exists once its work file is on the default branch.
     expect(await run(repo, "work", "take", "sample-0001")).toMatchObject({
       code: 3,
-      err: '{"error":"work-file-missing"}\n',
+      err:
+        '{"error":"work-file-missing","reason":"docs/work/sample-0001.md is not committed on ' +
+        'branch main of app sample; a work file counts once it is committed there"}\n',
     });
 
     git("add", "coordination-kit.json", ".gitignore", "docs");
     git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "init");
     const linked = join(scratch, "linked");
     git("worktree", "add", "-q", "--detach", linked, "HEAD");
-    expect(await run(linked, "work", "list")).toEqual({
-      code: 3,
-      err: '{"error":"app-primary-root-required","reason":"use --root with the primary checkout"}\n',
-      json: null,
-    });
-    expect(existsSync(join(linked, ".coordination-kit"))).toBe(false);
-    expect(await run(linked, "work", "list", "--root", repo)).toMatchObject({
+    // A linked worktree resolves to the primary checkout and its store.
+    expect(await run(linked, "work", "list")).toMatchObject({
       code: 0,
       json: {
         items: [
@@ -124,6 +129,7 @@ it("writes a new item's work file for its owner and refuses a linked root", asyn
         ],
       },
     });
+    expect(existsSync(join(linked, ".coordination-kit"))).toBe(false);
     // The report for a person lists the same items.
     expect((await run(repo, "work", "list", "--format=text")).json).toBe(
       "2 work items\n- sample:sample-0001 proposed: Review\n" +

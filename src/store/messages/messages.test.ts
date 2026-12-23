@@ -9,6 +9,7 @@ import { SECRET_SHAPES, secretShape } from "../secrets.ts";
 import type { RunState } from "../sessions/running.ts";
 import {
   closeMessage,
+  messageHistory,
   messageStatus,
   messageWithBody,
   sendMessage,
@@ -104,9 +105,9 @@ describe("sendMessage", () => {
     const store = open();
     expect(() =>
       sendMessage(store, COORDINATOR, { body: "x", id: "bad id", to: TECH.crew }),
-    ).toThrow("invalid-id");
+    ).toThrow("id-invalid");
     expect(() => sendMessage(store, COORDINATOR, { body: "x", id: ID, to: "Bad Crew" })).toThrow(
-      "invalid-crew",
+      "crew-invalid",
     );
     expect(() => sendMessage(store, COORDINATOR, { body: "", id: ID, to: TECH.crew })).toThrow(
       "empty-body",
@@ -125,7 +126,7 @@ describe("sendMessage", () => {
         links: [{ kind: "Work", ref: "x" }],
         to: TECH.crew,
       }),
-    ).toThrow("invalid-link");
+    ).toThrow("link-invalid");
   });
 });
 
@@ -151,7 +152,7 @@ describe("secret-shaped bodies", () => {
     expect(Object.keys(shaped).sort()).toEqual(SECRET_SHAPES.map((shape) => shape.name).sort());
     for (const [name, sample] of Object.entries(shaped)) {
       expect(secretShape(`context ${sample} context`), name).toBe(name);
-      expect(() => send(store, ID, `Here: ${sample}\n`), name).toThrow("secret-shaped-body");
+      expect(() => send(store, ID, `Here: ${sample}\n`), name).toThrow("body-secret");
     }
     expect(store.events()).toHaveLength(0);
   });
@@ -312,9 +313,9 @@ describe("message lifecycle", () => {
   it("lets any session of the crew close its messages, taken or not", () => {
     const store = open();
     send(store);
-    expect(() => closeMessage(store, COORDINATOR, ID)).toThrow("not-recipient");
-    expect(() => closeMessage(store, ART, ID)).toThrow("not-recipient");
-    expect(() => closeMessage(store, TECH, OTHER)).toThrow("missing");
+    expect(() => closeMessage(store, COORDINATOR, ID)).toThrow("recipient-mismatch");
+    expect(() => closeMessage(store, ART, ID)).toThrow("recipient-mismatch");
+    expect(() => closeMessage(store, TECH, OTHER)).toThrow(`message-unknown: ${OTHER}`);
     const closed = closeMessage(store, TECH, ID, {
       evidence: ["commit:abc123", "commit:abc123"],
       work: "ck-0017",
@@ -328,29 +329,7 @@ describe("message lifecycle", () => {
       closeMessage(store, TECH, ID, { evidence: ["commit:abc123"], work: "ck-0017" }).duplicate,
     ).toBe(true);
     expect(store.head()).toEqual(head);
-    expect(() => closeMessage(store, TECH, ID, { work: "ck-0018" })).toThrow("already-closed");
-  });
-
-  it("replays a close that continued the message under an earlier release", () => {
-    const store = open();
-    send(store);
-    takeAll(store, TECH);
-    const transfer = { acceptance: null, kind: "work", owner: TECH.crew, ref: "game:ck-0017" };
-    store.append({
-      actor: TECH,
-      key: `msg.closed:${ID}`,
-      kind: "msg.closed",
-      payload: {
-        evidence: ["commit:abc123"],
-        id: ID,
-        supersededBy: null,
-        transfer,
-        work: "game:ck-0017",
-      },
-    });
-    store.rebuild();
-    expect(messageStatus(store, ID)).toMatchObject({ state: "closed", work: "game:ck-0017" });
-    expect(messageStatus(store, ID)).not.toHaveProperty("transfer");
+    expect(() => closeMessage(store, TECH, ID, { work: "ck-0018" })).toThrow("message-closed");
   });
 
   it("refuses a close whose key is already used", () => {
@@ -365,15 +344,30 @@ describe("message lifecycle", () => {
     const store = open();
     send(store);
     expect(() => closeMessage(store, TECH, ID, { supersededBy: ID })).toThrow(
-      "invalid-superseded-by",
+      "superseded-by-invalid",
     );
     expect(() => closeMessage(store, TECH, ID, { supersededBy: OTHER })).toThrow(
-      "invalid-superseded-by",
+      "superseded-by-invalid",
     );
     send(store, OTHER, "Newer.\n");
     expect(closeMessage(store, TECH, ID, { supersededBy: OTHER }).message).toMatchObject({
       state: "closed",
       supersededBy: OTHER,
     });
+  });
+
+  it("keeps the newest events of a history within the limit, in order", () => {
+    const store = open();
+    const ids = [1, 2, 3, 4].map((n) => `00000000-0000-4000-8000-00000000020${n}`);
+    for (const id of ids) {
+      send(store, id);
+    }
+    const all = messageHistory(store);
+    expect(all.omitted).toBe(0);
+    expect(all.events.map(({ detail }) => detail.id)).toEqual(ids);
+    const newest = messageHistory(store, { limit: 3 });
+    expect(newest.omitted).toBe(1);
+    expect(newest.events.map(({ detail }) => detail.id)).toEqual(ids.slice(1));
+    store.close();
   });
 });

@@ -33,18 +33,10 @@ function flag(placeholders: Readonly<Record<string, string>>, spec: CommandSpec,
     option.type === "string"
       ? ` ${fixed ?? spec.values?.[name] ?? placeholders[name] ?? "VALUE"}`
       : "";
-  const text = `--${name}${value}${option.multiple === true ? " ..." : ""}`;
-  return optional ? `[${text}]` : text;
-}
-
-/** The option names the forms of `spec` take, without positional arguments. */
-export function formOptions(spec: CommandSpec): Set<string> {
-  return new Set(
-    spec.forms
-      .flat()
-      .filter((token) => !/^\[?[A-Z]/.test(token))
-      .map((token) => token.replace(/\?$/, "").split("=")[0]!),
-  );
+  const text = `--${name}${value}`;
+  // A repeatable option: `[--flag VALUE]...`, after one required use when it is required.
+  const more = option.multiple === true ? "..." : "";
+  return optional ? `[${text}]${more}` : more === "" ? text : `${text} [${text}]${more}`;
 }
 
 /** One `COMMAND ...` line per accepted form; `placeholders` names each string option's value. */

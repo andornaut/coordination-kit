@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { TEST_CLOCK, TEST_HOST } from "../../core/testFixtures.ts";
 import { Store } from "../db.ts";
-import { ART, COORDINATOR, GAME, TECH_CODEX } from "../testStore.ts";
+import { ART, COORDINATOR, GAME, replayed, TECH_CODEX } from "../testStore.ts";
 import {
   dependentQuestions,
   normalizeCodexQuestion,
@@ -43,10 +43,7 @@ describe("Codex question lifecycle", () => {
     });
     expect(dependentQuestions(store, ref)).toEqual(["q-palette"]);
     expect(dependentQuestions(store, { ...ref, repository: "other" })).toEqual([]);
-    const before = listQuestions(store);
-    store.index.remove("questions", ["q-palette"]);
-    store.rebuild();
-    expect(listQuestions(store)).toEqual(before);
+    expect(listQuestions(replayed(store))).toEqual(listQuestions(store));
     store.close();
   });
 
@@ -59,13 +56,10 @@ describe("Codex question lifecycle", () => {
       id: "q-claude",
       title: "Claude?",
     });
-    expect(store.eventByKey("question.opened:q-claude")?.payload).not.toHaveProperty("codex");
-    for (const replay of [false, true]) {
-      if (replay) {
-        store.rebuild();
-      }
-      expect(dependentQuestions(store, ref)).toEqual(["q-claude"]);
-      expect(listQuestions(store)).toMatchObject([{ dependsOn: [ref], id: "q-claude" }]);
+    expect(store.event("question.opened:q-claude")?.payload).not.toHaveProperty("codex");
+    for (const view of [store, replayed(store)]) {
+      expect(dependentQuestions(view, ref)).toEqual(["q-claude"]);
+      expect(listQuestions(view)).toMatchObject([{ dependsOn: [ref], id: "q-claude" }]);
     }
     store.close();
   });
@@ -83,15 +77,15 @@ describe("Codex question lifecycle", () => {
     });
     const stranger = { conversation: COORDINATOR, crew: "game-coordinator" };
     expect(() => recordQuestionAnswer(TEST_HOST, store, stranger, "q-palette", answer)).toThrow(
-      "not-owner",
+      "owner-mismatch",
     );
-    expect(() => cancelQuestion(store, stranger, "q-other", "Not needed.")).toThrow("not-owner");
-    expect(
-      recordQuestionAnswer(TEST_HOST, store, owner, "q-palette", answer).question,
-    ).toMatchObject({
-      codex: { resolution: null },
-      state: "answered",
-    });
+    expect(() => cancelQuestion(store, stranger, "q-other", "Not needed.")).toThrow(
+      "owner-mismatch",
+    );
+    const answered = recordQuestionAnswer(TEST_HOST, store, owner, "q-palette", answer).question;
+    expect(answered.state).toBe("answered");
+    // The view names the thread only.
+    expect(answered.codex).toEqual({ thread: ART });
     expect(dependentQuestions(store, ref)).toEqual([]);
     const cancel = (reason = "Not needed.") => cancelQuestion(store, owner, "q-other", reason);
     expect(cancel()).toMatchObject({
@@ -99,14 +93,12 @@ describe("Codex question lifecycle", () => {
       question: { reason: "Not needed.", state: "cancelled" },
     });
     expect(cancel().duplicate).toBe(true);
-    expect(() => cancel("other")).toThrow("already-closed");
-    expect(store.eventByKey("question.cancelled:q-other")?.payload).toEqual({
+    expect(() => cancel("other")).toThrow("question-closed");
+    expect(store.event("question.cancelled:q-other")?.payload).toEqual({
       id: "q-other",
       reason: "Not needed.",
     });
-    const before = listQuestions(store);
-    store.rebuild();
-    expect(listQuestions(store)).toEqual(before);
+    expect(listQuestions(replayed(store))).toEqual(listQuestions(store));
     store.close();
   });
 });
@@ -138,9 +130,9 @@ describe("normalizeQuestionDependencies", () => {
   it.each([
     ["a repeated dependency", [nth(1), nth(1)]],
     ["more than 32 dependencies", Array.from({ length: 33 }, (_, n) => nth(n + 1))],
-  ])("refuses %s with invalid-question-dependencies", (_name, dependsOn) => {
+  ])("refuses %s with question-dependencies-invalid", (_name, dependsOn) => {
     expect(() => normalizeQuestionDependencies(dependsOn)).toThrow(
-      expect.objectContaining({ code: "invalid-question-dependencies" }),
+      expect.objectContaining({ code: "question-dependencies-invalid" }),
     );
   });
 

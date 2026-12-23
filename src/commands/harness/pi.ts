@@ -11,17 +11,24 @@ import { EXIT_OK, type Io } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
 import { withWorkspaceWake } from "../../core/configuration/workspaceWake.ts";
-import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import { sessionWithConversation } from "../../registry/crews.ts";
-import { storeFrontendRebind } from "../../store/sessions/service.ts";
+import { storeFrontendRebind } from "../../store/sessions/rebind.ts";
 import { StoreError } from "../../store/types.ts";
-import { duration, errorMessage, fail, parseOptions, required, Usage, usage } from "../args.ts";
+import {
+  conversationId,
+  errorMessage,
+  fail,
+  parseOptions,
+  required,
+  Usage,
+  wellFormed,
+} from "../args.ts";
 import { SPECS } from "../spec.ts";
 import { storeContext } from "../store/context.ts";
 import { type SessionWatch, watchSession, writeStdoutLine } from "./watch.ts";
 
 /** The harnesses whose sessions relay wakes through `harness wakes`. */
-export const RELAY_HARNESSES = ["pi", "pi-roam"] as const;
+const RELAY_HARNESSES = ["pi", "pi-roam"] as const;
 type RelayHarness = (typeof RELAY_HARNESSES)[number];
 
 /** What each harness loads, relative to the package root. */
@@ -30,23 +37,22 @@ const EXTENSIONS: Readonly<Record<RelayHarness, string>> = {
   "pi-roam": "extensions/pi-roam",
 };
 
-const DEFAULT_POLL_SECONDS = 2;
+const POLL_MS = 2000;
 
-function relayHarness(value: string): RelayHarness {
-  if (!(RELAY_HARNESSES as readonly string[]).includes(value)) {
-    throw new Usage(`HARNESS must be ${RELAY_HARNESSES.join(" or ")}`);
-  }
-  return value as RelayHarness;
+function relayHarness(value: string, name = "HARNESS"): RelayHarness {
+  const relays: readonly string[] = RELAY_HARNESSES;
+  return wellFormed(
+    name,
+    value,
+    (harness) => relays.includes(harness),
+    RELAY_HARNESSES.join(" or "),
+  ) as RelayHarness;
 }
 
 /** `harness extension HARNESS`: the absolute path of the file or folder the harness loads. */
 export function harnessExtension(io: Io, _root: string, args: string[]): number {
-  const spec = SPECS["harness extension"];
   try {
-    const { positionals } = parseOptions(spec.options, args, 1);
-    if (positionals.length !== 1) {
-      throw new Usage("harness extension needs HARNESS");
-    }
+    const { positionals } = parseOptions(SPECS["harness extension"].options, args, ["HARNESS"]);
     const harness = relayHarness(positionals[0]!);
     const path =
       io.entry === undefined ? null : resolve(dirname(io.entry), "..", EXTENSIONS[harness]);
@@ -56,7 +62,7 @@ export function harnessExtension(io: Io, _root: string, args: string[]): number 
     io.out(`${path}\n`);
     return EXIT_OK;
   } catch (error) {
-    return fail(io, error, (error) => usage(io, "harness extension", spec.options, error));
+    return fail(io, error, "harness extension");
   }
 }
 
@@ -69,6 +75,8 @@ interface WakesOptions {
   readonly now?: () => number;
   /** The Pi process; defaults to the parent process. */
   readonly frontendPid?: number;
+  /** Milliseconds between polls of the wake file; defaults to two seconds. */
+  readonly pollMs?: number;
 }
 
 /**
@@ -84,26 +92,17 @@ export async function harnessWakes(
   args: string[],
   options: WakesOptions = {},
 ): Promise<number> {
-  const spec = SPECS["harness wakes"];
   let harness: RelayHarness;
   let launch: string;
   let from: readonly string[];
-  let pollMs: number;
   let frontend: FrontendProcess | undefined;
   try {
-    const { values } = parseOptions(spec.options, args);
-    harness = relayHarness(required(values, "harness"));
-    launch = required(values, "conversation");
-    from = (values.from as string[] | undefined) ?? [];
-    pollMs = duration(values, "poll", DEFAULT_POLL_SECONDS * 1000);
-    if (pollMs <= 0) {
-      throw new Usage("--poll must be a positive duration such as 2s");
-    }
+    const { values } = parseOptions(SPECS["harness wakes"].options, args);
+    harness = relayHarness(required(values, "harness"), "--harness");
+    launch = conversationId("--conversation", required(values, "conversation"));
+    from = ((values.from as string[] | undefined) ?? []).map((id) => conversationId("--from", id));
     if (harness !== "pi" && from.length > 0) {
       throw new Usage("--from is only for pi");
-    }
-    if (![launch, ...from].every((id) => CONVERSATION_ID_PATTERN.test(id))) {
-      throw new StoreError("invalid-conversation-id");
     }
     if (harness === "pi") {
       frontend = processFrontend(options.frontendPid ?? process.ppid) ?? undefined;
@@ -112,7 +111,7 @@ export async function harnessWakes(
       }
     }
   } catch (error) {
-    return fail(io, error, (error) => usage(io, "harness wakes", spec.options, error));
+    return fail(io, error, "harness wakes");
   }
   if (from.length > 0) {
     try {
@@ -137,7 +136,7 @@ export async function harnessWakes(
   const write = options.write ?? writeStdoutLine;
   return relay(
     watch,
-    pollMs,
+    options.pollMs ?? POLL_MS,
     (seq, senders) =>
       withWorkspaceWake(loadLayout(root), () => {
         write(`${JSON.stringify({ seq, text: wakeText(inbox, senders) })}\n`);

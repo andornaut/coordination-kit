@@ -21,13 +21,12 @@ import { messageRows } from "../store/messages/messages.ts";
 import { OPEN_MESSAGE_STATES } from "../store/messages/states.ts";
 import { callerIn, rootCaller } from "../store/sessions/identity.ts";
 import { sessionStates } from "../store/sessions/running.ts";
-import { DetailedStoreError, reasonLine, StoreError } from "../store/types.ts";
+import { DetailedStoreError, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
+import { readWorkRecords } from "../store/work-records/work.ts";
 import { Usage } from "./args.ts";
 import { exists, withUnchangedConfig, writeConfig } from "./configEdit.ts";
 import { retireText } from "./crewText.ts";
 import { storeVerb } from "./store/context.ts";
-
-export const RETIRE_OPTIONS = {} as const;
 
 /** One thing of the app, and the command that settles it. */
 interface Entry {
@@ -55,13 +54,12 @@ function openItems(
       open.push({ id: row.id as string, kind: "message", settle: `msg close ${row.id as string}` });
     }
   }
-  for (const row of store.index.rows("work")) {
-    const repository = row.repository as string;
-    const ref = `${repository}:${row.id as string}`;
+  for (const { finishedAt, id, owner, repository, startedAt } of readWorkRecords(store).values()) {
+    const ref = `${repository}:${id}`;
     if (
-      row.started_at != null &&
-      row.finished_at == null &&
-      (repository === app || crews.includes(row.owner as string))
+      startedAt != null &&
+      finishedAt == null &&
+      (repository === app || (owner !== null && crews.includes(owner)))
     ) {
       const close = `work close ${ref}`;
       const settle = configured(repository)
@@ -98,11 +96,11 @@ export async function retireApp(context: StoreServiceContext, app: string): Prom
   const sessions = (registry?.sessions ?? []).filter(({ crew }) => appKey(app, crew));
   const configured = Object.hasOwn(layout.config.apps, app);
   if (configured && rootApp(layout) === app) {
-    throw new StoreError("retire-root-app");
+    throw new StoreError("root-app-protected");
   }
   // An app removed from the configuration by hand still retires the sessions the registry holds.
   if (!configured && sessions.length === 0) {
-    throw new StoreError("retire-unknown");
+    throw new ReasonedStoreError("app-unknown", app);
   }
   rootCaller(layout, callerIn(registry, context.env, layout));
   const crews = configured
@@ -170,8 +168,8 @@ export async function retireApp(context: StoreServiceContext, app: string): Prom
 /** `app retire APP`. */
 export const appRetire: Handler = storeVerb(
   "app retire",
-  RETIRE_OPTIONS,
+  {},
   (context, _values, [app]) => retireApp(context, app!),
   retireText,
-  1,
+  ["APP"],
 );

@@ -110,6 +110,11 @@ it("checks every app in a shared checkout", async () => {
     warnings: [],
   });
   expect(Object.keys(result.json)[0]).toBe("schema");
+  // Named apps are checked once each, in the order given.
+  expect((await check(root, "beta", "alpha", "beta")).json).toMatchObject({
+    apps: [{ app: "beta" }, { app: "alpha" }],
+    ok: true,
+  });
 });
 
 it("refuses a reviewer's string model as config-invalid", async () => {
@@ -305,7 +310,7 @@ it("reports work-file problems per app, by app ID or for all", async () => {
 it("refuses an unknown app", async () => {
   expect(await check(fixture(), "gamma")).toEqual({
     code: EXIT_REFUSED,
-    err: '{"error":"app-unknown"}\n',
+    err: '{"error":"app-unknown","reason":"gamma"}\n',
     json: null,
   });
 });

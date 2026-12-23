@@ -8,7 +8,6 @@ import { wakeFilePath } from "../../adapters/shared/wakeFile.ts";
 import { OPERATOR } from "../../core/address.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
-import { TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { registerSessions } from "../../registry/testRegistry.ts";
 import { Store } from "../../store/db.ts";
 import { dependentQuestions } from "../../store/decisions/codexQuestions.ts";
@@ -116,7 +115,7 @@ describe("question commands", () => {
       },
     });
     expect(opened.json).not.toHaveProperty("question.codex.dependsOn");
-    const pending = Store.readLayout(TEST_CONTEXT, layout)!;
+    const pending = Store.readLayout(layout)!;
     try {
       expect(dependentQuestions(pending, { id: "ag-0001", repository: GAME })).toEqual([id]);
     } finally {
@@ -125,13 +124,13 @@ describe("question commands", () => {
     expect((await reader("question", "answer", id, "--text", "Proceed")).json).toMatchObject({
       question: { crew: ART_CREW, state: "answered" },
     });
-    const store = Store.readLayout(TEST_CONTEXT, layout)!;
+    const store = Store.readLayout(layout)!;
     try {
-      expect(store.eventByKey(`question.opened:${id}`)?.actor).toEqual({
+      expect(store.event(`question.opened:${id}`)?.actor).toEqual({
         conversation: ART,
         crew: ART_CREW,
       });
-      expect(store.eventByKey(`question.answer-recorded:${id}`)?.actor).toEqual({
+      expect(store.event(`question.answer-recorded:${id}`)?.actor).toEqual({
         conversation: null,
         crew: OPERATOR,
       });
@@ -172,8 +171,8 @@ describe("question commands", () => {
     ).toEqual(refusals[0]);
     expect(refusals.map(({ code }) => code)).toEqual([EXIT_REFUSED, EXIT_REFUSED]);
     expect(refusals.map(({ err }) => err)).toEqual([
-      pendingRefusal("not-owner", id),
-      '{"error":"not-owner"}\n',
+      pendingRefusal("owner-mismatch", id),
+      '{"error":"owner-mismatch"}\n',
     ]);
     const listed = await reader("question", "list", "--state", "pending");
     expect(listed.json).toMatchObject({ questions: [{ id, state: "pending" }] });
@@ -273,7 +272,7 @@ describe("question commands", () => {
     expect(opened.json).toMatchObject({ question });
     const answer = ["question", "answer", id, "--text", "Warm"];
     const refused = await tech(...answer, "--by", TECH_CREW);
-    expect(refused.err).toBe(pendingRefusal("invalid-by", id));
+    expect(refused.err).toBe(pendingRefusal("by-invalid", id));
     expect((await reader("question", "list", "--state", "pending")).json).toMatchObject({
       questions: [question],
     });
@@ -296,8 +295,8 @@ describe("question commands", () => {
     ];
     const refused = await Promise.all(verbs.map((verb) => coordinator("question", ...verb)));
     expect(refused.map(({ err }) => err)).toEqual([
-      pendingRefusal("not-owner", "q-answer", ART_CREW),
-      '{"error":"not-owner"}\n',
+      pendingRefusal("owner-mismatch", "q-answer", ART_CREW),
+      '{"error":"owner-mismatch"}\n',
     ]);
     const results = await Promise.all(verbs.map((verb) => moved("question", ...verb)));
     expect(results.map(({ code, err }) => [code, err])).toEqual(verbs.map(() => [EXIT_OK, ""]));
@@ -307,7 +306,7 @@ describe("question commands", () => {
     ]);
     expect((await moved("question", ...verbs[1]!)).json).toMatchObject({ duplicate: true });
     const changed = await moved("question", "cancel", "q-cancel", "--reason", "Other.");
-    expect(changed.err).toBe('{"error":"already-closed"}\n');
+    expect(changed.err).toBe('{"error":"question-closed"}\n');
   });
 
   it("prints the decision line with the next free number and leaves the work file as is", async () => {
@@ -328,7 +327,7 @@ describe("question commands", () => {
     writeFileSync(path, decided);
     expect(await coordinator("question", "answer", "q-palette", "--text", "Warm.")).toMatchObject({
       code: EXIT_REFUSED,
-      err: pendingRefusal("not-owner", "q-palette"),
+      err: pendingRefusal("owner-mismatch", "q-palette"),
     });
     expect((await answer("q-palette", "Warm.", "--work", `${GAME}:ag-0002`)).err).toBe(
       pendingRefusal("work-mismatch", "q-palette"),
@@ -371,16 +370,16 @@ describe("question commands", () => {
       decisionLine: `- D<n> (user, ${at}; answers q-other): Yes.`,
       question: { answer: { work: "ag-0002" } },
     });
-    expect((await reader("question", "list", TECH_CREW, "--state", "answered")).json).toMatchObject(
-      {
-        questions: [
-          { id: "q-early" },
-          { answer: { text: "Use the warm palette." }, id: "q-palette" },
-          { id: "q-font" },
-          { id: "q-other" },
-        ],
-      },
-    );
+    expect(
+      (await reader("question", "list", ART_CREW, TECH_CREW, "--state", "answered")).json,
+    ).toMatchObject({
+      questions: [
+        { id: "q-early" },
+        { answer: { text: "Use the warm palette." }, id: "q-palette" },
+        { id: "q-font" },
+        { id: "q-other" },
+      ],
+    });
   });
 
   it("says a refused answer leaves its question pending and withholding wakes", async () => {
@@ -400,7 +399,7 @@ describe("question commands", () => {
     expect((await answer("--text", "Warm.")).code).toBe(EXIT_OK);
     expect(await answer("--text", "Cool.")).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"already-closed"}\n',
+      err: '{"error":"question-closed"}\n',
     });
   });
 });

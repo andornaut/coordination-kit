@@ -1,9 +1,9 @@
-// `app rename OLD NEW` and `crew rename APP/OLD APP/NEW`. A rename edits coordination-kit.json,
-// records the rename in the store's journal, renames the registry's crew keys and the sessions of
-// each crew whose session base changes, and rewrites the work files whose `owner` names it. Store
-// history recorded under a former name, session names included, reads under the new one. The
-// operator or a session of the app that has the crew may rename, while none of the renamed sessions
-// runs.
+// `app rename OLD NEW` and `crew rename APP/OLD APP/NEW`, and the rename `crew add` applies to the
+// only crew of an app. A rename edits coordination-kit.json, records the rename in the store's
+// journal, renames the registry's crew keys and the sessions of each crew whose session base
+// changes, and rewrites the work files whose `crew` names it. Store history recorded under a former
+// name, session names included, reads under the new one. The operator or a session of the app that
+// has the crew may rename, while none of the renamed sessions runs.
 import { existsSync, lstatSync, readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -15,10 +15,11 @@ import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { writeDurable } from "../core/files/durable.ts";
 import { sessionBase } from "../registry/crews.ts";
 import type { Registry } from "../registry/schema.ts";
-import { appKey, renameRegistry, writtenRegistry } from "../registry/store.ts";
+import { renameRegistry, writtenRegistry } from "../registry/store.ts";
 import { registry as readRegistry, type StoreServiceContext, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
 import {
+  ownsProjectionRows,
   RENAME_KIND,
   renamedKey,
   renameEventKey,
@@ -34,39 +35,35 @@ import { withUnchangedConfig, writeConfig } from "./configEdit.ts";
 import { renameText } from "./crewText.ts";
 import { storeVerb } from "./store/context.ts";
 
-export const RENAME_OPTIONS = {} as const;
-
-interface Plan extends RenameStep {
+export interface Plan extends RenameStep {
   /** The app the rename changes: FROM's app, which TO keeps for a crew. */
   readonly app: string;
   /** Each configured crew key and its new key. */
   readonly crews: readonly { readonly from: string; readonly to: string }[];
   /** True when the configuration already names TO and only the rest remains. */
   readonly resumed: boolean;
+  /** True when the sessions of the renamed crews keep their names, so they may run. */
+  readonly keepSessions?: boolean;
+}
+
+/** One change of names, as `renameNames` applies it. */
+export interface NameChange {
+  /** Check the names against the store and work out what changes. */
+  readonly plan: (store: Store) => Plan;
+  /** The raw configuration that names the result. */
+  readonly config: (raw: Record<string, unknown>, step: Plan) => Record<string, unknown>;
+  /** Work files to rewrite besides those whose `crew` names a renamed key. */
+  readonly workFiles?: () => ReturnType<typeof renamedOwners>;
+  /** Further state to rename under the locks, once the configuration and registry name the result. */
+  readonly applied?: () => void;
+  /** The command an unauthorized caller's refusal names, when it is not a rename. */
+  readonly command?: string;
 }
 
 /** A former name: one the journal records, or its app. */
 function former(steps: readonly RenameStep[], name: string): boolean {
   return steps.some(
     ({ from: key }) => key === name || (!name.includes("/") && key.startsWith(`${name}/`)),
-  );
-}
-
-/**
- * Whether `name`, an app with its crews or one crew, owned something in the store: work records,
- * questions, received messages or sessions. A name only ever used as a declared sender owned none.
- */
-function history(store: Store, kind: "app" | "crew", name: string): boolean {
-  const named = (value: unknown) =>
-    typeof value === "string" && (kind === "app" ? appKey(name, value) : value === name);
-  const columns = {
-    messages: ["to_crew"],
-    questions: ["crew"],
-    sessions: ["crew"],
-    work: ["owner", "repository"],
-  };
-  return Object.entries(columns).some(([table, keys]) =>
-    store.index.rows(table).some((row) => keys.some((key) => named(row[key]))),
   );
 }
 
@@ -85,7 +82,7 @@ function plan(config: WorkspaceConfig, store: Store, from: string, to: string): 
     throw new Usage("a crew keeps its app; rename the app separately");
   }
   if (RESERVED_CREWS.includes(from) || RESERVED_CREWS.includes(to)) {
-    throw new StoreError("rename-reserved");
+    throw new StoreError("name-reserved");
   }
   const kind = source.crew === null ? "app" : "crew";
   const app = source.app;
@@ -104,11 +101,11 @@ function plan(config: WorkspaceConfig, store: Store, from: string, to: string): 
           : [{ from, to }];
       return { app: kind === "app" ? to : app, crews, from, kind, resumed: true, to };
     }
-    throw new StoreError("rename-unknown");
+    throw new ReasonedStoreError(`${kind}-unknown`, from);
   }
   // History under a name stays its own: an app or crew removed from the configuration keeps it.
-  if (configured(to) || former(steps, to) || history(store, kind, to)) {
-    throw new ReasonedStoreError("rename-target-exists", to);
+  if (configured(to) || former(steps, to) || ownsProjectionRows(store.index, kind, to)) {
+    throw new ReasonedStoreError("name-taken", to);
   }
   const crews = config.apps[app]!.crews.filter(
     (key) => renamedKey({ from, kind, to }, key) !== key,
@@ -133,6 +130,9 @@ function sessionMoves(
   registry: Registry | undefined,
   step: Plan,
 ): SessionMove[] {
+  if (step.keepSessions === true) {
+    return [];
+  }
   // A rename keeps the app's `short`, which a crew's base uses in an app with several crews.
   const entry = config.apps[step.kind === "app" && !step.resumed ? step.from : step.app];
   const app = (key: string) => parseAddress(key).app;
@@ -244,21 +244,16 @@ function recordRename(store: Store, actor: Actor, step: RenameStep): void {
  * Only the operator or a session of the app that has the crew may rename, for an app and a crew
  * alike: a session of the app under its former or its new name.
  */
-function authorize(
+export function authorize(
   context: StoreServiceContext,
   registry: Registry | undefined,
-  step: Plan,
+  app: string,
+  crews: readonly string[],
+  command?: string,
 ): Actor {
   const actor = callerIn(registry, context.env, context.layout);
-  const apps = new Set(
-    step.crews.flatMap(({ from, to }) => [from, to].map((key) => parseAddress(key).app)),
-  );
-  authorizeCaller(
-    actor,
-    (crew) => apps.has(parseAddress(crew).app),
-    "rename-not-authorized",
-    step.app,
-  );
+  const apps = new Set(crews.map((key) => parseAddress(key).app));
+  authorizeCaller(actor, (crew) => apps.has(parseAddress(crew).app), app, command);
   return actor;
 }
 
@@ -273,7 +268,7 @@ export interface RenameOutput {
   readonly config: string;
   /** The registry revision after the rename, or null without a registry. */
   readonly registry: { readonly revision: number } | null;
-  /** The work files whose `owner` the rename rewrote. */
+  /** The work files whose `crew` the rename rewrote. */
   readonly workFiles: readonly {
     readonly path: string;
     readonly from: string;
@@ -282,34 +277,43 @@ export interface RenameOutput {
   readonly resumed: boolean;
 }
 
-/** Apply a rename under the journal writer and registry locks. */
-export async function renameIdentity(
+/** Apply a change of names under the journal writer and registry locks. */
+export async function renameNames(
   context: StoreServiceContext,
-  from: string,
-  to: string,
+  change: NameChange,
 ): Promise<RenameOutput> {
   const { layout } = context;
   const configBytes = readFileSync(layout.configFile);
   let recorded: { readonly actor: Actor; readonly step: RenameStep } | undefined;
   const output = await withStore(context, async (store) => {
-    const planned = plan(layout.config, store, from, to);
+    const planned = change.plan(store);
+    const { from, to } = planned;
     // A resumed rename reads a registry that may still hold the former keys.
     const registry = planned.resumed
       ? writtenRegistry(layout)
       : existsSync(layout.registryFile)
         ? readRegistry(context)
         : undefined;
-    const actor = authorize(context, registry, planned);
+    const actor = authorize(
+      context,
+      registry,
+      planned.app,
+      planned.crews.flatMap((move) => [move.from, move.to]),
+      change.command,
+    );
     const sessions = sessionMoves(layout.config, registry, planned);
     await checkSessions(context, registry, planned, sessions);
     const step = { ...planned, sessions };
     recorded = { actor, step };
     return store.transaction(() => {
-      const edits = ownerEdits(layout, (key) => renamedKey(step, key));
+      const edits = [
+        ...ownerEdits(layout, (key) => renamedKey(step, key)),
+        ...(change.workFiles?.() ?? []),
+      ];
       return withUnchangedConfig(layout, configBytes, (raw, lock) => {
         let config = layout.config;
         if (!step.resumed) {
-          const next = renamedConfig(raw, step);
+          const next = change.config(raw, step);
           config = validateConfig(next, layout.configFile);
           writeConfig(layout, next);
         }
@@ -324,6 +328,7 @@ export async function renameIdentity(
           { held: lock },
         );
         writeOwnerEdits(edits);
+        change.applied?.();
         for (const { from: name } of sessions) {
           for (const path of sessionWakeFiles(layout, name)) {
             rmSync(path, { force: true });
@@ -356,10 +361,17 @@ export async function renameIdentity(
   return output;
 }
 
+function renameIdentity(context: StoreServiceContext, from: string, to: string) {
+  return renameNames(context, {
+    config: renamedConfig,
+    plan: (store) => plan(context.layout.config, store, from, to),
+  });
+}
+
 /** `app rename OLD NEW`: rename an app. */
 export const appRename: Handler = storeVerb(
   "app rename",
-  RENAME_OPTIONS,
+  {},
   (context, _values, [from, to]) => {
     if (from!.includes("/") || to!.includes("/")) {
       throw new Usage("app rename takes app IDs; rename a crew with crew rename APP/OLD APP/NEW");
@@ -367,13 +379,13 @@ export const appRename: Handler = storeVerb(
     return renameIdentity(context, from!, to!);
   },
   renameText,
-  2,
+  ["APP", "NEW"],
 );
 
 /** `crew rename APP/OLD APP/NEW`: rename one crew of an app. */
 export const crewRename: Handler = storeVerb(
   "crew rename",
-  RENAME_OPTIONS,
+  {},
   (context, _values, [from, to]) => {
     if (!from!.includes("/") || !to!.includes("/")) {
       throw new Usage("crew rename takes APP/OLD APP/NEW; rename an app with app rename");
@@ -381,5 +393,5 @@ export const crewRename: Handler = storeVerb(
     return renameIdentity(context, from!, to!);
   },
   renameText,
-  2,
+  ["APP/OLD", "APP/NEW"],
 );

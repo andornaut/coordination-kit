@@ -1,23 +1,14 @@
 // Endpoint selection is separate from socket availability, authentication and readiness.
 import { isAbsolute, join } from "node:path";
 
-export interface CodexControlSocketOptions {
-  /** The environment: `CODEX_CONTROL_SOCKET`, and `HOME` when `home` is absent. */
-  readonly env: NodeJS.ProcessEnv;
-  readonly home?: string;
-  readonly controlSocket?: string;
-}
-
-export interface CodexControlSocketEndpoint {
+interface CodexControlSocketEndpoint {
   readonly path: string;
-  readonly source: "option" | "environment" | "managed";
+  readonly source: "environment" | "managed";
 }
-
-const INVALID_PATH = "Codex control socket must be a nonempty absolute path without NUL bytes";
 
 /**
  * A configured Codex control socket path that is not a nonempty absolute path. `source` names the
- * setting: the option, `CODEX_CONTROL_SOCKET`, or `HOME` for the managed path.
+ * setting: `CODEX_CONTROL_SOCKET`, or `HOME` for the managed path.
  */
 export class ControlSocketPathError extends Error {
   readonly source: CodexControlSocketEndpoint["source"];
@@ -26,9 +17,7 @@ export class ControlSocketPathError extends Error {
     super(
       source === "environment"
         ? "CODEX_CONTROL_SOCKET must be a nonempty absolute path without NUL bytes"
-        : source === "managed"
-          ? "HOME must be an absolute path to locate the managed Codex control socket"
-          : INVALID_PATH,
+        : "HOME must be an absolute path to locate the managed Codex control socket",
     );
     this.name = "ControlSocketPathError";
     this.source = source;
@@ -50,19 +39,16 @@ function endpoint(
 }
 
 /** Select a path without reading it. Explicit invalid configuration never falls back. */
-export function resolveCodexControlSocket(
-  options: CodexControlSocketOptions,
-): CodexControlSocketEndpoint {
-  const { env } = options;
-  if (options.controlSocket !== undefined) {
-    return endpoint("option", options.controlSocket);
-  }
+export function resolveCodexControlSocket({
+  env,
+}: {
+  readonly env: NodeJS.ProcessEnv;
+}): CodexControlSocketEndpoint {
   if (Object.hasOwn(env, "CODEX_CONTROL_SOCKET")) {
     return endpoint("environment", env.CODEX_CONTROL_SOCKET);
   }
-  const home = options.home ?? env.HOME;
-  if (!absolutePath(home)) {
+  if (!absolutePath(env.HOME)) {
     throw new ControlSocketPathError("managed");
   }
-  return endpoint("managed", join(home, ".codex/app-server-control/app-server-control.sock"));
+  return endpoint("managed", join(env.HOME, ".codex/app-server-control/app-server-control.sock"));
 }

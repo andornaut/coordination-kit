@@ -17,7 +17,7 @@ import { basename, dirname, join } from "node:path";
 
 export type DurableStage = "synced" | "renamed";
 
-export interface DurableOptions {
+interface DurableOptions {
   /** File mode of the result, applied with fchmod so the umask does not narrow it. */
   readonly mode?: number;
   /** Publish only if the destination does not already exist. */

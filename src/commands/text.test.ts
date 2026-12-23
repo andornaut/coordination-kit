@@ -8,7 +8,8 @@ import { describe, expect, it } from "vitest";
 import { ART, COORDINATOR, GAME, storeFixture, TECH } from "../store/testStore.ts";
 import { runCli, textAt } from "../testCli.ts";
 import { commit, IDS, KIT, liveFixture, workFile } from "../work/testLive.ts";
-import { closeText } from "./workText.ts";
+import { initWorkspaceText } from "./project/initText.ts";
+import { closeText, listText, otherApps } from "./workText.ts";
 
 const TECH_CREW = `${GAME}/tech`;
 const ART_CREW = `${GAME}/art`;
@@ -107,8 +108,11 @@ describe("text output", () => {
     expect(crews).not.toMatch(UUID);
     // The Codex crew's control socket is down, so only the Claude crews pass.
     const checked = await operator("crew", "check", TECH_CREW);
-    expect(checked).toMatch(/^Checked 2 sessions: no problems\nWarning: archie-tech: /u);
-    expect(checked).toContain(`\n- archie-tech of ${TECH_CREW}, claude, stopped\n`);
+    // A warning prints in the shape of a problem of `check`, with its code, before the count.
+    expect(checked).toMatch(
+      /\nwarning: archie-tech: [^\n]+ \(conversation-[a-z]+\)\n(?:warning: [^\n]+\n)*\d warnings in 2 sessions\n$/u,
+    );
+    expect(checked).toContain(`- archie-tech of ${TECH_CREW}, claude, stopped\n`);
     expect(await operator("wake", "pause")).toBe(
       "Wakes are paused; messages are still stored\nNext: wake resume\n",
     );
@@ -127,8 +131,8 @@ describe("text output", () => {
     expect(await operator("app", "retire", "art-kit")).toBe(
       `Retired app art-kit\nNext: commit ${config}\n`,
     );
-    expect(await operator("store", "rebuild")).toMatch(
-      /^Verified the journal and rebuilt the store from \d+ events\n$/u,
+    expect(await operator("store", "verify")).toMatch(
+      /^Verified \d+ events; the head is sequence \d+\n$/u,
     );
     expect(await operator("store", "prune")).toMatch(
       /^Pruned the journal from \d+ to \d+ events\n$/u,
@@ -147,9 +151,30 @@ describe("text output", () => {
     expect(await text("init")).toContain(`Kept ${join(fixture.kit, "AGENTS.md")}\n`);
     const checked = await runCli(fixture.kit, env, ["--root", fixture.root, "check", KIT]);
     expect(checked).toMatchObject({ code: 1, err: "" });
-    expect(checked.out).toMatch(/^\d+ problems in 1 work file of sample-kit\n- sample-kit /u);
+    // Each problem names its file as APP:PATH; the count closes the report.
     expect(checked.out).toMatch(
-      /\n- sample-kit docs\/work\/sk-0001\.md: status must be .* \(status-invalid\)\n/u,
+      /(?:^|\n)error: sample-kit:docs\/work\/sk-0001\.md: status must be .* \(status-invalid\)\n/u,
+    );
+    expect(checked.out).toMatch(/\n\d+ problems in 1 work file of sample-kit\n$/u);
+  });
+
+  it("names each app and the store an incomplete work list could not read", () => {
+    const app = (name: string, reason: string | null) => ({
+      app: name,
+      reason,
+      status: reason === null ? "available" : "unavailable",
+    });
+    expect(
+      listText({
+        apps: [app("sample-game", null), app("sample-kit", "app-path-missing")],
+        complete: false,
+        items: [],
+        [otherApps]: false,
+        store: { reason: "journal-corrupt", status: "unavailable" },
+      }),
+    ).toBe(
+      "No work items\n" +
+        "Incomplete: could not read sample-kit (app-path-missing), the store (journal-corrupt)\n",
     );
   });
 
@@ -171,6 +196,11 @@ describe("text output", () => {
     const all = await work("list", "--all");
     expect(all).toMatch(/^2 work items\n- sample-game:sg-0001 approved: Parent\n/u);
     expect(all).not.toContain("Only this app's");
+    // A search says what it searched for, so no match does not read as no open work.
+    expect(await work("list", "Absent")).toBe(`No work items matching "Absent"\n${hint}`);
+    expect(await work("list", "An item")).toBe(
+      `1 work item matching "An item"\n- ${item} approved: An item\n${hint}`,
+    );
     expect(await work("take", "sk-0001", "--parent", "sample-game:sg-0001")).toMatch(
       new RegExp(`^${KIT} has ${item}\\nNext: git -C \\S+ worktree add `),
     );
@@ -243,10 +273,25 @@ describe("text output", () => {
       sync: { code: "work-remote-unreachable", status: "pending" as const },
       workFile: { path: "docs/work/s-0001.md", status: "done" },
     };
-    expect(closeText(result)).toBe(
-      `sample:s-0001 stays open: CI on ${where} failed\n- build all: failed\n` +
+    // What init skipped is a warning on stderr; stdout lists what it did.
+    expect(
+      initWorkspaceText({
+        configFile: "/w/coordination-kit.json",
+        instructions: [],
+        unavailable: [{ app: "gone", reason: "app-path-missing" }],
+      }),
+    ).toEqual({
+      err: "warning: gone: skipped: its checkout cannot be read (app-path-missing)\n",
+      out: "Kept /w/coordination-kit.json\n",
+    });
+    // Nothing was closed: the causes go to stderr, and stdout keeps what was recorded.
+    expect(closeText(result)).toEqual({
+      err:
+        `error: sample:s-0001: stays open: CI on ${where} failed\n` +
+        "error: sample:s-0001: CI run build all: failed\n",
+      out:
         "Recorded here; the next work command shares it (work-remote-unreachable)\n" +
         "Next: work close sample:s-0001, once CI passes\n",
-    );
+    });
   });
 });

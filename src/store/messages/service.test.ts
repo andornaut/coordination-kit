@@ -11,10 +11,10 @@ describe("keyedMessageId", () => {
   });
 
   it.each(["", "has space", "slash/key", "a".repeat(257)])(
-    "refuses the key %j with invalid-key",
+    "refuses the key %j with key-invalid",
     (key) => {
       expect(() => keyedMessageId("delivery-kit", key)).toThrow(
-        expect.objectContaining({ code: "invalid-key" }),
+        expect.objectContaining({ code: "key-invalid" }),
       );
     },
   );

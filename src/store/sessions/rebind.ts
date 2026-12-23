@@ -1,0 +1,239 @@
+// Moving a session to another conversation: `session rebind` for a Codex reset and the Pi relay's
+// rebind after `/new`.
+import { realpathSync } from "node:fs";
+
+import { verifyResetThread } from "../../adapters/codex/rebind.ts";
+import type { Frontend } from "../../adapters/shared/process.ts";
+import { readWakeServerStatus } from "../../adapters/shared/wakeServer.ts";
+import { crewWorkingDirectory } from "../../registry/crewDirectory.ts";
+import { moveSession, sessionNamed, sessionWithConversation } from "../../registry/crews.ts";
+import type { Registry, SessionRecord } from "../../registry/schema.ts";
+import { registry, type StoreServiceContext, withStore } from "../context.ts";
+import type { Store } from "../db.ts";
+import { ReasonedStoreError, StoreError } from "../types.ts";
+import { identifyCaller, isOperator, type SessionActor, sessionOf } from "./identity.ts";
+import { connectCodex } from "./running.ts";
+import { recordSession, writeRegistry } from "./sessions.ts";
+
+interface RebindRequest {
+  readonly name: string;
+  readonly from: string;
+  readonly to: string;
+  readonly version: string;
+}
+
+/**
+ * Whether the rebind `request` asks for is already done: `record`, as `crews` has it, moved from
+ * `from` to `to`. A registry changed since `crews` was read is `registry-conflict`, a `to` another
+ * session has `caller-bound`, and a session that is not at `from` `rebind-source-mismatch`.
+ */
+function rebindDone(
+  context: StoreServiceContext,
+  store: Store,
+  crews: Registry,
+  record: SessionRecord,
+  { from, name, to }: RebindRequest,
+): boolean {
+  if (registry(context).revision !== crews.revision) {
+    throw new StoreError("registry-conflict");
+  }
+  const other = sessionWithConversation(crews, "codex", to);
+  if (other !== undefined && other.name !== name) {
+    throw new StoreError("caller-bound");
+  }
+  const prior = store.event(`session.started:rebind:${to}`);
+  const exact =
+    prior?.kind === "session.started" &&
+    prior.payload.session === name &&
+    prior.payload.conversation === to &&
+    prior.payload.replaced === from;
+  if (
+    record.conversation === to &&
+    record.codexResetFrom?.at(-1) === from &&
+    (prior === undefined || exact)
+  ) {
+    return true;
+  }
+  if (record.conversation !== from || prior !== undefined || record.codexResetFrom?.includes(to)) {
+    throw new StoreError("rebind-source-mismatch");
+  }
+  return false;
+}
+
+/**
+ * Refuse unless Codex shows `to` as the thread a reset of `from` started in the crew's directory:
+ * `rebind-native-unavailable` when it cannot be asked, else `rebind-thread-unverified`.
+ */
+async function requireResetThread(
+  context: StoreServiceContext,
+  crew: string,
+  from: string,
+  to: string,
+): Promise<void> {
+  let reason: string | null;
+  try {
+    const root = realpathSync(context.layout.root);
+    const cwd = realpathSync(crewWorkingDirectory(root, context.layout.config, crew));
+    const client = await connectCodex(context, 15_000);
+    try {
+      reason = await verifyResetThread(client, { cwd, from, root, thread: to });
+    } finally {
+      client.close();
+    }
+  } catch {
+    throw new StoreError("rebind-native-unavailable");
+  }
+  if (reason !== null) {
+    throw new ReasonedStoreError("rebind-thread-unverified", reason);
+  }
+}
+
+/**
+ * `session rebind SESSION --from ID --to ID`: move a Codex session to the thread a reset started,
+ * after the launcher that manages its pane has observed the reset.
+ */
+export async function storeSessionRebind(context: StoreServiceContext, request: RebindRequest) {
+  const { from, name, to } = request;
+  if (from === to) {
+    throw new ReasonedStoreError("conversation-id-invalid", "--from and --to must differ");
+  }
+  const crews = registry(context);
+  const record = sessionNamed(crews, name);
+  if (record === undefined) {
+    throw new ReasonedStoreError("session-unknown", name);
+  }
+  if (record.harness !== "codex") {
+    throw new StoreError("rebind-not-codex");
+  }
+  const caller = identifyCaller(crews, context.env, context.layout);
+  if (
+    !isOperator(caller) &&
+    ((caller as SessionActor).session !== name ||
+      sessionOf(context.env, context.layout)?.conversation !== record.conversation)
+  ) {
+    throw new StoreError("owner-mismatch");
+  }
+  const crew = record.crew;
+  const key = `rebind:${to}`;
+  return withStore(context, async (store) => {
+    const check = () => rebindDone(context, store, crews, record, request);
+    const output = (revision: number, seq: number, duplicate: boolean) => ({
+      bound: !duplicate,
+      conversation: to,
+      crew,
+      duplicate,
+      harness: "codex" as const,
+      registry: { revision },
+      replaced: { from, revision },
+      schema: 1 as const,
+      seq,
+      session: name,
+    });
+    const start = () =>
+      recordSession(
+        store,
+        { conversation: to, crew },
+        { harness: "codex", key, replaced: from, session: name, version: request.version },
+      );
+    const retrySeq = store.transaction(() => {
+      if (!check()) {
+        return undefined;
+      }
+      const prior = store.event(`session.started:${key}`);
+      if (prior !== undefined) {
+        return prior.seq;
+      }
+      // Prune keeps the latest start per session, so a later join may replace the reset receipt.
+      const latest = store.index.get("sessions", [name]);
+      if (latest?.conversation === to) {
+        return Number(latest.seq);
+      }
+      return start().seq;
+    });
+    if (retrySeq !== undefined) {
+      return output(crews.revision, retrySeq, true);
+    }
+    await requireResetThread(context, crew, from, to);
+    return store.transaction(() => {
+      check();
+      const event = start();
+      const next = writeRegistry(context, crews, (draft) => {
+        moveSession(draft, name, to, { field: "codexResetFrom", from: [from] });
+      });
+      return output(next.revision, event.seq, false);
+    });
+  });
+}
+
+/** How often a Pi rebind reads the registry again after another writer changed it. */
+const REBIND_ATTEMPTS = 5;
+
+/**
+ * `harness wakes --harness pi --conversation TO --from ID...`: after `/new`, move the Pi session
+ * to TO. `from` lists the conversations the same Pi process left by `/new` since it started,
+ * resumed or forked, oldest first, so a quick second `/new` finds the session also before the first
+ * one's relay moved it. The session is the one with the latest of them, and its server status, when
+ * a relay wrote one, must name the same Pi process generation. A TO that a session has or left
+ * needs nothing, so a late relay never moves a session back.
+ */
+export async function storeFrontendRebind(
+  context: StoreServiceContext,
+  request: {
+    readonly from: readonly string[];
+    readonly to: string;
+    readonly frontend: Pick<Frontend, "pid" | "startTime">;
+    readonly version: string;
+  },
+): Promise<{ readonly session: string } | null> {
+  const { from, frontend, to } = request;
+  for (let attempt = 1; ; attempt++) {
+    const crews = registry(context);
+    const pi = crews.sessions.filter(({ harness }) => harness === "pi");
+    if (pi.some((each) => each.conversation === to || (each.clearedFrom ?? []).includes(to))) {
+      return null;
+    }
+    const index = from.findLastIndex((id) => pi.some((each) => each.conversation === id));
+    if (index < 0) {
+      throw new StoreError("rebind-source-mismatch");
+    }
+    const record = pi.find((each) => each.conversation === from[index])!;
+    // A session no relay found yet, as after a join just before `/new`, has no status.
+    const status = readWakeServerStatus(context.layout, record.name);
+    if (
+      status !== null &&
+      (status.frontend?.pid !== frontend.pid || status.frontend.startTime !== frontend.startTime)
+    ) {
+      throw new StoreError("rebind-frontend-mismatch");
+    }
+    const { conversation, crew, name } = record;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      return await withStore(context, (store) =>
+        store.transaction(() => {
+          recordSession(
+            store,
+            { conversation: to, crew },
+            {
+              harness: "pi",
+              key: `rebind:${to}`,
+              replaced: conversation,
+              session: name,
+              version: request.version,
+            },
+          );
+          writeRegistry(context, crews, (draft) => {
+            moveSession(draft, name, to, { field: "clearedFrom", from: from.slice(index) });
+          });
+          return { session: name };
+        }),
+      );
+    } catch (error) {
+      if (
+        attempt >= REBIND_ATTEMPTS ||
+        !(error instanceof StoreError && error.code === "registry-conflict")
+      ) {
+        throw error;
+      }
+    }
+  }
+}

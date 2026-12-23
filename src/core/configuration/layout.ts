@@ -33,11 +33,6 @@ export interface Layout {
   readonly registryLock: string;
 }
 
-export function loadLayout(workspaceRoot: string): Layout {
-  const root = resolve(workspaceRoot);
-  return readLayout(root, resolve(root, CONFIG_FILE_NAME), resolve(root, STATE_DIR_NAME));
-}
-
 /** A configuration file that does not parse or validate; `issues` names each problem. */
 export class ConfigInvalid extends ValidationError {
   constructor(path: string, issues: readonly string[]) {
@@ -69,7 +64,10 @@ export class ConfigMissing extends JsonFileError {
   }
 }
 
-function readLayout(root: string, configFile: string, varDir: string): Layout {
+export function loadLayout(workspaceRoot: string): Layout {
+  const root = resolve(workspaceRoot);
+  const configFile = resolve(root, CONFIG_FILE_NAME);
+  const varDir = resolve(root, STATE_DIR_NAME);
   if (lstatSync(configFile, { throwIfNoEntry: false }) === undefined) {
     throw new ConfigMissing(configFile);
   }

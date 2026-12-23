@@ -1,6 +1,8 @@
 // What the text forms of the commands share. Text a person or an agent wrote, such as a title, a
 // body or a reason, prints through `oneLine` or `indented`, so it cannot imitate the output's lines.
 
+import type { Rendered } from "./io.ts";
+
 const LINE_BREAK = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/u;
 
 /** `text` with each control character except the tab as `\xNN`. */
@@ -24,9 +26,44 @@ export function indented(text: string): string[] {
     .map((line) => `    ${escaped(line)}`);
 }
 
-/** `lines` as the output of a command. */
+/**
+ * One problem or warning, the same line on stdout and stderr: `error: SUBJECT: MESSAGE (CODE)`.
+ * SUBJECT is the most specific thing to fix: a file, else the session, crew or app.
+ */
+export function problemLine(
+  kind: "error" | "warning",
+  subject: string,
+  message: string,
+  code?: string,
+): string {
+  return `${kind}: ${oneLine(subject)}: ${oneLine(message)}${code === undefined ? "" : ` (${code})`}`;
+}
+
+/** The subject of a problem in a file of an app: `APP:PATH` or `APP:PATH:LINE`. */
+export function fileSubject(app: string, path: string, line?: number): string {
+  return `${app}:${path}${line === undefined ? "" : `:${line}`}`;
+}
+
+/** The closing line of a check: `2 problems, 1 warning` or `No problems`, then what was checked. */
+export function problemCount(problems: number, warnings: number, checked = ""): string {
+  const counts = [
+    ...(problems === 0 ? [] : [counted(problems, "problem")]),
+    ...(warnings === 0 ? [] : [counted(warnings, "warning")]),
+  ];
+  return `${counts.join(", ") || "No problems"}${checked === "" ? "" : ` in ${checked}`}`;
+}
+
+/** `lines` as the output of a command; no lines print nothing. */
 export function textOf(lines: readonly string[]): string {
-  return `${lines.join("\n")}\n`;
+  return lines.length === 0 ? "" : `${lines.join("\n")}\n`;
+}
+
+/**
+ * The text of a command that acts: `done` for stdout, and for stderr `causes`, the lines that say
+ * why it did not do all that was asked.
+ */
+export function withCauses(done: readonly string[], causes: readonly string[]): Rendered {
+  return { err: textOf(causes), out: textOf(done) };
 }
 
 /** `1 message`, `2 messages` or `No messages`. */

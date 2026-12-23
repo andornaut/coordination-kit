@@ -7,7 +7,7 @@ import { ensure, type Projection, type StoredEvent } from "../types.ts";
 const opened = (index: ProjectionIndex, event: StoredEvent): void => {
   const p = event.payload;
   const id = text(p, "id");
-  ensure(index.get("questions", [id]) === undefined, "duplicate-question");
+  ensure(index.get("questions", [id]) === undefined, "question-duplicate");
   index.put("questions", [id], {
     closed_at: null,
     ...(p.dependsOn === undefined ? {} : { dependencies: JSON.stringify(p.dependsOn) }),
@@ -46,7 +46,7 @@ const answered = (index: ProjectionIndex, event: StoredEvent): void => {
   if (event.kind === "question.answered" && row?.answer_at != null) {
     return;
   }
-  ensure(row?.answer_at == null, "duplicate-question-answer");
+  ensure(row?.answer_at == null, "question-answer-duplicate");
   const at = text(p, "answeredAt") ?? event.at;
   updateRow(index, "questions", [id], {
     answer_at: at,
@@ -80,5 +80,4 @@ export const QUESTIONS_PROJECTION: Projection = {
     "question.opened": opened,
     "session.left": left,
   },
-  tables: ["questions"],
 };

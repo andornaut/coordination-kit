@@ -1,107 +1,25 @@
-// Every configured app's work items: each work file on its app's default branch joined with its
-// store record, the inventory `work list` reads, with one work-file read per app and one read of
-// the store. `status` reads only the store views. Both are read-only, and neither reads Git history.
-import { basename } from "node:path";
-
-import { isMalformedAddress, resolveTargets, splitCrewKey } from "../core/address.ts";
-import type { Io } from "../core/cli/io.ts";
+// The `status` report: the pending questions, unread messages and stale wake servers an address
+// selects, and whether wakes are paused. It reads the store views and the configuration, never Git.
+import { resolveTargets, splitCrewKey } from "../core/address.ts";
 import { type Layout, loadLayout, rootApp } from "../core/configuration/layout.ts";
 import { workspaceWakePaused } from "../core/configuration/workspaceWake.ts";
-import { type GitRunner, readFilesAt } from "../core/git.ts";
-import { journalRenames } from "../store/context.ts";
 import type { QuestionView } from "../store/decisions/questions.ts";
 import type { UnreadMessage } from "../store/types.ts";
-import type { WorkRecord } from "../store/work-records/work.ts";
-import {
-  type App,
-  appNamed,
-  appOfCrewKey,
-  defaultBranchRef,
-  listApps,
-  workDirectory,
-} from "../work/apps.ts";
-import {
-  CONVENTION_FILE,
-  fieldIds,
-  type FrontMatterValue,
-  parseFrontMatter,
-} from "../workfiles/files.ts";
-import { workOwner } from "../workfiles/owner.ts";
+import { type App, appOfCrewKey } from "../work/apps.ts";
 import { readStoreWork, type StoreWorkSnapshot } from "./sources.ts";
 
-const STATUS_SCHEMA = 4;
+const STATUS_SCHEMA = 5;
+
 /** The error that made the store unavailable, kept out of the JSON report. */
 export const statusStoreFailure = Symbol("statusStoreFailure");
-
-export class StatusUsageError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "StatusUsageError";
-  }
-}
-
-interface AppStatus {
-  readonly app: string;
-  readonly name: string;
-  readonly path: string;
-  readonly checkout: string | null;
-  readonly crews: readonly string[];
-  readonly status: "available" | "unavailable";
-  readonly reason: string | null;
-  /** The default branch's commit; null without one. */
-  readonly main: string | null;
-}
-
-/** An item's milestone: its work file's status, advanced by its store record. */
-export type Milestone =
-  | "proposed"
-  | "approved"
-  | "in-progress"
-  | "ready"
-  | "done"
-  | "declined"
-  | "cancelled"
-  | "superseded";
-
-/** Milestones after which an item needs nothing more. */
-export const CLOSED: ReadonlySet<string> = new Set(["done", "declined", "cancelled", "superseded"]);
-
-export interface InventoryItem {
-  readonly app: string;
-  readonly id: string;
-  readonly title: string | null;
-  /** The work file's owner, else the owner the store recorded. */
-  readonly owner: string | null;
-  readonly milestone: Milestone;
-  readonly blocked: boolean;
-  /** When the store recorded the item's close; null while open or closed only in its work file. */
-  readonly closedAt: string | null;
-  /** The released commit `work close` recorded; null otherwise. */
-  readonly commit: string | null;
-  /** Whether the work file's `approved` names the user. */
-  readonly userOriginated: boolean;
-  /** The session the item is assigned to, or null. */
-  readonly assignee: string | null;
-  /** Whether a session ever took the item. */
-  readonly started: boolean;
-}
-
-/** Every configured app's items, open and closed. */
-export interface WorkInventory {
-  readonly root: string;
-  readonly store: StoreWorkSnapshot["state"];
-  readonly apps: readonly AppStatus[];
-  readonly items: readonly InventoryItem[];
-  readonly [statusStoreFailure]?: unknown;
-}
 
 /** The `status` report: what needs attention, read from the store and the configuration. */
 export interface StatusReport {
   readonly schema: typeof STATUS_SCHEMA;
   readonly root: string;
   readonly store: StoreWorkSnapshot["state"];
-  /** `APP` for the whole app, `APP/CREW` for one crew; null for every app. */
-  readonly filters: { readonly address: string | null };
+  /** Each `APP` for the whole app or `APP/CREW` for one crew; empty for every app. */
+  readonly filters: { readonly addresses: readonly string[] };
   readonly pendingQuestions: readonly QuestionView[];
   readonly unread: readonly UnreadMessage[];
   readonly staleServers: StoreWorkSnapshot["staleServers"];
@@ -109,257 +27,43 @@ export interface StatusReport {
   readonly complete: boolean;
   /** Whether workspace wakes are paused (`wake pause`). */
   readonly wakes: { readonly paused: boolean };
-}
-
-interface StatusContext {
-  readonly io: Pick<Io, "env">;
-  readonly git: GitRunner;
-}
-
-function text(value: FrontMatterValue | undefined): string | null {
-  return typeof value === "string" && value !== "" ? value : null;
+  readonly [statusStoreFailure]?: unknown;
 }
 
 /**
- * The milestone, first match wins: the store's close, a supersession (the work file's status or an
- * active work file whose `supersedes` names the item), the work file's closing status, then the
- * store's ready or start, then `approved`, else `proposed`.
+ * Whether the addresses select a crew: every crew without one, else for each address the one crew
+ * `APP/CREW` names in a multi-crew app or the crews of the app. A crew of no app belongs to the
+ * root app, if there is one.
  */
-export function milestone(
-  status: string | null,
-  record: WorkRecord | null,
-  superseded: boolean,
-): Milestone {
-  if (record?.finishedStatus != null) {
-    return record.finishedStatus;
-  }
-  if (status === "superseded" || superseded) {
-    return "superseded";
-  }
-  if (status === "done" || status === "declined" || status === "cancelled") {
-    return status;
-  }
-  if (record?.readyAt != null) {
-    return "ready";
-  }
-  if (record?.startedAt != null) {
-    return "in-progress";
-  }
-  return status === "approved" ? "approved" : "proposed";
-}
-
-function inventoryItem(
-  app: string,
-  id: string,
-  record: WorkRecord | null,
-  work: {
-    title: string | null;
-    owner: string | null;
-    status: string | null;
-    approved: string | null;
-    superseded: boolean;
-  },
-): InventoryItem {
-  const state = milestone(work.status, record, work.superseded);
-  const closed = CLOSED.has(state);
-  return {
-    app,
-    assignee: record?.assignee?.session ?? null,
-    blocked: !closed && record?.block != null,
-    closedAt: closed ? (record?.finishedAt ?? null) : null,
-    commit: record?.commit ?? null,
-    id,
-    milestone: state,
-    owner: work.owner ?? record?.owner ?? null,
-    started: record?.startedAt != null,
-    title: work.title,
-    userOriginated: /^user\b/i.test(work.approved ?? ""),
-  };
-}
-
-/** One item per work file on the app's default branch, with its store record. */
-function appItems(
-  git: GitRunner,
-  app: App,
-  storeWork: Pick<StoreWorkSnapshot, "records">,
-): InventoryItem[] {
-  const directory = workDirectory(app);
-  const files = readFilesAt(git, app.checkout!, defaultBranchRef(app), directory);
-  const works = [...files]
-    // Work files sit directly in the work directory; subdirectories hold index pages.
-    .filter(
-      ([path]) =>
-        path === `${directory}/${basename(path)}` &&
-        path.endsWith(".md") &&
-        basename(path) !== CONVENTION_FILE,
-    )
-    .sort(([left], [right]) => (left < right ? -1 : 1))
-    .map(([path, body]) => {
-      const fields = parseFrontMatter(body)?.fields ?? {};
-      return { fields, id: text(fields.id) ?? basename(path, ".md") };
-    });
-  const supersededBy = new Set<string>();
-  // A proposed file supersedes once a take started its item: the take approves it.
-  const started = (id: string) => storeWork.records.get(`${app.id}\n${id}`)?.startedAt != null;
-  for (const { fields, id } of works) {
-    const status = text(fields.status) ?? "proposed";
-    if (!["declined", "cancelled"].includes(status) && (status !== "proposed" || started(id))) {
-      for (const id of fieldIds(fields.supersedes)) {
-        supersededBy.add(id);
-      }
-    }
-  }
-  return works.map(({ fields, id }) =>
-    inventoryItem(app.id, id, storeWork.records.get(`${app.id}\n${id}`) ?? null, {
-      approved: text(fields.approved),
-      owner: workOwner(app, fields),
-      status: text(fields.status),
-      superseded: supersededBy.has(id),
-      title: text(fields.title),
-    }),
-  );
-}
-
-function readApp(
-  git: GitRunner,
-  app: App,
-  storeWork: StoreWorkSnapshot,
-): { readonly status: AppStatus; readonly items: InventoryItem[] } {
-  const base: AppStatus = {
-    app: app.id,
-    checkout: app.checkout,
-    crews: app.crews,
-    main: null,
-    name: app.name,
-    path: app.path,
-    reason: app.reason,
-    status: "unavailable",
-  };
-  if (app.reason !== null || app.checkout === null) {
-    return { items: [], status: base };
-  }
-  try {
-    const main =
-      git(app.checkout, ["for-each-ref", "--format=%(objectname)", defaultBranchRef(app)]).trim() ||
-      null;
-    const items = main === null ? [] : appItems(git, app, storeWork);
-    return { items, status: { ...base, main, reason: null, status: "available" } };
-  } catch (error) {
-    return {
-      items: [],
-      status: { ...base, reason: error instanceof Error ? error.message : String(error) },
-    };
-  }
-}
-
-/** Every configured app's items, open and closed, and the store records without a work file. */
-export function collectInventory(context: StatusContext, root: string): WorkInventory {
-  const layout = loadLayout(root);
-  const apps = listApps(context.git, layout, journalRenames(context.io.env, layout));
-  const named = (name: string) => {
-    try {
-      return appNamed(apps, name);
-    } catch {
-      return undefined;
-    }
-  };
-  const storeWork = readStoreWork(context.io.env, layout);
-  const reports = apps.map((app) => readApp(context.git, app, storeWork));
-  const listed = new Set(
-    reports.flatMap(({ items }) => items.map(({ app, id }) => `${app}\n${id}`)),
-  );
-  // A record whose work file left the default branch, or whose app cannot be read or is not
-  // configured. An app that is not configured, as after `app retire`, lists only its started and
-  // unfinished records.
-  const recordOnly = [...storeWork.records.values()].flatMap((record) => {
-    const configured = named(record.repository);
-    const app = configured?.id ?? record.repository;
-    const live = record.startedAt != null && record.finishedAt == null;
-    return listed.has(`${app}\n${record.id}`) || (configured === undefined && !live)
-      ? []
-      : [
-          inventoryItem(app, record.id, record, {
-            approved: null,
-            owner: null,
-            status: null,
-            superseded: false,
-            title: null,
-          }),
-        ];
-  });
-  const order = new Map(apps.map((app, index) => [app.id, index]));
-  const items = [...reports.flatMap(({ items }) => items), ...recordOnly].sort(
-    (left, right) =>
-      (order.get(left.app) ?? apps.length) - (order.get(right.app) ?? apps.length) ||
-      left.app.localeCompare(right.app) ||
-      (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
-  );
-  return {
-    apps: reports.map(({ status }) => status),
-    items,
-    root: layout.root,
-    store: storeWork.state,
-    ...(storeWork.failure === undefined ? {} : { [statusStoreFailure]: storeWork.failure }),
-  };
-}
-
-/**
- * The selected apps and, for `APP/CREW` of a multi-crew app, the crew whose items are kept. `APP`
- * and a single-crew app select the whole app.
- */
-function selectScope<T extends ScopeApp>(
+function scopeOf(
   layout: Layout,
-  apps: readonly T[],
-  address: string | null,
-): { apps: ReadonlySet<T>; crew: string | null } {
-  if (address === null) {
-    return { apps: new Set(apps), crew: null };
-  }
-  let keys: string[];
-  try {
-    keys = resolveTargets(layout.config.apps, address);
-  } catch (error) {
-    if (isMalformedAddress(error)) {
-      throw new StatusUsageError(error.message);
-    }
-    throw error;
-  }
+  apps: readonly Pick<App, "id" | "crews">[],
+  addresses: readonly string[],
+): (crew: string) => boolean {
+  const scopes = addresses.map((address) => addressScope(layout, apps, address));
+  return (crew) => scopes.length === 0 || scopes.some((inScope) => inScope(crew));
+}
+
+function addressScope(
+  layout: Layout,
+  apps: readonly Pick<App, "id" | "crews">[],
+  address: string,
+): (crew: string) => boolean {
+  const keys = resolveTargets(layout.config.apps, address);
   const app = apps.find(({ id }) => id === splitCrewKey(keys[0]!).app)!;
-  const whole = app.crews.every((crew) => keys.includes(crew));
-  return { apps: new Set([app]), crew: whole ? null : keys[0]! };
-}
-
-type ScopeApp = Pick<App, "id" | "crews" | "renames">;
-
-/** Which store records the address selects. */
-interface Scope {
-  /** Whether the crew is selected; a crew of no app belongs to the root app, if there is one. */
-  readonly inScope: (crew: string) => boolean;
-}
-
-function scopeOf(layout: Layout, apps: readonly ScopeApp[], address: string | null): Scope {
-  const selected = selectScope(layout, apps, address);
-  // Requests and records whose owner belongs to no app read as the root app's, if there is one.
+  if (!app.crews.every((crew) => keys.includes(crew))) {
+    return (crew) => crew === keys[0];
+  }
   const rootId = rootApp(layout);
-  const appAtRoot = apps.find((app) => app.id === rootId);
-  const appOfCrew = (crew: string) => appOfCrewKey(apps, crew) ?? appAtRoot;
-  const appInScope = (crew: string) => {
-    const app = appOfCrew(crew);
-    return app !== undefined && selected.apps.has(app) ? app : undefined;
-  };
-  const inScope = (crew: string) =>
-    address === null ||
-    (selected.crew === null ? appInScope(crew) !== undefined : selected.crew === crew);
-  return { inScope };
+  return (crew) => (appOfCrewKey(apps, crew)?.id ?? rootId) === app.id;
 }
 
 /** The pending questions, unread messages and stale wake servers the scope selects. */
 function storeViews(
-  scope: Scope,
+  inScope: (crew: string) => boolean,
   storeWork: StoreWorkSnapshot,
   configured: ReadonlySet<string>,
 ): Pick<StatusReport, "pendingQuestions" | "staleServers" | "unread"> {
-  const { inScope } = scope;
   return {
     pendingQuestions: storeWork.questions.filter(
       ({ crew, state }) => state === "pending" && inScope(crew),
@@ -372,42 +76,25 @@ function storeViews(
   };
 }
 
-/**
- * The pending questions, unread messages and stale wake servers the address
- * selects, and whether wakes are paused, read from the store and the configuration alone: no Git
- * command runs.
- */
-export function collectStatus(
-  context: Pick<StatusContext, "io">,
-  root: string,
-  address: string | null,
-): StatusReport {
+/** The `status` report of the crews `addresses` select, or of every crew without one. */
+export function collectStatus(root: string, addresses: readonly string[] = []): StatusReport {
   const layout = loadLayout(root);
   const apps = Object.entries(layout.config.apps)
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
     .map(([id, entry]) => ({ crews: entry.crews, id }));
-  const storeWork = readStoreWork(context.io.env, layout);
+  const storeWork = readStoreWork(layout);
   return {
     ...storeViews(
-      scopeOf(layout, apps, address),
+      scopeOf(layout, apps, addresses),
       storeWork,
       new Set(apps.flatMap(({ crews }) => crews)),
     ),
     complete: storeWork.state.status !== "unavailable",
-    filters: { address },
+    filters: { addresses },
     root: layout.root,
     schema: STATUS_SCHEMA,
     store: storeWork.state,
     wakes: { paused: workspaceWakePaused(layout) },
+    ...(storeWork.failure === undefined ? {} : { [statusStoreFailure]: storeWork.failure }),
   };
-}
-
-/** True when the store or any selected app could not be read. */
-export function incomplete(report: {
-  readonly store: WorkInventory["store"];
-  readonly apps: readonly AppStatus[];
-}): boolean {
-  return (
-    report.store.status === "unavailable" || report.apps.some((app) => app.status === "unavailable")
-  );
 }

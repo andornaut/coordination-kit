@@ -31,7 +31,7 @@ const fields: Record<string, string[]> = {
 };
 
 /** Whether entries of `kind` cross the repository boundary. */
-export function isShared(kind: string): boolean {
+function isShared(kind: string): boolean {
   return Object.hasOwn(fields, kind);
 }
 

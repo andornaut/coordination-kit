@@ -1,5 +1,6 @@
 // Each message's wake attempts and their safe blockers. Blocker and reason text is validated
 // before it is stored or printed, so nothing private reaches the projection.
+import { isRecord } from "../../core/validate.ts";
 import type { ProjectionIndex } from "../projectionIndex.ts";
 import { secretShape } from "../secrets.ts";
 import {
@@ -14,12 +15,6 @@ const CODE = /^[a-z][a-z0-9-]{0,95}$/;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/;
 const BLOCKER_KINDS = ["question", "registry", "wake"];
 
-function record(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 export function safeWakeReason(input: unknown, fallback: string): string {
   return typeof input === "string" && CODE.test(input) && secretShape(input) === null
     ? input
@@ -30,10 +25,9 @@ function safeId(value: unknown): value is string {
   return typeof value === "string" && ID.test(value) && secretShape(value) === null;
 }
 
-export function safeWakeBlocker(input: unknown, owner: string): WakeBlocker | null {
-  const value = record(input);
+export function safeWakeBlocker(value: unknown, owner: string): WakeBlocker | null {
   if (
-    value === null ||
+    !isRecord(value) ||
     value.owner !== owner ||
     !CREW.test(owner) ||
     typeof value.kind !== "string" ||
@@ -93,5 +87,4 @@ export const MESSAGE_WAKE_PROJECTION: Projection = {
     },
     "wake.refused": exactMessages,
   },
-  tables: ["message_wakes"],
 };

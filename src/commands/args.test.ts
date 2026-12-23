@@ -25,7 +25,7 @@ describe("the verb wrapper", () => {
     expect(await run({}, root, ...argv, option, value)).toEqual({
       code: EXIT_USAGE,
       err:
-        `coordination-kit: ${option} must be given once\n` +
+        `coordination-kit: ${option} is given more than once\n` +
         `Hint: run coordination-kit ${command} --help\n`,
       out: "",
     });
@@ -37,7 +37,7 @@ describe("the verb wrapper", () => {
     expect(await run({}, root, "msg", "inbox", flag, flag)).toEqual({
       code: EXIT_USAGE,
       err:
-        `coordination-kit: ${flag} must be given once\n` +
+        `coordination-kit: ${flag} is given more than once\n` +
         "Hint: run coordination-kit msg inbox --help\n",
       out: "",
     });
@@ -63,7 +63,7 @@ describe("the verb wrapper", () => {
   });
 
   it.each([
-    [["a", "/DO_NOT_PRINT"], "expected at most 1 positional argument(s)"],
+    [["-x/DO_NOT_PRINT"], "unknown option -x"],
     [["--state"], "--state needs a value"],
   ] as const)(
     "names the problem with malformed arguments %j without repeating them",
@@ -86,13 +86,56 @@ describe("the verb wrapper", () => {
     });
   });
 
-  it("prints text by default, and refuses a --format other than json or text", async () => {
+  it.each(["answer", "cancel"])("names a missing positional ID of question %s", async (verb) => {
+    const { root } = makeFixture();
+    expect(await run({}, root, "question", verb, "--text", "x", "--reason", "x")).toMatchObject({
+      code: EXIT_USAGE,
+    });
+    const option = verb === "answer" ? "--text" : "--reason";
+    expect(await run({}, root, "question", verb, option, "x")).toEqual({
+      code: EXIT_USAGE,
+      err: `coordination-kit: ID is required\nHint: run coordination-kit question ${verb} --help\n`,
+      out: "",
+    });
+  });
+
+  it.each([
+    [["work", "show"], "WORK"],
+    [["msg", "close", "--evidence", "commit:abc"], "ID"],
+    [["crew", "rename", "archies-dog-walks/tech"], "APP/NEW"],
+    [["harness", "extension"], "HARNESS"],
+  ] as const)("names the missing positional argument of %j", async (argv, name) => {
+    const { root } = makeFixture();
+    expect(await run({}, root, ...argv)).toEqual({
+      code: EXIT_USAGE,
+      err:
+        `coordination-kit: ${name} is required\n` +
+        `Hint: run coordination-kit ${argv.slice(0, 2).join(" ")} --help\n`,
+      out: "",
+    });
+  });
+
+  it.each([
+    ["crew", "leave"],
+    ["work", "list"],
+  ])("gives one message for a second positional argument to %s %s", async (...command) => {
+    const { root } = makeFixture();
+    expect(await run({}, root, ...command, "a", "/DO_NOT_PRINT")).toEqual({
+      code: EXIT_USAGE,
+      err:
+        "coordination-kit: unexpected argument\n" +
+        `Hint: run coordination-kit ${command.join(" ")} --help\n`,
+      out: "",
+    });
+  });
+
+  it("prints text by default, and refuses a --format other than text or json", async () => {
     const { root } = makeFixture();
     for (const format of ["markdown", "html"]) {
       // eslint-disable-next-line no-await-in-loop
       expect(await runCli(root, {}, ["status", "--format", format])).toMatchObject({
         code: EXIT_USAGE,
-        err: "coordination-kit: --format must be json or text\nHint: run coordination-kit --help\n",
+        err: "coordination-kit: --format must be text or json\nHint: run coordination-kit --help\n",
         out: "",
       });
     }
@@ -100,7 +143,7 @@ describe("the verb wrapper", () => {
     const text = await status();
     expect(text).toMatchObject({ code: EXIT_OK, json: null });
     expect(await status("--format", "text")).toEqual(text);
-    expect((await status("--format=json")).json).toMatchObject({ schema: 4 });
+    expect((await status("--format=json")).json).toMatchObject({ schema: 5 });
   });
 
   it("names an unknown command word and accepts --help anywhere before --", async () => {
@@ -128,8 +171,8 @@ describe("the verb wrapper", () => {
       // eslint-disable-next-line no-await-in-loop
       expect(await run({}, root, ...argv)).toEqual(help);
     }
-    // After --, --help is the item argument.
-    expect((await run({}, root, "work", "close", "--", "--help")).code).toBe(EXIT_REFUSED);
+    // After --, --help is the item argument, which is malformed as one.
+    expect((await run({}, root, "work", "close", "--", "--help")).err).toContain("WORK must be ");
   });
 
   it("reports a verb's failures by the one exit-code rule", async () => {
@@ -145,14 +188,15 @@ describe("the verb wrapper", () => {
     const cases = [
       [new Error("unexpected"), EXIT_INVALID, "coordination-kit: unexpected\n"],
       [new StoreError("journal-busy"), EXIT_INVALID, "coordination-kit: journal-busy\n"],
-      [new StoreError("not-owner"), EXIT_REFUSED, '{"error":"not-owner"}\n'],
+      // A refusal is `REASON (CODE)`, or the code alone, in text.
+      [new StoreError("owner-mismatch"), EXIT_REFUSED, "coordination-kit: owner-mismatch\n"],
       [
         new ReasonedStoreError("session-unknown", "nobody"),
         EXIT_REFUSED,
-        '{"error":"session-unknown","reason":"nobody"}\n',
+        "coordination-kit: nobody (session-unknown)\n",
       ],
       [
-        new Usage("--example must be one of a, b", { kind: "missing", name: "example" }),
+        new Usage("--example must be one of a, b"),
         EXIT_USAGE,
         "coordination-kit: --example must be one of a, b\nHint: run coordination-kit x run --help\n",
       ],

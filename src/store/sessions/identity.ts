@@ -59,16 +59,11 @@ export function callerUnbound(): StoreError {
   );
 }
 
-/** The conversation ID per harness variable that is set. */
-function sessionIds(env: NodeJS.ProcessEnv): Partial<Record<Harness, string>> {
-  const ids: Partial<Record<Harness, string>> = {};
-  for (const [harness, name] of Object.entries(CONVERSATION_VARIABLES) as [Harness, string][]) {
-    const value = env[name];
-    if (value !== undefined && value !== "") {
-      ids[harness] = value;
-    }
-  }
-  return ids;
+/** The harness and conversation ID of each harness variable that is set. */
+function sessionIds(env: NodeJS.ProcessEnv): [Harness, string][] {
+  return (Object.entries(CONVERSATION_VARIABLES) as [Harness, string][]).flatMap(
+    ([harness, name]) => (env[name] ? [[harness, env[name]] as [Harness, string]] : []),
+  );
 }
 
 /** The harness and conversation ID of the calling session, or null for a plain shell. */
@@ -77,7 +72,7 @@ export function sessionOf(
   layout?: Layout,
   verifiedHook?: Frontend & { readonly crew: string },
 ): { readonly harness: Harness; readonly conversation: string; readonly crew?: string } | null {
-  const entries = Object.entries(sessionIds(env)) as [Harness, string][];
+  const entries = sessionIds(env);
   const ancestor = mistralAncestor();
   if (env.VIBE_SESSION === "1" || ancestor !== null || verifiedHook !== undefined) {
     if (entries.length !== 0) {
@@ -100,7 +95,7 @@ export function sessionOf(
   if (entries.length > 1) {
     throw new StoreError("caller-ambiguous");
   }
-  const [[harness, conversation]] = entries as [[Harness, string]];
+  const [harness, conversation] = entries[0]!;
   return { conversation, harness };
 }
 
@@ -192,34 +187,30 @@ export function callerIn(
 }
 
 /**
- * Refuse with `code` unless `actor` is the operator or a session of a crew `allowed` accepts; the
- * reason names the operator and `app`, when there is one.
+ * Refuse with `caller-unauthorized` unless `actor` is the operator or a session of a crew `allowed` accepts; the
+ * reason names the operator and `app`, when there is one, after `command` when given.
  */
 export function authorizeCaller(
   actor: Actor,
   allowed: (crew: string) => boolean,
-  code: string,
   app: string | null,
+  command?: string,
 ): void {
   if (isOperator(actor) || (actor.crew !== null && allowed(actor.crew))) {
     return;
   }
+  const who = app === null ? "run as the operator" : `run as the operator or a session of ${app}`;
   throw new ReasonedStoreError(
-    code,
-    app === null ? "run as the operator" : `run as the operator or a session of ${app}`,
+    "caller-unauthorized",
+    command === undefined ? who : `${command} is not authorized: ${who}`,
   );
 }
 
 /**
  * Refuse a caller that may not act on another session: only the operator or a session of the app
- * at `.` may. Any other caller is refused with `crew-not-authorized`.
+ * at `.` may. Any other caller is refused with `caller-unauthorized`.
  */
 export function rootCaller(layout: Layout, actor: Actor): void {
   const root = rootApp(layout);
-  authorizeCaller(
-    actor,
-    (crew) => root !== null && parseAddress(crew).app === root,
-    "crew-not-authorized",
-    root,
-  );
+  authorizeCaller(actor, (crew) => root !== null && parseAddress(crew).app === root, root);
 }

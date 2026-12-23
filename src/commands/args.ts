@@ -1,7 +1,6 @@
-// What the command handlers share: the one option parser, the one verb wrapper
-// for the store, `work` and `graph` verbs, reading parsed values, and the one exit-code rule that
-// turns an error into its exit code and stderr. The real clock is read here and in the entry
-// points only.
+// What the command handlers share: the one option parser, the one verb wrapper, reading parsed
+// values, and the one exit-code rule that turns an error into its exit code and stderr. The real
+// clock is read here and in the entry points only.
 import { parseArgs } from "node:util";
 
 import { ForgeError } from "../adapters/forge/types.ts";
@@ -15,13 +14,15 @@ import {
   type Handler,
   type Io,
   print,
+  type Rendered,
 } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
 import type { Clock } from "../core/clock.ts";
 import { ConfigInvalid, ConfigMissing } from "../core/configuration/layout.ts";
+import { CONVERSATION_ID_PATTERN } from "../core/validate.ts";
 import { RegistryCrewUnconfigured, RegistryInvalid, RevisionConflict } from "../registry/store.ts";
-import { StatusUsageError } from "../status/collect.ts";
 import { DetailedStoreError, type JsonObject, reasonLine, StoreError } from "../store/types.ts";
+import { SYNC_TRANSIENT_CODES } from "../work/journalSync.ts";
 
 export type Values = Record<string, string | boolean | string[] | undefined>;
 
@@ -30,81 +31,98 @@ type Parsed<O extends Options> = ReturnType<
   typeof parseArgs<{ options: O; strict: true }>
 >["values"];
 
-type UsageProblem =
-  | "unknown-option"
-  | "option-value"
-  | "unexpected-positional"
-  | "positional-count"
-  | "blank-positional"
-  | { readonly kind: "repeated" | "missing" | "blank"; readonly name: string };
+/** A usage error: bad arguments, reported with exit 2. Its message never repeats a value. */
+export class Usage extends Error {}
 
-/** A usage error with an optional cause suitable for public guidance. */
-export class Usage extends Error {
-  readonly problem: UsageProblem | undefined;
+/** The name of the option token `token`: the text before `=`, never a value. */
+export function optionName(token: string): string {
+  return token.startsWith("--") ? token.split("=")[0]! : token.slice(0, 2);
+}
 
-  constructor(message?: string, problem?: UsageProblem) {
-    super(message);
-    this.problem = problem;
+/** The first option of `args` that `options` does not declare, by name; "" when none is found. */
+function unknownOption(options: Options, args: readonly string[]): string {
+  for (const [index, token] of args.entries()) {
+    if (token === "--") {
+      break;
+    }
+    // A token after a string option is its value, whatever it looks like.
+    const value = options[args[index - 1]?.slice(2) ?? ""]?.type === "string";
+    if (token.startsWith("-") && token !== "-" && !value) {
+      const name = optionName(token);
+      if (!name.startsWith("--") || options[name.slice(2)] === undefined) {
+        return ` ${name}`;
+      }
+    }
   }
+  return "";
 }
 
 /**
  * The parser's problem as a usage error. Its message is curated: the parser's own message can
  * repeat a supplied value.
  */
-function parserUsage(error: unknown): Usage {
+function parserUsage(error: unknown, options: Options, args: readonly string[]): Usage {
   const code = error instanceof Error && "code" in error ? error.code : undefined;
   switch (code) {
     case "ERR_PARSE_ARGS_UNKNOWN_OPTION":
-      return new Usage("unknown option", "unknown-option");
+      return new Usage(`unknown option${unknownOption(options, args)}`);
     case "ERR_PARSE_ARGS_INVALID_OPTION_VALUE": {
       // The parser's message names the option before any value: `Option '[-x, ]--NAME...`.
       const name = /^Option '(?:-[A-Za-z], )?--([a-z][a-z0-9-]*)/.exec(
         (error as Error).message,
       )?.[1];
       if (name === undefined) {
-        return new Usage("an option is missing its value or takes none", "option-value");
+        return new Usage("an option is missing its value or takes none");
       }
       return /does not take an argument/.test((error as Error).message)
-        ? new Usage(`--${name} takes no value`, "option-value")
-        : new Usage(`--${name} needs a value`, "option-value");
+        ? new Usage(`--${name} takes no value`)
+        : new Usage(`--${name} needs a value`);
     }
     case "ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL":
-      return new Usage("unexpected positional argument", "unexpected-positional");
+      return new Usage("unexpected argument");
     default:
       return new Usage();
   }
 }
 
 /** The one hint line: the help of the command, or the top-level help without one. */
-export function helpHint(command: string | null): string {
+function helpHint(command: string | null): string {
   return `Hint: run coordination-kit ${command === null ? "" : `${command} `}--help\n`;
 }
 
 /**
  * The one usage-error printer. It prints `coordination-kit: MESSAGE`, where MESSAGE is the error's
  * own message as one printable line, such as `--state must be open or closed`, or `invalid arguments`
- * without one, then one hint line naming the command's help, and returns 2. `options` is the
- * command's option table; the hint names only its help.
+ * without one, then one hint line naming the help of the command, or the top-level help for null,
+ * and returns 2.
  */
-export function usage(
-  io: Io,
-  command: string | null,
-  options: Options,
-  error: unknown,
-  help = helpHint(command),
-): number {
+export function usage(io: Io, command: string | null, error: unknown): number {
   const message = reasonLine(errorMessage(error)) || "invalid arguments";
-  io.err(`coordination-kit: ${message}\n${help}`);
+  io.err(`coordination-kit: ${message}\n${helpHint(command)}`);
   return EXIT_USAGE;
 }
 
-/** A blank option value; `id` names the positional ID. */
-function blankOption(name: string): Usage {
-  return new Usage(name === "id" ? "the ID is blank" : `--${name} is blank`, {
-    kind: "blank",
-    name,
-  });
+/**
+ * The one check of an argument's form: `value` when `valid` accepts it, else the usage error
+ * `WHAT must be FORM`, which never repeats the value. WHAT names the option (`--harness`) or the
+ * positional argument (`WORK`); FORM is the accepted form, such as `claude or codex`. Exit 3 is for
+ * a well-formed value that is refused.
+ */
+export function wellFormed(
+  what: string,
+  value: string,
+  valid: RegExp | ((value: string) => boolean),
+  form: string,
+): string {
+  if (!(typeof valid === "function" ? valid(value) : valid.test(value))) {
+    throw new Usage(`${what} must be ${form}`);
+  }
+  return value;
+}
+
+/** A conversation ID given as `what`: a lowercase UUID. */
+export function conversationId(what: string, value: string): string {
+  return wellFormed(what, value, CONVERSATION_ID_PATTERN, "a conversation ID, a lowercase UUID");
 }
 
 /** Refuse a blank string option value, including any entry of a repeated option. */
@@ -112,7 +130,7 @@ export function refuseBlankValues(values: Values): void {
   for (const [name, value] of Object.entries(values)) {
     const entries = Array.isArray(value) ? value : [value];
     if (entries.some((entry) => typeof entry === "string" && entry.trim() === "")) {
-      throw blankOption(name);
+      throw new Usage(name === "id" ? "the ID is blank" : `--${name} is blank`);
     }
   }
 }
@@ -122,83 +140,55 @@ export const systemClock: Clock = () => new Date();
 
 /**
  * Parse `args` strictly against `options`: an unknown option, a missing option value, a
- * single-value option given more than once, or a positional count other than `positionals` (none
- * for `"several"`) throws `Usage`. Options declared `multiple` repeat.
+ * single-value option given more than once, a missing positional argument or one too many throws
+ * `Usage`. Options declared `multiple` repeat. `positionals` names the positional arguments as the
+ * help forms do: `NAME` is required, `[NAME]` optional, `NAME...` one or more and `[NAME...]` any
+ * number. An ID descriptor in `options` takes one more leading argument, as `values.id`.
  */
 export function parseOptions<const O extends Options>(
   options: O,
   args: readonly string[],
-  positionals: number | "several" = 0,
+  positionals: readonly string[] = [],
 ): { readonly values: Parsed<O>; readonly positionals: string[] } {
   // An ID descriptor names the first positional argument, never a flag.
   const { id, ...flags } = options;
   let parsed;
   try {
     parsed = parseArgs({
-      allowPositionals: positionals !== 0 || id !== undefined,
+      allowPositionals: positionals.length > 0 || id !== undefined,
       args: [...args],
       options: flags,
       strict: true,
       tokens: true,
     });
   } catch (error) {
-    throw parserUsage(error);
+    throw parserUsage(error, flags, args);
   }
   const seen = new Set<string>();
   for (const token of parsed.tokens) {
     if (token.kind === "option" && options[token.name]?.multiple !== true) {
       if (seen.has(token.name)) {
-        throw new Usage(`--${token.name} must be given once`, {
-          kind: "repeated",
-          name: token.name,
-        });
+        throw new Usage(`--${token.name} is given more than once`);
       }
       seen.add(token.name);
     }
   }
-  if (positionals === "several") {
-    if (parsed.positionals.length === 0) {
-      throw new Usage("expected at least 1 positional argument", "positional-count");
-    }
-    return { positionals: parsed.positionals, values: parsed.values as Parsed<O> };
-  }
-  if (id !== undefined && parsed.positionals.length === positionals + 1) {
+  const required = positionals.filter((name) => !name.startsWith("["));
+  const most = positionals.some((name) => name.includes("...")) ? Infinity : positionals.length;
+  if (id !== undefined && parsed.positionals.length === most + 1) {
     (parsed.values as Values).id = parsed.positionals.shift()!;
   }
-  if (parsed.positionals.length !== positionals) {
-    // An ID descriptor's positional is optional.
-    const count = id === undefined ? `${positionals}` : `at most ${positionals + 1}`;
-    throw new Usage(`expected ${count} positional argument(s)`, "positional-count");
+  if (parsed.positionals.length < required.length) {
+    const missing = required[parsed.positionals.length]!.replace("...", "");
+    throw new Usage(`${missing} is required`);
+  }
+  if (parsed.positionals.length > most) {
+    throw new Usage("unexpected argument");
+  }
+  if (parsed.positionals.some((value) => value.trim() === "")) {
+    throw new Usage("a positional argument is blank");
   }
   return { positionals: parsed.positionals, values: parsed.values as Parsed<O> };
-}
-
-/** Parse `args` with at most one positional argument, such as an optional address. */
-export function optionalPositional<const O extends Options>(
-  options: O,
-  args: readonly string[],
-): { readonly values: Parsed<O>; readonly positional: string | null } {
-  let parsed;
-  try {
-    parsed = parseOptions(options, args, 1);
-  } catch (error) {
-    if (!(error instanceof Usage) || error.problem !== "positional-count") {
-      throw error;
-    }
-    try {
-      parsed = parseOptions(options, args, 0);
-    } catch (error) {
-      if (error instanceof Usage && error.problem === "positional-count") {
-        throw new Usage("expected at most 1 positional argument(s)", "positional-count");
-      }
-      throw error;
-    }
-  }
-  const positional = parsed.positionals[0] ?? null;
-  if (positional !== null && positional.trim() === "") {
-    throw new Usage("a positional argument is blank", "blank-positional");
-  }
-  return { positional, values: parsed.values };
 }
 
 /**
@@ -208,11 +198,11 @@ export function optionalPositional<const O extends Options>(
 export type Outcome = "problems" | Error | undefined;
 
 /**
- * The one wrapper for the store, `work` and `graph` verbs. It parses with `parseOptions`, also
- * refusing a blank option value or positional, builds the context and runs `action`. The result
- * prints as `render` gives it, or as one JSON line for `--format json`. It exits 0, or by its
- * `outcome`: 1 with nothing on stderr for `"problems"`, or an error reported by `fail`. A `Usage`
- * error prints through `usage` and exits 2; any other error goes to `fail`.
+ * The one wrapper of the verbs. It parses with `parseOptions`, also refusing a blank option value
+ * or positional, builds the context and runs `action`. The result prints as `render` gives it, or
+ * as one JSON line for `--format json`. It exits 0, or by its `outcome`: 1 with nothing on stderr
+ * for `"problems"`, or an error reported by `fail`. A `Usage` error prints through `usage` and
+ * exits 2; any other error goes to `fail`.
  */
 export function verbFamily<C>(
   contextOf: (io: Io, root: string) => C,
@@ -220,26 +210,18 @@ export function verbFamily<C>(
   command: string,
   options: Options,
   action: (context: C, values: Values, positionals: readonly string[]) => Result,
-  render: (result: Awaited<Result>) => string,
-  positionals?: number | "optional" | "several",
+  render: (result: Awaited<Result>) => string | Rendered,
+  positionals?: readonly string[],
   outcome?: (result: Awaited<Result>) => Outcome,
 ) => Handler {
-  return (command, options, action, render, positionals = 0, outcome) =>
+  return (command, options, action, render, positionals = [], outcome) =>
     async (io, root, args) => {
       let parsed;
       try {
-        if (positionals === "optional") {
-          const { positional, values } = optionalPositional(options, args);
-          parsed = { positionals: positional === null ? [] : [positional], values };
-        } else {
-          parsed = parseOptions(options, args, positionals);
-        }
+        parsed = parseOptions(options, args, positionals);
         refuseBlankValues(parsed.values as Values);
-        if (parsed.positionals.some((value) => value.trim() === "")) {
-          throw new Usage("a positional argument is blank", "blank-positional");
-        }
       } catch (error) {
-        return usage(io, command, options, error);
+        return usage(io, command, error);
       }
       try {
         const result = await action(
@@ -252,11 +234,9 @@ export function verbFamily<C>(
         if (after === undefined) {
           return EXIT_OK;
         }
-        return after === "problems"
-          ? EXIT_INVALID
-          : fail(io, after, (error) => usage(io, command, options, error));
+        return after === "problems" ? EXIT_INVALID : fail(io, after, command);
       } catch (error) {
-        return fail(io, error, (error) => usage(io, command, options, error));
+        return fail(io, error, command);
       }
     };
 }
@@ -269,7 +249,8 @@ export function text(values: Values, key: string): string | undefined {
 export function required(values: Values, key: string): string {
   const value = text(values, key);
   if (value === undefined) {
-    throw new Usage(`--${key} is required`, { kind: "missing", name: key });
+    // An ID descriptor names the first positional argument.
+    throw new Usage(key === "id" ? "ID is required" : `--${key} is required`);
   }
   return value;
 }
@@ -309,22 +290,20 @@ export function errorMessage(error: unknown): string {
  * could not read every source.
  * They exit 1, not 3.
  */
-export const TRANSIENT_CODES: ReadonlySet<string> = new Set([
+const TRANSIENT_CODES: ReadonlySet<string> = new Set([
   "ai-review-provider-failure",
   "app-git-failed",
   "config-conflict",
   "forge-cli-unavailable",
   "forge-request-failed",
-  "journal-busy",
   "registry-conflict",
   "registry-unavailable",
   "status-incomplete",
-  "work-push-unconfirmed",
-  "work-remote-unreachable",
+  ...SYNC_TRANSIENT_CODES,
 ]);
 
 /** How the one exit-code rule reports an error. */
-export type Failure =
+type Failure =
   | { readonly exit: typeof EXIT_USAGE }
   | {
       readonly exit: typeof EXIT_REFUSED;
@@ -349,7 +328,7 @@ function refusalOf(
       : { code: error.code, ...details };
   }
   if (error instanceof AddressError) {
-    return { code: "address-unknown" };
+    return { code: "address-unknown", reason: reasonLine(error.address) };
   }
   if (error instanceof ConfigMissing) {
     return { code: "config-missing", reason: reasonLine(error.path) };
@@ -382,7 +361,7 @@ function refusalOf(
  * after it without an error.
  */
 export function classify(error: unknown): Failure {
-  if (error instanceof Usage || error instanceof StatusUsageError || isMalformedAddress(error)) {
+  if (error instanceof Usage || isMalformedAddress(error)) {
     return { exit: EXIT_USAGE };
   }
   const refusal = refusalOf(error);
@@ -396,23 +375,31 @@ export function classify(error: unknown): Failure {
   return { exit: EXIT_REFUSED, ...refusal };
 }
 
-/** Print a refusal as the one stderr line `{"error":CODE,...}` and return 3. */
-export function refuse(io: Io, code: string, details: JsonObject = {}): number {
-  io.err(`${JSON.stringify({ error: code, ...details })}\n`);
+/**
+ * Print a refusal on stderr and return 3: `coordination-kit: REASON (CODE)`, or
+ * `coordination-kit: CODE` without a reason, and for `--format json` the one line
+ * `{"error":CODE,...}`.
+ */
+function refuse(io: Io, code: string, details: JsonObject = {}): number {
+  if (io.format === "json") {
+    io.err(`${JSON.stringify({ error: code, ...details })}\n`);
+  } else {
+    const { reason } = details;
+    io.err(`coordination-kit: ${typeof reason === "string" ? `${reason} (${code})` : code}\n`);
+  }
   return EXIT_REFUSED;
 }
 
 /**
- * Report `error` by the one exit-code rule and return its exit code: `printUsage` prints a usage
- * error (by default `usage` without a command) and returns 2; a refusal is its one JSON stderr
- * line; anything else prints `coordination-kit: MESSAGE`, or `coordination-kit: CODE[: REASON]`
- * for a transient refusal.
+ * Report `error` by the one exit-code rule and return its exit code: a usage error prints through
+ * `usage` for `command` and returns 2; a refusal is its one stderr line; anything else prints
+ * `coordination-kit: MESSAGE`, or `coordination-kit: CODE[: REASON]` for a transient refusal.
  */
-export function fail(io: Io, error: unknown, printUsage?: (error: unknown) => number): number {
+export function fail(io: Io, error: unknown, command: string | null = null): number {
   const failure = classify(error);
   switch (failure.exit) {
     case EXIT_USAGE:
-      return printUsage === undefined ? usage(io, null, {}, error) : printUsage(error);
+      return usage(io, command, error);
     case EXIT_REFUSED:
       return refuse(io, failure.code, {
         ...(failure.reason === undefined ? {} : { reason: failure.reason }),

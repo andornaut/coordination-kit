@@ -36,7 +36,7 @@ export type FindingCode =
   | "session-uuid"
   | "status-invalid"
   | "supersedes-missing"
-  | "work-dir-missing";
+  | "work-files-missing";
 
 export interface Finding {
   readonly path: string;
@@ -59,7 +59,7 @@ const PRIVATE_TEXT_MESSAGES: Readonly<Record<PrivateText, string>> = {
 const KNOWN_FIELDS: ReadonlySet<string> = new Set([...REQUIRED_FIELDS, ...OPTIONAL_FIELDS]);
 
 /**
- * Why a work file's `owner` is invalid, or null: it must be an address, `APP` or `APP/CREW`, and
+ * Why a work file's `crew` is invalid, or null: it must be an address, `APP` or `APP/CREW`, and
  * with the app known, name one of its crews.
  */
 function ownerProblem(owner: FrontMatterValue, app: OwnerApp | undefined): string | null {
@@ -67,7 +67,7 @@ function ownerProblem(owner: FrontMatterValue, app: OwnerApp | undefined): strin
     return "crew must be an address: APP or APP/CREW";
   }
   if (app !== undefined && ownerAddress(app, owner) === null) {
-    return `crew must name one crew of ${app.id}: ${app.id}/CREW, or ${app.id} for a single-crew app`;
+    return `crew must name one crew of ${app.id}: ${app.id}/CREW, or ${app.id} for its default crew`;
   }
   return null;
 }
@@ -86,7 +86,10 @@ function frontMatterFindings(file: WorkFile, app: OwnerApp | undefined): Finding
   for (const key of REQUIRED_FIELDS) {
     const value = fields[key];
     if (value === undefined) {
-      findings.push({ code: "field-missing", message: `${key} is required`, path });
+      // A key on a malformed line already has its problem.
+      if (!file.frontMatter.malformed.includes(key)) {
+        findings.push({ code: "field-missing", message: `${key} is required`, path });
+      }
     } else if (typeof value !== "string" || value === "") {
       findings.push({ code: "field-invalid", message: `${key} must be a non-empty value`, path });
     }
@@ -154,7 +157,7 @@ function frontMatterFindings(file: WorkFile, app: OwnerApp | undefined): Finding
 
 /**
  * The front-matter and field findings of one work file, the rules `work sync` applies before it
- * shares an item: front matter, required and known fields, `owner`, `id` and `status`.
+ * shares an item: front matter, required and known fields, `crew`, `id` and `status`.
  */
 export function workFileFieldFindings(file: WorkFile, app: OwnerApp): Finding[] {
   return frontMatterFindings(file, app).filter((finding) => finding.code !== "decision-invalid");
@@ -175,7 +178,7 @@ function privacyFindings(hostname: string, path: string, text: string): Finding[
  * The findings `check` reports for one work file on its own: front matter, fields, decision lines
  * and private text. Cross-file rules need the whole checkout.
  */
-export function workFileFindings(hostname: string, file: WorkFile, app?: OwnerApp): Finding[] {
+function workFileFindings(hostname: string, file: WorkFile, app?: OwnerApp): Finding[] {
   return [...frontMatterFindings(file, app), ...privacyFindings(hostname, file.path, file.text)];
 }
 
@@ -231,14 +234,14 @@ function order(left: Finding, right: Finding): number {
 }
 
 /**
- * Check the work files and convention document under `root`. With `app`, each `owner` must also
+ * Check the work files and convention document under `root`. With `app`, each `crew` must also
  * name one of its crews. `hostname`, this machine's host name, is private text like a
  * home-directory path or a UUID.
  */
 export function checkWork(hostname: string, root: string, app?: OwnerApp): WorkCheck {
   const findings: Finding[] = [];
   if (!existsSync(join(root, WORK_DIR))) {
-    findings.push({ code: "work-dir-missing", message: "does not exist", path: WORK_DIR });
+    findings.push({ code: "work-files-missing", message: "does not exist", path: WORK_DIR });
   }
   const files = readWorkFiles(root);
   for (const file of files) {

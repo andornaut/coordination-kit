@@ -25,6 +25,8 @@ interface FrontMatter {
   readonly fields: Readonly<Record<string, FrontMatterValue>>;
   /** Malformed lines, each as `line N: reason`. */
   readonly problems: readonly string[];
+  /** The keys whose line is malformed: each has a problem, so none counts as missing. */
+  readonly malformed: readonly string[];
 }
 
 export interface WorkFile {
@@ -61,10 +63,11 @@ export function parseFrontMatter(text: string): FrontMatter | null {
   }
   const end = lines.indexOf("---", 1);
   if (end < 0) {
-    return { fields: {}, problems: ["front matter is not closed with ---"] };
+    return { fields: {}, malformed: [], problems: ["front matter is not closed with ---"] };
   }
   const fields: Record<string, FrontMatterValue> = {};
   const problems: string[] = [];
+  const malformed: string[] = [];
   for (let index = 1; index < end; index += 1) {
     const line = lines[index] ?? "";
     const match = /^([A-Za-z][A-Za-z0-9_-]*):(?: (.*))?$/.exec(line);
@@ -76,13 +79,18 @@ export function parseFrontMatter(text: string): FrontMatter | null {
     const value = scalarOrList(raw.trim());
     if (value === null) {
       problems.push(`line ${index + 1}: unterminated list for ${key}`);
+      malformed.push(key);
     } else if (Object.hasOwn(fields, key)) {
       problems.push(`line ${index + 1}: ${key} is repeated`);
+    } else if (key === "status" && typeof value === "string" && value !== raw.trim()) {
+      // `work close` finds the released commit by the unquoted line.
+      problems.push(`line ${index + 1}: status must not be quoted: write status: ${value}`);
+      malformed.push(key);
     } else {
       fields[key] = value;
     }
   }
-  return { fields, problems };
+  return { fields, malformed, problems };
 }
 
 function markdownFiles(directory: string): string[] {

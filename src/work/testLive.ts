@@ -1,15 +1,16 @@
-// Scratch coordinator, kit and game checkouts with a registry for the work verb, graph and
-// status tests. Synthetic IDs only.
+// Scratch coordinator, kit and game checkouts with a registry for the tests of the work verbs and
+// of what reads work items. Synthetic IDs only.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import type { Io } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { systemGit } from "../core/git.ts";
 import { scratchDirectory, TEST_CLOCK } from "../core/testFixtures.ts";
 import { registerSessions, type SessionInput } from "../registry/testRegistry.ts";
+import { StoreError } from "../store/types.ts";
 import { appNamed, type ItemRef, listApps } from "./apps.ts";
 import type { WorkContext } from "./context.ts";
 
@@ -219,4 +220,93 @@ export function liveIo(
 /** The item `id` of the app named `app` in `context`. */
 export function itemOf(context: WorkContext, app: string, id: string): ItemRef {
   return { app: appNamed(context.apps, app), id };
+}
+
+export async function refusal(action: () => Promise<unknown>): Promise<string | null> {
+  try {
+    await action();
+    return null;
+  } catch (error) {
+    return error instanceof StoreError ? error.code : String(error);
+  }
+}
+
+/** A review stage with one Codex reviewer whose criteria are `SKILL.md`. */
+export const REVIEW_POLICY = {
+  "SKILL.md": "Trusted criteria",
+  "coordination-kit.json": JSON.stringify({
+    review: [
+      {
+        blockOnFail: true,
+        maxRounds: 1,
+        reviewers: [{ model: { codex: "test-model" }, name: "reviewer", skill: "SKILL.md" }],
+        runByDefault: true,
+        type: "ai",
+      },
+    ],
+  }),
+};
+
+/**
+ * An Io in `cwd` whose `codex` passes the review when its prompt holds the trusted criteria and
+ * `scope`, the item's work file text.
+ */
+export function reviewerIo(fixture: ReturnType<typeof liveFixture>, cwd: string, scope: string) {
+  const bin = join(fixture.base, "bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(
+    join(bin, "codex"),
+    [
+      "#!/usr/bin/env node",
+      'import("node:fs").then((fs) => {',
+      "const args = process.argv.slice(2);",
+      'const prompt = fs.readFileSync(0, "utf8");',
+      `for (const text of ["Trusted criteria", ${JSON.stringify(scope)}]) if (!prompt.includes(text)) process.exit(1);`,
+      'fs.writeFileSync(args[args.indexOf("--output-last-message") + 1], JSON.stringify({ findings: [] }));',
+      "});",
+    ].join("\n"),
+    { mode: 0o700 },
+  );
+  const io = liveIo(fixture, cwd);
+  return { ...io, env: { ...io.env, PATH: `${bin}:${io.env.PATH}` } };
+}
+
+/**
+ * A linked worktree of `repo` on the new branch `candidate`. The primary checkout stays on its
+ * default branch.
+ */
+export function candidateWorktree(fixture: ReturnType<typeof liveFixture>, repo: string): string {
+  const path = join(fixture.base, `${basename(repo)}-candidate`);
+  git(repo, "worktree", "add", "-q", "-b", "candidate", path);
+  return path;
+}
+
+/** Give `repo` one remote whose HEAD ref names `branch` as the default branch. */
+export function nameDefaultBranch(repo: string, branch: string): void {
+  git(repo, "remote", "add", "origin", join(repo, "unused-remote"));
+  git(repo, "update-ref", `refs/remotes/origin/${branch}`, "HEAD");
+  git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", `refs/remotes/origin/${branch}`);
+}
+
+/** The kit's lead runs on Codex, so a review from a plain shell runs the Codex reviewer. */
+export function codexKit(sessions: SessionInput[]): void {
+  sessions.find(({ crew }) => crew === CREWS.kit)!.harness = "codex";
+}
+
+export function kitFixture(change?: (sessions: SessionInput[]) => void) {
+  return liveFixture(
+    {
+      game: {
+        "sg-0001": workFile("sg-0001", "Tech item", "approved", { owner: CREWS.tech }),
+        "sg-0002": workFile("sg-0002", "Art item", "approved", { owner: CREWS.art }),
+        "sg-0003": workFile("sg-0003", "Owned item", "approved", { owner: CREWS.art }),
+      },
+      kit: {
+        "sk-0001": workFile("sk-0001", "Approved item", "approved"),
+        "sk-0002": workFile("sk-0002", "Proposed item", "proposed"),
+        "sk-0003": workFile("sk-0003", "Done item", "done"),
+      },
+    },
+    change,
+  );
 }

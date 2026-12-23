@@ -29,13 +29,10 @@ function resolutions(values: Values): Map<string, Resolution> {
   for (const value of (values.resolve as string[] | undefined) ?? []) {
     const match = /^([^=]+)=(local|published)$/.exec(value);
     if (match === null || !ITEM_ID.test(match[1]!)) {
-      throw new Usage("--resolve takes ID=local or ID=published", "option-value");
+      throw new Usage("--resolve takes ID=local or ID=published");
     }
     if (resolve.has(match[1]!)) {
-      throw new Usage("--resolve names an item more than once", {
-        kind: "repeated",
-        name: "resolve",
-      });
+      throw new Usage("--resolve names an item more than once");
     }
     resolve.set(match[1]!, match[2] as Resolution);
   }
@@ -47,6 +44,6 @@ export const workSync = journal(
   WORK_SYNC_OPTIONS,
   (context, values, [name]) => syncApp(context, selectApp(context, name), resolutions(values)),
   syncText,
-  "optional",
+  ["[APP]"],
   (result) => (syncProblems(result) ? "problems" : undefined),
 );

@@ -6,7 +6,7 @@
 import { closeSync, openSync, readdirSync, readSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
-import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
+import { CONVERSATION_ID_PATTERN, isRecord } from "../../core/validate.ts";
 
 /** The most bytes read for the opening `session_meta` line. */
 const META_LIMIT = 1024 * 1024;
@@ -29,10 +29,6 @@ export function codexSessionsDir(env: NodeJS.ProcessEnv): string | null {
   return user !== undefined && isAbsolute(user) ? join(user, ".codex", "sessions") : null;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /** The dated directories, relative to the sessions directory, that can hold `threadId`. */
 function candidateDays(threadId: string): string[] {
   if (!UUID_V7.test(threadId)) {
@@ -46,7 +42,7 @@ function candidateDays(threadId: string): string[] {
 }
 
 /** The one rollout file of `threadId`; null for none or several. */
-export function rolloutPath(sessionsDir: string, threadId: string): string | null {
+function rolloutPath(sessionsDir: string, threadId: string): string | null {
   const suffix = `-${threadId}.jsonl`;
   const found: string[] = [];
   for (const day of candidateDays(threadId)) {
