@@ -1,5 +1,9 @@
 # Workspace Kit
 
+[![CI](https://github.com/andornaut/workspace-kit/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/andornaut/workspace-kit/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/andornaut/workspace-kit)](https://github.com/andornaut/workspace-kit/releases/latest)
+[![MIT licence](https://img.shields.io/github/license/andornaut/workspace-kit)](LICENSE)
+
 Workspace Kit runs crews of agent sessions of a Coordination Kit workspace in tmux, sends each its startup instructions and can start and stop the workspace's Delivery Kit runner.
 
 ## Stack

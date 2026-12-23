@@ -14,7 +14,7 @@ if [[ ${target} == check || ${target} == lint || ${target} == shellcheck ]]; the
     sh "${checkout}/tests/container/admit"
     stock_readonly "${shellcheck_image}" /bin/shellcheck -x -P SCRIPTDIR \
         tests/container/stock tests/container/check-stock tests/container/node-check \
-        tests/container/admit
+        tests/container/admit tests/container/pack
 fi
 if [[ ${target} == shellcheck ]]; then
     stock_finish

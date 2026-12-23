@@ -31,37 +31,6 @@ function files(root: string): string[] {
     .sort();
 }
 
-/**
- * Relative Markdown link targets that do not resolve to a file in the package, as
- * `DOC: TARGET`. Fenced blocks and code spans are not read as links.
- */
-function brokenLinks(pkg: string, docs: string[]): string[] {
-  const broken = [];
-  for (const doc of docs) {
-    let fenced = false;
-    for (const line of readFileSync(join(pkg, doc), "utf8").split("\n")) {
-      if (/^\s*(```|~~~)/.test(line)) {
-        fenced = !fenced;
-        continue;
-      }
-      if (fenced) {
-        continue;
-      }
-      for (const [, target = ""] of line.replaceAll(/`[^`]*`/g, "").matchAll(/\]\(([^)\s]+)\)/g)) {
-        const path = target.split("#")[0] ?? "";
-        if (!path || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(path)) {
-          continue;
-        }
-        const resolved = resolve(dirname(join(pkg, doc)), path);
-        if (!resolved.startsWith(`${pkg}${sep}`) || !existsSync(resolved)) {
-          broken.push(`${doc}: ${target}`);
-        }
-      }
-    }
-  }
-  return broken;
-}
-
 /** The docs that give the install command, which names the archive of the release. */
 const PINNED = ["README.md", "docs/guides/getting-started.md"];
 
@@ -146,10 +115,6 @@ function inspectPackage(root: string, release?: string): void {
     ].sort();
     if (JSON.stringify(shipped) !== JSON.stringify(expected)) {
       throw new Error(`package files differ: ${shipped.join(", ")}`);
-    }
-    const broken = brokenLinks(pkg, docs);
-    if (broken.length) {
-      throw new Error(`packaged docs link outside the package: ${broken.join(", ")}`);
     }
     const pins = wrongPins(pkg, manifest.version);
     if (pins.length) {

@@ -8,7 +8,11 @@ export CHECK_TIMEOUT_SECONDS CHECK_MEMORY CHECK_SCRATCH_SIZE CHECK_WORK_SIZE CHE
 
 # check runs lint, test and build. lint also runs shellcheck on the container scripts, which
 # shellcheck runs alone.
-.PHONY: check lint shellcheck test build
+.PHONY: check lint shellcheck test build pack
 
 check lint shellcheck test build:
 	@./tests/container/check-stock $@
+
+# The release archive of the exact commit COMMIT, in the new absolute directory OUT.
+pack:
+	@./tests/container/pack "$(COMMIT)" "$(OUT)"

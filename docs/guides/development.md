@@ -1,8 +1,15 @@
 # Development
 
-Work from the Workspace Kit source checkout with the Node.js version that
-`.nvmrc` pins. A pre-commit hook runs `lint-staged`, which formats staged files
-with Prettier and fixes staged scripts with ESLint.
+## Set up
+
+Work from the source checkout with the Node.js version that `.nvmrc` names:
+
+```sh
+npm ci --ignore-scripts && npm run prepare
+```
+
+`prepare` installs the pre-commit hook, which formats staged files with Prettier and fixes staged
+scripts with ESLint. The `make` targets need only Docker.
 
 ## Conventions
 
@@ -22,50 +29,43 @@ rest in the Node image that `.nvmrc` names. Before each container starts,
 `tests/container/admit` refuses with exit status 75 unless the one-minute load
 is below twice the CPU count.
 
-| Target            | Runs                                                                                    |
-| ----------------- | --------------------------------------------------------------------------------------- |
-| `make check`      | `lint`, `test` and `build`. The default target.                                         |
-| `make lint`       | The type check, Prettier, ESLint, Markdown lint and ShellCheck on the container scripts |
-| `make shellcheck` | ShellCheck alone                                                                        |
-| `make test`       | The unit tests                                                                          |
-| `make build`      | Builds `dist/cli.js` and runs the package check                                         |
+| Target                         | Runs                                                                                                    |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `make check`                   | `lint`, `test` and `build`. The default target                                                          |
+| `make lint`                    | The type check, Prettier, ESLint, Markdown lint, the docs check and ShellCheck on the container scripts |
+| `make shellcheck`              | ShellCheck alone                                                                                        |
+| `make test`                    | The unit tests                                                                                          |
+| `make build`                   | Builds `dist/cli.js` and runs the [package check](#package-check)                                       |
+| `make pack COMMIT=SHA OUT=DIR` | Builds the [release archive](#release-archive) of a commit into the new directory DIR                   |
 
-```sh
-make check
-```
+The npm scripts name each step, and the targets run them. The docs check, `npm run lint:docs`, fails
+when a doc outside `docs/work/` is not in `files` of `package.json`, or when a packaged doc links by
+relative path to a file that is not. Link to those with their GitHub URL.
 
-## Package check
+WORKAROUND: a root override keeps `markdownlint-cli2` on a patched `katex` for
+[GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7), because
+`micromark-extension-math` requires `katex` ^0.16.0. Remove it when the advisory no longer applies
+without the override.
+
+### Package check
 
 The package ships `LICENSE`, `README.md`, `dist/cli.js`, the docs that
-`package.json` `files` lists and, in the [release asset](#release-asset),
+`package.json` `files` lists and, in the [release archive](#release-archive),
 `SOURCE_COMMIT`, but not `docs/work/`. Add each new shipped doc to
 `files`. `node scripts/package-check.ts [ARCHIVE]` inspects ARCHIVE, a release
 asset, or without it packs the build. It fails when:
 
 - the shipped files differ from that list, or `SOURCE_COMMIT` is missing from a
-  release asset or present in any other archive;
+  release archive or present in any other archive;
 - the package version differs from `VERSION`;
 - `bin` is not `workspace-kit` pointing at `dist/cli.js`, or the licence is
   not MIT;
 - the package exports modules or declares runtime dependencies;
 - `dist/cli.js` is not executable, imports anything other than `node:`
   modules, or fails `--help` or `--version`;
-- a packaged doc links by relative path to a file outside the package. Link to
-  other repository files with their GitHub URL;
 - the [README](../../README.md#get-started) or
   [getting started](getting-started.md#install-and-register-the-workspace) does
   not name the archive of `VERSION`, or names another version's.
-
-## Release asset
-
-The CI `package` job builds the release from `git archive` of the exact
-commit in an offline container with the pinned Node image and the read-only
-`workspace-kit-npm-check` cache volume, which it fills from the lockfile
-first; a missing dependency fails without fallback. The build keeps the
-commit's source epoch and writes `workspace-kit-VERSION.tgz`, which ships the
-built `dist/cli.js`, with the commit's `SOURCE_COMMIT` and `SHA256SUMS`. The
-same container then runs the [package check](#package-check) on that archive.
-No host command builds a release.
 
 ## CI
 
@@ -73,17 +73,35 @@ The CI workflow runs on pushes to `main` and `release-*` branches and on pull
 requests. The `lint`, `build` and `test` jobs run the same `make` targets as local
 checks, in the same containers and admission.
 
-| Job       | Runs                                                                                                                                                                                                 |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lint`    | `make lint`                                                                                                                                                                                          |
-| `build`   | `make build`                                                                                                                                                                                         |
-| `test`    | `make test`                                                                                                                                                                                          |
-| `package` | Fills the cache volume, builds the [release asset](#release-asset) for the exact commit and runs the package check on it. On `main`, retains the three files as `workspace-kit-release-SHA-ATTEMPT`. |
+| Job       | Runs                                                                                                         |
+| --------- | ------------------------------------------------------------------------------------------------------------ |
+| `lint`    | `make lint`                                                                                                  |
+| `build`   | `make build`                                                                                                 |
+| `test`    | `make test`                                                                                                  |
+| `package` | `make pack` for the exact commit. On `main`, retains the three files as `workspace-kit-release-SHA-ATTEMPT`. |
 
 `build`, `test` and `package` run alongside `lint`, independent of its result,
 unless a push or pull request changes only `docs/`. The AI attributions
 workflow checks every push and pull request with
 [`andornaut/ai-attributions`](https://github.com/andornaut/ai-attributions).
+
+## Source layout
+
+`src/` is one folder. `src/testing/` holds the fixtures, and each test is next to its module.
+
+| Modules                                                                                                         | Hold                                                                          |
+| --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `bin.ts`, `cli.ts`, `command-line.ts`                                                                           | The executable, the dispatch, and the one table of commands, options and help |
+| `init.ts`, `check.ts`, `sessions.ts`, `pick.ts`, `start.ts`, `stop.ts`, `restart.ts`, `regroup.ts`, `rebind.ts` | One command each. `sessions.ts` has `status` and `instructions`               |
+| `report.ts`, `lifecycle-report.ts`, `problems.ts`, `refusal.ts`                                                 | What the commands print                                                       |
+| `coordination-cli.ts`, `delivery-runner.ts`, `installed-kits.ts`                                                | The only code that runs the other kits                                        |
+| `session-*.ts`, `startup-message.ts`, `owed-instructions.ts`                                                    | Planning, launching, observing, grouping and instructing a session            |
+| `claude-*.ts`, `codex-*.ts`, `pi-*.ts`, `pane-prompt.ts`, `wake-filter.ts`, `trust.ts`                          | What one harness needs                                                        |
+| `workspace-settings.ts`, `workspace-lifecycle.ts`, `private-file.ts`, `prune.ts`                                | Settings, the lifecycle lock and private state                                |
+| `tmux.ts`, `shell-quote.ts`, `values.ts`, `group-name.ts`, `types.ts`                                           | Helpers and shared types                                                      |
+
+Source imports only Node.js builtins and its own modules, without import cycles, and never another kit.
+ESLint enforces both.
 
 ## Release
 
@@ -93,7 +111,7 @@ workflow checks every push and pull request with
 2. Update the Workspace Kit pin in the [README](../../README.md#get-started) and in
    [Install and register the workspace](getting-started.md#install-and-register-the-workspace).
    The package check refuses any other pin.
-3. Push to `main` and wait for CI. The `package` job retains the release asset
+3. Push to `main` and wait for CI. The `package` job retains the release archive
    built from that commit.
 4. After the CI and AI attributions workflows pass on that commit, download the
    retained artifact and verify it:
@@ -114,3 +132,11 @@ workflow checks every push and pull request with
    ```
 
    The install command downloads `workspace-kit-VERSION.tgz` from that release.
+
+### Release archive
+
+`make pack` builds from `git archive` of the exact commit in an offline container with the read-only
+`workspace-kit-npm-check` cache volume, which it first fills from that commit's lockfile. The build
+keeps the commit's source epoch and writes `workspace-kit-VERSION.tgz`, with the commit's
+`SOURCE_COMMIT` and `SHA256SUMS`. The same container then runs the [package check](#package-check)
+on the archive. Releases use the archive that CI built.
