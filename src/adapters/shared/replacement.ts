@@ -54,7 +54,7 @@ export const CAN_REPLACE = typeof process.execve === "function";
 /** Whether the CLI at `entry` runs and reports `digest` as its own. */
 function runs(entry: string, digest: string): boolean {
   try {
-    const out = execFileSync(process.execPath, [entry, "--version", "--json"], {
+    const out = execFileSync(process.execPath, [entry, "--version", "--format", "json"], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       timeout: PROBE_MS,
