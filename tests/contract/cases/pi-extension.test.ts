@@ -21,8 +21,7 @@ type Handler = (...args: unknown[]) => void;
 /** One session's extension instance, as Pi creates one per session. */
 class Pi {
   readonly handlers = new Map<string, Handler>();
-  readonly sent: { text: string; options?: unknown }[] = [];
-  idle = true;
+  readonly sent: { text: string; options: unknown }[] = [];
   private readonly ws: Workspace;
   private readonly id: string;
 
@@ -36,15 +35,14 @@ class Pi {
     this.handlers.set(event, handler);
   }
 
-  sendUserMessage(text: string, options?: unknown): void {
-    this.sent.push(options === undefined ? { text } : { options, text });
+  sendUserMessage(text: string, options: unknown): void {
+    this.sent.push({ options, text });
   }
 
   /** Pi gives no previous session file after `/new` from a session without a turn. */
   start(reason: string): void {
     const ctx = {
       cwd: this.ws.coordinator,
-      isIdle: () => this.idle,
       sessionManager: { getSessionId: () => this.id },
     };
     this.handlers.get("session_start")!({ reason }, ctx);
@@ -99,16 +97,13 @@ describe("Pi extension", () => {
       "Coordination Kit notice: 1 message from coordination-kit/operator. " +
       `Run \`node ${CLI} --root ${ws.coordinator} msg inbox\`, act on ` +
       "requests within your authority and ask the user only for their decisions.";
+    const wake = { options: { deliverAs: "steer" }, text };
     cli(ws, ["msg", "send", "--to", crew, "--body", "one"]);
-    await vi.waitFor(() => expect(first.sent).toEqual([{ text }]), WAIT);
+    await vi.waitFor(() => expect(first.sent).toEqual([wake]), WAIT);
     // Pi's bash tool commands carry PI_SESSION_ID.
     cli(ws, ["msg", "inbox"], { PI_SESSION_ID: FIRST });
-    first.idle = false;
     cli(ws, ["msg", "send", "--to", crew, "--body", "two"]);
-    await vi.waitFor(
-      () => expect(first.sent.at(-1)).toEqual({ options: { deliverAs: "followUp" }, text }),
-      WAIT,
-    );
+    await vi.waitFor(() => expect(first.sent).toEqual([wake, wake]), WAIT);
 
     first.shutdown();
     const renewed = new Pi(ws, SECOND);

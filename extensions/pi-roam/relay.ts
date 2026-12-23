@@ -160,7 +160,7 @@ export function serveRelay(host: FacetHost<PiRoamPrincipal>): void {
                     },
                     requestId: `${session}:${seq}:${started}`,
                     text,
-                    whenBusy: "followUp",
+                    whenBusy: "steer",
                   },
                   server,
                 ),

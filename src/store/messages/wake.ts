@@ -2,7 +2,8 @@
 // session the messages are offered to: the addressee when it is known to run, else the
 // longest-joined session that is, else the addressee; a stopped one leaves the messages waiting.
 // One adapter per harness delivers it: Claude, Pi and Pi Roam through the session's wake file, which
-// its wake server announces, and Codex through one control-socket queue add.
+// its wake server announces, and Codex through the control socket, into the running turn or the
+// queue.
 import { randomUUID } from "node:crypto";
 
 import {
@@ -10,7 +11,7 @@ import {
   type QueueEntry,
   QueueInventoryError,
 } from "../../adapters/codex/inventory.ts";
-import { inputUnavailable, queueAdd } from "../../adapters/codex/queue.ts";
+import { recipientInput, sendNotice } from "../../adapters/codex/queue.ts";
 import { NativeTimeout, type RpcClient, RpcError } from "../../adapters/codex/rpc.ts";
 import {
   isWakeText,
@@ -96,7 +97,7 @@ type Choice = Target | { readonly reason: string; readonly harness: Harness | nu
 interface WakeClaim {
   readonly count: number;
   readonly target: Target;
-  /** The notice a Codex queue add sends, as the claim records its parts. */
+  /** The notice a Codex wake sends, as the claim records its parts. */
   readonly text?: string;
 }
 
@@ -334,7 +335,7 @@ async function noticeQueueGuard(client: RpcClient, recipient: string): Promise<W
 
 /**
  * The Codex wake: the local guard, then on the control socket the thread's input state and the
- * notice queue, then one queue add of the claimed text. A guard that cannot be read refuses.
+ * notice queue, then the claimed text, sent once. A guard that cannot be read refuses.
  */
 const codexWake: WakeAdapter = async (context, crew, target, wake, attempt) => {
   const recipient = target.conversation;
@@ -361,13 +362,16 @@ const codexWake: WakeAdapter = async (context, crew, target, wake, attempt) => {
     const detail = error instanceof RpcError ? error.category : "transport-unavailable";
     return { blocker: null, detail, outcome: "failed" };
   }
+  let turn: string | null = null;
   try {
     try {
-      const input = await inputUnavailable(client, recipient);
-      guard =
-        input === null
-          ? await noticeQueueGuard(client, recipient)
-          : { reason: input, status: "blocked" };
+      const input = await recipientInput(client, recipient);
+      if ("refusal" in input) {
+        guard = { reason: input.refusal, status: "blocked" };
+      } else {
+        ({ turn } = input);
+        guard = await noticeQueueGuard(client, recipient);
+      }
     } catch (error) {
       const reason = error instanceof RpcError ? error.category : "unknown";
       guard = { reason, status: "blocked" };
@@ -379,7 +383,7 @@ const codexWake: WakeAdapter = async (context, crew, target, wake, attempt) => {
       return refused(crew, guard);
     }
     attempt.sending = true;
-    const sent = await queueAdd(client, { recipient, requestId: wake.id, text });
+    const sent = await sendNotice(client, turn, { recipient, requestId: wake.id, text });
     return { blocker: null, detail: sent.detail, outcome: sent.outcome };
   } finally {
     client.close();

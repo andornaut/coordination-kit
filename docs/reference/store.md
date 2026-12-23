@@ -186,10 +186,12 @@ the last attempted, else `none`. One adapter per harness delivers the wake:
   file's digest, differs), the wake is `refused` with `wake-server-stale` and the wake file is not
   advanced, except in the first minute after an install for a server that
   [replaces itself](messages.md#replacement-after-an-install).
-- Codex: one control-socket `thread/queue/add` of the claimed notice, whose outcome the
-  completion records: `accepted` when the response echoes the request, `failed` when Codex refuses
-  it, and `ambiguous` when no response comes or it echoes another request. Nothing sends that wake
-  again; a repeated wake costs the session one inbox check.
+- Codex: the claimed notice, sent once on the control socket, whose outcome the completion
+  records. While a turn runs it is a `turn/steer`, which the agent sees at its next step. When the
+  session is idle or Codex refuses the steer, as for a review or a compaction, it is a
+  `thread/queue/add`. The outcome is `accepted` when the response matches the request, `failed`
+  when Codex refuses the queue add, and `ambiguous` when no response comes or it matches another
+  request. Nothing sends that wake again; a repeated wake costs the session one inbox check.
 
 A wake is attempted only when the crew has `sent` messages the chosen session may take and that
 session has no outstanding wake that covers them. A session's wake is outstanding from its claim

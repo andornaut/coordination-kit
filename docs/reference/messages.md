@@ -201,8 +201,9 @@ evidence. An answer wakes each session of the crew that has messages offered to 
 `msg send` wakes the crew. A wake outcome never changes message state. A send with `--session`
 wakes that session alone; any other wakes each session of the crew that has messages offered to
 it, the item's assignee or the lead for the new message; see [wakes](store.md#wakes). A wake for a Claude session writes its [wake file](#wake-files), which its
-[wake server](#wake-channel) announces. A wake for a Codex session adds one input to the
-conversation's queue through the Codex control socket. Both carry the same notice, text format
+[wake server](#wake-channel) announces. A wake for a Codex session goes
+through the Codex control socket: it steers a running turn, else it adds one input to the
+conversation's queue. Both carry the same notice, text format
 `action-v6`. It gives the number of messages waiting for the session and up to three of their senders,
 a crew of another workspace by its address there, and never message text. It then names the exact
 command: `node`, the CLI path and `--root`, quoted for a shell. When the senders cannot be read, the
@@ -213,7 +214,7 @@ A caller without a CLI path names the installed `coordination-kit` command.
 Coordination Kit notice: 2 messages from dashboard/builder and ops. Run `node /srv/ws/node_modules/@andornaut/coordination-kit/dist/cli.js --root /srv/ws msg inbox`, act on requests within your authority and ask the user only for their decisions.
 ```
 
-A Codex claim records the command and the senders with the format, and its queue add sends those exact bytes, so
+A Codex claim records the command and the senders with the format, and its wake sends those exact bytes, so
 an open claim still reads after the CLI path or root changes.
 
 The send reports its attempt as `wake.status`: `accepted`, `refused`, `failed` or `ambiguous`;
@@ -366,8 +367,8 @@ session whose latest wake was refused this way under `staleServers`. Reconnect t
 
 Pi and Pi Roam sessions read wakes through [`harness wakes`](commands.md#harness-wakes), which
 works as a wake server whose notifications are JSON lines on stdout. Its parent puts each line's
-`text` in front of the session as a user message, at once when the session is idle and as a
-follow-up when a turn runs, and ends the relay by closing its stdin, also by ending.
+`text` in front of the session as a user message, which starts a turn when the session is idle and
+steers a running one, so the agent sees it at its next step, and ends the relay by closing its stdin, also by ending.
 
 - Pi: the extension at `harness extension pi` starts one relay for the current session at each
   session start. After `/new` it passes every conversation the Pi process left by `/new`, so the

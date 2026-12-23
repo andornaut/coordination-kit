@@ -1,5 +1,5 @@
-// Codex wakes through the control socket: whether a thread takes a wake now, and one native queue
-// add of its notice.
+// Codex wakes through the control socket: whether a thread takes a wake now, and its notice, which
+// steers a running turn or else goes to the native queue.
 import { isRecord } from "../../core/validate.ts";
 import type { QueueEntry } from "./inventory.ts";
 import { type RpcClient, RpcError } from "./rpc.ts";
@@ -53,38 +53,41 @@ export function isRootRecipient(
 
 type InputRefusal = "input-unavailable" | "state-unavailable";
 
+/** The turn a recipient runs, null when it is idle, or the reason it takes no wake now. */
+type RecipientInput = { readonly turn: string | null } | { readonly refusal: InputRefusal };
+
 /**
- * Null when the recipient accepts a wake now: it takes direct input and is idle unless its latest
- * turn still reads as in progress, or active with its latest turn in progress and waiting on no
- * question or approval. Otherwise the reason it refuses.
+ * A recipient accepts a wake when it takes direct input and is idle unless its latest turn still
+ * reads as in progress, or active with its latest turn in progress and waiting on no question or
+ * approval.
  */
-export async function inputUnavailable(
+export async function recipientInput(
   client: RpcClient,
   recipient: string,
-): Promise<InputRefusal | null> {
+): Promise<RecipientInput> {
   const thread = await readRecipient(client, recipient);
   if (thread === undefined) {
     throw new Error("native thread shape unknown");
   }
   // A subagent's thread, or one of an unknown source, is not a session's and takes no wake.
   return isRootRecipient(thread, recipient)
-    ? threadInputUnavailable(client, recipient, thread)
-    : "input-unavailable";
+    ? threadInput(client, recipient, thread)
+    : { refusal: "input-unavailable" };
 }
 
-async function threadInputUnavailable(
+async function threadInput(
   client: RpcClient,
   recipient: string,
   thread: Record<string, unknown>,
-): Promise<InputRefusal | null> {
+): Promise<RecipientInput> {
   if (thread.canAcceptDirectInput !== true) {
-    return "input-unavailable";
+    return { refusal: "input-unavailable" };
   }
   const status = isRecord(thread.status) ? thread.status : {};
   const idle = status.type === "idle";
   const flags = status.activeFlags;
   if (!idle && (status.type !== "active" || !(Array.isArray(flags) && flags.length === 0))) {
-    return "state-unavailable";
+    return { refusal: "state-unavailable" };
   }
   const listed = await client.call("thread/turns/list", {
     itemsView: "notLoaded",
@@ -99,29 +102,47 @@ async function threadInputUnavailable(
   if (latest !== undefined && (!isRecord(latest) || typeof latest.id !== "string")) {
     throw new Error("native turn shape unknown");
   }
-  const running = isRecord(latest) && latest.status === "inProgress";
-  return running === !idle ? null : "state-unavailable";
+  const turn = latest?.status === "inProgress" ? (latest.id as string) : null;
+  return (turn === null) === idle ? { turn } : { refusal: "state-unavailable" };
+}
+
+interface Sent {
+  readonly outcome: "accepted" | "ambiguous" | "failed";
+  readonly detail: string | null;
 }
 
 /**
- * Queue `message.text` once on its recipient with `thread/queue/add`. A native refusal is
- * `failed`; no response, or one that does not echo the request, is `ambiguous`: the notice may be
- * queued, and nothing sends it again.
+ * Send `message.text` once to its recipient: into the running `turn` with `turn/steer`, else to
+ * its queue with `thread/queue/add`. A refused steer, as when the turn just ended or is a review or
+ * a compaction, placed nothing, so the notice is queued. A refused queue add is `failed`. No
+ * response, or one that does not match the request, is `ambiguous`: the notice may have arrived,
+ * and nothing sends it again.
  */
-export async function queueAdd(
+export async function sendNotice(
   client: RpcClient,
+  turn: string | null,
   message: NativeMessage,
-): Promise<{
-  readonly outcome: "accepted" | "ambiguous" | "failed";
-  readonly detail: string | null;
-}> {
+): Promise<Sent> {
+  const params = {
+    clientUserMessageId: message.requestId,
+    input: [{ text: message.text, text_elements: [], type: "text" }],
+    threadId: message.recipient,
+  };
+  if (turn !== null) {
+    try {
+      const steered = await client.call("turn/steer", { ...params, expectedTurnId: turn });
+      return isRecord(steered) && steered.turnId === turn
+        ? { detail: null, outcome: "accepted" }
+        : { detail: "binding-mismatch", outcome: "ambiguous" };
+    } catch (error) {
+      if (!(error instanceof RpcError)) {
+        return { detail: "transport-unavailable", outcome: "ambiguous" };
+      }
+    }
+  }
   let response: unknown;
   try {
-    response = await client.call("thread/queue/add", {
-      clientUserMessageId: message.requestId,
-      input: [{ text: message.text, text_elements: [], type: "text" }],
-      threadId: message.recipient,
-    });
+    response = await client.call("thread/queue/add", params);
   } catch (error) {
     return error instanceof RpcError
       ? { detail: error.category, outcome: "failed" }

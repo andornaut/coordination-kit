@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { inputUnavailable, queueAdd } from "./queue.ts";
+import { recipientInput, sendNotice } from "./queue.ts";
 import { NativeTimeout, type RpcClient, RpcError } from "./rpc.ts";
 
 const message = {
@@ -30,10 +30,13 @@ const echo = (params: Record<string, unknown>) => ({
   },
 });
 
-describe("queueAdd", () => {
+describe("sendNotice", () => {
   it("queues the text once and accepts only the exact echo of the request", async () => {
     const accepted = client(echo);
-    expect(await queueAdd(accepted.rpc, message)).toEqual({ detail: null, outcome: "accepted" });
+    expect(await sendNotice(accepted.rpc, null, message)).toEqual({
+      detail: null,
+      outcome: "accepted",
+    });
     expect(accepted.calls).toEqual([
       {
         method: "thread/queue/add",
@@ -45,7 +48,7 @@ describe("queueAdd", () => {
       },
     ]);
     const other = client((params) => echo({ ...params, clientUserMessageId: "other" }));
-    expect(await queueAdd(other.rpc, message)).toEqual({
+    expect(await sendNotice(other.rpc, null, message)).toEqual({
       detail: "binding-mismatch",
       outcome: "ambiguous",
     });
@@ -55,7 +58,7 @@ describe("queueAdd", () => {
     const refused = client(() => {
       throw new RpcError({ code: -32601, message: "unknown method" });
     });
-    expect(await queueAdd(refused.rpc, message)).toEqual({
+    expect(await sendNotice(refused.rpc, null, message)).toEqual({
       detail: "rpc-refusal",
       outcome: "failed",
     });
@@ -64,23 +67,73 @@ describe("queueAdd", () => {
         throw error;
       });
       // eslint-disable-next-line no-await-in-loop
-      expect(await queueAdd(unclear.rpc, message)).toEqual({
+      expect(await sendNotice(unclear.rpc, null, message)).toEqual({
         detail: "transport-unavailable",
         outcome: "ambiguous",
       });
       expect(unclear.calls).toHaveLength(1);
     }
   });
+
+  it("steers the running turn and queues the text only when Codex refuses that", async () => {
+    const turn = "turn-1";
+    const steered = client(() => ({ turnId: turn }));
+    expect(await sendNotice(steered.rpc, turn, message)).toEqual({
+      detail: null,
+      outcome: "accepted",
+    });
+    expect(steered.calls).toEqual([
+      {
+        method: "turn/steer",
+        params: {
+          clientUserMessageId: message.requestId,
+          expectedTurnId: turn,
+          input: [{ text: message.text, text_elements: [], type: "text" }],
+          threadId: message.recipient,
+        },
+      },
+    ]);
+    const ended = client((params) => {
+      if ("expectedTurnId" in params) {
+        throw new RpcError({ message: "no active turn to steer" });
+      }
+      return echo(params);
+    });
+    expect(await sendNotice(ended.rpc, turn, message)).toEqual({
+      detail: null,
+      outcome: "accepted",
+    });
+    expect(ended.calls.map(({ method }) => method)).toEqual(["turn/steer", "thread/queue/add"]);
+  });
+
+  it("never queues a notice whose steer may have arrived", async () => {
+    const lost = client(() => {
+      throw new NativeTimeout("response");
+    });
+    expect(await sendNotice(lost.rpc, "turn-1", message)).toEqual({
+      detail: "transport-unavailable",
+      outcome: "ambiguous",
+    });
+    const other = client(() => ({ turnId: "turn-2" }));
+    expect(await sendNotice(other.rpc, "turn-1", message)).toEqual({
+      detail: "binding-mismatch",
+      outcome: "ambiguous",
+    });
+    expect([...lost.calls, ...other.calls].map(({ method }) => method)).toEqual([
+      "turn/steer",
+      "turn/steer",
+    ]);
+  });
 });
 
-describe("inputUnavailable", () => {
+describe("recipientInput", () => {
   const { recipient } = message;
   const idle = { type: "idle" };
   const active = { activeFlags: [], type: "active" };
   const root = { canAcceptDirectInput: true, id: recipient, parentThreadId: null, source: "cli" };
 
-  /** The refusal for a thread read as `thread` whose turns, newest first, have `turns` statuses. */
-  function refusal(thread: object, turns: readonly string[] = []) {
+  /** The input state of a thread read as `thread` whose turns, newest first, have `turns` statuses. */
+  function input(thread: object, turns: readonly string[] = []) {
     const rpc: RpcClient = {
       call: (method) =>
         Promise.resolve(
@@ -90,36 +143,41 @@ describe("inputUnavailable", () => {
         ),
       close() {},
     };
-    return inputUnavailable(rpc, recipient);
+    return recipientInput(rpc, recipient);
   }
 
   it.each([
-    ["accepts an idle thread with no turn yet", idle, [], null],
-    ["accepts an idle thread whose latest turn is completed", idle, ["completed"], null],
-    ["accepts an idle thread whose latest turn is interrupted", idle, ["interrupted"], null],
-    ["accepts an idle thread whose latest turn is failed", idle, ["failed"], null],
-    ["accepts an active thread whose latest turn runs", active, ["inProgress"], null],
-    ["refuses an active thread with no turn", active, [], "state-unavailable"],
+    ["accepts an idle thread with no turn yet", idle, [], { turn: null }],
+    ["accepts an idle thread whose latest turn is completed", idle, ["completed"], { turn: null }],
+    [
+      "accepts an idle thread whose latest turn is interrupted",
+      idle,
+      ["interrupted"],
+      { turn: null },
+    ],
+    ["accepts an idle thread whose latest turn is failed", idle, ["failed"], { turn: null }],
+    ["accepts an active thread whose latest turn runs", active, ["inProgress"], { turn: "turn-0" }],
+    ["refuses an active thread with no turn", active, [], { refusal: "state-unavailable" }],
     [
       "refuses an active thread whose latest turn ended",
       active,
       ["completed"],
-      "state-unavailable",
+      { refusal: "state-unavailable" },
     ],
     [
       "refuses an idle thread whose latest turn still reads as in progress",
       idle,
       ["inProgress"],
-      "state-unavailable",
+      { refusal: "state-unavailable" },
     ],
     [
       "refuses a thread that waits on a native question or approval",
       { activeFlags: ["waitingOnUserInput"], type: "active" },
       ["inProgress"],
-      "state-unavailable",
+      { refusal: "state-unavailable" },
     ],
   ] as const)("%s", async (_name, status, turns, expected) => {
-    expect(await refusal({ ...root, status }, turns)).toBe(expected);
+    expect(await input({ ...root, status }, turns)).toEqual(expected);
   });
 
   it.each([
@@ -128,6 +186,8 @@ describe("inputUnavailable", () => {
     ["of an unknown source", { source: "subagent" }],
     ["with another ID", { id: "00000000-0000-4000-8000-000000000002" }],
   ])("refuses input to an idle thread %s", async (_name, change) => {
-    expect(await refusal({ ...root, status: idle, ...change })).toBe("input-unavailable");
+    expect(await input({ ...root, status: idle, ...change })).toEqual({
+      refusal: "input-unavailable",
+    });
   });
 });

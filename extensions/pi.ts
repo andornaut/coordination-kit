@@ -1,7 +1,6 @@
 // The Pi extension of Coordination Kit, which Pi loads with `--extension`. At each session start it
-// starts `harness wakes` for the session and sends each wake to the session as a user message, as
-// a follow-up while a turn runs. The session's end closes the relay's input, which ends it. After
-// `/new` it names the conversations this Pi process left by `/new`, so the crew session moves to the
+// starts `harness wakes` for the session and sends each wake to the session as a user message, which
+// steers a running turn. The session's end closes the relay's input, which ends it. After `/new` it names the conversations this Pi process left by `/new`, so the crew session moves to the
 // new one.
 import { type ChildProcess, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
@@ -11,7 +10,6 @@ import { fileURLToPath } from "node:url";
 interface Context {
   readonly cwd: string;
   readonly sessionManager: { getSessionId(): string };
-  isIdle(): boolean;
 }
 
 interface Pi {
@@ -20,7 +18,7 @@ interface Pi {
     handler: (event: { readonly reason: string }, ctx: Context) => void,
   ): void;
   on(event: "session_shutdown", handler: () => void): void;
-  sendUserMessage(text: string, options?: { readonly deliverAs: "followUp" }): void;
+  sendUserMessage(text: string, options: { readonly deliverAs: "steer" }): void;
 }
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
@@ -71,11 +69,8 @@ export default function coordinationKit(pi: Pi): void {
         return;
       }
       if (typeof text === "string") {
-        if (ctx.isIdle()) {
-          pi.sendUserMessage(text);
-        } else {
-          pi.sendUserMessage(text, { deliverAs: "followUp" });
-        }
+        // Pi ignores the mode when no turn runs and starts one.
+        pi.sendUserMessage(text, { deliverAs: "steer" });
       }
     });
     relay = started;
