@@ -233,9 +233,9 @@ test("an unavailable or unexpected Coordination Kit status leaves the store unkn
   const status = (fields: Record<string, unknown> = {}): ProcessResult => ({
     status: 0,
     stdout: JSON.stringify({
-      schema: 4,
+      schema: 5,
       root: "/games",
-      filters: { address: null },
+      filters: { addresses: [] },
       store: { status: "available" },
       pendingQuestions: [],
       unread: [],
@@ -264,7 +264,7 @@ test("an unavailable or unexpected Coordination Kit status leaves the store unkn
         ["unread", { unread: [{ id: "m" }] }],
         ["pendingQuestions", { pendingQuestions: [{ id: "q" }] }],
         ["root", { root: "games" }],
-        ["filters", { filters: { address: 1 } }],
+        ["filters", { filters: { addresses: [1] } }],
         ["staleServers", { staleServers: [{ crew: "ada/tech" }] }],
         ["complete", { complete: undefined }],
         ["wakes", { wakes: {} }],

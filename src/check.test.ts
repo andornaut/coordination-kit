@@ -148,7 +148,7 @@ test("check validates configuration and kit installs without inspecting sessions
   write({ schema: 6, delivery: { managed: true } });
   // Coordination Kit's problems and warnings keep their own codes, path and line.
   const missingDirectory = {
-    code: "work-dir-missing",
+    code: "work-files-missing",
     message: "does not exist",
     path: "docs/work",
     line: 3,
@@ -173,7 +173,7 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.equal(report.delivery.check.ok, false);
   assert.deepEqual(report.problems, [
     {
-      code: "work-dir-missing",
+      code: "work-files-missing",
       message: "does not exist",
       subject: "example",
       path: "docs/work",
@@ -192,7 +192,7 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.deepEqual(report.delivery, { managed: false, check: null });
   assert.deepEqual(
     report.problems.map(({ code }: { code: string }) => code),
-    ["work-dir-missing"],
+    ["work-files-missing"],
   );
 
   // check reads no Coordination Kit store, so a stale wake server or an unreadable store is not

@@ -651,7 +651,7 @@ const STORE_STATES: readonly unknown[] = ["available", "absent", "unavailable"];
 /**
  * Normalise `status --format json` output:
  *
- *   {"schema": 4, "root": ABS, "filters": {"address": ADDRESS|null},
+ *   {"schema": 5, "root": ABS, "filters": {"addresses": [ADDRESS]},
  *    "store": {"status": "available"|"absent"|"unavailable", "reason"?},
  *    "pendingQuestions": [{"id", "crew", "session", ...}],
  *    "unread": [{"id", "from", "to", "session", "wake"}],
@@ -664,13 +664,14 @@ const STORE_STATES: readonly unknown[] = ["available", "absent", "unavailable"];
 function normaliseCoordinationStatus(raw: unknown): CoordinationStore & { paused: boolean } {
   const invalid = (detail: string) =>
     new Error(`Unexpected coordination-kit status output: ${detail}`);
-  if (!isObject(raw) || raw.schema !== 4) {
+  if (!isObject(raw) || raw.schema !== 5) {
     throw invalid("schema");
   }
   if (!absolute(raw.root)) {
     throw invalid("root");
   }
-  if (!isObject(raw.filters) || !(raw.filters.address === null || text(raw.filters.address))) {
+  const addresses = isObject(raw.filters) ? raw.filters.addresses : null;
+  if (!Array.isArray(addresses) || !(addresses as unknown[]).every(text)) {
     throw invalid("filters");
   }
   const { store } = raw;

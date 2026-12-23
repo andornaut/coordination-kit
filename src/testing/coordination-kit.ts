@@ -236,9 +236,9 @@ export function coordinationKit(state: FixtureState): FixturePort {
     } else if (args[0] === "status") {
       const coordination = { store: { status: "available" }, ...state.coordination };
       reply = {
-        schema: 4,
+        schema: 5,
         root: state.root ?? root,
-        filters: { address: null },
+        filters: { addresses: [] },
         pendingQuestions: [],
         unread: [],
         staleServers: [],
