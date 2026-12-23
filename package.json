@@ -1,6 +1,6 @@
 {
   "name": "@andornaut/workspace-kit",
-  "version": "9.0.0",
+  "version": "10.0.0",
   "description": "Workspace orchestration for apps using Coordination Kit and Delivery Kit",
   "license": "MIT",
   "repository": "github:andornaut/workspace-kit",
@@ -46,8 +46,8 @@
     "@andornaut/delivery-kit": ">=30.0.0 <31.0.0"
   },
   "devDependencies": {
-    "@andornaut/coordination-kit": "https://github.com/andornaut/coordination-kit/releases/download/v29.0.0/coordination-kit-29.0.0.tgz",
-    "@andornaut/delivery-kit": "https://github.com/andornaut/delivery-kit/releases/download/v29.0.0/delivery-kit-29.0.0.tgz",
+    "@andornaut/coordination-kit": "https://github.com/andornaut/coordination-kit/releases/download/v30.0.0/coordination-kit-30.0.0.tgz",
+    "@andornaut/delivery-kit": "https://github.com/andornaut/delivery-kit/releases/download/v30.0.0/delivery-kit-30.0.0.tgz",
     "@eslint/js": "^10.0.1",
     "@types/node": "^24.19.5",
     "eslint": "^10.17.0",
