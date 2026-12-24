@@ -300,6 +300,20 @@ function summaryTexts(context: WorkContext, app: App, root: string, committed: b
 }
 
 /**
+ * Whether a work file differs from its committed text at most in lines that linked to a file in
+ * `gone`: an earlier `summary close` rewrote those, so Git keeps all that matters.
+ */
+function relinkedOnly(gone: readonly string[], committed: string | undefined, text: string) {
+  const [before, after] = [committed?.split("\n"), text.split("\n")];
+  return (
+    before?.length === after.length &&
+    before.every(
+      (line, index) => line === after[index] || gone.some((id) => line.includes(`${id}.md`)),
+    )
+  );
+}
+
+/**
  * `summary close`: date the changed summaries, write the index and check both, then delete the work
  * files they cover from the worktree, the links to them and the store records of the covered items.
  * With any problem it deletes nothing. A repeat does what remains. `uncited` are the IDs the agent
@@ -336,10 +350,12 @@ export async function closeSummary(
       path: join(SUMMARY_DIR, SUMMARY_INDEX),
     });
   }
+  // Deleted by an earlier run that is not committed yet.
+  const gone = [...covered].filter((id) => !present.has(id));
   for (const id of covered) {
     const path = docPath(id);
     const text = files.get(id);
-    if (present.has(id) && text !== readFileSync(file(id), "utf8")) {
+    if (present.has(id) && !relinkedOnly(gone, text, readFileSync(file(id), "utf8"))) {
       problems.push({
         code: "summarized-uncommitted",
         message: `differs from ${path} on ${app.branch}, so Git would not keep it`,
@@ -386,8 +402,8 @@ export async function closeSummary(
     });
   }
   const top = worktreeFor(context, appCheckout(app));
-  const gone = new Map([...present].map((id) => [workFilePath(app, id), id]));
-  const relinked = present.size === 0 ? [] : relink(context.git, app.branch, gone, homes, top);
+  const deleting = new Map([...present].map((id) => [workFilePath(app, id), id]));
+  const relinked = present.size === 0 ? [] : relink(context.git, app.branch, deleting, homes, top);
   for (const { left, path } of relinked) {
     problems.push(
       ...left.map(({ id, line }) => ({

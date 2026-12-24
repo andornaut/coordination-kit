@@ -197,6 +197,37 @@ describe("summary start and close", () => {
     expect(out).toContain("sk-0003 (named later by sk-0001, sk-0004)\n");
   });
 
+  it("closes a second run whose file the first run relinked, but not one edited by hand", async () => {
+    const fixture = closedFixture();
+    commit(fixture.kit, "Link", {
+      [DOC("sk-0001")]:
+        `${workFile("sk-0001", "First", "done")}\nSee [it](sk-0003.md).\n\nKeep this.\n`,
+    });
+    const file = join(fixture.kit, DOC("sk-0001"));
+    await run(fixture, "start", "--limit", "1");
+    writeFileSync(join(fixture.kit, "docs/summaries/rules.md"), summary());
+    expect((await run(fixture, "close")).json).toMatchObject({
+      deleted: ["sk-0003"],
+      relinked: [DOC("sk-0001")],
+    });
+    const relinked = readFileSync(file, "utf8");
+    expect(relinked).toContain("[it](../summaries/rules.md)");
+    await run(fixture, "start", "--limit", "1");
+    for (const edited of [relinked.replace("Keep", "Change"), `${relinked}More.\n`]) {
+      writeFileSync(file, edited);
+      // eslint-disable-next-line no-await-in-loop
+      expect((await run(fixture, "close")).json).toMatchObject({
+        deleted: [],
+        problems: [{ code: "summarized-uncommitted", path: DOC("sk-0001") }],
+      });
+    }
+    writeFileSync(file, relinked);
+    expect((await run(fixture, "close")).json).toMatchObject({
+      deleted: ["sk-0001"],
+      problems: [],
+    });
+  });
+
   it("marks a listed file that another supersedes, once", async () => {
     const fixture = closedFixture();
     commit(fixture.kit, "Supersede", {

@@ -1419,13 +1419,13 @@ replaced links as `relinked`, and `events` as `{before, after}`, or null when no
 were removed. With any problem it deletes nothing and exits 1. The problems are those
 [check](work-files.md#check) reports for summaries, and:
 
-| Code                     | Problem                                                                               |
-| ------------------------ | ------------------------------------------------------------------------------------- |
-| `summarized-dropped`     | The index lacks IDs that it covers on the default branch.                             |
-| `summarized-linked`      | A link definition names a work file about to be deleted that no summary cites.        |
-| `summarized-open`        | A covered item is not closed in its work file or in the store.                        |
-| `summarized-uncited`     | No summary cites a covered ID, or one cited before, and `--uncited` does not name it. |
-| `summarized-uncommitted` | A covered work file differs from the default branch, so Git would not keep its text.  |
+| Code                     | Problem                                                                                                                                |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `summarized-dropped`     | The index lacks IDs that it covers on the default branch.                                                                              |
+| `summarized-linked`      | A link definition names a work file about to be deleted that no summary cites.                                                         |
+| `summarized-open`        | A covered item is not closed in its work file or in the store.                                                                         |
+| `summarized-uncited`     | No summary cites a covered ID, or one cited before, and `--uncited` does not name it.                                                  |
+| `summarized-uncommitted` | A covered work file differs from the default branch, so Git would not keep its text. Links that an earlier close replaced are allowed. |
 
 ## Store
 
