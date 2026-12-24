@@ -65,6 +65,9 @@ nothing until the user has read the summaries.
      summary belongs to no crew: whoever changes a rule updates it.
 7. List what the docs leave open, and record what is still open under Limits.
 8. Compare each file with its title and read-when, and fix the one that is wrong.
+9. Link the index from the project's readme and docs/work/README.md, which says to read the summaries
+   first and that a remaining doc wins over them. Link a summary from each design, reference or guide
+   page whose reader needs its decisions or reasons.
 
 One file per topic in docs/summaries/, named after its title in lowercase with dashes:
 
