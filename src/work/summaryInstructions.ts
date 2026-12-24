@@ -28,16 +28,19 @@ nothing until the user has read the summaries.
      same feature: later work often lifts a limit without naming it.
 3. Add what the docs decided and still holds, each with its reason, which often stands in the evidence
    or risks of a doc. Where a later change reversed a decision, state the rule that holds now. Leave
-   out criteria that ended with their change, such as conditions for one migration.
+   out criteria that ended with their change, such as conditions for one migration. When the code
+   contradicts a decision that nothing reversed, ask the user which holds, and until then record both
+   under Limits.
 4. Keep a line, old or new, only when a reader would change the project differently because of it: a
    reason, a constraint that spans parts of the project, or a known gap.
    - Current state says how the topic works from start to finish, also when a reference doc does. A
      reader of the summary alone must know the normal path.
    - When a reference doc states the details, keep the rule and its reason and link the details.
    - State each rule once, in the topic whose reader would change it; other files link there.
-   - Verify each line in the code as you write it, not from notes: later commits without a doc change
-     rules too. For "never", "only", "always" or "every", look for the exception and name it, or drop
-     the word: most wrong lines are such claims. Take a reason from its source, not from memory.
+   - Verify each line in the code as you write it, not from notes: later commits without a doc
+     change rules too, and a reference doc often leaves out the exception. For "never", "only",
+     "always" or "every", look for the exception and name it, or drop the word: most wrong lines are
+     such claims. Take a reason from its source, not from memory.
    - State only what holds now. Do not tell what was tried, replaced or removed, and do not name what
      no longer exists. When a rule exists because an alternative failed, say so in its reason, in one
      clause.
@@ -52,11 +55,13 @@ nothing until the user has read the summaries.
      explains. Drop a whole line rather than its exception.
    - When a rule that holds and is stated nowhere else still does not fit, ask the user whether to
      raise the limit.
-6. Have the result checked by other agents when you can, else check it yourself:
-   - One for about every five files treats every sentence as unproven, old ones too, and looks in the
-     code, not in comments, for a case that breaks it, above all behind "never", "only", "always",
-     "every", "such as" and any list. A cited doc must state the whole line; otherwise link the code
-     or reference doc that does. Docs that stay may be cited, and deleted ones are in Git. Correct or
+6. Have the result checked by other agents when you can, else check it yourself. While docs are left
+   for the next run, the first check covers only the lines this run added or changed; the last run
+   covers every line, old ones too. git show REVISION:PATH prints a deleted doc.
+   - One for about every five files to check treats every sentence as unproven and looks in the code,
+     not in comments, for a case that breaks it, above all behind "never", "only", "always", "every",
+     "such as" and any list. A cited doc must state the whole line; otherwise link the code or
+     reference doc that does. Docs that stay may be cited, and deleted ones are in Git. Correct or
      remove what fails.
    - One more compares the listed docs and the previous summaries, from Git, with the new files. It
      lists every rule, condition and reason that still holds and that neither the summaries nor any
@@ -94,10 +99,12 @@ cites both. Leave out an empty section.
 
 summary close writes the index docs/summaries/README.md, the dates and the links to the deleted docs:
 do not edit them. The "related" and "supersedes" of docs that stay may keep naming deleted IDs. summary
-close names each doc that no summary cites. Read those again before you confirm them with --uncited.
+close names each doc that no summary cites. Confirm with --uncited those that the comparison of step
+6 accounted for, and read the others again.
 
 Never invent a reason: without one in the docs, state the rule only. Leave out test counts, hashes,
-rollout steps, release chores, host names, session IDs and home paths. Tell the user which existing
-lines you changed or removed, with the work ID that caused it, and which you removed only for space.
+rollout steps, release chores, host names, session IDs and home paths. Tell the user which lines
+of the committed summaries you changed or removed, with the work ID that caused it, and which you
+removed only for space.
 `;
 }
