@@ -287,14 +287,15 @@ one [problem line](#output-and-exit-status) per problem, then the count line. Th
 {schema, ok,
  apps:     [{app, path, checkout, workItems}],
  problems: [{code, message, path, line?, subject}],
- warnings: [{code, message, path}]}
+ warnings: [{code, message, path, subject}]}
 ```
 
 and exits 1 when there is any problem, 2 on a usage error. `checkout` is the absolute path of the
 checkout the app's files were read from, null when the checkout cannot be read. Each problem's
 `subject` is its app ID and its `path` is relative to that app. The work-file rules and their
 codes are in [work files](work-files.md#check). An app checkout that cannot be read is
-`app-unavailable`. `warnings` is an empty list: no configuration key is deprecated. An app other than the root
+`app-unavailable`. `warnings`
+names each [size limit of the summaries](work-files.md#summaries) that is close; it does not change `ok` or the exit status. An app other than the root
 that has its own `coordination-kit.json` is an `app-root-conflict` problem; see
 [one root per app](configuration.md#one-root-per-app). Each crew the app declares in `crews` needs
 its own [instructions](configuration.md#instructions): when its file or the root directory is
@@ -1357,11 +1358,12 @@ summarize them. It writes nothing. An item closed when the newest commit that se
 - `--limit` takes a count such as `50`, or a share of all closed work files such as `50%`, rounded up.
 - `--before` takes a date or a timestamp with a timezone and selects what closed before it.
 - An item the store still tracks waits for its [work close](#work-close); `waiting` lists it.
-- The JSON is `{schema, app, bytes, covers, directory, docs, instructions, limits, remaining, summaries, summaryBytes, waiting}`.
+- The JSON is `{schema, app, bytes, covers, directory, docs, instructions, limits, remaining, summaries, summaryBytes, waiting, warnings}`.
   `docs` lists `{id, path, title, closedAt}` in closing order, `covers` is the value for the index
   and `limits` the app's [size limits](configuration.md#apps-and-crews). `summaryBytes` is
   the size of the present summaries without the index, which counts towards `maxTotalKB`.
-  `instructions` is null when nothing is selected.
+  `instructions` is null when nothing is selected. `warnings` names each limit that is
+  [close](work-files.md#summaries) or exceeded.
 - `summaries-unfinished` refuses while a file that the index covers still exists.
 
 ### summary close
@@ -1375,7 +1377,7 @@ the store holds about the covered items: their work events and the closed messag
 work. Questions stay. It does not commit. Git can restore the files, but nothing restores the store
 records. Repeating it does what remains.
 
-The JSON is `{schema, app, directory, deleted, events, problems}`, with `events` as
+The JSON is `{schema, app, directory, deleted, events, problems, warnings}`, with `events` as
 `{before, after}`, or null when none were removed. With any problem it deletes nothing and exits 1.
 The problems are those [check](work-files.md#check) reports for summaries, and:
 

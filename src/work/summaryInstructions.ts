@@ -9,6 +9,9 @@ Authority, highest first: the code and the reference docs, a doc that closed lat
 earlier, an existing summary. A work ID says when a doc was created, not when it closed. An existing
 summary is a draft, never a source of truth.
 
+When a warning above says that a limit is close or exceeded, first ask the user whether to raise it,
+and suggest a value. Set the answer under summaries of the app in coordination-kit.json.
+
 1. Read every listed doc completely, in the listed order, then every existing summary.
 2. Go through each line of the existing summaries and keep, change or remove it because of the docs,
    the code or a newer doc that stays.
@@ -37,6 +40,8 @@ summary is a draft, never a source of truth.
    - Keep reasons, known gaps and what happens on failure or in doubt.
    - A shortened line keeps every exception and condition, and a reason stays with the part it
      explains. Drop a whole line rather than its exception.
+   - When a rule that holds and is stated nowhere else still does not fit, ask the user whether to
+     raise the limit.
 6. Have the result checked by other agents when you can, else check it yourself:
    - One for about every five files treats every sentence as unproven, old ones too, and looks in the
      code, not in comments, for a case that breaks it, above all behind "never", "only", "always",

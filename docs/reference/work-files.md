@@ -136,6 +136,11 @@ decision names the work ID that made it.
 [`work new`](commands.md#work-new) refuses them with `work-exists`, and a `supersedes` may name them.
 The deleted files stay in the Git history.
 
+From 80% of a [size limit](configuration.md#apps-and-crews), [`summary start`](commands.md#summary-start),
+[`summary close`](commands.md#summary-close) and [`check`](commands.md#check) warn: `summary-near-limit`
+for one file and `summaries-near-limit` for all of them. Raise the limit before the agent has to drop
+rules that still hold.
+
 ## check
 
 ```sh

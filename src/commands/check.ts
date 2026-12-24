@@ -21,6 +21,7 @@ import { type GitRunner, systemGit } from "../core/git.ts";
 import { journalRenames } from "../store/context.ts";
 import { type App, appNamed, listApps } from "../work/apps.ts";
 import { checkSummaries, checkWork } from "../workfiles/check.ts";
+import { type SummaryWarning, summaryWarnings } from "../workfiles/summaries.ts";
 import { storeVerb } from "./store/context.ts";
 
 interface Finding {
@@ -183,7 +184,11 @@ function checkApp(
   layout: Layout,
   app: App,
   caller: { top: string; common: string } | null,
-): { readonly report: AppCheck; readonly findings: readonly Finding[] } {
+): {
+  readonly report: AppCheck;
+  readonly findings: readonly Finding[];
+  readonly warnings: readonly SummaryWarning[];
+} {
   const layoutFindings = [
     ...rootConflicts(layout, app),
     ...instructionsFindings(layout, app),
@@ -194,29 +199,32 @@ function checkApp(
       { code: "app-unavailable", message: app.reason ?? "no checkout", path: "." },
       ...layoutFindings,
     ];
-    return { findings, report: { app: app.id, checkout: null, path: app.path, workItems: 0 } };
+    return {
+      findings,
+      report: { app: app.id, checkout: null, path: app.path, workItems: 0 },
+      warnings: [],
+    };
   }
   // From a linked worktree of the app's checkout, its work files are the worktree's; the
   // configuration, crews and remote stay the primary checkout's.
   const checkout = readCheckout(git, caller, app.checkout);
   const path = app.within === "" ? checkout : join(checkout, ...app.within.split("/"));
   const work = checkWork(hostname(), path, app);
+  const limits = layout.config.apps[app.id]!.summaries;
   return {
-    findings: [
-      ...layoutFindings,
-      ...work.findings,
-      ...checkSummaries(hostname(), layout.config.apps[app.id]!.summaries, path),
-    ],
+    findings: [...layoutFindings, ...work.findings, ...checkSummaries(hostname(), limits, path)],
     report: { app: app.id, checkout, path: app.path, workItems: work.workItems },
+    warnings: summaryWarnings(limits, path),
   };
 }
 
-/** One line per problem, then the count of them and of what was checked. */
+/** One line per problem and warning, then the count of them and of what was checked. */
 function checkText(result: {
   readonly apps: readonly AppCheck[];
   readonly problems: readonly Problem[];
+  readonly warnings: readonly Problem[];
 }): string {
-  const { apps, problems } = result;
+  const { apps, problems, warnings } = result;
   const items = apps.reduce((sum, { workItems }) => sum + workItems, 0);
   return textOf([
     ...problems.map(({ code, line, message, path, subject }) =>
@@ -228,9 +236,12 @@ function checkText(result: {
         code,
       ),
     ),
+    ...warnings.map(({ code, message, path, subject }) =>
+      problemLine("warning", fileSubject(subject!, path!), message, code),
+    ),
     problemCount(
       problems.length,
-      0,
+      warnings.length,
       `${counted(items, "work file").toLowerCase()} of ${apps.map(({ app }) => app).join(", ")}`,
     ),
   ]);
@@ -255,8 +266,11 @@ export const check: Handler = storeVerb(
         subject: app,
       })),
     );
+    const warnings: Problem[] = checked.flatMap(({ app, warnings: found }) =>
+      found.map((warning) => ({ ...warning, subject: app })),
+    );
     const ok = problems.length === 0;
-    return { apps: checked.map(({ report }) => report), ok, problems, warnings: [] };
+    return { apps: checked.map(({ report }) => report), ok, problems, warnings };
   },
   checkText,
   ["[APP...]"],

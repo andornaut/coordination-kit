@@ -19,6 +19,7 @@ import {
   SUMMARY_INDEX,
   summaryFiles,
   summaryFindings,
+  summaryWarnings,
 } from "../workfiles/summaries.ts";
 import {
   type App,
@@ -217,6 +218,11 @@ export async function planSummary(context: WorkContext, app: App, selection: Sum
       0,
     ),
     waiting,
+    // A limit already exceeded has to be raised before the agent starts, like one nearly reached.
+    warnings: [
+      ...summaryFindings(limits, root).filter(({ code }) => code.endsWith("-too-large")),
+      ...summaryWarnings(limits, root),
+    ],
   };
 }
 
@@ -293,7 +299,8 @@ export async function closeSummary(context: WorkContext, app: App) {
   const file = (id: string) => join(root, "docs", "work", `${id}.md`);
   const present = [...covered].filter((id) => existsSync(file(id)));
   const records = await appRecords(context, app);
-  const problems: SummaryProblem[] = [...summaryFindings(summaryLimits(context, app), root)];
+  const limits = summaryLimits(context, app);
+  const problems: SummaryProblem[] = [...summaryFindings(limits, root)];
   for (const id of present) {
     const path = join("docs", "work", `${id}.md`);
     const text = files.get(id);
@@ -314,7 +321,12 @@ export async function closeSummary(context: WorkContext, app: App) {
   if (present.length > 0) {
     problems.push(...linksTo(context, app, new Set(present)));
   }
-  const base = { app: app.id, directory: root, schema: 1 as const };
+  const base = {
+    app: app.id,
+    directory: root,
+    schema: 1 as const,
+    warnings: summaryWarnings(limits, root),
+  };
   if (problems.length > 0) {
     return { ...base, deleted: [], events: null, problems };
   }

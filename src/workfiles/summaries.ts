@@ -1,9 +1,9 @@
 // The topic summaries of an app's closed work, `docs/summaries/*.md`, and their index README.md,
 // whose `covers` names every work item they replaced.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import type { SummaryLimits } from "../core/configuration/config.ts";
+import { CONFIG_FILE_NAME, type SummaryLimits } from "../core/configuration/config.ts";
 import { WORK_ID } from "../core/ids.ts";
 import { parseFrontMatter } from "./files.ts";
 
@@ -23,6 +23,12 @@ export type SummaryFindingCode =
 interface SummaryFinding {
   readonly path: string;
   readonly code: SummaryFindingCode;
+  readonly message: string;
+}
+
+export interface SummaryWarning {
+  readonly path: string;
+  readonly code: "summaries-near-limit" | "summary-near-limit";
   readonly message: string;
 }
 
@@ -126,6 +132,42 @@ function fieldProblem(text: string): string | null {
 }
 
 const kilobytes = (bytes: number) => (bytes / 1024).toFixed(1);
+
+/** The share of a limit from which the summaries count as close to it. */
+const NEAR_LIMIT = 0.8;
+
+/** Each limit the summaries under `root` have nearly reached; one they exceed is a finding. */
+export function summaryWarnings(limits: SummaryLimits, root: string): SummaryWarning[] {
+  const near = (bytes: number, maxKB: number) =>
+    bytes >= maxKB * 1024 * NEAR_LIMIT && bytes <= maxKB * 1024;
+  const sizes = summaryFiles(root).map((name) => {
+    const path = join(SUMMARY_DIR, name);
+    return { path, size: statSync(join(root, path)).size };
+  });
+  const total = sizes.reduce((sum, { size }) => sum + size, 0);
+  return [
+    ...sizes
+      .filter(({ size }) => near(size, limits.maxFileKB))
+      .map(({ path, size }) => ({
+        code: "summary-near-limit" as const,
+        message:
+          `is ${kilobytes(size)} of ${limits.maxFileKB} KB: ` +
+          `split the topic, or raise summaries.maxFileKB in ${CONFIG_FILE_NAME}`,
+        path,
+      })),
+    ...(near(total, limits.maxTotalKB)
+      ? [
+          {
+            code: "summaries-near-limit" as const,
+            message:
+              `the summaries are ${kilobytes(total)} of ${limits.maxTotalKB} KB: ` +
+              `raise summaries.maxTotalKB in ${CONFIG_FILE_NAME}`,
+            path: SUMMARY_DIR,
+          },
+        ]
+      : []),
+  ];
+}
 
 /** What is wrong with the summaries under `root`; nothing without a summaries directory. */
 export function summaryFindings(limits: SummaryLimits, root: string): SummaryFinding[] {

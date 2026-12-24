@@ -222,6 +222,41 @@ describe("summary start and close", () => {
     expect((await text(fixture, "close")).out).toContain("nothing was deleted");
   });
 
+  it("warns in start, check and close when a limit is close, and refuses nothing for it", async () => {
+    const fixture = closedFixture();
+    const config = JSON.parse(
+      readFileSync(join(fixture.root, "coordination-kit.json"), "utf8"),
+    ) as { apps: Record<string, object> };
+    config.apps[KIT] = { ...config.apps[KIT], summaries: { maxFileKB: 1, maxTotalKB: 1 } };
+    commit(fixture.root, "Lower the limits", { "coordination-kit.json": JSON.stringify(config) });
+    const long = (size: number) => summary(`- ${"x".repeat(size - summary("- \n").length)}\n`);
+    const near = ["summary-near-limit", "summaries-near-limit"];
+    const codes = (json: Record<string, unknown> | null) =>
+      (json!.warnings as { code: string }[]).map(({ code }) => code);
+
+    summarized(fixture, "sk-0003", { "docs/summaries/rules.md": long(819) });
+    expect(codes((await run(fixture, "close")).json)).toEqual([]);
+    summarized(fixture, "sk-0003", { "docs/summaries/rules.md": long(820) });
+    const start = await run(fixture, "start", "--limit", "1");
+    expect(codes(start.json)).toEqual(near);
+    expect((await text(fixture, "start", "--limit", "1")).out).toMatch(
+      /\nwarning: [^\n]+ 0\.8 of 1 KB: raise summaries\.maxTotalKB [^\n]+\(summaries-near-limit\)\n/u,
+    );
+    const io = liveIo(fixture, fixture.kit);
+    await main(io, ["--format=json", "check", KIT]);
+    const checked = JSON.parse(io.output().out) as Record<string, unknown>;
+    expect(codes(checked)).toEqual(near);
+    expect(checked.problems).not.toContainEqual(
+      expect.objectContaining({ path: "docs/summaries" }),
+    );
+
+    summarized(fixture, "sk-0003", { "docs/summaries/rules.md": long(1025) });
+    expect(codes((await run(fixture, "start", "--limit", "1")).json)).toEqual([
+      "summary-too-large",
+      "summaries-too-large",
+    ]);
+  });
+
   it("lets check accept a superseded item that a summary covers", async () => {
     const fixture = closedFixture({
       [DOC("sk-0005")]: workFile("sk-0005", "Next", "approved", { supersedes: "sk-0003" }),

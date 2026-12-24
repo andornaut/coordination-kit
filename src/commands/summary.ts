@@ -20,6 +20,13 @@ export const SUMMARY_START_OPTIONS = {
 } as const;
 
 type Plan = Awaited<ReturnType<typeof planSummary>>;
+/** One line per limit of the summaries that is close. */
+function warningLines(app: string, warnings: Plan["warnings"]): string[] {
+  return warnings.map(({ code, message, path }) =>
+    problemLine("warning", fileSubject(app, path), message, code),
+  );
+}
+
 type Closed = Omit<Awaited<ReturnType<typeof closeSummary>>, "problems"> & {
   readonly problems: readonly Problem[];
 };
@@ -54,6 +61,7 @@ function startText(plan: Plan): string {
     summaries,
     summaryBytes,
     waiting,
+    warnings,
   } = plan;
   const held =
     waiting.length === 0 ? [] : [`Left out until work close records them: ${waiting.join(", ")}`];
@@ -75,6 +83,7 @@ function startText(plan: Plan): string {
     }`,
     `Closed work docs that stay: ${remaining}`,
     ...held,
+    ...warningLines(app, warnings),
     "",
     ...instructions.trimEnd().split("\n"),
     "",
@@ -82,13 +91,18 @@ function startText(plan: Plan): string {
   ]);
 }
 
-function closeText({ app, deleted, events, problems }: Closed): string {
+function closeText({ app, deleted, events, problems, warnings }: Closed): string {
   if (problems.length > 0) {
     return textOf([
       ...problems.map(({ code, line, message, path }) =>
         problemLine("error", fileSubject(app, path!, line), message, code),
       ),
-      problemCount(problems.length, 0, `the summaries of ${app}; nothing was deleted`),
+      ...warningLines(app, warnings),
+      problemCount(
+        problems.length,
+        warnings.length,
+        `the summaries of ${app}; nothing was deleted`,
+      ),
     ]);
   }
   return textOf([
@@ -101,6 +115,7 @@ function closeText({ app, deleted, events, problems }: Closed): string {
           `Removed ${counted(events.before - events.after, "store event").toLowerCase()} about summarized work`,
         ]),
     ...(deleted.length === 0 && events === null ? [`Nothing to close for ${app}`] : []),
+    ...warningLines(app, warnings),
     ...(deleted.length === 0 ? [] : ["Commit the summaries and the deletions together"]),
   ]);
 }
