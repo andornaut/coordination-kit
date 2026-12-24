@@ -1,0 +1,68 @@
+---
+title: CLI, packaging and source structure
+read-when: You change commands, configuration, exports, docs, module layout, tests or checks
+updated: 2026-12-24
+---
+
+## Current state
+
+The package ships the `coordination-kit` CLI as `dist/cli.js`, plus the Pi extension and the Pi Roam
+plugin. Delivery Kit and Workspace Kit build on this kit through its CLI. `src/` is layered, lowest
+first: `core/`, `registry/`, `workfiles/`, `adapters/`, `store/`, the `status/` and `work/`
+services, `commands/` and the entry points.
+
+## Decisions
+
+- The dependency on this kit is one-way (ck-0001). The kit reads no configuration or state of a kit
+  above it, and such a runner sends notices with `msg send --from` (ck-0155).
+- The CLI and its JSON output are the only interface, and the package exports only `./package.json`
+  (ck-0187). `coordinationKitInterface` in `package.json` counts incompatible changes, and callers
+  check it instead of the version (ck-0257).
+- The root is `--root`, else `COORDINATION_KIT_ROOT`, else the working directory. Global options are
+  accepted anywhere before `--` (ck-0217).
+- One command specification drives both parsing and help (ck-0032). `--help` on a command prints its
+  syntax and summary (ck-0071).
+- Every command takes the same address shape, `APP` or `APP/CREW`, and work items are `APP:WORK_ID`
+  (ck-0184).
+- Uniquely determined selections are defaults. A value stays explicit when it identifies a target,
+  supplies evidence or chooses between materially different actions (ck-0077). Commands that rewrite
+  or delete state act directly, without a preview (ck-0217).
+- `parseOptions` parses every command, and `verbFamily` in `src/commands/args.ts` runs most verbs. A
+  repeated single-value option exits 2, while list options repeat (ck-0050).
+- Surplus or blank positionals and blank values are usage errors. A usage error exits 2, names the
+  option but never its value, and adds one `Hint:` line (ck-0217). A refusal exits 3 as
+  `REASON (CODE)`, or as one JSON line with `--format json`, and a transient failure exits 1
+  (ck-0262).
+- Commands print text by default and JSON with `--format json` (ck-0259). A closed stdout pipe keeps
+  the exit result and prints no stack trace (ck-0130).
+- Library code takes the clock, environment and host name as explicit parameters or context fields.
+  Only `bin.ts`, `cli.ts` and `commands/` read the real ones (ck-0050), except the CI wait in
+  `work/ci.ts`, which defaults to the wall clock.
+- `--version --format json` reports the version, the interface number and the SHA-256 of
+  `dist/cli.js`. From source the digest is 64 zeros (ck-0262).
+- `coordination-kit.json` has schema 3 (ck-0251). Unknown keys are refused as `config-invalid`, so a
+  new key is a schema decision of this kit alone (ck-0232).
+- What an agent has to do is in the commands and in the managed `AGENTS.md` section that `init`
+  writes and `crew join` refreshes. The package ships no skills (ck-0251).
+- `package.json` `files` is the only list of packaged docs. Each entry is an exact path or a
+  deliberate `!` exclusion (ck-0011).
+- `npm run lint:docs` runs in the lint job that CI always runs, because docs-only changes skip the
+  build, test and package jobs (ck-0011).
+- Packaged docs link to `docs/work/` by repository URL, since those files are not in the package. A
+  relative link to an unpackaged file fails lint (ck-0012).
+- Only `README.md` sits directly under `docs/`. It maps guides, reference, design and work, and the
+  root README is a landing page (ck-0082). Each project names its own design topics (ck-0067).
+- ESLint guards imports over `src/`, `scripts/` and `tests/`. `import-x/no-cycle` rejects runtime
+  cycles, and one `no-restricted-imports` boundary per `src/` layer also rejects upward type-only
+  imports and re-exports. Type-only cycles within a layer are allowed (ck-0048).
+- `@typescript-eslint/no-import-type-side-effects` requires `import type` when every specifier is a
+  type, because an inline type-only import still loads its module at runtime (ck-0054).
+- Check and release containers have a fixed 4 GiB memory limit (ck-0030). Local check containers
+  receive only tracked and non-ignored working files (ck-0132).
+- Routine tests use representative cases for the shared parser and keep distinct recovery,
+  durability, authorization and external contract checks (ck-0101). The contract cases run as the
+  `contract` Vitest project against the built `dist/cli.js` (ck-0222).
+- Package inspection emits one receipt with the archive digest and the package and CLI versions,
+  claims no source commit, and removes its scratch on success and failure (ck-0118).
+- `.nvmrc` pins Node for local checks and CI (ck-0125). The package minimum is the same version,
+  24.24.0 (ck-0262).
