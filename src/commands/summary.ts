@@ -58,6 +58,7 @@ function startText(plan: Plan): string {
     bytes,
     directory,
     docs,
+    firstClosedAt,
     instructions,
     limits,
     remaining,
@@ -73,7 +74,9 @@ function startText(plan: Plan): string {
   if (instructions === null) {
     return textOf([
       `No closed work files of ${app} to summarize`,
-      ...(remaining > 0 ? [stay] : []),
+      ...(remaining > 0
+        ? [`${stay}; the first closed on ${firstClosedAt?.slice(0, 10) ?? "an unknown date"}`]
+        : []),
       ...held,
     ]);
   }
@@ -82,8 +85,9 @@ function startText(plan: Plan): string {
     `${counted(docs.length, "closed work file")} of ${app} to summarize, ` +
       `${Math.ceil(bytes / 1024)} KB, first closed first`,
     ...docs.map(
-      ({ closedAt, path, title }) =>
-        `- ${path}, closed ${closedAt?.slice(0, 10) ?? "at an unknown time"}: ${oneLine(title ?? "")}`,
+      ({ closedAt, namedBy, path, title }) =>
+        `- ${path}, closed ${closedAt?.slice(0, 10) ?? "at an unknown time"}: ` +
+        `${oneLine(title ?? "")}${namedBy.length === 0 ? "" : ` (named later by ${formatCovers(namedBy)})`}`,
     ),
     `Directory: ${directory}`,
     ...(resumed
@@ -132,7 +136,11 @@ function closeText({
       : [
           `Deleted ${counted(deleted.length, "work file").toLowerCase()} of ${app}: ${formatCovers(deleted)}`,
         ]),
-    ...(relinked.length === 0 ? [] : [`Replaced the links to them in ${relinked.join(", ")}`]),
+    ...(relinked.length === 0
+      ? []
+      : [
+          `Replaced the links to them in ${relinked.join(", ")}: read the changed lines with git diff`,
+        ]),
     ...(events === null
       ? []
       : [
@@ -147,7 +155,10 @@ function closeText({
     ...warningLines(app, warnings),
     ...(deleted.length === 0
       ? []
-      : ["Once the user has read the summaries, commit them and the deletions together"]),
+      : [
+          "Run the project's formatter and docs checks. Once the user has read the summaries, " +
+            "commit them and the deletions together",
+        ]),
   ]);
 }
 

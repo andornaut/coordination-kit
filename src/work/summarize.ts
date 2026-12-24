@@ -16,12 +16,14 @@ import {
   citedIds,
   coveredIds,
   formatCovers,
+  mainIndexFindings,
   stampUpdated,
   SUMMARY_DIR,
   SUMMARY_INDEX,
   summaryFiles,
   summarySizeFindings,
   summarySizes,
+  summaryTitle,
   summaryWarnings,
   writeIndex,
 } from "../workfiles/summaries.ts";
@@ -52,6 +54,8 @@ interface ClosedDoc {
   readonly title: string | null;
   /** When the commit that set its present status was made; null when Git shows none. */
   readonly closedAt: string | null;
+  /** The work files that name it and closed later or not yet: one of them may have changed it. */
+  readonly namedBy: readonly string[];
 }
 
 /** The text of each of the app's work files on its default branch, by ID. */
@@ -183,6 +187,10 @@ export async function startSummary(context: WorkContext, app: App, selection: Su
   const records = await appRecords(context, app);
   const waiting = [...statuses.keys()].filter((id) => unfinished(records.get(id))).sort();
   const times = closingTimes(context, app, statuses);
+  const named = new Map([...files].map(([id, text]) => [id, new Set(citedIds(text))]));
+  /** Whether `other` closed after `id`, or has not closed. */
+  const later = (id: string, other: string) =>
+    !times.has(other) || times.get(other)! > (times.get(id) ?? "");
   const closed: ClosedDoc[] = [...statuses.keys()]
     .filter((id) => !unfinished(records.get(id)))
     .map((id) => {
@@ -190,6 +198,10 @@ export async function startSummary(context: WorkContext, app: App, selection: Su
       return {
         closedAt: times.get(id) ?? null,
         id,
+        namedBy: [...named]
+          .filter(([other, cited]) => other !== id && cited.has(id) && later(id, other))
+          .map(([other]) => other)
+          .sort(),
         path: docPath(id),
         title: typeof title === "string" ? title : null,
       };
@@ -220,6 +232,7 @@ export async function startSummary(context: WorkContext, app: App, selection: Su
     bytes: selected.reduce((sum, { id }) => sum + Buffer.byteLength(files.get(id)!), 0),
     directory: root,
     docs: selected,
+    firstClosedAt: fresh.find(({ closedAt }) => closedAt !== null)?.closedAt ?? null,
     instructions: selected.length === 0 ? null : summaryInstructions(limits),
     limits,
     remaining: resumed ? fresh.length : fresh.length - selected.length,
@@ -229,7 +242,11 @@ export async function startSummary(context: WorkContext, app: App, selection: Su
     summaryBytes: sizes.total,
     waiting,
     // An exceeded limit only warns here: the agent settles it with the user before it writes.
-    warnings: [...summarySizeFindings(limits, sizes), ...summaryWarnings(limits, sizes)],
+    warnings: [
+      ...(selected.length > 0 ? mainIndexFindings(root) : []),
+      ...summarySizeFindings(limits, sizes),
+      ...summaryWarnings(limits, sizes),
+    ],
   };
 }
 
@@ -319,7 +336,9 @@ export async function closeSummary(
   const texts = summaryTexts(context, app, root, false);
   const homes = new Map(
     [...texts].flatMap(([path, text]) =>
-      citedIds(text).map((id) => [id, posix.join(app.within, path)] as const),
+      citedIds(text).map(
+        (id) => [id, { path: posix.join(app.within, path), title: summaryTitle(text) }] as const,
+      ),
     ),
   );
   const cited = [...before].flatMap(([path, text]) =>

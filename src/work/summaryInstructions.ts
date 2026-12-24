@@ -10,9 +10,15 @@ earlier, an existing summary. A work ID says when a doc was created, not when it
 summary is a draft, never a source of truth.
 
 When summary start warns that a limit is close or exceeded, first ask the user whether to raise it,
-and suggest a value. Set the answer under summaries of the app in coordination-kit.json.
+and suggest a value. Set the answer under summaries of the app in coordination-kit.json. When it warns
+that docs/README.md does not link the index, add the link in the style of that page.
 
-1. Read every listed doc completely, in the listed order, then every existing summary.
+Write in the directory named above, also when the project makes other changes in a worktree. Commit
+nothing until the user has read the summaries.
+
+1. Read every listed doc completely, in the listed order, then every existing summary. "named later
+   by" lists newer docs that may have changed what a doc decided: check them, also those that stay.
+   When a doc only shortens a fuller record, such as an older commit of itself, read that too.
 2. Go through each line of the existing summaries and keep, change or remove it because of the docs,
    the code or a newer doc that stays.
    - Look for lines contradicted without being named: a component, command or rule that was replaced
@@ -28,6 +34,8 @@ and suggest a value. Set the answer under summaries of the app in coordination-k
      reader of the summary alone must know the normal path.
    - When a reference doc states the details, keep the rule and its reason and link the details.
    - State each rule once, in the topic whose reader would change it; other files link there.
+   - Before you write "never", "only", "always" or "every", look in the code for the exception. Name it,
+     or drop the word: most wrong lines are such claims.
    - State only what holds now. Do not tell what was tried, replaced or removed, and do not name what
      no longer exists. When a rule exists because an alternative failed, say so in its reason, in one
      clause.
@@ -74,9 +82,12 @@ docs.
 
 - One known gap or accepted rough edge that still exists (ck-0043).
 
-Every bullet cites a work ID or links its source. Leave out an empty section. summary close writes the
-index docs/summaries/README.md, the dates and the links to the deleted docs: do not edit them. It
-names each doc that no summary cites. Read those again before you confirm them with --uncited.
+Every bullet cites a work ID or links its source; one that joins a decision with a fact from the code
+cites both. Leave out an empty section.
+
+summary close writes the index docs/summaries/README.md, the dates and the links to the deleted docs:
+do not edit them. The "related" and "supersedes" of docs that stay may keep naming deleted IDs. summary
+close names each doc that no summary cites. Read those again before you confirm them with --uncited.
 
 Never invent a reason: without one in the docs, state the rule only. Leave out test counts, hashes,
 rollout steps, release chores, host names, session IDs and home paths. Tell the user which existing

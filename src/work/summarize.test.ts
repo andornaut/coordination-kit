@@ -144,7 +144,8 @@ describe("summary start and close", () => {
     // An item that closed at the cutoff itself stays, and selecting nothing writes nothing.
     rmSync(join(fixture.kit, "docs/summaries"), { recursive: true });
     expect((await text(fixture, "start", "--before", closings[0]!)).out).toBe(
-      "No closed work files of sample-kit to summarize\nClosed work files that stay: 3\n",
+      "No closed work files of sample-kit to summarize\n" +
+        `Closed work files that stay: 3; the first closed on ${closings[0]!.slice(0, 10)}\n`,
     );
     expect(existsSync(join(fixture.kit, "docs/summaries"))).toBe(false);
     expect(await text(fixture, "close")).toEqual({ code: EXIT_OK, out: nothingToClose(fixture) });
@@ -175,6 +176,33 @@ describe("summary start and close", () => {
       "sk-0002",
       "sk-0003",
     ]);
+  });
+
+  it("names the files that cite a listed one and closed later or are open", async () => {
+    const fixture = closedFixture();
+    const cites = (id: string, status: string, ...cited: string[]) => ({
+      [DOC(id)]: `${workFile(id, id, status)}\nSee ${cited.join(", ")}.\n`,
+    });
+    // sk-0003 closed first, so what it says of sk-0001 is older; sk-0001 naming itself is no news.
+    commit(fixture.kit, "Cite", {
+      ...cites("sk-0001", "done", "sk-0001", "sk-0003"),
+      ...cites("sk-0003", "done", "sk-0001"),
+      ...cites("sk-0004", "approved", "sk-0001", "sk-0003"),
+    });
+    expect((await start(fixture, "--limit", "2")).json!.docs).toMatchObject([
+      { id: "sk-0003", namedBy: ["sk-0001", "sk-0004"] },
+      { id: "sk-0001", namedBy: ["sk-0004"] },
+    ]);
+    const { out } = await text(fixture, "start", "--limit", "2");
+    expect(out).toContain("sk-0003 (named later by sk-0001, sk-0004)\n");
+  });
+
+  it("warns at the start about a docs index that does not link the summaries", async () => {
+    const fixture = closedFixture({ "docs/README.md": "# Docs\n" });
+    const warning = { code: "summary-unlisted", path: "docs/README.md" };
+    expect((await start(fixture, "--limit", "1")).json!.warnings).toMatchObject([warning]);
+    writeFileSync(join(fixture.kit, "docs/README.md"), "[Summaries](summaries/README.md)\n");
+    expect((await start(fixture, "--limit", "1")).json!.warnings).toEqual([]);
   });
 
   it("deletes the covered files and their store records", async () => {
@@ -275,7 +303,7 @@ describe("summary start and close", () => {
     const fixture = closedFixture({
       "docs/guide.md":
         "See [the rule](work/sk-0003.md#scope), [sk-0001](work/sk-0001.md), [old](./work/sk-0001.md) " +
-        `and [web](${web}/work/sk-0003.md).\n\n[ref]: work/sk-0003.md\n`,
+        `and [web](${web}/work/sk-0003.md), [sk-0003](work/sk-0003.md).\n\n[ref]: work/sk-0003.md\n`,
     });
     await run(fixture, "start", "--limit", "2");
     const file = join(fixture.kit, "docs/summaries/rules.md");
@@ -295,7 +323,8 @@ describe("summary start and close", () => {
     });
     expect(readFileSync(join(fixture.kit, "docs/guide.md"), "utf8")).toBe(
       "See [the rule](summaries/rules.md), sk-0001, old (sk-0001) " +
-        `and [web](${web}/summaries/rules.md).\n\n[ref]: summaries/rules.md\n`,
+        `and [web](${web}/summaries/rules.md), [sk-0003 (Rules)](summaries/rules.md).\n\n` +
+        "[ref]: summaries/rules.md\n",
     );
     const written = readFileSync(file, "utf8");
     expect(written).toMatch(/^updated: 20\d\d-\d\d-\d\d$/mu);

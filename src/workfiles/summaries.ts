@@ -126,6 +126,12 @@ const CITED = new RegExp(`\\b${WORK_ID_SOURCE}\\b`, "gu");
 /** The work IDs a summary cites. */
 export const citedIds = (text: string): string[] => text.match(CITED) ?? [];
 
+/** The title of a summary; empty without one. */
+export function summaryTitle(text: string): string {
+  const title = parseFrontMatter(text)?.fields.title;
+  return typeof title === "string" ? title : "";
+}
+
 /** The file name of a summary: its title in lowercase with dashes. */
 const fileName = (title: string) =>
   `${title
@@ -304,6 +310,21 @@ export function summarySizeFindings(
   ];
 }
 
+/** That `docs/README.md` exists and does not link the index of the summaries. */
+export function mainIndexFindings(root: string): SummaryFinding[] {
+  const path = join("docs", "README.md");
+  return existsSync(join(root, path)) &&
+    !readFileSync(join(root, path), "utf8").includes("summaries/README.md)")
+    ? [
+        {
+          code: "summary-unlisted",
+          message: `does not link ${join(SUMMARY_DIR, SUMMARY_INDEX)}`,
+          path,
+        },
+      ]
+    : [];
+}
+
 /** What is wrong with the summaries under `root`; nothing without a summaries directory. */
 export function summaryFindings(limits: SummaryLimits, root: string): SummaryFinding[] {
   if (!existsSync(join(root, SUMMARY_DIR))) {
@@ -329,12 +350,9 @@ export function summaryFindings(limits: SummaryLimits, root: string): SummaryFin
       findings.push({ code: "summary-unlisted", message: `is not linked in ${indexPath}`, path });
     }
   }
-  const main = join("docs", "README.md");
-  if (
-    existsSync(join(root, main)) &&
-    !readFileSync(join(root, main), "utf8").includes("summaries/README.md)")
-  ) {
-    findings.push({ code: "summary-unlisted", message: `does not link ${indexPath}`, path: main });
-  }
-  return [...findings, ...summarySizeFindings(limits, summarySizes(root))];
+  return [
+    ...findings,
+    ...mainIndexFindings(root),
+    ...summarySizeFindings(limits, summarySizes(root)),
+  ];
 }

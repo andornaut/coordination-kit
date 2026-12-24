@@ -8,6 +8,12 @@ const INLINE = /\[([^\]\n]*)\]\(<?([^\s)>]+)>?(?:\s+"[^"\n]*")?\)/gu;
 const REFERENCE = /^(\s{0,3}\[[^\]]+\]:\s*)<?([^\s>]+)>?/gmu;
 const ABSOLUTE = /^[a-z][a-z0-9+.-]*:/iu;
 
+/** The summary that cites a deleted work file. */
+interface Home {
+  readonly path: string;
+  readonly title: string;
+}
+
 interface Relinked {
   readonly path: string;
   readonly text: string;
@@ -18,15 +24,16 @@ interface Relinked {
 /**
  * Each Markdown file under `top` that links to a file in `gone`, repository path to work ID, by path
  * or repository URL, with those links replaced: by the summary in `homes` that cites the ID, else by
- * the text of the link and the ID. A file in `homes` itself names the ID without a link.
+ * the text of the link and the ID. A link text that is only the ID gains the title of the summary. A
+ * file in `homes` itself names the ID without a link.
  */
 export function relink(
   git: GitRunner,
   gone: ReadonlyMap<string, string>,
-  homes: ReadonlyMap<string, string>,
+  homes: ReadonlyMap<string, Home>,
   top: string,
 ): Relinked[] {
-  const summaries = new Set(homes.values());
+  const summaries = new Set([...homes.values()].map((home) => home.path));
   const listing = git(top, [
     "ls-files",
     "-z",
@@ -57,9 +64,9 @@ export function relink(
           return { id };
         }
         const to = ABSOLUTE.test(target)
-          ? target.slice(0, -file!.length) + home
-          : posix.relative(dirname(path), home);
-        return { id, to };
+          ? target.slice(0, -file!.length) + home.path
+          : posix.relative(dirname(path), home.path);
+        return { id, title: home.title, to };
       };
       const inline = before.replaceAll(INLINE, (whole, label: string, link: string) => {
         const found = resolve(link);
@@ -67,7 +74,8 @@ export function relink(
           return whole;
         }
         if (found.to !== undefined) {
-          return `[${label}](${found.to})`;
+          const name = label === found.id ? `${label} (${found.title})` : label;
+          return `[${name}](${found.to})`;
         }
         return label.includes(found.id) ? label : `${label} (${found.id})`;
       });

@@ -30,7 +30,7 @@ const BINARY = "coordination-kit";
 /** The placeholder each string option shows in help. */
 const VALUES: Readonly<Record<string, string>> = {
   app: "ID",
-  before: "ISO_TIMESTAMP",
+  before: "DATE",
   body: "TEXT",
   "body-file": "FILE",
   by: "user|CREW",
@@ -46,7 +46,7 @@ const VALUES: Readonly<Record<string, string>> = {
   "option-json": "JSON",
   owner: "ADDRESS",
   reason: "TEXT",
-  since: "ISO_TIMESTAMP",
+  since: "DATE",
   "superseded-by": "ID",
   text: "TEXT",
   title: "TEXT",

@@ -113,7 +113,7 @@ describe("dispatcher", () => {
   it("shows --since and --audit only with --state closed and --resolve for work sync", async () => {
     const help = async (...words: string[]) => (await dispatch("help", ...words)).out;
     expect(await help("work", "list")).toContain(
-      "work list --state closed [--since ISO_TIMESTAMP] [--audit]",
+      "work list --state closed [--since DATE] [--audit]",
     );
     expect(await help("work", "sync")).toContain(
       "work sync [APP] [--resolve ID=local|published]...",

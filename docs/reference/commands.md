@@ -899,7 +899,7 @@ Prints `Closed ID` or, for a repeat, `Already closed ID` per message. `--format 
 ### msg history
 
 ```text
-coordination-kit msg history [ADDRESS...] [--since ISO_TIMESTAMP] [--limit N]
+coordination-kit msg history [ADDRESS...] [--since DATE] [--limit N]
 ```
 
 Prints message event metadata in order, without bodies: which session sent, took or closed each
@@ -1018,7 +1018,7 @@ access), `work-git-failed`, `work-journal-diverged`, `work-journal-history-lost`
 ```text
 coordination-kit work list [TEXT] [--all]
 coordination-kit work list [--state open|closed] [--all]
-coordination-kit work list --state closed [--since ISO_TIMESTAMP] [--audit] [--all]
+coordination-kit work list --state closed [--since DATE] [--audit] [--all]
 ```
 
 Lists the open work of the app holding the working directory, or of every configured app with `--all`
@@ -1356,7 +1356,7 @@ there.
 
 ```text
 coordination-kit summary start [APP] --limit N|N%
-coordination-kit summary start [APP] --before ISO_TIMESTAMP
+coordination-kit summary start [APP] --before DATE
 ```
 
 Lists the closed work files of the default branch that closed first, tells the agent how to
@@ -1369,12 +1369,16 @@ Git.
   files that are not `waiting`.
 - `--before` takes a date or a timestamp with a timezone and selects what closed before it.
 - An item the store still tracks waits for its [work close](#work-close); `waiting` lists it.
-- The JSON is `{schema, app, bytes, directory, docs, instructions, limits, remaining, resumed,
-summaries, summaryBytes, waiting, warnings}`. `docs` lists `{id, path, title, closedAt}` in closing
-  order, and `limits` holds the app's [size limits](configuration.md#apps-and-crews). `summaryBytes`
-  is the size of the present summaries without the index, which counts towards `maxTotalKB`.
-  `instructions` is null when nothing is selected. `warnings` names each limit that is
-  [close](work-files.md#summaries) or exceeded.
+- The JSON is `{schema, app, bytes, directory, docs, firstClosedAt, instructions, limits, remaining,
+resumed, summaries, summaryBytes, waiting, warnings}`.
+  - `docs` lists `{id, path, title, closedAt, namedBy}` in closing order. `namedBy` holds the work
+    files that name it and closed later or are open.
+  - `firstClosedAt` is when the first of the `remaining` files closed, or null.
+  - `limits` holds the app's [size limits](configuration.md#apps-and-crews). `summaryBytes` is the
+    size of the present summaries without the index, which counts towards `maxTotalKB`.
+  - `instructions` is null when nothing is selected.
+  - `warnings` names each limit that is [close](work-files.md#summaries) or exceeded, and a
+    `docs/README.md` that does not link the index.
 - `summary-index-invalid` refuses an index without a valid `covers`.
 
 ### summary close
@@ -1387,7 +1391,7 @@ While covered work files exist, it first sets `updated` in each changed summary 
 from the titles and `read-when` lines. It then checks the summaries and, without a problem:
 
 - replaces each link to a covered work file with a link to the summary that cites its ID, else with
-  the ID;
+  the ID. A link text that is only the ID gains the title of the summary;
 - deletes the covered work files from the worktree;
 - deletes what the store holds about the covered items: their work events and the closed messages that
   name no other work. Questions stay.
@@ -1432,7 +1436,7 @@ JSON is `{schema, events, head, verified}`, where `head` is the last `{seq, hash
 ### store prune
 
 ```text
-coordination-kit store prune [--before ISO_TIMESTAMP]
+coordination-kit store prune [--before DATE]
 ```
 
 Removes the events that no longer carry live state. Under the writer lock it writes the others into

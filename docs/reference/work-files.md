@@ -135,7 +135,7 @@ decision or limit names the work ID that made it, or links its source.
 `docs/summaries/README.md` is the index, which the two commands write. It links every summary, and its
 front matter has one field,
 `covers`: the IDs of the summarized work, such as `ck-0001 to ck-0040, ck-0042`. These IDs stay
-taken: [`work new`](commands.md#work-new) refuses them with `work-exists`, and a `supersedes` may
+taken: [`work new`](commands.md#work-new) refuses them with `work-exists`, and `related` and `supersedes` may
 name them. The deleted files stay in the Git history.
 
 From 80% of a [size limit](configuration.md#apps-and-crews), `summary start`, `summary close` and
