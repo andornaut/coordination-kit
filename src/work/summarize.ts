@@ -1,6 +1,6 @@
-// `work summarize`: select the closed work files that closed first for an agent to consolidate into
-// topic summaries, then, with `--finish`, delete the files the summaries cover and the store records
-// of those that left the default branch.
+// The `summary` verbs: `start` selects the closed work files that closed first for an agent to
+// consolidate into topic summaries, and `close` deletes the files the summaries cover with their
+// store records.
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { basename, dirname, join, posix } from "node:path";
 
@@ -150,7 +150,7 @@ export function summaryLimits(context: Pick<WorkContext, "layout">, app: App): S
  * The closed work files to summarize now, first closed first, with what the agent needs to write
  * the summaries. A file whose item the store still tracks waits for its `work close`.
  */
-export async function summarizePlan(context: WorkContext, app: App, selection: SummarySelection) {
+export async function planSummary(context: WorkContext, app: App, selection: SummarySelection) {
   const files = committedFiles(context, app);
   const root = appRoot(context, app);
   const covered = coveredIds(root);
@@ -161,7 +161,7 @@ export async function summarizePlan(context: WorkContext, app: App, selection: S
   ) {
     throw new ReasonedStoreError(
       "summaries-unfinished",
-      "docs/summaries/README.md covers work files that still exist: run work summarize --finish",
+      "docs/summaries/README.md covers work files that still exist: run summary close",
     );
   }
   const statuses = new Map(
@@ -279,18 +279,16 @@ export function committedCovers(context: Pick<WorkContext, "git">, app: App): Se
 }
 
 /**
- * Finish a summary: check the summaries, delete the work files they cover from the worktree, and
- * remove the store records of covered items whose files already left the default branch. Any problem
- * deletes nothing. Running it again does what remains.
+ * `summary close`: check the summaries, then delete the work files they cover from the worktree and
+ * the store records of the covered items. Any problem deletes nothing. A repeat does what remains.
  */
-export async function summarizeFinish(context: WorkContext, app: App) {
+export async function closeSummary(context: WorkContext, app: App) {
   const root = appRoot(context, app);
   const files = committedFiles(context, app);
   const covered = coveredIds(root);
   const file = (id: string) => join(root, "docs", "work", `${id}.md`);
   const present = [...covered].filter((id) => existsSync(file(id)));
-  const records =
-    present.length === 0 ? new Map<string, WorkRecord>() : await appRecords(context, app);
+  const records = await appRecords(context, app);
   const problems: SummaryProblem[] = [...summaryFindings(summaryLimits(context, app), root)];
   for (const id of present) {
     const path = join("docs", "work", `${id}.md`);
@@ -314,23 +312,15 @@ export async function summarizeFinish(context: WorkContext, app: App) {
   }
   const base = { app: app.id, directory: root, schema: 1 as const };
   if (problems.length > 0) {
-    return { ...base, deleted: [], events: null, next: null, problems };
+    return { ...base, deleted: [], events: null, problems };
   }
   for (const id of present) {
     rmSync(file(id));
   }
-  const settled = [...committedCovers(context, app)].filter((id) => !files.has(id));
+  const settled = [...covered].filter((id) => !unfinished(records.get(id)));
   const events =
     settled.length === 0
       ? null
       : await storeForget(context, new Set(settled.map((id) => `${app.id}:${id}`)));
-  return {
-    ...base,
-    deleted: present,
-    events,
-    next: [...covered].some((id) => files.has(id))
-      ? "work summarize --finish, once the summaries and deletions are committed on the default branch"
-      : null,
-    problems,
-  };
+  return { ...base, deleted: present, events, problems };
 }

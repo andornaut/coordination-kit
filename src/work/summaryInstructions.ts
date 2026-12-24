@@ -1,4 +1,4 @@
-// What `work summarize` tells the agent that writes the summaries.
+// What `summary start` tells the agent that writes the summaries.
 import type { SummaryLimits } from "../core/configuration/config.ts";
 
 export function summaryInstructions(limits: SummaryLimits, covers: string): string {

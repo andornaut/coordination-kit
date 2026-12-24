@@ -69,6 +69,7 @@ No kit has a `migrate` command. A migration is a one-off script run in a planned
 | The root's delivery process                     | runner             |
 | One authorized delivery                         | delivery (`--key`) |
 | Tracked unit of work                            | work item          |
+| What replaces old closed work files, by topic   | summary            |
 | Failing validation result                       | problems           |
 | Non-failing note                                | warnings           |
 | Evidence pointer                                | `--evidence REF`   |

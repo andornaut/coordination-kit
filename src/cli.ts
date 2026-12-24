@@ -22,6 +22,7 @@ import {
   questionOpen,
 } from "./commands/store/questions.ts";
 import { crewJoin, crewLeave, sessionEnd, sessionRebind } from "./commands/store/session.ts";
+import { summaryClose, summaryStart } from "./commands/summary.ts";
 import { wakePause, wakeResume } from "./commands/wake.ts";
 import {
   workBlock,
@@ -38,7 +39,6 @@ import {
   workUnblock,
 } from "./commands/work.ts";
 import { workSync } from "./commands/workJournal.ts";
-import { workSummarize } from "./commands/workSummarize.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io, type OutputFormat } from "./core/cli/io.ts";
 import { rootAt } from "./core/cli/root.ts";
 import { cliIdentity, INTERFACE, VERSION } from "./core/cli/version.ts";
@@ -106,7 +106,7 @@ const USAGE = [
   "",
   "Topics:",
   "  Setup               init",
-  "  Work                work, check, status",
+  "  Work                work, summary, check, status",
   "  Coordination        msg, question",
   "  Crews               crew, app, wake",
   "  Maintenance         store",
@@ -147,6 +147,8 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   status,
   "store prune": storePruneCommand,
   "store verify": storeVerifyCommand,
+  "summary close": summaryClose,
+  "summary start": summaryStart,
   "wake pause": wakePause,
   "wake resume": wakeResume,
   "wake serve": wakeServe,
@@ -160,7 +162,6 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "work ready": workReady,
   "work review": workReview,
   "work show": workShow,
-  "work summarize": workSummarize,
   "work sync": workSync,
   "work take": workTake,
   "work unblock": workUnblock,

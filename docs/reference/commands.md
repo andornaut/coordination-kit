@@ -138,7 +138,7 @@ Commands whose normal result can be negative print their report and exit 1 with 
 stderr: [check](#check) and [crew check](#crew-check) with problems,
 [work review](#work-review) with findings or `needs-decision`,
 [work close](#work-close) with CI runs that have not passed, and
-[work summarize](#work-summarize) `--finish` with problems,
+[summary close](#summary-close) with problems,
 [work sync](#work-sync) with conflicting or invalid items, and each
 [work transition](#sync-after-a-transition) whose sync needs handling. [status](#status) and
 [work list](#work-list) print their report, then fail when a source could not be read. Retry only a
@@ -1262,44 +1262,6 @@ released commit and `ci` gives the commit whose runs decided, its `state` (`fail
 the command, and the command exits 1. A `superseded` item needs a successor on that branch that
 names it (`successor-missing`). A `cancelled` item closes at once.
 
-### work summarize
-
-```text
-coordination-kit work summarize AMOUNT [--app APP]
-coordination-kit work summarize --before DATE [--app APP]
-coordination-kit work summarize --finish [--app APP]
-```
-
-Replaces closed work files with a few [topic summaries](work-files.md#summaries) an agent writes.
-See [summarize old work](../guides/operations.md#summarize-old-work) for the steps. The app is
-`--app`, else the one holding the working directory, else the only app (`work-app-required`).
-
-With `AMOUNT` or `--before` it writes nothing. It lists the closed work files of the default branch
-that closed first and tells the agent how to summarize them. An item closed when the newest commit
-that set its present `status` was made.
-
-- `AMOUNT` is a count such as `50`, or a share of all closed work files such as `50%`, rounded up.
-- `--before` takes a date or a timestamp with a timezone and selects what closed before it.
-- An item the store still tracks waits for its [work close](#work-close); `waiting` lists it.
-- The JSON is `{schema, app, bytes, covers, directory, docs, instructions, limits, remaining,
-summaries, waiting}`. `docs` lists `{id, path, title, closedAt}` in closing order, `covers` is the
-  value for the index and `limits` the app's [size limits](configuration.md#apps-and-crews).
-  `instructions` is null when nothing is selected.
-- `summaries-unfinished` refuses while a file that the index covers still exists.
-
-`--finish` reads the summaries of the worktree it runs in and deletes, without committing, each work
-file the index covers. Once the default branch holds the index without those files, running it again
-removes what the store holds about them: their work events and the closed messages that name no other
-work. Questions stay. The JSON is `{schema, app, directory, deleted, events, next, problems}`, with
-`events` as `{before, after}`, or null when none were removed. With any problem it deletes nothing and
-exits 1. The problems are those [check](work-files.md#check) reports for summaries, and:
-
-| Code                     | Problem                                                                              |
-| ------------------------ | ------------------------------------------------------------------------------------ |
-| `summarized-linked`      | A Markdown file that stays links to a work file about to be deleted.                 |
-| `summarized-open`        | A covered item is not closed in its work file or in the store.                       |
-| `summarized-uncommitted` | A covered work file differs from the default branch, so Git would not keep its text. |
-
 ### work sync
 
 ```text
@@ -1374,6 +1336,53 @@ fetch, reconcile and push, and `work-git-failed` otherwise. Their `reason` names
 and Git's first `fatal:` or `error:` line, without credentials in a URL. The
 [transitions](#sync-after-a-transition) classify the same failures. See
 [share work through Git](../guides/standalone.md#share-work-through-git).
+
+## Summaries
+
+A few [topic summaries](work-files.md#summaries), written by an agent, replace old closed work files.
+See [summarize old work](../guides/operations.md#summarize-old-work) for the steps. `APP` defaults to
+the app holding the working directory, else the only app (`work-app-required`).
+
+### summary start
+
+```text
+coordination-kit summary start [APP] --limit N|N%
+coordination-kit summary start [APP] --before ISO_TIMESTAMP
+```
+
+Lists the closed work files of the default branch that closed first and tells the agent how to
+summarize them. It writes nothing. An item closed when the newest commit that set its present
+`status` was made.
+
+- `--limit` takes a count such as `50`, or a share of all closed work files such as `50%`, rounded up.
+- `--before` takes a date or a timestamp with a timezone and selects what closed before it.
+- An item the store still tracks waits for its [work close](#work-close); `waiting` lists it.
+- The JSON is `{schema, app, bytes, covers, directory, docs, instructions, limits, remaining, summaries, waiting}`.
+  `docs` lists `{id, path, title, closedAt}` in closing order, `covers` is the value for the index
+  and `limits` the app's [size limits](configuration.md#apps-and-crews). `instructions` is null when
+  nothing is selected.
+- `summaries-unfinished` refuses while a file that the index covers still exists.
+
+### summary close
+
+```text
+coordination-kit summary close [APP]
+```
+
+Checks the summaries of the worktree it runs in, then deletes each work file the index covers and what
+the store holds about the covered items: their work events and the closed messages that name no other
+work. Questions stay. It does not commit. Git can restore the files, but nothing restores the store
+records. Repeating it does what remains.
+
+The JSON is `{schema, app, directory, deleted, events, problems}`, with `events` as
+`{before, after}`, or null when none were removed. With any problem it deletes nothing and exits 1.
+The problems are those [check](work-files.md#check) reports for summaries, and:
+
+| Code                     | Problem                                                                              |
+| ------------------------ | ------------------------------------------------------------------------------------ |
+| `summarized-linked`      | A Markdown file that stays links to a work file about to be deleted.                 |
+| `summarized-open`        | A covered item is not closed in its work file or in the store.                       |
+| `summarized-uncommitted` | A covered work file differs from the default branch, so Git would not keep its text. |
 
 ## Store
 

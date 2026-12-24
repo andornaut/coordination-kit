@@ -138,12 +138,12 @@ whole; the next command finishes or discards the swap.
 Closed work files pile up, and later ones reverse earlier ones. Replace the ones that closed first
 with a few [topic summaries](../reference/work-files.md#summaries):
 
-1. Ask an agent to run `ck work summarize 50%`, or give a count such as `50` or a cutoff such as
-   `--before 2026-11-01`, and to follow what it prints. It writes or updates `docs/summaries/`.
+1. Ask an agent to run `ck summary start --limit 50%`, or with a count such as `--limit 50` or a
+   cutoff such as `--before 2026-11-01`, and to follow what it prints. It writes or updates
+   `docs/summaries/`.
 2. Read the summaries.
-3. Run `ck work summarize --finish`, which checks the summaries and deletes the work files they
-   cover. Commit the result and get it onto the default branch.
-4. Run `ck work summarize --finish` again to remove their records from the store.
+3. Run `ck summary close`, which checks the summaries, then deletes the work files they cover and
+   their store records. Commit the result.
 
 Repeat it when closed work has piled up again. The agent then corrects the existing summaries from the
 newer work files.

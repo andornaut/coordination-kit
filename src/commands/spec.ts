@@ -16,6 +16,7 @@ import {
   QUESTION_OPEN_OPTIONS,
 } from "./store/questions.ts";
 import { JOIN_OPTIONS, REBIND_OPTIONS } from "./store/session.ts";
+import { SUMMARY_START_OPTIONS } from "./summary.ts";
 import {
   WORK_BLOCK_OPTIONS,
   WORK_CLOSE_OPTIONS,
@@ -25,7 +26,6 @@ import {
   WORK_SYNC_OPTIONS,
   WORK_TAKE_OPTIONS,
 } from "./work.ts";
-import { WORK_SUMMARIZE_OPTIONS } from "./workSummarize.ts";
 const BINARY = "coordination-kit";
 /** The placeholder each string option shows in help. */
 const VALUES: Readonly<Record<string, string>> = {
@@ -348,18 +348,6 @@ export const SPECS = {
       "commit is pushed and its CI passed, or had no runs for 120 seconds, a cancelled or superseded one at once",
     values: { "ci-timeout": "DURATION" },
   },
-  "work summarize": {
-    forms: [
-      ["AMOUNT", "app?"],
-      ["before", "app?"],
-      ["finish", "app?"],
-    ],
-    options: WORK_SUMMARIZE_OPTIONS,
-    summary:
-      "list the closed work files that closed first, a count such as 50 or a share such as 50%, " +
-      "with instructions to consolidate them into docs/summaries; --finish then checks the " +
-      "summaries, deletes the files they cover and, once that is committed, their store records",
-  },
   "work sync": {
     forms: [["[APP]", "resolve?"]],
     options: WORK_SYNC_OPTIONS,
@@ -367,6 +355,24 @@ export const SPECS = {
       "synchronize an app's work journal on its checkout's journal branch, settling conflicts " +
       "with --resolve",
     values: { resolve: "ID=local|published" },
+  },
+  "summary start": {
+    forms: [
+      ["[APP]", "limit"],
+      ["[APP]", "before"],
+    ],
+    options: SUMMARY_START_OPTIONS,
+    summary:
+      "list the closed work files that closed first, a count such as 50, a share such as 50% or " +
+      "those before a date, with instructions to consolidate them into docs/summaries",
+    values: { limit: "N|N%" },
+  },
+  "summary close": {
+    forms: [["[APP]"]],
+    options: {},
+    summary:
+      "check the summaries, then delete the work files they cover and their store records, " +
+      "without committing",
   },
 } as const satisfies Readonly<Record<string, CommandSpec>>;
 /* eslint-enable sort-keys */

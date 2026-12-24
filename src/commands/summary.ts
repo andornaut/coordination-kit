@@ -1,4 +1,4 @@
-// `work summarize`: the closed work files an agent consolidates next, and the clean-up after it.
+// The `summary` verbs: the closed work files an agent consolidates next, and the deletion after it.
 import type { Problem } from "../core/cli/io.ts";
 import {
   counted,
@@ -9,41 +9,40 @@ import {
   problemLine,
   textOf,
 } from "../core/cli/text.ts";
-import { summarizeFinish, summarizePlan, type SummarySelection } from "../work/summarize.ts";
+import { closeSummary, planSummary, type SummarySelection } from "../work/summarize.ts";
 import { isoInstant, text, Usage, type Values, verbFamily } from "./args.ts";
 import { workContext } from "./work.ts";
 import { selectApp } from "./workJournal.ts";
 
-export const WORK_SUMMARIZE_OPTIONS = {
-  app: { type: "string" },
+export const SUMMARY_START_OPTIONS = {
   before: { type: "string" },
-  finish: { type: "boolean" },
+  limit: { type: "string" },
 } as const;
 
-type Plan = Awaited<ReturnType<typeof summarizePlan>>;
-type Finish = Omit<Awaited<ReturnType<typeof summarizeFinish>>, "problems"> & {
+type Plan = Awaited<ReturnType<typeof planSummary>>;
+type Closed = Omit<Awaited<ReturnType<typeof closeSummary>>, "problems"> & {
   readonly problems: readonly Problem[];
 };
 
-const AMOUNT = /^([1-9][0-9]{0,5})(%?)$/u;
+const LIMIT = /^([1-9][0-9]{0,5})(%?)$/u;
 
-function selection(amount: string | undefined, values: Values): SummarySelection {
-  const before = text(values, "before");
-  if ((amount === undefined) === (before === undefined)) {
-    throw new Usage("give one of AMOUNT, --before and --finish");
+function selection(values: Values): SummarySelection {
+  const [before, limit] = [text(values, "before"), text(values, "limit")];
+  if ((limit === undefined) === (before === undefined)) {
+    throw new Usage("give one of --limit and --before");
   }
   if (before !== undefined) {
     return { before: isoInstant(before, "--before") };
   }
-  const [, number, percent] = AMOUNT.exec(amount!) ?? [];
+  const [, number, percent] = LIMIT.exec(limit!) ?? [];
   const value = Number(number);
   if (number === undefined || (percent === "%" && value > 100)) {
-    throw new Usage("AMOUNT must be a count such as 50, or a percentage such as 50%");
+    throw new Usage("--limit takes 1 to 999999, or 1% to 100%");
   }
   return percent === "%" ? { percent: value } : { count: value };
 }
 
-function planText(plan: Plan): string {
+function startText(plan: Plan): string {
   const { app, bytes, directory, docs, instructions, remaining, summaries, waiting } = plan;
   const held =
     waiting.length === 0 ? [] : [`Left out until work close records them: ${waiting.join(", ")}`];
@@ -64,11 +63,11 @@ function planText(plan: Plan): string {
     "",
     ...instructions.trimEnd().split("\n"),
     "",
-    ...nextLine("work summarize --finish, which checks the summaries and deletes these docs"),
+    ...nextLine(`summary close ${app}, which checks the summaries and deletes these docs`),
   ]);
 }
 
-function finishText({ app, deleted, events, next, problems }: Finish): string {
+function closeText({ app, deleted, events, problems }: Closed): string {
   if (problems.length > 0) {
     return textOf([
       ...problems.map(({ code, line, message, path }) =>
@@ -86,32 +85,35 @@ function finishText({ app, deleted, events, next, problems }: Finish): string {
       : [
           `Removed ${counted(events.before - events.after, "store event").toLowerCase()} about summarized work`,
         ]),
-    ...(deleted.length === 0 && events === null && next === null
-      ? [`Nothing left to finish for ${app}`]
-      : []),
-    ...nextLine(next),
+    ...(deleted.length === 0 && events === null ? [`Nothing to close for ${app}`] : []),
+    ...(deleted.length === 0 ? [] : ["Commit the summaries and the deletions together"]),
   ]);
 }
 
-export const workSummarize = verbFamily(workContext)<Promise<Plan | Finish>>(
-  "work summarize",
-  WORK_SUMMARIZE_OPTIONS,
-  async (context, values, [amount]) => {
-    const name = text(values, "app");
-    if (values.finish === true) {
-      if (amount !== undefined || values.before !== undefined) {
-        throw new Usage("--finish takes no AMOUNT or --before");
-      }
-      const result = await summarizeFinish(context, selectApp(context, name));
-      return {
-        ...result,
-        problems: result.problems.map((problem) => ({ ...problem, subject: result.app })),
-      };
-    }
-    const selected = selection(amount, values);
-    return summarizePlan(context, selectApp(context, name), selected);
+const summary = verbFamily(workContext);
+
+export const summaryStart = summary(
+  "summary start",
+  SUMMARY_START_OPTIONS,
+  (context, values, [app]) => {
+    const selected = selection(values);
+    return planSummary(context, selectApp(context, app), selected);
   },
-  (result) => ("problems" in result ? finishText(result) : planText(result)),
-  ["[AMOUNT]"],
-  (result) => ("problems" in result && result.problems.length > 0 ? "problems" : undefined),
+  startText,
+  ["[APP]"],
+);
+
+export const summaryClose = summary(
+  "summary close",
+  {},
+  async (context, _values, [app]) => {
+    const result = await closeSummary(context, selectApp(context, app));
+    return {
+      ...result,
+      problems: result.problems.map((problem): Problem => ({ ...problem, subject: result.app })),
+    };
+  },
+  closeText,
+  ["[APP]"],
+  ({ problems }) => (problems.length > 0 ? "problems" : undefined),
 );
