@@ -266,7 +266,7 @@ with `checkout-not-primary`. `init` never creates or edits `.gitignore`. Git mus
 [state folder](configuration.md#kit-state) `.coordination-kit/`, which the store requires;
 otherwise `init` refuses with `state-not-ignored` before writing anything. The `/.*-kit/` pattern
 ignores every kit's state folder at the root. Ignoring `.worktrees/` too keeps the worker
-worktrees [work file](#work-file) creates untracked. Rerunning `init` with the same settings is a
+worktrees that [work take](#work-take) suggests untracked. Rerunning `init` with the same settings is a
 no-op. See [standalone projects](../guides/standalone.md).
 
 ### check

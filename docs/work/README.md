@@ -8,8 +8,8 @@ See the [documentation index](../README.md) for the operating guides.
 Use the [work-file format](../reference/work-files.md#work-item-structure) for front matter and sections,
 including the [Verification plan](../reference/work-files.md#verification).
 
-- Every user request gets a work file. A request not yet approved is a `proposed` stub; a refused
-  one becomes `declined`, and an approved one `approved`.
+- Work that gets its own branch, goes to another agent or must survive a restart gets a work file; a
+  small fix needs none. A request not yet approved is a `proposed` stub; a refused one becomes `declined`, and an approved one `approved`.
 - Only `main` edits approved scope. Approval, or a `proposed` stub, commits the work-file stub on
   `main`, and that commit allocates the ID.
 - Workers edit only their own work file and the design prose that ships with their feature.

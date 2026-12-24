@@ -61,10 +61,10 @@ settings can only make the value stricter (`hold` or `refuse`). See Claude Code'
 ## Rename an app or a crew
 
 [`app rename` and `crew rename`](../reference/commands.md#app-rename-and-crew-rename) rename an app, `ck app rename OLD NEW`, or
-one crew of an app, `ck crew rename APP/OLD APP/NEW`. Run it as the operator or from a session of that app. Commit `coordination-kit.json` and the work files whose `owner`
+one crew of an app, `ck crew rename APP/OLD APP/NEW`. Run it as the operator or from a session of that app. Commit `coordination-kit.json` and the work files whose `crew`
 it rewrote, then update the scripts, instructions and other kits' configuration that name the
-former ID: it no longer addresses anything. Sessions keep their names and move to the new crew,
-and their history reads under it.
+former ID: it no longer addresses anything. Sessions move to the new crew, and those named after the
+old one are renamed, so stop them first. Their history reads under the new names.
 
 To rename the workspace coordinator, the app at `.`, rename its app. It keeps receiving
 [wake failure reports](../reference/configuration.md#wake-failure-reports):

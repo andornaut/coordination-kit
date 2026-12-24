@@ -94,7 +94,8 @@ so `@typescript-eslint/no-import-type-side-effects` requires it as `import type`
 | 8     | `src/*.ts`         | `bin.ts` and `cli.ts`                                                                                                          |
 
 Only `bin.ts`, `cli.ts` and `commands/` read the process environment, the wall clock and the
-host name; the layers below take them as explicit leading parameters or context fields.
+host name; the layers below take them as explicit leading parameters or context fields. The wait for
+CI in `work/ci.ts` alone defaults to the wall clock.
 
 Within `store/`, `types.ts`, `eventCodec.ts` and the projections in `projections/` sit below
 `db.ts`, so every record module can take a `Store`. The store opens through `context.ts`. Its
