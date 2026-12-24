@@ -38,6 +38,7 @@ import {
   workUnblock,
 } from "./commands/work.ts";
 import { workSync } from "./commands/workJournal.ts";
+import { workSummarize } from "./commands/workSummarize.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io, type OutputFormat } from "./core/cli/io.ts";
 import { rootAt } from "./core/cli/root.ts";
 import { cliIdentity, INTERFACE, VERSION } from "./core/cli/version.ts";
@@ -159,6 +160,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "work ready": workReady,
   "work review": workReview,
   "work show": workShow,
+  "work summarize": workSummarize,
   "work sync": workSync,
   "work take": workTake,
   "work unblock": workUnblock,

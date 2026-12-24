@@ -120,6 +120,22 @@ An item is done once it is released: its work file says `done` on the default br
 is on the remote's default branch, and every CI run on it passed. Its owner closes it, and a
 `superseded` or `cancelled` item, with [work close](commands.md#work-close).
 
+## Summaries
+
+`docs/summaries/` states what holds now of the work whose files were deleted. An agent that learns
+the project reads the summaries first, then the remaining work files, which are newer and win where
+they differ. [`work summarize`](commands.md#work-summarize) starts and finishes one.
+
+Each summary covers one topic, which its title names, and its file name is that title in lowercase
+with dashes. Its front matter has `title`, `read-when` (what a reader is about to change) and
+`updated` (a date). Its sections are Current state, Decisions and Limits, without empty ones. A
+decision names the work ID that made it.
+
+`docs/summaries/README.md` is the index. It links every summary, and its front matter has one field,
+`covers`: the IDs of the summarized work, such as `ck-0001 to ck-0040, ck-0042`. These IDs stay taken:
+[`work new`](commands.md#work-new) refuses them with `work-exists`, and a `supersedes` may name them.
+The deleted files stay in the Git history.
+
 ## check
 
 ```sh
@@ -139,8 +155,12 @@ other than `docs/work/README.md`. Other files, such as a hand-written index unde
 | `decision-invalid`                                | Every bullet of a Decisions section that starts with `- D` and a digit is a [decision line](#decision-lines) with a calendar date, a unique `D<n>` and a local `supersedes` target that exists.                                         |
 | `status-invalid`                                  | `status` is `proposed`, `approved`, `done`, `declined`, `cancelled` or `superseded`.                                                                                                                                                    |
 | `id-invalid`, `id-mismatch`, `id-duplicate`       | `id` is a prefix and a zero-padded sequence (`ck-0001`), equals the file name and is unique.                                                                                                                                            |
-| `supersedes-missing`                              | Every `supersedes` target is an existing work item.                                                                                                                                                                                     |
-| `home-path`, `session-uuid`, `host-name`          | No work file or the convention document contains a home-directory absolute path, a UUID or this machine's host name as a whole word.                                                                                                    |
+| `supersedes-missing`                              | Every `supersedes` target is an existing work item or one the summaries cover.                                                                                                                                                          |
+| `home-path`, `session-uuid`, `host-name`          | No work file, summary or the convention document contains a home-directory absolute path, a UUID or this machine's host name as a whole word.                                                                                           |
+| `summary-invalid`                                 | A [summary](#summaries) has `title`, `read-when` and `updated`, a date.                                                                                                                                                                 |
+| `summary-index-invalid`                           | The index of the summaries has a valid `covers`.                                                                                                                                                                                        |
+| `summary-unlisted`                                | The index links every summary.                                                                                                                                                                                                          |
+| `summary-too-large`, `summaries-too-large`        | The summaries are within the app's [size limits](configuration.md#apps-and-crews).                                                                                                                                                      |
 | `work-files-missing`                              | `docs/work/` exists.                                                                                                                                                                                                                    |
 
 A problem never echoes the matched path or UUID.

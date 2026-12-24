@@ -25,6 +25,7 @@ import {
   WORK_SYNC_OPTIONS,
   WORK_TAKE_OPTIONS,
 } from "./work.ts";
+import { WORK_SUMMARIZE_OPTIONS } from "./workSummarize.ts";
 const BINARY = "coordination-kit";
 /** The placeholder each string option shows in help. */
 const VALUES: Readonly<Record<string, string>> = {
@@ -346,6 +347,18 @@ export const SPECS = {
       "close an item as its work file on the default branch says: a done item once its released " +
       "commit is pushed and its CI passed, or had no runs for 120 seconds, a cancelled or superseded one at once",
     values: { "ci-timeout": "DURATION" },
+  },
+  "work summarize": {
+    forms: [
+      ["AMOUNT", "app?"],
+      ["before", "app?"],
+      ["finish", "app?"],
+    ],
+    options: WORK_SUMMARIZE_OPTIONS,
+    summary:
+      "list the closed work files that closed first, a count such as 50 or a share such as 50%, " +
+      "with instructions to consolidate them into docs/summaries; --finish then checks the " +
+      "summaries, deletes the files they cover and, once that is committed, their store records",
   },
   "work sync": {
     forms: [["[APP]", "resolve?"]],

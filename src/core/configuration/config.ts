@@ -5,6 +5,7 @@ import { type AppCrews, RESERVED_CREWS, slugProblem } from "../address.ts";
 import {
   checkArray,
   checkBoolean,
+  checkInteger,
   checkMap,
   checkName,
   checkObject,
@@ -16,6 +17,14 @@ import { checkReviewStages, type ReviewStage, reviewStages } from "./review.ts";
 
 export const CONFIG_FILE_NAME = "coordination-kit.json";
 export const STATE_DIR_NAME = ".coordination-kit";
+
+/** How large the topic summaries of an app's closed work may be, in units of 1024 bytes. */
+export interface SummaryLimits {
+  readonly maxFileKB: number;
+  readonly maxTotalKB: number;
+}
+
+const DEFAULT_SUMMARY_LIMITS: SummaryLimits = { maxFileKB: 6, maxTotalKB: 40 };
 
 /** A configured app with its crews as stored crew keys. */
 export interface AppEntry extends AppCrews {
@@ -32,6 +41,8 @@ export interface AppEntry extends AppCrews {
   readonly instructionsRoot?: string;
   /** Whether `work sync` may share the app's work on its journal branch; default false. */
   readonly workSync: boolean;
+  /** The size limits of `docs/summaries/`. */
+  readonly summaries: SummaryLimits;
 }
 
 export interface WorkspaceConfig {
@@ -55,13 +66,39 @@ function checkSlug(issues: Issues, at: string, what: string, value: unknown): va
   return problem === null || issues.add(at, `${what} ${JSON.stringify(value)} ${problem}`);
 }
 
+/** Validate an app's `summaries` and return its limits, each absent one at its default. */
+function checkSummaries(issues: Issues, at: string, value: unknown): SummaryLimits {
+  if (
+    value === undefined ||
+    !checkObject(issues, at, { optional: ["maxFileKB", "maxTotalKB"], required: [] }, value)
+  ) {
+    return DEFAULT_SUMMARY_LIMITS;
+  }
+  for (const [key, limit] of Object.entries(value)) {
+    checkInteger(issues, `${at}/${key}`, { min: 1 }, limit);
+  }
+  const limits = { ...DEFAULT_SUMMARY_LIMITS, ...value } as SummaryLimits;
+  if (limits.maxFileKB > limits.maxTotalKB) {
+    issues.add(at, `maxFileKB ${limits.maxFileKB} exceeds maxTotalKB ${limits.maxTotalKB}`);
+  }
+  return limits;
+}
+
 /** Validate one app and return it with stored crew keys, or undefined when invalid. */
 function checkApp(issues: Issues, id: string, value: unknown): AppEntry | undefined {
   const at = `/apps/${id}`;
   const before = issues.list.length;
   checkSlug(issues, at, "app ID", id);
   const shape = {
-    optional: ["instructionsRoot", "name", "short", "crews", "defaultCrew", "workSync"],
+    optional: [
+      "instructionsRoot",
+      "name",
+      "short",
+      "crews",
+      "defaultCrew",
+      "summaries",
+      "workSync",
+    ],
     required: ["path"],
   };
   if (!checkObject(issues, at, shape, value)) {
@@ -88,6 +125,7 @@ function checkApp(issues: Issues, id: string, value: unknown): AppEntry | undefi
   if (value.instructionsRoot !== undefined) {
     checkRelativePath(issues, `${at}/instructionsRoot`, value.instructionsRoot);
   }
+  const summaries = checkSummaries(issues, `${at}/summaries`, value.summaries);
   let crews: string[] = [id];
   let defaultCrew = id;
   if (value.crews === undefined) {
@@ -132,6 +170,7 @@ function checkApp(issues: Issues, id: string, value: unknown): AppEntry | undefi
     name: (value.name as string | undefined) ?? id,
     path: value.path as string,
     short: (value.short as string | undefined) ?? id,
+    summaries,
     workSync: value.workSync === true,
   };
 }

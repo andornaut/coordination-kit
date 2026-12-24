@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { CREW_KEY_PATTERN } from "../core/address.ts";
+import type { SummaryLimits } from "../core/configuration/config.ts";
 import { WORK_ID } from "../core/ids.ts";
 import { type PrivateText, privateText } from "../core/privateText.ts";
 import { parseDecisions } from "./decisions.ts";
@@ -20,8 +21,17 @@ import {
   type WorkFile,
 } from "./files.ts";
 import { ownerAddress, type OwnerApp } from "./owner.ts";
+import {
+  coveredIds,
+  SUMMARY_DIR,
+  SUMMARY_INDEX,
+  summaryFiles,
+  type SummaryFindingCode,
+  summaryFindings,
+} from "./summaries.ts";
 
 export type FindingCode =
+  | SummaryFindingCode
   | "decision-invalid"
   | "field-invalid"
   | "field-missing"
@@ -182,7 +192,7 @@ function workFileFindings(hostname: string, file: WorkFile, app?: OwnerApp): Fin
   return [...frontMatterFindings(file, app), ...privacyFindings(hostname, file.path, file.text)];
 }
 
-function idFindings(files: readonly WorkFile[]): Finding[] {
+function idFindings(files: readonly WorkFile[], covered: ReadonlySet<string>): Finding[] {
   const byId = new Map<string, WorkFile[]>();
   for (const file of files) {
     const id = field(file, "id");
@@ -207,7 +217,7 @@ function idFindings(files: readonly WorkFile[]): Finding[] {
   }
   for (const file of files) {
     for (const target of fieldIds(file.frontMatter?.fields.supersedes)) {
-      if (!byId.has(target)) {
+      if (!byId.has(target) && !covered.has(target)) {
         findings.push({
           code: "supersedes-missing",
           message: `supersedes ${target}, which is not a work item`,
@@ -233,6 +243,17 @@ function order(left: Finding, right: Finding): number {
   );
 }
 
+/** The findings `check` reports for the topic summaries under `root`. */
+export function checkSummaries(hostname: string, limits: SummaryLimits, root: string): Finding[] {
+  return [
+    ...summaryFindings(limits, root),
+    ...[SUMMARY_INDEX, ...summaryFiles(root)]
+      .map((name) => join(SUMMARY_DIR, name))
+      .filter((path) => existsSync(join(root, path)))
+      .flatMap((path) => privacyFindings(hostname, path, readFileSync(join(root, path), "utf8"))),
+  ].sort(order);
+}
+
 /**
  * Check the work files and convention document under `root`. With `app`, each `crew` must also
  * name one of its crews. `hostname`, this machine's host name, is private text like a
@@ -252,7 +273,7 @@ export function checkWork(hostname: string, root: string, app?: OwnerApp): WorkC
     const text = readFileSync(join(root, convention), "utf8");
     findings.push(...privacyFindings(hostname, convention, text));
   }
-  findings.push(...idFindings(files));
+  findings.push(...idFindings(files, coveredIds(root)));
   findings.sort(order);
   return {
     findings,

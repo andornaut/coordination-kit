@@ -79,6 +79,10 @@ Its key in `apps` is the app ID.
   [work new](commands.md#work-new) names without `--crew`. A single-crew app takes no `defaultCrew`: its one crew is the default.
 - `instructionsRoot`: the directory holding this app's [instructions](#instructions), relative to
   the root. It overrides the top-level `instructionsRoot` for this app.
+- `summaries`: the size limits of the app's [topic summaries](work-files.md#summaries), in units of
+  1024 bytes: `maxFileKB` for one summary, default 6, and `maxTotalKB` for all of them without the
+  index, default 40. Both are positive integers, and `maxFileKB` may not exceed `maxTotalKB`. Raise
+  them for a large project: `"summaries": { "maxFileKB": 10, "maxTotalKB": 120 }`.
 - `workSync`: `true` lets [work sync](commands.md#work-sync) share the app's work on its
   [journal branch](work-files.md#journal-branch); default `false`, which refuses `work sync` with
   `work-sync-disabled`. A value other than a boolean is refused.

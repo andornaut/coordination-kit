@@ -1,18 +1,18 @@
 // `work new`: write a new item's work file. The item exists once its file is on the app's default
 // branch, where its status is the approval: `proposed` until someone approves it, or `approved`
 // with the approval reference.
-import { realpathSync } from "node:fs";
 import { join } from "node:path";
 
 import { writeDurable } from "../core/files/durable.ts";
-import { repositoryRoot } from "../core/git.ts";
 import { withStore } from "../store/context.ts";
 import { ReasonedStoreError } from "../store/types.ts";
 import { readWorkRecord, workText } from "../store/work-records/work.ts";
 import { appCheckout, type ItemRef } from "./apps.ts";
 import { readMainWorkFile } from "./committed.ts";
 import type { WorkContext } from "./context.ts";
+import { committedCovers } from "./summarize.ts";
 import { ensureDirectory, workFile } from "./workFile.ts";
+import { worktreeFor } from "./worktree.ts";
 
 interface NewWork {
   readonly title: string;
@@ -22,22 +22,6 @@ interface NewWork {
   readonly aiReview?: "required" | "off";
   /** The approval reference, such as `user, 2026-12-18`; without it the file is `proposed`. */
   readonly approved?: string;
-}
-
-/**
- * The Git worktree the file is written in: the caller's, when it belongs to the app's checkout,
- * else the checkout itself.
- */
-function worktreeFor(context: WorkContext, checkout: string): string {
-  try {
-    const top = realpathSync(context.git(context.cwd, ["rev-parse", "--show-toplevel"]).trim());
-    if (realpathSync(repositoryRoot(context.git, context.cwd)) === checkout) {
-      return top;
-    }
-  } catch {
-    // Outside any Git worktree: write in the app's checkout.
-  }
-  return checkout;
 }
 
 /**
@@ -56,6 +40,9 @@ export async function workNew(context: WorkContext, item: ItemRef, input: NewWor
       "work-file-exists",
       "the item has a work file on the default branch",
     );
+  }
+  if (committedCovers(context, item.app).has(item.id)) {
+    throw new ReasonedStoreError("work-exists", "docs/summaries covers work with this ID");
   }
   await withStore(
     context,

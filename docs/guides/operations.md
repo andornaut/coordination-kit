@@ -133,6 +133,21 @@ earlier sessions and the other events of finished work go. Writers that meet the
 retry on the transient `journal-busy`. An interrupted prune leaves the old or the new journal
 whole; the next command finishes or discards the swap.
 
+## Summarize old work
+
+Closed work files pile up, and later ones reverse earlier ones. Replace the ones that closed first
+with a few [topic summaries](../reference/work-files.md#summaries):
+
+1. Ask an agent to run `ck work summarize 50%`, or give a count such as `50` or a cutoff such as
+   `--before 2026-11-01`, and to follow what it prints. It writes or updates `docs/summaries/`.
+2. Read the summaries.
+3. Run `ck work summarize --finish`, which checks the summaries and deletes the work files they
+   cover. Commit the result and get it onto the default branch.
+4. Run `ck work summarize --finish` again to remove their records from the store.
+
+Repeat it when closed work has piled up again. The agent then corrects the existing summaries from the
+newer work files.
+
 ## Clean up temporary artifacts
 
 Record a verified reference in the existing work item or message when consumers can resolve it for

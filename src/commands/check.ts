@@ -20,7 +20,7 @@ import { CONFIG_FILE_NAME, type Layout } from "../core/configuration/layout.ts";
 import { type GitRunner, systemGit } from "../core/git.ts";
 import { journalRenames } from "../store/context.ts";
 import { type App, appNamed, listApps } from "../work/apps.ts";
-import { checkWork } from "../workfiles/check.ts";
+import { checkSummaries, checkWork } from "../workfiles/check.ts";
 import { storeVerb } from "./store/context.ts";
 
 interface Finding {
@@ -202,7 +202,11 @@ function checkApp(
   const path = app.within === "" ? checkout : join(checkout, ...app.within.split("/"));
   const work = checkWork(hostname(), path, app);
   return {
-    findings: [...layoutFindings, ...work.findings],
+    findings: [
+      ...layoutFindings,
+      ...work.findings,
+      ...checkSummaries(hostname(), layout.config.apps[app.id]!.summaries, path),
+    ],
     report: { app: app.id, checkout, path: app.path, workItems: work.workItems },
   };
 }

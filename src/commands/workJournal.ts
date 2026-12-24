@@ -11,7 +11,7 @@ import { syncText } from "./workText.ts";
 
 const journal = verbFamily(workContext);
 
-function selectApp(context: WorkContext, name: string | undefined): App {
+export function selectApp(context: WorkContext, name: string | undefined): App {
   const app =
     name === undefined
       ? (appAt(context.git, context.apps, context.cwd) ??

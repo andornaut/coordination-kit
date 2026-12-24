@@ -78,7 +78,15 @@ describe("layout", () => {
           apps: Object.fromEntries(
             Object.entries(paths).map(([id, path]) => [
               id,
-              { defaultCrew: id, name: id, path, crews: [id], short: id, workSync: false },
+              {
+                defaultCrew: id,
+                name: id,
+                path,
+                crews: [id],
+                short: id,
+                summaries: { maxFileKB: 6, maxTotalKB: 40 },
+                workSync: false,
+              },
             ]),
           ),
           schema: 3,
@@ -99,6 +107,7 @@ describe("layout", () => {
               path: "./",
               crews: ["only"],
               short: "only",
+              summaries: { maxFileKB: 6, maxTotalKB: 40 },
               workSync: false,
             },
           },
